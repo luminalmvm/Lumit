@@ -56,8 +56,10 @@ fn site(g: vec2<i32>, k: u32) -> vec2<f32> {
     return vec2<f32>(f32(g.x) + 0.1 + 0.8 * rnd(g, k, 0u), f32(g.y) + 0.1 + 0.8 * rnd(g, k, 1u));
 }
 
-fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32) -> f32 {
+// The depth inside the cell in x, and the outward normal of the nearest edge in yz.
+fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32) -> vec3<f32> {
     var e = 1e9;
+    var out = vec2<f32>(1.0, 0.0);
     for (var j = -2; j <= 2; j++) {
         for (var i = -2; i <= 2; i++) {
             if (i == 0 && j == 0) {
@@ -67,10 +69,14 @@ fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32) -> f32 {
             let d = n - s;
             let l = sqrt(d.x * d.x + d.y * d.y);
             let m = (s + n) * 0.5 - x;
-            e = min(e, (m.x * d.x + m.y * d.y) / l);
+            let here = (m.x * d.x + m.y * d.y) / l;
+            if (here < e) {
+                e = here;
+                out = d / l;
+            }
         }
     }
-    return e;
+    return vec3<f32>(e, out);
 }
 
 fn sstep(a: f32, b: f32, x: f32) -> f32 {
@@ -114,7 +120,7 @@ struct Hit {
     a: f32,
 };
 
-fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: vec2<f32>, stretch: f32, sq: f32, shrink: f32) -> f32 {
+fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: vec2<f32>, stretch: f32, sq: f32, shrink: f32) -> vec3<f32> {
     let da = (d.x * a.x + d.y * a.y) / stretch;
     let db = (d.x * b.x + d.y * b.y) / sq;
     let x = vec2<f32>(s.x + (a.x * da + b.x * db) / shrink, s.y + (a.y * da + b.y * db) / shrink);
@@ -122,7 +128,15 @@ fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: ve
     let cut_n = vec2<f32>(cos(cut_a), sin(cut_a));
     let cut_at = (rnd(g, k, 8u) - 0.5) * 0.4 + (1.0 - p.jagged) * 2.0;
     let cut = cut_at - ((x.x - s.x) * cut_n.x + (x.y - s.y) * cut_n.y);
-    return min(inside(x, s, g, k), cut) * (shrink * min(sq, 1.0));
+    var hit = inside(x, s, g, k);
+    if (cut < hit.x) {
+        hit = vec3<f32>(cut, cut_n);
+    }
+    let na = (hit.y * a.x + hit.z * a.y) / stretch;
+    let nb = (hit.y * b.x + hit.z * b.y) / sq;
+    let ns = vec2<f32>(a.x * na + b.x * nb, a.y * na + b.y * nb);
+    let nl = max(sqrt(ns.x * ns.x + ns.y * ns.y), 1e-6);
+    return vec3<f32>(hit.x * (shrink * min(sq, 1.0)), ns / nl);
 }
 
 // == shatter_burst::layer.
@@ -169,9 +183,10 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     let sq = max(abs(tilt) * stretch, 0.04);
     let shrink = max(1.0 - p.gap, 0.05);
     let d = q - s;
-    let face = test_at(d, s, g, k, a, b, stretch, sq, shrink);
+    let face_hit = test_at(d, s, g, k, a, b, stretch, sq, shrink);
+    let face = face_hit.x;
     let back = sgn(tilt) * st * p.depth / (z * size);
-    let side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, k, a, b, stretch, sq, shrink);
+    let side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, k, a, b, stretch, sq, shrink).x;
     let px_per = z * size;
     if (face <= 0.0 && side <= 0.0) {
         return none;
@@ -183,7 +198,7 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     let nd = n.x * l.x + n.y * l.y + n.z * l.z;
     let diffuse = max(nd, 0.0);
     let rz = 2.0 * nd * n.z - l.z;
-    let flash = pow(max(rz, 0.0), 24.0);
+    let flash = pow(max(rz, 0.0), 10.0);
     let fresnel = 1.0 - abs(tilt);
     let mixr = rnd(g, k, 6u);
     let tint = warm(mixr);
@@ -194,7 +209,9 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let body = warm(across * (0.3 + 0.7 * diffuse) + 0.3 * (mixr - 0.5));
         let lit = 0.45 + 0.9 * diffuse;
         let under = behind(pos.x + n.x * p.refraction, pos.y + n.y * p.refraction, size2);
-        let rim = 1.0 - sstep(0.0, max(p.edge_width, 0.01), face * px_per);
+        let ll = max(sqrt(l.x * l.x + l.y * l.y), 1e-6);
+        let facing = clamp((face_hit.y * l.x + face_hit.z * l.y) / ll, 0.0, 1.0);
+        let rim = (1.0 - sstep(0.0, max(p.edge_width, 0.01), face * px_per)) * (0.2 + 0.8 * facing);
         let bright = 1.0 + p.shine * (0.5 + diffuse);
         let cover = sstep(0.0, 1.0, face * px_per);
         let alpha = (p.body + (1.0 - p.body) * max(rim, flash)) * cover;

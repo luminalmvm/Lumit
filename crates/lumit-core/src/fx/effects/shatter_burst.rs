@@ -428,10 +428,11 @@ fn site(g: [i32; 2], k: u32, seed: u32) -> [f32; 2] {
     ]
 }
 
-/// How far `x` lies inside the cell of site `s` of grid cell `g`, cell units;
-/// below nought, outside.
-fn inside(x: [f32; 2], s: [f32; 2], g: [i32; 2], k: u32, seed: u32) -> f32 {
+/// How far `x` lies inside the cell of site `s` of grid cell `g`, cell units
+/// (below nought, outside), and the outward normal of the nearest edge.
+fn inside(x: [f32; 2], s: [f32; 2], g: [i32; 2], k: u32, seed: u32) -> (f32, [f32; 2]) {
     let mut e = 1e9f32;
+    let mut out = [1.0f32, 0.0];
     for j in -2..=2 {
         for i in -2..=2 {
             if i == 0 && j == 0 {
@@ -441,10 +442,14 @@ fn inside(x: [f32; 2], s: [f32; 2], g: [i32; 2], k: u32, seed: u32) -> f32 {
             let d = [n[0] - s[0], n[1] - s[1]];
             let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
             let m = [(s[0] + n[0]) * 0.5 - x[0], (s[1] + n[1]) * 0.5 - x[1]];
-            e = e.min((m[0] * d[0] + m[1] * d[1]) / l);
+            let here = (m[0] * d[0] + m[1] * d[1]) / l;
+            if here < e {
+                e = here;
+                out = [d[0] / l, d[1] / l];
+            }
         }
     }
-    e
+    (e, out)
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -543,13 +548,21 @@ fn layer(
             s[1] + (a[1] * da + b[1] * db) / shrink,
         ];
         let cut = cut_at - ((x[0] - s[0]) * cut_n[0] + (x[1] - s[1]) * cut_n[1]);
-        inside(x, s, g, k, p.seed).min(cut) * scale
+        let (e, n) = inside(x, s, g, k, p.seed);
+        let (e, n) = if cut < e { (cut, cut_n) } else { (e, n) };
+        // The edge's normal on the picture: through the squeeze's inverse
+        // transpose.
+        let na = dot(n, a) / stretch;
+        let nb = dot(n, b) / sq;
+        let ns = [a[0] * na + b[0] * nb, a[1] * na + b[1] * nb];
+        let nl = (ns[0] * ns[0] + ns[1] * ns[1]).sqrt().max(1e-6);
+        (e * scale, [ns[0] / nl, ns[1] / nl])
     };
     let d = [q[0] - s[0], q[1] - s[1]];
-    let face = test(d);
+    let (face, edge_n) = test(d);
     // The side: the face moved back along b by Depth as the plate tips.
     let back = sgn(tilt) * st * p.depth / (z * size);
-    let side = test([d[0] + b[0] * back, d[1] + b[1] * back]);
+    let (side, _) = test([d[0] + b[0] * back, d[1] + b[1] * back]);
     let px_per = z * size;
     if face <= 0.0 && side <= 0.0 {
         return NONE;
@@ -563,7 +576,7 @@ fn layer(
     let diffuse = nd.max(0.0);
     // The light reflected about the normal, against the eye (0, 0, 1).
     let rz = 2.0 * nd * n[2] - l[2];
-    let flash = rz.max(0.0).powf(24.0);
+    let flash = rz.max(0.0).powf(10.0);
     let fresnel = 1.0 - tilt.abs();
     let mixr = rnd(g, k, 6, p.seed);
     // Colour in the shade, Colour 2 in the light, each shard a little off.
@@ -579,7 +592,11 @@ fn layer(
         let body = warm(across * (0.3 + 0.7 * diffuse) + 0.3 * (mixr - 0.5));
         let lit = 0.45 + 0.9 * diffuse;
         let under = behind(pos[0] + n[0] * p.refraction, pos[1] + n[1] * p.refraction);
-        let rim = 1.0 - smoothstep(0.0, p.edge_width.max(0.01), face * px_per);
+        // The rim is lit where the edge faces the light.
+        let ll = (l[0] * l[0] + l[1] * l[1]).sqrt().max(1e-6);
+        let facing = ((edge_n[0] * l[0] + edge_n[1] * l[1]) / ll).clamp(0.0, 1.0);
+        let rim =
+            (1.0 - smoothstep(0.0, p.edge_width.max(0.01), face * px_per)) * (0.2 + 0.8 * facing);
         let bright = 1.0 + p.shine * (0.5 + diffuse);
         let cover = smoothstep(0.0, 1.0, face * px_per);
         let alpha = (p.body + (1.0 - p.body) * rim.max(flash)) * cover;
