@@ -215,7 +215,7 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let bright = 1.0 + p.shine * (0.5 + diffuse);
         let cover = sstep(0.0, 1.0, face * px_per);
         let alpha = (p.body + (1.0 - p.body) * max(rim, flash)) * cover;
-        let glass = body * lit + under.rgb * 0.2 + (p.edge.rgb * fresnel * 0.5 + vec3<f32>(flash)) * p.shine;
+        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.25 + flash) * p.shine;
         h.rgb = (glass + (p.edge.rgb * bright - glass) * rim) * alpha;
         h.a = alpha;
     } else {

@@ -602,7 +602,7 @@ fn layer(
         let alpha = (p.body + (1.0 - p.body) * rim.max(flash)) * cover;
         let rgb = [0, 1, 2].map(|c| {
             let glass =
-                body[c] * lit + under[c] * 0.2 + (p.edge[c] * fresnel * 0.5 + flash) * p.shine;
+                body[c] * lit + under[c] * 0.2 + p.edge[c] * (fresnel * 0.25 + flash) * p.shine;
             (glass + (p.edge[c] * bright - glass) * rim) * alpha
         });
         Hit { rgb, a: alpha }
