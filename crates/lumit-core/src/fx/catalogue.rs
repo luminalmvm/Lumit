@@ -203,6 +203,7 @@ use super::effects::{
     shake::{Shake, ShakeDef},
     sharpen::{Sharpen, SharpenDef},
     sharpen_simple::{SharpenSimple, SharpenSimpleDef},
+    shatter_burst::{ShatterBurst, ShatterBurstDef},
     slices::{Slices, SlicesDef},
     slider_control::{SliderControl, SliderControlDef},
     smoke::{Smoke, SmokeDef},
@@ -337,6 +338,9 @@ crate::catalogue![
     // family is for, and it is the first entry to declare a data output
     // beside its picture.
     ParticulateDef => Particulate,
+    // Shatter burst beside it: glass shards flying out of a centre, its own
+    // pixels drawn over the picture.
+    ShatterBurstDef => ShatterBurst,
     // The generators, beside it and for the same reason:
     // they make points rather than pixels, and declare the same Points output.
     GridDef => Grid,

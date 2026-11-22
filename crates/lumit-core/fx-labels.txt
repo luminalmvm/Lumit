@@ -193,6 +193,7 @@ Blur & sharpen
 Blur dissolve
 Blur radius
 Blur size
+Body opacity
 Boolean
 Boolean layer
 Border
@@ -493,6 +494,7 @@ Dirt
 Dirt alone
 Dirt scale
 Disc
+Disperse
 Dispersion
 Displacement
 Displacement map
@@ -540,6 +542,7 @@ Edge margin
 Edge repeat
 Edge sharpness
 Edge type
+Edge width
 Edge width (nm)
 Edges
 Edit expression…
@@ -619,6 +622,7 @@ Extrusion depth
 F-stop
 Fade
 Fade curve
+Fade from
 Fade in
 Fade length
 Fade out
@@ -744,6 +748,7 @@ Full off
 Full on
 Gain
 Gamma
+Gap
 Gate
 Gate weave
 Gaussian
@@ -969,6 +974,7 @@ Layer points
 Layer size
 Layer time
 Layer's box
+Layers
 Layout
 Learn
 Left
@@ -996,6 +1002,7 @@ Life jitter
 Lifespan
 Lift
 Light
+Light angle
 Light balance
 Light colour
 Light direction
@@ -1613,19 +1620,23 @@ Shadows
 Shake
 Shape
 Shapes
+Shard size
 Shard size (mm)
 Shard tilt
+Shards
 Share of frame
 Shared
 Sharp
 Sharp colours
 Sharpen
 Shatter
+Shatter burst
 Sheet
 Sheet width (mm)
 Shift per row
 Shift x
 Shift y
+Shine
 Short waves
 Show
 Show points
@@ -1731,6 +1742,7 @@ Speed jitter
 Speed max
 Speed min
 Speed ramp
+Speed spread
 Speed variance
 Sphere
 Spherize
@@ -1769,6 +1781,7 @@ Start
 Start angle
 Start colour
 Start frequency
+Start radius
 Start size
 Start thickness
 Start x
@@ -1912,6 +1925,7 @@ Trim right
 Trim top
 Tritone
 True peak
+Tumble
 Tungsten
 Turbulence
 Turbulence amount

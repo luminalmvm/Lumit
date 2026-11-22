@@ -33257,5 +33257,45 @@
   "fxSoftPastelSatin": "Soft pastel satin",
   "@fxSoftPastelSatin": {
     "description": "Effect presets: a Holographic foil look, pale wide bands on soft satin metal."
+  },
+  "fxShatterBurst": "Shatter burst",
+  "@fxShatterBurst": {
+    "description": "Effect name: shards of glass flying out of a centre toward the viewer."
+  },
+  "fxDisperse": "Disperse",
+  "@fxDisperse": {
+    "description": "Effect controls: a control on Shatter burst, how far the shards have flown; key it from 0 to 100."
+  },
+  "fxSpeedSpread": "Speed spread",
+  "@fxSpeedSpread": {
+    "description": "Effect controls: a control on Shatter burst, how much faster the nearest layer of shards flies than the farthest."
+  },
+  "fxShards": "Shards",
+  "@fxShards": {
+    "description": "Effect controls: a heading on Shatter burst over the shards' size, number and shape."
+  },
+  "fxShardSize": "Shard size",
+  "@fxShardSize": {
+    "description": "Effect controls: a control on Shatter burst, how big a shard is before it flies."
+  },
+  "fxGap": "Gap",
+  "@fxGap": {
+    "description": "Effect controls: a control on Shatter burst, how far each shard is shrunk from its neighbours."
+  },
+  "fxTumble": "Tumble",
+  "@fxTumble": {
+    "description": "Effect controls: a control on Shatter burst, how fast the shards turn over, in turns a second."
+  },
+  "fxBodyOpacity": "Body opacity",
+  "@fxBodyOpacity": {
+    "description": "Effect controls: a control on Shatter burst, how opaque the glass of a shard is."
+  },
+  "fxShine": "Shine",
+  "@fxShine": {
+    "description": "Effect controls: a control on Shatter burst, how bright the flash and the rim of each shard are."
+  },
+  "fxFadeFrom": "Fade from",
+  "@fxFadeFrom": {
+    "description": "Effect controls: a control on Shatter burst, where in Disperse the shards start to fade out."
   }
 }

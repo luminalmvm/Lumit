@@ -17122,3 +17122,99 @@ fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
         }
     }
 }
+
+/// Shatter burst: the GPU picks the same shards as the CPU oracle and draws
+/// them alike, at rest, dispersed, flat and thick, over the picture and alone.
+/// A pixel right on a shard's edge may land on the other side of it in one
+/// path, so a few may differ; nearly all must agree.
+#[test]
+fn wgsl_shatter_burst_matches_the_cpu_oracle() {
+    use lumit_core::fx::effects::shatter_burst::{self as sb, ShatterBurst};
+    use lumit_core::fx::params::Params;
+    use lumit_core::fx::registry::EffectMetadata;
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (64u32, 48u32);
+    let img = corpus(w, h);
+    let mut base = ShatterBurst::read(Params::EMPTY);
+    base.centre_x = 30.0;
+    base.centre_y = 22.0;
+    base.start_radius = 20.0;
+    base.shard_size = 6.0;
+    base.refraction = 3.0;
+    let cases = [
+        base,
+        ShatterBurst {
+            disperse: 40.0,
+            depth: 0.0,
+            ..base
+        },
+        ShatterBurst {
+            disperse: 25.0,
+            depth: 4.0,
+            gap: 10.0,
+            composite_on_original: false,
+            ..base
+        },
+        ShatterBurst {
+            disperse: 90.0,
+            layers: 4,
+            seed: 9,
+            mix: 60.0,
+            ..base
+        },
+    ];
+    for (n, case) in cases.iter().enumerate() {
+        let p = case.packed(Params::EMPTY);
+        let mut cpu = img.clone();
+        sb::shatter_burst(&mut cpu, w, h, &p);
+        let op = super::shatter_burst::ShatterBurstOp {
+            centre: p.centre,
+            disperse: p.disperse,
+            start_radius: p.start_radius,
+            size: p.size,
+            density: p.density,
+            layers: p.layers,
+            speed: p.speed,
+            spread: p.spread,
+            gap: p.gap,
+            stretch: p.stretch,
+            jagged: p.jagged,
+            turns: p.turns,
+            depth: p.depth,
+            colour: p.colour,
+            colour_2: p.colour_2,
+            edge: p.edge,
+            edge_width: p.edge_width,
+            body: p.body,
+            shine: p.shine,
+            light: p.light,
+            refraction: p.refraction,
+            fade_from: p.fade_from,
+            seed: p.seed,
+            composite: p.composite,
+            mix: p.mix,
+        };
+        let tex = upload_linear_f32(&ctx, &img, w, h);
+        let out = fx.shatter_burst(&ctx, &tex, w, h, &op);
+        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        let off = cpu
+            .chunks_exact(4)
+            .zip(gpu.chunks_exact(4))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| (x - y).abs() > 1e-2))
+            .count();
+        eprintln!("shatter burst case {n}: {off} of {} pixels differ", w * h);
+        assert!(
+            off * 100 <= (w * h) as usize,
+            "case {n}: {off} pixels differ"
+        );
+        // Case 3 has flown out of the frame and faded.
+        assert!(cpu != img || n == 3, "case {n} drew nothing");
+        let again =
+            readback_linear_f32(&ctx, &fx.shatter_burst(&ctx, &tex, w, h, &op), w, h).unwrap();
+        assert_eq!(gpu, again, "case {n}: GPU shatter burst must be bit-stable");
+    }
+}

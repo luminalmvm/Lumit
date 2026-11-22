@@ -79,6 +79,7 @@ mod gpufx_light_leak;
 mod gpufx_luma_fade;
 mod gpufx_move;
 mod gpufx_particulate;
+mod gpufx_shatter_burst;
 mod gpufx_slices;
 mod gpufx_srgb_curve;
 mod gpufx_timewarp;

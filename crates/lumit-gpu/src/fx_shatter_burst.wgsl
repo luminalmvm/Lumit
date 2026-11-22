@@ -1,0 +1,233 @@
+// Shatter burst: glass shards flying out of a centre, in layers that are the
+// same Voronoi pattern zoomed about it. Mirrors
+// lumit_core::fx::effects::shatter_burst op for op; the shards are picked by
+// whole-number hashes, so both paths pick the same ones.
+
+struct Params {
+    centre: vec2<f32>,
+    disperse: f32,
+    start_radius: f32,
+    size: f32,
+    density: f32,
+    layers: u32,
+    speed: f32,
+    spread: f32,
+    gap: f32,
+    stretch: f32,
+    turns: f32,
+    depth: f32,
+    edge_width: f32,
+    body: f32,
+    shine: f32,
+    colour: vec4<f32>,
+    colour_2: vec4<f32>,
+    edge: vec4<f32>,
+    light: vec4<f32>,
+    refraction: f32,
+    fade_from: f32,
+    seed: u32,
+    composite: u32,
+    mix_amt: f32,
+    jagged: f32,
+    _p1: f32,
+    _p2: f32,
+};
+
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var orig: texture_2d<f32>;
+@group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var<uniform> p: Params;
+@group(0) @binding(4) var matte: texture_2d<f32>;
+
+const TAU: f32 = 6.28318530718;
+
+fn pcg(v: u32) -> u32 {
+    let s = v * 747796405u + 2891336453u;
+    let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+fn rnd(g: vec2<i32>, k: u32, n: u32) -> f32 {
+    let h = pcg(pcg(pcg(pcg(p.seed ^ (k * 0x9E3779B9u)) ^ bitcast<u32>(g.x)) ^ bitcast<u32>(g.y)) ^ n);
+    return f32(h >> 8u) / 16777216.0;
+}
+
+fn site(g: vec2<i32>, k: u32) -> vec2<f32> {
+    return vec2<f32>(f32(g.x) + 0.1 + 0.8 * rnd(g, k, 0u), f32(g.y) + 0.1 + 0.8 * rnd(g, k, 1u));
+}
+
+fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32) -> f32 {
+    var e = 1e9;
+    for (var j = -2; j <= 2; j++) {
+        for (var i = -2; i <= 2; i++) {
+            if (i == 0 && j == 0) {
+                continue;
+            }
+            let n = site(g + vec2<i32>(i, j), k);
+            let d = n - s;
+            let l = sqrt(d.x * d.x + d.y * d.y);
+            let m = (s + n) * 0.5 - x;
+            e = min(e, (m.x * d.x + m.y * d.y) / l);
+        }
+    }
+    return e;
+}
+
+fn sstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = clamp((x - a) / (b - a), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+fn sgn(x: f32) -> f32 {
+    return select(1.0, -1.0, x < 0.0);
+}
+
+// == cpu::bilinear_edge with Edges None.
+fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
+    let c = clamp(vec2<i32>(x, y), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
+    let outside = x < 0 || y < 0 || x >= size.x || y >= size.y;
+    return select(textureLoad(src, c, 0), vec4<f32>(0.0), outside);
+}
+
+fn behind(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
+    let fx = sx - 0.5;
+    let fy = sy - 0.5;
+    let x0 = floor(fx);
+    let y0 = floor(fy);
+    let tx = fx - x0;
+    let ty = fy - y0;
+    let x0i = i32(x0);
+    let y0i = i32(y0);
+    let top = tap(x0i, y0i, size) * (1.0 - tx) + tap(x0i + 1, y0i, size) * tx;
+    let bottom = tap(x0i, y0i + 1, size) * (1.0 - tx) + tap(x0i + 1, y0i + 1, size) * tx;
+    return top * (1.0 - ty) + bottom * ty;
+}
+
+// Colour in the shade, Colour 2 in the light.
+fn warm(v: f32) -> vec3<f32> {
+    let t = clamp(v, 0.0, 1.0);
+    return p.colour.rgb + (p.colour_2.rgb - p.colour.rgb) * t;
+}
+
+struct Hit {
+    rgb: vec3<f32>,
+    a: f32,
+};
+
+fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: vec2<f32>, stretch: f32, sq: f32, shrink: f32) -> f32 {
+    let da = (d.x * a.x + d.y * a.y) / stretch;
+    let db = (d.x * b.x + d.y * b.y) / sq;
+    let x = vec2<f32>(s.x + (a.x * da + b.x * db) / shrink, s.y + (a.y * da + b.y * db) / shrink);
+    let cut_a = TAU * rnd(g, k, 7u);
+    let cut_n = vec2<f32>(cos(cut_a), sin(cut_a));
+    let cut_at = (rnd(g, k, 8u) - 0.5) * 0.4 + (1.0 - p.jagged) * 2.0;
+    let cut = cut_at - ((x.x - s.x) * cut_n.x + (x.y - s.y) * cut_n.y);
+    return min(inside(x, s, g, k), cut) * (shrink * min(sq, 1.0));
+}
+
+// == shatter_burst::layer.
+fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
+    var none: Hit;
+    none.rgb = vec3<f32>(0.0);
+    none.a = 0.0;
+    let size = p.size;
+    let kf = f32(k);
+    let off = vec2<f32>(kf * 37.0, kf * 11.0);
+    let q = vec2<f32>((pos.x - p.centre.x) / (z * size) + off.x, (pos.y - p.centre.y) / (z * size) + off.y);
+    let gq = vec2<i32>(i32(floor(q.x)), i32(floor(q.y)));
+    var best = 1e9;
+    var s = vec2<f32>(0.0);
+    var g = vec2<i32>(0);
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let c = gq + vec2<i32>(i, j);
+            let si = site(c, k);
+            let d = (si.x - q.x) * (si.x - q.x) + (si.y - q.y) * (si.y - q.y);
+            if (d < best) {
+                best = d;
+                s = si;
+                g = c;
+            }
+        }
+    }
+    let home = vec2<f32>((s.x - off.x) * size, (s.y - off.y) * size);
+    if (sqrt(home.x * home.x + home.y * home.y) > p.start_radius || rnd(g, k, 5u) >= p.density) {
+        return none;
+    }
+    let r0 = rnd(g, k, 2u);
+    let r1 = rnd(g, k, 3u);
+    let r2 = rnd(g, k, 4u);
+    let ax = TAU * r0;
+    let a = vec2<f32>(cos(ax), sin(ax));
+    let b = vec2<f32>(-a.y, a.x);
+    let turn = r1 + p.turns * (0.5 + r2);
+    let th = TAU * (turn - floor(turn));
+    let tilt = cos(th);
+    let st = sin(th);
+    let stretch = 1.0 - p.stretch * r2;
+    let sq = max(abs(tilt) * stretch, 0.04);
+    let shrink = max(1.0 - p.gap, 0.05);
+    let d = q - s;
+    let face = test_at(d, s, g, k, a, b, stretch, sq, shrink);
+    let back = sgn(tilt) * st * p.depth / (z * size);
+    let side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, k, a, b, stretch, sq, shrink);
+    let px_per = z * size;
+    if (face <= 0.0 && side <= 0.0) {
+        return none;
+    }
+    let nn = vec3<f32>(b.x * st, b.y * st, abs(tilt));
+    let nl = sqrt(nn.x * nn.x + nn.y * nn.y + nn.z * nn.z);
+    let n = nn / nl;
+    let l = p.light.xyz;
+    let nd = n.x * l.x + n.y * l.y + n.z * l.z;
+    let diffuse = max(nd, 0.0);
+    let rz = 2.0 * nd * n.z - l.z;
+    let flash = pow(max(rz, 0.0), 24.0);
+    let fresnel = 1.0 - abs(tilt);
+    let mixr = rnd(g, k, 6u);
+    let tint = warm(mixr);
+    var h: Hit;
+    if (face > 0.0) {
+        let toward = sgn(b.x * l.x + b.y * l.y);
+        let across = clamp(0.5 + (d.x * b.x + d.y * b.y) / max(0.5 * sq, 0.05) * 0.5 * toward, 0.0, 1.0);
+        let body = warm(across * (0.3 + 0.7 * diffuse) + 0.3 * (mixr - 0.5));
+        let lit = 0.45 + 0.9 * diffuse;
+        let under = behind(pos.x + n.x * p.refraction, pos.y + n.y * p.refraction, size2);
+        let rim = 1.0 - sstep(0.0, max(p.edge_width, 0.01), face * px_per);
+        let bright = 1.0 + p.shine * (0.5 + diffuse);
+        let cover = sstep(0.0, 1.0, face * px_per);
+        let alpha = (p.body + (1.0 - p.body) * max(rim, flash)) * cover;
+        let glass = body * lit + under.rgb * 0.2 + (p.edge.rgb * fresnel * 0.5 + vec3<f32>(flash)) * p.shine;
+        h.rgb = (glass + (p.edge.rgb * bright - glass) * rim) * alpha;
+        h.a = alpha;
+    } else {
+        let cover = sstep(0.0, 1.0, side * px_per);
+        h.rgb = tint * 0.35 * (0.4 + diffuse) * cover;
+        h.a = cover * max(p.body, 0.6);
+    }
+    return h;
+}
+
+@compute @workgroup_size(8, 8)
+fn shatter_burst(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let size2 = vec2<i32>(textureDimensions(src));
+    let xy = vec2<i32>(gid.xy);
+    if (xy.x >= size2.x || xy.y >= size2.y) {
+        return;
+    }
+    let pos = vec2<f32>(xy) + vec2<f32>(0.5);
+    var out = vec4<f32>(0.0);
+    let fade = 1.0 - sstep(p.fade_from, 1.0, p.disperse);
+    let last = f32(max(p.layers, 2u) - 1u);
+    for (var k = 0u; k < p.layers; k++) {
+        let rate = 1.0 + p.spread * 2.0 * f32(k) / last;
+        let z = exp(p.disperse * p.speed * rate);
+        let h = layer(pos, k, z, size2);
+        let a = h.a * fade;
+        out = vec4<f32>(h.rgb * fade + out.rgb * (1.0 - a), a + out.a * (1.0 - a));
+    }
+    let o = textureLoad(src, xy, 0);
+    let under = select(0.0, 1.0 - out.a, p.composite != 0u);
+    let res = out + o * under;
+    textureStore(dst, xy, o + (res - o) * p.mix_amt);
+}

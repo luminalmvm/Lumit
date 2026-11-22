@@ -2286,6 +2286,17 @@ Map<String, String> get _built => {
       // Light leak, and its looks.
       "Light leak": l10n.fxLightLeak,
       "Film burn": l10n.fxFilmBurn,
+      // Shatter burst.
+      "Shatter burst": l10n.fxShatterBurst,
+      "Disperse": l10n.fxDisperse,
+      "Speed spread": l10n.fxSpeedSpread,
+      "Shards": l10n.fxShards,
+      "Shard size": l10n.fxShardSize,
+      "Gap": l10n.fxGap,
+      "Tumble": l10n.fxTumble,
+      "Body opacity": l10n.fxBodyOpacity,
+      "Shine": l10n.fxShine,
+      "Fade from": l10n.fxFadeFrom,
       // Flicker's looks.
       "Neon tube": l10n.fxNeonTube,
       "Failing light": l10n.fxFailingLight,

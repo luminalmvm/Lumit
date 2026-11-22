@@ -6893,6 +6893,14 @@ fn every_parameter_declares_a_unit() {
             ("particulate", "ground_height"),
             ("particulate", "flock_radius"),
             ("particulate", "spark_speed"),
+            // Shatter burst: its centre and every size a shard has.
+            ("shatter_burst", "centre_x"),
+            ("shatter_burst", "centre_y"),
+            ("shatter_burst", "start_radius"),
+            ("shatter_burst", "shard_size"),
+            ("shatter_burst", "depth"),
+            ("shatter_burst", "edge_width"),
+            ("shatter_burst", "refraction"),
             // Grid: every length in a lattice — the gaps between
             // cells, where its centre sits, how far a cell may wander, and the
             // disc a point is drawn as, and Lines' grid size, corner and line

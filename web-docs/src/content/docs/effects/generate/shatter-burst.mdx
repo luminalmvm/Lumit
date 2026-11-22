@@ -1,0 +1,120 @@
+---
+title: Shatter burst
+description: "Throws shards of glass out of a centre toward the viewer."
+---
+
+import Compare from "../../../../components/Compare.astro";
+
+Shatter burst is a **Generate** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+<Compare label="Shatter burst" category="generate" slug="shatter-burst" />
+
+{/* END GENERATED */}
+
+## What it does
+
+A ball of glass shards bursts out of **Centre** toward the viewer, as in a game's hit effect:
+the shards fly apart, grow as they come near, tumble, catch the light and fade. Key
+**Disperse** from 0 to 100 and the burst plays.
+
+The shards are drawn in up to four **Layers**, each flying at its own speed, which gives the
+burst its depth. However far they fly, a frame takes the same time.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Centre X** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
+| **Centre Y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
+| **Disperse** | Slider | 0 to 100; up to 200 | 0 | Per cent |
+| **Start radius** | Slider | 0 to 2000; higher | 160 | Pixels at composition size |
+| **Speed** | Slider | 0 to 10; up to 20 | 3 | - |
+| **Layers** | Slider, whole numbers | 1 to 4 | 3 | - |
+| **Speed spread** | Slider | 0 to 100; up to 400 | 60 | Per cent |
+| **Shard size** | Slider | 4 to 400; down to 1 and higher | 26 | Pixels at composition size |
+| **Density** | Slider | 0 to 100 | 55 | Per cent |
+| **Gap** | Slider | 0 to 90; up to 95 | 35 | Per cent |
+| **Stretch** | Slider | 0 to 100; up to 95 | 50 | Per cent |
+| **Jagged** | Slider | 0 to 100 | 70 | Per cent |
+| **Tumble** | Slider | 0 to 10; higher | 1.5 | - |
+| **Depth** | Slider | 0 to 100; higher | 6 | Pixels at composition size |
+| **Colour** | Colour | Each channel 0 to 4, scene-linear | 0.55, 0.03, 0, 1 | - |
+| **Colour 2** | Colour | Each channel 0 to 4, scene-linear | 1, 0.45, 0.02, 1 | - |
+| **Edge colour** | Colour | Each channel 0 to 4, scene-linear | 1, 0.8, 0.25, 1 | - |
+| **Edge width** | Slider | 0 to 20; higher | 3 | Pixels at composition size |
+| **Body opacity** | Slider | 0 to 100 | 70 | Per cent |
+| **Shine** | Slider | 0 to 400; higher | 120 | Per cent |
+| **Light angle** | Dial | Any angle; snaps every 15° while a modifier is held | -45° | Degrees |
+| **Refraction** | Slider | 0 to 100; higher | 12 | Pixels at composition size |
+| **Fade from** | Slider | 0 to 100 | 80 | Per cent |
+| **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Composite on original** | Checkbox | On or off | On | - |
+| **Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Shard size**, **Density**, **Gap**, **Stretch**, **Jagged**, **Tumble** and **Depth** are under the **Shards** heading.
+- **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Shine**, **Light angle** and **Refraction** are under the **Glass** heading.
+- **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
+
+{/* END GENERATED */}
+
+## What each control does
+
+### The burst
+
+- **Centre** is where the shards fly out of. Drag it in the Viewer.
+- **Disperse** is how far the shards have flown. Key it from 0 to 100 over the burst; an eased
+  key makes them slow down as they go.
+- **Start radius** is how big the ball of shards is before it bursts.
+- **Speed** is how far they fly by Disperse 100. Each step of Speed makes them about three
+  times as big and as far out.
+- **Layers** and **Speed spread**: the shards fly in layers, the nearest one faster than the
+  farthest by Speed spread, so the burst has depth. Two layers at different speeds, as a star
+  burst is made, already look three-dimensional.
+- **Fade from** is where in Disperse the shards start to fade; they are gone at 100.
+
+### Shards
+
+- **Shard size** is how big a shard is before it flies, and **Density** how many of them
+  there are.
+- **Gap** shrinks each shard away from its neighbours, so they are pieces rather than a
+  mosaic.
+- **Stretch** makes some shards thinner, for slivers.
+- **Jagged** cuts each shard along a line of its own, for broken edges and sharp points.
+- **Tumble** is how fast the shards turn over, in turns a second. A shard turning edge-on
+  narrows to a line and widens again.
+- **Depth** is how thick a shard is: its side shows, darker, as it tips, like a piece of
+  extruded glass. At 0 the shards are flat.
+
+### Glass
+
+- The glass goes from **Colour** in the shade to **Colour 2** in the light, each shard a little
+  off from the next.
+- **Edge colour** and **Edge width** make the bright rim along a shard's edges, as light
+  running through the thickness of the glass.
+- **Body opacity** is how see-through the glass is. The rim and the flash are always solid.
+- **Shine** is how bright the flash is when a shard's face meets the light, and the rim.
+- **Light angle** is where the light comes from.
+- **Refraction** bends the picture seen through a shard.
+- **Composite on original**: on, the shards fly over the layer's picture; off, they are all
+  there is, for a shard layer to blend over others.
+- **Seed** picks another pattern of shards.
+
+Glow and Chromatic aberration on top give the shards their halo and coloured fringes.
+
+## Related
+
+- [Particulate](/effects/generate/particulate/)
+- [Glow](/effects/stylise/glow/)
+- [Chromatic aberration](/effects/distortion/chromatic-aberration/)
+- [Generate](/effects/#generate)
+- [Effects](/use/effects/)
