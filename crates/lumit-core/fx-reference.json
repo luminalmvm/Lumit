@@ -15763,6 +15763,17 @@
           "hard_min": 0.0
         },
         {
+          "id": "hollow",
+          "label": "Hollow",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "speed",
           "label": "Speed",
           "kind": "float",

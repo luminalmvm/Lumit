@@ -29,7 +29,7 @@ struct Params {
     composite: u32,
     mix_amt: f32,
     jagged: f32,
-    _p1: f32,
+    hollow: f32,
     _p2: f32,
 };
 
@@ -151,7 +151,8 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         }
     }
     let home = vec2<f32>((s.x - off.x) * size, (s.y - off.y) * size);
-    if (sqrt(home.x * home.x + home.y * home.y) > p.start_radius || rnd(g, k, 5u) >= p.density) {
+    let reach = sqrt(home.x * home.x + home.y * home.y);
+    if (reach > p.start_radius || reach < p.hollow * p.start_radius || rnd(g, k, 5u) >= p.density) {
         return none;
     }
     let r0 = rnd(g, k, 2u);

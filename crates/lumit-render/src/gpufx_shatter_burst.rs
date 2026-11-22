@@ -17,6 +17,7 @@ pub(crate) fn op(s: &ShatterBurstParams) -> ShatterBurstOp {
         centre: s.centre,
         disperse: s.disperse,
         start_radius: s.start_radius,
+        hollow: s.hollow,
         size: s.size,
         density: s.density,
         layers: s.layers,

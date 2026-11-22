@@ -17156,6 +17156,7 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             disperse: 25.0,
             depth: 4.0,
             gap: 10.0,
+            hollow: 40.0,
             composite_on_original: false,
             ..base
         },
@@ -17175,6 +17176,7 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             centre: p.centre,
             disperse: p.disperse,
             start_radius: p.start_radius,
+            hollow: p.hollow,
             size: p.size,
             density: p.density,
             layers: p.layers,
@@ -17207,6 +17209,17 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| (x - y).abs() > 1e-2))
             .count();
         eprintln!("shatter burst case {n}: {off} of {} pixels differ", w * h);
+        if let Some((i, (a, b))) = cpu
+            .chunks_exact(4)
+            .zip(gpu.chunks_exact(4))
+            .enumerate()
+            .find(|(_, (a, b))| a.iter().zip(*b).any(|(x, y)| (x - y).abs() > 1e-2))
+        {
+            eprintln!(
+                "first at {i}: cpu {a:?} gpu {b:?} img {:?}",
+                &img[i * 4..i * 4 + 4]
+            );
+        }
         assert!(
             off * 100 <= (w * h) as usize,
             "case {n}: {off} pixels differ"

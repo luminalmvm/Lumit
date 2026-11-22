@@ -2288,6 +2288,7 @@ Map<String, String> get _built => {
       "Film burn": l10n.fxFilmBurn,
       // Shatter burst.
       "Shatter burst": l10n.fxShatterBurst,
+      "Hollow": l10n.fxHollow,
       "Disperse": l10n.fxDisperse,
       "Speed spread": l10n.fxSpeedSpread,
       "Shards": l10n.fxShards,

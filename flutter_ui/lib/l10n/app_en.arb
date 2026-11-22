@@ -33297,5 +33297,9 @@
   "fxFadeFrom": "Fade from",
   "@fxFadeFrom": {
     "description": "Effect controls: a control on Shatter burst, where in Disperse the shards start to fade out."
+  },
+  "fxHollow": "Hollow",
+  "@fxHollow": {
+    "description": "Effect controls: a control on Shatter burst, how much of the middle of the ball of shards is empty, so the burst opens up in the middle."
   }
 }

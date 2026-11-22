@@ -107,6 +107,19 @@ pub struct ShatterBurst {
     )]
     pub start_radius: f32,
 
+    /// How much of the middle of that ball is empty, per cent of it: the
+    /// shards that would fly straight at the eye, gone, so the burst opens
+    /// up in the middle as it spreads.
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub hollow: f32,
+
     /// How fast the shards fly at Disperse 100: they grow by e to this power.
     #[slider(
         min = 0.0,
@@ -312,6 +325,8 @@ pub struct ShatterBurstParams {
     /// 0..2: Disperse as a fraction.
     pub disperse: f32,
     pub start_radius: f32,
+    /// 0..1 of Start radius.
+    pub hollow: f32,
     pub size: f32,
     pub density: f32,
     pub layers: u32,
@@ -363,6 +378,7 @@ impl ShatterBurst {
             centre: [self.centre_x, self.centre_y],
             disperse: (self.disperse / 100.0).clamp(0.0, 2.0),
             start_radius: self.start_radius.max(0.0),
+            hollow: (self.hollow / 100.0).clamp(0.0, 1.0),
             size: self.shard_size.max(1.0),
             density: (self.density / 100.0).clamp(0.0, 1.0),
             layers: (self.layers.clamp(1, MAX_LAYERS as i32)) as u32,
@@ -488,9 +504,12 @@ fn layer(
             }
         }
     }
-    // Only the shards that start inside Start radius, Density of them.
+    // Only the shards that start inside Start radius and out of Hollow,
+    // Density of them.
     let home = [(s[0] - off[0]) * size, (s[1] - off[1]) * size];
-    if (home[0] * home[0] + home[1] * home[1]).sqrt() > p.start_radius
+    let reach = (home[0] * home[0] + home[1] * home[1]).sqrt();
+    if reach > p.start_radius
+        || reach < p.hollow * p.start_radius
         || rnd(g, k, 5, p.seed) >= p.density
     {
         return NONE;
@@ -683,6 +702,15 @@ mod tests {
         let img = render(fresh());
         assert!(coverage(&img, 0.0, 16.0) > 50.0, "shards in the ball");
         assert_eq!(coverage(&img, 40.0, 100.0), 0.0, "none outside it");
+    }
+
+    #[test]
+    fn hollow_empties_the_middle() {
+        let mut s = fresh();
+        s.hollow = 60.0;
+        let img = render(s);
+        assert_eq!(coverage(&img, 0.0, 9.0), 0.0, "nothing in the middle");
+        assert!(coverage(&img, 16.0, 24.0) > 20.0, "shards round it");
     }
 
     #[test]

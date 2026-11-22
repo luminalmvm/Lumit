@@ -861,6 +861,7 @@ Hold
 Hold frame
 Hold off
 Hole bevel depth
+Hollow
 Hologram
 Holographic foil
 Horizontal
