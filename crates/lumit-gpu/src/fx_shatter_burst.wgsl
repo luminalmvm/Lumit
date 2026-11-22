@@ -198,7 +198,7 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     let nd = n.x * l.x + n.y * l.y + n.z * l.z;
     let diffuse = max(nd, 0.0);
     let rz = 2.0 * nd * n.z - l.z;
-    let flash = pow(max(rz, 0.0), 10.0);
+    let flash = pow(max(rz, 0.0), 16.0);
     let fresnel = 1.0 - abs(tilt);
     let mixr = rnd(g, k, 6u);
     let tint = warm(mixr);
@@ -207,7 +207,7 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let toward = sgn(b.x * l.x + b.y * l.y);
         let across = clamp(0.5 + (d.x * b.x + d.y * b.y) / max(0.5 * sq, 0.05) * 0.5 * toward, 0.0, 1.0);
         let body = warm(across * (0.3 + 0.7 * diffuse) + 0.3 * (mixr - 0.5));
-        let lit = 0.45 + 0.9 * diffuse;
+        let lit = 0.35 + 0.75 * diffuse;
         let under = behind(pos.x + n.x * p.refraction, pos.y + n.y * p.refraction, size2);
         let ll = max(sqrt(l.x * l.x + l.y * l.y), 1e-6);
         let facing = clamp((face_hit.y * l.x + face_hit.z * l.y) / ll, 0.0, 1.0);
@@ -215,7 +215,7 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let bright = 1.0 + p.shine * (0.5 + diffuse);
         let cover = sstep(0.0, 1.0, face * px_per);
         let alpha = (p.body + (1.0 - p.body) * max(rim, flash)) * cover;
-        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.25 + flash) * p.shine;
+        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine;
         h.rgb = (glass + (p.edge.rgb * bright - glass) * rim) * alpha;
         h.a = alpha;
     } else {

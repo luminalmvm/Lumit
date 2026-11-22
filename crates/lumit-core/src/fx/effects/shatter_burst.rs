@@ -576,7 +576,7 @@ fn layer(
     let diffuse = nd.max(0.0);
     // The light reflected about the normal, against the eye (0, 0, 1).
     let rz = 2.0 * nd * n[2] - l[2];
-    let flash = rz.max(0.0).powf(10.0);
+    let flash = rz.max(0.0).powf(16.0);
     let fresnel = 1.0 - tilt.abs();
     let mixr = rnd(g, k, 6, p.seed);
     // Colour in the shade, Colour 2 in the light, each shard a little off.
@@ -590,7 +590,7 @@ fn layer(
         let toward = sgn(b[0] * l[0] + b[1] * l[1]);
         let across = (0.5 + dot(d, b) / (0.5 * sq).max(0.05) * 0.5 * toward).clamp(0.0, 1.0);
         let body = warm(across * (0.3 + 0.7 * diffuse) + 0.3 * (mixr - 0.5));
-        let lit = 0.45 + 0.9 * diffuse;
+        let lit = 0.35 + 0.75 * diffuse;
         let under = behind(pos[0] + n[0] * p.refraction, pos[1] + n[1] * p.refraction);
         // The rim is lit where the edge faces the light.
         let ll = (l[0] * l[0] + l[1] * l[1]).sqrt().max(1e-6);
@@ -602,7 +602,7 @@ fn layer(
         let alpha = (p.body + (1.0 - p.body) * rim.max(flash)) * cover;
         let rgb = [0, 1, 2].map(|c| {
             let glass =
-                body[c] * lit + under[c] * 0.2 + p.edge[c] * (fresnel * 0.25 + flash) * p.shine;
+                body[c] * lit + under[c] * 0.2 + p.edge[c] * (fresnel * 0.08 + flash) * p.shine;
             (glass + (p.edge[c] * bright - glass) * rim) * alpha
         });
         Hit { rgb, a: alpha }
