@@ -158,6 +158,7 @@ Bevel and emboss
 Bevel depth
 Bevel from alpha
 Bevel height (µm)
+Bevel inset
 Bevel segments
 Bevel style
 Bevel width (mm)
@@ -281,6 +282,7 @@ Chromatic aberration
 Chrome
 Circle
 Clamp
+Clarity
 Clean black
 Clean white
 Clear
@@ -855,6 +857,7 @@ Highlight range
 Highlight saturation
 Highlight threshold
 Highlight tonal width
+Highlight width
 Highlights
 Hit
 Hold

@@ -33,6 +33,11 @@ pub struct ShatterBurstOp {
     pub shine: f32,
     pub light: [f32; 3],
     pub refraction: f32,
+    pub highlight: f32,
+    pub highlight_width: f32,
+    pub bevel: f32,
+    pub bevel_inset: f32,
+    pub clarity: f32,
     pub fade_from: f32,
     pub seed: u32,
     pub composite: bool,
@@ -68,7 +73,11 @@ struct Params {
     mix_amt: f32,
     jagged: f32,
     hollow: f32,
-    _pad: f32,
+    highlight: f32,
+    highlight_width: f32,
+    bevel: f32,
+    bevel_inset: f32,
+    clarity: f32,
 }
 
 pub(super) type LazyShatterBurst = OnceLock<wgpu::ComputePipeline>;
@@ -134,7 +143,11 @@ impl FxEngine {
             mix_amt: op.mix,
             jagged: op.jagged,
             hollow: op.hollow,
-            _pad: 0.0,
+            highlight: op.highlight,
+            highlight_width: op.highlight_width,
+            bevel: op.bevel,
+            bevel_inset: op.bevel_inset,
+            clarity: op.clarity,
         };
         let out = work_texture(ctx, w, h, "fx-shatter-burst-out");
         self.dispatch(ctx, pipeline, src, src, &out, w, h, bytemuck::bytes_of(&p));

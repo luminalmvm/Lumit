@@ -51,6 +51,11 @@ burst its depth. However far they fly, a frame takes the same time.
 | **Shine** | Slider | 0 to 400; higher | 120 | Per cent |
 | **Light angle** | Dial | Any angle; snaps every 15° while a modifier is held | -45° | Degrees |
 | **Refraction** | Slider | 0 to 100; higher | 12 | Pixels at composition size |
+| **Highlight** | Slider | 0 to 100; up to 400 | 60 | Per cent |
+| **Highlight width** | Slider | 1 to 50; down to 0.5 and up to 100 | 10 | Per cent |
+| **Bevel** | Slider | 0 to 100; up to 400 | 50 | Per cent |
+| **Bevel inset** | Slider | 0 to 20; higher | 5 | Pixels at composition size |
+| **Clarity** | Slider | 0 to 100 | 40 | Per cent |
 | **Fade from** | Slider | 0 to 100 | 80 | Per cent |
 | **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
 | **Composite on original** | Checkbox | On or off | On | - |
@@ -63,7 +68,7 @@ burst its depth. However far they fly, a frame takes the same time.
 In the Effect Controls panel:
 
 - **Shard size**, **Density**, **Gap**, **Stretch**, **Jagged**, **Tumble** and **Depth** are under the **Shards** heading.
-- **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Shine**, **Light angle** and **Refraction** are under the **Glass** heading.
+- **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Shine**, **Light angle**, **Refraction**, **Highlight**, **Highlight width**, **Bevel**, **Bevel inset** and **Clarity** are under the **Glass** heading.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -110,6 +115,12 @@ In the Effect Controls panel:
   the rim.
 - **Light angle** is where the light comes from.
 - **Refraction** bends the picture seen through a shard.
+- **Highlight** sweeps a sharp band of light across each face as it turns, as a strip light
+  on glass; **Highlight width** is how wide it is, as a share of a shard.
+- **Bevel** draws a second line of light just inside the rim, **Bevel inset** in from the
+  edge, brightest on the side away from the light: the bevelled edge of thick glass.
+- **Clarity** makes the middle of each face clearer than its rim, as glass is thin to look
+  through and thick at its edges.
 - **Composite on original**: on, the shards fly over the layer's picture; off, they are all
   there is, for a shard layer to blend over others.
 - **Seed** picks another pattern of shards.

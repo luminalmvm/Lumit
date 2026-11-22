@@ -54,6 +54,11 @@ pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
             "shine",
             "light_angle",
             "refraction",
+            "highlight",
+            "highlight_width",
+            "bevel",
+            "bevel_inset",
+            "clarity",
         ],
         collapsed: false,
         visible_when: None,
@@ -283,6 +288,65 @@ pub struct ShatterBurst {
     )]
     pub refraction: f32,
 
+    /// A sharp band of light sweeping across each face as it turns, as a
+    /// strip light on glass, per cent.
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 60.0,
+        hard_min = 0.0,
+        hard_max = 400.0,
+        unit = Percent
+    )]
+    pub highlight: f32,
+
+    /// How wide that band is, per cent of a shard.
+    #[slider(
+        label = "Highlight width",
+        min = 1.0,
+        max = 50.0,
+        default = 10.0,
+        hard_min = 0.5,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub highlight_width: f32,
+
+    /// A second line of light just inside the rim, as the bevelled edge of
+    /// a thick piece of glass, per cent.
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 50.0,
+        hard_min = 0.0,
+        hard_max = 400.0,
+        unit = Percent
+    )]
+    pub bevel: f32,
+
+    /// How far inside the edge the bevel line runs, px@comp.
+    #[slider(
+        label = "Bevel inset",
+        min = 0.0,
+        max = 20.0,
+        default = 5.0,
+        hard_min = 0.0,
+        unit = Px
+    )]
+    pub bevel_inset: f32,
+
+    /// How much clearer the middle of a face is than its edges, per cent:
+    /// glass is thin to look through and thick at its rim.
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 40.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub clarity: f32,
+
     /// Where in Disperse the shards start to fade out, per cent; they are
     /// gone at 100.
     #[slider(
@@ -347,6 +411,14 @@ pub struct ShatterBurstParams {
     /// Toward the light, normalised.
     pub light: [f32; 3],
     pub refraction: f32,
+    /// 0..4: the sweeping band's strength, and its width in cells.
+    pub highlight: f32,
+    pub highlight_width: f32,
+    /// 0..4, and the line's distance in from the edge, raster pixels.
+    pub bevel: f32,
+    pub bevel_inset: f32,
+    /// 0..1.
+    pub clarity: f32,
     pub fade_from: f32,
     pub seed: u32,
     pub composite: bool,
@@ -397,6 +469,11 @@ impl ShatterBurst {
             shine: (self.shine / 100.0).max(0.0),
             light: [l[0] / ln, l[1] / ln, l[2] / ln],
             refraction: self.refraction.max(0.0),
+            highlight: (self.highlight / 100.0).clamp(0.0, 4.0),
+            highlight_width: (self.highlight_width / 100.0).max(0.005),
+            bevel: (self.bevel / 100.0).clamp(0.0, 4.0),
+            bevel_inset: self.bevel_inset.max(0.0),
+            clarity: (self.clarity / 100.0).clamp(0.0, 1.0),
             fade_from: (self.fade_from / 100.0).clamp(0.0, 1.0),
             seed: self.seed,
             composite: self.composite_on_original,
@@ -599,10 +676,28 @@ fn layer(
             (1.0 - smoothstep(0.0, p.edge_width.max(0.01), face * px_per)) * (0.2 + 0.8 * facing);
         let bright = 1.0 + p.shine * (0.5 + diffuse);
         let cover = smoothstep(0.0, 1.0, face * px_per);
-        let alpha = (p.body + (1.0 - p.body) * rim.max(flash)) * cover;
+        // Bevel: a second line just inside the rim, brightest on the far side,
+        // where light that came in through the near edge leaves.
+        let inset = face * px_per - p.bevel_inset;
+        let bevel_w = 0.6 + 0.15 * p.bevel_inset;
+        let bevel = p.bevel
+            * (-(inset / bevel_w) * (inset / bevel_w)).exp()
+            * (0.35 + 0.65 * (1.0 - facing))
+            * (0.4 + 0.6 * diffuse);
+        // Highlight: a sharp band sweeping across the face as it turns.
+        let u = dot(d, a) / stretch;
+        let du = (u - 0.6 * st) / p.highlight_width;
+        let sweep = p.highlight * (-(du * du)).exp();
+        // Clarity: the middle of the face clearer than its rim.
+        let deep = (face * px_per / (4.0 * p.edge_width + 8.0)).clamp(0.0, 1.0);
+        let body_a = p.body * (1.0 - p.clarity * deep);
+        let lights = rim.max(flash).max(sweep.min(1.0)).max(bevel.min(1.0));
+        let alpha = (body_a + (1.0 - body_a) * lights) * cover;
         let rgb = [0, 1, 2].map(|c| {
-            let glass =
-                body[c] * lit + under[c] * 0.2 + p.edge[c] * (fresnel * 0.08 + flash) * p.shine;
+            let glass = body[c] * lit
+                + under[c] * 0.2
+                + p.edge[c] * (fresnel * 0.08 + flash) * p.shine
+                + p.edge[c] * (sweep + bevel) * bright;
             (glass + (p.edge[c] * bright - glass) * rim) * alpha
         });
         Hit { rgb, a: alpha }
@@ -719,6 +814,31 @@ mod tests {
         let img = render(fresh());
         assert!(coverage(&img, 0.0, 16.0) > 50.0, "shards in the ball");
         assert_eq!(coverage(&img, 40.0, 100.0), 0.0, "none outside it");
+    }
+
+    #[test]
+    fn clarity_clears_the_middle_and_highlight_and_bevel_add_light() {
+        let sum = |img: &[f32], c: usize| img.chunks_exact(4).map(|px| px[c]).sum::<f32>();
+        let mut s = fresh();
+        s.shard_size = 16.0;
+        s.clarity = 0.0;
+        s.highlight = 0.0;
+        s.bevel = 0.0;
+        let plain = render(s);
+        s.clarity = 100.0;
+        assert!(
+            sum(&render(s), 3) < sum(&plain, 3),
+            "a clearer middle covers less"
+        );
+        s.clarity = 0.0;
+        s.highlight = 200.0;
+        assert!(
+            sum(&render(s), 1) > sum(&plain, 1),
+            "the highlight adds light"
+        );
+        s.highlight = 0.0;
+        s.bevel = 200.0;
+        assert!(sum(&render(s), 1) > sum(&plain, 1), "the bevel adds light");
     }
 
     #[test]

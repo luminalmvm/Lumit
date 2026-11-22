@@ -15972,6 +15972,60 @@
           "hard_min": 0.0
         },
         {
+          "id": "highlight",
+          "label": "Highlight",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "highlight_width",
+          "label": "Highlight width",
+          "kind": "float",
+          "unit": "percent",
+          "default": 10.0,
+          "slider_min": 1.0,
+          "slider_max": 50.0,
+          "hard_min": 0.5,
+          "hard_max": 100.0
+        },
+        {
+          "id": "bevel",
+          "label": "Bevel",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "bevel_inset",
+          "label": "Bevel inset",
+          "kind": "float",
+          "unit": "px",
+          "default": 5.0,
+          "slider_min": 0.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "clarity",
+          "label": "Clarity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 40.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "fade_from",
           "label": "Fade from",
           "kind": "float",
@@ -16096,7 +16150,12 @@
             "body_opacity",
             "shine",
             "light_angle",
-            "refraction"
+            "refraction",
+            "highlight",
+            "highlight_width",
+            "bevel",
+            "bevel_inset",
+            "clarity"
           ],
           "collapsed": false
         }

@@ -30,7 +30,11 @@ struct Params {
     mix_amt: f32,
     jagged: f32,
     hollow: f32,
-    _p2: f32,
+    highlight: f32,
+    highlight_width: f32,
+    bevel: f32,
+    bevel_inset: f32,
+    clarity: f32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -214,8 +218,17 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let rim = (1.0 - sstep(0.0, max(p.edge_width, 0.01), face * px_per)) * (0.2 + 0.8 * facing);
         let bright = 1.0 + p.shine * (0.5 + diffuse);
         let cover = sstep(0.0, 1.0, face * px_per);
-        let alpha = (p.body + (1.0 - p.body) * max(rim, flash)) * cover;
-        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine;
+        let inset = face * px_per - p.bevel_inset;
+        let bevel_w = 0.6 + 0.15 * p.bevel_inset;
+        let bevel = p.bevel * exp(-(inset / bevel_w) * (inset / bevel_w)) * (0.35 + 0.65 * (1.0 - facing)) * (0.4 + 0.6 * diffuse);
+        let u = (d.x * a.x + d.y * a.y) / stretch;
+        let du = (u - 0.6 * st) / p.highlight_width;
+        let sweep = p.highlight * exp(-(du * du));
+        let deep = clamp(face * px_per / (4.0 * p.edge_width + 8.0), 0.0, 1.0);
+        let body_a = p.body * (1.0 - p.clarity * deep);
+        let lights = max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0)));
+        let alpha = (body_a + (1.0 - body_a) * lights) * cover;
+        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel) * bright;
         h.rgb = (glass + (p.edge.rgb * bright - glass) * rim) * alpha;
         h.a = alpha;
     } else {
