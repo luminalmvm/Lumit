@@ -1876,6 +1876,7 @@ Tile centre y
 Tile height
 Tile width
 Tilt
+Tilt range
 Tilt x
 Tilt y
 Time
@@ -1930,6 +1931,7 @@ Trim top
 Tritone
 True peak
 Tumble
+Tumble variation
 Tungsten
 Turbulence
 Turbulence amount

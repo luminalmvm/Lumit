@@ -17165,11 +17165,17 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             layers: 4,
             seed: 9,
             mix: 60.0,
+            tilt_range: 40.0,
+            spin: 90.0,
+            reflection: 150.0,
             ..base
         },
     ];
     for (n, case) in cases.iter().enumerate() {
-        let p = case.packed(Params::EMPTY);
+        let mut p = case.packed(Params::EMPTY);
+        // Some time on the clock, so the tumble and the spin show.
+        p.turns = 0.3 * n as f32;
+        p.spin_turns = 0.15 * n as f32;
         let mut cpu = img.clone();
         sb::shatter_burst(&mut cpu, w, h, &p);
         let op = super::shatter_burst::ShatterBurstOp {
@@ -17200,6 +17206,10 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             bevel: p.bevel,
             bevel_inset: p.bevel_inset,
             clarity: p.clarity,
+            reflection: p.reflection,
+            variation: p.variation,
+            tilt_range: p.tilt_range,
+            spin_turns: p.spin_turns,
             fade_from: p.fade_from,
             seed: p.seed,
             composite: p.composite,

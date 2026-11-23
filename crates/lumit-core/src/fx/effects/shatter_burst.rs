@@ -37,6 +37,9 @@ pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
             "stretch",
             "jagged",
             "tumble",
+            "tumble_variation",
+            "tilt_range",
+            "spin",
             "depth",
         ],
         collapsed: false,
@@ -59,6 +62,7 @@ pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
             "bevel",
             "bevel_inset",
             "clarity",
+            "reflection",
         ],
         collapsed: false,
         visible_when: None,
@@ -218,6 +222,36 @@ pub struct ShatterBurst {
     )]
     pub tumble: f32,
 
+    /// How much the shards' turning speeds differ, per cent: 0 turns them all
+    /// alike.
+    #[slider(
+        label = "Tumble variation",
+        min = 0.0,
+        max = 100.0,
+        default = 50.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub tumble_variation: f32,
+
+    /// How far a shard tips, degrees: 180 turns it right over, less rocks it
+    /// to and fro within that angle, 0 keeps it facing the eye.
+    #[slider(
+        label = "Tilt range",
+        min = 0.0,
+        max = 180.0,
+        default = 180.0,
+        hard_min = 0.0,
+        hard_max = 180.0,
+        unit = Degrees
+    )]
+    pub tilt_range: f32,
+
+    /// How fast the shards turn in the picture's plane, degrees a second.
+    #[slider(min = -720.0, max = 720.0, default = 0.0, unit = Degrees)]
+    pub spin: f32,
+
     /// How thick a shard is, px@comp. 0 is a flat shard.
     #[slider(
         min = 0.0,
@@ -340,12 +374,25 @@ pub struct ShatterBurst {
     #[slider(
         min = 0.0,
         max = 100.0,
-        default = 40.0,
+        default = 20.0,
         hard_min = 0.0,
         hard_max = 100.0,
         unit = Percent
     )]
     pub clarity: f32,
+
+    /// How much each face reflects a studio's lights, per cent: a softbox
+    /// from Light angle, a strip overhead and a soft horizon, sliding across
+    /// the face as it turns.
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 60.0,
+        hard_min = 0.0,
+        hard_max = 400.0,
+        unit = Percent
+    )]
+    pub reflection: f32,
 
     /// Where in Disperse the shards start to fade out, per cent; they are
     /// gone at 100.
@@ -419,6 +466,14 @@ pub struct ShatterBurstParams {
     pub bevel_inset: f32,
     /// 0..1.
     pub clarity: f32,
+    /// 0..4.
+    pub reflection: f32,
+    /// 0..1: how much turning speeds differ.
+    pub variation: f32,
+    /// Radians; pi turns right over.
+    pub tilt_range: f32,
+    /// Turns in the plane so far: Spin times the layer time.
+    pub spin_turns: f32,
     pub fade_from: f32,
     pub seed: u32,
     pub composite: bool,
@@ -474,6 +529,10 @@ impl ShatterBurst {
             bevel: (self.bevel / 100.0).clamp(0.0, 4.0),
             bevel_inset: self.bevel_inset.max(0.0),
             clarity: (self.clarity / 100.0).clamp(0.0, 1.0),
+            reflection: (self.reflection / 100.0).clamp(0.0, 4.0),
+            variation: (self.tumble_variation / 100.0).clamp(0.0, 1.0),
+            tilt_range: self.tilt_range.clamp(0.0, 180.0).to_radians(),
+            spin_turns: self.spin / 360.0 * t,
             fade_from: (self.fade_from / 100.0).clamp(0.0, 1.0),
             seed: self.seed,
             composite: self.composite_on_original,
@@ -599,11 +658,21 @@ fn layer(
     let r0 = rnd(g, k, 2, p.seed);
     let r1 = rnd(g, k, 3, p.seed);
     let r2 = rnd(g, k, 4, p.seed);
-    let ax = TAU * r0;
+    let r3 = rnd(g, k, 9, p.seed);
+    // Spin turns the shard's axis in the picture; each shard's speeds are
+    // off the set ones by up to Tumble variation.
+    let spun = r0 + p.spin_turns * (1.0 + p.variation * (2.0 * r3 - 1.0));
+    let ax = TAU * (spun - spun.floor());
     let a = [ax.cos(), ax.sin()];
     let b = [-a[1], a[0]];
-    let turn = r1 + p.turns * (0.5 + r2);
-    let th = TAU * (turn - turn.floor());
+    let turn = r1 + p.turns * (1.0 + p.variation * (2.0 * r2 - 1.0));
+    let full = TAU * (turn - turn.floor());
+    // Under Tilt range a shard rocks within the angle rather than turning over.
+    let th = if p.tilt_range >= std::f32::consts::PI - 1e-4 {
+        full
+    } else {
+        p.tilt_range * full.sin()
+    };
     let tilt = th.cos();
     let st = th.sin();
     // Edge-on a plate is a line: squeezed along b by |cos|, and by Stretch
@@ -691,13 +760,38 @@ fn layer(
         // Clarity: the middle of the face clearer than its rim.
         let deep = (face * px_per / (4.0 * p.edge_width + 8.0)).clamp(0.0, 1.0);
         let body_a = p.body * (1.0 - p.clarity * deep);
-        let lights = rim.max(flash).max(sweep.min(1.0)).max(bevel.min(1.0));
+        // Reflection: the face bends a little, so the studio's lights slide
+        // across it with hard edges as it turns.
+        let ca = dot(d, a) / stretch;
+        let cb = dot(d, b) / sq;
+        let bent = [
+            n[0] + 0.35 * (ca * a[0] + cb * b[0]),
+            n[1] + 0.35 * (ca * a[1] + cb * b[1]),
+            n[2],
+        ];
+        let bl = (bent[0] * bent[0] + bent[1] * bent[1] + bent[2] * bent[2]).sqrt();
+        let nc = [bent[0] / bl, bent[1] / bl, bent[2] / bl];
+        let rv = [
+            2.0 * nc[2] * nc[0],
+            2.0 * nc[2] * nc[1],
+            2.0 * nc[2] * nc[2] - 1.0,
+        ];
+        let key = smoothstep(0.8, 0.86, rv[0] * l[0] + rv[1] * l[1] + rv[2] * l[2]);
+        let top = 0.6 * smoothstep(0.55, 0.62, -rv[1]);
+        let horizon = 0.12 * (1.0 - rv[1].abs());
+        let refl = p.reflection * (key + top + horizon);
+        let lights = rim
+            .max(flash)
+            .max(sweep.min(1.0))
+            .max(bevel.min(1.0))
+            .max(refl.min(1.0));
         let alpha = (body_a + (1.0 - body_a) * lights) * cover;
         let rgb = [0, 1, 2].map(|c| {
             let glass = body[c] * lit
                 + under[c] * 0.2
                 + p.edge[c] * (fresnel * 0.08 + flash) * p.shine
-                + p.edge[c] * (sweep + bevel) * bright;
+                + p.edge[c] * (sweep + bevel) * bright
+                + (0.5 * p.edge[c] + 0.6) * refl;
             (glass + (p.edge[c] * bright - glass) * rim) * alpha
         });
         Hit { rgb, a: alpha }
@@ -839,6 +933,35 @@ mod tests {
         s.highlight = 0.0;
         s.bevel = 200.0;
         assert!(sum(&render(s), 1) > sum(&plain, 1), "the bevel adds light");
+    }
+
+    #[test]
+    fn tilt_range_nought_keeps_them_facing_and_reflection_adds_light() {
+        let (w, h) = (64u32, 64u32);
+        let draw = |p: &ShatterBurstParams| {
+            let mut img = vec![0.0f32; (w * h * 4) as usize];
+            shatter_burst(&mut img, w, h, p);
+            img
+        };
+        let mut s = fresh();
+        s.tilt_range = 0.0;
+        let mut p = s.packed(Params::EMPTY);
+        let still = draw(&p);
+        p.turns = 0.37;
+        assert_eq!(draw(&p), still, "at 0 degrees turning changes nothing");
+        s.tilt_range = 180.0;
+        let mut p = s.packed(Params::EMPTY);
+        let a = draw(&p);
+        p.turns = 0.37;
+        assert_ne!(draw(&p), a, "at 180 degrees they turn");
+        p.spin_turns = 0.2;
+        assert_ne!(draw(&p), a, "spin turns them in the plane");
+        let mut dull = fresh();
+        dull.reflection = 0.0;
+        let mut shiny = fresh();
+        shiny.reflection = 300.0;
+        let sum = |img: &[f32]| img.chunks_exact(4).map(|px| px[1]).sum::<f32>();
+        assert!(sum(&render(shiny)) > sum(&render(dull)));
     }
 
     #[test]

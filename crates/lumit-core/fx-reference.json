@@ -15871,6 +15871,37 @@
           "hard_min": 0.0
         },
         {
+          "id": "tumble_variation",
+          "label": "Tumble variation",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "tilt_range",
+          "label": "Tilt range",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 180.0,
+          "slider_min": 0.0,
+          "slider_max": 180.0,
+          "hard_min": 0.0,
+          "hard_max": 180.0
+        },
+        {
+          "id": "spin",
+          "label": "Spin",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -720.0,
+          "slider_max": 720.0
+        },
+        {
           "id": "depth",
           "label": "Depth",
           "kind": "float",
@@ -16019,11 +16050,22 @@
           "label": "Clarity",
           "kind": "float",
           "unit": "percent",
-          "default": 40.0,
+          "default": 20.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
           "hard_max": 100.0
+        },
+        {
+          "id": "reflection",
+          "label": "Reflection",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
         },
         {
           "id": "fade_from",
@@ -16136,6 +16178,9 @@
             "stretch",
             "jagged",
             "tumble",
+            "tumble_variation",
+            "tilt_range",
+            "spin",
             "depth"
           ],
           "collapsed": false
@@ -16155,7 +16200,8 @@
             "highlight_width",
             "bevel",
             "bevel_inset",
-            "clarity"
+            "clarity",
+            "reflection"
           ],
           "collapsed": false
         }

@@ -42,6 +42,9 @@ burst its depth. However far they fly, a frame takes the same time.
 | **Stretch** | Slider | 0 to 100; up to 95 | 50 | Per cent |
 | **Jagged** | Slider | 0 to 100 | 70 | Per cent |
 | **Tumble** | Slider | 0 to 10; higher | 1.5 | - |
+| **Tumble variation** | Slider | 0 to 100 | 50 | Per cent |
+| **Tilt range** | Slider | 0 to 180 | 180 | Degrees |
+| **Spin** | Slider | -720 to 720; any value by typing | 0 | Degrees |
 | **Depth** | Slider | 0 to 100; higher | 6 | Pixels at composition size |
 | **Colour** | Colour | Each channel 0 to 4, scene-linear | 0.55, 0.03, 0, 1 | - |
 | **Colour 2** | Colour | Each channel 0 to 4, scene-linear | 1, 0.45, 0.02, 1 | - |
@@ -55,7 +58,8 @@ burst its depth. However far they fly, a frame takes the same time.
 | **Highlight width** | Slider | 1 to 50; down to 0.5 and up to 100 | 10 | Per cent |
 | **Bevel** | Slider | 0 to 100; up to 400 | 50 | Per cent |
 | **Bevel inset** | Slider | 0 to 20; higher | 5 | Pixels at composition size |
-| **Clarity** | Slider | 0 to 100 | 40 | Per cent |
+| **Clarity** | Slider | 0 to 100 | 20 | Per cent |
+| **Reflection** | Slider | 0 to 100; up to 400 | 60 | Per cent |
 | **Fade from** | Slider | 0 to 100 | 80 | Per cent |
 | **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
 | **Composite on original** | Checkbox | On or off | On | - |
@@ -67,8 +71,8 @@ burst its depth. However far they fly, a frame takes the same time.
 
 In the Effect Controls panel:
 
-- **Shard size**, **Density**, **Gap**, **Stretch**, **Jagged**, **Tumble** and **Depth** are under the **Shards** heading.
-- **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Shine**, **Light angle**, **Refraction**, **Highlight**, **Highlight width**, **Bevel**, **Bevel inset** and **Clarity** are under the **Glass** heading.
+- **Shard size**, **Density**, **Gap**, **Stretch**, **Jagged**, **Tumble**, **Tumble variation**, **Tilt range**, **Spin** and **Depth** are under the **Shards** heading.
+- **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Shine**, **Light angle**, **Refraction**, **Highlight**, **Highlight width**, **Bevel**, **Bevel inset**, **Clarity** and **Reflection** are under the **Glass** heading.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -100,6 +104,10 @@ In the Effect Controls panel:
 - **Jagged** cuts each shard along a line of its own, for broken edges and sharp points.
 - **Tumble** is how fast the shards turn over, in turns a second. A shard turning edge-on
   narrows to a line and widens again.
+- **Tumble variation** is how much the shards' turning speeds differ: 0 turns them all alike.
+- **Tilt range** is how far a shard tips: 180° turns it right over, less rocks it to and fro
+  within that angle, 0 keeps it facing you.
+- **Spin** turns the shards in the picture's plane, in degrees a second.
 - **Depth** is how thick a shard is: its side shows, darker, as it tips, like a piece of
   extruded glass. At 0 the shards are flat.
 
@@ -121,6 +129,9 @@ In the Effect Controls panel:
   edge, brightest on the side away from the light: the bevelled edge of thick glass.
 - **Clarity** makes the middle of each face clearer than its rim, as glass is thin to look
   through and thick at its edges.
+- **Reflection** is how much each face reflects a studio's lights: a softbox from Light
+  angle, a strip overhead and a soft horizon. The face bends a little, so the reflections
+  slide across it with hard edges as it turns, as on real glass.
 - **Composite on original**: on, the shards fly over the layer's picture; off, they are all
   there is, for a shard layer to blend over others.
 - **Seed** picks another pattern of shards.

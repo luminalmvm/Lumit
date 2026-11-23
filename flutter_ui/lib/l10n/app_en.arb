@@ -33313,5 +33313,13 @@
   "fxClarity": "Clarity",
   "@fxClarity": {
     "description": "Effect controls: a control on Shatter burst, how much clearer the middle of each shard is than its edges, as thin glass."
+  },
+  "fxTumbleVariation": "Tumble variation",
+  "@fxTumbleVariation": {
+    "description": "Effect controls: a control on Shatter burst, how much the shards' turning speeds differ; 0 turns them all alike."
+  },
+  "fxTiltRange": "Tilt range",
+  "@fxTiltRange": {
+    "description": "Effect controls: a control on Shatter burst, how far a shard tips, in degrees; 180 turns it right over, less rocks it within the angle."
   }
 }

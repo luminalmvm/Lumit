@@ -35,6 +35,10 @@ struct Params {
     bevel: f32,
     bevel_inset: f32,
     clarity: f32,
+    reflection: f32,
+    variation: f32,
+    tilt_range: f32,
+    spin_turns: f32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -176,11 +180,17 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     let r0 = rnd(g, k, 2u);
     let r1 = rnd(g, k, 3u);
     let r2 = rnd(g, k, 4u);
-    let ax = TAU * r0;
+    let r3 = rnd(g, k, 9u);
+    let spun = r0 + p.spin_turns * (1.0 + p.variation * (2.0 * r3 - 1.0));
+    let ax = TAU * (spun - floor(spun));
     let a = vec2<f32>(cos(ax), sin(ax));
     let b = vec2<f32>(-a.y, a.x);
-    let turn = r1 + p.turns * (0.5 + r2);
-    let th = TAU * (turn - floor(turn));
+    let turn = r1 + p.turns * (1.0 + p.variation * (2.0 * r2 - 1.0));
+    let full = TAU * (turn - floor(turn));
+    var th = full;
+    if (p.tilt_range < 3.14159265359 - 1e-4) {
+        th = p.tilt_range * sin(full);
+    }
     let tilt = cos(th);
     let st = sin(th);
     let stretch = 1.0 - p.stretch * r2;
@@ -226,9 +236,19 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let sweep = p.highlight * exp(-(du * du));
         let deep = clamp(face * px_per / (4.0 * p.edge_width + 8.0), 0.0, 1.0);
         let body_a = p.body * (1.0 - p.clarity * deep);
-        let lights = max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0)));
+        let ca = (d.x * a.x + d.y * a.y) / stretch;
+        let cb = (d.x * b.x + d.y * b.y) / sq;
+        let bent = vec3<f32>(n.x + 0.35 * (ca * a.x + cb * b.x), n.y + 0.35 * (ca * a.y + cb * b.y), n.z);
+        let bl = sqrt(bent.x * bent.x + bent.y * bent.y + bent.z * bent.z);
+        let nc = bent / bl;
+        let rv = vec3<f32>(2.0 * nc.z * nc.x, 2.0 * nc.z * nc.y, 2.0 * nc.z * nc.z - 1.0);
+        let key = sstep(0.8, 0.86, rv.x * l.x + rv.y * l.y + rv.z * l.z);
+        let top = 0.6 * sstep(0.55, 0.62, -rv.y);
+        let horizon = 0.12 * (1.0 - abs(rv.y));
+        let refl = p.reflection * (key + top + horizon);
+        let lights = max(max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0))), min(refl, 1.0));
         let alpha = (body_a + (1.0 - body_a) * lights) * cover;
-        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel) * bright;
+        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel) * bright + (0.5 * p.edge.rgb + vec3<f32>(0.6)) * refl;
         h.rgb = (glass + (p.edge.rgb * bright - glass) * rim) * alpha;
         h.a = alpha;
     } else {
