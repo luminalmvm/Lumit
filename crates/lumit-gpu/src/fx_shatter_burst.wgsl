@@ -245,7 +245,8 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let key = sstep(0.8, 0.86, rv.x * l.x + rv.y * l.y + rv.z * l.z);
         let top = 0.6 * sstep(0.55, 0.62, -rv.y);
         let horizon = 0.12 * (1.0 - abs(rv.y));
-        let refl = p.reflection * (key + top + horizon);
+        // Glass reflects little face on and much at a glancing angle.
+        let refl = p.reflection * (key + top + horizon) * (0.15 + 0.85 * fresnel * fresnel);
         let lights = max(max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0))), min(refl, 1.0));
         let alpha = (body_a + (1.0 - body_a) * lights) * cover;
         let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel) * bright + (0.5 * p.edge.rgb + vec3<f32>(0.6)) * refl;

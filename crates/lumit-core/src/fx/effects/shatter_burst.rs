@@ -779,7 +779,8 @@ fn layer(
         let key = smoothstep(0.8, 0.86, rv[0] * l[0] + rv[1] * l[1] + rv[2] * l[2]);
         let top = 0.6 * smoothstep(0.55, 0.62, -rv[1]);
         let horizon = 0.12 * (1.0 - rv[1].abs());
-        let refl = p.reflection * (key + top + horizon);
+        // Glass reflects little face on and much at a glancing angle.
+        let refl = p.reflection * (key + top + horizon) * (0.15 + 0.85 * fresnel * fresnel);
         let lights = rim
             .max(flash)
             .max(sweep.min(1.0))
