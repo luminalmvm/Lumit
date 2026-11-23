@@ -33321,5 +33321,13 @@
   "fxTiltRange": "Tilt range",
   "@fxTiltRange": {
     "description": "Effect controls: a control on Shatter burst, how far a shard tips, in degrees; 180 turns it right over, less rocks it within the angle."
+  },
+  "fxFacets": "Facets",
+  "@fxFacets": {
+    "description": "Effect controls: a control on Shatter burst, how far each shard's face is cut into planes meeting at a ridge, as cut glass."
+  },
+  "fxHeat": "Heat",
+  "@fxHeat": {
+    "description": "Effect controls: a control on Shatter burst, how hot the light on the glass runs: brighter goes through the edge colour to white rather than toward a pale tint."
   }
 }

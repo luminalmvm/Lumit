@@ -60,6 +60,8 @@ burst its depth. However far they fly, a frame takes the same time.
 | **Bevel inset** | Slider | 0 to 20; higher | 5 | Pixels at composition size |
 | **Clarity** | Slider | 0 to 100 | 20 | Per cent |
 | **Reflection** | Slider | 0 to 100; up to 400 | 60 | Per cent |
+| **Facets** | Slider | 0 to 100; up to 200 | 50 | Per cent |
+| **Heat** | Slider | 0 to 100 | 70 | Per cent |
 | **Fade from** | Slider | 0 to 100 | 80 | Per cent |
 | **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
 | **Composite on original** | Checkbox | On or off | On | - |
@@ -72,7 +74,7 @@ burst its depth. However far they fly, a frame takes the same time.
 In the Effect Controls panel:
 
 - **Shard size**, **Density**, **Gap**, **Stretch**, **Jagged**, **Tumble**, **Tumble variation**, **Tilt range**, **Spin** and **Depth** are under the **Shards** heading.
-- **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Shine**, **Light angle**, **Refraction**, **Highlight**, **Highlight width**, **Bevel**, **Bevel inset**, **Clarity** and **Reflection** are under the **Glass** heading.
+- **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Shine**, **Light angle**, **Refraction**, **Highlight**, **Highlight width**, **Bevel**, **Bevel inset**, **Clarity**, **Reflection**, **Facets** and **Heat** are under the **Glass** heading.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -133,6 +135,12 @@ In the Effect Controls panel:
   angle, a strip overhead and a soft horizon. The face bends a little, so the reflections
   slide across it with hard edges as it turns, as on real glass. As glass does, a face reflects
   little when it faces you and much at a glancing angle.
+- **Facets** cuts each face into three planes meeting at a ridge, each tipped its own way, so
+  each catches the light on its own and a thin line of light runs along the ridges, as on cut
+  glass. At 0 a face is one flat plane.
+- **Heat** makes the light on the glass run hot: brighter goes from the glass's colour
+  through Edge colour to white, as glowing metal does, rather than toward a pale tint of the
+  glass. At 0 the reflections are white light.
 - **Composite on original**: on, the shards fly over the layer's picture; off, they are all
   there is, for a shard layer to blend over others.
 - **Seed** picks another pattern of shards.

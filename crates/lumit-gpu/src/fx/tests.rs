@@ -17168,6 +17168,8 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             tilt_range: 40.0,
             spin: 90.0,
             reflection: 150.0,
+            facets: 120.0,
+            heat: 100.0,
             ..base
         },
     ];
@@ -17210,6 +17212,8 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             variation: p.variation,
             tilt_range: p.tilt_range,
             spin_turns: p.spin_turns,
+            facets: p.facets,
+            heat: p.heat,
             fade_from: p.fade_from,
             seed: p.seed,
             composite: p.composite,

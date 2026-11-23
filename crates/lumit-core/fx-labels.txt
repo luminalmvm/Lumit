@@ -622,6 +622,7 @@ Extra scale
 Extract channels
 Extrusion depth
 F-stop
+Facets
 Fade
 Fade curve
 Fade from
@@ -836,6 +837,7 @@ Hard mix
 Hardness
 Harmonics
 Haze
+Heat
 Height
 Height map
 Hex

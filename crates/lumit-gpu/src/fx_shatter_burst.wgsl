@@ -39,6 +39,8 @@ struct Params {
     variation: f32,
     tilt_range: f32,
     spin_turns: f32,
+    facets: f32,
+    heat: f32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -121,6 +123,15 @@ fn behind(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
 fn warm(v: f32) -> vec3<f32> {
     let t = clamp(v, 0.0, 1.0);
     return p.colour.rgb + (p.colour_2.rgb - p.colour.rgb) * t;
+}
+
+// How far `rel` lies from the ray along `r` out of the ridge point; `c` is
+// their cross product.
+fn to_ray(rel: vec2<f32>, r: vec2<f32>, c: f32) -> f32 {
+    if (rel.x * r.x + rel.y * r.y < 0.0) {
+        return sqrt(rel.x * rel.x + rel.y * rel.y);
+    }
+    return abs(c);
 }
 
 struct Hit {
@@ -207,17 +218,51 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     }
     let nn = vec3<f32>(b.x * st, b.y * st, abs(tilt));
     let nl = sqrt(nn.x * nn.x + nn.y * nn.y + nn.z * nn.z);
-    let n = nn / nl;
+    let n0 = nn / nl;
     let l = p.light.xyz;
-    let nd = n.x * l.x + n.y * l.y + n.z * l.z;
-    let diffuse = max(nd, 0.0);
-    let rz = 2.0 * nd * n.z - l.z;
-    let flash = pow(max(rz, 0.0), 16.0);
-    let fresnel = 1.0 - abs(tilt);
+    let nd0 = n0.x * l.x + n0.y * l.y + n0.z * l.z;
+    let diffuse0 = max(nd0, 0.0);
     let mixr = rnd(g, k, 6u);
     let tint = warm(mixr);
     var h: Hit;
     if (face > 0.0) {
+        let fda = (d.x * a.x + d.y * a.y) / stretch;
+        let fdb = (d.x * b.x + d.y * b.y) / sq;
+        let rel = vec2<f32>(
+            (a.x * fda + b.x * fdb) / shrink - (rnd(g, k, 10u) - 0.5) * 0.3,
+            (a.y * fda + b.y * fdb) / shrink - (rnd(g, k, 11u) - 0.5) * 0.3,
+        );
+        let f0 = TAU * rnd(g, k, 12u);
+        let f1 = f0 + TAU * (0.28 + 0.1 * rnd(g, k, 13u));
+        let f2 = f0 + TAU * (0.62 + 0.1 * rnd(g, k, 14u));
+        let r0 = vec2<f32>(cos(f0), sin(f0));
+        let r1 = vec2<f32>(cos(f1), sin(f1));
+        let r2 = vec2<f32>(cos(f2), sin(f2));
+        let c0 = r0.x * rel.y - r0.y * rel.x;
+        let c1 = r1.x * rel.y - r1.y * rel.x;
+        let c2 = r2.x * rel.y - r2.y * rel.x;
+        var mid = 0.5 * (f2 + f0 + TAU);
+        var pick = 17u;
+        if (c0 >= 0.0 && c1 < 0.0) {
+            mid = 0.5 * (f0 + f1);
+            pick = 15u;
+        } else if (c1 >= 0.0 && c2 < 0.0) {
+            mid = 0.5 * (f1 + f2);
+            pick = 16u;
+        }
+        let tip = p.facets * (0.3 + 0.5 * rnd(g, k, pick));
+        let fw = vec2<f32>(cos(mid), sin(mid));
+        let fnn = vec3<f32>(n0.x + tip * fw.x, n0.y + tip * fw.y, n0.z);
+        let fl = sqrt(fnn.x * fnn.x + fnn.y * fnn.y + fnn.z * fnn.z);
+        let n = fnn / fl;
+        let ridge_d = min(min(to_ray(rel, r0, c0), to_ray(rel, r1, c1)), to_ray(rel, r2, c2)) * (shrink * min(sq, 1.0)) * px_per;
+        let nd = n.x * l.x + n.y * l.y + n.z * l.z;
+        let diffuse = max(nd, 0.0);
+        let rz = 2.0 * nd * n.z - l.z;
+        let flash = pow(max(rz, 0.0), 16.0);
+        let fresnel = max(1.0 - n.z, 0.0);
+        let rw = ridge_d / 0.9;
+        let ridge = min(p.facets, 1.0) * 0.6 * exp(-(rw * rw)) * (0.3 + 0.7 * diffuse);
         let toward = sgn(b.x * l.x + b.y * l.y);
         let across = clamp(0.5 + (d.x * b.x + d.y * b.y) / max(0.5 * sq, 0.05) * 0.5 * toward, 0.0, 1.0);
         let body = warm(across * (0.3 + 0.7 * diffuse) + 0.3 * (mixr - 0.5));
@@ -247,14 +292,20 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let horizon = 0.12 * (1.0 - abs(rv.y));
         // Glass reflects little face on and much at a glancing angle.
         let refl = p.reflection * (key + top + horizon) * (0.15 + 0.85 * fresnel * fresnel);
-        let lights = max(max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0))), min(refl, 1.0));
+        let lights = max(max(max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0))), min(refl, 1.0)), min(ridge, 1.0));
         let alpha = (body_a + (1.0 - body_a) * lights) * cover;
-        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel) * bright + (0.5 * p.edge.rgb + vec3<f32>(0.6)) * refl;
-        h.rgb = (glass + (p.edge.rgb * bright - glass) * rim) * alpha;
+        // Heat lights the glass in Edge colour rather than in white.
+        let shine_c = (0.5 * p.edge.rgb + vec3<f32>(0.6)) * (1.0 - p.heat) + p.edge.rgb * p.heat;
+        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel + ridge) * bright + shine_c * refl;
+        let col = glass + (p.edge.rgb * bright - glass) * rim;
+        // And spills what red cannot hold into green, then green into blue.
+        let g2 = col.y + p.heat * 0.5 * max(col.x - 1.0, 0.0);
+        let b2 = col.z + p.heat * 0.5 * max(g2 - 1.0, 0.0);
+        h.rgb = vec3<f32>(col.x * alpha, g2 * alpha, b2 * alpha);
         h.a = alpha;
     } else {
         let cover = sstep(0.0, 1.0, side * px_per);
-        h.rgb = tint * 0.35 * (0.4 + diffuse) * cover;
+        h.rgb = tint * 0.35 * (0.4 + diffuse0) * cover;
         h.a = cover * max(p.body, 0.6);
     }
     return h;

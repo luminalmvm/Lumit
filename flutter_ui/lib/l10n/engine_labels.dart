@@ -2294,6 +2294,8 @@ Map<String, String> get _built => {
       "Clarity": l10n.fxClarity,
       "Tumble variation": l10n.fxTumbleVariation,
       "Tilt range": l10n.fxTiltRange,
+      "Facets": l10n.fxFacets,
+      "Heat": l10n.fxHeat,
       "Disperse": l10n.fxDisperse,
       "Speed spread": l10n.fxSpeedSpread,
       "Shards": l10n.fxShards,

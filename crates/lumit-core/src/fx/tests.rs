@@ -6901,6 +6901,7 @@ fn every_parameter_declares_a_unit() {
             ("shatter_burst", "depth"),
             ("shatter_burst", "edge_width"),
             ("shatter_burst", "refraction"),
+            ("shatter_burst", "bevel_inset"),
             // Grid: every length in a lattice — the gaps between
             // cells, where its centre sits, how far a cell may wander, and the
             // disc a point is drawn as, and Lines' grid size, corner and line

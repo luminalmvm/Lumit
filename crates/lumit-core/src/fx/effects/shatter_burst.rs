@@ -63,6 +63,8 @@ pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
             "bevel_inset",
             "clarity",
             "reflection",
+            "facets",
+            "heat",
         ],
         collapsed: false,
         visible_when: None,
@@ -394,6 +396,31 @@ pub struct ShatterBurst {
     )]
     pub reflection: f32,
 
+    /// How far each face is cut into three planes meeting at a ridge, per
+    /// cent: each plane catches the light on its own, as cut glass does.
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 50.0,
+        hard_min = 0.0,
+        hard_max = 200.0,
+        unit = Percent
+    )]
+    pub facets: f32,
+
+    /// How hot the light on the glass runs, per cent: brighter goes from the
+    /// glass's colour through Edge colour to white, as glowing metal does,
+    /// rather than toward a pale tint of the glass.
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 70.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub heat: f32,
+
     /// Where in Disperse the shards start to fade out, per cent; they are
     /// gone at 100.
     #[slider(
@@ -468,6 +495,10 @@ pub struct ShatterBurstParams {
     pub clarity: f32,
     /// 0..4.
     pub reflection: f32,
+    /// 0..2: how far the facets tip from the face.
+    pub facets: f32,
+    /// 0..1.
+    pub heat: f32,
     /// 0..1: how much turning speeds differ.
     pub variation: f32,
     /// Radians; pi turns right over.
@@ -530,6 +561,8 @@ impl ShatterBurst {
             bevel_inset: self.bevel_inset.max(0.0),
             clarity: (self.clarity / 100.0).clamp(0.0, 1.0),
             reflection: (self.reflection / 100.0).clamp(0.0, 4.0),
+            facets: (self.facets / 100.0).clamp(0.0, 2.0),
+            heat: (self.heat / 100.0).clamp(0.0, 1.0),
             variation: (self.tumble_variation / 100.0).clamp(0.0, 1.0),
             tilt_range: self.tilt_range.clamp(0.0, 180.0).to_radians(),
             spin_turns: self.spin / 360.0 * t,
@@ -720,10 +753,6 @@ fn layer(
     let l = p.light;
     let nd = n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
     let diffuse = nd.max(0.0);
-    // The light reflected about the normal, against the eye (0, 0, 1).
-    let rz = 2.0 * nd * n[2] - l[2];
-    let flash = rz.max(0.0).powf(16.0);
-    let fresnel = 1.0 - tilt.abs();
     let mixr = rnd(g, k, 6, p.seed);
     // Colour in the shade, Colour 2 in the light, each shard a little off.
     let warm = |v: f32| {
@@ -732,6 +761,51 @@ fn layer(
     };
     let tint = warm(mixr);
     if face > 0.0 {
+        // Facets: three planes meeting at a ridge point near the middle, in
+        // the shard's own frame, each tipped out along its middle line.
+        let da = dot(d, a) / stretch;
+        let db = dot(d, b) / sq;
+        let rel = [
+            (a[0] * da + b[0] * db) / shrink - (rnd(g, k, 10, p.seed) - 0.5) * 0.3,
+            (a[1] * da + b[1] * db) / shrink - (rnd(g, k, 11, p.seed) - 0.5) * 0.3,
+        ];
+        let f0 = TAU * rnd(g, k, 12, p.seed);
+        let f1 = f0 + TAU * (0.28 + 0.1 * rnd(g, k, 13, p.seed));
+        let f2 = f0 + TAU * (0.62 + 0.1 * rnd(g, k, 14, p.seed));
+        let ray = |f: f32| [f.cos(), f.sin()];
+        let (r0, r1, r2) = (ray(f0), ray(f1), ray(f2));
+        let cross = |r: [f32; 2]| r[0] * rel[1] - r[1] * rel[0];
+        let (c0, c1, c2) = (cross(r0), cross(r1), cross(r2));
+        let (mid, pick) = if c0 >= 0.0 && c1 < 0.0 {
+            (0.5 * (f0 + f1), 15)
+        } else if c1 >= 0.0 && c2 < 0.0 {
+            (0.5 * (f1 + f2), 16)
+        } else {
+            (0.5 * (f2 + f0 + TAU), 17)
+        };
+        let tip = p.facets * (0.3 + 0.5 * rnd(g, k, pick, p.seed));
+        let fw = ray(mid);
+        let fnn = [n[0] + tip * fw[0], n[1] + tip * fw[1], n[2]];
+        let fl = (fnn[0] * fnn[0] + fnn[1] * fnn[1] + fnn[2] * fnn[2]).sqrt();
+        let n = [fnn[0] / fl, fnn[1] / fl, fnn[2] / fl];
+        // The ridges: the three lines out of the ridge point.
+        let to_ray = |r: [f32; 2], c: f32| {
+            if dot(rel, r) < 0.0 {
+                (rel[0] * rel[0] + rel[1] * rel[1]).sqrt()
+            } else {
+                c.abs()
+            }
+        };
+        let ridge_d = to_ray(r0, c0).min(to_ray(r1, c1)).min(to_ray(r2, c2)) * scale * px_per;
+        // The light again, on the facet, and reflected about its normal
+        // against the eye (0, 0, 1).
+        let nd = n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
+        let diffuse = nd.max(0.0);
+        let rz = 2.0 * nd * n[2] - l[2];
+        let flash = rz.max(0.0).powf(16.0);
+        let fresnel = (1.0 - n[2]).max(0.0);
+        let rw = ridge_d / 0.9;
+        let ridge = p.facets.min(1.0) * 0.6 * (-(rw * rw)).exp() * (0.3 + 0.7 * diffuse);
         // A gradient across the face, darker away from the light.
         let toward = sgn(b[0] * l[0] + b[1] * l[1]);
         let across = (0.5 + dot(d, b) / (0.5 * sq).max(0.05) * 0.5 * toward).clamp(0.0, 1.0);
@@ -785,16 +859,24 @@ fn layer(
             .max(flash)
             .max(sweep.min(1.0))
             .max(bevel.min(1.0))
-            .max(refl.min(1.0));
+            .max(refl.min(1.0))
+            .max(ridge.min(1.0));
         let alpha = (body_a + (1.0 - body_a) * lights) * cover;
-        let rgb = [0, 1, 2].map(|c| {
+        let col = [0, 1, 2].map(|c| {
+            // Heat lights the glass in Edge colour rather than in white.
+            let shine_c = (0.5 * p.edge[c] + 0.6) * (1.0 - p.heat) + p.edge[c] * p.heat;
             let glass = body[c] * lit
                 + under[c] * 0.2
                 + p.edge[c] * (fresnel * 0.08 + flash) * p.shine
-                + p.edge[c] * (sweep + bevel) * bright
-                + (0.5 * p.edge[c] + 0.6) * refl;
-            (glass + (p.edge[c] * bright - glass) * rim) * alpha
+                + p.edge[c] * (sweep + bevel + ridge) * bright
+                + shine_c * refl;
+            glass + (p.edge[c] * bright - glass) * rim
         });
+        // And spills what red cannot hold into green, then green into blue:
+        // red, orange, yellow, white.
+        let g2 = col[1] + p.heat * 0.5 * (col[0] - 1.0).max(0.0);
+        let b2 = col[2] + p.heat * 0.5 * (g2 - 1.0).max(0.0);
+        let rgb = [col[0] * alpha, g2 * alpha, b2 * alpha];
         Hit { rgb, a: alpha }
     } else {
         // The side, a darker band of the same glass.
@@ -963,6 +1045,33 @@ mod tests {
         shiny.reflection = 300.0;
         let sum = |img: &[f32]| img.chunks_exact(4).map(|px| px[1]).sum::<f32>();
         assert!(sum(&render(shiny)) > sum(&render(dull)));
+    }
+
+    #[test]
+    fn facets_split_the_light_and_heat_keeps_it_from_turning_pale() {
+        let mut s = fresh();
+        s.shard_size = 16.0;
+        s.facets = 0.0;
+        let flat = render(s);
+        s.facets = 150.0;
+        assert_ne!(render(s), flat, "facets light the planes apart");
+        // Heat: the reflections are yellow, not a pale pink. Only they light
+        // the glass here.
+        s.facets = 0.0;
+        s.shine = 0.0;
+        s.edge_width = 0.0;
+        s.highlight = 0.0;
+        s.bevel = 0.0;
+        let blue = |img: &[f32]| {
+            let (g, b) = img
+                .chunks_exact(4)
+                .fold((0.0f32, 0.0f32), |(g, b), px| (g + px[1], b + px[2]));
+            b / g.max(1e-6)
+        };
+        s.heat = 0.0;
+        let cool = blue(&render(s));
+        s.heat = 100.0;
+        assert!(blue(&render(s)) < cool, "less blue in the light with heat");
     }
 
     #[test]

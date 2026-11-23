@@ -45,6 +45,8 @@ pub(crate) fn op(s: &ShatterBurstParams) -> ShatterBurstOp {
         variation: s.variation,
         tilt_range: s.tilt_range,
         spin_turns: s.spin_turns,
+        facets: s.facets,
+        heat: s.heat,
         fade_from: s.fade_from,
         seed: s.seed,
         composite: s.composite,

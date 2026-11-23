@@ -16068,6 +16068,28 @@
           "hard_max": 400.0
         },
         {
+          "id": "facets",
+          "label": "Facets",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "heat",
+          "label": "Heat",
+          "kind": "float",
+          "unit": "percent",
+          "default": 70.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "fade_from",
           "label": "Fade from",
           "kind": "float",
@@ -16201,7 +16223,9 @@
             "bevel",
             "bevel_inset",
             "clarity",
-            "reflection"
+            "reflection",
+            "facets",
+            "heat"
           ],
           "collapsed": false
         }
