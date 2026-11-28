@@ -1228,23 +1228,31 @@ impl CompositionReference {
 
     /// Place another composition into this one as a Precomp layer.
     ///
-    /// Refuses to nest a comp inside itself. A deeper cycle — A inside B inside
-    /// A — is not checked here, because doing it properly means walking the
-    /// whole tree on every insertion; the render guards defensively against one
-    /// and the Hierarchy panel bounds its own recursion. The one-step case is
-    /// checked because it is the one a user reaches by accident.
+    /// Refuses to nest a comp inside itself, or inside any comp it holds
+    /// however deep, so A inside B inside A is refused as well. The walk
+    /// visits each comp once, so it costs one pass over the comps below.
+    /// The render still guards against a loop a hand-edited file brings,
+    /// and the Hierarchy panel bounds its own recursion.
     #[frb(sync)]
     pub fn add_precomp_layer(
         &self,
         comp: &CompositionReference,
         row: Option<u32>,
     ) -> Result<LayerReference, BridgeError> {
-        if comp.id == self.id {
-            return Err(BridgeError::InvalidComp);
-        }
         let inner = comp.composition()?;
         let outer = self.composition()?;
         let doc = self.document()?;
+        let mut below = vec![inner.id];
+        let mut seen = Vec::new();
+        while let Some(id) = below.pop() {
+            if id == self.id {
+                return Err(BridgeError::InvalidComp);
+            }
+            if let Some(c) = doc.comp(id).filter(|_| !seen.contains(&id)) {
+                seen.push(id);
+                below.extend(crate::edits::nested_comps(&doc, c));
+            }
+        }
         let layer = crate::edits::precomp_layer(&doc, &outer, &inner);
         self.add_at(layer, row)
     }
