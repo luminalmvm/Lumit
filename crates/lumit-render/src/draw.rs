@@ -83,6 +83,8 @@ pub struct MatteDraw {
     /// referenced layer's. Empty unless its stack is folded in and applies a
     /// graph.
     pub graph_fx: Vec<GraphDraw>,
+    pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
+    pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
 }
 
 /// One Roto brush's matte for one frame, as the draw carries it: the
@@ -188,6 +190,7 @@ pub struct DofInputDraw {
     /// so a Particulate in a stack drawn at another moment, or for another
     /// layer, draws its particles. Empty unless its stack is folded in.
     pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
+    pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
 }
 
 /// A layer picture read as a map, set down on the consuming layer rather than

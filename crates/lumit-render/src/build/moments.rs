@@ -67,6 +67,7 @@ pub(super) fn picture_of(
         graph_fx: Vec::new(),
         place: None,
         points_schedules: Vec::new(),
+        mask_paths: Vec::new(),
     }
 }
 
@@ -134,6 +135,7 @@ pub(super) fn plain_input(
         graph_fx: Vec::new(),
         place: None,
         points_schedules: Vec::new(),
+        mask_paths: Vec::new(),
     }
 }
 

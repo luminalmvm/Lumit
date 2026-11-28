@@ -2220,6 +2220,7 @@ fn comp_walk(
             // Filled in by `layer_slot`, which is the slot everything reads.
             place: None,
             points_schedules: Vec::new(),
+            mask_paths: Vec::new(),
         })
     };
 
@@ -2789,11 +2790,14 @@ fn comp_walk(
             };
             // Its own birth schedules, so a Particulate in its stack draws its
             // particles here too.
-            let points_schedules = if fx.is_empty() {
-                Vec::new()
+            let (points_schedules, mask_paths) = if fx.is_empty() {
+                (Vec::new(), Vec::new())
             } else {
                 let slt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
-                points_schedules_for(Some(src), &src.effects, slt, slt, None)
+                (
+                    points_schedules_for(Some(src), &src.effects, slt, slt, None),
+                    mask_paths_for(&src.effects, Some(src), slt),
+                )
             };
             if let Some(input) = nested {
                 return Some(DofInputDraw {
@@ -2803,6 +2807,7 @@ fn comp_walk(
                     roto_mattes,
                     planes,
                     points_schedules,
+                    mask_paths,
                     ..input
                 });
             }
@@ -2824,6 +2829,7 @@ fn comp_walk(
                 graph_fx: Vec::new(),
                 place: None,
                 points_schedules,
+                mask_paths,
             })
         };
 
@@ -3885,6 +3891,16 @@ fn comp_walk(
                     Vec::new()
                 } else {
                     graph_fx_with(Some(src), &src.effects, mlt, mlt, &layer_slot_plain)
+                },
+                mask_paths: if fx.is_empty() {
+                    Vec::new()
+                } else {
+                    mask_paths_for(&src.effects, Some(src), mlt)
+                },
+                points_schedules: if fx.is_empty() {
+                    Vec::new()
+                } else {
+                    points_schedules_for(Some(src), &src.effects, mlt, mlt, None)
                 },
                 fx,
                 roto_mattes: matte_roto,
