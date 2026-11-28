@@ -259,6 +259,20 @@ pub(crate) fn pix_fmt_flag(format: i32, flag: u32) -> bool {
     }
 }
 
+/// The swscale matrix a file states, or for one that states none, the one
+/// players use: BT.709 from 720 lines up, BT.601 below.
+#[cfg(not(target_arch = "wasm32"))]
+// The enum is an `i32` where C enums are signed and a `u32` where they are
+// not, so the cast is needed on some targets and flagged on the rest.
+#[allow(clippy::unnecessary_cast)]
+pub(crate) fn yuv_matrix(colorspace: ffi::AVColorSpace, height: i32) -> i32 {
+    match colorspace {
+        ffi::AVCOL_SPC_UNSPECIFIED if height >= 720 => ffi::SWS_CS_ITU709 as i32,
+        ffi::AVCOL_SPC_UNSPECIFIED => ffi::SWS_CS_ITU601 as i32,
+        stated => stated as i32,
+    }
+}
+
 /// Point swscale at the YUV matrix a file states. Left alone it uses BT.601
 /// whatever the file says, and HD video is BT.709. A file that states none is
 /// read as players read it: BT.709 from 720 lines up, BT.601 below. Only the
@@ -270,14 +284,7 @@ pub(crate) fn use_yuv_matrix(
     height: i32,
     yuv_is_source: bool,
 ) {
-    // The enum is an `i32` where C enums are signed and a `u32` where they are
-    // not, so the cast is needed on some targets and flagged on the rest.
-    #[allow(clippy::unnecessary_cast)]
-    let cs = match colorspace {
-        ffi::AVCOL_SPC_UNSPECIFIED if height >= 720 => ffi::SWS_CS_ITU709 as i32,
-        ffi::AVCOL_SPC_UNSPECIFIED => ffi::SWS_CS_ITU601 as i32,
-        stated => stated as i32,
-    };
+    let cs = yuv_matrix(colorspace, height);
     // SAFETY: `as_mut_ptr` is the context this wrapper owns, already
     // initialised, with no scale running. The get call fills the six locals
     // from it; the coefficient table is a static libswscale owns, and the set
