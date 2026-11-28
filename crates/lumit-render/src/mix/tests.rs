@@ -408,7 +408,7 @@ fn a_clips_rack_runs_ahead_of_the_rows_and_a_missing_rack_is_not_run() {
 
     let mut doc = Document::new();
     let song = push_footage_item(&mut doc, "song.wav");
-    seed_has_audio(song);
+    seed_has_audio(&doc, song);
     let comp = push_comp(&mut doc, "mix", 32, 32);
     push_layer(&mut doc, comp, LayerKind::Footage { item: song });
     let through = |clip: Option<Arc<AudioChain>>, row: Vec<lumit_core::model::EffectInstance>| {
@@ -490,7 +490,7 @@ fn a_precomp_layers_rack_hears_the_summed_comp() {
 
     let mut doc = Document::new();
     let song = push_footage_item(&mut doc, "song.wav");
-    seed_has_audio(song);
+    seed_has_audio(&doc, song);
     let inner = push_comp(&mut doc, "inner", 32, 32);
     push_layer(&mut doc, inner, LayerKind::Footage { item: song });
     push_layer(&mut doc, inner, LayerKind::Footage { item: song });
@@ -563,7 +563,7 @@ fn an_export_made_to_a_loudness_lands_within_half_a_unit() {
     let clicks = Arc::new(lumit_media::audio::AudioBuffer { rate, samples });
     let mut doc = Document::new();
     let song = push_footage_item(&mut doc, "song.wav");
-    seed_has_audio(song);
+    seed_has_audio(&doc, song);
     let comp = push_comp(&mut doc, "mix", 32, 32);
     push_layer(&mut doc, comp, LayerKind::Footage { item: song });
     let doc = Arc::new(doc);

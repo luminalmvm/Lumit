@@ -2937,7 +2937,7 @@ pub struct AudioJobsBuilder {
     fold: bool,
 }
 
-static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, u32>>> =
+static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (PathBuf, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The layer's *Duck under* wire, if its graph lands one on the Layer out's
@@ -3844,8 +3844,8 @@ impl AudioJobsBuilder {
     /// this comment made rather than a thing that happened.
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
         if let Ok(memo) = AUDIO_STREAMS.lock() {
-            if let Some(&count) = memo.get(&item) {
-                return count;
+            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| at == path) {
+                return *count;
             }
         }
         // A missing file isn't remembered, so a relinked clip is heard.
@@ -3859,7 +3859,7 @@ impl AudioJobsBuilder {
             .map(|p| p.audio_streams().count() as u32)
             .unwrap_or(0);
         if let Ok(mut memo) = AUDIO_STREAMS.lock() {
-            memo.insert(item, count);
+            memo.insert(item, (path.to_path_buf(), count));
         }
         count
     }
@@ -4401,8 +4401,13 @@ pub(crate) mod tests {
     /// Tell the has-audio memo that `item` carries sound, so a test can place a
     /// song without a file on disk. Ids are fresh per test, so seeding one says
     /// nothing about anybody else's.
-    pub(crate) fn seed_has_audio(item: Uuid) {
-        AUDIO_STREAMS.lock().unwrap().insert(item, 1);
+    pub(crate) fn seed_has_audio(doc: &Document, item: Uuid) {
+        if let Some(ProjectItem::Footage(f)) = doc.item(item) {
+            AUDIO_STREAMS
+                .lock()
+                .unwrap()
+                .insert(item, (footage_path(f), 1));
+        }
     }
 
     pub(crate) fn push_layer(doc: &mut Document, comp: Uuid, kind: LayerKind) {
@@ -5274,7 +5279,7 @@ pub(crate) mod tests {
         }
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(song);
+        seed_has_audio(&doc, song);
         let c = doc.comp(comp).expect("comp").clone();
         let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &c);
         assert_eq!(jobs.len(), 1);
@@ -5323,7 +5328,7 @@ pub(crate) mod tests {
         }
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(song);
+        seed_has_audio(&doc, song);
         let comp = doc.comp(outer).unwrap().clone();
         let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &comp);
 
@@ -5384,7 +5389,7 @@ pub(crate) mod tests {
         );
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(shot);
+        seed_has_audio(&doc, shot);
         let c = doc.comp(comp).expect("comp").clone();
         assert!(
             builder.layer_has_audio(&doc, &c.layers[0]),
@@ -5447,7 +5452,7 @@ pub(crate) mod tests {
         push_layer(&mut doc, outer, LayerKind::Sequence { clips: vec![clip] });
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(song);
+        seed_has_audio(&doc, song);
         let comp = doc.comp(outer).expect("comp").clone();
         assert!(
             builder.layer_has_audio(&doc, &comp.layers[0]),
@@ -5504,7 +5509,7 @@ pub(crate) mod tests {
         }
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(shot);
+        seed_has_audio(&doc, shot);
         let chains = |doc: &Document, builder: &mut AudioJobsBuilder| {
             let c = doc.comp(comp).expect("comp").clone();
             let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &c);
@@ -5618,8 +5623,8 @@ pub(crate) mod tests {
         let song = push_footage_item(&mut doc, "song.wav");
         let spare = push_footage_item(&mut doc, "unused.wav");
         let graph = push_read_graph_comp(&mut doc, song, Some(spare));
-        seed_has_audio(song);
-        seed_has_audio(spare);
+        seed_has_audio(&doc, song);
+        seed_has_audio(&doc, spare);
 
         let mut builder = AudioJobsBuilder::new();
         let g = doc.comp(graph).unwrap().clone();

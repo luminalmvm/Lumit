@@ -188,7 +188,7 @@ mod tests {
     fn desk(layers: usize, buses: usize) -> (Document, Uuid, Vec<Uuid>) {
         let mut doc = Document::new();
         let song = push_footage_item(&mut doc, "song.wav");
-        seed_has_audio(song);
+        seed_has_audio(&doc, song);
         let comp = push_comp(&mut doc, "mix", 32, 32);
         for _ in 0..layers {
             push_layer(&mut doc, comp, LayerKind::Footage { item: song });
