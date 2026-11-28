@@ -8,3 +8,4 @@ section below, and when the release note is written the lines move into it.
 - Depth of field pro no longer lets what is under the layer show through where its highlights are.
 - Flow now makes its in-between frames on a layer whose Retime has an expression, such as `loopOut`. It stayed off there.
 - An adjustment layer now uses its blend mode, where it was always drawn as Normal. A project with a mode other than Normal on an adjustment layer will look different.
+- An expression on an effect's colour that reads its layer or comp now draws the colour its swatch shows, where it used to run without them.
