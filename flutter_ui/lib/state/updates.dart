@@ -56,6 +56,9 @@ const String updatesRepository = 'luminalmvm/lumit';
 Uri get recentReleasesUrl => Uri.parse(
     'https://api.github.com/repos/$updatesRepository/releases?per_page=100');
 
+Uri get latestReleaseUrl => Uri.parse(
+    'https://api.github.com/repos/$updatesRepository/releases/latest');
+
 /// Whether [version] is a nightly build — `0.6.1-nightly.20261012.57`, cut
 /// from `main` by the release pipeline's schedule and published as a
 /// pre-release. The one kind of pre-release the updater will follow.
@@ -678,7 +681,13 @@ class UpdateService extends ChangeNotifier {
         return;
       }
       final nightly = followsNightly;
-      final json = await _fetch(recentReleasesUrl);
+      var json = await _fetch(recentReleasesUrl);
+      final stablePushedOffThePage = !nightly &&
+          json is List &&
+          !json.any((e) => e is Map && e['prerelease'] == false);
+      if (stablePushedOffThePage) {
+        json = await _fetch(latestReleaseUrl);
+      }
       // The newest release this machine can install, out of the recent ones.
       // [UpdateRelease.parse] keeps each channel to its own: stable builds
       // only see stable releases, nightly builds only see nightlies.
