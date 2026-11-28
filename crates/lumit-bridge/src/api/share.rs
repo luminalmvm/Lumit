@@ -43,9 +43,10 @@ use crate::{
 static SHARED: LazyLock<Mutex<BTreeMap<Uuid, Sharing>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
-/// Where a host listens. Every interface, so other machines can reach it. A
-/// test stays on this machine, which also keeps the firewall from asking.
-const LISTEN: IpAddr = IpAddr::V4(if cfg!(test) {
+/// Where a host or a remote worker listens. Every interface, so other
+/// machines can reach it. A test stays on this machine, which also keeps the
+/// firewall from asking.
+pub(crate) const LISTEN: IpAddr = IpAddr::V4(if cfg!(test) {
     Ipv4Addr::LOCALHOST
 } else {
     Ipv4Addr::UNSPECIFIED
