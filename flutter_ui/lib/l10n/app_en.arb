@@ -544,7 +544,7 @@
   "@clipboardValueColumn": {
     "description": "Column heading in the keyframe data copied to the clipboard."
   },
-  "cloneSourceFirst": "Alt-click to set the clone source first",
+  "cloneSourceFirst": "No clone source set",
   "@cloneSourceFirst": {
     "description": "Notice when the clone stamp is used before a source is chosen. Alt is a key name."
   },
@@ -2634,7 +2634,7 @@
       }
     }
   },
-  "rotoSelectALayer": "Select a layer to stroke on",
+  "rotoSelectALayer": "No layer selected",
   "@rotoSelectALayer": {
     "description": "Status-area line when the Roto brush tool is used with no layer selected."
   },
@@ -2686,7 +2686,7 @@
       }
     }
   },
-  "selectALayerToPin": "Select a layer to pin",
+  "selectALayerToPin": "No layer selected",
   "@selectALayerToPin": {
     "description": "Status line when a puppet tool is used with no layer selected."
   },
@@ -10072,9 +10072,9 @@
   "@previewShowing": {
     "description": "What the Viewer is doing: putting the finished frame on screen."
   },
-  "previewStopped": "Preview stopped. Reopen the project.",
+  "previewStopped": "Preview stopped.",
   "@previewStopped": {
-    "description": "Status line notice, shown once when the engine's render worker has ended and no further frames will arrive — it could not build a renderer, or it failed repeatedly. The rest of the editor still works, so the wording says what to do rather than alarming."
+    "description": "Status line notice, shown once when the engine's render worker has ended and no further frames will arrive: it could not build a renderer, or it failed repeatedly. The rest of the editor still works."
   },
   "audioChannels": "{count} ch",
   "@audioChannels": {
@@ -10609,11 +10609,11 @@
   "@selectACompositionFirst": {
     "description": "Empty-state line in a panel that needs a composition before it can show anything."
   },
-  "selectALayer": "Select a layer",
+  "selectALayer": "No layer selected",
   "@selectALayer": {
     "description": "Empty-state line in a panel that needs a layer selected."
   },
-  "selectALayerToPaint": "Select a layer to paint on",
+  "selectALayerToPaint": "No layer selected",
   "@selectALayerToPaint": {
     "description": "Shown when the brush is used with no layer selected."
   },
@@ -15525,13 +15525,13 @@
   "@menuImportFolder": {
     "description": "Item in the File menu, under Import footage. Opens a folder chooser, then imports the footage in that folder and every folder inside it, keeping the folders as folders in the project."
   },
-  "aeBundleFromAep": "That folder holds a project file. Import it with File › Import .aep project…",
+  "aeBundleFromAep": "That folder holds a project file.",
   "@aeBundleFromAep": {
-    "description": "Status line notice when the Bridge bundle folder chooser was pointed at a folder holding an .aep instead of a bundle. Names both routes; lumit-bridge.jsx is a file name and stays untranslated."
+    "description": "Status line notice when the Bridge bundle folder chooser was pointed at a folder holding an .aep instead of a bundle."
   },
-  "aeAepUnreadable": "This .aep project could not be read. Export a bundle with lumit-bridge.jsx, zip its folder and import the zip.",
+  "aeAepUnreadable": "This .aep project could not be read.",
   "@aeAepUnreadable": {
-    "description": "Status line notice when the After Effects import could not read the .aep file it was given. Calm, and points at the Bridge route as the way through: File › Import .aep project… takes a zip of the bundle folder, not the folder. lumit-bridge.jsx is a file name and stays untranslated."
+    "description": "Status line notice when the After Effects import could not read the .aep file it was given."
   },
   "aeCouldNotImport": "There is no Lumit bundle at {path}",
   "@aeCouldNotImport": {
@@ -19506,7 +19506,7 @@
   "@dropProjectFile": {
     "description": "Status-line notice after a .lum project file was dragged onto the Project panel from the file manager. It is not opened silently, because opening one replaces the project on screen."
   },
-  "dropAeProject": "Import .aep projects from the File menu",
+  "dropAeProject": "That is an .aep project file",
   "@dropAeProject": {
     "description": "Status-line notice after an .aep file or a zipped Lumit Bridge bundle was dragged onto the Project panel from the file manager. It is not imported silently, because the conversion is a long job that ends in a report."
   },
@@ -22138,7 +22138,7 @@
   "@graphNoComp": {
     "description": "The Node graph panel's empty state when the composition it was drawing has gone. One line under the panel's name."
   },
-  "graphBoxNoFootage": "Wire footage into this box first",
+  "graphBoxNoFootage": "No footage wired into this box",
   "@graphBoxNoFootage": {
     "description": "Status-area line when Analyse or Propagate is pressed on a Remove background, Depth or Roto brush box in a node graph, or the Roto brush is used on one, and no footage is wired into the box's picture socket. These effects read a footage file, and in a node graph the file is the one wired in."
   },
@@ -23189,7 +23189,7 @@
   "@firstRunWorkspaceNodes": {
     "description": "First-run screen: under the Nodes workspace's card, what it is for: effects drawn as boxes joined by wires. Short."
   },
-  "shareAway": "The host cannot be reached. Keep working, and your changes are merged when it is back.",
+  "shareAway": "The host cannot be reached.",
   "@shareAway": {
     "description": "Bottom-strip notice in a shared project, shown to a guest when the connection to the host (the person sharing the project) drops. The guest can carry on editing."
   },
@@ -25531,7 +25531,7 @@
   "@backupErrorLastVersion": {
     "description": "Said when the only version of a project is deleted from the Project history window."
   },
-  "backupErrorDownload": "Download failed. Try again.",
+  "backupErrorDownload": "Download failed.",
   "@backupErrorDownload": {
     "description": "Said when a fetched version does not match what the server said it was. Nothing was written."
   },
@@ -25539,7 +25539,7 @@
   "@backupErrorWrite": {
     "description": "Said when a fetched version could not be written to the folder chosen for it."
   },
-  "backupErrorSignedOut": "Sign in to use backup.",
+  "backupErrorSignedOut": "Not signed in.",
   "@backupErrorSignedOut": {
     "description": "Said when backup is asked for and nobody is signed in."
   },
@@ -25939,7 +25939,7 @@
   "@accountUsernameHint": {
     "description": "Placeholder of the username field. Lower case because usernames are."
   },
-  "accountUsernameBad": "Use 3 to 20 letters, numbers, _ or .",
+  "accountUsernameBad": "Usernames are 3 to 20 letters, numbers, _ or .",
   "@accountUsernameBad": {
     "description": "Notice when a username is refused: it may only hold a to z, 0 to 9, underscore and full stop, 3 to 20 of them, and may not start or end with a full stop."
   },
@@ -27266,7 +27266,7 @@
       }
     }
   },
-  "shareVersionsUpdate": "Update to Lumit {version} to edit this project.",
+  "shareVersionsUpdate": "This project needs Lumit {version}.",
   "@shareVersionsUpdate": {
     "description": "Bottom-strip notice when a newer Lumit keeps the project than the one running. The project is open on this computer, so it does not say open. A press leads to the update. {version} is a version of Lumit, such as 0.7.0.",
     "placeholders": {
@@ -34691,7 +34691,7 @@
   "@resolveImportRunning": {
     "description": "Error sent back to DaVinci Resolve when a second Resolve selection import is asked for while one is still running."
   },
-  "resolveBusy": "Lumit is busy. Finish the current operation first.",
+  "resolveBusy": "Lumit is busy.",
   "@resolveBusy": {
     "description": "Error when a Resolve selection import arrives while Lumit is opening a project or doing other work."
   },
@@ -34765,7 +34765,7 @@
   "@resolveMissingLocate": {
     "description": "Button in the Linked project not found window: pick the project's file."
   },
-  "resolveDifferentProject": "That file is a different Lumit project. Choose the original project.",
+  "resolveDifferentProject": "That file is a different Lumit project.",
   "@resolveDifferentProject": {
     "description": "Notice when the file picked to reconnect a DaVinci Resolve link is another Lumit project."
   },
@@ -34773,7 +34773,7 @@
   "@resolveInvalidProject": {
     "description": "Notice when the file picked to reconnect a DaVinci Resolve link is not a Lumit project."
   },
-  "resolveCompNotFound": "The linked composition was not found. Choose it again in Resolve.",
+  "resolveCompNotFound": "The linked composition was not found.",
   "@resolveCompNotFound": {
     "description": "Notice when a DaVinci Resolve link opens its Lumit project but the composition it names is not in it."
   },
