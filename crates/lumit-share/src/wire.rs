@@ -178,8 +178,10 @@ fn scrub(
                             *path = name;
                         } else {
                             let found = names.get(&name).cloned().or_else(|| {
-                                let here = root?.join(&name);
-                                here.is_file().then(|| here.to_string_lossy().into_owned())
+                                let here = named_under(root?, &name)?;
+                                let here = here.to_string_lossy().into_owned();
+                                names.insert(name.clone(), here.clone());
+                                Some(here)
                             });
                             *path = found.unwrap_or(name);
                         }
@@ -202,6 +204,30 @@ fn scrub(
         }
         _ => {}
     }
+}
+
+const MOST_ENTRIES_LOOKED_AT: usize = 20_000;
+
+fn named_under(root: &Path, name: &str) -> Option<std::path::PathBuf> {
+    let mut folders = std::collections::VecDeque::from([root.to_path_buf()]);
+    let mut left = MOST_ENTRIES_LOOKED_AT;
+    while let Some(folder) = folders.pop_front() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            left = left.checked_sub(1)?;
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                folders.push_back(entry.path());
+            } else if kind.is_file() && entry.file_name() == name {
+                return Some(entry.path());
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn encode(message: &Message, names: &Names) -> Result<Arc<[u8]>, ShareError> {
