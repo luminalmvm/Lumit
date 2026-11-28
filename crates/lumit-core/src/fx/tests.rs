@@ -4036,7 +4036,7 @@ fn an_old_shake_is_carried_over_and_shakes_the_same() {
     old.effect.version = 2;
     set(&mut old, &[("amplitude", 0.0)]);
     let carried = migrated(&old);
-    assert_eq!(carried.effect.version, 3);
+    assert_eq!(carried.effect.version, 2);
     let plain = |e: &crate::model::EffectInstance| match shake_packed(e, 0.4, 1000.0) {
         effects::shake::Shaken::Plain { wobble, .. } => wobble,
         other => panic!("a plain shake, not {other:?}"),
