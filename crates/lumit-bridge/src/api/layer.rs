@@ -3783,30 +3783,36 @@ impl LayerReference {
             rest[1] += w * v[1];
         }
 
-        let mut block = match layer.puppet {
-            Some(block) => block,
-            None => {
-                let rate = self.composition()?.frame_rate;
-                let at = rate
-                    .time_of_frame(frame)
-                    .map_err(|_| BridgeError::InvalidTime)?;
-                let local =
-                    at.0.checked_sub(layer.start_offset.0)
-                        .map_err(|_| BridgeError::InvalidTime)?;
-                lumit_core::puppet::PuppetBlock::new(local)
+        let at = self
+            .composition()?
+            .frame_rate
+            .time_of_frame(frame)
+            .map_err(|_| BridgeError::InvalidTime)?;
+        let local =
+            at.0.checked_sub(layer.start_offset.0)
+                .map_err(|_| BridgeError::InvalidTime)?;
+        let mut block = layer
+            .puppet
+            .unwrap_or_else(|| lumit_core::puppet::PuppetBlock::new(local));
+        let mut pin = lumit_core::puppet::PuppetPin::new(kind.write(), name, rest[0], rest[1]);
+        let deformed = (x - rest[0]).abs() > 1e-6 || (y - rest[1]).abs() > 1e-6;
+        if deformed && local != block.reference_time {
+            let key = |time, value| lumit_core::anim::Keyframe {
+                time,
+                value,
+                interp_in: lumit_core::anim::SideInterp::Linear,
+                interp_out: lumit_core::anim::SideInterp::Linear,
+            };
+            let reference = block.reference_time;
+            for (axis, at_rest, held) in [(&mut pin.x, rest[0], x), (&mut pin.y, rest[1], y)] {
+                let mut keys = vec![key(reference, at_rest), key(local, held)];
+                if local < reference {
+                    keys.reverse();
+                }
+                axis.set_animation(lumit_core::anim::Animation::Keyframed(keys));
             }
-        };
-        // ponytail: the pin is stored at rest and holds nothing at this frame,
-        // so pinning an *already deformed* puppet pulls that spot back to rest
-        // rather than holding it where it was clicked. The upgrade is two keys
-        // on x/y, rest at the reference time and the clicked point at this frame.
-        // Trigger: a pin added part-way through an animation making the puppet jump.
-        block.pins.push(lumit_core::puppet::PuppetPin::new(
-            kind.write(),
-            name,
-            rest[0],
-            rest[1],
-        ));
+        }
+        block.pins.push(pin);
         let id = block
             .pins
             .last()
