@@ -426,22 +426,26 @@ final RegExp _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
 List<({int start, int end, bool me})> reviewMentions(
     String text, Iterable<String> names,
     {String me = ''}) {
-  final lower = text.toLowerCase();
-  if (lower.length != text.length || !text.contains('@')) return const [];
+  if (!text.contains('@')) return const [];
   final known = {
     for (final name in names)
-      if (name.trim().isNotEmpty) name.trim().toLowerCase(),
-  }.toList()
-    ..sort((a, b) => b.length.compareTo(a.length));
+      if (name.trim().isNotEmpty) name.trim().toLowerCase(): name.trim(),
+  }.entries.toList()
+    ..sort((a, b) => b.value.length.compareTo(a.value.length));
+  final mine = me.trim().toLowerCase();
   bool word(int at) =>
-      at >= 0 && at < lower.length && _letterOrDigit.hasMatch(lower[at]);
+      at >= 0 && at < text.length && _letterOrDigit.hasMatch(text[at]);
   final found = <({int start, int end, bool me})>[];
-  for (var at = lower.indexOf('@'); at >= 0; at = lower.indexOf('@', at + 1)) {
+  for (var at = text.indexOf('@'); at >= 0; at = text.indexOf('@', at + 1)) {
     if (word(at - 1)) continue;
-    for (final name in known) {
+    for (final MapEntry(key: lower, value: name) in known) {
       final end = at + 1 + name.length;
-      if (!lower.startsWith(name, at + 1) || word(end)) continue;
-      found.add((start: at, end: end, me: name == me.trim().toLowerCase()));
+      if (end > text.length ||
+          text.substring(at + 1, end).toLowerCase() != lower ||
+          word(end)) {
+        continue;
+      }
+      found.add((start: at, end: end, me: lower == mine));
       at = end - 1;
       break;
     }
