@@ -212,6 +212,16 @@ Future<bool> relinkFootage(FootageReference footage,
   return true;
 }
 
+List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
+      FootageDragData(:final footage) => [
+          for (final f in footage) ItemReference.footage(f),
+        ],
+      CompDragData(:final comp) => [ItemReference.composition(comp)],
+      SolidDragData(:final solid) => [ItemReference.solid(solid)],
+      ProjectItemsDragData(:final items) => items,
+      _ => null,
+    };
+
 class ProjectRowFrb extends StatefulWidget {
   final ItemReference item;
 
@@ -687,10 +697,10 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
             ? row
             : DragTarget<Object>(
                 onWillAcceptWithDetails: (d) =>
-                    _dropped(d.data)
+                    droppedProjectItems(d.data)
                         ?.every((i) => !_holds(i, field0.internalid)) ??
                     false,
-                onAcceptWithDetails: (d) => drop(_dropped(d.data)!),
+                onAcceptWithDetails: (d) => drop(droppedProjectItems(d.data)!),
                 builder: (context, over, _) => Container(
                   foregroundDecoration: over.isEmpty
                       ? null
@@ -705,16 +715,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     }
     return row;
   }
-
-  static List<ItemReference>? _dropped(Object? data) => switch (data) {
-        FootageDragData(:final footage) => [
-            for (final f in footage) ItemReference.footage(f),
-          ],
-        CompDragData(:final comp) => [ItemReference.composition(comp)],
-        SolidDragData(:final solid) => [ItemReference.solid(solid)],
-        ProjectItemsDragData(:final items) => items,
-        _ => null,
-      };
 
   static bool _holds(ItemReference item, UuidValue folder) =>
       item is ItemReference_Folder &&

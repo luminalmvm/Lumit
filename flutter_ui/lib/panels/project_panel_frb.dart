@@ -1056,6 +1056,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   bool _dropHover = false;
 
+  bool _rootHover = false;
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -1073,21 +1075,20 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       // placed nowhere.
       child: DragTarget<TemplateDragData>(
         onAcceptWithDetails: (d) => _bringTemplate(d.data.path),
-        builder: (context, templates, _) => Container(
+        builder: (context, templates, _) {
+        final lit = _dropHover || _rootHover || templates.isNotEmpty;
+        return Container(
         // Always a decoration, only its look changing: one that appears adds
         // a box above the list, which rebuilds it and scrolls it to the top.
         foregroundDecoration: BoxDecoration(
-          border: !_dropHover && templates.isEmpty
-              ? null
-              : Border.all(color: t.accent, width: 1.5),
-          color: !_dropHover && templates.isEmpty
-              ? null
-              : t.accent.withValues(alpha: 0.1),
+          border: lit ? Border.all(color: t.accent, width: 1.5) : null,
+          color: lit ? t.accent.withValues(alpha: 0.1) : null,
         ),
         child: LayoutBuilder(
           builder: (context, box) => _build(context, box.maxWidth, box.maxHeight),
         ),
-      ),
+      );
+      },
       ),
     );
   }
@@ -1305,7 +1306,27 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                 child: Stack(
             children: [
               Positioned.fill(
-                child: _importOnDoubleTap(child: const SizedBox.expand()),
+                child: DragTarget<Object>(
+                  onWillAcceptWithDetails: (d) {
+                    final top = {for (final r in roots) projectItemId(r)};
+                    final out = droppedProjectItems(d.data)
+                            ?.any((i) => !top.contains(projectItemId(i))) ??
+                        false;
+                    if (out) setState(() => _rootHover = true);
+                    return out;
+                  },
+                  onLeave: (_) => setState(() => _rootHover = false),
+                  onAcceptWithDetails: (d) {
+                    setState(() => _rootHover = false);
+                    eachInOneUndo(
+                        Provider.of<LumitState>(context, listen: false),
+                        droppedProjectItems(d.data)!,
+                        (item) => item.moveToRoot());
+                    _documentChanged();
+                  },
+                  builder: (context, _, __) =>
+                      _importOnDoubleTap(child: const SizedBox.expand()),
+                ),
               ),
               if (rows.isEmpty)
                 Center(
