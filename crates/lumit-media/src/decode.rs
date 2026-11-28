@@ -843,7 +843,8 @@ fn unsafe_plane_slice(frame: &AVFrame, plane: usize, len: usize) -> Result<&[u8]
     // SAFETY: `frame` (`out` in the two convert functions) was just filled by
     // `alloc_buffer` + `sws.scale_frame`, which allocate and write exactly
     // `linesize[plane] * height` bytes for each plane the destination format
-    // has; `len` is computed by the caller from those same fields, and the
+    // has (a decoded frame, read by `scaler::yuv_to_rgba`, holds at least as
+    // much); `len` is computed by the caller from those same fields, and the
     // null check above rules out both a plane index this format does not have
     // and the one case rsmpeg cannot statically guarantee.
     #[allow(unsafe_code)]
