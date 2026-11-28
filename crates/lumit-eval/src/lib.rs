@@ -864,10 +864,12 @@ fn feed_effect_stack(
         if e.effect.match_name == lumit_core::fx::effects::bake_points::MATCH_NAME {
             use lumit_core::fx::effects::bake_points::{reading, Reading};
             match marker_layer.map(|l| reading(doc, comp, l, e, lt)) {
-                Some(Reading::Baked(baked, frame)) => {
+                Some(Reading::Baked(baked, frame, next, between)) => {
                     h.update(b"baked/");
                     h.update(&baked.content);
                     h.update(&frame.to_le_bytes());
+                    h.update(&next.to_le_bytes());
+                    h.update(&between.to_le_bytes());
                 }
                 Some(Reading::Nothing) => {
                     h.update(b"unbaked/");
