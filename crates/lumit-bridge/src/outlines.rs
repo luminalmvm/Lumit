@@ -183,10 +183,27 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
             f32::from(c[3]) / 255.0,
         ])
     };
+    let turn = |c: &lumit_media::ai::paths::AiContour| {
+        let p = &c.points;
+        let twice_area: f64 = (0..p.len())
+            .map(|i| {
+                let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum();
+        twice_area >= 0.0
+    };
     let mut groups = Vec::new();
     for path in paths {
         let mut items = Vec::new();
+        let first_turn = path.contours.first().map(turn);
         for (i, contour) in path.contours.into_iter().enumerate() {
+            let combine = match (path.fill, i, path.even_odd) {
+                (None, ..) | (_, 0, _) => 0,
+                (_, _, true) => 4,
+                _ if Some(turn(&contour)) == first_turn => 1,
+                _ => 2,
+            };
             let vertices = contour.points.iter().map(|p| Vertex {
                 pos: (p[0], p[1]),
                 tan_in: (p[2], p[3]),
@@ -202,7 +219,7 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
                 item.stroke = Some(colour::still(linear(c)));
                 item.stroke_width = lumit_core::anim::Property::fixed(path.stroke_width);
             }
-            item.combine = u32::from(path.fill.is_some() && i > 0) * 4;
+            item.combine = combine;
             items.push(ShapeEntry::Item(item));
         }
         if !items.is_empty() {

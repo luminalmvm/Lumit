@@ -790,11 +790,11 @@ class CompositionReference {
 
   /// Place another composition into this one as a Precomp layer.
   ///
-  /// Refuses to nest a comp inside itself. A deeper cycle — A inside B inside
-  /// A — is not checked here, because doing it properly means walking the
-  /// whole tree on every insertion; the render guards defensively against one
-  /// and the Hierarchy panel bounds its own recursion. The one-step case is
-  /// checked because it is the one a user reaches by accident.
+  /// Refuses to nest a comp inside itself, or inside any comp it holds
+  /// however deep, so A inside B inside A is refused as well. The walk
+  /// visits each comp once, so it costs one pass over the comps below.
+  /// The render still guards against a loop a hand-edited file brings,
+  /// and the Hierarchy panel bounds its own recursion.
   LayerReference addPrecompLayer(
           {required CompositionReference comp, int? row}) =>
       BridgeLib.instance.api

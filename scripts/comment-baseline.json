@@ -134,7 +134,7 @@
   "crates/lumit-bridge/src/api/import.rs": 67,
   "crates/lumit-bridge/src/api/interpret.rs": 101,
   "crates/lumit-bridge/src/api/keymap.rs": 142,
-  "crates/lumit-bridge/src/api/layer.rs": 2212,
+  "crates/lumit-bridge/src/api/layer.rs": 2207,
   "crates/lumit-bridge/src/api/layer/clip_peaks.rs": 38,
   "crates/lumit-bridge/src/api/layer/map_ends.rs": 2,
   "crates/lumit-bridge/src/api/layer/puppet.rs": 10,
