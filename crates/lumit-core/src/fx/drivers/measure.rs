@@ -183,6 +183,17 @@ pub fn footage_frame(item: uuid::Uuid) -> Option<(u32, u32)> {
     FOOTAGE.read().ok().and_then(|s| s.get(&item).copied())
 }
 
+#[must_use]
+pub fn source_frame(doc: &Document, comp: &Composition, layer: &Layer) -> (u32, u32) {
+    match &layer.kind {
+        LayerKind::Footage { item } => footage_frame(*item),
+        LayerKind::Solid { def } => doc.solid(*def).map(|s| (s.width, s.height)),
+        LayerKind::Precomp { comp: inner } => doc.comp(*inner).map(|c| (c.width, c.height)),
+        _ => None,
+    }
+    .unwrap_or((comp.width, comp.height))
+}
+
 /// What `layer` shows at comp time `t`, as left, top, right and bottom in its
 /// own pixels, or `None` where it shows nothing. The one measuring both this
 /// driver and an expression's `sourceRectAtTime` read.

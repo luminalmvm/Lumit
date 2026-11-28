@@ -1435,8 +1435,11 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
     } else {
         1.0
     };
-    let (gain, opacity) =
-        clip_opacity::weighed(outgoing, incoming, opacity(incoming.fade_in.shape, u));
+    let (gain, opacity) = clip_opacity::weighed(
+        lone_gain(clips, outgoing, lt) * clip_opacity::opaque(outgoing),
+        lone_gain(clips, incoming, lt) * clip_opacity::opaque(incoming),
+        opacity(incoming.fade_in.shape, u),
+    );
     Shown::Two {
         outgoing,
         incoming,

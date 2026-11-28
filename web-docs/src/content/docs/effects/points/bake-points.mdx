@@ -48,7 +48,9 @@ machine it has to be baked again.
   bake stale.
 - A bake holds up to 20,000 frames, 100,000 points in a frame and 160 MB over all its
   frames. Past any of these it stops early, and the frames after it are not baked.
-- Baked points hold still within a frame, and accumulation motion blur does not smear them.
+- Between two baked frames a point's position moves in a straight line from one frame's
+  place to the next, and accumulation motion blur smears it. Its size, colour and other
+  values are the earlier frame's, and a point that is not in both frames holds still.
 :::
 
 ## Parameters

@@ -868,6 +868,7 @@ impl Eval<'_> {
             return None;
         }
         let def = super::catalogue::BUILTIN_DEFS.get(&inst.effect.match_name)?;
+        let wired = self.wires_into(effect, t, 0);
         self.with_arena(|bag| {
             resolve_into_arena(
                 def,
@@ -879,7 +880,7 @@ impl Eval<'_> {
                 &MarkerContext::NONE,
                 bag,
                 self.context.clone(),
-                &ResolvedDrivers::default(),
+                &wired,
             );
             let fx = bag.get(0)?;
             let cx = DriverCx {

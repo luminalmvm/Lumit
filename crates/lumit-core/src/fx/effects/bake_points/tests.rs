@@ -120,7 +120,7 @@ fn a_bake_reads_back_from_its_file_to_the_bit() {
     assert_eq!(back, baked);
     let back = Arc::new(back);
     for (k, stream) in streams.iter().enumerate() {
-        let read = Reading::Baked(Arc::clone(&back), back.frames[k]);
+        let read = Reading::Baked(Arc::clone(&back), back.frames[k], back.frames[k], 0.0);
         let read = read.stream(Projection::FLAT).expect("a baked frame");
         assert!(read == *stream, "frame {k} reads back as it was baked");
         assert_eq!(bits(&read), bits(stream), "frame {k}, to the bit");
@@ -282,7 +282,7 @@ fn auto_reads_a_bake_only_while_what_is_above_it_is_unchanged() {
         reading(doc, comp, layer, &layer.effects[1], t)
     };
     let frame = |doc: &Arc<Document>, t: f64| match at(doc, t) {
-        Reading::Baked(_, unique) => Some(unique),
+        Reading::Baked(_, unique, ..) => Some(unique),
         _ => None,
     };
     let live = |doc: &Arc<Document>, t: f64| matches!(at(doc, t), Reading::Live);

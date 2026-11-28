@@ -818,7 +818,7 @@ fn mode_of(inst: &EffectInstance) -> u32 {
 pub enum Reading {
     Live,
     Nothing,
-    Baked(Arc<Baked>, u32),
+    Baked(Arc<Baked>, u32, u32, f32),
 }
 
 impl Reading {
@@ -832,13 +832,28 @@ impl Reading {
                 projection,
                 ..PointsStream::default()
             }),
-            Reading::Baked(baked, unique) => Some(
-                baked
-                    .unique
-                    .get(*unique as usize)
-                    .map(|frame| frame.unpack(projection))
-                    .unwrap_or_default(),
-            ),
+            Reading::Baked(baked, unique, next, between) => {
+                let unpack = |u: u32| {
+                    baked
+                        .unique
+                        .get(u as usize)
+                        .map(|frame| frame.unpack(projection))
+                        .unwrap_or_default()
+                };
+                let mut stream = unpack(*unique);
+                if *between > 0.0 && next != unique {
+                    let to = unpack(*next);
+                    let place: HashMap<u64, usize> =
+                        to.id.iter().enumerate().map(|(j, id)| (*id, j)).collect();
+                    for (i, id) in stream.id.iter().enumerate() {
+                        if let (Some(&j), Some(p)) = (place.get(id), stream.position.get_mut(i)) {
+                            let (a, q) = (*p, to.position[j]);
+                            *p = std::array::from_fn(|k| a[k] + (q[k] - a[k]) * between);
+                        }
+                    }
+                }
+                Some(stream)
+            }
         }
     }
 }
@@ -863,18 +878,31 @@ pub fn reading(
     let Some(baked) = usable(doc, comp, layer, inst) else {
         return miss;
     };
-    let frame = ((t + layer.start_offset.0.to_f64()) * baked.fps).round();
+    let exact = (t + layer.start_offset.0.to_f64()) * baked.fps;
+    let mut frame = exact.floor();
+    let mut between = exact - frame;
     if !frame.is_finite() {
         return miss;
     }
+    if between > 1.0 - 1e-4 {
+        frame += 1.0;
+        between = 0.0;
+    }
     #[allow(clippy::cast_possible_truncation)]
-    let frame = (frame as i64).checked_sub(baked.first);
-    match frame
-        .and_then(|k| usize::try_from(k).ok())
-        .and_then(|k| baked.frames.get(k).copied())
-    {
-        Some(unique) => Reading::Baked(baked, unique),
-        None => miss,
+    let at = |frame: f64| {
+        (frame as i64)
+            .checked_sub(baked.first)
+            .and_then(|k| usize::try_from(k).ok())
+            .and_then(|k| baked.frames.get(k).copied())
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let between = between as f32;
+    match (at(frame), at(frame + 1.0)) {
+        (Some(unique), Some(next)) if between > 1e-4 => {
+            Reading::Baked(baked, unique, next, between)
+        }
+        (Some(unique), _) => Reading::Baked(baked, unique, unique, 0.0),
+        (None, _) => miss,
     }
 }
 
@@ -889,6 +917,8 @@ impl BakePoints {
     /// Which frame of the bake is being read, or a negative number: -1 for
     /// the live stream and -2 for nothing.
     pub const DERIVED_FRAME: ParamId = ParamId::new("derived.frame");
+
+    pub const DERIVED_BETWEEN: ParamId = ParamId::new("derived.between");
 }
 
 /// Bake points' behaviour. The stream it changes nothing in: which stream it
@@ -919,19 +949,21 @@ impl EffectDef for BakePointsDef {
                 .find(|l| Some(l.id) == cx.context.layer)?;
             Some(reading(doc, comp, layer, cx.inst, cx.lt))
         };
-        let (bake, frame) = match read() {
-            Some(Reading::Baked(baked, unique)) => {
+        let (bake, frame, between) = match read() {
+            Some(Reading::Baked(baked, unique, next, between)) => {
                 let [a, b, c, d, ..] = baked.content;
                 (
                     u32::from_le_bytes([a, b, c, d]),
                     i32::try_from(unique).unwrap_or(i32::MAX),
+                    next as f32 + between,
                 )
             }
-            Some(Reading::Nothing) => (0, -2),
-            _ => (0, -1),
+            Some(Reading::Nothing) => (0, -2, 0.0),
+            _ => (0, -1, 0.0),
         };
         push(BakePoints::DERIVED_BAKE, Value::Choice(bake));
         push(BakePoints::DERIVED_FRAME, Value::Int(frame));
+        push(BakePoints::DERIVED_BETWEEN, Value::Float(between));
     }
 
     fn modify_points(

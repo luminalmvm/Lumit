@@ -164,7 +164,7 @@ Arithmetic on arrays works as it does in After Effects: `[10, 20] + [1, 2]` is `
 | `.index` | Its number, from 1 at the top. |
 | `.inPoint`, `.outPoint` | Its in and out points, in seconds. |
 | `.startTime` | Where its own time zero sits in the composition, in seconds. |
-| `.width`, `.height` | The composition's size. |
+| `.width`, `.height` | On a Footage, Solid or Precomp layer, the size of its footage frame, its solid or its nested composition. On any other layer, the composition's size. |
 | `.hasParent`, `.parent` | Whether it has a parent, and the parent layer or `null`. |
 | `.active`, `.enabled` | Its visibility switch. |
 | `.position`, `.anchorPoint`, `.scale` | Each a property of two numbers, or three on a 3D layer, a camera or a light. |
@@ -221,7 +221,7 @@ A transform property, an effect's row, or `thisProperty`.
 | `.wiggle(freq, amp, octaves, amp_mult, t)` | See below. `.temporalWiggle` is the same. |
 | `.loopIn(type, numKeyframes)`, `.loopOut(type, numKeyframes)` | Repeats the keyframes before the first or after the last. `numKeyframes` limits the stretch repeated to that many spans of keyframes beside it; 0, the default, is all of them. |
 | `.loopInDuration(type, duration)`, `.loopOutDuration(type, duration)` | The same, with the stretch given in seconds. |
-| `.smooth()` | The value, unchanged. |
+| `.smooth(width, samples, t)` | The mean of `samples` values spaced evenly across `width` seconds centred on `t`. With none given, `width` is 0.2, `samples` is 5 and `t` is now. `samples` is held to 1 to 100, and 1 reads the value at `t`. |
 
 `valueAtTime`, `velocityAtTime`, `speedAtTime`, `key`, `nearestKey`, `wiggle` and the four
 loops can also be called with no dot in front, on the property the expression is on. Its
@@ -319,7 +319,7 @@ number, leaves the property at `value`.
 
 ### Not built
 
-`smooth`, which returns the value unchanged, markers, text properties, `footage`, and
+Markers, text properties, `footage`, and
 reading a group by its internal name, as in `thisLayer("ADBE Transform Group")`.
 
 ## Related

@@ -691,8 +691,11 @@ impl<'a> Interp<'a> {
                     "inPoint" => Value::Num(layer.in_point.0.to_f64()),
                     "outPoint" => Value::Num(layer.out_point.0.to_f64()),
                     "startTime" => Value::Num(layer.start_offset.0.to_f64()),
-                    "width" => Value::Num(f64::from(comp.width)),
-                    "height" => Value::Num(f64::from(comp.height)),
+                    "width" | "height" => {
+                        let doc = &ae.context.document;
+                        let (w, h) = crate::fx::drivers::measure::source_frame(doc, comp, layer);
+                        Value::Num(f64::from(if name == "width" { w } else { h }))
+                    }
                     "hasParent" => Value::Bool(layer.parent.is_some()),
                     "parent" => match layer.parent {
                         Some(parent) => Value::Host(Host::Layer(*comp_id, parent)),
@@ -995,7 +998,7 @@ impl<'a> Interp<'a> {
             "loopIn" | "loopOut" | "loopInDuration" | "loopOutDuration" => {
                 self.looped(prop, name, args)
             }
-            "smooth" => self.prop_value(prop),
+            "smooth" => self.smoothed(prop, args),
             _ => {
                 let value = self.prop_value(prop)?;
                 self.method(value, name, args.to_vec())
@@ -1032,6 +1035,28 @@ impl<'a> Interp<'a> {
             })
             .collect();
         self.value_of(&out, false)
+    }
+
+    fn smoothed(&mut self, prop: &PropRef, args: &[Value]) -> Res<Value> {
+        let or = |n: f64, missing: f64| if n.is_nan() { missing } else { n };
+        let width = or(self.arg(args, 0)?, 0.2);
+        let samples = or(self.arg(args, 1)?, 5.0).clamp(1.0, 100.0) as u32;
+        let t = or(self.arg(args, 2)?, self.ae.time);
+        let mut sum: Vec<f64> = Vec::new();
+        for i in 0..samples {
+            let at = match samples {
+                1 => t,
+                n => t - width / 2.0 + width * f64::from(i) / f64::from(n - 1),
+            };
+            let value = self.ae.read(prop, at)?;
+            if sum.is_empty() {
+                sum = value;
+            } else {
+                sum.iter_mut().zip(value).for_each(|(s, v)| *s += v);
+            }
+        }
+        let mean: Vec<f64> = sum.iter().map(|s| s / f64::from(samples)).collect();
+        self.value_of(&mean, false)
     }
 
     /// `loopOut(type = "cycle", numKeyframes = 0)` and its three siblings.

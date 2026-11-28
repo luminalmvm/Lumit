@@ -28,14 +28,13 @@ use crate::anim::Keyframe;
 pub enum Smoothness {
     /// One standard deviation, in frames, for the whole shot.
     Even(f64),
-    /// The row's keys, read at the layer time each analysed frame shows at:
-    /// the source frame `first + i` at `rate`, less `start`, the source time
-    /// the layer starts on.
+    /// The row's keys, read at the layer time each analysed frame shows at,
+    /// which is `times[i]` for analysed frame `i`, the analysis being at
+    /// `rate`.
     Keyed {
         keys: Vec<Keyframe>,
         rate: f64,
-        start: f64,
-        first: i64,
+        times: Vec<f64>,
     },
 }
 
@@ -46,16 +45,11 @@ impl Smoothness {
     pub fn sigmas(&self, frames: usize) -> Vec<f64> {
         match self {
             Smoothness::Even(s) => vec![*s; frames],
-            Smoothness::Keyed {
-                keys,
-                rate,
-                start,
-                first,
-            } => {
+            Smoothness::Keyed { keys, rate, times } => {
                 let rate = rate.max(1.0);
                 (0..frames)
                     .map(|i| {
-                        let lt = (*first as f64 + i as f64) / rate - start;
+                        let lt = times.get(i).or(times.last()).copied().unwrap_or(0.0);
                         let pct = crate::anim::evaluate(keys, lt).unwrap_or(50.0);
                         sigma_frames(pct.clamp(0.0, 300.0), rate)
                     })
@@ -70,17 +64,11 @@ impl Smoothness {
                 0u8.hash(h);
                 s.to_bits().hash(h);
             }
-            Smoothness::Keyed {
-                keys,
-                rate,
-                start,
-                first,
-            } => {
+            Smoothness::Keyed { keys, rate, times } => {
                 1u8.hash(h);
                 serde_json::to_vec(keys).unwrap_or_default().hash(h);
                 rate.to_bits().hash(h);
-                start.to_bits().hash(h);
-                first.hash(h);
+                times.iter().for_each(|t| t.to_bits().hash(h));
             }
         }
     }
