@@ -202,7 +202,7 @@ other, rolled so the layer's x axis stays level.
   front faces the camera.
 
 :::note[Not yet built]
-`smooth`, which returns the value unchanged, markers, text properties, `footage`, `new`,
+Markers, text properties, `footage`, `new`,
 classes and regular expressions.
 :::
 
