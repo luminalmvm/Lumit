@@ -58,6 +58,11 @@ typedef _MapKeyD = int Function(int code, int type, int layout);
 
 final _mapKey = _user32.lookupFunction<_MapKeyC, _MapKeyD>('MapVirtualKeyExW');
 
+final _keyboardLayout = _user32.lookupFunction<IntPtr Function(Uint32),
+    int Function(int)>('GetKeyboardLayout');
+
+int winKeyboardLayout() => Platform.isWindows ? _keyboardLayout(0) : 0;
+
 int winScancode(int virtualKey, int layout) =>
     Platform.isWindows ? _mapKey(virtualKey, 0, layout) : 0;
 
