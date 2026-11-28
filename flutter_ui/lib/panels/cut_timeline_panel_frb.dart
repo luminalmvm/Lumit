@@ -251,6 +251,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final ValueNotifier<int?> _reorderTo = ValueNotifier(null);
 
   final Map<String, bool> _hasAudio = {};
+  final Map<String, int> _soundAskedAt = {};
 
   /// The clips that share a link, by clip id: a picture clip and the clip
   /// carrying its sound, which select and travel together while the strip's
@@ -1482,18 +1483,21 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// never from a build; a yes makes the rows again, with the layer's sound
   /// row among them.
   void _probeSound() {
+    final items =
+        Provider.of<LumitState?>(context, listen: false)?.itemsRevision ?? 0;
     for (final track in _tracks) {
       if (track.kind != CutTrackKind.plain ||
           track.entry.info.kind != BridgeLayerKind.footage ||
-          _hasAudio.containsKey(track.id)) {
+          _soundAskedAt[track.id] == items) {
         continue;
       }
       // Claimed first, so a rebuild mid-probe does not ask twice.
-      _hasAudio[track.id] = false;
+      _soundAskedAt[track.id] = items;
+      _hasAudio.putIfAbsent(track.id, () => false);
       track.entry.layer.hasAudio().then((has) {
-        if (!mounted || !has) return;
+        if (!mounted || _hasAudio[track.id] == has) return;
         setState(() {
-          _hasAudio[track.id] = true;
+          _hasAudio[track.id] = has;
           // The document has not moved: forget the revision so the rows
           // are made again.
           _tracksRevision = null;

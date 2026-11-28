@@ -591,8 +591,17 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// frames once, by layer id, where the footage runs faster than the comp. A
   /// null entry is a layer already asked about.
   final Map<String, double?> _everyFrame = {};
+  (int?, double)? _ratesFor;
 
   void _probeRates() {
+    final key = (
+      Provider.of<LumitState?>(context, listen: false)?.itemsRevision,
+      widget.fps
+    );
+    if (key != _ratesFor) {
+      _ratesFor = key;
+      _everyFrame.clear();
+    }
     for (final channel in _channels) {
       if (!channel.retime) continue;
       final id = channel.entry.layer.internallayerId.toString();

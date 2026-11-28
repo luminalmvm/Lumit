@@ -1444,7 +1444,10 @@ class LumitState extends ChangeNotifier {
     // that dropped the cache on every switch, every keyframe, every nudge, so
     // the next build of the comp-tab strip re-read `get_settings` for all
     // forty-eight comps in the project (docs/impl/ui-performance.md §4.5).
-    if (event.items) _compsCache = null;
+    if (event.items) {
+      _compsCache = null;
+      itemsRevision++;
+    }
 
     _onChange.add(event);
 
@@ -1461,6 +1464,7 @@ class LumitState extends ChangeNotifier {
   /// so the comp tabs cost no bridge calls per rebuild. Invalidated
   /// whenever the item tree changes.
   List<(CompositionReference, String)>? _compsCache;
+  int itemsRevision = 0;
   List<(CompositionReference, String)> comps() {
     if (_compsCache != null) return _compsCache!;
     final out = <(CompositionReference, String)>[];
