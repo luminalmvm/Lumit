@@ -60,6 +60,15 @@ final List<int> _scancodes = [
   for (var s = 0x2C; s <= 0x35; s++) s,
 ];
 
+const List<int> _macKeyCodes = [
+  0x32,
+  0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19, 0x1D, 0x1B, 0x18,
+  0x0C, 0x0D, 0x0E, 0x0F, 0x11, 0x10, 0x20, 0x22, 0x1F, 0x23, 0x21, 0x1E, 0x2A,
+  0x00, 0x01, 0x02, 0x03, 0x05, 0x04, 0x26, 0x28, 0x25, 0x29, 0x27,
+  0x0A,
+  0x06, 0x07, 0x08, 0x09, 0x0B, 0x2D, 0x2E, 0x2B, 0x2F, 0x2C,
+];
+
 final RegExp _letter = RegExp(r'^[A-Za-z]$');
 final RegExp _readsAsItself = RegExp(r'^[A-Z0-9]$');
 
@@ -76,6 +85,8 @@ class KeyLayout extends ChangeNotifier {
 
   int? windowsLayout;
 
+  String? _keys;
+
   String _chars = '';
   List<String> _names = const [];
 
@@ -83,7 +94,9 @@ class KeyLayout extends ChangeNotifier {
 
   String? nameAt(PhysicalKeyboardKey key) {
     final i = _places.indexOf(key);
-    final known = windowsLayout != null || keyLayouts.containsKey(override);
+    final known = windowsLayout != null ||
+        _keys != null ||
+        keyLayouts.containsKey(override);
     return i < 0 || !known ? null : _names[i];
   }
 
@@ -107,7 +120,10 @@ class KeyLayout extends ChangeNotifier {
     return upper.length == 1 ? upper : _chars[i];
   }
 
-  Future<void> refresh() async => _use(await _askWindowsLayout());
+  Future<void> refresh() async {
+    _keys = await _askKeys();
+    _use(await _askWindowsLayout());
+  }
 
   void follow() {
     final layout = windowsLayout;
@@ -119,7 +135,7 @@ class KeyLayout extends ChangeNotifier {
   void _use(int? layout) {
     windowsLayout = layout;
     final chars = keyLayouts[override] ??
-        (layout == null ? null : winKeyLayout(layout, _scancodes)) ??
+        (layout == null ? _keys : winKeyLayout(layout, _scancodes)) ??
         keyLayouts['us']!;
     if (chars == _chars) return;
     _adopt(chars);
@@ -133,6 +149,33 @@ class KeyLayout extends ChangeNotifier {
     } catch (_) {
       return null;
     }
+  }
+
+  static Future<String?> _askKeys() async {
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
+    if (kIsWeb || !mac && defaultTargetPlatform != TargetPlatform.linux) {
+      return null;
+    }
+    try {
+      final keys = await _channel.invokeMethod<String>(
+          'keyboardKeys', mac ? _macKeyCodes : _scancodes);
+      return keys == null || keys.length != _places.length
+          ? null
+          : _asWindowsReads(keys);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _asWindowsReads(String keys) {
+    final us = keyLayouts['us']!;
+    final upper = keys.toUpperCase();
+    final chars = [
+      for (var i = 0; i < keys.length; i++)
+        _letter.hasMatch(us[i]) && !upper.contains(us[i]) ? us[i] : keys[i],
+    ];
+    if (chars[25] == r'\') chars[37] = r'\';
+    return chars.join();
   }
 
   void _adopt(String chars) {
