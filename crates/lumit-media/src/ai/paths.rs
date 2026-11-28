@@ -8,7 +8,7 @@
 use hayro::hayro_interpret::font::GlyphRun;
 use hayro::hayro_interpret::util::TransformExt;
 use hayro::hayro_interpret::{
-    interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image,
+    interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, FillRule, Image,
     ImageDrawProps, InterpreterCache, InterpreterSettings, Paint, SoftMask,
 };
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect};
@@ -28,6 +28,8 @@ pub struct AiPath {
     pub stroke: Option<[u8; 4]>,
     /// In pixels.
     pub stroke_width: f64,
+    #[serde(default)]
+    pub even_odd: bool,
 }
 
 /// One run of a path, in the artboard's pixels from its top left. Each point
@@ -101,6 +103,10 @@ impl<'a> Device<'a> for Kept {
             DrawMode::FillAndStroke(_, s) => (Some(colour), Some(colour), width(s.line_width)),
             DrawMode::Invisible => return,
         };
+        let even_odd = matches!(
+            mode,
+            DrawMode::Fill(FillRule::EvenOdd) | DrawMode::FillAndStroke(FillRule::EvenOdd, _)
+        );
         let contours = contours(&placed, fill.is_some());
         self.points += contours.iter().map(|c| c.points.len()).sum::<usize>();
         self.paths.push(AiPath {
@@ -108,6 +114,7 @@ impl<'a> Device<'a> for Kept {
             fill,
             stroke,
             stroke_width,
+            even_odd,
         });
         self.last = Some(placed);
     }
