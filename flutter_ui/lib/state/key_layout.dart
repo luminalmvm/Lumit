@@ -107,9 +107,17 @@ class KeyLayout extends ChangeNotifier {
     return upper.length == 1 ? upper : _chars[i];
   }
 
-  Future<void> refresh() async {
-    windowsLayout = await _askWindowsLayout();
+  Future<void> refresh() async => _use(await _askWindowsLayout());
+
+  void follow() {
     final layout = windowsLayout;
+    if (layout != null && winKeyboardLayout() != layout) {
+      _use(winKeyboardLayout());
+    }
+  }
+
+  void _use(int? layout) {
+    windowsLayout = layout;
     final chars = keyLayouts[override] ??
         (layout == null ? null : winKeyLayout(layout, _scancodes)) ??
         keyLayouts['us']!;

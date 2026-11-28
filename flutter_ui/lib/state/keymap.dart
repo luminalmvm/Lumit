@@ -100,6 +100,7 @@ String? keyName(LogicalKeyboardKey key) {
 /// keymap and its shareable file stay platform-neutral because of that
 /// translation, so a keymap written on a Mac still reads on Windows.
 String? chordText(KeyEvent event) {
+  keyLayout.follow();
   final logical = event.logicalKey;
   final label = logical.keyLabel;
   final name = _namedKeys[logical] ??
