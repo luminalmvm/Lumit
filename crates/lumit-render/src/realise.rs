@@ -673,7 +673,7 @@ impl Realiser<'_> {
                         &[],
                         &self.load_flare_lens(&d.flare_lens_files),
                         &[],
-                        &[],
+                        &d.mask_paths,
                         // Its own birth schedules, so a Particulate in the
                         // referenced layer's stack draws its particles.
                         &d.points_schedules,
@@ -1829,8 +1829,8 @@ impl Realiser<'_> {
                 &[],
                 &self.load_flare_lens(&m.flare_lens_files),
                 &[],
-                &[],
-                &[],
+                &m.mask_paths,
+                &m.points_schedules,
                 &side,
                 &graphs,
                 // A matte's own stack is part of the layer it

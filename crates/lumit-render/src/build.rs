@@ -2220,6 +2220,7 @@ fn comp_walk(
             // Filled in by `layer_slot`, which is the slot everything reads.
             place: None,
             points_schedules: Vec::new(),
+            mask_paths: Vec::new(),
         })
     };
 
@@ -2629,6 +2630,79 @@ fn comp_walk(
             })
             .collect()
     };
+
+    // **The mask paths — the geometry carriage** (docs/08 §1.2).
+    // One polyline per MaskPath **row** of every enabled built-in that resolves
+    // to an op at all — the same two conditions `mattes_for` applies, so this
+    // list stays in step with the ops `run_ops` walks, with its own counter
+    // there because the predicate is a different one. Per row, not per op: the
+    // Matte key declares two (an inside hold-out and an outside one), and
+    // `EffectSchema::mask_paths` is the one enumeration both sides run.
+    //
+    // The masks are the *layer's own*: a mask belongs to the layer it is drawn
+    // on, and an effect walking another layer's shape is a question nobody has
+    // asked. That is why nothing is rendered here — unlike a matte, this input
+    // is not a picture, and the whole point of the seam is that a coverage
+    // buffer cannot say which way is *along* a curve. The layer is optional
+    // so a group header's stack, which has no layer and so no masks, walks
+    // the same carriage (docs/impl/group-effects.md §2): every
+    // declared row still gets its slot, each an empty polyline, which is the
+    // effect's documented no-op.
+    let mask_paths_for = |effects: &[lumit_core::model::EffectInstance],
+                          layer: Option<&lumit_core::model::Layer>,
+                          slt: f64|
+     -> Vec<lumit_core::mask::MaskPolyline> {
+        use lumit_core::model::EffectNamespace;
+        effects
+            .iter()
+            .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
+            .filter_map(|e| {
+                let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
+                def.is_image_op().then_some((e, def))
+            })
+            .flat_map(|(e, def)| {
+                def.schema()
+                    .mask_paths()
+                    .map(move |(param, self_default)| (e, param, self_default))
+                    .collect::<Vec<_>>()
+            })
+            .map(|(e, param, self_default)| {
+                match e.effect.match_name.as_str() {
+                    "energy_line" => {
+                        return energy_line_path::path(
+                            doc,
+                            comp,
+                            e,
+                            param,
+                            self_default,
+                            layer,
+                            slt,
+                            t_comp,
+                        );
+                    }
+                    "audio_spectrum" if param == "levels" => {
+                        let layer = layer.map(|l| l.id);
+                        return audio_spectrum_levels::levels(doc, comp, e, layer, slt, t_comp);
+                    }
+                    "turbiniu"
+                        if param == "mask_2"
+                            && lumit_core::mask::mask_index_for_path_param(
+                                layer.map_or(&[][..], |l| &l.masks[..]),
+                                e.mask_ref(param),
+                                self_default,
+                            )
+                            .is_none() =>
+                    {
+                        return lumit_core::mask::effect_path_at(e, "mask_1", true, layer, slt);
+                    }
+                    _ => {}
+                }
+                // The one rule the driver walk also asks, so a wire reads
+                // the path the picture draws.
+                lumit_core::mask::effect_path_at(e, param, self_default, layer, slt)
+            })
+            .collect()
+    };
     // One referenced layer resolved into an input slot — the body
     // `dof_inputs_for` and `mattes_for` share (docs/impl/layer-input.md §2): the
     // span gate, the nested-precomp render, and the masks-and-effects folding,
@@ -2716,11 +2790,14 @@ fn comp_walk(
             };
             // Its own birth schedules, so a Particulate in its stack draws its
             // particles here too.
-            let points_schedules = if fx.is_empty() {
-                Vec::new()
+            let (points_schedules, mask_paths) = if fx.is_empty() {
+                (Vec::new(), Vec::new())
             } else {
                 let slt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
-                points_schedules_for(Some(src), &src.effects, slt, slt, None)
+                (
+                    points_schedules_for(Some(src), &src.effects, slt, slt, None),
+                    mask_paths_for(&src.effects, Some(src), slt),
+                )
             };
             if let Some(input) = nested {
                 return Some(DofInputDraw {
@@ -2730,6 +2807,7 @@ fn comp_walk(
                     roto_mattes,
                     planes,
                     points_schedules,
+                    mask_paths,
                     ..input
                 });
             }
@@ -2751,6 +2829,7 @@ fn comp_walk(
                 graph_fx: Vec::new(),
                 place: None,
                 points_schedules,
+                mask_paths,
             })
         };
 
@@ -3443,79 +3522,6 @@ fn comp_walk(
             .collect()
     };
 
-    // **The mask paths — the geometry carriage** (docs/08 §1.2).
-    // One polyline per MaskPath **row** of every enabled built-in that resolves
-    // to an op at all — the same two conditions `mattes_for` applies, so this
-    // list stays in step with the ops `run_ops` walks, with its own counter
-    // there because the predicate is a different one. Per row, not per op: the
-    // Matte key declares two (an inside hold-out and an outside one), and
-    // `EffectSchema::mask_paths` is the one enumeration both sides run.
-    //
-    // The masks are the *layer's own*: a mask belongs to the layer it is drawn
-    // on, and an effect walking another layer's shape is a question nobody has
-    // asked. That is why nothing is rendered here — unlike a matte, this input
-    // is not a picture, and the whole point of the seam is that a coverage
-    // buffer cannot say which way is *along* a curve. The layer is optional
-    // so a group header's stack, which has no layer and so no masks, walks
-    // the same carriage (docs/impl/group-effects.md §2): every
-    // declared row still gets its slot, each an empty polyline, which is the
-    // effect's documented no-op.
-    let mask_paths_for = |effects: &[lumit_core::model::EffectInstance],
-                          layer: Option<&lumit_core::model::Layer>,
-                          slt: f64|
-     -> Vec<lumit_core::mask::MaskPolyline> {
-        use lumit_core::model::EffectNamespace;
-        effects
-            .iter()
-            .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
-            .filter_map(|e| {
-                let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
-                def.is_image_op().then_some((e, def))
-            })
-            .flat_map(|(e, def)| {
-                def.schema()
-                    .mask_paths()
-                    .map(move |(param, self_default)| (e, param, self_default))
-                    .collect::<Vec<_>>()
-            })
-            .map(|(e, param, self_default)| {
-                match e.effect.match_name.as_str() {
-                    "energy_line" => {
-                        return energy_line_path::path(
-                            doc,
-                            comp,
-                            e,
-                            param,
-                            self_default,
-                            layer,
-                            slt,
-                            t_comp,
-                        );
-                    }
-                    "audio_spectrum" if param == "levels" => {
-                        let layer = layer.map(|l| l.id);
-                        return audio_spectrum_levels::levels(doc, comp, e, layer, slt, t_comp);
-                    }
-                    "turbiniu"
-                        if param == "mask_2"
-                            && lumit_core::mask::mask_index_for_path_param(
-                                layer.map_or(&[][..], |l| &l.masks[..]),
-                                e.mask_ref(param),
-                                self_default,
-                            )
-                            .is_none() =>
-                    {
-                        return lumit_core::mask::effect_path_at(e, "mask_1", true, layer, slt);
-                    }
-                    _ => {}
-                }
-                // The one rule the driver walk also asks, so a wire reads
-                // the path the picture draws.
-                lumit_core::mask::effect_path_at(e, param, self_default, layer, slt)
-            })
-            .collect()
-    };
-
     // **A node graph composition** (§2.3). Its whole draw list is one draw at
     // identity placement, so the Precomp layer arm, the matte arm and the
     // layer-input arm all reach it through the calls they already make. A node
@@ -3885,6 +3891,16 @@ fn comp_walk(
                     Vec::new()
                 } else {
                     graph_fx_with(Some(src), &src.effects, mlt, mlt, &layer_slot_plain)
+                },
+                mask_paths: if fx.is_empty() {
+                    Vec::new()
+                } else {
+                    mask_paths_for(&src.effects, Some(src), mlt)
+                },
+                points_schedules: if fx.is_empty() {
+                    Vec::new()
+                } else {
+                    points_schedules_for(Some(src), &src.effects, mlt, mlt, None)
                 },
                 fx,
                 roto_mattes: matte_roto,
