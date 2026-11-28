@@ -4098,7 +4098,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     return true;
   }
 
-  List<FoldItem> _graphViewButtons(LumitTheme t) {
+  List<FoldItem> _graphViewButtons(BuildContext bar) {
+    final t = ThemeScope.of(bar).theme;
     FoldItem button(String key, String glyph, String label,
             {required String tip,
             String? action,
@@ -4137,7 +4138,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     };
     return [
       ...graphKeyCommands(
-        context,
+        bar,
         t,
         lens: _graphLens,
         breakHandles: _graphBreakHandles,
@@ -5867,19 +5868,21 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           ),
           ),
         ),
-        LaneBottomBar(
-          zoom: _zoomMotion.target,
-          hScroll: _hLane,
-          magnet: _magnet,
-          onToggleMagnet: () => setState(() => _magnet = !_magnet),
-          onZoom: _setZoom,
-          onZoomLive: (z) => _setZoom(z, fly: false),
-          onZoomDragStart: _zoomDragStart,
-          onZoomDragEnd: _zoomDragEnd,
-          maxZoom: _maxZoom,
-          perFrame: axis.perFrame,
-          fps: ui.model.fps,
-          viewButtons: _graphViewButtons(ThemeScope.of(context).theme),
+        Builder(
+          builder: (bar) => LaneBottomBar(
+            zoom: _zoomMotion.target,
+            hScroll: _hLane,
+            magnet: _magnet,
+            onToggleMagnet: () => setState(() => _magnet = !_magnet),
+            onZoom: _setZoom,
+            onZoomLive: (z) => _setZoom(z, fly: false),
+            onZoomDragStart: _zoomDragStart,
+            onZoomDragEnd: _zoomDragEnd,
+            maxZoom: _maxZoom,
+            perFrame: axis.perFrame,
+            fps: ui.model.fps,
+            viewButtons: _graphViewButtons(bar),
+          ),
         ),
       ],
     );
