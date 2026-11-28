@@ -259,8 +259,6 @@ pub(crate) fn pix_fmt_flag(format: i32, flag: u32) -> bool {
     }
 }
 
-/// The swscale matrix a file states, or for one that states none, the one
-/// players use: BT.709 from 720 lines up, BT.601 below.
 #[cfg(not(target_arch = "wasm32"))]
 // The enum is an `i32` where C enums are signed and a `u32` where they are
 // not, so the cast is needed on some targets and flagged on the rest.

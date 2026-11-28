@@ -8,9 +8,7 @@ use super::{
 };
 use crate::MediaError;
 
-/// What a kept context was made for: the source's size and format, the size
-/// asked for, and the matrix the file states. A frame that differs in any of
-/// them gets a new context, made exactly as before.
+/// What a kept context was made for. A frame that differs gets a new one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Shape {
     src: (i32, i32, i32),
@@ -28,9 +26,8 @@ impl Shape {
     }
 }
 
-/// A decoder's scalers, and the frame the RGBA one writes into, kept while
-/// its frames keep the same shape. A new context and a fresh output buffer
-/// every frame cost time and page faults before any pixel was made.
+/// A decoder's scalers and output frame, kept while its frames keep the same
+/// shape, as making them every frame cost time and page faults.
 #[derive(Default)]
 pub(super) struct Scalers {
     rgba: Option<(Shape, SwsContext)>,
@@ -59,9 +56,8 @@ impl Scalers {
                 format: PixelFormat::Srgb8,
             })
         };
-        // YUV is turned into RGB here, not by swscale, whose fast paths
-        // truncate and read near-blacks up to three codes dark. swscale only
-        // brings a frame to the asked size as planar YUV.
+        // swscale's fast paths truncate and read darks up to 3 codes dark, so
+        // YUV turns into RGB here and swscale only resizes.
         let yuv = yuv_target(frame.format);
         let matrix = crate::probe::yuv_matrix(frame.colorspace, frame.height);
         if yuv == Some(frame.format) && (frame.width, frame.height) == (dst_w, dst_h) {
@@ -80,9 +76,8 @@ impl Scalers {
             Some(out) if (out.width, out.height, out.format) == (dst_w, dst_h, target) => out,
             _ => scaled_frame(dst_w, dst_h, target)?,
         };
-        // The kept frame is written whole by every scale and only read
-        // through `copy_tight_rows` or `yuv_to_rgba`, so nothing carries from
-        // one frame on.
+        // The kept frame is written whole by every scale and only read after
+        // it, so nothing carries from one frame on.
         let out = self.out.insert(out);
         sws.scale_frame(frame, 0, frame.height, out)?;
         if yuv.is_some() {
@@ -111,11 +106,8 @@ impl Scalers {
         self.out = None;
     }
 
-    /// `src` in the planar `format`, by a same-size point "scale": a plane
-    /// copy plus the chroma deinterleave, with no value changed.
-    ///
-    /// The context is kept; the frame is not, because it is handed on and
-    /// held as the decoder's last picture.
+    /// `src` in the planar `format` with no value changed. The frame is not
+    /// kept, as it is held on as the decoder's last picture.
     pub(super) fn repack(
         &mut self,
         src: &AVFrame,
@@ -157,7 +149,6 @@ fn scale_context(
         dst_w,
         dst_h,
         target,
-        // Rounded, not truncated, so a resize keeps blacks where they were.
         if target == ffi::AV_PIX_FMT_RGBA {
             ffi::SWS_BILINEAR
         } else {
@@ -200,8 +191,7 @@ fn repack_context(src: &AVFrame, format: ffi::AVPixelFormat) -> Result<SwsContex
     .ok_or_else(|| MediaError::Ffmpeg("hardware frame repack context creation failed".into()))
 }
 
-/// The planar YUV layouts read here: chroma shift across and down, a fourth
-/// plane of alpha, full range, and bytes a sample.
+/// Format, chroma shift across and down, alpha plane, full range, bytes a sample.
 const PLANAR: [(ffi::AVPixelFormat, u8, u8, bool, bool, usize); 19] = [
     (ffi::AV_PIX_FMT_YUV420P, 1, 1, false, false, 1),
     (ffi::AV_PIX_FMT_YUVJ420P, 1, 1, false, true, 1),
@@ -224,9 +214,6 @@ const PLANAR: [(ffi::AVPixelFormat, u8, u8, bool, bool, usize); 19] = [
     (ffi::AV_PIX_FMT_YUVA444P16LE, 0, 0, true, false, 2),
 ];
 
-/// For a YUV `format`, the one of [`PLANAR`] with its chroma layout, alpha
-/// and range, eight bits or sixteen, which swscale brings it to at the asked
-/// size. `None` for RGB, grey and the rest.
 fn yuv_target(format: i32) -> Option<ffi::AVPixelFormat> {
     if PLANAR.iter().any(|p| p.0 == format) {
         return Some(format);
@@ -264,10 +251,6 @@ fn yuv_target(format: i32) -> Option<ffi::AVPixelFormat> {
     same.or(full).map(|p| p.0)
 }
 
-/// `frame`, one of [`PLANAR`], as tight RGBA, each channel rounded to the
-/// nearest code, with swscale's own coefficients for `matrix`. Chroma is
-/// taken from the nearest sample, as swscale's same-size path does. `None`
-/// for a frame of another format or stored bottom up.
 fn yuv_to_rgba(frame: &AVFrame, matrix: i32) -> Result<Option<Vec<u8>>, MediaError> {
     let Some(&(_, across, down, alpha, full, bytes)) = PLANAR.iter().find(|p| p.0 == frame.format)
     else {
@@ -308,8 +291,6 @@ fn yuv_to_rgba(frame: &AVFrame, matrix: i32) -> Result<Option<Vec<u8>>, MediaErr
         down,
         across,
         alpha,
-        // Sixteen-bit samples are read as twelve, sixteen steps a code, which
-        // keeps the sums inside an `i32`.
         m: Matrix::new(matrix, full, if bytes == 2 { 16 } else { 1 }),
     };
     #[cfg(target_arch = "x86_64")]
@@ -331,7 +312,6 @@ fn yuv_to_rgba(frame: &AVFrame, matrix: i32) -> Result<Option<Vec<u8>>, MediaErr
     Ok(Some(rgba))
 }
 
-/// A frame of [`PLANAR`] checked and ready to read.
 struct Planes<'a> {
     planes: [&'a [u8]; 4],
     strides: [usize; 4],
@@ -344,7 +324,6 @@ struct Planes<'a> {
 }
 
 impl Planes<'_> {
-    /// Row `r` of plane `i`, `n` samples of `B` bytes each.
     fn row<const B: usize>(
         &self,
         i: usize,
@@ -358,8 +337,7 @@ impl Planes<'_> {
             .ok_or_else(|| MediaError::Ffmpeg("YUV plane shorter than its rows".into()))
     }
 
-    /// The same code built for AVX2, where it runs in about half the time. The
-    /// sums are integers, so both give the same codes.
+    /// Integer sums, so the AVX2 build gives the same codes in half the time.
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
     fn fill_avx2<const B: usize>(&self, rgba: &mut [u8]) -> Result<(), MediaError> {
@@ -369,9 +347,6 @@ impl Planes<'_> {
     #[inline(always)]
     fn fill<const B: usize>(&self, rgba: &mut [u8]) -> Result<(), MediaError> {
         let (w, cw, m) = (self.w, self.cw, &self.m);
-        // Chroma's share of R, G and B, per sample and then per pixel of the
-        // chroma row in use, so the loop over pixels is plain arithmetic the
-        // compiler vectorises.
         let (mut sr, mut sg, mut sb) = (vec![0; cw], vec![0; cw], vec![0; cw]);
         let (mut cr, mut cg, mut cb) = (vec![0; w], vec![0; w], vec![0; w]);
         let mut chroma_row = usize::MAX;
@@ -416,7 +391,6 @@ impl Planes<'_> {
     }
 }
 
-/// One sample: eight bits as they are, sixteen read as twelve.
 #[inline(always)]
 fn sample(s: &[u8]) -> i32 {
     match s {
@@ -426,7 +400,6 @@ fn sample(s: &[u8]) -> i32 {
     }
 }
 
-/// Each of `from` over `N` of `to`, the last over what is left of an odd row.
 #[inline(always)]
 fn spread<const N: usize>(to: &mut [i32], from: &[i32]) {
     let mut chunks = to.chunks_exact_mut(N);
@@ -438,14 +411,11 @@ fn spread<const N: usize>(to: &mut [i32], from: &[i32]) {
     }
 }
 
-/// One channel from 16.16 fixed point; the half that rounds it is already in.
 #[inline(always)]
 fn code(v: i32) -> u8 {
     (v >> 16).clamp(0, 255) as u8
 }
 
-/// Luma's scale and offset, and how much of R, G and B each step of chroma
-/// away from grey adds, in 16.16 fixed point.
 struct Matrix {
     grey: i32,
     ky: i32,
@@ -457,7 +427,6 @@ struct Matrix {
 }
 
 impl Matrix {
-    /// `steps` is how many steps of a sample make one eight-bit code.
     fn new(matrix: i32, full: bool, steps: i32) -> Self {
         // SAFETY: `sws_getCoefficients` returns a pointer to one of
         // libswscale's static rows of four, for any value: an unknown matrix
@@ -467,8 +436,6 @@ impl Matrix {
             let c = ffi::sws_getCoefficients(matrix);
             [*c, *c.add(1), *c.add(2), *c.add(3)].map(f64::from)
         };
-        // The rows are for limited range; full range spreads chroma over 255
-        // codes, not 224.
         let (ky, oy, kc) = if full {
             (1.0, 0.0, 224.0 / 255.0)
         } else {
@@ -493,8 +460,6 @@ impl Matrix {
 mod tests {
     use super::*;
 
-    /// Near-blacks were read up to three codes dark. Every channel of every
-    /// pixel is now the nearest code, also on an odd width.
     #[test]
     fn yuv_rounds_to_the_nearest_code() {
         let (y, u, v) = ([16u8, 17, 20, 31, 235], [128u8, 100, 160], [128u8, 150, 90]);
