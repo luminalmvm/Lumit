@@ -176,6 +176,9 @@ as offsets from the parent. Parenting or unparenting a layer does not move it on
 current frame. A 3D layer, camera or light keeps its X, Y and Z Rotation; the turn goes on
 its Orientation.
 
+Every Position key moves with it. Where the parent is turned, each Position row gains a key
+at the other rows' key times.
+
 The Viewer draws a parented layer's outline, handles and motion path through the whole parent
 chain. Drags, nudges and **Align** move its Position in the parent's space.
 

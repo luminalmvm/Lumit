@@ -243,15 +243,6 @@ pub fn reparented(
         placed,
         (at(&tr.anchor_x) as f32, at(&tr.anchor_y) as f32),
     );
-    // The anchor's own z stays where it is, so the position takes what it
-    // leaves.
-    if layer.switches.three_d {
-        let a = [&tr.anchor_x, &tr.anchor_y, &tr.anchor_z].map(|p| at(p) as f32);
-        let p = |r: usize| {
-            placed[0][r] * a[0] + placed[1][r] * a[1] + placed[2][r] * a[2] + placed[3][r]
-        };
-        (to.position, to.z) = ((p(0), p(1)), p(2));
-    }
     // Scale Z stretches what is parented to the layer and how far Anchor Z
     // pushes it, so it is carried as the other two are.
     let sz = {
@@ -303,9 +294,6 @@ pub fn reparented(
         let animation = made_up(property, at(property), f64::from(to), turns, gain);
         edits.extend(animation.map(|a| (prop, a)));
     };
-    let along = |axis: usize| Some(f64::from(carry[axis][axis]));
-    edit(P::PositionX, to.position.0, false, along(0));
-    edit(P::PositionY, to.position.1, false, along(1));
     edit(P::ScaleX, sx, false, None);
     edit(P::ScaleY, sy, false, None);
     if !reorient && tr.orient.is_off() {
@@ -313,13 +301,15 @@ pub fn reparented(
     }
     // A 2D layer's hidden 3D values are kept for when it goes 3D again.
     if layer.switches.three_d {
-        edit(P::PositionZ, to.z, false, along(2));
         if !reorient && tr.orient.is_off() {
             edit(P::RotationX, to.rotation_x_deg, true, Some(1.0));
             edit(P::RotationY, to.rotation_y_deg, true, Some(1.0));
         }
         edit(P::ScaleZ, sz, false, None);
     }
+    edits.extend(reparent_position::carried_position(
+        layer, carry, lt, &context,
+    ));
     edits
 }
 
@@ -7097,6 +7087,7 @@ pub(crate) mod follow;
 mod moments;
 pub(crate) mod motion_blur;
 mod puppet_warp;
+mod reparent_position;
 mod repeats;
 mod walk;
 
