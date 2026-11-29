@@ -521,7 +521,10 @@ class LayerBoundsCache extends ChangeNotifier {
         final document = entry.layer.getText();
         if (document != null) {
           // Keyed words are measured as the words shown at the playhead.
-          if (document.keys != null || document.number != null) {
+          final sided = document.path == null &&
+              (document.paragraph.boxWidth ?? 0) <= 0 &&
+              document.paragraph.align != BridgeTextAlign.left;
+          if (document.keys != null || (document.number != null && !sided)) {
             _keyedText.add(entry.layer.internallayerId);
             if (frame != null) {
               return textLayerBounds(document.copyWith(
