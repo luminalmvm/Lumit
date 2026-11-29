@@ -29,6 +29,7 @@ use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
 use uuid::Uuid;
 mod media_source;
+pub(crate) mod puppet_reference;
 mod synthesis_key;
 
 /// While the user is actively scrubbing or dragging, footage decodes at most
@@ -1192,22 +1193,17 @@ pub fn collect_comp_jobs(
                     .collect();
                 // And the clip at each moment a temporal effect above builds
                 // it again at. A Posterize-held clip stays held.
-                if sample_times[idx] == t {
-                    push_moments(
-                        &mut shutter,
-                        &layer_moments[idx],
-                        t,
-                        comp_dt,
-                        fps,
-                        src_frames,
-                        |tau| {
-                            layer.source_time_at(lumit_core::time::layer_time(
-                                tau,
-                                layer.start_offset.0,
-                            ))
-                        },
-                    );
-                }
+                let above = (sample_times[idx] == t).then(|| &layer_moments[idx][..]);
+                puppet_reference::push_layer_moments(
+                    &mut shutter,
+                    layer,
+                    above.unwrap_or_default(),
+                    blend.is_none().then_some(source_frame),
+                    t,
+                    comp_dt,
+                    fps,
+                    src_frames,
+                );
                 let shutter_flow = match &layer.interpolation {
                     Interpolation::Flow(p) if !shutter.is_empty() => Some(p.clone()),
                     _ => None,

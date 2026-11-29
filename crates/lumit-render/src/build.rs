@@ -1840,7 +1840,9 @@ fn comp_walk(
             // Footage and Sequence footage clips both arrive decoded, keyed by
             // the layer id (collect_comp_jobs pushes one job per layer/frame).
             LayerKind::Footage { .. } | LayerKind::Sequence { .. } => {
-                pixels_by_layer.get(&layer.id).map(|lp| {
+                let planned = placed.as_ref().unwrap_or(frame_pixels);
+                let fps = comp.frame_rate.fps();
+                puppet_warp::footage_at(planned, pixels_by_layer, layer, lt, fps).map(|lp| {
                     // Geometry uses the native source size, never the decoded
                     // size: under auto res the decode shrinks and grows with
                     // viewport zoom, and sizing the layer by that made it

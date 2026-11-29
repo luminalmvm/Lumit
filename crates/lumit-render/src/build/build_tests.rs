@@ -12,6 +12,7 @@ mod float_plate;
 mod follow;
 mod patch_prop;
 mod proximity;
+mod puppet_reference;
 
 // Regression: under auto res a footage layer decodes at a reduced size that
 // changes with viewport zoom. Its comp-space geometry must use the *native*

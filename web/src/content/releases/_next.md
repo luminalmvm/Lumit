@@ -14,3 +14,4 @@ section below, and when the release note is written the lines move into it.
 - A picture or video with an odd height is now read at its full height, where it was squeezed by a row. It is very slightly sharper.
 - Particulate in Sprite mode now holds the Sprite layer's last frame after that layer ends, and its first before it starts, where it used to draw discs.
 - A layer with both Drop shadow and Outer glow no longer casts a shadow from its glow, so the shadow is smaller and lighter than before.
+- A puppet on footage now cuts its mesh from the frame the first pin was placed on, where it was cut afresh from every frame. A puppet on moving footage will bend differently, and what moves off that mesh is no longer drawn while a pin is moved.
