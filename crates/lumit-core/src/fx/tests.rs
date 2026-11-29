@@ -6290,6 +6290,7 @@ fn every_parameter_declares_a_unit() {
             ("roughen_edges", "offset_x"),
             ("roughen_edges", "offset_y"),
             ("median", "radius"),
+            ("minimax", "radius"),
             ("emboss", "relief"),
             ("texturize", "relief"),
             ("mood_lighting", "scale"),
