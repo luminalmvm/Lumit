@@ -1272,7 +1272,7 @@
   "crates/lumit-media/src/interpret.rs": 101,
   "crates/lumit-media/src/lib.rs": 39,
   "crates/lumit-media/src/probe.rs": 101,
-  "crates/lumit-media/src/psd.rs": 204,
+  "crates/lumit-media/src/psd.rs": 203,
   "crates/lumit-media/src/sequence.rs": 154,
   "crates/lumit-media/src/slate.rs": 30,
   "crates/lumit-media/src/vaapi.rs": 9,

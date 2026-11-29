@@ -252,10 +252,9 @@ pub fn open(path: &Path) -> Result<PsdDocument, MediaError> {
     parse(&mut r, &mut Budget::new(LIMITS))
 }
 
-/// One layer's pixels on a transparent frame the size of the document.
-///
-/// `layer` is a place in [`PsdDocument::layers`] and an id. A record with no picture
-/// reads as an empty frame, and an adjustment layer reads as where it acts.
+/// One layer's pixels on a transparent frame the size of the document. `layer` is a
+/// place in [`PsdDocument::layers`] and an id. A record with no picture reads as an
+/// empty frame, and an adjustment layer reads as where it acts.
 pub fn read_layer(path: &Path, layer: (u32, Option<u32>)) -> Result<DecodedFrame, MediaError> {
     let mut r = Reader::new(BufReader::new(lumit_ingress::files::open(path)?))?;
     read_layer_from(&mut r, layer)
