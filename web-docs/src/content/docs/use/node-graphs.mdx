@@ -85,6 +85,8 @@ through any number of boxes. A Switch is followed down its first socket.
 
 Pick an Input and the [Node panel](/use/nodes/#the-node-panel) shows its form:
 
+<Shot file="node-graphs-input.webp" caption="The Node panel on a Number Input." />
+
 | Row | What it sets |
 | --- | --- |
 | **Kind** | Picture, Number, Angle or Colour. |
@@ -176,6 +178,8 @@ the saved groups. Another node graph in the project is listed as a **Node graph*
 a Read. The graph itself is not listed. With a wire in hand the list holds only what that
 wire can join, and no saved groups.
 
+<Shot file="node-graphs-console.webp" caption="The console over a node graph: the project's footage, the four Input kinds, then the effects." />
+
 Dragging footage or a composition from the Project panel onto the canvas makes a Read box
 where it lands. Dragging an effect from [Effects & presets](/panels/effects-presets/) makes
 its box there.
@@ -194,6 +198,8 @@ Drag a node graph into another composition and it lands as a **Precomp layer**.
 - **[Retime](/use/retime/)** on the layer retimes the graph, all of it together.
 - **Collapse** does nothing on the layer.
 
+<Shot file="node-graphs-inputs-card.webp" caption="The Inputs card of a graph placed as a layer." />
+
 ## Apply a graph to a layer
 
 The **Node graph** effect applies a graph to a layer. Add it from the layer's console,
@@ -203,6 +209,8 @@ Its card is headed by the graph's name and carries an **Open graph** button, the
 Input rows, then the **Compositing** fold. The layer's picture at that point in the
 stack is the graph's first picture Input, and the graph's Output is what the effect hands
 on.
+
+<Shot file="node-graphs-effect.webp" caption="The Node graph effect on a layer, headed by its graph's name." />
 
 A **Node graph** box does the same inside another graph. A **Read** box of a node graph
 brings its finished picture in instead, with nothing handed to it.
@@ -226,6 +234,8 @@ window never nests: an Echo inside another Echo's neighbour holds a still.
 Select one box and a chip appears over the Viewer's picture saying *at* its name. Turn it
 on and the Viewer renders the composition with the Output wired to that box. A driver, a
 value Input and the Output itself offer no chip.
+
+<Shot file="node-graphs-viewer-at.webp" caption="The chip over the Viewer's picture, with Glow selected." />
 
 ## Keyframes
 

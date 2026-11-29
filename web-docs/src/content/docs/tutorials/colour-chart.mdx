@@ -5,6 +5,8 @@ sidebar:
   order: 10
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A shot with a 24-patch ColorChecker Classic in frame can be corrected from the chart's
 published colours. Every shot filmed under the same light then takes the same correction.
 
@@ -21,7 +23,11 @@ grid appears on the Viewer.
 the top left and black at the bottom right. Each small box on the grid sits inside its
 patch.
 
+<Shot file="colour-chart-grid.webp" caption="The grid fitted to a chart in a shot with a warm cast." eager/>
+
 **5. Match.** Press **Match chart**. The page shows the mean ΔE before and after.
+
+<Shot file="grade-match-chart-result.webp" caption="The Match page after Match chart: a mean ΔE of 9.3 before and 1.4 after." />
 
 **6. Put the chart away.** Untick **Show chart**.
 

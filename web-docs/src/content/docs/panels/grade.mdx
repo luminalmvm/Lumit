@@ -74,8 +74,12 @@ while its rows are changed.
 - **HDR**: the zone strip, then a cell for each zone, **Black**, **Dark**, **Shadow**,
   **Light**, **Highlight** and **Specular**, and **Global**. See [HDR](#hdr).
 
+<Shot file="grade-bars.webp" caption="The wheels as Bars: master, red, green and blue for each." />
+
 Under the wheels, except in HDR, a row of numbers: **Temperature**, **Tint**,
 **Contrast**, **Pivot**, **Saturation**, **Hue** and **Lum mix**.
+
+<Shot file="grade-log.webp" caption="Log, with Low range and High range first in the row of numbers." />
 
 #### HDR
 
@@ -86,6 +90,8 @@ a tenth as fast with `Shift`, and double-click it to put it back.
 Each zone's cell has a balance wheel with no master, the zone's name, then **Exp**, **Sat**
 and **Range**. **Global** has the wheel for **Global balance**, then **Black offset** and
 **Falloff**. The cells stand seven across where each has room, else in rows.
+
+<Shot file="grade-hdr.webp" caption="HDR in a wide panel: the zone strip, then the six zones and Global." />
 
 ### Adjust
 
@@ -117,6 +123,8 @@ On a hue curve:
 - **Pick on the picture** arms the dropper, and drops three points where the picked colour
   sits on the curve.
 
+<Shot file="grade-curves.webp" caption="Hue v sat, raised at green and lowered at blue, with the swatches and the dropper under the plot." />
+
 ### Qualifier
 
 **Off**, **HSL**, **RGB**, **Luma** or **3D**, then **Pick**, **Add to pick** and
@@ -128,9 +136,13 @@ under it set the softness, and a drag inside the box moves the whole range. The 
 wraps. HSL's bars each have a tick, and a bar with its tick off is left out of the key. The
 numbers sit beside each bar, or under it.
 
+<Shot file="grade-qualifier.webp" caption="The Qualifier page in HSL, with Finesse under the three bars." />
+
 **3D** shows a **Keep** row and a **Drop** row: how many samples there are, a swatch for
 each, and **Clear**, which empties them and forgets the strokes that made them. **Size**
 and **Softness** sit under them. See [The 3D qualifier](/use/grading/#the-3d-qualifier).
+
+<Shot file="grade-qualifier-3d.webp" caption="The Qualifier page in 3D, with samples in Keep and Drop." />
 
 **Finesse** has **Denoise**, **Clean black**, **Clean white**, **Black clip**, **White
 clip**, **Blur radius** and **Grow**, then **Invert**.
@@ -153,12 +165,16 @@ polygon.
 **Track back**, **Stop** and **Track forwards** track the picked window, with a bar for how
 far the track has got. See [Tracking a window](/use/grading/#tracking-a-window).
 
+<Shot file="grade-windows-panel.webp" caption="The Windows page, with Window 1 on as an ellipse and picked." />
+
 ### Match
 
 - **Balance**: **Auto balance**.
 - **Match to**: the shot or still to match to, the Viewer's reference first, then
   **Match**, and **Compare**, which makes it the Viewer's reference.
 - **Chart**: **Show chart**, then **Match chart**, and the mean ΔE before and after.
+
+<Shot file="grade-match.webp" caption="The Match page, set to match to the Valley shot." />
 
 See [Matching](/use/grading/#matching).
 
@@ -172,6 +188,8 @@ See [Matching](/use/grading/#matching).
   **sRGB**, and **Export…**.
 - **CDL**: **Import…** adds a CDL node after the current node, and **Export…** writes the
   current Correction or CDL node.
+
+<Shot file="grade-look.webp" caption="The Look page, with no look picked and no LUT chosen." />
 
 See [Looks and LUTs](/use/grading/#looks-and-luts) and [CDL](/use/grading/#cdl).
 
@@ -190,6 +208,8 @@ them back.
 
 The mesh is drawn inside a rim of hues, over the picture's own colours, plotted faintly as
 the vectorscope plots them. The mesh at rest stays in hairline under the moved one.
+
+<Shot file="grade-warper.webp" caption="A Colour warper node, with two points of its mesh moved." />
 
 - Drag a point to move it, a tenth as fast with `Shift`. Each drag is one undo step.
 - Double-click a point to put it back.
