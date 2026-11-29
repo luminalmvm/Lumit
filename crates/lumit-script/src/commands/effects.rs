@@ -465,7 +465,7 @@ fn ae_side(interp: Interp, side: Option<&Side>) -> (&'static str, Value) {
             Interp::Linear => ("LINEAR", Value::Null),
         },
         Some(Side::Named(Named::Hold)) => ("HOLD", Value::Null),
-        Some(Side::Named(Named::Linear)) => ("LINEAR", Value::Null),
+        Some(Side::Named(Named::Linear) | Side::Dynamic(_)) => ("LINEAR", Value::Null),
         Some(Side::Named(_)) => ("BEZIER", Value::Null),
         Some(Side::Ease(e)) => ("BEZIER", json!([ease(e)])),
         Some(Side::Eases(list)) => ("BEZIER", list.iter().map(ease).collect()),

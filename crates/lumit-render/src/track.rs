@@ -292,6 +292,11 @@ fn feed_side(h: &mut blake3::Hasher, side: lumit_core::anim::SideInterp) {
             speed,
             influence,
         } => (if clamped { 3 } else { 4 }, speed, influence),
+        SideInterp::Dynamic(ease) => (
+            5 + 3 * ease.kind as u8 + ease.direction as u8,
+            ease.amplitude,
+            ease.period,
+        ),
     };
     h.update(&[tag]);
     h.update(&speed.to_le_bytes());

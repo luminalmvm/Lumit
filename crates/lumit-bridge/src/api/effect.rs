@@ -1861,6 +1861,7 @@ pub enum BridgeSideInterp {
     Linear,
     Bezier(BridgeBezierSide),
     Auto(BridgeAutoSide),
+    Dynamic(dynamic_side::BridgeDynamicSide),
 }
 
 impl BridgeSideInterp {
@@ -1881,6 +1882,9 @@ impl BridgeSideInterp {
                 speed,
                 influence,
             }),
+            SideInterp::Dynamic(ease) => {
+                BridgeSideInterp::Dynamic(dynamic_side::BridgeDynamicSide::read(ease))
+            }
         }
     }
 
@@ -1898,6 +1902,7 @@ impl BridgeSideInterp {
                 speed: side.speed,
                 influence: side.influence,
             },
+            BridgeSideInterp::Dynamic(side) => SideInterp::Dynamic(side.write()),
         }
     }
 }
@@ -3696,6 +3701,8 @@ impl BridgeEffectInstance {
             .ok_or(BridgeError::InvalidParam)
     }
 }
+
+pub mod dynamic_side;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

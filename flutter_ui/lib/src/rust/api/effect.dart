@@ -5,6 +5,7 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'effect/dynamic_side.dart';
 import 'graph.dart';
 import 'layer.dart';
 import 'lens.dart';
@@ -2050,6 +2051,9 @@ sealed class BridgeSideInterp with _$BridgeSideInterp {
   const factory BridgeSideInterp.auto(
     BridgeAutoSide field0,
   ) = BridgeSideInterp_Auto;
+  const factory BridgeSideInterp.dynamic_(
+    BridgeDynamicSide field0,
+  ) = BridgeSideInterp_Dynamic;
 }
 
 /// One entry of [`list_styles`]: the match name [`add_style`] takes, the

@@ -40738,6 +40738,50 @@ impl SseDecode for crate::api::mixer::BridgeDuck {
     }
 }
 
+impl SseDecode for crate::api::effect::dynamic_side::BridgeDynamicKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::effect::dynamic_side::BridgeDynamicKind::Back,
+            1 => crate::api::effect::dynamic_side::BridgeDynamicKind::Bounce,
+            2 => crate::api::effect::dynamic_side::BridgeDynamicKind::Elastic,
+            _ => unreachable!("Invalid variant for BridgeDynamicKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::effect::dynamic_side::BridgeDynamicSide {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind =
+            <crate::api::effect::dynamic_side::BridgeDynamicKind>::sse_decode(deserializer);
+        let mut var_direction =
+            <crate::api::effect::dynamic_side::BridgeEaseDirection>::sse_decode(deserializer);
+        let mut var_amplitude = <f64>::sse_decode(deserializer);
+        let mut var_period = <f64>::sse_decode(deserializer);
+        return crate::api::effect::dynamic_side::BridgeDynamicSide {
+            kind: var_kind,
+            direction: var_direction,
+            amplitude: var_amplitude,
+            period: var_period,
+        };
+    }
+}
+
+impl SseDecode for crate::api::effect::dynamic_side::BridgeEaseDirection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::effect::dynamic_side::BridgeEaseDirection::In,
+            1 => crate::api::effect::dynamic_side::BridgeEaseDirection::Out,
+            2 => crate::api::effect::dynamic_side::BridgeEaseDirection::InOut,
+            _ => unreachable!("Invalid variant for BridgeEaseDirection: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::effect::BridgeEffectInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -46890,6 +46934,11 @@ impl SseDecode for crate::api::effect::BridgeSideInterp {
             3 => {
                 let mut var_field0 = <crate::api::effect::BridgeAutoSide>::sse_decode(deserializer);
                 return crate::api::effect::BridgeSideInterp::Auto(var_field0);
+            }
+            4 => {
+                let mut var_field0 =
+                    <crate::api::effect::dynamic_side::BridgeDynamicSide>::sse_decode(deserializer);
+                return crate::api::effect::BridgeSideInterp::Dynamic(var_field0);
             }
             _ => {
                 unimplemented!("");
@@ -57176,6 +57225,73 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::mixer::BridgeDuck>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::effect::dynamic_side::BridgeDynamicKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Back => 0.into_dart(),
+            Self::Bounce => 1.into_dart(),
+            Self::Elastic => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::effect::dynamic_side::BridgeDynamicKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::effect::dynamic_side::BridgeDynamicKind>
+    for crate::api::effect::dynamic_side::BridgeDynamicKind
+{
+    fn into_into_dart(self) -> crate::api::effect::dynamic_side::BridgeDynamicKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::effect::dynamic_side::BridgeDynamicSide {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.direction.into_into_dart().into_dart(),
+            self.amplitude.into_into_dart().into_dart(),
+            self.period.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::effect::dynamic_side::BridgeDynamicSide
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::effect::dynamic_side::BridgeDynamicSide>
+    for crate::api::effect::dynamic_side::BridgeDynamicSide
+{
+    fn into_into_dart(self) -> crate::api::effect::dynamic_side::BridgeDynamicSide {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::effect::dynamic_side::BridgeEaseDirection {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::In => 0.into_dart(),
+            Self::Out => 1.into_dart(),
+            Self::InOut => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::effect::dynamic_side::BridgeEaseDirection
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::effect::dynamic_side::BridgeEaseDirection>
+    for crate::api::effect::dynamic_side::BridgeEaseDirection
+{
+    fn into_into_dart(self) -> crate::api::effect::dynamic_side::BridgeEaseDirection {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeEffectInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -64862,6 +64978,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeSideInterp {
             crate::api::effect::BridgeSideInterp::Auto(field0) => {
                 [3.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::effect::BridgeSideInterp::Dynamic(field0) => {
+                [4.into_dart(), field0.into_into_dart().into_dart()].into_dart()
+            }
             _ => {
                 unimplemented!("");
             }
@@ -69010,6 +69129,53 @@ impl SseEncode for crate::api::mixer::BridgeDuck {
         <f64>::sse_encode(self.attack_ms, serializer);
         <f64>::sse_encode(self.hold_ms, serializer);
         <f64>::sse_encode(self.release_ms, serializer);
+    }
+}
+
+impl SseEncode for crate::api::effect::dynamic_side::BridgeDynamicKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::effect::dynamic_side::BridgeDynamicKind::Back => 0,
+                crate::api::effect::dynamic_side::BridgeDynamicKind::Bounce => 1,
+                crate::api::effect::dynamic_side::BridgeDynamicKind::Elastic => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::effect::dynamic_side::BridgeDynamicSide {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::effect::dynamic_side::BridgeDynamicKind>::sse_encode(self.kind, serializer);
+        <crate::api::effect::dynamic_side::BridgeEaseDirection>::sse_encode(
+            self.direction,
+            serializer,
+        );
+        <f64>::sse_encode(self.amplitude, serializer);
+        <f64>::sse_encode(self.period, serializer);
+    }
+}
+
+impl SseEncode for crate::api::effect::dynamic_side::BridgeEaseDirection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::effect::dynamic_side::BridgeEaseDirection::In => 0,
+                crate::api::effect::dynamic_side::BridgeEaseDirection::Out => 1,
+                crate::api::effect::dynamic_side::BridgeEaseDirection::InOut => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -73699,6 +73865,12 @@ impl SseEncode for crate::api::effect::BridgeSideInterp {
             crate::api::effect::BridgeSideInterp::Auto(field0) => {
                 <i32>::sse_encode(3, serializer);
                 <crate::api::effect::BridgeAutoSide>::sse_encode(field0, serializer);
+            }
+            crate::api::effect::BridgeSideInterp::Dynamic(field0) => {
+                <i32>::sse_encode(4, serializer);
+                <crate::api::effect::dynamic_side::BridgeDynamicSide>::sse_encode(
+                    field0, serializer,
+                );
             }
             _ => {
                 unimplemented!("");

@@ -1,3 +1,4 @@
+use lumit_core::anim::dynamic::{DynamicEase, DynamicKind, EaseDirection};
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp, TangentMode};
 use lumit_core::edits;
 use lumit_core::expression::{script::Language, script::Slot};
@@ -104,6 +105,12 @@ fn side_json(side: SideInterp) -> Value {
         SideInterp::Bezier { speed, influence } => {
             json!({ "speed": speed, "influence": influence * 100.0 })
         }
+        SideInterp::Dynamic(ease) => json!({
+            "type": ease.kind,
+            "direction": ease.direction,
+            "amplitude": ease.amplitude,
+            "period": ease.period,
+        }),
     }
 }
 
@@ -138,6 +145,7 @@ pub(super) enum Interp {
 pub(super) enum Side {
     Named(Named),
     Ease(Ease),
+    Dynamic(Dynamic),
     Eases(Vec<Ease>),
 }
 
@@ -158,6 +166,16 @@ pub(super) struct Ease {
     pub(super) influence: Option<f64>,
 }
 
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Dynamic {
+    #[serde(rename = "type")]
+    kind: DynamicKind,
+    direction: EaseDirection,
+    amplitude: Option<f64>,
+    period: Option<f64>,
+}
+
 impl Side {
     /// This side on value `axis` of a key, through the mapping importing an
     /// After Effects project uses.
@@ -171,6 +189,14 @@ impl Side {
             Side::Named(Named::Auto) => SideInterp::Linear.with_tangent_mode(TangentMode::Auto),
             Side::Named(Named::Clamped) => SideInterp::Linear.with_tangent_mode(TangentMode::Clamp),
             Side::Ease(e) => eased(Some(e)),
+            Side::Dynamic(d) => {
+                let ease = DynamicEase::new(d.kind, d.direction);
+                SideInterp::Dynamic(DynamicEase {
+                    amplitude: d.amplitude.unwrap_or(ease.amplitude),
+                    period: d.period.unwrap_or(ease.period),
+                    ..ease
+                })
+            }
             Side::Eases(list) => eased(list.get(axis).or_else(|| list.first())),
         }
     }

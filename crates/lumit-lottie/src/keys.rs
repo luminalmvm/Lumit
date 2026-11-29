@@ -108,6 +108,7 @@ fn tolerance(y: &[f64; 4]) -> f64 {
 /// walks, each side resolved the same way.
 #[must_use]
 pub fn curve(keys: &[Keyframe]) -> Curve {
+    let keys = &*lumit_core::anim::dynamic::baked(keys);
     let first = keys.first().map_or(0.0, |k| k.value);
     let last = keys.last().map_or(first, |k| k.value);
     let mut spans = Vec::with_capacity(keys.len().saturating_sub(1));
