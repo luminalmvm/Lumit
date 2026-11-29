@@ -1986,6 +1986,8 @@ impl Realiser<'_> {
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
     ) -> wgpu::Texture {
         let (haze, layers) = crate::haze::peel(layers);
+        let in_space =
+            camera.is_some_and(|c| c.dof.is_some()) || capture.is_some() || environment.is_some();
         let mut linear_textures: Vec<wgpu::Texture> = Vec::with_capacity(layers.len());
         // A layer's picture before the camera blurred it, for the depth pass,
         // where a small solid far off focus would otherwise fade out of it.
@@ -2046,6 +2048,9 @@ impl Realiser<'_> {
                 }
             };
             drop(entered);
+            if !l.premultiplied() && l.fx.is_empty() && l.picture_premultiplied(in_space) {
+                tex = self.fx.premultiply(&self.ctx, &tex);
+            }
             if let Some(depth) = model_depth {
                 let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
                 model_depths.push((linear_textures.len(), depth, holdout));
@@ -2169,7 +2174,7 @@ impl Realiser<'_> {
                         width,
                         height,
                         tex,
-                        l.picture_premultiplied(),
+                        l.picture_premultiplied(in_space),
                         grow_size(l.natural_size, *g),
                         if mb.is_empty() { &l.mb } else { &mb },
                         l.three_d,
@@ -2280,7 +2285,7 @@ impl Realiser<'_> {
                         blend: l.blend,
                         layer_mask: mask_tex.as_ref(),
                         pre: l.pre,
-                        premultiplied: l.picture_premultiplied(),
+                        premultiplied: l.picture_premultiplied(in_space),
                     },
                 }
             })
@@ -2547,7 +2552,7 @@ pub(crate) fn placed_in_3d<'a>(
         blend: l.blend,
         layer_mask: None,
         pre: l.pre,
-        premultiplied: l.picture_premultiplied(),
+        premultiplied: l.picture_premultiplied(false),
     }
 }
 

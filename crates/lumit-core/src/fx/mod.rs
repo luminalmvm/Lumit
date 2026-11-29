@@ -34,6 +34,7 @@ pub mod reference;
 pub mod registry;
 pub mod resolved;
 pub mod schema;
+pub mod settle;
 pub mod shader;
 pub mod shape_points;
 /// The layer styles (docs/impl/layer-styles.md): nine named slots a

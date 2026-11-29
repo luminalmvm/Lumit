@@ -2103,6 +2103,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeUnpackResult dco_decode_bridge_unpack_result(dynamic raw);
 
   @protected
+  BridgeUnsetMask dco_decode_bridge_unset_mask(dynamic raw);
+
+  @protected
   BridgeUnusedParam dco_decode_bridge_unused_param(dynamic raw);
 
   @protected
@@ -5525,6 +5528,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeUnpackResult sse_decode_bridge_unpack_result(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeUnsetMask sse_decode_bridge_unset_mask(SseDeserializer deserializer);
 
   @protected
   BridgeUnusedParam sse_decode_bridge_unused_param(
@@ -9352,6 +9358,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_unpack_result(
       BridgeUnpackResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_unset_mask(
+      BridgeUnsetMask self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_unused_param(

@@ -54,7 +54,9 @@ Shut, a layer's keys are summarised as diamonds within its own bar.
 ## The Animated filter
 
 **Animated**, on the bottom bar, lists only the rows that have keyframes, across every
-layer.
+layer. A layer with none keeps its own row, shut.
+
+<Shot file="timeline-animated-filter.webp" caption="Animated on: two layers open to their keyed rows, the other two shut." />
 
 Beside it, the **shy filter** hides every layer with its shy switch on, and a master
 **motion blur** toggles motion blur for all layers in the composition with the switch on.
@@ -97,6 +99,8 @@ layer's Transform, Effects and Masks headings and leaves each effect shut.
 A twirl pressed on a selected layer twirls every selected layer with it.
 
 ## The ruler
+
+<Shot file="timeline-ruler.webp" caption="The ruler over the lanes: the work area, two composition markers, one of them a region, beat markers, and a layer marker on its bar." />
 
 | Item | What it is |
 | --- | --- |
@@ -274,7 +278,7 @@ nested composition and takes the row away.
 | **Masks** | **Add mask**, a rectangle the size of the composition, **Paste** and **Delete all masks**. |
 | **A mask's row** | **Rename**, the Layer menu's Mask rows with **Mode ▸**, **Feather per point**, **Cut**, **Copy**, **Paste**, **Duplicate** and **Delete mask**, on every picked mask. |
 | **A mask's Path** | **Copy path**, **Paste path**, **Add keyframe** or **Remove keyframe** and **Reveal in graph**. **Paste path** writes every picked mask, and a pasted path on a keyed shape is a key at the playhead. |
-| **A property's name, stopwatch or value** | **Reset**, **Copy value**, **Paste value**, **Copy link**, **Paste link**, **Add keyframe** or **Remove keyframe**, **Stop animating**, **Add expression**, **Drive with ▸**, **Edit expression**, **Convert to keyframes** or **Remove expression** and **Reveal in graph**. On a row with several axes, **Add expression ▸** names the axis. |
+| **A property's name, stopwatch or value** | **Reset**, **Copy value**, **Paste value**, **Copy link**, **Paste link**, **Add keyframe** or **Remove keyframe**, **Stop animating**, **Add expression**, **Drive with ▸**, **Edit expression**, **Convert to keyframes** or **Remove expression**, **Reveal in graph**, and **Add to controls** or **Remove from controls**. On a row with several axes, **Add expression ▸** names the axis. |
 | **The Retime row's name** | **Stretch…**, **Freeze frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer, and **Disable Retime**. See [Retiming and speed](/use/retime/). |
 | **The Sound mix row** | **Open Audio workspace** and **Convert to precomp**. |
 
@@ -288,6 +292,8 @@ With it on, a dragged bar, keyframe, work-area edge or marker lands on the neare
 within twelve pixels on screen: an edit point, a layer's in or out point, a keyframe, a
 marker, the playhead, or a work-area edge. With none near, it lands on a whole frame. The
 thing it has landed on is marked with a line while it holds the drag.
+
+<Shot file="timeline-snapping.webp" caption="A bar dragged onto the out point of the layer below, with the line and the readout." />
 
 With it off, nothing snaps and a keyframe can sit between frames.
 
@@ -365,6 +371,8 @@ The hourglass on the bottom strip turns render-time measuring on and off. It sta
 Each layer's row shows how long that layer took on the last measured frame in
 milliseconds, each effect's heading shows its own, and the column heading carries the whole
 frame's. A Precomp layer's number includes everything inside it.
+
+<Shot file="timeline-render-times.webp" caption="Render times: one for each layer, one on the Glow heading, and the whole frame's in the column heading." />
 
 ## Related
 

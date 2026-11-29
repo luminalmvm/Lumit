@@ -23,6 +23,8 @@ Progress shows under the panel's strip, with **Cancel**. Each file's words appea
 finishes. **··· ▸ Transcribe missing** does the same from the menu, and **··· ▸ Transcribe
 again** hears every file again.
 
+<Shot file="use-editing-by-transcript-transcribe.webp" caption="The Transcript panel on a composition with no transcript." />
+
 A transcript belongs to its footage item, so every clip of that file, in any composition,
 shows the same words. See [Captions](/use/captions/) for transcribing from the Project panel.
 
@@ -55,6 +57,8 @@ stretch. The arrow keys move a word or a line at a time, and `Shift` with them e
 Selected words are drawn as a band across the Cut timeline, and their clips are picked
 there.
 
+<Shot file="use-editing-by-transcript-selection.webp" caption="A word selected in the Transcript panel, and its band across the Cut timeline." />
+
 ## Editing
 
 | Key | What it does |
@@ -77,6 +81,8 @@ a 2 ms fade.
 Right-click the words for the same commands, **Speaker ▸** to say who says them, **Select
 paragraph** and **Copy as text**. **··· ▸ Copy all as text** copies the whole page.
 
+<Shot file="use-editing-by-transcript-words-menu.webp" caption="The words' right-click menu, with Speaker open." />
+
 ## Finding
 
 `Ctrl`+`F` searches the page. Matches cross word edges, and case and punctuation are
@@ -84,6 +90,8 @@ ignored. The results bar shows how many there are: `F3` and `Shift`+`F3`, or `En
 `Shift`+`Enter`, go to the next and previous one. **Delete**, **Delete all** and **Select
 all** act on them, and **Replace** and **Replace all** correct the text of the matches that
 are whole words.
+
+<Shot file="use-editing-by-transcript-find.webp" caption="The results bar for a search, with Replace open." />
 
 ### Filler words
 
@@ -99,11 +107,15 @@ are whole words.
 **Skip tight** leaves out a filler word that runs straight into the words beside it.
 **Keep** passes over one. **Delete** and **Delete all** take them out.
 
+<Shot file="use-editing-by-transcript-fillers.webp" caption="The filler words counted by kind, and marked on the page." />
+
 ### Pauses
 
 `Ctrl`+`Alt`+`P` lists the pauses longer than **Longer than**. **Shorten** and **Shorten all**
 take out the middle of each, leaving **Shorten to** of the silence. A break is never shortened
 this way.
+
+<Shot file="use-editing-by-transcript-pauses.webp" caption="The pauses longer than a second, each with its length on the page." />
 
 **Extract** and **Lift** at the end of the results bar choose whether **Delete** and **Delete
 all** close the gaps.
@@ -144,17 +156,19 @@ becomes a clip, in the script's order, in a new composition or at the playhead. 
 more than once is placed from the take that matches best, and the other takes go into the
 clip as its takes, so `T` switches between them. Lines not found are listed.
 
+<Shot file="use-editing-by-transcript-assemble.webp" caption="Assemble from script, with three lines typed in." />
+
 ## Exporting
 
 **··· ▸ Export transcript…** writes the words to a file.
 
 | Format | |
 | --- | --- |
-| **Text** | `.txt` |
+| **Plain text** | `.txt` |
 | **Word document** | `.docx` |
 | **Rich text** | `.rtf` |
 | **Markdown** | `.md` |
-| **Web page** | `.html` |
+| **HTML** | `.html` |
 | **CSV** | `.csv`, one word a row with its times and speaker |
 | **SubRip** | `.srt` subtitles |
 | **WebVTT** | `.vtt` subtitles, with each word's time |
@@ -162,6 +176,8 @@ clip as its takes, so `T` switches between them. Lines not found are listed.
 **Speaker names** and **Timecodes** add a name and a timecode at each paragraph. **Filler
 words** keeps them. **Range** is the whole composition, the selection or the work area.
 Removed words are never exported.
+
+<Shot file="use-editing-by-transcript-export.webp" caption="Export transcript, with Speaker names and Timecodes ticked." />
 
 ## Settings
 

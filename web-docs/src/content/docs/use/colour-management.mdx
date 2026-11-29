@@ -5,6 +5,8 @@ sidebar:
   order: 2.7
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 By default Lumit composites in **scene-linear Rec. 709**, in floating point, whatever your
 footage arrived in. A composition can mix its layers in display sRGB values instead, with
 **Blend in display colours** in [its settings](/use/compositions/#the-settings).
@@ -39,6 +41,8 @@ depth chosen. The project keeps the depth that was set.
 Under the row explains what happened, what was loaded, or why the configuration
 could not be used.
 
+<Shot file="colour-project-settings.webp" caption="Project settings, with a configuration loaded." eager/>
+
 The configuration is a property of the **project**, saved in the `.lum`. A
 missing or unusable configuration never stops a project opening: the preview falls back to
 the built-in handling and every assigned colour-space name is kept. *Choose…* on a
@@ -59,8 +63,10 @@ look-up tables in its folder.
 
 ## Say what a footage item arrived in
 
-Right-click a footage row in the [Project panel](/panels/project/), choose **Interpret
-footage…** and open the **Colour** tab.
+Right-click a footage row in the [Project panel](/panels/project/), choose **Interpret ▸
+Interpret footage…** and open the **Colour** tab.
+
+<Shot file="colour-interpret.webp" caption="Interpret footage on the Colour tab, set to As the file says." />
 
 - **As the file says** is the default.
 - The rest are the configuration's own colour-space names. Pick the one the footage was
@@ -84,6 +90,8 @@ The Viewer bar carries a **colour-pipeline picker**. What it reads is the curren
 Open it and the built-in transform is the first row, then one heading per display. 
 **Tone mapping** sits at the foot, if enabled in Settings, and **Project settings…** under
 it.
+
+<Shot file="colour-view-picker.webp" caption="The colour-pipeline picker, with a configuration's views under its three displays." />
 
 A view the configuration cannot make is listed and greyed out, with the reason on hover.
 Where the configuration is not in force, the reason is the second line of the list.
@@ -132,34 +140,26 @@ whatever the configuration's primaries are.
 
 ## Grade a layer
 
-The **Grade** panel draws the selected layer's colour effects as wheels, primaries, curves
-and a look. It is in the **Colour** workspace, and **Window ▸ Panels ▸ Grade** opens it.
+The [**Grade**](/panels/grade/) panel edits the selected layer's grade a page at a time. It
+is in the **Colour** workspace, and **Window ▸ Panels ▸ Grade** opens it.
 With several layers selected, the header counts them and every change lands on all of them
 as one undo step. Camera, light, null, audio and bus layers take no grade.
 
-| Section | What it holds | Effect |
-| --- | --- | --- |
-| **Balance** | Three wheels: lift, gamma and gain. The bar under a wheel moves its three channels together. | [Colour balance](/effects/colour/colour-balance/) |
-| **Primaries** | **Exposure**, **Contrast**, **Saturation**, **Temperature** and **Tint**. | [Exposure](/effects/colour/exposure/), [Contrast](/effects/colour/contrast/), [Saturation](/effects/colour/saturation/), [Temperature](/effects/colour/temperature/) |
-| **Curves** | One curve each for the master and the red, green and blue channels. | [Curves](/effects/colour/curves/) |
-| **Look** | A look from the preset library, and a **LUT** file with *Choose…*. | [LUT](/effects/colour/lut/) |
-
-A control adds its effect to the layer the first time it is touched, as one undo step with
-the value. The effects stack in this order: Exposure, Temperature, Colour balance,
-Contrast, Saturation, Curves, LUT. A keyed value takes a key at the playhead.
+On a layer with no [Correction](/effects/colour/correction/), the first control touched
+adds one, as one undo step with the value. A keyed value takes a key at the playhead. See
+[Grading](/use/grading/).
 
 - **Before**, in the header, shows the picture without the grade while it is held.
 - **Reset grade**, in the header, puts every control back to its default.
-- A right-click on a section heading or a row has **Reset**, **Bypass** and **Remove** for
-  that part, and **Reveal in Effect controls**. A row also has the copy, keyframe and
-  expression rows of a property.
+- A right-click on a row has **Reset** and the copy, keyframe and expression rows of a
+  property.
 - A right-click anywhere on the panel has **Reset grade**, **Bypass grade**, **Reveal in
   Effect controls**, **Copy grade**, **Paste grade** and **Remove grade**.
 - The eyedropper beside **Temperature** sets **Temperature** and **Tint** from a pixel that
   should be grey. Drag across the picture to watch it change, and let go to keep it. A keyed
   row takes a key at the playhead. Later effects on the layer are left out of the sum, so
   a pixel changed by one may need a second pick.
-- The picker in the **Look** section lists the presets in the **Looks** group of the
+- The picker on the **Look** page lists the presets in the **Looks** group of the
   [preset library](/use/presets/). Picking one replaces the colour effects on every selected
   layer, as one undo step. **Save look…** at its foot writes the layer's colour effects as a
   preset in that group, which it makes on the first save. A look of the same name is
