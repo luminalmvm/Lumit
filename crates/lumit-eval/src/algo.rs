@@ -69,4 +69,6 @@
 /// * 39: an adjustment layer's blend mode is used, where it drew as Normal.
 /// * 40: Depth of field pro keeps an opaque picture opaque under its highlights.
 /// * 41: a Precomp layer shown larger than its comp draws the comp that large.
-pub const ALGO_VERSION: u32 = 42;
+/// * 42: a lit or depth blurred layer with no effects is multiplied by its alpha once.
+/// * 43: Drop shadow and Outer glow are each cast from the layer, and a footage puppet keeps its mesh.
+pub const ALGO_VERSION: u32 = 43;

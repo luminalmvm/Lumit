@@ -44413,7 +44413,8 @@ impl SseDecode for crate::api::effect::BridgeParamKind {
                 return crate::api::effect::BridgeParamKind::Clip;
             }
             12 => {
-                return crate::api::effect::BridgeParamKind::MaskPath;
+                let mut var_unset = <crate::api::effect::BridgeUnsetMask>::sse_decode(deserializer);
+                return crate::api::effect::BridgeParamKind::MaskPath { unset: var_unset };
             }
             13 => {
                 let mut var_default_ = <Vec<Vec<f32>>>::sse_decode(deserializer);
@@ -48243,6 +48244,19 @@ impl SseDecode for crate::api::project::BridgeUnpackResult {
             written: var_written,
             kept: var_kept,
             folder: var_folder,
+        };
+    }
+}
+
+impl SseDecode for crate::api::effect::BridgeUnsetMask {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::effect::BridgeUnsetMask::FirstMask,
+            1 => crate::api::effect::BridgeUnsetMask::FirstPath,
+            2 => crate::api::effect::BridgeUnsetMask::Nothing,
+            _ => unreachable!("Invalid variant for BridgeUnsetMask: {}", inner),
         };
     }
 }
@@ -61765,7 +61779,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeParamKind {
             }
             crate::api::effect::BridgeParamKind::Layer => [10.into_dart()].into_dart(),
             crate::api::effect::BridgeParamKind::Clip => [11.into_dart()].into_dart(),
-            crate::api::effect::BridgeParamKind::MaskPath => [12.into_dart()].into_dart(),
+            crate::api::effect::BridgeParamKind::MaskPath { unset } => {
+                [12.into_dart(), unset.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::effect::BridgeParamKind::Curve { default } => {
                 [13.into_dart(), default.into_into_dart().into_dart()].into_dart()
             }
@@ -66511,6 +66527,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::project::BridgeUnpackResult>
     for crate::api::project::BridgeUnpackResult
 {
     fn into_into_dart(self) -> crate::api::project::BridgeUnpackResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeUnsetMask {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::FirstMask => 0.into_dart(),
+            Self::FirstPath => 1.into_dart(),
+            Self::Nothing => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::effect::BridgeUnsetMask
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::effect::BridgeUnsetMask>
+    for crate::api::effect::BridgeUnsetMask
+{
+    fn into_into_dart(self) -> crate::api::effect::BridgeUnsetMask {
         self
     }
 }
@@ -71781,8 +71819,9 @@ impl SseEncode for crate::api::effect::BridgeParamKind {
             crate::api::effect::BridgeParamKind::Clip => {
                 <i32>::sse_encode(11, serializer);
             }
-            crate::api::effect::BridgeParamKind::MaskPath => {
+            crate::api::effect::BridgeParamKind::MaskPath { unset } => {
                 <i32>::sse_encode(12, serializer);
+                <crate::api::effect::BridgeUnsetMask>::sse_encode(unset, serializer);
             }
             crate::api::effect::BridgeParamKind::Curve { default } => {
                 <i32>::sse_encode(13, serializer);
@@ -74694,6 +74733,23 @@ impl SseEncode for crate::api::project::BridgeUnpackResult {
         <u32>::sse_encode(self.written, serializer);
         <u32>::sse_encode(self.kept, serializer);
         <String>::sse_encode(self.folder, serializer);
+    }
+}
+
+impl SseEncode for crate::api::effect::BridgeUnsetMask {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::effect::BridgeUnsetMask::FirstMask => 0,
+                crate::api::effect::BridgeUnsetMask::FirstPath => 1,
+                crate::api::effect::BridgeUnsetMask::Nothing => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

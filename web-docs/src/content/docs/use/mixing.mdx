@@ -5,6 +5,8 @@ sidebar:
   order: 15.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A composition's sound runs from each layer that makes a sound, through any **Bus layers**, to
 the **master**. The [Mixer](/panels/audio/#mixer) shows each as a strip, and the
 [Audio timeline](/panels/audio/#audio-timeline) as a track.
@@ -38,6 +40,8 @@ Each layer that makes a sound, and each bus, has one **output** and any number o
 an Audio timeline track head and a Cut timeline sound track's head. **Mute send** is also on a
 send's menu in the Mixer, on its row in the Timeline's **Sends** fold and on its lane in the
 Audio timeline.
+
+<Shot file="use-mixing-output-menu.webp" caption="A Mixer strip's menu with Output open, and a bus ticked." eager/>
 
 A bus can feed another bus. A bus that would bring the sound back round to where it started
 is greyed in the lists, and such a route is **refused**: the status line says *That route
@@ -99,6 +103,8 @@ head, from **Automation ▸** on a strip's or track head's menu, and with `A` in
 colour, **Touch**, **Latch** and **Trim** in the warning colour, and **Read** in the accent
 colour while the strip has keys.
 
+<Shot file="use-mixing-automation-modes.webp" caption="The modes listed from a strip's chip in the Mixer." />
+
 Recording comes from the Mixer's faders, Pan pots and send bars, and in the Audio timeline
 from a lane's line and value field and from the Volume and Pan lines over clips. A move is
 heard at once.
@@ -136,6 +142,8 @@ Volume and its keys.
 | **Release** | How quickly it comes back, from 10 to 5000 ms. 600 ms to begin with. |
 | **Remove** | Takes Lower behind off. |
 
+<Shot file="use-mixing-lower-behind.webp" caption="The Audio panel's Lower behind popover, with a bus picked and its settings under the list." />
+
 A source that would bring the sound back round to the layer is **refused**. A thin bar beside
 a strip's meters in the Mixer shows how far the level is held down.
 
@@ -150,11 +158,17 @@ track and **Composition ▸ Audio**.
 - **Custom…** asks for an **Integrated loudness**, from −40 to −5 LUFS, and a **True peak**,
   from −9 to 0 dBTP.
 
+<Shot file="use-mixing-loudness-menu.webp" caption="The Master strip's menu, with Loudness target open." />
+
 The Master strip shows the target as a mark across its short-term loudness bar, and beside
 its integrated loudness. Both are coloured against it: within 1 LU in the success colour,
 louder in the warning colour. The Audio panel draws it as a line across its loudness history.
 The master's limiter holds the mix under the target's true peak, or under −0.3 dB with no
 target. An [export](/use/export/#loudness-and-stems) of the composition starts on the target.
+
+<Shot file="use-mixing-master-loudness.webp" caption="The Mixer during playback, with a target of −16 beside the Master strip's integrated loudness." />
+
+<Shot file="use-mixing-loudness-history.webp" caption="The Audio panel's loudness graph, with the target as a line across it." />
 
 **Normalise mix…**, beside it in the same three menus, measures the whole mix through the
 limiter and moves the master fader, or every master key by the same amount, so the mix meets

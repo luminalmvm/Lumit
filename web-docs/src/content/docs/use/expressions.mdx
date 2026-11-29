@@ -5,6 +5,8 @@ sidebar:
   order: 16
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 An **expression** is a line of script on a property, calculated every frame.
 
 ## Put one on a property
@@ -16,6 +18,10 @@ An editor opens over the row, seeded with the value that was there. The number u
 text is what the expression comes to at the playhead, and the function names complete as
 you type. When the expression fails, the reason is written there instead, and the row
 shows its value in red.
+
+<Shot file="expressions-editor.webp" caption="The editor over a Rotation row, with the number the expression comes to under the text." eager/>
+
+<Shot file="expressions-editor-fault.webp" caption="The same editor with a misspelt name, and the reason under the text." />
 
 | | |
 | --- | --- |
@@ -70,6 +76,8 @@ An expression put on a keyframed property keeps the keyframes under it.
   it. Turning the stopwatch off removes them and leaves the expression.
 - **Remove expression** brings the keyframes back as the property's animation. **Reset**
   replaces the expression and its keyframes.
+
+<Shot file="expressions-keyframes-under.webp" caption="Rotation's keyframes on its lane with an Expression line under the row, and Opacity's expression written along its own lane." />
 
 See [Looping keyframes](/tutorials/looping-keyframes/).
 
@@ -209,6 +217,8 @@ classes and regular expressions.
 ## Save expressions to use again
 
 **Window ▸ Panels ▸ Expressions** opens a panel that keeps expressions between projects.
+
+<Shot file="expressions-panel.webp" caption="The Expressions panel with Wiggle picked, and the selected property's value under the editor." />
 
 - **New** clears the editor. With a property selected that already has an expression, the
   editor starts with it.

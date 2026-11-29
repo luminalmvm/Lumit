@@ -5,6 +5,8 @@ sidebar:
   order: 11.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A **layer style** is drawn from a layer's own shape: a shadow behind it, a glow round it, a
 colour over it, a stroke on its edge. A layer holds one of each style at most, and the
 styles draw in a fixed order after the layer's [effects](/use/effects/).
@@ -17,6 +19,10 @@ styles draw in a fixed order after the layer's [effects](/use/effects/).
   Precomp, Text, Shape or Sequence layer holds the same list.
 - Once a layer has a style, the **+** on the **Styles** heading in
   [Effect controls](/panels/effect-controls/) lists the styles it has not got.
+
+<Shot file="layer-styles-before.webp" caption="A text layer with no styles." eager/>
+
+<Shot file="layer-styles-after.webp" caption="The same layer with a Drop shadow, a Gradient overlay and a Stroke." />
 
 ## The styles
 
@@ -39,6 +45,8 @@ layer's shape, and neither from the other.
 
 A layer's styles sit under a **Styles** heading, below its effects, in Effect controls and
 in the layer's rows in the Timeline. Every row keyframes as an effect's does.
+
+<Shot file="layer-styles-controls.webp" caption="The Styles heading in Effect controls, with a Drop shadow open." />
 
 A style's heading in Effect controls has the tick, **Reset** and the **×** of an effect.
 Right-click it for **Bypass**, **Rename**, **Reset** and **Delete**. A style is not

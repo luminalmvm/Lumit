@@ -320,4 +320,27 @@ fn a_stack_on_a_layers_own_pixels_is_multiplied_out_once() {
         );
     }
     assert!((half[3] - a).abs() < 4e-3, "and half the cover: {half:?}");
+    let white = std::sync::Arc::new([255u8; 4].repeat((W * H) as usize));
+    let mut soft = draw(&white);
+    soft.three_d = true;
+    soft.scale = (50.0, 50.0);
+    let mut camera = lumit_core::camera::default_pose(f64::from(W), f64::from(H));
+    camera.dof = Some(lumit_core::model::CameraDof {
+        focus_distance: camera.zoom * 4.0,
+        aperture: 20.0,
+        blur_level: 100.0,
+    });
+    let (px, _) = made(&ctx, || {
+        realiser.realise(Some(camera), W, H, [0.0; 4], std::slice::from_ref(&soft))
+    });
+    assert!(
+        px.chunks_exact(4).any(|p| p[3] > 0.2 && p[3] < 0.8),
+        "the camera blurs the edge"
+    );
+    for p in px.chunks_exact(4) {
+        assert!(
+            (p[0] - p[3]).abs() < 4e-3,
+            "a blurred edge is multiplied by its alpha once: {p:?}"
+        );
+    }
 }

@@ -46,7 +46,11 @@ The header carries the layer's name, the search mark, the keyframe strip's diamo
 `Ctrl+F`, or the search mark, opens a filter that keeps the rows whose names match,
 Transform's included. An effect whose own name matches keeps all of its rows.
 
+<Shot file="effect-controls-filter.webp" caption="The filter reading radius, with one row of Glow left." />
+
 Right-click the header or empty panel:
+
+<Shot file="effect-controls-header-menu.webp" caption="The panel's right-click menu, with the keyframe strip showing." />
 
 | Item | What it does |
 | --- | --- |
@@ -81,6 +85,8 @@ between, and `Ctrl+A` picks the whole stack. A click on empty panel clears the p
 [Effects](/use/effects/#copy-and-paste).
 
 Right-click a heading:
+
+<Shot file="effect-controls-heading-menu.webp" caption="The right-click menu on Glow's heading." />
 
 | Item | What it does |
 | --- | --- |
@@ -125,12 +131,14 @@ shows while its value differs from its default, and never on a keyed one.
 | **Link** | The chain between the x and y boxes of some pairs. Linked, editing one scales the other by the same factor. Click it again to **Unlink**. |
 | **Curve** | A plot. Click it to add a point, or press and drag to add one and place it. Drag a point to move it, and drag one out of the plot to remove it. The two end points slide along their edges and are never removed. A curve holds 32 points at most. Neighbouring curves share one plot with a button per channel. Right-click the plot for **Add point** or **Delete point**, **Reset curve**, **Copy curve**, **Paste curve**, and the plot's size: **Small**, **Medium** or **Large**. |
 | **Layer** | A picker of the composition's layers. A row that reads a picture leaves out the layers with none. The effect's own layer is marked *(this layer)*. |
-| **Mask path** | A picker of the layer's masks. **First mask** follows whichever mask is first. |
+| **Mask path** | A picker of the layer's masks. **First mask** follows whichever mask is first. Matte key's **Inside mask** and **Outside mask** offer **None** in its place, and Turbiniu's **Second path** offers **First path**. |
 | **Clip** | A picker of the clips on the layer named by the effect's layer row. It reads **Choose a layer first** until that row names a layer. |
 | **Points** | The row at the top of an effect with a Points input. It lists **None** and every effect above that hands out points, and picking one rewires it. Merge points has one for each of its four inputs. |
 | **Text** | One line of text, up to 128 bytes. Enter or clicking away commits it, and `Esc` puts the stored text back. |
 | **File** | **Choose…** opens a file dialogue, or a folder dialogue on a row that takes a folder. Once set the row shows the file's name, and **Clear** unsets it. |
 | **Button** | Runs the action named on it. |
+
+<Shot file="effect-controls-curve.webp" caption="The Curves effect's plot, with a button for each channel beside it." />
 
 A picker naming something since deleted reads **Missing layer**, **Missing mask** or
 **Missing clip**.
@@ -146,6 +154,8 @@ trackers, the [Roto brush](/effects/utility/roto-brush/),
 [Depth](/effects/utility/depth/) and
 [Remove background](/effects/utility/remove-background/) draw their status.
 
+<Shot file="effect-controls-levels.webp" caption="Levels, with the frame's histogram and its handles above the rows." />
+
 A row driven by a wire in the [node graph](/use/nodes/#drivers) shows a ring where its
 stopwatch was, the value the wire carries, and the word **driven**. The ring's tooltip
 names the driver, and a click on the word opens the driver in the Node panel. A row fed by
@@ -157,10 +167,14 @@ it works out in place of the value box, and a click opens the expression's edito
 expression. A colour holding one keeps its swatch, which shows the colour it works out.
 With no keys under the expression, the swatch and dropper do nothing.
 
+<Shot file="effect-controls-driven.webp" caption="Glow's Radius holding an expression, and its Intensity driven by a wire." />
+
 ### A row's menu
 
 Right-click a row's name, its stopwatch or its value for one menu. A row in the Timeline
 has the same menu.
+
+<Shot file="effect-controls-row-menu.webp" caption="The right-click menu on Glow's Threshold row." />
 
 | Item | What it does |
 | --- | --- |
@@ -180,6 +194,8 @@ A click on a dropper arms it, and the Viewer shows a magnifier of the pixels und
 pointer. Press on the picture and drag: the parameter follows the pointer, and letting go
 is one undo step. `Escape` puts back what it was.
 
+<Shot file="effect-controls-dropper.webp" caption="An armed dropper over the Viewer: the target, and the magnifier with its reading." />
+
 `Shift` and the wheel set how many pixels are averaged, from one to a 9 by 9 block.
 
 | Dropper | Reads |
@@ -192,6 +208,8 @@ is one undo step. `Escape` puts back what it was.
 
 A colour swatch anywhere in Lumit opens the same picker. The colour is applied as it
 changes: a drag previews, and each change that settles is one undo step.
+
+<Shot file="effect-controls-colour-picker.webp" caption="The colour picker on Glow's Tint, with three of the project's colours along the bottom." />
 
 | Part | What it does |
 | --- | --- |
@@ -227,6 +245,8 @@ parameter's lane adds a key, and right-clicking a key gives the
 **Paste**. A shut effect shows every key it carries on its heading's lane. With the
 playhead past the layer's span, it stands dimmed at the edge with an arrow.
 
+<Shot file="effect-controls-keyframe-strip.webp" caption="The keyframe strip, with three of Glow's parameters keyed." />
+
 The diamond in the header shows or hides the strip, and the divider sets its width. In a
 panel under 560 pixels wide the ruler runs across the top and each animated parameter has
 its lane beneath it. **Edit ▸ Settings ▸ Timeline ▸ Panels ▸ Keyframes in Effect controls**
@@ -242,6 +262,8 @@ dragged, copied or saved as a preset. See [Layer styles](/use/layer-styles/).
 
 An effect that is not drawing wears a line at the top of its card, and passes its picture
 through unchanged.
+
+<Shot file="effect-controls-shader-badge.webp" caption="A Custom shader that did not compile, with the compiler's message under the badge." />
 
 | Badge | Means |
 | --- | --- |

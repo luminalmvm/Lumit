@@ -5,6 +5,8 @@ sidebar:
   order: 9.65
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A **Custom shader** is an effect whose program you write. The program is WGSL text typed
 into the shader editor or loaded from a file, or a **shader graph** of boxes that Lumit
 turns into that text.
@@ -18,6 +20,8 @@ two rows, **Gain** and **Tint**, that passes the picture through unchanged.
 **Edit shader…** on the effect opens the editor: the program with numbered lines, and a
 line under it reading **The shader compiles** or the compiler's own message. Line numbers
 in a message count from the first line of your text.
+
+<Shot file="shaders-editor.webp" caption="The shader editor, holding a program that compiles." eager/>
 
 - A pause in the typing checks the text. Text that compiles is drawn in the Viewer at
   once, without being applied. Text that does not compile leaves the last picture up.
@@ -117,9 +121,13 @@ The shader graph builds the program from boxes. It opens in the
 - A click on the small picture of the graph on the box, or in the Node panel. It reads
   **Click to open** while the shader has no graph.
 
+<Shot file="custom-shader-thumb.webp" caption="A Custom shader's box on a layer's graph, with the small picture of its shader graph." />
+
 The strip along the top names the composition, the layer and the shader. Click the
 composition or the layer, or press `Escape`, to leave. At its right are the magnet, which
 lands a dragged box on the dot grid, **Frame all** and the zoom.
+
+<Shot file="shaders-graph.webp" caption="A shader graph: two pictures and a Parameter into Mix, and Mix into Result." />
 
 | Gesture | What it does |
 | --- | --- |
@@ -168,6 +176,8 @@ with the box at the other end of its wire. A click on that name picks that box.
 
 A **Parameter** box adds a row to the effect. Its name is the box's own, from **Rename**,
 and the panel sets the rest:
+
+<Shot file="shaders-parameter-panel.webp" caption="The Node panel on a Parameter box, with its value wired to Mix." />
 
 | Row | What it sets |
 | --- | --- |
