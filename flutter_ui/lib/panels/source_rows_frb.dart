@@ -57,7 +57,10 @@ class SourceRowsFrb extends StatefulWidget {
     required this.comp,
     required this.open,
     required this.onToggle,
+    this.sizeAndFill = true,
   });
+
+  final bool sizeAndFill;
 
   @override
   State<SourceRowsFrb> createState() => _SourceRowsFrbState();
@@ -196,6 +199,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         ),
       ),
+      if (widget.sizeAndFill)
       _row(
         t,
         l10n.size,
@@ -211,6 +215,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         ),
       ),
+      if (widget.sizeAndFill)
       _row(
         t,
         l10n.toolFill,

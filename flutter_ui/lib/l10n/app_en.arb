@@ -22538,6 +22538,10 @@
   "@panelParagraph": {
     "description": "The name of the panel that sets how a text layer's lines are aligned and spaced. A panel name, so a noun."
   },
+  "panelProperties": "Properties",
+  "@panelProperties": {
+    "description": "The name of the panel that shows the selected layer's own properties: its transform, its source, and a text layer's type and paragraph settings. A panel name, so a noun."
+  },
   "textFont": "Font",
   "@textFont": {
     "description": "Text panel: label beside the font family picker."
