@@ -453,6 +453,7 @@ Crossfade Bastiuni
 Crosshatch
 Crystal Archive paper
 Curl noise
+Current time
 Curve
 Curves
 Custom
@@ -785,6 +786,7 @@ Frames
 Frames blended
 Free
 Freeze
+Freeze frame
 Frequency
 Frequency x
 Frequency y
@@ -1445,6 +1447,7 @@ Plane
 Planes
 Plasma
 Plastic
+Play once
 Plum
 Point
 Point 1 x
@@ -1527,11 +1530,13 @@ Raking
 Ramp
 Random
 Random hue
+Random loop
 Random offset scale
 Random order
 Random origin
 Random rate
 Random span offsets
+Random still
 Randomness
 Range
 Raster
@@ -1911,8 +1916,10 @@ Spread
 Spread z
 Sprite
 Sprite flare
+Sprite frame
 Sprite layer
 Sprite shape
+Sprite time
 Square
 Squeeze
 Stabilise

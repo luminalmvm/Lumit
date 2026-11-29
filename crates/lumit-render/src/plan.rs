@@ -288,6 +288,16 @@ fn clone_moments_of(
             .filter(|(_, at)| at.to_bits() != t.to_bits())
             .collect();
     }
+    if e.effect.match_name == "particulate" {
+        return lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt)
+            .map_or_else(Vec::new, |plan| {
+                plan.times
+                    .into_iter()
+                    .filter(|at| at.to_bits() != t.to_bits())
+                    .map(|at| (plan.layer, at))
+                    .collect()
+            });
+    }
     if e.effect.match_name != "clone_to_points" {
         return Vec::new();
     }

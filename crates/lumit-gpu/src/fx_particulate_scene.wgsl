@@ -39,6 +39,7 @@ struct VsScene {
     @location(4) @interpolate(flat) stretch: vec2<f32>,
     // x: one over clip w, y: the particle's radius as clip w.
     @location(5) @interpolate(flat) seen: vec2<f32>,
+    @location(6) @interpolate(flat) cell: u32,
 };
 
 @vertex
@@ -85,6 +86,7 @@ fn pt_vs_scene(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u3
     out.colour = g.colour;
     out.geom = g.geom;
     out.stretch = g.stretch;
+    out.cell = pt_cell(ii);
     out.seen = vec2<f32>(iw, g.geom.x * sc.soft / max(iw, 1e-9));
     return out;
 }
@@ -92,7 +94,7 @@ fn pt_vs_scene(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u3
 // What the particle lays on this pixel, faded across its own size as it goes
 // behind the nearest 3D layer there. One centred on a layer is half in front.
 fn pt_scene_cover(in: VsScene) -> vec4<f32> {
-    let v = VsOut(in.clip, in.head, in.tail, in.colour, in.geom, in.stretch);
+    let v = VsOut(in.clip, in.head, in.tail, in.colour, in.geom, in.stretch, in.cell);
     let c = pt_cover(in.clip.xy, v);
     if (sc.flags.y < 0.5 || in.seen.x <= 0.0) {
         return c;
