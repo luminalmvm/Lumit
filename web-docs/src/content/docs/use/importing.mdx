@@ -5,6 +5,8 @@ sidebar:
   order: 2
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 Everything you import becomes an **asset** in the Project panel. An asset that points
 at a media file is a **footage item**.
 
@@ -145,6 +147,8 @@ opens **Model settings**: **Up axis**, **Fit to comp**, and **Units**, the comp 
 each metre of the model, greyed while it is fitted. **Layer ▸ 3D ▸ Model settings** opens it again. In a comp with no
 lights, the first model also adds an **Ambient light** and a **Key light**.
 
+<Shot file="importing-model-settings.webp" caption="Model settings, with Units greyed while Fit to comp is ticked." eager/>
+
 A `.vdb` file imports the same way and draws through [Smoke and
 fire](/effects/generate/smoke-and-fire/).
 
@@ -154,6 +158,8 @@ picture, which keeps its depth. Motion blur smears it along its own movement. In
 Viewer it is outlined by its box and picked where the model itself is. A model with
 pictures missing wears a `missing` badge in the Project panel, with their names on its
 tooltip.
+
+<Shot file="importing-model-layer.webp" caption="A Model layer under the two lights the first model adds, with its material's rows in Effect controls."/>
 
 Under **Materials** a Model layer has a group of rows for each material in its file, named
 as the file names it, in the Timeline and in **Effect controls**: **Base colour**,
@@ -281,6 +287,8 @@ The dialogue has two tabs. **Main** holds the render pass and the groups **Alpha
 **Time**, **Fields and pulldown** and **Other**, and **Colour** holds the last three rows
 of the table. A **Guess** that finds nothing reads *Nothing to go on*.
 
+<Shot file="importing-interpret.webp" caption="Interpret footage on an image sequence, on the Main tab."/>
+
 An EXR pass of one channel, such as depth, shows in grey at the values the file holds.
 
 **Remember interpretation** on the same menu keeps one item's settings, and **Apply
@@ -289,6 +297,8 @@ until Lumit closes.
 
 While the Project panel is the active panel, `Ctrl+Alt+G` opens **Interpret footage…** on
 the selected footage, `Ctrl+Alt+C` remembers and `Ctrl+Alt+V` applies.
+
+<Shot file="importing-interpret-menu.webp" caption="Interpret on a footage row's menu, with nothing remembered yet."/>
 
 Footage from an After Effects project keeps the interpretation it had there, opened
 directly or through a Lumit Bridge bundle. Its OCIO colour space comes across from an
@@ -315,6 +325,8 @@ Until then the item's layers draw colour bars, its row in the
 [Project panel](/panels/project/#missing-files) wears a `missing` badge, and the
 [Viewer](/panels/viewer/) counts the missing files.
 
+<Shot file="importing-missing-files.webp" caption="One file missing: colour bars in the Viewer, the count over them, and the badge on the file's row."/>
+
 ## Proxies
 
 A **proxy** is a smaller copy of a footage item that keeps preview fast, made or
@@ -326,6 +338,8 @@ not to. See [Proxies](/use/proxies/).
 Picking a `.lum` in the import dialogue opens **Import a composition**, which lists its
 compositions. The one chosen is added to the project, with everything it uses. A `.lum`
 dragged onto the window is not imported.
+
+<Shot file="importing-lum-compositions.webp" caption="Import a composition, listing the three compositions of another project."/>
 
 - The compositions nested in it, its solids and its footage come with it. Footage the open
   project already has is used again.
@@ -384,6 +398,8 @@ under a heading for each outcome with its count: **Skipped** first, then **Place
 then **Adjusted**. Its foot counts the items imported. With nothing to list it reads
 *Everything imported*. The report is shown once, and the new project has no file until it
 is saved.
+
+<Shot file="importing-ae-report.webp" caption="The import report, with a count beside each heading and the items imported at its foot."/>
 
 | Outcome | Meaning |
 | --- | --- |
