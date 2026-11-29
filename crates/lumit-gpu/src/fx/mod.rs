@@ -40,6 +40,7 @@ pub mod lens_flare;
 pub mod light_leak;
 pub mod light_rays;
 pub mod lighting;
+pub mod minimax;
 pub mod particulate;
 pub mod particulate_params;
 pub mod particulate_scene;
@@ -66,6 +67,9 @@ mod denoise_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod light_rays_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod minimax_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
@@ -366,6 +370,7 @@ pub struct FxEngine {
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     light_rays: light_rays::LazyLightRays,
+    minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
     hologram: hologram::LazyHologram,
     film: film::LazyFilm,

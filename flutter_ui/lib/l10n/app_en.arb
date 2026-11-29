@@ -35305,5 +35305,25 @@
   "fxPaletteShiftJitter": "Palette shift jitter",
   "@fxPaletteShiftJitter": {
     "description": "Effect controls: a control on Turbiniu, how much the strokes' shift along the palette differs at random."
+  },
+  "fxMinimax": "Minimax",
+  "@fxMinimax": {
+    "description": "Effect name in the Add effect menu: every pixel takes the brightest or darkest value near it, so bright or dark areas grow."
+  },
+  "fxKeepEdges": "Keep edges",
+  "@fxKeepEdges": {
+    "description": "Effect controls: a checkbox on Minimax. On, nothing past the picture's border is counted, so the border is not eaten into."
+  },
+  "fxMaximumThenMinimum": "Maximum then minimum",
+  "@fxMaximumThenMinimum": {
+    "description": "Effect controls: a choice of Minimax's Operation. The brightest value nearby is taken first, then the darkest of that."
+  },
+  "fxMinimumThenMaximum": "Minimum then maximum",
+  "@fxMinimumThenMaximum": {
+    "description": "Effect controls: a choice of Minimax's Operation. The darkest value nearby is taken first, then the brightest of that."
+  },
+  "fxColourAndAlpha": "Colour and alpha",
+  "@fxColourAndAlpha": {
+    "description": "Effect controls: a choice of Minimax's Channels. Red, green, blue and transparency are all changed."
   }
 }

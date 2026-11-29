@@ -158,6 +158,7 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("intensity", f(7.0)),
         ],
         "median" => vec![("radius", f(3.0))],
+        "minimax" => vec![("radius", f(8.0)), ("directional", f(0.0))],
         // Down columns, with a much shorter span than the default and a Min
         // that leaves the darkest quarter of the street alone. Min does not go
         // much higher than this on a photograph, since the noise starts

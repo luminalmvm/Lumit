@@ -403,6 +403,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Warp,
     &RoughenEdges,
     &Median,
+    &crate::gpufx_minimax::MinimaxFx,
     &Mosaic,
     &FindEdges,
     &MoodLighting,
