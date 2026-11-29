@@ -266,14 +266,14 @@ pub struct ShatterBurst {
 
     /// The glass in the shade, scene-linear; Colour 2 is the glass in the
     /// light.
-    #[colour(default = [0.55, 0.03, 0.0, 1.0], max = 4.0)]
+    #[colour(default = [0.06, 0.08, 0.09, 1.0], max = 4.0)]
     pub colour: [f32; 4],
 
-    #[colour(label = "Colour 2", default = [1.0, 0.45, 0.02, 1.0], max = 4.0)]
+    #[colour(label = "Colour 2", default = [0.7, 0.8, 0.85, 1.0], max = 4.0)]
     pub colour_2: [f32; 4],
 
     /// The light along a shard's edges, scene-linear.
-    #[colour(label = "Edge colour", default = [1.0, 0.8, 0.25, 1.0], max = 4.0)]
+    #[colour(label = "Edge colour", default = [0.9, 0.97, 1.0, 1.0], max = 4.0)]
     pub edge_colour: [f32; 4],
 
     /// How wide the bright rim is, px@comp.
@@ -293,7 +293,7 @@ pub struct ShatterBurst {
         label = "Body opacity",
         min = 0.0,
         max = 100.0,
-        default = 70.0,
+        default = 35.0,
         hard_min = 0.0,
         hard_max = 100.0,
         unit = Percent
@@ -414,7 +414,7 @@ pub struct ShatterBurst {
     #[slider(
         min = 0.0,
         max = 100.0,
-        default = 70.0,
+        default = 0.0,
         hard_min = 0.0,
         hard_max = 100.0,
         unit = Percent
@@ -1057,6 +1057,9 @@ mod tests {
         assert_ne!(render(s), flat, "facets light the planes apart");
         // Heat: the reflections are yellow, not a pale pink. Only they light
         // the glass here.
+        s.colour = [0.55, 0.03, 0.0, 1.0];
+        s.colour_2 = [1.0, 0.45, 0.02, 1.0];
+        s.edge_colour = [1.0, 0.8, 0.25, 1.0];
         s.facets = 0.0;
         s.shine = 0.0;
         s.edge_width = 0.0;
