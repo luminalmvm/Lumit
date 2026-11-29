@@ -1600,7 +1600,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 2, 10, 2),
             child: Row(children: [
-              Expanded(child: Text(l10n.transcriptPauseLength)),
+              // Not a MenuRow, so no menu text style reaches it.
+              Expanded(
+                  child: Text(l10n.transcriptPauseLength,
+                      style: ThemeScope.of(context).theme.bodyPrimary)),
               SizedBox(
                 width: 64,
                 child: StatefulBuilder(
