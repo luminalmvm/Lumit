@@ -24,7 +24,7 @@
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
 use crate::source::SourceProbes;
-use lumit_core::fx::temporal::FlowWant;
+use lumit_core::fx::temporal::{flow_fields_on, FlowWant};
 use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
 use uuid::Uuid;
@@ -227,17 +227,17 @@ pub struct PlanContext<'a> {
 /// fetches is the footage the other draws. Empty for a stack that reads only
 /// its own frame.
 ///
-/// The second half of each entry is the flow offset a field measured against
-/// that picture is filed under and how it is wanted, `None` when nothing
-/// measures it. On the frame before a cut (`crosses`, asked per offset) Motion
-/// blur is measured a frame back and filed under its own `1`, so the next shot
-/// is never read as motion.
+/// The second half of each entry is the key each field measured against that
+/// picture is filed under and how it is wanted, empty when nothing measures
+/// it. On the frame before a cut (`crosses`, asked per offset) Motion blur is
+/// measured a frame back and filed as its own `1` turned round, so the next
+/// shot is never read as motion.
 pub(crate) fn rebuild_offsets(
     layer: &lumit_core::model::Layer,
     lt: f64,
     comp_dt: f64,
     crosses: impl Fn(i32) -> bool,
-) -> Vec<(i32, Option<(i32, FlowWant)>)> {
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
     let fx_on = layer.switches.fx;
     let flow = lumit_core::fx::temporal::stack_flow_sides_wanted(&layer.effects, fx_on, crosses);
     let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
@@ -255,10 +255,7 @@ pub(crate) fn rebuild_offsets(
     offsets.dedup();
     offsets
         .into_iter()
-        .map(|o| {
-            let measure = flow.iter().find(|&&(_, side, _)| side == o);
-            (o, measure.map(|&(f, _, want)| (f, want)))
-        })
+        .map(|o| (o, flow_fields_on(&flow, o)))
         .collect()
 }
 

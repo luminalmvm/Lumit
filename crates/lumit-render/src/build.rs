@@ -6783,7 +6783,7 @@ fn adjustment_flow_below(
     i32,
     Vec<CompLayerDraw>,
     Option<lumit_core::model::CameraPose>,
-    Option<(i32, lumit_core::fx::temporal::FlowWant)>,
+    Vec<(i32, lumit_core::fx::temporal::FlowWant)>,
 )> {
     // The comp's own frame interval: the shutter this effect smears over is a
     // frame of the render, not a frame of some source nobody here has.
@@ -8116,7 +8116,7 @@ mod render_below_at_tests {
         let mut next = text_layer(0.0);
         next.transform.position_x = ramp(300.0, -100.0);
         next.in_point = cut;
-        let blur = flow_adjustment(&["motion_blur"]);
+        let blur = flow_adjustment(&["datamosh", "motion_blur"]);
         let with_next = comp_with(10, vec![blur.clone(), next, shot.clone()]);
         let alone = comp_with(10, vec![blur, shot.clone()]);
         let smeared = rig.render(&doc, &with_next, 0.5);
@@ -8124,11 +8124,10 @@ mod render_below_at_tests {
             smeared == rig.render(&doc, &alone, 0.5),
             "the shot after the cut is not read as motion"
         );
-        let plain = rig.render(&doc, &comp_with(10, vec![shot]), 0.5);
-        let (w, h) = (320usize, 180usize);
+        let mosh = comp_with(10, vec![flow_adjustment(&["datamosh"]), shot]);
         assert!(
-            lit_columns(&smeared, w, h) > lit_columns(&plain, w, h),
-            "and the shot still smears by its own motion"
+            smeared != rig.render(&doc, &mosh, 0.5),
+            "and Motion blur still smears it, beside Datamosh"
         );
     }
 
@@ -8415,9 +8414,9 @@ mod render_below_at_tests {
             assert_eq!(
                 d.flow_below
                     .iter()
-                    .map(|(o, inner, _, measure)| (*o, clip_colour(inner), *measure))
+                    .map(|(o, inner, _, measure)| (*o, clip_colour(inner), measure.clone()))
                     .collect::<Vec<_>>(),
-                vec![(-1, ORANGE, None), (1, ORANGE, None)],
+                vec![(-1, ORANGE, vec![]), (1, ORANGE, vec![])],
                 "{what}: each neighbour is the clip at its own moment, with no flow asked for"
             );
 
@@ -8603,9 +8602,9 @@ mod render_below_at_tests {
         assert_eq!(
             adj.flow_below
                 .iter()
-                .map(|(o, below, _, measure)| (*o, clip_colour(below), *measure))
+                .map(|(o, below, _, measure)| (*o, clip_colour(below), measure.clone()))
                 .collect::<Vec<_>>(),
-            vec![(-1, ORANGE, None), (1, ORANGE, None)],
+            vec![(-1, ORANGE, vec![]), (1, ORANGE, vec![])],
             "each neighbour is the clip below at its own moment"
         );
 
@@ -8657,7 +8656,7 @@ mod render_below_at_tests {
                 Some(&|_, _, _, _, _| held),
             )
         };
-        let rebuilds = |comp: &Composition| -> Vec<(i32, Option<(i32, FlowWant)>)> {
+        let rebuilds = |comp: &Composition| -> Vec<(i32, Vec<(i32, FlowWant)>)> {
             let pixels: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
             let mut v = vec![comp.id];
             build_comp_draws(
@@ -8671,7 +8670,7 @@ mod render_below_at_tests {
             .expect("the Precomp draws")
             .flow_below
             .iter()
-            .map(|(o, _, _, measure)| (*o, *measure))
+            .map(|(o, _, _, measure)| (*o, measure.clone()))
             .collect()
         };
 
@@ -8697,7 +8696,7 @@ mod render_below_at_tests {
         let echoed = precomp(&["echo"]);
         let trail = rebuilds(&echoed);
         assert_eq!(trail.len(), 4, "one rebuild per echo it shows");
-        assert!(trail.iter().all(|(o, measure)| *o < 0 && measure.is_none()));
+        assert!(trail.iter().all(|(o, m)| *o < 0 && m.is_empty()));
         // A rebuild is made from pixels, so its footage is decoded even
         // where the frame itself is held.
         let jobs = plan(&echoed, true);
@@ -8710,7 +8709,7 @@ mod render_below_at_tests {
         let full = FlowWant::Full;
         assert_eq!(
             rebuilds(&precomp(&["motion_blur"])),
-            vec![(1, Some((1, full)))]
+            vec![(1, vec![(1, full)])]
         );
 
         clip_layer.effects = vec![lumit_core::fx::builtins::instantiate("echo").unwrap()];

@@ -15,7 +15,7 @@ use lumit_core::model::{Composition, Document, Layer, LayerKind};
 
 use crate::cache::NestedKeyer;
 
-type Offsets = [(i32, Option<(i32, FlowWant)>)];
+type Offsets = [(i32, Vec<(i32, FlowWant)>)];
 
 pub(super) fn in_nested(
     doc: &Arc<Document>,
@@ -65,5 +65,5 @@ pub(super) fn below(
 fn wants_some(offsets: &Offsets) -> bool {
     offsets
         .iter()
-        .any(|(_, m)| matches!(m, Some((_, w)) if *w != FlowWant::Full))
+        .any(|(_, m)| m.iter().any(|(_, w)| *w != FlowWant::Full))
 }

@@ -1388,11 +1388,11 @@ pub fn run_ops(
                 // to have measured, and a stack with both consumers no longer
                 // gives the second one whatever the first happened to want.
                 AuxKind::FlowField => AuxData::FlowField {
-                    field: lumit_core::fx::temporal::effect_flow_neighbour(gpu.match_name())
-                        .and_then(|offset| {
+                    field: lumit_core::fx::temporal::effect_flow_field_keys(gpu.match_name())
+                        .and_then(|keys| {
                             flow_fields
                                 .iter()
-                                .find(|(o, _)| *o == offset)
+                                .find(|(o, _)| keys.contains(o))
                                 .map(|(_, t)| t)
                         }),
                     neighbours,
