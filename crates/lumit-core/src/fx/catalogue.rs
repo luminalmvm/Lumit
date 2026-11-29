@@ -160,6 +160,7 @@ use super::effects::{
     merge::{Merge, MergeDef},
     merge_points::{MergePoints, MergePointsDef},
     mesh_warp::{MeshWarp, MeshWarpDef},
+    minimax::{Minimax, MinimaxDef},
     mirror::{Mirror, MirrorDef},
     mood_lighting::{MoodLighting, MoodLightingDef},
     mosaic::{Mosaic, MosaicDef},
@@ -429,6 +430,7 @@ crate::catalogue![
     // each does to a frame is change how it *looks*, not what colour a pixel
     // is — which is what puts them here and Stylise I in Colour.
     MedianDef => Median,
+    MinimaxDef => Minimax,
     MosaicDef => Mosaic,
     FindEdgesDef => FindEdges,
     EmbossDef => Emboss,

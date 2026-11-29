@@ -13,7 +13,7 @@ your footage and hands back one thing: an in-between frame, a depth map, a matte
 of what you clicked, the words said, or the voice in a recording. They run on your own
 machine. Lumit works without any of them.
 
-<Shot file="models-installed.png" caption="Settings ▸ Addons with the runtime and all five packs installed." eager/>
+<Shot file="models-installed.png" caption="Settings ▸ Addons with the runtime and five packs installed." eager/>
 
 ## What each one is for
 
@@ -50,6 +50,8 @@ before Lumit uses it.
 One addon installs at a time. A download shows a bar and **Cancel**. A pack already
 installed at another version reads **Update**.
 
+<Shot file="addons-downloading.webp" caption="BiRefNet Lite downloading, with its bar and Cancel on the row."/>
+
 The runtime loads the first time an effect asks for it. The line under its row then names
 the graphics provider it is running on and its version, or reads **Installed. Would not
 load.** with the reason.
@@ -79,11 +81,14 @@ An install or a removal takes effect at once. An install that fails says why und
 ## Without a pack
 
 - An effect that needs a pack wears **This effect needs an addon that is not installed**,
-  names the pack beneath, and passes its picture, or its sound, through unchanged.
+  names the pack beneath, or `runtime` with no runtime, and passes its picture, or its
+  sound, through unchanged.
 - The Flow group, the Roto brush and the export dialogue show **Open addons**, which opens
   the Addons page.
 - An installed addon whose files are gone or the wrong size reads **Files are missing** and
   does not run.
+
+<Shot file="addons-missing-pack.webp" caption="Depth in Effect controls, with no runtime installed."/>
 
 ## Where they are used
 

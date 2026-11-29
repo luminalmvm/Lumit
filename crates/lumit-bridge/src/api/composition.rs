@@ -3496,7 +3496,7 @@ impl CompositionReference {
                 _ => None,
             })
             .collect();
-        crate::api::track::settle(&before, &mut nodes);
+        lumit_core::fx::settle::settle(&before, &mut nodes);
         let mut graph = crate::api::comp_graph::wiring_into(wiring, nodes);
         graph.keep_canvas(self.graph_of(&doc)?);
         self.commit(lumit_core::ops::Op::SetCompGraph {

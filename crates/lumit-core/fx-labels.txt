@@ -350,6 +350,7 @@ Colour 4
 Colour 4 position
 Colour A
 Colour B
+Colour and alpha
 Colour balance
 Colour boost
 Colour burn
@@ -528,6 +529,7 @@ Direction map
 Direction x
 Direction y
 Direction z
+Directional
 Directional blur
 Directions
 Dirt
@@ -1014,6 +1016,7 @@ Jitter z
 Jolt
 Jolts only
 Jumpy
+Keep edges
 Keep in picked
 Keep inside
 Keep luma
@@ -1195,6 +1198,7 @@ Maximum length
 Maximum scale
 Maximum signal
 Maximum span length
+Maximum then minimum
 Measure
 Median
 Medium
@@ -1216,8 +1220,10 @@ Midtones
 Min
 Min area
 Min width
+Minimax
 Minimum
 Minimum gap
+Minimum then maximum
 Mirror
 Mirror edges
 Mirror repeat

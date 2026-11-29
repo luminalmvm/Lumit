@@ -13,4 +13,5 @@ section below, and when the release note is written the lines move into it.
 - Video footage is up to 3 codes brighter in its darks, where it was read too dark before. Anything matched by eye to dark footage may look slightly different.
 - A picture or video with an odd height is now read at its full height, where it was squeezed by a row. It is very slightly sharper.
 - Particulate in Sprite mode now holds the Sprite layer's last frame after that layer ends, and its first before it starts, where it used to draw discs.
+- A layer with no effects is no longer dimmed twice where it is part clear and the comp's lights, its shadows or the camera's depth of field reach it. Soft edges in those comps are a little brighter than before.
 - A 3D model with a normal map and no tangents of its own now shades correctly along mirrored and split uvs, so those seams may look different.

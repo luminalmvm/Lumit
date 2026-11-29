@@ -5,6 +5,8 @@ sidebar:
   order: 14.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 Lumit tracks in two ways. [Camera track](/effects/utility/camera-track/) works out **where
 the camera was**, and returns a Camera layer that moves the way the real one did.
 [Planar track](/effects/utility/planar-track/) calculates **the movement of a surface, or of
@@ -46,6 +48,8 @@ who have not got it.
 | **Use masks** | Leaves the layer's masks out of the track. |
 | **Frames** | Which frames are analysed: **All frames**, **Layer in to out**, or **Work area**. |
 | **Show points** | Draws the solved points over the picture. |
+
+<Shot file="tracking-camera-status.webp" caption="The Camera track card after a whole solve, with Create camera beside the status." eager/>
 
 ### A track that stops part-way
 
@@ -107,6 +111,8 @@ Select some and three buttons appear over the picture: **Create null**, **Create
 **Create card**, each placed at the average position of what you picked and facing the camera.
 A card fills the solved camera's frame there and has the shot projected on it from that camera,
 making the camera if the comp has none. See [3D models](/use/importing/#3d-models).
+
+<Shot file="tracking-point-cloud.webp" caption="The solved points over the shot, some of them picked, with Create null, Create solid and Create card over the picture." />
 
 The points take clicks while the tracked layer is selected.
 

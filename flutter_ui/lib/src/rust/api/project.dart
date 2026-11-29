@@ -1590,6 +1590,10 @@ class ProjectReference {
         that: this,
       );
 
+  UuidValue? templatesFolderItem({required String name}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceTemplatesFolderItem(
+          that: this, name: name);
+
   /// Hear `items` and give each its transcript, as each one finishes.
   ///
   /// Returns when the job is over. One job runs at a time across Lumit, and

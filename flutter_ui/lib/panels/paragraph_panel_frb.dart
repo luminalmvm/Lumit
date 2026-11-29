@@ -18,7 +18,9 @@ import '../widgets/controls.dart';
 import 'text_target.dart';
 
 class ParagraphPanelFrb extends StatefulWidget {
-  const ParagraphPanelFrb({super.key});
+  const ParagraphPanelFrb({super.key, this.section});
+
+  final Widget Function(List<Widget> rows)? section;
 
   @override
   State<ParagraphPanelFrb> createState() => _ParagraphPanelFrbState();
@@ -102,13 +104,12 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
               ),
             );
 
-        return paragraphMenu(ui, target, Container(
-          color: t.surface0,
-          child: ListView(
+        final flat = widget.section != null;
+        return paragraphMenu(ui, target, textBody(t, widget.section,
+            heading: target.name,
             children: [
-              textTargetHeading(t, target.name),
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
+                padding: EdgeInsets.fromLTRB(textInset(flat), 2, 10, 4),
                 child: Wrap(
                   spacing: 4,
                   children: [
@@ -152,7 +153,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                   ],
                 ),
               ),
-              textGrid([
+              ...textRows(flat, [
                 textCell(
                   t,
                   l10n.paragraphBoxWidth,
@@ -217,7 +218,6 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                 ),
               ]),
             ],
-          ),
         ));
       },
     );

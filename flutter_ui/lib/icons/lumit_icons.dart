@@ -270,9 +270,9 @@ abstract final class LumitIcons {
   static const String reset =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.5"/><path d="M3 2.5v3h3"/></svg>';
   static const String link =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a2.5 2.5 0 0 1 0-3.5l1-1M9.5 6.5a2.5 2.5 0 0 1 0 3.5l-1 1"/><path d="M6.5 9.5l3-3"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.3 10.7a4.5 4.5 0 0 1 0-6.3l1.8-1.8M10.7 5.3a4.5 4.5 0 0 1 0 6.3l-1.8 1.8"/><path d="M5.3 10.7l5.4-5.4"/></svg>';
   static const String unlink =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5a2.5 2.5 0 0 1 0-3.5l1-1M9.5 6.5a2.5 2.5 0 0 1 0 3.5l-1 1"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.3 10.7a4.5 4.5 0 0 1 0-6.3l1.8-1.8M10.7 5.3a4.5 4.5 0 0 1 0 6.3l-1.8 1.8"/></svg>';
   static const String invert =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M2.5 2.5h11v11z" fill="currentColor"/></svg>';
   static const String separateAxes =

@@ -2647,7 +2647,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult Function(String default_)? text,
     TResult Function()? layer,
     TResult Function()? clip,
-    TResult Function()? maskPath,
+    TResult Function(BridgeUnsetMask unset)? maskPath,
     TResult Function(List<Float32List> default_)? curve,
     TResult Function()? shape,
     TResult Function(String from, String to)? gradient,
@@ -2684,7 +2684,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip() when clip != null:
         return clip();
       case BridgeParamKind_MaskPath() when maskPath != null:
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve() when curve != null:
         return curve(_that.default_);
       case BridgeParamKind_Shape() when shape != null:
@@ -2734,7 +2734,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     required TResult Function(String default_) text,
     required TResult Function() layer,
     required TResult Function() clip,
-    required TResult Function() maskPath,
+    required TResult Function(BridgeUnsetMask unset) maskPath,
     required TResult Function(List<Float32List> default_) curve,
     required TResult Function() shape,
     required TResult Function(String from, String to) gradient,
@@ -2771,7 +2771,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip():
         return clip();
       case BridgeParamKind_MaskPath():
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve():
         return curve(_that.default_);
       case BridgeParamKind_Shape():
@@ -2817,7 +2817,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult? Function(String default_)? text,
     TResult? Function()? layer,
     TResult? Function()? clip,
-    TResult? Function()? maskPath,
+    TResult? Function(BridgeUnsetMask unset)? maskPath,
     TResult? Function(List<Float32List> default_)? curve,
     TResult? Function()? shape,
     TResult? Function(String from, String to)? gradient,
@@ -2854,7 +2854,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip() when clip != null:
         return clip();
       case BridgeParamKind_MaskPath() when maskPath != null:
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve() when curve != null:
         return curve(_that.default_);
       case BridgeParamKind_Shape() when shape != null:
@@ -3698,20 +3698,65 @@ class BridgeParamKind_Clip extends BridgeParamKind {
 /// @nodoc
 
 class BridgeParamKind_MaskPath extends BridgeParamKind {
-  const BridgeParamKind_MaskPath() : super._();
+  const BridgeParamKind_MaskPath({required this.unset}) : super._();
+
+  final BridgeUnsetMask unset;
+
+  /// Create a copy of BridgeParamKind
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeParamKind_MaskPathCopyWith<BridgeParamKind_MaskPath> get copyWith =>
+      _$BridgeParamKind_MaskPathCopyWithImpl<BridgeParamKind_MaskPath>(
+          this, _$identity);
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        (other.runtimeType == runtimeType && other is BridgeParamKind_MaskPath);
+        (other.runtimeType == runtimeType &&
+            other is BridgeParamKind_MaskPath &&
+            (identical(other.unset, unset) || other.unset == unset));
   }
 
   @override
-  int get hashCode => runtimeType.hashCode;
+  int get hashCode => Object.hash(runtimeType, unset);
 
   @override
   String toString() {
-    return 'BridgeParamKind.maskPath()';
+    return 'BridgeParamKind.maskPath(unset: $unset)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeParamKind_MaskPathCopyWith<$Res>
+    implements $BridgeParamKindCopyWith<$Res> {
+  factory $BridgeParamKind_MaskPathCopyWith(BridgeParamKind_MaskPath value,
+          $Res Function(BridgeParamKind_MaskPath) _then) =
+      _$BridgeParamKind_MaskPathCopyWithImpl;
+  @useResult
+  $Res call({BridgeUnsetMask unset});
+}
+
+/// @nodoc
+class _$BridgeParamKind_MaskPathCopyWithImpl<$Res>
+    implements $BridgeParamKind_MaskPathCopyWith<$Res> {
+  _$BridgeParamKind_MaskPathCopyWithImpl(this._self, this._then);
+
+  final BridgeParamKind_MaskPath _self;
+  final $Res Function(BridgeParamKind_MaskPath) _then;
+
+  /// Create a copy of BridgeParamKind
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? unset = null,
+  }) {
+    return _then(BridgeParamKind_MaskPath(
+      unset: null == unset
+          ? _self.unset
+          : unset // ignore: cast_nullable_to_non_nullable
+              as BridgeUnsetMask,
+    ));
   }
 }
 

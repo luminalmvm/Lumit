@@ -675,6 +675,17 @@ impl ProjectReference {
             .collect())
     }
 
+    #[frb(sync)]
+    pub fn templates_folder_item(&self, name: String) -> Result<Option<Uuid>, BridgeError> {
+        let state = self.state()?;
+        let doc = state
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .snapshot();
+        Ok(lumit_core::template::author::templates_folder(&doc, &name))
+    }
+
     /// **Update**: put the library's newest version of a template in the
     /// place of the one this project has. The composition keeps its id, so
     /// every copy still places it, and every copy keeps the values it set, by
@@ -785,8 +796,8 @@ pub(crate) fn brought(
     }
     // The template and what it places go in the templates folder, and its
     // solids with the project's other solids.
-    let (home, make): (Uuid, Vec<Op>) =
-        match lumit_core::template::author::library_folder(doc, folder) {
+    let (home, mut make): (Uuid, Vec<Op>) =
+        match lumit_core::template::author::templates_folder(doc, folder) {
             Some(id) => (id, Vec::new()),
             None => {
                 let id = Uuid::now_v7();
@@ -804,6 +815,12 @@ pub(crate) fn brought(
                 )
             }
         };
+    if doc.auto_folders.templates != Some(home) {
+        make.push(Op::SetAutoFolder {
+            kind: lumit_core::ops::AutoFolderKind::Templates,
+            folder: Some(home),
+        });
+    }
     ops.extend(make);
     let mut children = doc
         .folder(home)

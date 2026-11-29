@@ -5,6 +5,8 @@ sidebar:
   order: 6
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 The [Roto brush](/use/roto-brush/) cuts a moving subject out of a shot from a few scribbles.
 
 **1. Select the footage layer.** Click it in the Timeline.
@@ -25,6 +27,8 @@ the background. With no background stroke, the frame's border counts as the back
 **6. Look at the edge.** In [Effect controls](/panels/effect-controls/), set the effect's
 **View** to **Boundary** to see the edge drawn over the picture, or to **Matte** to see the
 matte itself.
+
+<Shot file="roto-brush-matte.webp" caption="The effect's View on Matte, the matte drawn in white." eager/>
 
 **7. Propagate.** Press **Propagate** on the effect's card. The matte is carried outward
 from the base frame in both directions, in the background. The line under the buttons counts

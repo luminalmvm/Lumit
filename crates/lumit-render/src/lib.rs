@@ -76,6 +76,7 @@ mod gpufx_jolt;
 mod gpufx_light_leak;
 mod gpufx_light_rays;
 mod gpufx_luma_fade;
+mod gpufx_minimax;
 mod gpufx_move;
 mod gpufx_particulate;
 mod gpufx_slices;

@@ -720,7 +720,7 @@ fn write(
             .ok_or(BridgeError::InvalidEffect)?;
         for (id, value) in rows {
             if let Some(param) = fx.params.iter_mut().find(|p| p.id == *id) {
-                crate::api::track::write_row(
+                lumit_core::fx::settle::write_row(
                     &mut param.value,
                     lumit_core::fx::params::Value::Float(*value),
                     at,

@@ -302,7 +302,13 @@ class GraphLensSwitch extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(t.kickerCase(_word(lens)), style: t.kickerOn),
+                      Flexible(
+                        child: Text(t.kickerCase(_word(lens)),
+                            style: t.kickerOn,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis),
+                      ),
                       const SizedBox(width: 6),
                       Caret(colour: t.textMuted),
                     ],
