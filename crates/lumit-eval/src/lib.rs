@@ -3009,6 +3009,7 @@ mod tests {
                     text: text.into(),
                     expression: None,
                     keys: None,
+                    number: None,
                     size: 72.0,
                     fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                     path: None,

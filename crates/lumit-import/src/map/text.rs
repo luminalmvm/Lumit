@@ -111,6 +111,7 @@ pub(super) fn text(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> 
         text: word("text"),
         expression: None,
         keys: keys.map(Box::new),
+        number: None,
         size: number("fontSize").unwrap_or(72.0),
         fill: colour("fillColor").unwrap_or(lumit_core::model::LinearColour([1.0, 1.0, 1.0, 1.0])),
         path: None,

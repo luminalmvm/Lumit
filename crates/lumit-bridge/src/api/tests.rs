@@ -3578,6 +3578,7 @@ fn converting_a_text_layer_leaves_the_original_where_it_was() {
         text: "Lumit".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 72.0,
         fill: BridgeColourRgba {
             r: 1.0,
@@ -3629,6 +3630,7 @@ fn converting_a_text_layer_leaves_the_original_where_it_was() {
         text: "   ".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 72.0,
         fill: BridgeColourRgba {
             r: 1.0,
@@ -3676,6 +3678,7 @@ fn a_text_layer_round_trips_its_document() {
         text: "Hello".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 48.0,
         fill: BridgeColourRgba {
             r: 1.0,
@@ -3711,6 +3714,7 @@ fn a_text_layer_round_trips_its_document() {
             text: "no".into(),
             expression: None,
             keys: None,
+            number: None,
             size: 1.0,
             fill: BridgeColourRgba {
                 r: 0.0,

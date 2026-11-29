@@ -5397,6 +5397,9 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceShareGradeNode(
           that: this, clip: clip, node: node, shots: shots);
 
+  BridgeShownText shownTextAt({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceShownTextAt(that: this, frame: frame);
+
   /// Slide a clip along the row so it starts at `to_frame` (docs/04 §8.2).
   ///
   /// Its length, its trim and its map are untouched — the same frames play,
@@ -5485,6 +5488,9 @@ class LayerReference {
   void startTextKeys({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceStartTextKeys(that: this, frame: frame);
 
+  void startTextNumber({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceStartTextNumber(that: this, frame: frame);
+
   /// This shot's stack with the still at `path` graded on it in place of
   /// its own grade, to preview and never to write: the old grade stays in
   /// the list switched off, and the still's comes right after it. The list
@@ -5498,6 +5504,11 @@ class LayerReference {
   /// The stopwatch off: the words shown at comp frame `frame` are kept.
   void stopTextKeys({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceStopTextKeys(that: this, frame: frame);
+
+  void stopTextNumber() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceStopTextNumber(
+        that: this,
+      );
 
   /// **Stretch** the layer (docs/04 §11.2): play it at `speed_percent` of the
   /// rate it plays at now, and give it the length that implies — 50% is half
@@ -5555,8 +5566,8 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSwitchGradeVersion(
           that: this, clip: clip, version: version);
 
-  /// The words typed or keyed at comp frame `frame`. During a fade, the word
-  /// with more of the weight.
+  /// The words typed, keyed or counted at comp frame `frame`. During a fade,
+  /// the word with more of the weight.
   String textAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceTextAt(that: this, frame: frame);
 

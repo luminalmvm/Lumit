@@ -11171,6 +11171,18 @@
   "@sourceText": {
     "description": "Field label: the words a text layer shows."
   },
+  "sourceTextContent": "Content",
+  "@sourceTextContent": {
+    "description": "Field label in the Source rows of a text layer: whether it shows typed words or a number."
+  },
+  "sourceTextDecimals": "Decimal places",
+  "@sourceTextDecimals": {
+    "description": "Field label in the Source rows of a text layer showing a number: how many digits follow the point."
+  },
+  "sourceTextNumber": "Number",
+  "@sourceTextNumber": {
+    "description": "Option in the text layer's Content picker: the layer shows a number that can be keyed to count up or down."
+  },
   "sourceTextPath": "Path",
   "@sourceTextPath": {
     "description": "Field label in the Source rows of a text layer: which mask on the layer the words run along."
@@ -11182,6 +11194,22 @@
   "sourceTextPathOffset": "Path offset",
   "@sourceTextPathOffset": {
     "description": "Field label in the Source rows of a text layer: how far along the mask the words start, in pixels."
+  },
+  "sourceTextPrefix": "Prefix",
+  "@sourceTextPrefix": {
+    "description": "Field label in the Source rows of a text layer showing a number: words shown before it."
+  },
+  "sourceTextSeparator": "Thousands separator",
+  "@sourceTextSeparator": {
+    "description": "Field label in the Source rows of a text layer showing a number: whether a comma goes between thousands."
+  },
+  "sourceTextSuffix": "Suffix",
+  "@sourceTextSuffix": {
+    "description": "Field label in the Source rows of a text layer showing a number: words shown after it."
+  },
+  "sourceTextValue": "Value",
+  "@sourceTextValue": {
+    "description": "Field label in the Source rows of a text layer showing a number: the number itself, which can be keyed."
   },
   "sourceZoom": "Zoom",
   "@sourceZoom": {
