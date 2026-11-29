@@ -493,6 +493,7 @@ pub enum DrawSource {
         /// A Precomp on Flow between two frames: the frame after. `draws`
         /// is then the frame before. `None` on every other.
         flow: Option<Box<NestedFlow>>,
+        scale: f32,
     },
     /// An adjustment layer's staging point (docs/06 §1.5): no pixels of its
     /// own — the draw's `fx` runs on the composite of every draw before it,

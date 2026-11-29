@@ -711,6 +711,23 @@ impl Realiser<'_> {
         self.realise_region(camera, width, height, background, layers, None, None)
     }
 
+    fn magnified(&self, k: f32) -> Realiser<'_> {
+        Realiser {
+            ctx: self.ctx.clone_handle(),
+            render_scale: self.render_scale * k,
+            ..*self
+        }
+    }
+
+    fn within_limit(&self, width: u32, height: u32) -> Option<Realiser<'_>> {
+        let most = crate::build::raster_scale::most(width, height) as f32;
+        (self.render_scale > most).then(|| Realiser {
+            ctx: self.ctx.clone_handle(),
+            render_scale: most,
+            ..*self
+        })
+    }
+
     /// A nested comp's picture: the texture held under its frame key
     /// when there is one, else [`Self::realise`] and — on a committed render —
     /// file it. The three places a Precomp is realised (a layer, a matte, a
@@ -1250,6 +1267,10 @@ impl Realiser<'_> {
         region: Option<lumit_gpu::composite::Region>,
         ground: Option<ViewGround>,
     ) -> wgpu::Texture {
+        if let Some(fitted) = self.within_limit(width, height) {
+            return fitted
+                .realise_region(camera, width, height, background, layers, region, ground);
+        }
         let region = region.filter(|_| region_is_safe(layers));
         // Depth is what tells the profiler which layers are rows of the
         // composition being rendered and which are inside a Precomp (see

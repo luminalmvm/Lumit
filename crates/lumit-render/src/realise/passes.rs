@@ -16,6 +16,9 @@ impl Realiser<'_> {
         n: &crate::draw::NestedInputDraw,
         capture: Option<&mut Option<lumit_gpu::fx::lens_blur::SceneLayers>>,
     ) -> wgpu::Texture {
+        if let Some(fitted) = self.within_limit(n.width, n.height) {
+            return fitted.realise_scene_depth(n, capture);
+        }
         let made = capture.is_some() || n.draws.iter().any(|d| d.three_d);
         let draws: &[CompLayerDraw] = if n.camera.is_some() && made {
             crate::environment::peel(&n.draws).1
@@ -56,6 +59,9 @@ impl Realiser<'_> {
         n: &NestedInputDraw,
         read: &SceneRead,
     ) -> Option<wgpu::Texture> {
+        if let Some(fitted) = self.within_limit(n.width, n.height) {
+            return fitted.realise_scene_pass(n, read);
+        }
         let (width, height) = (n.width, n.height);
         let draws = crate::environment::peel(&n.draws).1;
         let (_, draws) = crate::haze::peel(draws);
