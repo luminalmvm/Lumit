@@ -231,7 +231,7 @@
   "crates/lumit-bridge/src/audio/signature.rs": 39,
   "crates/lumit-bridge/src/audio/tests.rs": 59,
   "crates/lumit-bridge/src/autosave.rs": 92,
-  "crates/lumit-bridge/src/awake.rs": 16,
+  "crates/lumit-bridge/src/awake.rs": 15,
   "crates/lumit-bridge/src/beats.rs": 112,
   "crates/lumit-bridge/src/captioning.rs": 22,
   "crates/lumit-bridge/src/captioning/edit.rs": 24,
