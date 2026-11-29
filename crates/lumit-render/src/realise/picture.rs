@@ -211,11 +211,13 @@ impl Realiser<'_> {
                 paint,
                 paint_time,
                 flow,
+                scale,
             } => {
+                let at = self.magnified(*scale);
                 let mut nested =
-                    self.realise_nested(*key, *camera, *width, *height, *background, draws);
+                    at.realise_nested(*key, *camera, *width, *height, *background, draws);
                 if let Some(f) = flow {
-                    let then = self.realise(f.camera, *width, *height, *background, &f.draws);
+                    let then = at.realise(f.camera, *width, *height, *background, &f.draws);
                     nested = self.flow_between(l.layer, &nested, &then, f.phase, &f.params);
                 }
                 self.paint_over(
@@ -281,9 +283,11 @@ impl Realiser<'_> {
                     width,
                     height,
                     background,
+                    scale,
                     ..
                 } if !l.flow_below.is_empty() => {
-                    self.measure_below_flow(l, &tex, *width, *height, *background)
+                    self.magnified(*scale)
+                        .measure_below_flow(l, &tex, *width, *height, *background)
                 }
                 _ => {
                     // A neighbour is the same footage at another moment, so it

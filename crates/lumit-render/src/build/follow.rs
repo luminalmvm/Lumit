@@ -114,6 +114,7 @@ pub(super) fn wrap(
                 values: with.values,
                 rebuild,
                 seen_through: with.seen_through,
+                magnified: with.magnified,
             },
             None,
         )
@@ -189,6 +190,7 @@ pub(super) fn wrap(
             paint: Vec::new(),
             paint_time: t,
             flow: None,
+            scale: 1.0,
         },
         natural_size: (w, h),
         position: (w * 0.5, h * 0.5),

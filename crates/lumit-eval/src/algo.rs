@@ -68,4 +68,5 @@
 ///   both drew one and the wrong picture could be banked under the other's name.
 /// * 39: an adjustment layer's blend mode is used, where it drew as Normal.
 /// * 40: Depth of field pro keeps an opaque picture opaque under its highlights.
-pub const ALGO_VERSION: u32 = 40;
+/// * 41: a Precomp layer shown larger than its comp draws the comp that large.
+pub const ALGO_VERSION: u32 = 41;

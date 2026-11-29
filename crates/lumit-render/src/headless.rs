@@ -1343,7 +1343,8 @@ impl HeadlessRenderer {
             let held = |read: &Arc<Document>,
                         nested: &Composition,
                         lt: f64,
-                        inputs: Option<&lumit_core::model::EffectInstance>|
+                        inputs: Option<&lumit_core::model::EffectInstance>,
+                        chain: &[f32]|
              -> bool {
                 let Some(parts) = self.parts.as_ref() else {
                     return false;
@@ -1355,7 +1356,7 @@ impl HeadlessRenderer {
                 else {
                     return false;
                 };
-                let scale = composite_scale(quality);
+                let scale = chain.iter().fold(composite_scale(quality), |s, k| s * k);
                 let samples = self.gpu.sample_count(doc.anti_aliasing.samples_for(cw, ch));
                 parts
                     .fx_cache

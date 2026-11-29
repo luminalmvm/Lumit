@@ -395,7 +395,8 @@ fn a_retimed_precomp_plans_and_holds_by_its_mapped_time() {
     let held = |_: &std::sync::Arc<Document>,
                 _: &Composition,
                 lt: f64,
-                _: Option<&lumit_core::model::EffectInstance>| {
+                _: Option<&lumit_core::model::EffectInstance>,
+                _: &[f32]| {
         asked.set(lt);
         false
     };
