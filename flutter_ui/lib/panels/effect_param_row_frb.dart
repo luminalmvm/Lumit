@@ -1610,10 +1610,10 @@ class EffectParamRowFrb extends StatelessWidget {
         }
         return Text('—', style: t.small);
 
-      case BridgeParamKind_MaskPath():
+      case BridgeParamKind_MaskPath(:final unset):
         if (value case BridgeEffectValue_MaskPath(:final field0)
             when ownerLayers.isNotEmpty) {
-          return _maskPicker(context, id, field0);
+          return _maskPicker(context, id, field0, unset);
         }
         return Text('—', style: t.small);
 
@@ -2397,12 +2397,17 @@ class EffectParamRowFrb extends StatelessWidget {
   /// bridge to build it: this runs on every rebuild, and the budget test counts
   /// zero.
   ///
-  /// **"First mask"** is the unset entry rather than "None": what an unset row
-  /// comes to is the engine's answer (the schema's `self_default`), and for
-  /// every effect that takes a path it is the layer's first mask. A layer with
-  /// no masks yet still shows it — that is the honest reading of an effect
+  /// What the unset entry says is the engine's answer: most rows that take a
+  /// path come to the layer's first mask, and some come to nothing. A layer
+  /// with no masks yet still shows it — that is the honest reading of an effect
   /// dropped on before the shape is drawn.
-  Widget _maskPicker(BuildContext context, UuidValue id, UuidValue? current) {
+  Widget _maskPicker(BuildContext context, UuidValue id, UuidValue? current,
+      BridgeUnsetMask unset) {
+    final unsetWord = switch (unset) {
+      BridgeUnsetMask.firstMask => l10n.firstMask,
+      BridgeUnsetMask.firstPath => l10n.fxFirstPath,
+      BridgeUnsetMask.nothing => l10n.none,
+    };
     final masks = ownerLayers
             .where((l) => l.layer.internallayerId == ownerLayerId)
             .map((l) => l.info.masks)
@@ -2414,14 +2419,14 @@ class EffectParamRowFrb extends StatelessWidget {
         key: ValueKey<String>('fx-mask-$id-${param.id}'),
         value: current,
         label: current == null
-            ? l10n.firstMask
+            ? unsetWord
             : (masks
                     .where((m) => m.id == current)
                     .map((m) => m.name)
                     .firstOrNull ??
                 l10n.missingMask),
         options: () => [
-          (null, l10n.firstMask),
+          (null, unsetWord),
           // Every mask, including one in None mode: that mode is "geometry
           // only, gates nothing", which is exactly the mask somebody draws
           // *for* an effect to walk.
@@ -3887,8 +3892,8 @@ BridgeEffectValue? defaultEffectValue(BridgeParamKind kind) => switch (kind) {
       // Unset, as a layer reference is: the node reads the whole layer
       // until a clip is picked.
       BridgeParamKind_Clip() => const BridgeEffectValue.clip(),
-      // Unset is "First mask", not "no mask" — what it comes to is
-      // the engine's answer, not a value written here.
+      // Unset, whatever that comes to: it is the engine's answer, not a
+      // value written here.
       BridgeParamKind_MaskPath() => const BridgeEffectValue.maskPath(),
       // A closed range stores an ordinary float: the kind is the
       // control, not the storage.

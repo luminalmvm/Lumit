@@ -180,6 +180,8 @@ function defaultCell(p) {
     case "layer":
       return p.self_default ? "This layer" : "None";
     case "mask_path":
+      // Turbiniu's second guide follows its first when unset.
+      if (p.id === "mask_2") return "First path";
       return p.self_default ? "First mask" : "None";
     case "curve":
       // A hue curve rests as a flat line across the middle, a tone curve as

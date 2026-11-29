@@ -896,7 +896,7 @@ void main() {
       const param = BridgeParamInfo(
         id: 'path',
         label: 'Path',
-        kind: BridgeParamKind.maskPath(),
+        kind: BridgeParamKind.maskPath(unset: BridgeUnsetMask.firstMask),
         unit: BridgeUnit.raw,
         derived: false,
       );
