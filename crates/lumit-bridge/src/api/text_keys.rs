@@ -1,7 +1,6 @@
 //! Keyed words on a text layer: the words its keys point at, and the edits the
-//! Text row's stopwatch and box make, and the number a layer can show instead.
-//! The engine works out the word at a time and where a key goes, so the row
-//! only shows and forwards.
+//! Text row's stopwatch and box make. The engine works out the word at a time
+//! and where a key goes, so the row only shows and forwards.
 
 use flutter_rust_bridge::frb;
 use lumit_core::model::{LayerKind, TextDocument};
@@ -57,16 +56,13 @@ pub(crate) fn write(
     })))
 }
 
-/// A number shown in place of the words. The engine prints it.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeTextNumber {
-    /// On the composition's clock, like every other channel.
     pub value: BridgeScalar,
     pub decimals: u8,
     pub prefix: String,
     pub suffix: String,
-    /// A comma between thousands.
     pub separator: bool,
 }
 
@@ -183,8 +179,6 @@ impl LayerReference {
         self.put_text_document(document)
     }
 
-    /// Number on: the words shown at comp frame `frame` become its value when
-    /// they read as one.
     #[frb(sync)]
     pub fn start_text_number(&self, frame: i64) -> Result<(), BridgeError> {
         let (mut document, lt) = self.text_at_frame(frame)?;
@@ -199,7 +193,6 @@ impl LayerReference {
         self.put_text_document(document)
     }
 
-    /// Number off: the words and their keys come back.
     #[frb(sync)]
     pub fn stop_text_number(&self) -> Result<(), BridgeError> {
         let (mut document, _) = self.text_at_frame(0)?;

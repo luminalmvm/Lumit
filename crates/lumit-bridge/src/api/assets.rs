@@ -42,7 +42,6 @@ pub struct BridgeTextDocument {
     /// restores what was typed.
     pub expression: Option<String>,
     pub keys: Option<crate::api::text_keys::BridgeTextKeys>,
-    /// A number shown in place of the words. `text` and `keys` are kept.
     pub number: Option<crate::api::text_keys::BridgeTextNumber>,
     /// Pixel size at natural scale.
     pub size: f64,

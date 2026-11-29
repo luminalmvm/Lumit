@@ -409,7 +409,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     );
   }
 
-  /// The rows of a number: its value, keyable, and how it is printed.
   List<Widget> _numberRows(LumitTheme t, BridgeTextNumber number,
       void Function({BridgeTextNumber? number}) write) {
     void put({
@@ -468,7 +467,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         );
 
     return [
-      // Only a keyed value changes under the playhead, so only it listens.
       if (number.value is BridgeScalar_Static)
         valueAt(playhead.value)
       else
@@ -530,7 +528,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     ];
   }
 
-  /// [held] while it shows [text] or is being typed in, otherwise a new one.
   TextEditingController _held(TextEditingController? held, String text) {
     if (held != null && (held.text == text || held.selection.isValid)) {
       return held;

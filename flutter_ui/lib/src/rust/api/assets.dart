@@ -855,8 +855,6 @@ class BridgeTextDocument {
   /// restores what was typed.
   final String? expression;
   final BridgeTextKeys? keys;
-
-  /// A number shown in place of the words. `text` and `keys` are kept.
   final BridgeTextNumber? number;
 
   /// Pixel size at natural scale.

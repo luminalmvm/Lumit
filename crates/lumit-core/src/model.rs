@@ -2852,8 +2852,6 @@ pub struct TextDocument {
     /// as the style is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<Box<crate::text::keys::TextKeys>>,
-    /// A number shown in place of the words ([`crate::text::number`]). `text`
-    /// and `keys` are left alone, so turning it off gives the words back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<Box<crate::text::number::TextNumber>>,
     /// Pixel size at natural scale.

@@ -36,15 +36,11 @@ class BridgeTextKeys {
           index == other.index;
 }
 
-/// A number shown in place of the words. The engine prints it.
 class BridgeTextNumber {
-  /// On the composition's clock, like every other channel.
   final BridgeScalar value;
   final int decimals;
   final String prefix;
   final String suffix;
-
-  /// A comma between thousands.
   final bool separator;
 
   const BridgeTextNumber({

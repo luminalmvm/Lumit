@@ -520,8 +520,7 @@ class LayerBoundsCache extends ChangeNotifier {
       try {
         final document = entry.layer.getText();
         if (document != null) {
-          // Keyed words and a number are measured as the words shown at the
-          // playhead.
+          // Keyed words are measured as the words shown at the playhead.
           if (document.keys != null || document.number != null) {
             _keyedText.add(entry.layer.internallayerId);
             if (frame != null) {

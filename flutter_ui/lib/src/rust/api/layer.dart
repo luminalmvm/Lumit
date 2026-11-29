@@ -5485,8 +5485,6 @@ class LayerReference {
   void startTextKeys({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceStartTextKeys(that: this, frame: frame);
 
-  /// Number on: the words shown at comp frame `frame` become its value when
-  /// they read as one.
   void startTextNumber({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceStartTextNumber(that: this, frame: frame);
 
@@ -5504,7 +5502,6 @@ class LayerReference {
   void stopTextKeys({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceStopTextKeys(that: this, frame: frame);
 
-  /// Number off: the words and their keys come back.
   void stopTextNumber() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceStopTextNumber(
         that: this,

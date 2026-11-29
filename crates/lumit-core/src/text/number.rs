@@ -1,24 +1,17 @@
-//! A number on a text layer: a keyable value printed as the words, so it
-//! counts between its keys.
-
 use serde::{Deserialize, Serialize};
 
 use crate::anim::Property;
 
-/// The number a text layer shows in place of its words.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextNumber {
-    /// Keyable. A bare number in the file while it is still.
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub value: Property,
-    /// Places after the point, 0 to 10.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub decimals: u8,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub prefix: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub suffix: String,
-    /// A comma between thousands.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub separator: bool,
 }
@@ -28,7 +21,6 @@ fn is_zero(n: &u8) -> bool {
 }
 
 impl TextNumber {
-    /// The number made when Number is picked: `text` when it reads as one.
     #[must_use]
     pub fn start(text: &str) -> Self {
         let value = text.trim().parse::<f64>().ok().filter(|v| v.is_finite());
@@ -41,7 +33,6 @@ impl TextNumber {
         }
     }
 
-    /// The words shown at layer time `lt`.
     #[must_use]
     pub fn text_at(&self, lt: f64) -> String {
         let v = self.value.value_at(lt);
@@ -49,7 +40,6 @@ impl TextNumber {
         let digits = format!("{:.*}", usize::from(self.decimals.min(10)), v.abs());
         let (whole, fraction) = digits.split_once('.').unwrap_or((&digits, ""));
         let mut out = self.prefix.clone();
-        // A value that rounds to zero has no sign.
         if v < 0.0 && digits.bytes().any(|b| matches!(b, b'1'..=b'9')) {
             out.push('-');
         }
