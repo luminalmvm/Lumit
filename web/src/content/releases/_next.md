@@ -13,3 +13,4 @@ section below, and when the release note is written the lines move into it.
 - Video footage is up to 3 codes brighter in its darks, where it was read too dark before. Anything matched by eye to dark footage may look slightly different.
 - A picture or video with an odd height is now read at its full height, where it was squeezed by a row. It is very slightly sharper.
 - Particulate in Sprite mode now holds the Sprite layer's last frame after that layer ends, and its first before it starts, where it used to draw discs.
+- Four or more Smooth drivers wired one into the next now all smooth, where those past the third did nothing. Whatever such a chain drives will move more calmly.

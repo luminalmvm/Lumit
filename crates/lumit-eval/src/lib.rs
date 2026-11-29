@@ -4557,12 +4557,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 41, which renamed every frame.
+        // Pinned under ALGO_VERSION 42, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                281_550_345_377_222_538_289_195_346_547_981_092_131,
-                101_684_878_660_845_669_435_895_474_850_395_425_545
+                111_699_544_574_428_492_332_921_674_332_978_834_544,
+                51_987_723_987_017_205_357_632_777_770_956_989_829
             )
         );
 
