@@ -1535,7 +1535,7 @@
   "crates/lumit-render/tests/depth_points.rs": 6,
   "crates/lumit-render/tests/device_loss.rs": 28,
   "crates/lumit-render/tests/distort_proof.rs": 38,
-  "crates/lumit-render/tests/effect_examples.rs": 250,
+  "crates/lumit-render/tests/effect_examples.rs": 246,
   "crates/lumit-render/tests/extruded_layers.rs": 2,
   "crates/lumit-render/tests/flow_quality.rs": 93,
   "crates/lumit-render/tests/group_effects.rs": 54,
