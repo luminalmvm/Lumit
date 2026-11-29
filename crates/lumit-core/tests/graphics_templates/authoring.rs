@@ -266,7 +266,12 @@ fn a_template_is_set_and_undone_through_its_op() {
         children: Vec::new(),
         extra: serde_json::Map::new(),
     }));
-    assert_eq!(author::library_folder(&kit.doc, "Templates"), Some(folder));
+    assert_eq!(
+        author::templates_folder(&kit.doc, "Templates"),
+        Some(folder)
+    );
+    kit.doc.auto_folders.templates = Some(folder);
+    assert_eq!(author::templates_folder(&kit.doc, "Vorlagen"), Some(folder));
     assert_eq!(author::free_name("Card", &["Other"]), "Card");
     assert_eq!(
         author::free_name("Card", &["Card", "Card 2", "Card 4"]),

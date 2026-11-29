@@ -152,6 +152,7 @@ pub fn ensure_auto_folder_ops(
     let slot = match kind {
         AutoFolderKind::Solids => doc.auto_folders.solids,
         AutoFolderKind::Compositions => doc.auto_folders.compositions,
+        AutoFolderKind::Templates => doc.auto_folders.templates,
     };
     if let Some(id) = slot {
         if doc.folder(id).is_some() {
@@ -162,6 +163,7 @@ pub fn ensure_auto_folder_ops(
     let name = match kind {
         AutoFolderKind::Solids => "Solids",
         AutoFolderKind::Compositions => "Compositions",
+        AutoFolderKind::Templates => "Graphics templates",
     };
     (
         id,
