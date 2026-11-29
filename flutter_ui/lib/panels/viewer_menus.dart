@@ -256,7 +256,6 @@ List<Widget> viewerCompareRows(LumitUiState ui, VoidCallback close) {
 
 List<Widget> viewerLoopRows(LumitUiState ui, VoidCallback close) => [
       for (final (mode, text) in [
-        // The order a click on the loop mark steps through.
         (LoopMode.workArea, l10n.tipTransportLoopWorkArea),
         (LoopMode.once, l10n.tipTransportLoopOnce),
         (LoopMode.pingPong, l10n.tipTransportLoopPingPong),

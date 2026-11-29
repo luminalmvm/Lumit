@@ -568,7 +568,6 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         ]),
         if (_likeAfterEffects case final on?)
           dialogSection(t, l10n.compGroupLights, [
-            // The label rides the box: in the label column it was cut short.
             _row(
                 t,
                 '',
