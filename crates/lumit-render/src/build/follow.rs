@@ -144,7 +144,7 @@ pub(super) fn wrap(
                     offset,
                     then(tau),
                     Some(crate::track::camera_pose(doc, comp, tau)),
-                    measure,
+                    measure.into_iter().collect(),
                 )
             })
             .collect()

@@ -187,11 +187,11 @@ pub fn layer_time(context: &ExpressionContext) -> f64 {
 impl TextDocument {
     /// During a fade between two keyed words, the word
     /// [`Self::resolved_text`] does not return and its weight. Only the
-    /// rasteriser and the frame key ask. Captions and an expression win over
-    /// keys, so they never fade.
+    /// rasteriser and the frame key ask. Captions, an expression and a number
+    /// win over keys, so they never fade.
     #[must_use]
     pub fn resolved_blend(&self, context: &ExpressionContext) -> Option<(Cow<'_, str>, f32)> {
-        if self.captions.is_some() || self.expression.is_some() {
+        if self.captions.is_some() || self.expression.is_some() || self.number.is_some() {
             return None;
         }
         let (word, weight) = self.keys.as_ref()?.blend_at(layer_time(context))?;

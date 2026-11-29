@@ -5,6 +5,7 @@
 use flutter_rust_bridge::frb;
 use lumit_core::model::{LayerKind, TextDocument};
 use lumit_core::text::keys::TextKeys;
+use lumit_core::text::number::TextNumber;
 use lumit_core::time::Rational;
 
 use crate::api::{effect::BridgeScalar, layer::LayerReference, BridgeError};
@@ -55,6 +56,58 @@ pub(crate) fn write(
     })))
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeTextNumber {
+    pub value: BridgeScalar,
+    pub decimals: u8,
+    pub prefix: String,
+    pub suffix: String,
+    pub separator: bool,
+}
+
+#[frb(ignore)]
+pub(crate) fn read_number(
+    number: Option<&TextNumber>,
+    offset: Rational,
+) -> Option<BridgeTextNumber> {
+    number.map(|n| BridgeTextNumber {
+        value: BridgeScalar::read_at(&n.value, offset),
+        decimals: n.decimals,
+        prefix: n.prefix.clone(),
+        suffix: n.suffix.clone(),
+        separator: n.separator,
+    })
+}
+
+#[frb(ignore)]
+pub(crate) fn write_number(
+    number: Option<BridgeTextNumber>,
+    offset: Rational,
+) -> Result<Option<Box<TextNumber>>, BridgeError> {
+    let Some(n) = number else {
+        return Ok(None);
+    };
+    Ok(Some(Box::new(TextNumber {
+        value: lumit_core::anim::Property {
+            animation: n.value.animation_at(offset)?,
+            extra: serde_json::Map::new(),
+        },
+        decimals: n.decimals.min(10),
+        prefix: n.prefix,
+        suffix: n.suffix,
+        separator: n.separator,
+    })))
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeShownText {
+    pub words: String,
+    pub dx: f64,
+    pub dy: f64,
+}
+
 impl LayerReference {
     /// The text document and the layer time of comp frame `frame`.
     #[frb(ignore)]
@@ -88,14 +141,15 @@ impl LayerReference {
         })
     }
 
-    /// The words typed or keyed at comp frame `frame`. During a fade, the word
-    /// with more of the weight.
+    /// The words typed, keyed or counted at comp frame `frame`. During a fade,
+    /// the word with more of the weight.
     #[frb(sync)]
     pub fn text_at(&self, frame: i64) -> Result<String, BridgeError> {
         let (document, lt) = self.text_at_frame(frame)?;
-        Ok(match &document.keys {
-            Some(keys) => keys.word_at(lt.to_f64()).to_owned(),
-            None => document.text,
+        Ok(match (&document.number, &document.keys) {
+            (Some(number), _) => number.text_at(lt.to_f64()),
+            (None, Some(keys)) => keys.word_at(lt.to_f64()).to_owned(),
+            (None, None) => document.text,
         })
     }
 
@@ -130,6 +184,64 @@ impl LayerReference {
             return Ok(());
         };
         document.text = keys.stop(lt.to_f64());
+        self.put_text_document(document)
+    }
+
+    #[frb(sync)]
+    pub fn shown_text_at(&self, frame: i64) -> Result<BridgeShownText, BridgeError> {
+        let doc = self.document()?;
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+        let layer = comp
+            .layers
+            .iter()
+            .find(|l| l.id == self.layer_id)
+            .ok_or(BridgeError::InvalidLayer)?;
+        let LayerKind::Text { document } = &layer.kind else {
+            return Err(BridgeError::NotText);
+        };
+        let comp_time = comp
+            .frame_rate
+            .time_of_frame(frame)
+            .map_err(|_| BridgeError::InvalidTime)?
+            .0
+            .to_f64();
+        let context = lumit_core::expression::ExpressionContext {
+            document: doc.clone(),
+            comp: Some(self.comp_id),
+            layer: Some(self.layer_id),
+            comp_time,
+            current_depth: 0,
+            inputs: None,
+        };
+        let (words, _, [dx, dy]) =
+            lumit_core::captions::show::spoken(document, std::sync::Arc::new(context));
+        Ok(BridgeShownText {
+            words: words.into_owned(),
+            dx,
+            dy,
+        })
+    }
+
+    #[frb(sync)]
+    pub fn start_text_number(&self, frame: i64) -> Result<(), BridgeError> {
+        let (mut document, lt) = self.text_at_frame(frame)?;
+        if document.number.is_some() {
+            return Ok(());
+        }
+        let number = TextNumber::start(match &document.keys {
+            Some(keys) => keys.word_at(lt.to_f64()),
+            None => &document.text,
+        });
+        document.number = Some(Box::new(number));
+        self.put_text_document(document)
+    }
+
+    #[frb(sync)]
+    pub fn stop_text_number(&self) -> Result<(), BridgeError> {
+        let (mut document, _) = self.text_at_frame(0)?;
+        if document.number.take().is_none() {
+            return Ok(());
+        }
         self.put_text_document(document)
     }
 }

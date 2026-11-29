@@ -67,6 +67,7 @@ mod tests {
             text: text.into(),
             expression: None,
             keys: None,
+            number: None,
             size,
             fill: LinearColour([1.0; 4]),
             path: None,

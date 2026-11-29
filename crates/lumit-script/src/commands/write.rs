@@ -62,6 +62,7 @@ pub(super) fn fresh(comp: &Composition, kind: AddKind) -> Option<Layer> {
                     text: "Text".into(),
                     expression: None,
                     keys: None,
+                    number: None,
                     size: 72.0,
                     fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                     path: None,

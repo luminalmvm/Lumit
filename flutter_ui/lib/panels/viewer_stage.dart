@@ -416,14 +416,23 @@ class ViewerStage extends StatelessWidget {
               entry.layer.internallayerId.toString(),
               uiState.playheadFrame.value)
           : null;
-      final map = raised == null
+      final live = uiState.liveText.value[entry.layer.internallayerId];
+      final id = entry.layer.internallayerId;
+      final stored = entry.info.kind == BridgeLayerKind.text && live == null
+          ? uiState.layerBounds.boundsOf(entry,
+              compSize: compSize,
+              revision: revision,
+              t: playheadSeconds,
+              frame: uiState.playheadFrame.value)
+          : null;
+      final moved = raised ??
+          (stored == null ? Offset.zero : uiState.layerBounds.textShiftOf(id));
+      final map = moved == Offset.zero
           ? placed
-          : placed.pivotedAt(placed.ax - raised.dx, placed.ay - raised.dy,
+          : placed.pivotedAt(placed.ax - moved.dx, placed.ay - moved.dy,
               position: Offset(placed.px, placed.py));
       final rotation =
           read(tf.rotation, entry.layer, BridgeTransformProp.rotation);
-      final live = uiState.liveText.value[entry.layer.internallayerId];
-      final id = entry.layer.internallayerId;
       final art = [
         for (final e in entry.info.shapeContents)
           switch (e.kind) {
@@ -452,6 +461,7 @@ class ViewerStage extends StatelessWidget {
             : (entry.info.shapeContents.items.any(shapeMoves)
                     ? shapeContentsBounds(art, t: playheadSeconds)
                     : null) ??
+                stored ??
                 uiState.layerBounds.boundsOf(entry,
                     compSize: compSize,
                     revision: revision,

@@ -274,6 +274,7 @@ fn fixture() -> (Arc<Document>, Uuid) {
         text: "Lumit".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 64.0,
         fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
         path: None,
