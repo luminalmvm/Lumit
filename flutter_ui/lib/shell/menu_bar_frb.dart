@@ -1271,7 +1271,6 @@ List<MenuSection> lumitMenus(
             MenuEntry(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
                 action: 'file.export'),
-            // Export opens on the default format. Everything else is here.
             MenuEntry.submenu(l10n.menuExportAs, [
               for (final (key, label) in exportFormats)
                 MenuEntry(label,

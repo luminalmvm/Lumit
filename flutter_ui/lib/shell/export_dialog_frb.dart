@@ -329,8 +329,6 @@ class _ExportDialog extends StatefulWidget {
   /// Where it opens set to export: another computer's id, or `*` for any
   /// free one. Null for this computer.
   final String? on;
-
-  /// The format picked from File ▸ Export as, over the one the defaults name.
   final String? format;
   final VoidCallback onClose;
 

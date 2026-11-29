@@ -77,7 +77,6 @@ List<_Format> get _desktopFormats => [
           ExportOutputType.audioOnly),
     ];
 
-/// The formats as File ▸ Export as lists them: the key and its label.
 List<(String, String)> get exportFormats =>
     [for (final f in _formats) (f.key, f.label)];
 
