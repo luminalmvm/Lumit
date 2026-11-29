@@ -5,6 +5,8 @@ sidebar:
   order: 10
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A text [animator](/use/text/#animators) changes the letters of a text layer one after
 another.
 
@@ -21,6 +23,8 @@ Fade in by letter**. The letters fade in one after another over the next second.
 **4. Show its keyframes.** Click in the Timeline and press `U`. The animator's **Range
 offset** row appears, with a keyframe at the playhead and another a second later.
 
+<Shot file="text-animators-fade-keys.webp" caption="Fade in by letter part way through, with the two Range offset keyframes in the Timeline." eager/>
+
 **5. Change how long it takes.** Drag the second keyframe along its lane.
 
 **6. Turn it into an exit.** In [Effect controls](/panels/effect-controls/), open
@@ -36,6 +40,8 @@ properties yet.
 **2. Say what the letters do.** Choose **Add ▸ Property** on the animator and add **Opacity** and
 **Position**. Set **Opacity** to 0 and the second **Position** number to 60. Every letter is
 hidden, and 60 pixels lower.
+
+<Shot file="text-animators-add-menu.webp" caption="Add on a blank animator's heading, with Property and Selector." />
 
 **3. Give the range a soft edge.** Set **Shape** to **Ramp** and **Range end** to 25.
 
