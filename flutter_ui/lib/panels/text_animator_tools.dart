@@ -1516,6 +1516,7 @@ void writeTextAnimatorList(
       text: document.text,
       expression: document.expression,
       keys: document.keys,
+      number: document.number,
       size: document.size,
       fill: document.fill,
       path: document.path,

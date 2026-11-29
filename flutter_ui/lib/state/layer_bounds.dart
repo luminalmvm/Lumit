@@ -393,8 +393,8 @@ List<double> _inverse(List<double> m) {
 class LayerBoundsCache extends ChangeNotifier {
   final Map<UuidValue, Size> _byLayer = {};
 
-  /// The text layers whose words are keyed. Their box follows the playhead,
-  /// so they are measured again each frame, as a moving shape is.
+  /// The text layers whose words are keyed or counted. Their box follows the
+  /// playhead, so they are measured again each frame, as a moving shape is.
   final Set<UuidValue> _keyedText = {};
 
   final Map<UuidValue, List<double>> _boxes = {};
@@ -520,8 +520,9 @@ class LayerBoundsCache extends ChangeNotifier {
       try {
         final document = entry.layer.getText();
         if (document != null) {
-          // Keyed words are measured as the words shown at the playhead.
-          if (document.keys != null) {
+          // Keyed words and a number are measured as the words shown at the
+          // playhead.
+          if (document.keys != null || document.number != null) {
             _keyedText.add(entry.layer.internallayerId);
             if (frame != null) {
               return textLayerBounds(document.copyWith(
