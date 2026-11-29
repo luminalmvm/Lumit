@@ -927,7 +927,7 @@
   "crates/lumit-gpu/src/environment_core.wgsl": 12,
   "crates/lumit-gpu/src/frame_budget.rs": 17,
   "crates/lumit-gpu/src/fx/audio_spectrum.rs": 10,
-  "crates/lumit-gpu/src/fx/blur.rs": 242,
+  "crates/lumit-gpu/src/fx/blur.rs": 237,
   "crates/lumit-gpu/src/fx/colour.rs": 238,
   "crates/lumit-gpu/src/fx/common.rs": 56,
   "crates/lumit-gpu/src/fx/correction.rs": 34,

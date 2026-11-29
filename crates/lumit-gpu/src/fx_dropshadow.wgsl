@@ -22,8 +22,8 @@ struct Params {
     knockout: u32,         // 1 = the layer's shape knocks the shadow out
     invert: u32,           // 1 = read the coverage from the inverted alpha
     inner: u32,            // 1 = composite inside the shape and over it
-    _pad0: u32,
-    _pad1: u32,
+    shaped: u32,
+    _pad: u32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -108,7 +108,7 @@ fn drop_shadow(@builtin(global_invocation_id) gid: vec3<u32>) {
         cover = clamp((cover - 0.5) * p.spread_scale + 0.5, 0.0, 1.0);
     }
     if (p.knockout != 0u) {
-        cover = cover * (1.0 - o.a);
+        cover = cover * (1.0 - select(o.a, textureLoad(matte, xy, 0).a, p.shaped != 0u));
     }
     let k = cover * opacity;
     let shadow = vec4<f32>(p.colour.rgb * k, k);
