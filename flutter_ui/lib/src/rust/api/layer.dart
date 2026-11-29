@@ -5397,6 +5397,9 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceShareGradeNode(
           that: this, clip: clip, node: node, shots: shots);
 
+  BridgeShownText shownTextAt({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceShownTextAt(that: this, frame: frame);
+
   /// Slide a clip along the row so it starts at `to_frame` (docs/04 §8.2).
   ///
   /// Its length, its trim and its map are untouched — the same frames play,

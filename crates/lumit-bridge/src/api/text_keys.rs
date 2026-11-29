@@ -100,6 +100,14 @@ pub(crate) fn write_number(
     })))
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeShownText {
+    pub words: String,
+    pub dx: f64,
+    pub dy: f64,
+}
+
 impl LayerReference {
     /// The text document and the layer time of comp frame `frame`.
     #[frb(ignore)]
@@ -177,6 +185,41 @@ impl LayerReference {
         };
         document.text = keys.stop(lt.to_f64());
         self.put_text_document(document)
+    }
+
+    #[frb(sync)]
+    pub fn shown_text_at(&self, frame: i64) -> Result<BridgeShownText, BridgeError> {
+        let doc = self.document()?;
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+        let layer = comp
+            .layers
+            .iter()
+            .find(|l| l.id == self.layer_id)
+            .ok_or(BridgeError::InvalidLayer)?;
+        let LayerKind::Text { document } = &layer.kind else {
+            return Err(BridgeError::NotText);
+        };
+        let comp_time = comp
+            .frame_rate
+            .time_of_frame(frame)
+            .map_err(|_| BridgeError::InvalidTime)?
+            .0
+            .to_f64();
+        let context = lumit_core::expression::ExpressionContext {
+            document: doc.clone(),
+            comp: Some(self.comp_id),
+            layer: Some(self.layer_id),
+            comp_time,
+            current_depth: 0,
+            inputs: None,
+        };
+        let (words, _, [dx, dy]) =
+            lumit_core::captions::show::spoken(document, std::sync::Arc::new(context));
+        Ok(BridgeShownText {
+            words: words.into_owned(),
+            dx,
+            dy,
+        })
     }
 
     #[frb(sync)]

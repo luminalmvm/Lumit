@@ -8,7 +8,31 @@ import 'effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `put_text_document`, `read_number`, `read`, `text_at_frame`, `write_number`, `write`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
+
+class BridgeShownText {
+  final String words;
+  final double dx;
+  final double dy;
+
+  const BridgeShownText({
+    required this.words,
+    required this.dx,
+    required this.dy,
+  });
+
+  @override
+  int get hashCode => words.hashCode ^ dx.hashCode ^ dy.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeShownText &&
+          runtimeType == other.runtimeType &&
+          words == other.words &&
+          dx == other.dx &&
+          dy == other.dy;
+}
 
 /// The words a text layer's keys point at, and the keys. Each key's value is
 /// a whole index into `words`. A held key switches the words at the next key,

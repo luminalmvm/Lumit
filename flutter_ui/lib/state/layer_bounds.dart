@@ -17,7 +17,7 @@
 // own size, and the answer arriving repaints whoever is listening.
 
 import 'dart:math' as math;
-import 'dart:ui' show Rect, Size;
+import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -397,6 +397,10 @@ class LayerBoundsCache extends ChangeNotifier {
   /// playhead, so they are measured again each frame, as a moving shape is.
   final Set<UuidValue> _keyedText = {};
 
+  final Map<UuidValue, Offset> _textShifts = {};
+
+  Offset textShiftOf(UuidValue id) => _textShifts[id] ?? Offset.zero;
+
   final Map<UuidValue, List<double>> _boxes = {};
   final Map<UuidValue, int> _boxFrames = {};
 
@@ -435,6 +439,7 @@ class LayerBoundsCache extends ChangeNotifier {
     _revision = revision;
     _byLayer.clear();
     _keyedText.clear();
+    _textShifts.clear();
     _boxes.clear();
   }
 
@@ -521,14 +526,16 @@ class LayerBoundsCache extends ChangeNotifier {
         final document = entry.layer.getText();
         if (document != null) {
           // Keyed words are measured as the words shown at the playhead.
-          final sided = document.path == null &&
-              (document.paragraph.boxWidth ?? 0) <= 0 &&
-              document.paragraph.align != BridgeTextAlign.left;
-          if (document.keys != null || (document.number != null && !sided)) {
+          if (document.keys != null ||
+              document.number != null ||
+              (document.expression ?? '').isNotEmpty) {
             _keyedText.add(entry.layer.internallayerId);
             if (frame != null) {
-              return textLayerBounds(document.copyWith(
-                  text: entry.layer.textAt(frame: frame), clearKeys: true));
+              final shown = entry.layer.shownTextAt(frame: frame);
+              _textShifts[entry.layer.internallayerId] =
+                  Offset(shown.dx, shown.dy);
+              return textLayerBounds(
+                  document.copyWith(text: shown.words, clearKeys: true));
             }
           }
           return textLayerBounds(document);

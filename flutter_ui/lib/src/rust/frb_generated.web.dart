@@ -1913,6 +1913,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId dco_decode_bridge_shot_id(dynamic raw);
 
   @protected
+  BridgeShownText dco_decode_bridge_shown_text(dynamic raw);
+
+  @protected
   BridgeSideInterp dco_decode_bridge_side_interp(dynamic raw);
 
   @protected
@@ -5296,6 +5299,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeShotId sse_decode_bridge_shot_id(SseDeserializer deserializer);
+
+  @protected
+  BridgeShownText sse_decode_bridge_shown_text(SseDeserializer deserializer);
 
   @protected
   BridgeSideInterp sse_decode_bridge_side_interp(SseDeserializer deserializer);
@@ -9099,6 +9105,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void sse_encode_bridge_shot_id(BridgeShotId self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_shown_text(
+      BridgeShownText self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_side_interp(
