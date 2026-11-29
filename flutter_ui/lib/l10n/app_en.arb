@@ -1681,7 +1681,7 @@
   },
   "fxStrokes": "Strokes",
   "@fxStrokes": {
-    "description": "Effect controls - the Roto brush's Seed from option that reads the scribbles alone, which is the default."
+    "description": "Effect controls - an option meaning strokes: the Roto brush's Seed from choice that reads the painted scribbles alone, and Turbiniu's Draw as choice that draws lines along a path rather than marks."
   },
   "fxStrokeColour": "Stroke colour",
   "@fxStrokeColour": {

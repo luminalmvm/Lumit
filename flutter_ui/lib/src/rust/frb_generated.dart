@@ -41212,7 +41212,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 11:
         return BridgeParamKind_Clip();
       case 12:
-        return BridgeParamKind_MaskPath();
+        return BridgeParamKind_MaskPath(
+          unset: dco_decode_bridge_unset_mask(raw[1]),
+        );
       case 13:
         return BridgeParamKind_Curve(
           default_: dco_decode_list_list_prim_f_32_strict(raw[1]),
@@ -43887,6 +43889,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       kept: dco_decode_u_32(arr[2]),
       folder: dco_decode_String(arr[3]),
     );
+  }
+
+  @protected
+  BridgeUnsetMask dco_decode_bridge_unset_mask(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeUnsetMask.values[raw as int];
   }
 
   @protected
@@ -52163,7 +52171,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 11:
         return BridgeParamKind_Clip();
       case 12:
-        return BridgeParamKind_MaskPath();
+        var var_unset = sse_decode_bridge_unset_mask(deserializer);
+        return BridgeParamKind_MaskPath(unset: var_unset);
       case 13:
         var var_default_ = sse_decode_list_list_prim_f_32_strict(deserializer);
         return BridgeParamKind_Curve(default_: var_default_);
@@ -55107,6 +55116,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         written: var_written,
         kept: var_kept,
         folder: var_folder);
+  }
+
+  @protected
+  BridgeUnsetMask sse_decode_bridge_unset_mask(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeUnsetMask.values[inner];
   }
 
   @protected
@@ -63948,8 +63964,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_i_32(10, serializer);
       case BridgeParamKind_Clip():
         sse_encode_i_32(11, serializer);
-      case BridgeParamKind_MaskPath():
+      case BridgeParamKind_MaskPath(unset: final unset):
         sse_encode_i_32(12, serializer);
+        sse_encode_bridge_unset_mask(unset, serializer);
       case BridgeParamKind_Curve(default_: final default_):
         sse_encode_i_32(13, serializer);
         sse_encode_list_list_prim_f_32_strict(default_, serializer);
@@ -66137,6 +66154,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_u_32(self.written, serializer);
     sse_encode_u_32(self.kept, serializer);
     sse_encode_String(self.folder, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_unset_mask(
+      BridgeUnsetMask self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
