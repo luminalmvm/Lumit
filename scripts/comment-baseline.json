@@ -1612,7 +1612,7 @@
   "crates/lumit-share/src/local.rs": 33,
   "crates/lumit-share/src/online.rs": 903,
   "crates/lumit-share/src/reach.rs": 57,
-  "crates/lumit-share/src/remote.rs": 109,
+  "crates/lumit-share/src/remote.rs": 107,
   "crates/lumit-share/src/remote/tests.rs": 5,
   "crates/lumit-share/src/wire.rs": 67,
   "crates/lumit-surface/src/exchange.rs": 22,
