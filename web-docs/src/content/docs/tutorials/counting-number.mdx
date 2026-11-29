@@ -1,0 +1,51 @@
+---
+title: Counting a number up
+description: Make a text layer count from one number to another, with a prefix and a comma between thousands.
+sidebar:
+  order: 11
+---
+
+A text layer can show [a number](/use/text/#a-number) in place of its words. Keys on the
+number make it count.
+
+## Show a number
+
+**1. Add the text.** Press `Ctrl+T` for the Type tool, click in the Viewer, type *0* and
+press `Enter`.
+
+**2. Open the Source section.** With the layer selected, open **Source** in
+[Effect controls](/panels/effect-controls/).
+
+**3. Choose Number.** Set **Content** to **Number**. The **Text** row gives way to **Value**
+and the rows that print it.
+
+## Count
+
+**1. Key the start.** Move the playhead to 0 s and click the stopwatch on the **Value** row.
+
+**2. Key the end.** Move the playhead to 3 s and set **Value** to *12500*. A second key
+appears in the row's lane.
+
+**3. Play it.** The Viewer counts from 0 to 12500 over the three seconds.
+
+**4. Ease it.** Right-click each key in the lane and choose **Easy ease**. The count starts
+and ends slowly.
+
+## Print it
+
+**1. Add the commas.** Tick **Thousands separator**. The Viewer shows *12,500*.
+
+**2. Add a prefix.** Type *£* in **Prefix** and press `Enter`.
+
+**3. Show pence.** Set **Decimal places** to 2. The Viewer shows *£12,500.00*.
+
+## Count down
+
+**1. Swap the values.** Go to the first key with the arrows beside the stopwatch and set
+**Value** to *12500*. Go to the second and set it to *0*.
+
+## Related
+
+- [Text](/use/text/)
+- [Changing the words over time](/tutorials/keyed-text/)
+- [Keyframes](/use/keyframes/)
