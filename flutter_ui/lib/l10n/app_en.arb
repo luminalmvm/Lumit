@@ -8613,9 +8613,13 @@
   "@menuExport": {
     "description": "Menu item."
   },
-  "menuExportRemote": "Export on another computer…",
+  "menuExportAs": "Export as",
+  "@menuExportAs": {
+    "description": "File menu submenu after Export: every export format, each opening the export dialogue on that format, then Lottie or SVG and another computer."
+  },
+  "menuExportRemote": "On another computer…",
   "@menuExportRemote": {
-    "description": "File menu item, after Export: export the composition on another of the account's computers. Lumit Pro."
+    "description": "Row in the File menu's Export as submenu: export the composition on another of the account's computers. Lumit Pro."
   },
   "menuFile": "File",
   "@menuFile": {
@@ -31149,9 +31153,9 @@
   "@transcriptSpeakersTitle": {
     "description": "Title of the small window listing the transcript's speakers with a field to rename each."
   },
-  "menuExportVector": "Export as Lottie or SVG…",
+  "menuExportVector": "Lottie or SVG…",
   "@menuExportVector": {
-    "description": "File menu item: opens the Lottie and SVG window, which writes a composition as a Lottie, a dotLottie or an animated SVG."
+    "description": "Row in the File menu's Export as submenu: opens the Lottie and SVG window, which writes a composition as a Lottie, a dotLottie or an animated SVG."
   },
   "keyExportAsLottieOrSvg": "Export as Lottie or SVG",
   "@keyExportAsLottieOrSvg": {
