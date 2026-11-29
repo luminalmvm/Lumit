@@ -14,3 +14,4 @@ section below, and when the release note is written the lines move into it.
 - A picture or video with an odd height is now read at its full height, where it was squeezed by a row. It is very slightly sharper.
 - Particulate in Sprite mode now holds the Sprite layer's last frame after that layer ends, and its first before it starts, where it used to draw discs.
 - Four or more Smooth drivers wired one into the next now all smooth, where those past the third did nothing. Whatever such a chain drives will move more calmly.
+- Audio level, Beat trigger, Audio spectrum and a duck now hear a retimed layer, Precomp or clip, which they read as silence. Whatever they drive will now follow that sound.
