@@ -650,12 +650,13 @@ pub fn collect_comp_jobs(
             LayerKind::Sequence { clips } => {
                 let flow_neighbours =
                     lumit_core::fx::temporal::stack_flow_wants(&layer.effects, layer.switches.fx);
+                use lumit_core::retime::Interpolation;
                 use lumit_core::sequence::{Clip, ClipSource, Shown};
                 // The job for one clip at layer time `lt`, alone (a clip
-                // whose source is a comp has no job). `whole` asks for
-                // one real frame of it, the way a neighbour is picked: no
-                // blend partner and no flow.
-                let footage_job = |clip: &Clip, lt: f64, whole: bool| -> Option<CompJob> {
+                // whose source is a comp has no job). `pick` stands in for
+                // the clip's policy: Nearest is one real frame, as a neighbour
+                // is picked, and Blend the pair a shutter moment falls between.
+                let footage_job = |clip: &Clip, lt: f64, pick: Option<&Interpolation>| {
                     let ClipSource::Footage(item) = clip.source else {
                         return None;
                     };
@@ -665,22 +666,20 @@ pub fn collect_comp_jobs(
                     // them (always the original's — see `effective_media`).
                     let (media, probe) = crate::source::effective_media(doc, probes, item)?;
                     let (fps, nat_w, nat_h, src_frames) = probe.video()?;
-                    use lumit_core::retime::Interpolation;
-                    let clip = (!whole).then_some(clip);
+                    let interpolation = pick.unwrap_or(&clip.interpolation);
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
                     let comp_fps = comp.frame_rate.fps();
-                    let flow = match clip.map(|c| (&c.interpolation, c.retime.as_ref())) {
-                        Some((Interpolation::Flow(p), retime)) => {
+                    let flow = match interpolation {
+                        Interpolation::Flow(p) => {
+                            let retime = clip.retime.as_ref();
                             let speed = lumit_core::retime::property_speed_at(retime, lt);
                             p.engages(p.read_fps_at(lt, fps), comp_fps, speed)
                                 .then(|| p.clone())
                         }
                         _ => None,
                     };
-                    let blend_on =
-                        matches!(clip.map(|c| &c.interpolation), Some(Interpolation::Blend))
-                            || flow.is_some();
+                    let blend_on = matches!(interpolation, Interpolation::Blend) || flow.is_some();
                     let sample_fps = flow.as_ref().and_then(|p| p.input_fps_at(lt));
                     // Flow decodes natively, and so does a layer whose stack
                     // measures motion, as a Footage layer's does.
@@ -727,11 +726,11 @@ pub fn collect_comp_jobs(
                 // clip's job and nothing more. Inside a fade the job carries
                 // its gain, and inside a dissolve the incoming clip's job
                 // carries the gain and the outgoing clip's job under it.
-                let shown_job = |shown: Shown<'_>, lt: f64, whole: bool| -> Option<CompJob> {
+                let shown_job = |shown: Shown<'_>, lt: f64, pick: Option<&Interpolation>| {
                     match shown {
                         Shown::Nothing => None,
                         Shown::One { clip, gain } => {
-                            let mut job = footage_job(clip, lt, whole)?;
+                            let mut job = footage_job(clip, lt, pick)?;
                             if gain < 1.0 {
                                 job.cuts.push(Cut::Under(gain, None));
                             }
@@ -744,27 +743,40 @@ pub fn collect_comp_jobs(
                         Shown::Two {
                             outgoing, incoming, ..
                         } if plays_comp(outgoing) || plays_comp(incoming) => {
-                            footage_job(incoming, lt, whole)
-                                .or_else(|| footage_job(outgoing, lt, whole))
+                            footage_job(incoming, lt, pick)
+                                .or_else(|| footage_job(outgoing, lt, pick))
                         }
                         Shown::Two {
                             outgoing, incoming, ..
                         } => {
-                            let under = footage_job(outgoing, lt, whole);
+                            let under = footage_job(outgoing, lt, pick);
                             // An incoming clip with no picture of its own
                             // leaves the outgoing one as it is.
-                            let Some(mut job) = footage_job(incoming, lt, whole) else {
+                            let Some(mut job) = footage_job(incoming, lt, pick) else {
                                 return under;
                             };
+                            let one = pick.is_some();
                             job.cuts
-                                .push(under_incoming((doc, layer), shown, whole, under));
+                                .push(under_incoming((doc, layer), shown, one, under));
                             Some(job)
                         }
                     }
                 };
-                let clip_job = |lt: f64, whole: bool| {
-                    shown_job(lumit_core::sequence::shown_at(clips, lt), lt, whole)
+                let clip_job = |lt: f64, pick: Option<&Interpolation>| {
+                    shown_job(lumit_core::sequence::shown_at(clips, lt), lt, pick)
                 };
+                let whole = Some(&Interpolation::Nearest);
+                let lt_of = |tau: f64| lumit_core::time::layer_time(tau, layer.start_offset.0);
+                // The other moments it is drawn at: the shutter's, picked as Blend picks,
+                // and those a temporal effect above rebuilds it at, unless Posterize-held.
+                let shutter = shutter_offsets[idx].iter().map(|&off| {
+                    let tau = sample_times[idx] + off * comp_dt;
+                    (off, tau, Some(&Interpolation::Blend))
+                });
+                let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
+                let moments: Vec<_> = shutter
+                    .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
+                    .collect();
                 let shown = lumit_core::sequence::shown_at(clips, lt);
                 let (first, second) = match shown {
                     Shown::Nothing => (None, None),
@@ -818,24 +830,15 @@ pub fn collect_comp_jobs(
                     collect_comp_jobs(ctx, nested, st, &[], jobs, visited, false);
                     visited.pop();
                 }
-                let live = shown_job(shown, lt, false);
-                let in_gap = matches!(shown, Shown::Nothing);
-                // A layer in a gap now may show a clip at a moment a temporal
-                // effect above builds it again at, and a job is the only
-                // thing a clip's pixels travel in. So the first such clip
-                // stands as the job, and the frame's own moment is filed as
-                // the gap it is, which is how the builder knows to draw
-                // nothing here.
+                let live = shown_job(shown, lt, None);
+                let in_gap = live.is_none();
+                // A layer with no footage now may show a clip at one of those
+                // moments, and a job is the only thing its pixels travel in. So
+                // the first such clip stands as the job, and the frame's own
+                // moment is filed as a gap, so the builder draws no footage here.
                 let stand_in = || {
-                    // A Posterize-held layer keeps what it holds.
-                    let held = sample_times[idx] != t;
-                    let mut moments = layer_moments[idx].iter().filter(|_| in_gap && !held);
-                    moments.find_map(|&tau| {
-                        clip_job(
-                            lumit_core::time::layer_time(tau, layer.start_offset.0),
-                            true,
-                        )
-                    })
+                    let mut moments = moments.iter().filter(|_| in_gap);
+                    moments.find_map(|&(_, tau, pick)| clip_job(lt_of(tau), pick))
                 };
                 let Some(mut job) = live.or_else(stand_in) else {
                     continue;
@@ -864,7 +867,7 @@ pub fn collect_comp_jobs(
                     );
                     for o in window.into_iter().filter(|&o| o != 0) {
                         let at = lumit_core::time::frames_on(lt, o, comp_dt);
-                        match clip_job(at, true) {
+                        match clip_job(at, whole) {
                             Some(n) if n.item == job.item && n.cuts.is_empty() && !other(at) => {
                                 job.temporal.push((o, n.source_frame));
                             }
@@ -874,18 +877,14 @@ pub fn collect_comp_jobs(
                     }
                     job.flow_neighbours = flow_neighbours.clone();
                 }
-                // And the layer at each moment a temporal effect above builds
-                // it again at: the clip live then, or nothing in a gap. A
-                // Posterize-held clip stays held.
-                if sample_times[idx] == t {
-                    for &tau in &layer_moments[idx] {
-                        let offset = moment_offset(tau, t, comp_dt);
-                        let at = offset.to_bits();
-                        let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == at);
-                        if offset != 0.0 && !job.cuts.iter().any(filed) {
-                            let lt = lumit_core::time::layer_time(tau, layer.start_offset.0);
-                            job.cuts.push(Cut::Moment(offset, clip_job(lt, true)));
-                        }
+                // And the layer at each of those moments: the clip live then,
+                // or nothing in a gap.
+                for &(offset, tau, pick) in &moments {
+                    let at = offset.to_bits();
+                    let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == at);
+                    if offset != 0.0 && !job.cuts.iter().any(filed) {
+                        job.cuts
+                            .push(Cut::Moment(offset, clip_job(lt_of(tau), pick)));
                     }
                 }
                 jobs.push(job);
@@ -959,6 +958,8 @@ pub fn collect_comp_jobs(
                             )
                         };
                         nested_moments.extend(layer_moments[idx].iter().map(|&tau| nested_at(tau)));
+                        let shutter = shutter_offsets[idx].iter();
+                        nested_moments.extend(shutter.map(|off| nested_at(t + off * comp_dt)));
                         if !collapsed && !layer.is_adjustment() {
                             let crosses = |o| {
                                 lumit_core::fx::temporal::cut_between(
@@ -1077,7 +1078,6 @@ pub fn collect_comp_jobs(
                 let Some((fps, nat_w, nat_h, src_frames)) = probe.video() else {
                     continue;
                 };
-                // Retime maps local time → source time before frame pick; the
                 // Retime maps local time → source time before the frame pick
                 // (the layer's own property is the only map). Its
                 // interpolation policy, which sits beside that map rather than

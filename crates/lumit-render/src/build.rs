@@ -4543,7 +4543,7 @@ fn comp_walk(
                     idx,
                     t_comp,
                     frame_t,
-                    pixels_by_layer,
+                    fetched,
                     visited,
                     clone_number,
                 )
@@ -6645,19 +6645,18 @@ pub fn accumulation_mb_below(
             // shutter, and this sample's below-stack reads those pixels in
             // place of the frame-time ones, so a clip playing under the
             // adjustment smears the way a moving layer does. A clip with no
-            // picture for this moment (a Sequence clip, a dropped decode)
-            // keeps its frame-time pixels, which is the held behaviour this
-            // effect always had. References only: the moment's pixels live on
-            // the frame-time entry, so no frame is copied here.
+            // picture for this moment (a dropped decode) keeps its frame-time
+            // pixels, and a Sequence layer in a gap then draws nothing.
+            // References only: the moment's pixels live on the frame-time
+            // entry, so no frame is copied here.
             let mut at_moment_by_layer = pixels_by_layer.clone();
+            let bits = off.to_bits();
             for lp in pixels_by_layer.values() {
-                if let Some((_, Some(moment))) = lp
-                    .shutter
-                    .iter()
-                    .find(|(o, _)| o.to_bits() == off.to_bits())
-                {
-                    at_moment_by_layer.insert(lp.layer, &**moment);
-                }
+                match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
+                    Some((_, Some(moment))) => at_moment_by_layer.insert(lp.layer, &**moment),
+                    Some((_, None)) => at_moment_by_layer.remove(&lp.layer),
+                    None => None,
+                };
             }
             below_draws_cloned(
                 doc,
@@ -6704,15 +6703,12 @@ fn own_shutter_average(
     }
     let n = lp.rgba.len();
     let mut sum = vec![0u32; n];
-    for off in &offsets {
-        let moment = lp
-            .shutter
-            .iter()
-            .find(|(o, _)| o.to_bits() == off.to_bits())
-            .and_then(|(_, m)| m.as_deref())
-            .map(|m| m.rgba.as_slice())
-            .filter(|m| m.len() == n)
-            .unwrap_or(&lp.rgba);
+    for bits in offsets.iter().map(|off| off.to_bits()) {
+        let moment = match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
+            Some((_, None)) => continue,
+            Some((_, Some(m))) if m.rgba.len() == n => m.rgba.as_slice(),
+            _ => lp.rgba.as_slice(),
+        };
         for (s, &b) in sum.iter_mut().zip(moment) {
             *s += u32::from(b);
         }
