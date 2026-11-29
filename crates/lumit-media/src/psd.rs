@@ -29,6 +29,7 @@ use lumit_ingress::{checked_raster_bytes, checked_usize, Budget, Limits};
 
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
+mod ids;
 
 /// What one read may spend. A picture's worth of bytes, and room for more
 /// records than an image has, since a heavy document runs to thousands of
@@ -253,20 +254,20 @@ pub fn open(path: &Path) -> Result<PsdDocument, MediaError> {
 
 /// One layer's pixels on a transparent frame the size of the document.
 ///
-/// `index` counts through [`PsdDocument::layers`]. A record with no picture
+/// `layer` is a place in [`PsdDocument::layers`] and an id. A record with no picture
 /// reads as an empty frame, and an adjustment layer reads as where it acts.
-pub fn read_layer(path: &Path, index: u32) -> Result<DecodedFrame, MediaError> {
+pub fn read_layer(path: &Path, layer: (u32, Option<u32>)) -> Result<DecodedFrame, MediaError> {
     let mut r = Reader::new(BufReader::new(lumit_ingress::files::open(path)?))?;
-    read_layer_from(&mut r, index)
+    read_layer_from(&mut r, layer)
 }
 
 fn read_layer_from<R: Read + Seek>(
     r: &mut Reader<R>,
-    index: u32,
+    layer: (u32, Option<u32>),
 ) -> Result<DecodedFrame, MediaError> {
     let mut budget = Budget::new(LIMITS);
     let doc = parse(r, &mut budget)?;
-    let index = usize::try_from(index).map_err(|_| bad("no such layer"))?;
+    let index = doc.place_of(layer);
     let mut rgba = layer_rgba(&doc, r, &mut budget, index)?;
 
     let sample = doc.sample();
@@ -777,7 +778,7 @@ fn layer_record<R: Read + Seek>(
                 }
                 notes.push((name, Note::Number(1.0)));
             }
-            _ => {}
+            _ => ids::note(r, &key, len, &mut notes)?,
         }
         // Each is charged for the path it is kept under as well, which is
         // most of what a deep one costs.
@@ -1604,7 +1605,7 @@ mod tests {
 
     fn pixels(bytes: &[u8], index: u32) -> DecodedFrame {
         let mut r = Reader::new(Cursor::new(bytes)).unwrap();
-        read_layer_from(&mut r, index).unwrap()
+        read_layer_from(&mut r, (index, None)).unwrap()
     }
 
     fn px(frame: &DecodedFrame, x: usize, y: usize) -> [u8; 4] {
@@ -1834,7 +1835,7 @@ mod tests {
         let read_all = |bytes: &[u8]| {
             for index in 0..3 {
                 if let Ok(mut r) = Reader::new(Cursor::new(bytes)) {
-                    let _ = read_layer_from(&mut r, index);
+                    let _ = read_layer_from(&mut r, (index, None));
                 }
             }
         };
@@ -1863,7 +1864,7 @@ mod tests {
         bytes[record + 4..record + 8].copy_from_slice(&i32::MAX.to_be_bytes());
         let mut r = Reader::new(Cursor::new(&bytes)).unwrap();
         assert!(matches!(
-            read_layer_from(&mut r, 0),
+            read_layer_from(&mut r, (0, None)),
             Err(MediaError::TooLarge(_))
         ));
     }
@@ -1884,7 +1885,7 @@ mod tests {
 
         let doc = open(&path).unwrap();
         assert_eq!(doc.layers.len(), 4);
-        assert_eq!(read_layer(&path, 2).unwrap().rgba.len(), 4 * 3 * 4);
+        assert_eq!(read_layer(&path, (2, None)).unwrap().rgba.len(), 4 * 3 * 4);
     }
 
     #[test]

@@ -192,8 +192,8 @@ pub struct FootageItem {
     /// project written before sequences existed round-trips byte for byte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<SequenceRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_layer: Option<u32>,
+    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
+    pub source_layer: Option<crate::file_layer::FileLayer>,
     /// How the file is read: its alpha, rate, fields, pixel shape, loop and
     /// colour (docs/01-GLOSSARY.md: Interpretation). Skipped on save while it
     /// is the default, which reads the file as it is.

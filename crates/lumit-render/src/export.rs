@@ -1893,7 +1893,7 @@ pub fn item_infos(
                     source: lumit_media::sequence::MediaSource {
                         path: PathBuf::from(&f.media.absolute_path),
                         sequence_fps: f.sequence_fps(),
-                        source_layer: f.source_layer,
+                        source_layer: f.file_layer(),
                         render_pass: f.interpretation.render_pass.clone(),
                         interpret: crate::source::interpretation(f),
                         stamp: None,
@@ -1914,7 +1914,7 @@ pub fn item_infos(
                     source: lumit_media::sequence::MediaSource {
                         path: PathBuf::from(&f.media.absolute_path),
                         sequence_fps: f.sequence_fps(),
-                        source_layer: f.source_layer,
+                        source_layer: f.file_layer(),
                         render_pass: f.interpretation.render_pass.clone(),
                         interpret: crate::source::interpretation(f),
                         stamp: None,

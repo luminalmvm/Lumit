@@ -100,6 +100,8 @@ named after the file.
   becomes an Adjustment layer carrying the nearest effect. It arrives switched off, since
   the same numbers give a different picture in Lumit. Switch it on and set it by eye.
 - A 16 bit document keeps its depth.
+- Each footage item stays with its layer when the layers are moved, added or deleted in
+  Photoshop and the file is saved.
 
 :::note[Not built yet]
 The other adjustment layers, a Vibrance below zero, a Curves drawn freehand or with more
@@ -120,6 +122,8 @@ footage item.
 - A layer's opacity, blend mode, clipping masks and effects are drawn into its picture.
 - Sublayers are drawn as part of the top-level layer they are in.
 - A point in Illustrator is a pixel in Lumit.
+- A footage item holds its layer by its place in the file. Moving, adding or deleting
+  layers in Illustrator changes which one it shows.
 
 **Layer ▸ Create ▸ Shapes from vector layer** makes a [shape layer](/use/shapes/) of a
 layer's paths, one group per path, and switches the layer off. **Split into shape layers**
