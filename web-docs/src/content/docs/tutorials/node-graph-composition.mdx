@@ -5,6 +5,8 @@ sidebar:
   order: 4
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A [node graph composition](/use/node-graphs/) makes its picture from boxes and wires. This
 builds a glow laid back over its footage, then applies the same graph to a layer in
 another composition.
@@ -39,6 +41,8 @@ the result.
 **2. Name it.** With the Input picked, set **Label** in the Node panel to `Strength`.
 
 **3. Wire it.** Drag from the Input's socket to Glow's **Intensity** socket.
+
+<Shot file="node-graph-composition-graph.webp" caption="The graph so far, with a Strength Input wired into Glow's Intensity." eager/>
 
 ## Apply it to a layer
 

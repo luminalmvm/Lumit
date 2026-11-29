@@ -5,6 +5,8 @@ sidebar:
   order: 5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A [Custom shader](/use/shaders/) is an effect whose program you write. This types one
 that fades a layer to grey, then builds a cross-fade from boxes.
 
@@ -38,6 +40,8 @@ you typed.
 
 **6. Set the row.** The effect now has an **Amount** row. Drag it towards 0 and the colour
 comes back.
+
+<Shot file="custom-shader-applied.webp" caption="The layer drawn grey, with the Amount row on the Custom shader in Effect controls." eager/>
 
 **7. Keyframe it.** Turn on Amount's stopwatch, move the playhead and change the value.
 
