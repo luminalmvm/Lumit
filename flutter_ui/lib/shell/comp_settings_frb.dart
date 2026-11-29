@@ -568,14 +568,16 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         ]),
         if (_likeAfterEffects case final on?)
           dialogSection(t, l10n.compGroupLights, [
+            // The label rides the box: in the label column it was cut short.
             _row(
                 t,
-                l10n.compLightsLikeAfterEffects,
+                '',
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: HouseCheckbox(
                     key: const ValueKey('comp-lights-ae'),
                     value: on,
+                    label: l10n.compLightsLikeAfterEffects,
                     onChanged: (v) => setState(() => _likeAfterEffects = v),
                   ),
                 )),
@@ -584,12 +586,13 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
           dialogSection(t, l10n.compGroupBlending, [
             _row(
                 t,
-                l10n.compBlendInDisplay,
+                '',
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: HouseCheckbox(
                     key: const ValueKey('comp-blend-display'),
                     value: on,
+                    label: l10n.compBlendInDisplay,
                     onChanged: (v) => setState(() => _display = v),
                   ),
                 )),
