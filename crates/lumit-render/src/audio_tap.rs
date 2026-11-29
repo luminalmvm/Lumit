@@ -744,6 +744,45 @@ mod tests {
     }
 
     #[test]
+    fn a_keyed_control_on_a_template_copy_is_heard_moving() {
+        use lumit_core::fx::effects::template as values;
+        use lumit_core::model::EffectValue;
+        use lumit_core::template::{Control, ControlKind, Target, Template, Value};
+        let dir = tempfile::tempdir().expect("temp dir");
+        let Some(path) = tone(dir.path()) else {
+            return;
+        };
+        let (mut doc, inner, rows) = doc_with_audio_layers(&path, 1);
+        let control = Control::new(
+            "level".into(),
+            "Level".into(),
+            ControlKind::Number,
+            Target::Volume { layer: rows[0] },
+        );
+        let template = Template {
+            controls: vec![control.clone()],
+            ..Template::default()
+        };
+        doc.comp_mut(inner)
+            .expect("comp")
+            .set_template(Some(&template));
+        let mut inst = values::instance_for(inner, &template);
+        assert!(values::set_value(&mut inst, &control, &Value::Number(0.0)));
+        let row = inst.params.iter_mut().find(|p| p.id == "level");
+        row.expect("row").value = EffectValue::Float(line(0.0, -60.0, 1));
+        let outer = placing(&mut doc, inner);
+        doc.comp_mut(outer).expect("comp").layers[0].graph_inputs = Some(inst);
+
+        let doc = Arc::new(doc);
+        let comp = doc.comp(outer).expect("comp");
+        let jobs = crate::headless::AudioJobsBuilder::new().audio_jobs(&doc, comp);
+        for (at, want) in [(0.0, 0.0), (0.5, -30.0), (1.0, -60.0)] {
+            let got = jobs[0].volume.value_at(at);
+            assert!((got - want).abs() < 0.01, "{got} dB at {at} s, not {want}");
+        }
+    }
+
+    #[test]
     fn the_mix_fingerprint_moves_with_a_fader_and_not_with_a_name() {
         let dir = tempfile::tempdir().expect("temp dir");
         let Some(path) = tone(dir.path()) else {

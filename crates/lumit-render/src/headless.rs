@@ -42,6 +42,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use uuid::Uuid;
 
 mod budget;
+mod copies;
 mod crop;
 mod faults;
 mod routes;
@@ -3293,34 +3294,17 @@ impl AudioJobsBuilder {
                 let Some(nested) = doc.comp(*nested_id) else {
                     return;
                 };
-                let first = layer.in_point.0.to_f64();
-                let placed = lumit_core::template::placed::for_layer(
+                let (made, retime) = copies::of_layer(
                     doc,
                     comp,
                     layer,
-                    lumit_core::time::layer_time(first, layer.start_offset.0),
-                    first,
-                    None,
+                    *nested_id,
+                    retime,
+                    offset_s,
+                    (in_s, out_s),
                 );
-                let doc = placed.as_ref().unwrap_or(doc);
+                let doc = made.as_ref().unwrap_or(doc);
                 let nested = doc.comp(*nested_id).unwrap_or(nested);
-                // A template with an intro or an outro is heard through the
-                // clock its picture is seen through.
-                let retime = retime.or_else(|| {
-                    let timing = nested.template_timing()?;
-                    let ends = layer.graph_inputs.as_ref().map_or(
-                        lumit_core::template::time::Ends::BOTH,
-                        lumit_core::fx::effects::template::ends,
-                    );
-                    let start = first - layer.start_offset.0.to_f64();
-                    let length = layer.out_point.0.to_f64() - first;
-                    Some(crate::mix::jobs::Retimed {
-                        map: lumit_core::template::time::copy_map(timing, ends, start, length)?,
-                        origin_s: offset_s,
-                        held: None,
-                        pitch_follows_speed: layer.pitch_follows_speed,
-                    })
-                });
                 // Retimed, the comp is heard over the stretch of its own time
                 // the map reaches, and the sum read through the map.
                 let retime = retime.map(|retime| {
@@ -3574,49 +3558,23 @@ impl AudioJobsBuilder {
                 let lumit_core::sequence::ClipSource::Comp(nested_id) = clip.source else {
                     continue;
                 };
-                // A clip that is a copy of a graphics template is heard as
-                // the document its own values make, read at its first moment
-                // as a Precomp layer's copy is.
-                let first = clip.place_start.to_f64();
-                let placed = lumit_core::template::placed::for_clip(
+                let (made, retime, nested_s) = copies::of_clip(
                     doc,
                     comp,
                     layer,
                     clip,
-                    first,
-                    first + layer.start_offset.0.to_f64(),
+                    nested_id,
+                    retime,
+                    start_s,
+                    (clip_in, clip_out),
                 );
-                let doc = placed.as_ref().unwrap_or(doc);
+                let doc = made.as_ref().unwrap_or(doc);
                 let Some(nested) = lumit_core::multicam::nested_for(doc, clip)
                     .filter(|_| !visited.contains(&nested_id))
                 else {
                     continue;
                 };
                 let nested = nested.as_ref();
-                // A template with an intro or an outro is heard through the
-                // clock its picture is seen through, which starts at the
-                // clip's start whatever its trim.
-                let responsive = retime.is_none().then(|| nested.template_timing()).flatten();
-                let retime = retime.or_else(|| {
-                    let ends = clip.inputs.as_ref().map_or(
-                        lumit_core::template::time::Ends::BOTH,
-                        lumit_core::fx::effects::template::ends,
-                    );
-                    let length = clip.place_duration.to_f64();
-                    Some(crate::mix::jobs::Retimed {
-                        map: lumit_core::template::time::copy_map(responsive?, ends, 0.0, length)?,
-                        origin_s: offset_s + first,
-                        held: None,
-                        pitch_follows_speed: layer.pitch_follows_speed,
-                    })
-                });
-                // The comp's own time 0 sits where the clip's source time 0
-                // does: the clip's start, less how far it is trimmed in.
-                let nested_s = if responsive.is_some() {
-                    start_s
-                } else {
-                    start_s - clip.source_in.to_f64()
-                };
                 // Retimed, the comp is heard over the stretch of its own time
                 // the map reaches, and the sum read through the map.
                 let retime = retime.map(|retime| {
