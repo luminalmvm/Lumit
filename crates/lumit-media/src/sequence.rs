@@ -504,8 +504,7 @@ mod tests {
     /// A 2×3 binary PPM of one colour. Netpbm is the one still format that can
     /// be written by hand in three lines — no checksum, no compression — which
     /// is what makes it the fixture for "does the decoder read file N as frame
-    /// N" without pulling in an image encoder to find out. The odd height is a
-    /// size a full-width read has to keep.
+    /// N" without an image encoder. Its odd height must survive a full read.
     pub(crate) fn ppm(rgb: [u8; 3]) -> Vec<u8> {
         let mut out = b"P6\n2 3\n255\n".to_vec();
         for _ in 0..6 {
