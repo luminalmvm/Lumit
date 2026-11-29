@@ -23,6 +23,7 @@ import 'node_panel.dart';
 import 'notes_panel_frb.dart';
 import 'captions_panel_frb.dart';
 import 'project_panel_frb.dart';
+import 'properties_panel_frb.dart';
 import 'retime_panel_frb.dart';
 import 'paragraph_panel_frb.dart';
 import 'scopes_panel_frb.dart';
@@ -40,6 +41,7 @@ import 'viewer_panel_frb.dart';
 /// chooses a composition, so they are not among them.
 const Set<Panel> _changing = {
   Panel.effectControls,
+  Panel.properties,
   Panel.effectsAndPresets,
   Panel.grade,
   Panel.gallery,
@@ -121,6 +123,7 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.viewer => ViewerPanelFrb(pane: pane),
       Panel.timeline => const TimelinePanelFrb(),
       Panel.effectControls => const EffectControlsPanelFrb(),
+      Panel.properties => const PropertiesPanelFrb(),
       Panel.effectsAndPresets => const EffectsPresetsPanelFrb(),
       Panel.scopes => ScopesPanelFrb(instance: pane.instance),
       Panel.grade => const GradePanelFrb(),

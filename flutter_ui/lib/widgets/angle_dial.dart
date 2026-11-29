@@ -286,7 +286,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
           ),
         ),
         const SizedBox(width: 3),
-        SizedBox(
+        Flexible(child: SizedBox(
           width: 54,
           child: DragValueField(
             key: ValueKey<String>('angle-degrees-${widget.keyName}'),
@@ -310,7 +310,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             onDragCancel: () => _dragTurns = null,
             setExpression: widget.setExpression,
           ),
-        ),
+        )),
       ],
     );
   }

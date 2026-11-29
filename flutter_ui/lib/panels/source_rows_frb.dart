@@ -57,7 +57,10 @@ class SourceRowsFrb extends StatefulWidget {
     required this.comp,
     required this.open,
     required this.onToggle,
+    this.sizeAndFill = true,
   });
+
+  final bool sizeAndFill;
 
   @override
   State<SourceRowsFrb> createState() => _SourceRowsFrbState();
@@ -196,6 +199,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         ),
       ),
+      if (widget.sizeAndFill)
       _row(
         t,
         l10n.size,
@@ -211,6 +215,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         ),
       ),
+      if (widget.sizeAndFill)
       _row(
         t,
         l10n.toolFill,
@@ -415,7 +420,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
+            Flexible(child: SizedBox(
               width: _cellWidth,
               child: DragValueField(
                 key: const ValueKey('src-solid-width'),
@@ -424,9 +429,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 max: 16384,
                 onChanged: (v) => write(width: v.toInt()),
               ),
-            ),
+            )),
             const SizedBox(width: 6),
-            SizedBox(
+            Flexible(child: SizedBox(
               width: _cellWidth,
               child: DragValueField(
                 key: const ValueKey('src-solid-height'),
@@ -435,7 +440,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 max: 16384,
                 onChanged: (v) => write(height: v.toInt()),
               ),
-            ),
+            )),
           ],
         ),
       ),

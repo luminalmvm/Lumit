@@ -881,8 +881,12 @@ impl CompLayerDraw {
         !matches!(self.source, DrawSource::Pixels { .. })
     }
 
-    pub(crate) fn picture_premultiplied(&self) -> bool {
-        self.premultiplied() || !self.fx.is_empty()
+    pub(crate) fn picture_premultiplied(&self, in_space: bool) -> bool {
+        self.premultiplied()
+            || !self.fx.is_empty()
+            || !self.lights.is_empty()
+            || self.material.casts_shadows != lumit_gpu::fx::lighting::LightingShadows::Off
+            || (self.three_d && in_space)
     }
 
     /// Whether this draw reads the comp's picture away from its own pixels,

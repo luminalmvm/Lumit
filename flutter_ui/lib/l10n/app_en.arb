@@ -1681,7 +1681,7 @@
   },
   "fxStrokes": "Strokes",
   "@fxStrokes": {
-    "description": "Effect controls - the Roto brush's Seed from option that reads the scribbles alone, which is the default."
+    "description": "Effect controls - an option meaning strokes: the Roto brush's Seed from choice that reads the painted scribbles alone, and Turbiniu's Draw as choice that draws lines along a path rather than marks."
   },
   "fxStrokeColour": "Stroke colour",
   "@fxStrokeColour": {
@@ -22537,6 +22537,10 @@
   "panelParagraph": "Paragraph",
   "@panelParagraph": {
     "description": "The name of the panel that sets how a text layer's lines are aligned and spaced. A panel name, so a noun."
+  },
+  "panelProperties": "Properties",
+  "@panelProperties": {
+    "description": "The name of the panel that shows the selected layer's own properties: its transform, its source, and a text layer's type and paragraph settings. A panel name, so a noun."
   },
   "textFont": "Font",
   "@textFont": {

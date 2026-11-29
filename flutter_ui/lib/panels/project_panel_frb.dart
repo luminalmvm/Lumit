@@ -1579,7 +1579,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       },
       onUpdateAll: switch (item) {
         ItemReference_Folder(:final field0)
-            when (_names[id] ?? _nameOf(item)) == l10n.templatesFolder =>
+            when field0.internalid ==
+                Provider.of<LumitState>(context, listen: false)
+                    .project
+                    ?.templatesFolderItem(name: l10n.templatesFolder) =>
           switch (_updatesIn(field0)) {
             final comps when comps.isNotEmpty => () => _updateTemplates(comps),
             _ => null,

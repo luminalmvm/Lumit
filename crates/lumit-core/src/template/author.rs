@@ -396,3 +396,11 @@ pub fn library_folder(doc: &Document, name: &str) -> Option<Uuid> {
         _ => None,
     })
 }
+
+#[must_use]
+pub fn templates_folder(doc: &Document, name: &str) -> Option<Uuid> {
+    doc.auto_folders
+        .templates
+        .filter(|id| doc.folder(*id).is_some())
+        .or_else(|| library_folder(doc, name))
+}

@@ -5,6 +5,8 @@ sidebar:
   order: 5.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 The Easing panel holds one curve shape and applies it to the selected keyframes.
 **Window ▸ Panels ▸ Easing** opens it, as does **Easing…** on the bottom bar of the
 Timeline's [Graph mode](/panels/graph-editor/).
@@ -13,6 +15,8 @@ Timeline's [Graph mode](/panels/graph-editor/).
 
 The box draws the travel between two keyframes, from the first at the bottom left to the
 second at the top right. The diagonal is a straight move.
+
+<Shot file="easing-panel.webp" caption="The Easing panel holding Easy ease: the box, the strip, the four numbers, the buttons and the shapes." eager/>
 
 - Drag either handle to bend the curve. `Shift` snaps the handle to twentieths of the box,
   and `Alt` mirrors the other handle round the middle.
@@ -96,6 +100,8 @@ eases, to type or drag:
   neighbouring keyframe, from 0.1% to 1000%.
 - **Continuous** keeps the speed out equal to the speed in. Typing either speed sets both.
 
+<Shot file="easing-one-keyframe.webp" caption="One keyframe selected: its frame, its speed and influence on each side, and Continuous ticked." />
+
 The first or last keyframe of a curve shows only the side it has.
 
 ## As a popup
@@ -103,6 +109,8 @@ The first or last keyframe of a curve shows only the side it has.
 With **Shape eases in a popup** on in **Settings ▸ Timeline ▸ Panels**, **Easing…** opens
 the same editor as a popup over the bottom bar. It stays open across **Apply**, and closes
 on **Close** or a click outside it.
+
+<Shot file="easing-popup.webp" caption="The ease editor as a popup over the graph, with Close beside Apply." />
 
 ## Related
 

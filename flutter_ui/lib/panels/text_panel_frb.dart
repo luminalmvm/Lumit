@@ -25,7 +25,9 @@ import 'param_row_menu.dart';
 import 'text_target.dart';
 
 class TextPanelFrb extends StatefulWidget {
-  const TextPanelFrb({super.key});
+  const TextPanelFrb({super.key, this.section});
+
+  final Widget Function(List<Widget> rows)? section;
 
   @override
   State<TextPanelFrb> createState() => _TextPanelFrbState();
@@ -103,12 +105,11 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         }
 
         final font = named(BridgeRowKind.font, l10n.textFont);
-        return styleMenu(ui, target, Container(
-          color: t.surface0,
-          child: ListView(
+        final flat = widget.section != null;
+        return styleMenu(ui, target, textBody(t, widget.section,
+            heading: target.name,
             children: [
-              textTargetHeading(t, target.name),
-              textGrid([
+              ...textRows(flat, [
                 // The family and the face are the one font to a control.
                 textCell(t, l10n.textFont,
                     _named(_familyPicker(ui, target), font, mark: true)),
@@ -235,7 +236,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                 // Only with a stroke to be that wide: a blank cell keeps the
                 // rows under it where they were.
                 if (style.strokeOn) ...[
-                  const SizedBox.shrink(),
+                  if (!flat) const SizedBox.shrink(),
                   textCell(
                     t,
                     l10n.textStrokeWidth,
@@ -352,7 +353,6 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               _moreTwirl(t),
               if (_more) ..._moreRows(t, ui, target),
             ],
-          ),
         ));
       },
     );
@@ -362,7 +362,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         height: t.density.propertyRow,
         child: Row(
           children: [
-            const SizedBox(width: 10),
+            SizedBox(width: textInset(widget.section != null)),
             HouseCheckbox(
               key: const ValueKey('text-variable-only'),
               value: _variableOnly,
@@ -416,7 +416,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         height: t.density.propertyRow,
         child: Row(
           children: [
-            const SizedBox(width: 10),
+            SizedBox(width: textInset(widget.section != null)),
             Expanded(
               child: Text(l10n.textFontAxes,
                   style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -434,7 +434,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
           ],
         ),
       ),
-      textGrid([
+      ...textRows(widget.section != null, [
         for (final axis in axes)
           textCell(
             t,
@@ -481,7 +481,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
             height: t.density.propertyRow,
             child: Row(
               children: [
-                const SizedBox(width: 6),
+                SizedBox(width: widget.section == null ? 6 : 4),
                 TwirlTurn(
                   open: _more,
                   child: lumitIcon(
@@ -532,7 +532,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
           height: t.density.propertyRow,
           child: Row(
             children: [
-              const SizedBox(width: 10),
+              SizedBox(width: textInset(widget.section != null)),
               HouseCheckbox(
                 key: ValueKey<String>(keyName),
                 value: on,
@@ -548,7 +548,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
           ),
         );
     return [
-      textGrid([
+      ...textRows(widget.section != null, [
         textCell(
           t,
           l10n.textScaleY,
@@ -624,7 +624,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         ),
       ),
       Padding(
-        padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+        padding: EdgeInsets.fromLTRB(textInset(widget.section != null), 4, 10, 4),
         child: Wrap(
           spacing: 4,
           children: [
