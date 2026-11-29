@@ -1171,6 +1171,41 @@ fn feed_effect_stack(
                 }
             }
         }
+        if allow_after_effects_refs && e.effect.match_name == "particulate" {
+            let plan = lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt);
+            let src = plan
+                .as_ref()
+                .and_then(|p| comp.layers.iter().find(|l| l.id == p.layer));
+            let others: Vec<f64> = plan
+                .iter()
+                .flat_map(|p| p.times.iter().copied())
+                .filter(|at| at.to_bits() != t.to_bits())
+                .collect();
+            if let (Some(src), false) = (src, others.is_empty()) {
+                h.update(b"sprite-time/");
+                for at in others {
+                    feed_f64(h, at);
+                    let slt = lumit_core::time::layer_time(at, src.start_offset.0);
+                    feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
+                    if e.layer_source("sprite_layer").folds_effects() {
+                        feed_effect_stack(
+                            h,
+                            src.switches.fx,
+                            &src.effects,
+                            Some(src),
+                            comp,
+                            doc,
+                            at,
+                            slt,
+                            quality,
+                            stamper,
+                            visited,
+                            false,
+                        )?;
+                    }
+                }
+            }
+        }
         // An expression is read about its layer at this moment, as the builder
         // reads it. Without that it ran detached, so `time` and anything naming
         // a layer gave the same number on every frame, and the stale frame was
@@ -4523,12 +4558,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 40, which renamed every frame.
+        // Pinned under ALGO_VERSION 41, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                121_904_752_002_553_138_433_212_294_008_473_459_933,
-                81_906_824_575_257_275_316_757_728_574_062_438_238
+                281_550_345_377_222_538_289_195_346_547_981_092_131,
+                101_684_878_660_845_669_435_895_474_850_395_425_545
             )
         );
 

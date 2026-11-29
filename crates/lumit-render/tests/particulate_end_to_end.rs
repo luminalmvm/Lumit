@@ -421,3 +421,87 @@ fn a_collapsed_precomp_carries_its_particles_in_the_scene() {
     let moved = middle(100.0) - middle(0.0);
     assert!((moved - 100.0).abs() < 5.0, "they moved {moved} px of 100");
 }
+
+#[test]
+fn sprite_time_picks_the_frame_each_particle_shows() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let held = |red: f64, blue: f64| {
+        let key = |at: i64, value: f64| Keyframe {
+            time: Rational::new(at, 4).unwrap(),
+            value,
+            interp_in: SideInterp::Hold,
+            interp_out: SideInterp::Hold,
+        };
+        Property {
+            animation: Animation::Keyframed(vec![key(0, red), key(1, blue)]),
+            extra: Default::default(),
+        }
+    };
+    let mut fill = lumit_core::fx::builtins::instantiate("fill").unwrap();
+    set(
+        &mut fill,
+        "colour",
+        EffectValue::Colour([
+            held(1.0, 0.0),
+            held(0.0, 0.0),
+            held(0.0, 1.0),
+            held(1.0, 1.0),
+        ]),
+    );
+    let mut render = |time: u32, frame: f64| {
+        let mut fx = default_particulate();
+        for (id, v) in [
+            ("mode", EffectValue::Choice(1)),
+            ("sprite_time", EffectValue::Choice(time)),
+            ("sprite_frame", f(frame)),
+            ("composite_on_original", EffectValue::Bool(false)),
+            ("direction", f(0.0)),
+            ("spread", f(0.0)),
+            ("initial_speed", f(400.0)),
+            ("speed_jitter", f(0.0)),
+            ("turbulence_amount", f(0.0)),
+            ("drag", f(0.0)),
+            ("emit_rate", f(60.0)),
+            ("life", f(0.5)),
+            ("life_jitter", f(0.0)),
+            ("size", f(16.0)),
+            ("size_jitter", f(0.0)),
+        ] {
+            set(&mut fx, id, v);
+        }
+        let (doc, comp) = project(vec![fx]);
+        let mut doc = Arc::unwrap_or_clone(doc);
+        let c = doc.comp_mut(comp).unwrap();
+        let mut sprite = c.layers[0].clone();
+        sprite.id = Uuid::now_v7();
+        sprite.effects = vec![fill.clone()];
+        sprite.switches.visible = false;
+        let particles = &mut c.layers[0].effects[0];
+        set(
+            particles,
+            "sprite_layer",
+            EffectValue::Layer(Some(sprite.id)),
+        );
+        let mut source = particles.params[0].clone();
+        source.id = "sprite_layer_source".into();
+        source.value = EffectValue::Choice(2);
+        particles.params.push(source);
+        c.layers.push(sprite);
+        let (px, w, _) = r.render_rgba(&Arc::new(doc), comp, 60, 1.0).unwrap();
+        let at = |x: u32| {
+            let i = ((540 * w + x) * 4) as usize;
+            (px[i], px[i + 2])
+        };
+        let red = |(r, b): (u8, u8)| r > b.saturating_add(20);
+        let blue = |(r, b): (u8, u8)| b > r.saturating_add(20);
+        let (young, old) = (at(1000), at(1120));
+        (red(young), blue(young), red(old), blue(old))
+    };
+    assert_eq!(render(0, 0.0), (false, true, false, true), "Current time");
+    assert_eq!(render(1, 0.0), (true, false, false, true), "Play once");
+    assert_eq!(render(6, 0.0), (true, false, true, false), "Freeze frame");
+}

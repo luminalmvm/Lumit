@@ -136,6 +136,8 @@ pub const PARTICULATE_GROUPS: &[ParamGroup] = &[
             "sprite_shape",
             "sprite_star_points",
             "sprite_layer",
+            "sprite_time",
+            "sprite_frame",
             "streak_length",
             "particle_blend",
             "max_particles",
@@ -183,6 +185,31 @@ pub const PARTICULATE_ENABLED_WHEN: &[EnabledWhen] = &[
         param: "sprite_star_points",
         on: "sprite_shape",
         cond: EnabledCond::ChoiceIs(4),
+    },
+    EnabledWhen {
+        param: "sprite_time",
+        on: "mode",
+        cond: EnabledCond::ChoiceIs(1),
+    },
+    EnabledWhen {
+        param: "sprite_time",
+        on: "sprite_shape",
+        cond: EnabledCond::ChoiceIs(0),
+    },
+    EnabledWhen {
+        param: "sprite_frame",
+        on: "mode",
+        cond: EnabledCond::ChoiceIs(1),
+    },
+    EnabledWhen {
+        param: "sprite_frame",
+        on: "sprite_shape",
+        cond: EnabledCond::ChoiceIs(0),
+    },
+    EnabledWhen {
+        param: "sprite_frame",
+        on: "sprite_time",
+        cond: EnabledCond::ChoiceIs(6),
     },
     EnabledWhen {
         param: "streak_length",

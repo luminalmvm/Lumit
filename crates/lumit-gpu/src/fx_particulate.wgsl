@@ -159,6 +159,12 @@ struct Params {
     // Whether `curves` carries Colour over life's red, green, blue and alpha
     // tables after its two.
     ramp: u32,
+    _pad: u32,
+
+    sprite_time: u32,
+    sprite_count: u32,
+    sprite_cols: u32,
+    sprite_rate: f32,
 };
 
 const DRIVE_SPEED: u32 = 1u;
@@ -208,6 +214,7 @@ const DENSITY_TRIES: u32 = 16u;
 // Scatter's acceptance die, well clear of the per-particle draws above
 // and of the turbulence lattices below.
 const A_ACCEPT: u32 = 16u;
+const A_SPRITE_FRAME: u32 = 14u;
 
 // The turbulence lattices, matching `points::TURB_CHANNEL_X/Y/Z`.
 const TURB_X: u32 = 64u;
@@ -883,6 +890,7 @@ struct VsOut {
     @location(2) @interpolate(flat) colour: vec4<f32>,
     @location(3) @interpolate(flat) geom: vec4<f32>, // radius, edge, size, rotation
     @location(4) @interpolate(flat) stretch: vec2<f32>,
+    @location(5) @interpolate(flat) cell: u32,
 };
 
 // One particle as it is drawn: where, how big, which colour, and the quad that
@@ -983,6 +991,28 @@ fn pt_geo(ii: u32, head: vec2<f32>, tail: vec2<f32>, size: f32) -> Geo {
     return g;
 }
 
+fn pt_cell(ii: u32) -> u32 {
+    let n = dp.sprite_count;
+    if (dp.mode != MODE_SPRITE || n <= 1u) {
+        return 0u;
+    }
+    let cap = dp.cap;
+    let age = bitcast<f32>(dstream[r_age(cap) + ii]);
+    let life = bitcast<f32>(dstream[r_life(cap) + ii]);
+    let id = dstream[r_id(cap) + ii * 2u] ^ dstream[r_id(cap) + ii * 2u + 1u];
+    let r = nc_hash01(dp.seed, A_SPRITE_FRAME, bitcast<i32>(id), 0, 0);
+    var u = 0.0;
+    switch dp.sprite_time {
+        case 1u: { u = age * dp.sprite_rate; }
+        case 2u: { u = fract(age * dp.sprite_rate); }
+        case 3u: { u = select(0.0, age / life, life > 0.0); }
+        case 4u: { u = r; }
+        case 5u: { u = fract(r + age * dp.sprite_rate); }
+        default: { return 0u; }
+    }
+    return min(u32(clamp(u, 0.0, 1.0) * f32(n) + 1e-4), n - 1u);
+}
+
 // One instanced quad per live particle: a capsule's bounding box for a disc or
 // a streak, the sprite's own turned square for a sprite. Six vertices, two
 // triangles, no vertex buffer — everything is read out of the stream by index,
@@ -1052,6 +1082,7 @@ fn pt_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Vs
     out.colour = g.colour;
     out.geom = g.geom;
     out.stretch = g.stretch;
+    out.cell = pt_cell(ii);
     if (dp.probe_w != 0u) {
         // One whole pixel per point, by index, white if the point stood.
         let cell = vec2<f32>(f32(ii % dp.probe_w), f32(ii / dp.probe_w));
@@ -1094,17 +1125,19 @@ fn pt_seg_distance(q: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
 // == lumit_core::fx::points::sprite_tap. Four loads and three lerps rather than
 // a sampler call: a hardware sampler's filtering precision is the driver's
 // business, and this is compared against the CPU's own arithmetic.
-fn pt_sprite_tap(u: f32, v: f32) -> vec4<f32> {
+fn pt_sprite_tap(u: f32, v: f32, cell: u32) -> vec4<f32> {
     let last = vec2<f32>(max(dp.sprite_w - 1.0, 0.0), max(dp.sprite_h - 1.0, 0.0));
     let xy = clamp(vec2<f32>(u * dp.sprite_w - 0.5, v * dp.sprite_h - 0.5), vec2<f32>(0.0), last);
     let base = floor(xy);
     let f = xy - base;
     let i0 = vec2<i32>(base);
     let i1 = vec2<i32>(min(base + vec2<f32>(1.0), last));
-    let a = textureLoad(sprite, vec2<i32>(i0.x, i0.y), 0);
-    let b = textureLoad(sprite, vec2<i32>(i1.x, i0.y), 0);
-    let c = textureLoad(sprite, vec2<i32>(i0.x, i1.y), 0);
-    let d = textureLoad(sprite, vec2<i32>(i1.x, i1.y), 0);
+    let cols = max(dp.sprite_cols, 1u);
+    let o = vec2<i32>(i32(cell % cols) * i32(dp.sprite_w), i32(cell / cols) * i32(dp.sprite_h));
+    let a = textureLoad(sprite, vec2<i32>(i0.x, i0.y) + o, 0);
+    let b = textureLoad(sprite, vec2<i32>(i1.x, i0.y) + o, 0);
+    let c = textureLoad(sprite, vec2<i32>(i0.x, i1.y) + o, 0);
+    let d = textureLoad(sprite, vec2<i32>(i1.x, i1.y) + o, 0);
     let top = a + (b - a) * f.x;
     let bot = c + (d - c) * f.x;
     return top + (bot - top) * f.y;
@@ -1157,7 +1190,7 @@ fn pt_cover(q: vec2<f32>, v: VsOut) -> vec4<f32> {
             return vec4<f32>(0.0, 0.0, 0.0, 0.0);
         }
         // Both are premultiplied, so the tint is the plain product.
-        return pt_sprite_tap(at.x, at.y) * v.colour * cover;
+        return pt_sprite_tap(at.x, at.y, v.cell) * v.colour * cover;
     }
     if (v.stretch.x != 1.0 || v.stretch.y != 1.0) {
         // The ellipse of a stretched dot, measured in its own turned frame.
@@ -1299,7 +1332,7 @@ fn pt_prep(@builtin(global_invocation_id) gid: vec3<u32>) {
     prep[at] = vec4<f32>(g.head, g.tail);
     prep[at + 1u] = g.colour;
     prep[at + 2u] = g.geom;
-    prep[at + 3u] = vec4<f32>(g.stretch, 0.0, 0.0);
+    prep[at + 3u] = vec4<f32>(g.stretch, f32(pt_cell(i)), 0.0);
     prep[at + 4u] = bbox;
     let r = pt_rect(bbox);
     var n = 0u;
@@ -1536,6 +1569,7 @@ fn pt_tile(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) 
                 v.colour = prep[at + 1u];
                 v.geom = prep[at + 2u];
                 v.stretch = prep[at + 3u].xy;
+                v.cell = u32(prep[at + 3u].z);
                 let s = pt_cover(q, v);
                 if (s.a > 0.0 || s.r > 0.0 || s.g > 0.0 || s.b > 0.0) {
                     acc = pt_blend_over(dp.blend, acc, s);

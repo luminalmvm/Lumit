@@ -374,17 +374,11 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("height", f(500.0)),
             ("initial_speed", f(220.0)),
         ],
-        // The physical flare, driven hard and pointed at a bright part of the
-        // plate: the ghost train only reads at figure size if the light is
-        // strong and off to one side, and an area source gives the ghosts a
-        // shape rather than a row of dots.
         "lens_flare" => vec![
             ("source_type", choice(0)),
             ("light_x", f(1420.0)),
             ("light_y", f(240.0)),
             ("intensity", f(3.5)),
-            ("source_width", f(120.0)),
-            ("source_height", f(120.0)),
         ],
         // The light on its own would leave the plate behind, so the plate
         // stays under it, and the line runs across the frame on a slant.

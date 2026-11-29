@@ -35,7 +35,7 @@ use walk::Walk;
 
 pub(crate) mod fx_key;
 pub(crate) mod kept_raster;
-mod raster_scale;
+pub(crate) mod raster_scale;
 pub(crate) mod shading;
 
 /// One layer's source pixels ready for a draw: `(rgba, tex_w, tex_h, natural
@@ -1692,6 +1692,7 @@ pub fn late_clone_pictures(
             values: &[],
             rebuild: false,
             seen_through: None,
+            magnified: 1.0,
         },
         Some(&mut probe),
     );
@@ -1728,6 +1729,7 @@ fn comp_walk(
     let clone_number = with.clone;
     let seen = with.seen_through.filter(|_| spliced).unwrap_or_else(|| {
         raster_scale::Seen::own(crate::track::camera_pose(doc, comp, t_comp), comp)
+            .magnified(with.magnified)
     });
     let seen_through = seen.camera;
     let inner = Walk {
@@ -1735,6 +1737,7 @@ fn comp_walk(
         values: &[],
         rebuild: with.rebuild,
         seen_through: Some(seen),
+        magnified: with.magnified,
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
     // copy is never named and never served from the nested store.
@@ -2075,6 +2078,7 @@ fn comp_walk(
         audio: &audio,
         pixels_for: &pixels_for,
         clone: clone_number,
+        magnified: with.magnified,
     };
 
     // The values a Precomp layer of a node graph hands the graph's Inputs
@@ -3285,6 +3289,7 @@ fn comp_walk(
                                 values: &[],
                                 rebuild: with.rebuild,
                                 seen_through: None,
+                                magnified: with.magnified,
                             },
                             Some(&mut probe),
                         );
@@ -3447,7 +3452,20 @@ fn comp_walk(
                     // An effect with several layer rows hands them over as one
                     // list in row order, so it is still one slot for one op.
                     if schema.layer_inputs().nth(1).is_some() {
-                        LayerInputDraw::Several(schema.layer_inputs().map(slot).collect())
+                        let mut list = schema.layer_inputs().map(slot).collect();
+                        if e.effect.match_name == "particulate" {
+                            moments::sprite_pictures(
+                                doc,
+                                comp,
+                                (t_comp, frame_t),
+                                frame_pixels,
+                                &visited_path,
+                                (clone_number, with.rebuild),
+                                (owner, e),
+                                &mut list,
+                            );
+                        }
+                        LayerInputDraw::Several(list)
                     } else {
                         slot(param)
                     }
@@ -3631,6 +3649,7 @@ fn comp_walk(
                     paint: Vec::new(),
                     paint_time: t_comp,
                     flow: None,
+                    scale: 1.0,
                 },
                 natural_size: (w, h),
                 position: (w * 0.5, h * 0.5),
@@ -4100,6 +4119,7 @@ fn comp_walk(
                             paint: Vec::new(),
                             paint_time: lt,
                             flow: None,
+                            scale: 1.0,
                         },
                         (nested.width as f32, nested.height as f32),
                     ))
@@ -4273,6 +4293,8 @@ fn comp_walk(
                     continue;
                 }
                 visited.push(*nested_id);
+                let world = world_placement(comp, layer, t_comp, context.clone());
+                let (scale, gain) = seen.nested(world, layer.switches.three_d, nested);
                 // A placed node graph with its own Input values (§5.3) is
                 // lowered under them rather than under its defaults, by the
                 // nested comp's own walk.
@@ -4300,6 +4322,7 @@ fn comp_walk(
                     false,
                     Walk {
                         values: &values,
+                        magnified: gain,
                         ..inner
                     },
                     None,
@@ -4374,6 +4397,7 @@ fn comp_walk(
                             Walk {
                                 rebuild: true,
                                 values: &values,
+                                magnified: gain,
                                 ..inner
                             },
                             None,
@@ -4409,6 +4433,7 @@ fn comp_walk(
                         Walk {
                             rebuild: true,
                             values: &values,
+                            magnified: gain,
                             ..inner
                         },
                         None,
@@ -4458,6 +4483,7 @@ fn comp_walk(
                         // on that layer reads.
                         paint_time: lt,
                         flow,
+                        scale,
                     },
                     (nested.width as f32, nested.height as f32),
                 )
@@ -5309,6 +5335,7 @@ struct GraphLower<'a> {
     /// Which copy of how many the walk is rendered as, for a Clone index box
     /// in the graph and for every comp the graph reads.
     clone: (u32, u32),
+    magnified: f32,
 }
 
 impl GraphLower<'_> {
@@ -5922,6 +5949,7 @@ impl GraphLower<'_> {
                             values: &[],
                             rebuild: false,
                             seen_through: None,
+                            magnified: self.magnified,
                         },
                         None,
                     ),
@@ -5943,6 +5971,7 @@ impl GraphLower<'_> {
                         paint: Vec::new(),
                         paint_time: self.t,
                         flow: None,
+                        scale: 1.0,
                     },
                     (nested.width as f32, nested.height as f32),
                 )
@@ -6012,6 +6041,7 @@ impl GraphLower<'_> {
                 values: &[],
                 rebuild: false,
                 seen_through: None,
+                magnified: self.magnified,
             },
             None,
         );
@@ -6541,6 +6571,7 @@ fn below_draws_cloned(
             values: &[],
             rebuild: true,
             seen_through: None,
+            magnified: 1.0,
         },
         None,
     );
@@ -8624,7 +8655,7 @@ mod render_below_at_tests {
                 0.5,
                 crate::plan::Quality::default(),
                 &probes,
-                Some(&|_, _, _, _| held),
+                Some(&|_, _, _, _, _| held),
             )
         };
         let rebuilds = |comp: &Composition| -> Vec<(i32, Option<(i32, FlowWant)>)> {
@@ -8701,6 +8732,53 @@ mod render_below_at_tests {
                 "echo {k} at {offset}, not {want}"
             );
         }
+    }
+
+    #[test]
+    fn a_magnified_precomp_is_held_by_the_scale_it_is_drawn_at() {
+        use lumit_core::model::ProjectItem;
+        let mut doc = Document::new();
+        let (footage, probes) = clip(&mut doc);
+        let footage_id = footage.id;
+        let nested = comp_with(10, vec![footage]);
+        let nested_id = nested.id;
+        doc.items.push(ProjectItem::Composition(nested));
+        let precomp = |percent: f64| {
+            let mut l = text_layer(0.0);
+            l.kind = LayerKind::Precomp { comp: nested_id };
+            l.transform.scale_x = Property::fixed(percent);
+            l.transform.scale_y = Property::fixed(percent);
+            comp_with(10, vec![l])
+        };
+        let shared = Arc::new(doc.clone());
+        let asked = std::cell::RefCell::new(Vec::new());
+        let held = |_: &Arc<Document>,
+                    _: &Composition,
+                    _: f64,
+                    _: Option<&lumit_core::model::EffectInstance>,
+                    chain: &[f32]| {
+            asked.replace(chain.to_vec());
+            chain.iter().fold(1.0, |s, k| s * k) == 1.0
+        };
+        let plan = |comp: &Composition| {
+            let q = crate::plan::Quality::default();
+            crate::plan::plan_comp_frame_held(&shared, comp, 0.5, q, &probes, Some(&held))
+        };
+        assert!(plan(&precomp(100.0)).is_empty(), "held at its own size");
+
+        let big = precomp(300.0);
+        let jobs = plan(&big);
+        assert!(
+            jobs.iter().any(|j| j.layer == footage_id),
+            "not held at 300%"
+        );
+        let pixels: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
+        let draws = build_comp_draws(&shared, &big, 0.5, &pixels, &mut vec![big.id]);
+        let DrawSource::Nested { scale, .. } = draws[0].source else {
+            panic!("the Precomp draws its comp");
+        };
+        assert!(scale >= 3.0);
+        assert_eq!(*asked.borrow(), vec![scale]);
     }
 
     #[test]

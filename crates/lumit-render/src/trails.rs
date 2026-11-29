@@ -20,7 +20,8 @@ use lumit_core::fx::points::trails::Trails;
 use lumit_core::fx::points::{Projection, RenderMode};
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::LayerKind;
-use lumit_gpu::fx::points_draw::{DrawPoint, FieldTest, PointsDrawOp};
+use lumit_gpu::fx::points_draw::{DrawPoint, FieldTest, PointsDrawOp, SpriteFit};
+use lumit_gpu::fx::sprite_atlas::SpriteFrames;
 use lumit_gpu::fx::stylise::TransformOp;
 use lumit_gpu::fx::temporal::EchoOp;
 use lumit_gpu::fx::FxEngine;
@@ -68,15 +69,40 @@ pub(crate) fn with_sprites(mut d: CompLayerDraw) -> CompLayerDraw {
         let Some(at) = schema.layer_inputs().position(|row| row == "sprite_layer") else {
             continue;
         };
-        let sprite = match d.dof_inputs.get(picture) {
-            Some(LayerInputDraw::Several(list)) => list.get(at),
-            one => one.filter(|_| at == 0),
-        };
+        let rows = schema.layer_inputs().count();
+        let sprites: Vec<&DofInputDraw> = match d.dof_inputs.get(picture) {
+            Some(LayerInputDraw::Several(list)) => list
+                .get(at)
+                .into_iter()
+                .chain(list.get(rows..).into_iter().flatten())
+                .collect::<Vec<_>>(),
+            one => one.filter(|_| at == 0).into_iter().collect(),
+        }
+        .into_iter()
+        .filter_map(|s| match s {
+            LayerInputDraw::Layer(input) => Some(input),
+            _ => None,
+        })
+        .collect();
         let trails = d.points_schedules.get_mut(carried);
-        if let (Some(LayerInputDraw::Layer(input)), Some(trails)) =
-            (sprite, trails.and_then(|s| s.trails.as_mut()))
+        if let (false, Some(trails)) = (sprites.is_empty(), trails.and_then(|s| s.trails.as_mut()))
         {
-            trails.sprite = sprite_name(input);
+            trails.sprite = match sprites.as_slice() {
+                [one] => sprite_name(one),
+                many => many
+                    .iter()
+                    .map(|s| sprite_name(s))
+                    .collect::<Option<Vec<u128>>>()
+                    .map(|names| {
+                        let mut h = blake3::Hasher::new();
+                        for n in names {
+                            h.update(&n.to_le_bytes());
+                        }
+                        let mut out = [0u8; 16];
+                        out.copy_from_slice(&h.finalize().as_bytes()[..16]);
+                        u128::from_le_bytes(out)
+                    }),
+            };
         }
     }
     d
@@ -332,7 +358,7 @@ fn one(
     h: u32,
     before: Option<&Tex>,
     f: &Frame,
-    sprite: Option<&Tex>,
+    (sprite, frames): (Option<&Tex>, SpriteFrames),
 ) -> Tex {
     let base = match (before, f.carry) {
         (Some(b), Some((opacity, m, off))) => fx.transform(
@@ -351,22 +377,27 @@ fn one(
         ),
         _ => blank(fx, ctx, like, w, h),
     };
-    let out = fx.points_draw(
+    let out = fx.points_draw_runs(
         ctx,
         &base,
         w,
         h,
-        None,
-        &PointsDrawOp {
-            points: &f.points,
-            feather: f.feather,
-            mix: 1.0,
-            projection: f.projection,
-            field: FieldTest::None,
-            seed: f.seed,
-            mode: u32::from(sprite.is_some()),
-            sprite,
-        },
+        &[(
+            PointsDrawOp {
+                points: &f.points,
+                feather: f.feather,
+                mix: 1.0,
+                projection: f.projection,
+                field: FieldTest::None,
+                seed: f.seed,
+                mode: u32::from(sprite.is_some()),
+                sprite,
+            },
+            SpriteFit {
+                frames,
+                ..Default::default()
+            },
+        )],
     );
     ctx.recycle(base);
     out
@@ -406,15 +437,20 @@ pub(crate) fn draw(
         .saturating_sub(lumit_core::fx::points::MAX_SCAN_FRAMES)
         .max(0);
     let streak = style.mode == RenderMode::Streak;
-    let sprite = <P as EffectMetadata>::SCHEMA
-        .layer_inputs()
-        .position(|row| row == "sprite_layer")
-        .and_then(|at| aux.layer_inputs().get(at)?.as_ref().map(|l| &l.tex))
-        .filter(|_| style.mode == RenderMode::Sprite);
     // A ready-made Sprite shape stands in for the layer, and names the walk by
     // which shape it is.
     let (preset, ready_made) = crate::gpufx_particulate::Particulate::preset_sprite(fx, ctx, p);
-    let sprite = if ready_made { preset.as_ref() } else { sprite };
+    let pictures = if ready_made || style.mode != RenderMode::Sprite {
+        Vec::new()
+    } else {
+        crate::gpufx_particulate::sprite_pictures(aux)
+    };
+    let (atlas, frames) = crate::gpufx_particulate::sprite_atlas(fx, ctx, &pictures, p);
+    let sprite = if ready_made {
+        preset.as_ref()
+    } else {
+        atlas.as_ref().or(pictures.first().copied())
+    };
     let preset_name = ready_made.then_some([inst.sprite_shape, inst.sprite_star_points as u32]);
     // A walk that started late is not the walk from the in point. Every frame
     // is stamped with the sprite as it is now, so a sprite walk is named by
@@ -478,7 +514,16 @@ pub(crate) fn draw(
         let Some(made) = frame_at(trails, effect, k as f64 * dt, dt, px_scale, streak) else {
             break;
         };
-        let next = one(fx, ctx, input, w, h, picture.as_ref(), &made, sprite);
+        let next = one(
+            fx,
+            ctx,
+            input,
+            w,
+            h,
+            picture.as_ref(),
+            &made,
+            (sprite, frames),
+        );
         if let Some(old) = picture.take().filter(|_| !held) {
             ctx.recycle(old);
         }
@@ -505,22 +550,27 @@ pub(crate) fn draw(
     };
     if t - target as f64 * dt > 1e-9 {
         if let Some(made) = frame_at(trails, effect, t, dt, px_scale, streak) {
-            let over = fx.points_draw(
+            let over = fx.points_draw_runs(
                 ctx,
                 &shown,
                 w,
                 h,
-                None,
-                &PointsDrawOp {
-                    points: &made.points,
-                    feather: made.feather,
-                    mix: 1.0,
-                    projection: made.projection,
-                    field: FieldTest::None,
-                    seed: made.seed,
-                    mode: u32::from(sprite.is_some()),
-                    sprite,
-                },
+                &[(
+                    PointsDrawOp {
+                        points: &made.points,
+                        feather: made.feather,
+                        mix: 1.0,
+                        projection: made.projection,
+                        field: FieldTest::None,
+                        seed: made.seed,
+                        mode: u32::from(sprite.is_some()),
+                        sprite,
+                    },
+                    SpriteFit {
+                        frames,
+                        ..Default::default()
+                    },
+                )],
             );
             if !held {
                 ctx.recycle(shown);
@@ -548,6 +598,9 @@ pub(crate) fn draw(
     );
     if !held {
         ctx.recycle(shown);
+    }
+    if let Some(atlas) = atlas {
+        ctx.recycle(atlas);
     }
     out
 }

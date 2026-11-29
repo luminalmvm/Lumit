@@ -22,6 +22,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+
 import 'account.dart';
 import 'relay_door.dart';
 
@@ -91,6 +93,56 @@ Future<Uint8List> _whole(HttpClientResponse answer, int limit) async {
 class _Refused implements Exception {
   final String code;
   const _Refused(this.code);
+}
+
+Uint8List Function(Uint8List) _withinMessageLimit() {
+  final head = <int>[];
+  var skip = 0, message = 0;
+  return (chunk) {
+    for (var at = 0; at < chunk.length;) {
+      if (skip > 0) {
+        final some = min(skip, chunk.length - at);
+        skip -= some;
+        at += some;
+        continue;
+      }
+      head.add(chunk[at++]);
+      if (head.length < 2) continue;
+      final short = head[1] & 0x7f;
+      final wide = short == 126 ? 2 : (short == 127 ? 8 : 0);
+      if (head.length < 2 + wide) continue;
+      final length = wide == 0
+          ? short
+          : head.skip(2).fold(0, (n, byte) => n << 8 | byte);
+      final control = head[0] & 0x08 != 0;
+      if (!control) {
+        if (length < 0 || length > _messageLimit - message) {
+          throw const WebSocketException('too_large');
+        }
+        message = head[0] & 0x80 == 0 ? message + length : 0;
+      }
+      skip = length;
+      head.clear();
+    }
+    return chunk;
+  };
+}
+
+class _CappedSocket extends StreamView<Uint8List> implements Socket {
+  final Socket socket;
+  _CappedSocket(this.socket) : super(socket.map(_withinMessageLimit()));
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => socket.addStream(stream);
+
+  @override
+  Future<void> close() => socket.close();
+
+  @override
+  void destroy() => socket.destroy();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class OnlineDoor {
@@ -567,27 +619,39 @@ class _Caller {
     if (payload.length != 8) throw const _Refused('malformed');
     final at = door._at(id, '/live',
         {'token': token, 'after': '${_u64(payload, 0)}', 'name': name});
-    final WebSocket socket;
+    final key =
+        base64.encode([for (var i = 0; i < 16; i++) _random.nextInt(256)]);
+    final accept = base64.encode(sha1
+        .convert(ascii.encode('${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11'))
+        .bytes);
+    HttpClientRequest? request;
+    final HttpClientResponse answer;
+    final Socket line;
     try {
-      // Nothing is squeezed on the way: what goes down it is sealed, and
-      // sealed bytes do not get any smaller.
-      final opening = WebSocket.connect(
-          '${at.replace(scheme: at.scheme == 'http' ? 'ws' : 'wss')}',
-          headers: await door._headers(access),
-          compression: CompressionOptions.compressionOff);
-      socket = await opening.timeout(_patience, onTimeout: () {
-        // Given up on. If it opens after all it would sit at the server as
-        // someone who is not there, so it is closed when it does.
-        opening.then((opened) => opened.close()).ignore();
-        throw TimeoutException(null);
+      request = await door._open('GET', at, access, more: {
+        HttpHeaders.connectionHeader: 'Upgrade',
+        HttpHeaders.upgradeHeader: 'websocket',
+        HttpHeaders.cacheControlHeader: 'no-cache',
+        'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': key,
       });
-    } on WebSocketException catch (e) {
-      // The server answered and would not open one. No project by that
-      // name and the wrong access are the same answer.
-      return fail(e.httpStatusCode == 404 ? 'not_found' : 'unknown');
+      answer = await request.close().timeout(_patience);
+      line = await answer.detachSocket();
     } catch (_) {
+      request?.abort();
       return fail('offline');
     }
+    if (answer.statusCode != HttpStatus.switchingProtocols ||
+        answer.headers.value('sec-websocket-accept') != accept) {
+      // The server answered and would not open one. No project by that
+      // name and the wrong access are the same answer.
+      line.destroy();
+      return fail(answer.statusCode == 404 ? 'not_found' : 'unknown');
+    }
+    // Nothing is squeezed on the way: what goes down it is sealed, and
+    // sealed bytes do not get any smaller.
+    final socket = WebSocket.fromUpgradedSocket(_CappedSocket(line),
+        serverSide: false, compression: CompressionOptions.compressionOff);
     socket.pingInterval = _alive;
     final heard = StreamIterator<dynamic>(socket);
     // What goes to the server. Its sink takes one stream at a time and says
@@ -627,11 +691,7 @@ class _Caller {
       while (await heard.moveNext()) {
         final message = heard.current;
         if (message is! Uint8List) continue;
-        if (message.isEmpty ||
-            message.length > _messageLimit ||
-            message[0] >= _create) {
-          return;
-        }
+        if (message.isEmpty || message[0] >= _create) return;
         if (message[0] != _entryBlob) {
           await say(message[0], Uint8List.sublistView(message, 1));
           continue;

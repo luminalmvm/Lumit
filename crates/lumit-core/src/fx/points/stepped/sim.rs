@@ -48,6 +48,8 @@ pub const LOOK_ROWS: &[&str] = &[
     "sprite_layer",
     "sprite_shape",
     "sprite_star_points",
+    "sprite_time",
+    "sprite_frame",
     "streak_length",
     "particle_blend",
     "mix",

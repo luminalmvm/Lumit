@@ -6361,6 +6361,26 @@
   "@fxSpriteShape": {
     "description": "Effect controls — a menu on Particulate: stamp the Sprite layer, or a ready-made shape (Circle, Square, Triangle, Star, Cloudy)."
   },
+  "fxSpriteTime": "Sprite time",
+  "@fxSpriteTime": {
+    "description": "Effect controls — a menu on Particulate: which frame of the Sprite layer each particle shows."
+  },
+  "fxSpriteFrame": "Sprite frame",
+  "@fxSpriteFrame": {
+    "description": "Effect controls — a control on Particulate: the frame of the Sprite layer every particle holds when Sprite time is Freeze frame, counted from its first frame."
+  },
+  "fxCurrentTime": "Current time",
+  "@fxCurrentTime": {
+    "description": "Effect controls — a Sprite time option on Particulate: every particle shows the Sprite layer as it is at the playhead."
+  },
+  "fxRandomStill": "Random still",
+  "@fxRandomStill": {
+    "description": "Effect controls — a Sprite time option on Particulate: each particle holds a frame of the Sprite layer picked at random."
+  },
+  "fxRandomLoop": "Random loop",
+  "@fxRandomLoop": {
+    "description": "Effect controls — a Sprite time option on Particulate: each particle loops the Sprite layer from a point picked at random."
+  },
   "fxCloudy": "Cloudy",
   "@fxCloudy": {
     "description": "Effect controls — a Sprite shape option on Particulate: a soft, billowing puff. Also effect controls — a Fractal type option on Fractal noise."

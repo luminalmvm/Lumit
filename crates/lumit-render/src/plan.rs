@@ -193,6 +193,7 @@ pub type HeldNested<'a> = &'a dyn Fn(
     &Composition,
     f64,
     Option<&lumit_core::model::EffectInstance>,
+    &[f32],
 ) -> bool;
 
 pub struct PlanContext<'a> {
@@ -214,6 +215,9 @@ pub struct PlanContext<'a> {
     /// yes to until the frame is realised (`FxCache::pin_nested`), or a yes
     /// here becomes a nested comp realised from no pixels.
     pub held: Option<HeldNested<'a>>,
+    pub(crate) seen_through: Option<crate::build::raster_scale::Seen>,
+    pub(crate) magnified: f32,
+    pub(crate) chain: &'a [f32],
 }
 
 /// The neighbour frames a Precomp or adjustment layer's stack reads at layer
@@ -283,6 +287,16 @@ fn clone_moments_of(
             .into_iter()
             .filter(|(_, at)| at.to_bits() != t.to_bits())
             .collect();
+    }
+    if e.effect.match_name == "particulate" {
+        return lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt)
+            .map_or_else(Vec::new, |plan| {
+                plan.times
+                    .into_iter()
+                    .filter(|at| at.to_bits() != t.to_bits())
+                    .map(|at| (plan.layer, at))
+                    .collect()
+            });
     }
     if e.effect.match_name != "clone_to_points" {
         return Vec::new();
@@ -357,6 +371,7 @@ pub fn collect_comp_jobs(
         quality,
         probes,
         held,
+        ..
     } = *ctx;
     // **A node graph composition** (docs/impl/node-graph-comp.md §2.1). It has
     // no layers, so the walk below would find nothing: what it has is Read
@@ -367,6 +382,13 @@ pub fn collect_comp_jobs(
         collect_graph_jobs(ctx, comp, graph, t, moments, jobs, visited, false);
         return;
     }
+    let seen = held.and(shared).map(|shared| {
+        ctx.seen_through.filter(|_| spliced).unwrap_or_else(|| {
+            crate::build::raster_scale::Seen::own(crate::track::camera_pose(shared, comp, t), comp)
+                .magnified(ctx.magnified)
+        })
+    });
+    let mut read_in: Vec<Uuid> = Vec::new();
     let in_span =
         |l: &lumit_core::model::Layer| t >= l.in_point.0.to_f64() && t < l.out_point.0.to_f64();
     // Occlusion cull (docs/06 §1.1): the layers under a full-frame
@@ -528,6 +550,7 @@ pub fn collect_comp_jobs(
                 wanted.push(l.id);
             }
             if let Some(m) = &l.matte {
+                read_in.push(m.layer);
                 if !wanted.contains(&m.layer) {
                     wanted.push(m.layer);
                 }
@@ -539,6 +562,7 @@ pub fn collect_comp_jobs(
             for e in lumit_core::model_material::and_effects(l).filter(|e| e.enabled) {
                 for p in &e.params {
                     if let lumit_core::model::EffectValue::Layer(Some(id)) = p.value {
+                        read_in.push(id);
                         if !wanted.contains(&id) {
                             wanted.push(id);
                         }
@@ -774,9 +798,7 @@ pub fn collect_comp_jobs(
                     let within = placed.as_ref().map(|placed| PlanContext {
                         doc: placed,
                         shared: Some(placed),
-                        quality,
-                        probes,
-                        held,
+                        ..*ctx
                     });
                     let (ctx, doc) = match (&within, &placed) {
                         (Some(within), Some(placed)) => (within, &**placed),
@@ -793,7 +815,7 @@ pub fn collect_comp_jobs(
                     if sample_times[idx] == t
                         && held
                             .zip(placed.as_ref().or(shared))
-                            .is_some_and(|(held, read)| held(read, nested, st, None))
+                            .is_some_and(|(held, read)| held(read, nested, st, None, ctx.chain))
                     {
                         continue;
                     }
@@ -894,9 +916,7 @@ pub fn collect_comp_jobs(
                     let within = placed.as_ref().map(|placed| PlanContext {
                         doc: placed,
                         shared: Some(placed),
-                        quality,
-                        probes,
-                        held,
+                        ..*ctx
                     });
                     let (ctx, doc, nested) = match (&within, &placed) {
                         (Some(within), Some(placed)) => {
@@ -960,12 +980,44 @@ pub fn collect_comp_jobs(
                         }
                     }
                     nested_moments.extend(pair.map(|(_, b, _)| b));
+                    let mut inner = PlanContext { ..*ctx };
+                    let mut relative = None;
+                    if let Some((seen, shared)) = seen.zip(shared) {
+                        let context =
+                            std::sync::Arc::new(lumit_core::expression::ExpressionContext {
+                                document: std::sync::Arc::clone(shared),
+                                comp: Some(comp.id),
+                                layer: Some(layer.id),
+                                comp_time: t,
+                                current_depth: 0,
+                                inputs: None,
+                            });
+                        let world = crate::placement::world_placement(comp, layer, t, context);
+                        let three_d = layer.switches.three_d;
+                        if collapsed {
+                            inner.seen_through = Some(seen.within(world, three_d));
+                        } else {
+                            let (k, gain) = seen.nested(world, three_d, nested);
+                            if (k, gain) != (1.0, ctx.magnified)
+                                && (!live || read_in.contains(&layer.id))
+                            {
+                                inner.held = None;
+                            }
+                            (relative, inner.magnified) = (Some(k), gain);
+                        }
+                    }
+                    let chain: Vec<f32> = ctx.chain.iter().copied().chain(relative).collect();
+                    let inner = PlanContext {
+                        chain: &chain,
+                        ..inner
+                    };
                     // A rebuild at another moment is made from pixels, so a
                     // held frame only saves the decodes when there is none.
                     if live
                         && !collapsed
                         && nested_moments.is_empty()
-                        && held
+                        && inner
+                            .held
                             .zip(placed.as_ref().or(shared))
                             .is_some_and(|(held, read)| {
                                 // A template's copy is named by its document
@@ -973,13 +1025,21 @@ pub fn collect_comp_jobs(
                                 let inputs = layer.graph_inputs.as_ref().filter(|i| {
                                     lumit_core::fx::effects::template::comp_of(i).is_none()
                                 });
-                                held(read, nested, st, inputs)
+                                held(read, nested, st, inputs, inner.chain)
                             })
                     {
                         continue;
                     }
                     visited.push(*nested_id);
-                    collect_comp_jobs(ctx, nested, st, &nested_moments, jobs, visited, collapsed);
+                    collect_comp_jobs(
+                        &inner,
+                        nested,
+                        st,
+                        &nested_moments,
+                        jobs,
+                        visited,
+                        collapsed,
+                    );
                     visited.pop();
                 }
             }
@@ -1218,6 +1278,7 @@ fn collect_graph_jobs(
         quality,
         probes,
         held,
+        ..
     } = *ctx;
     // Only what the Output reaches is fetched, and a Switch whose Index the box
     // alone settles, the same at every moment, is followed down the socket it
@@ -1283,7 +1344,7 @@ fn collect_graph_jobs(
                 if moments.is_empty()
                     && held
                         .zip(shared)
-                        .is_some_and(|(held, read)| held(read, nested, t, None))
+                        .is_some_and(|(held, read)| held(read, nested, t, None, ctx.chain))
                 {
                     continue;
                 }
@@ -1445,6 +1506,9 @@ fn planned(
         quality,
         probes,
         held,
+        seen_through: None,
+        magnified: 1.0,
+        chain: &[],
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

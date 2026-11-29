@@ -158,6 +158,7 @@ void main() {
     void Function(int, bool)? onSelectKey,
     ValueChanged<KeyStretch>? onMoveKeys,
     void Function(int, Offset)? onKeyMenu,
+    VoidCallback? onGround,
   }) {
     frames ??= keys.length;
     return Directionality(
@@ -170,7 +171,14 @@ void main() {
           child: SizedBox(
             width: laneWidth,
             height: 16,
-            child: KeyLane(
+            child: Stack(children: [
+              Positioned.fill(
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (_) => onGround?.call(),
+                ),
+              ),
+              KeyLane(
               entry: _entry(),
               row: const FoldVolumeRow(depth: 2),
               rowId: rowId,
@@ -188,7 +196,8 @@ void main() {
               onKeyMenu: onKeyMenu ?? (_, __) {},
               onMoveKeys: onMoveKeys ?? (_) {},
               onChanged: () {},
-            ),
+              ),
+            ]),
           ),
         ),
       ),
@@ -238,6 +247,21 @@ void main() {
     await tester.pump();
     expect(selected, [100], reason: 'the drag should have taken key 100');
     expect(moved, isNotNull, reason: 'the release should commit the travel');
+  });
+
+  testWidgets('the strip leaves the ground between keys to the marquee',
+      (tester) async {
+    var ground = 0;
+    await tester.pumpWidget(harness(
+      _bakedKeys(200),
+      frames: 2000,
+      onGround: () => ground++,
+    ));
+    final strip = find.byKey(const ValueKey<String>('tl-key-strip-$rowId'));
+    final axis = TimelineAxis(frames: 2000, width: laneWidth);
+    final origin = tester.getTopLeft(strip);
+    await tester.tapAt(origin + Offset(axis.xOf(1000), 8));
+    expect(ground, 1);
   });
 
   test('the painter walks the clip, not the comp', () {
