@@ -615,40 +615,56 @@ class KeyReadoutRow extends StatelessWidget {
         border: Border(top: BorderSide(color: t.hairline)),
       ),
       padding: const EdgeInsets.only(left: 10, right: 8),
-      child: Row(
-        children: [
-          Text(t.kickerCase(l10n.graphKeyKicker), style: t.kicker),
-          const SizedBox(width: 8),
-          Text(l10n.graphKeyFrame(frame),
-              style: t.mono.copyWith(fontSize: 10, color: t.textPrimary)),
-          const SizedBox(width: 8),
-          Text(keysNumberText(value),
-              style: t.mono.copyWith(fontSize: 10, color: t.textPrimary)),
-          if (graphChannelUnit(channel) case final String unit) ...[
-            const SizedBox(width: 3),
-            Text(unit, style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
-          ],
-          const Spacer(),
-          Text(t.kickerCase(l10n.graphEaseIn), style: t.kicker),
-          const SizedBox(width: 6),
-          _well(
-              'tl-graph-key-in',
-              (sideInfluence(key.interpIn) * 100).roundToDouble(),
-              (v) => _setInfluence(channel, index, false, v.toDouble())),
-          const SizedBox(width: 3),
-          Text(l10n.unitSymbolPercent,
-              style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
-          const SizedBox(width: 8),
-          Text(t.kickerCase(l10n.graphEaseOut), style: t.kicker),
-          const SizedBox(width: 6),
-          _well(
-              'tl-graph-key-out',
-              (sideInfluence(key.interpOut) * 100).roundToDouble(),
-              (v) => _setInfluence(channel, index, true, v.toDouble())),
-          const SizedBox(width: 3),
-          Text(l10n.unitSymbolPercent,
-              style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: box.maxWidth),
+            child: IntrinsicWidth(
+              child: Row(
+                children: [
+                  Text(t.kickerCase(l10n.graphKeyKicker), style: t.kicker),
+                  const SizedBox(width: 8),
+                  Text(l10n.graphKeyFrame(frame),
+                      style:
+                          t.mono.copyWith(fontSize: 10, color: t.textPrimary)),
+                  const SizedBox(width: 8),
+                  Text(keysNumberText(value),
+                      style:
+                          t.mono.copyWith(fontSize: 10, color: t.textPrimary)),
+                  if (graphChannelUnit(channel) case final String unit) ...[
+                    const SizedBox(width: 3),
+                    Text(unit,
+                        style:
+                            t.mono.copyWith(fontSize: 9, color: t.textMuted)),
+                  ],
+                  const Spacer(),
+                  Text(t.kickerCase(l10n.graphEaseIn), style: t.kicker),
+                  const SizedBox(width: 6),
+                  _well(
+                      'tl-graph-key-in',
+                      (sideInfluence(key.interpIn) * 100).roundToDouble(),
+                      (v) => _setInfluence(
+                          channel, index, false, v.toDouble())),
+                  const SizedBox(width: 3),
+                  Text(l10n.unitSymbolPercent,
+                      style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
+                  const SizedBox(width: 8),
+                  Text(t.kickerCase(l10n.graphEaseOut), style: t.kicker),
+                  const SizedBox(width: 6),
+                  _well(
+                      'tl-graph-key-out',
+                      (sideInfluence(key.interpOut) * 100).roundToDouble(),
+                      (v) =>
+                          _setInfluence(channel, index, true, v.toDouble())),
+                  const SizedBox(width: 3),
+                  Text(l10n.unitSymbolPercent,
+                      style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
