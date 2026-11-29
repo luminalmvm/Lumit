@@ -10,3 +10,4 @@ section below, and when the release note is written the lines move into it.
 - An adjustment layer now uses its blend mode, where it was always drawn as Normal. A project with a mode other than Normal on an adjustment layer will look different.
 - An expression on an effect's colour that reads its layer or comp now draws the colour its swatch shows, where it used to run without them.
 - Video footage is up to 3 codes brighter in its darks, where it was read too dark before. Anything matched by eye to dark footage may look slightly different.
+- A picture or video with an odd height is now read at its full height, where it was squeezed by a row. It is very slightly sharper.
