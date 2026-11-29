@@ -856,6 +856,9 @@ class BridgeTextDocument {
   final String? expression;
   final BridgeTextKeys? keys;
 
+  /// A number shown in place of the words. `text` and `keys` are kept.
+  final BridgeTextNumber? number;
+
   /// Pixel size at natural scale.
   final double size;
   final BridgeColourRgba fill;
@@ -882,6 +885,7 @@ class BridgeTextDocument {
     required this.text,
     this.expression,
     this.keys,
+    this.number,
     required this.size,
     required this.fill,
     this.path,
@@ -896,6 +900,7 @@ class BridgeTextDocument {
       text.hashCode ^
       expression.hashCode ^
       keys.hashCode ^
+      number.hashCode ^
       size.hashCode ^
       fill.hashCode ^
       path.hashCode ^
@@ -912,6 +917,7 @@ class BridgeTextDocument {
           text == other.text &&
           expression == other.expression &&
           keys == other.keys &&
+          number == other.number &&
           size == other.size &&
           fill == other.fill &&
           path == other.path &&

@@ -1,10 +1,12 @@
 //! Keyed words on a text layer: the words its keys point at, and the edits the
-//! Text row's stopwatch and box make. The engine works out the word at a time
-//! and where a key goes, so the row only shows and forwards.
+//! Text row's stopwatch and box make, and the number a layer can show instead.
+//! The engine works out the word at a time and where a key goes, so the row
+//! only shows and forwards.
 
 use flutter_rust_bridge::frb;
 use lumit_core::model::{LayerKind, TextDocument};
 use lumit_core::text::keys::TextKeys;
+use lumit_core::text::number::TextNumber;
 use lumit_core::time::Rational;
 
 use crate::api::{effect::BridgeScalar, layer::LayerReference, BridgeError};
@@ -55,6 +57,53 @@ pub(crate) fn write(
     })))
 }
 
+/// A number shown in place of the words. The engine prints it.
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeTextNumber {
+    /// On the composition's clock, like every other channel.
+    pub value: BridgeScalar,
+    pub decimals: u8,
+    pub prefix: String,
+    pub suffix: String,
+    /// A comma between thousands.
+    pub separator: bool,
+}
+
+#[frb(ignore)]
+pub(crate) fn read_number(
+    number: Option<&TextNumber>,
+    offset: Rational,
+) -> Option<BridgeTextNumber> {
+    number.map(|n| BridgeTextNumber {
+        value: BridgeScalar::read_at(&n.value, offset),
+        decimals: n.decimals,
+        prefix: n.prefix.clone(),
+        suffix: n.suffix.clone(),
+        separator: n.separator,
+    })
+}
+
+#[frb(ignore)]
+pub(crate) fn write_number(
+    number: Option<BridgeTextNumber>,
+    offset: Rational,
+) -> Result<Option<Box<TextNumber>>, BridgeError> {
+    let Some(n) = number else {
+        return Ok(None);
+    };
+    Ok(Some(Box::new(TextNumber {
+        value: lumit_core::anim::Property {
+            animation: n.value.animation_at(offset)?,
+            extra: serde_json::Map::new(),
+        },
+        decimals: n.decimals.min(10),
+        prefix: n.prefix,
+        suffix: n.suffix,
+        separator: n.separator,
+    })))
+}
+
 impl LayerReference {
     /// The text document and the layer time of comp frame `frame`.
     #[frb(ignore)]
@@ -88,14 +137,15 @@ impl LayerReference {
         })
     }
 
-    /// The words typed or keyed at comp frame `frame`. During a fade, the word
-    /// with more of the weight.
+    /// The words typed, keyed or counted at comp frame `frame`. During a fade,
+    /// the word with more of the weight.
     #[frb(sync)]
     pub fn text_at(&self, frame: i64) -> Result<String, BridgeError> {
         let (document, lt) = self.text_at_frame(frame)?;
-        Ok(match &document.keys {
-            Some(keys) => keys.word_at(lt.to_f64()).to_owned(),
-            None => document.text,
+        Ok(match (&document.number, &document.keys) {
+            (Some(number), _) => number.text_at(lt.to_f64()),
+            (None, Some(keys)) => keys.word_at(lt.to_f64()).to_owned(),
+            (None, None) => document.text,
         })
     }
 
@@ -130,6 +180,32 @@ impl LayerReference {
             return Ok(());
         };
         document.text = keys.stop(lt.to_f64());
+        self.put_text_document(document)
+    }
+
+    /// Number on: the words shown at comp frame `frame` become its value when
+    /// they read as one.
+    #[frb(sync)]
+    pub fn start_text_number(&self, frame: i64) -> Result<(), BridgeError> {
+        let (mut document, lt) = self.text_at_frame(frame)?;
+        if document.number.is_some() {
+            return Ok(());
+        }
+        let number = TextNumber::start(match &document.keys {
+            Some(keys) => keys.word_at(lt.to_f64()),
+            None => &document.text,
+        });
+        document.number = Some(Box::new(number));
+        self.put_text_document(document)
+    }
+
+    /// Number off: the words and their keys come back.
+    #[frb(sync)]
+    pub fn stop_text_number(&self) -> Result<(), BridgeError> {
+        let (mut document, _) = self.text_at_frame(0)?;
+        if document.number.take().is_none() {
+            return Ok(());
+        }
         self.put_text_document(document)
     }
 }

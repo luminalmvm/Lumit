@@ -2852,6 +2852,10 @@ pub struct TextDocument {
     /// as the style is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<Box<crate::text::keys::TextKeys>>,
+    /// A number shown in place of the words ([`crate::text::number`]). `text`
+    /// and `keys` are left alone, so turning it off gives the words back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<Box<crate::text::number::TextNumber>>,
     /// Pixel size at natural scale.
     pub size: f64,
     pub fill: LinearColour,
@@ -2911,15 +2915,18 @@ impl TextDocument {
         if let Some(captions) = &self.captions {
             return std::borrow::Cow::Owned(crate::captions::show::at(captions, &context).text);
         }
-        match (&self.expression, &self.keys) {
-            (Some(e), _) => match crate::expression::evaluate_text(e, Some(context)) {
+        match (&self.expression, &self.number, &self.keys) {
+            (Some(e), _, _) => match crate::expression::evaluate_text(e, Some(context)) {
                 Ok(words) => std::borrow::Cow::Owned(words),
                 Err(_) => std::borrow::Cow::Borrowed(&self.text),
             },
-            (None, Some(keys)) => {
+            (None, Some(n), _) => {
+                std::borrow::Cow::Owned(n.text_at(crate::text::keys::layer_time(&context)))
+            }
+            (None, None, Some(keys)) => {
                 std::borrow::Cow::Borrowed(keys.word_at(crate::text::keys::layer_time(&context)))
             }
-            (None, None) => std::borrow::Cow::Borrowed(&self.text),
+            (None, None, None) => std::borrow::Cow::Borrowed(&self.text),
         }
     }
 }
@@ -5222,6 +5229,7 @@ mod tests {
                 text: "m".into(),
                 expression: None,
                 keys: None,
+                number: None,
                 size: 12.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,

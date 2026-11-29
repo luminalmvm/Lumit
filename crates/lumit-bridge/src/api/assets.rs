@@ -42,6 +42,8 @@ pub struct BridgeTextDocument {
     /// restores what was typed.
     pub expression: Option<String>,
     pub keys: Option<crate::api::text_keys::BridgeTextKeys>,
+    /// A number shown in place of the words. `text` and `keys` are kept.
+    pub number: Option<crate::api::text_keys::BridgeTextNumber>,
     /// Pixel size at natural scale.
     pub size: f64,
     pub fill: BridgeColourRgba,
@@ -608,6 +610,7 @@ impl LayerReference {
             text: document.text,
             expression: document.expression,
             keys: crate::api::text_keys::read(document.keys.as_deref(), offset),
+            number: crate::api::text_keys::read_number(document.number.as_deref(), offset),
             size: document.size,
             fill: colour_of(document.fill),
             path: document.path,
@@ -1084,6 +1087,7 @@ pub(crate) fn text_document_of(
         // the one conversion, so every writer of a text document gets it.
         expression: document.expression.filter(|e| !e.trim().is_empty()),
         keys: crate::api::text_keys::write(document.keys, offset)?,
+        number: crate::api::text_keys::write_number(document.number, offset)?,
         size: document.size,
         fill: linear_of(document.fill),
         path: document.path,

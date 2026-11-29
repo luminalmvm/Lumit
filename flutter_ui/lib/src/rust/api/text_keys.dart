@@ -7,8 +7,8 @@ import '../frb_generated.dart';
 import 'effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `put_text_document`, `read`, `text_at_frame`, `write`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `put_text_document`, `read_number`, `read`, `text_at_frame`, `write_number`, `write`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// The words a text layer's keys point at, and the keys. Each key's value is
 /// a whole index into `words`. A held key switches the words at the next key,
@@ -34,4 +34,43 @@ class BridgeTextKeys {
           runtimeType == other.runtimeType &&
           words == other.words &&
           index == other.index;
+}
+
+/// A number shown in place of the words. The engine prints it.
+class BridgeTextNumber {
+  /// On the composition's clock, like every other channel.
+  final BridgeScalar value;
+  final int decimals;
+  final String prefix;
+  final String suffix;
+
+  /// A comma between thousands.
+  final bool separator;
+
+  const BridgeTextNumber({
+    required this.value,
+    required this.decimals,
+    required this.prefix,
+    required this.suffix,
+    required this.separator,
+  });
+
+  @override
+  int get hashCode =>
+      value.hashCode ^
+      decimals.hashCode ^
+      prefix.hashCode ^
+      suffix.hashCode ^
+      separator.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTextNumber &&
+          runtimeType == other.runtimeType &&
+          value == other.value &&
+          decimals == other.decimals &&
+          prefix == other.prefix &&
+          suffix == other.suffix &&
+          separator == other.separator;
 }
