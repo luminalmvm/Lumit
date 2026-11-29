@@ -254,7 +254,7 @@ impl Remote {
             lumit_share::remote::work(
                 job.job,
                 key,
-                job.near,
+                job.near.then_some(crate::api::share::LISTEN),
                 Some(lumit_share::CLOUD_RELAY),
                 end,
                 limits,

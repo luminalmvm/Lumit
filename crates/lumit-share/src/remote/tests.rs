@@ -1,5 +1,6 @@
 use super::*;
 use crate::bulk::News;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 struct Shelf {
@@ -95,7 +96,7 @@ fn a_file_reaches_the_worker_directly() {
     let worker = work(
         job,
         key(1),
-        true,
+        Some(Ipv4Addr::LOCALHOST.into()),
         None,
         worker_shelf.clone(),
         limits(),
@@ -154,7 +155,7 @@ fn the_export_comes_back_through_a_relay() {
     let bytes = file(&exported, 1 << 20);
     let (worker_said, events) = heard();
     let making = shelf(&root, "worker", vec![(job, exported)]);
-    let worker = work(job, key(2), false, Some(&relay), making, limits(), events).unwrap();
+    let worker = work(job, key(2), None, Some(&relay), making, limits(), events).unwrap();
     assert!(worker.addresses().is_empty());
 
     let sender_shelf = shelf(&root, "sender", Vec::new());
@@ -198,7 +199,7 @@ fn a_cut_link_comes_back_and_the_file_carries_on() {
     let worker = work(
         job,
         key(3),
-        true,
+        Some(Ipv4Addr::LOCALHOST.into()),
         None,
         worker_shelf.clone(),
         limits(),
@@ -264,7 +265,7 @@ fn the_wrong_key_never_links_and_tries_are_spaced() {
     let worker = work(
         job,
         key(4),
-        true,
+        Some(Ipv4Addr::LOCALHOST.into()),
         None,
         shelf(&root, "w", Vec::new()),
         limits(),
