@@ -6840,12 +6840,13 @@ fn pixels_at_moment<'a>(
         return None;
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-    let offset = crate::plan::moment_offset(t_comp, frame_t, dt);
     let mut out = None;
     // What this comp's clips are filed under: its layers, or the boxes of
-    // its node graph, whose Reads are keyed by their own ids.
-    let boxes = comp.graph.iter().flat_map(|g| &g.nodes).map(|n| n.id());
-    for id in comp.layers.iter().map(|l| l.id).chain(boxes) {
+    // its node graph and of the graphs in it, whose Reads are keyed by box.
+    let mut boxes = Vec::new();
+    graph_boxes::comp_boxes(doc, comp, &mut Vec::new(), &mut boxes);
+    for (id, dt) in comp.layers.iter().map(|l| (l.id, dt)).chain(boxes) {
+        let offset = crate::plan::moment_offset(t_comp, frame_t, dt);
         let Some(lp) = pixels_by_layer.get(&id).copied() else {
             continue;
         };
@@ -6867,7 +6868,7 @@ fn pixels_at_moment<'a>(
     // they are looked up by.
     for layer in &comp.layers {
         let mut boxes = Vec::new();
-        applied_boxes(doc, &layer.effects, &mut Vec::new(), &mut boxes);
+        graph_boxes::applied_boxes(doc, &layer.effects, &mut Vec::new(), &mut boxes);
         for (id, graph_dt) in boxes {
             let offset = crate::plan::moment_offset(
                 lumit_core::time::layer_time(t_comp, layer.start_offset.0),
@@ -7039,37 +7040,6 @@ fn without_gaps<'a>(
     out
 }
 
-/// Every box of the node graphs `effects` apply, graphs nested in them
-/// included, each with one frame of its own comp in seconds. A graph's Read
-/// of footage is filed under its box. `seen` stops a graph that applies
-/// itself.
-pub(crate) fn applied_boxes(
-    doc: &lumit_core::model::Document,
-    effects: &[lumit_core::model::EffectInstance],
-    seen: &mut Vec<Uuid>,
-    out: &mut Vec<(Uuid, f64)>,
-) {
-    for e in effects.iter().filter(|e| e.enabled) {
-        let Some(named) = lumit_core::fx::effects::node_graph::comp_of(e)
-            .filter(|id| !seen.contains(id))
-            .and_then(|id| doc.comp(id))
-        else {
-            continue;
-        };
-        let Some(graph) = named.graph.as_ref() else {
-            continue;
-        };
-        seen.push(named.id);
-        let dt = 1.0 / named.frame_rate.fps().max(1.0);
-        for node in &graph.nodes {
-            out.push((node.id(), dt));
-            if let lumit_core::comp_graph::GraphNode::Fx(inst) = node {
-                applied_boxes(doc, std::slice::from_ref(inst), seen, out);
-            }
-        }
-    }
-}
-
 /// Drop the neighbour frames and flow field a temporal effect reads, recursing
 /// into nested-comp draws — so a held/sub-frame re-render treats echo, flow
 /// motion blur and datamosh as stills and the preview matches export, which
@@ -7094,6 +7064,7 @@ mod audio_spectrum_levels;
 mod blending;
 mod energy_line_path;
 pub(crate) mod follow;
+pub(crate) mod graph_boxes;
 mod moments;
 pub(crate) mod motion_blur;
 mod puppet_warp;
@@ -8265,6 +8236,7 @@ mod render_below_at_tests {
                 }
                 _ => panic!("the graph reads a clip"),
             },
+            DrawSource::Nested { draws, .. } => clip_colour(draws),
             _ => panic!("a clip draws from decoded pixels"),
         }
     }
@@ -8278,8 +8250,8 @@ mod render_below_at_tests {
     // nested rebuild used to draw the clip inside from the one decode in
     // hand, so the plugin compared a frame with itself, saw no motion and
     // gave the picture back unchanged. The footage is tried on a footage
-    // layer, as a clip on a Sequence layer and read by a node graph, since
-    // each is planned by its own arm. The Sequence layer has an edit point
+    // layer, as a clip on a Sequence layer, read by a node graph and by one
+    // inside another, since each is planned by its own arm. The Sequence layer has an edit point
     // at this frame, so its frame before is another clip's footage, and it
     // is tried again with the plugin on the layer itself.
     #[test]
@@ -8345,6 +8317,17 @@ mod render_below_at_tests {
             exposed: Vec::new(),
             groups: Vec::new(),
         });
+        let mut over = graph.clone();
+        over.id = Uuid::now_v7();
+        if let Some(g) = over.graph.as_mut() {
+            let (id, custom_name) = (Uuid::now_v7(), None);
+            g.nodes[0] = GraphNode::Read {
+                id,
+                item: graph.id,
+                custom_name,
+            };
+            g.edges[0].from = id;
+        }
         let cases = [
             (
                 "a footage layer",
@@ -8354,6 +8337,7 @@ mod render_below_at_tests {
             ),
             ("a Sequence layer", cut.id, other, comp_with(10, vec![cut])),
             ("a node graph", read, item, graph),
+            ("a graph inside a graph", read, item, over),
         ]
         .map(|(what, clip_id, before, nested)| {
             let nested_id = nested.id;

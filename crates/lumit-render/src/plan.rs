@@ -508,11 +508,10 @@ pub fn collect_comp_jobs(
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
-    let graph_moments = |l: &lumit_core::model::Layer| -> Vec<f64> {
-        clone_moments
+    let graph_moments = |idx: usize, l: &lumit_core::model::Layer| -> Vec<f64> {
+        layer_moments[idx]
             .iter()
-            .filter(|(id, _)| *id == l.id)
-            .map(|(_, tau)| lumit_core::time::layer_time(*tau, l.start_offset.0))
+            .map(|tau| lumit_core::time::layer_time(*tau, l.start_offset.0))
             .collect()
     };
     for (idx, l) in comp.layers.iter().enumerate() {
@@ -581,7 +580,7 @@ pub fn collect_comp_jobs(
                     lumit_core::time::layer_time(t, l.start_offset.0),
                     l.start_offset.0,
                 );
-                nested_graph_jobs(ctx, e, lt, &graph_moments(l), jobs, visited);
+                nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
             }
         }
     }
@@ -599,7 +598,7 @@ pub fn collect_comp_jobs(
         }
         let lt = lumit_core::time::layer_time(t, l.start_offset.0);
         for e in l.effects.iter().filter(|e| e.enabled) {
-            nested_graph_jobs(ctx, e, lt, &graph_moments(l), jobs, visited);
+            nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
         }
     }
     // **And the same effect on a live group's header** (docs/impl/
@@ -1334,7 +1333,6 @@ fn collect_graph_jobs(
                 let Some(nested) = doc.comp(*nested_id) else {
                     continue;
                 };
-                let moments: &[f64] = if nested.graph.is_some() { &[] } else { moments };
                 // A held nested frame wants no decodes: the realiser will
                 // serve the texture and never look at the pixels. A rebuild
                 // at another moment is made from pixels, as a Precomp's is.
