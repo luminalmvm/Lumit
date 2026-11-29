@@ -5,6 +5,8 @@ sidebar:
   order: 10
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A text [animator](/use/text/#animators) can set each letter at a place of its own on a
 variable font's axes. Its selector says which letters, and how far.
 
@@ -15,6 +17,8 @@ and press `Enter`.
 
 **2. Pick a variable font.** In the [Text panel](/use/text/#style-it), tick **Variable fonts
 only** and choose a **Font** that lists **Weight** under **Variable font axes**.
+
+<Shot file="variable-font-axes-panel.webp" caption="The Text panel with Variable fonts only ticked and Bahnschrift chosen, with Weight and Width under Variable font axes." eager/>
 
 **3. Add an animator for the weight.** With the text layer selected, choose **Animation ▸
 Animate text ▸ Variable font axes ▸ Font axis Weight**. The axis starts where the font's
@@ -35,6 +39,8 @@ letters at the null's anchor point are heaviest, and the weight falls away to th
 200 pixels from it.
 
 **8. Set how far it reaches.** Change **Radius**.
+
+<Shot file="variable-font-axes-proximity.webp" caption="The animator in Effect controls: a Proximity selector with the null Sweep as its Target and Radius at 420, and Font axis Weight at 700." />
 
 **9. Key the start of the pass.** Select the null and press `P` in the Timeline. Drag the
 null to one end of the words in the Viewer and click the stopwatch on **Position**.
