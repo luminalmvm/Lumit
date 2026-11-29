@@ -3447,7 +3447,20 @@ fn comp_walk(
                     // An effect with several layer rows hands them over as one
                     // list in row order, so it is still one slot for one op.
                     if schema.layer_inputs().nth(1).is_some() {
-                        LayerInputDraw::Several(schema.layer_inputs().map(slot).collect())
+                        let mut list = schema.layer_inputs().map(slot).collect();
+                        if e.effect.match_name == "particulate" {
+                            moments::sprite_pictures(
+                                doc,
+                                comp,
+                                (t_comp, frame_t),
+                                frame_pixels,
+                                &visited_path,
+                                (clone_number, with.rebuild),
+                                (owner, e),
+                                &mut list,
+                            );
+                        }
+                        LayerInputDraw::Several(list)
                     } else {
                         slot(param)
                     }

@@ -114,6 +114,52 @@ pub(super) fn picture_at(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sprite_pictures(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    (t, frame_t): (f64, f64),
+    frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
+    visited: &[Uuid],
+    clone: ((u32, u32), bool),
+    (owner, e): (Uuid, &EffectInstance),
+    list: &mut Vec<LayerInputDraw>,
+) {
+    use lumit_core::fx::effects::particulate::{sprite_time, Particulate};
+    use lumit_core::fx::registry::EffectMetadata;
+    let lt = comp
+        .layers
+        .iter()
+        .find(|l| l.id == owner)
+        .map_or(t, |l| lumit_core::time::layer_time(t, l.start_offset.0));
+    let whole = doc.comp(comp.id).unwrap_or(comp);
+    let Some(plan) = sprite_time::planned(e, whole, t, lt) else {
+        return;
+    };
+    let row = "sprite_layer";
+    let picture = |at: f64| {
+        picture_at(
+            doc,
+            comp,
+            (at, frame_t),
+            frame_pixels,
+            visited,
+            clone,
+            (e, row),
+        )
+        .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
+    };
+    let mut times = plan.times.iter().copied();
+    let first = times.next().filter(|at| at.to_bits() != t.to_bits());
+    let at = <Particulate as EffectMetadata>::SCHEMA
+        .layer_inputs()
+        .position(|r| r == row);
+    if let (Some(first), Some(slot)) = (first, at.and_then(|at| list.get_mut(at))) {
+        *slot = picture(first);
+    }
+    list.extend(times.map(picture));
+}
+
 pub(super) fn plain_input(
     doc: &Document,
     layer: &lumit_core::model::Layer,

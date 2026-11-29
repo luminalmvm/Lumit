@@ -17214,6 +17214,33 @@
           "self_default": false
         },
         {
+          "id": "sprite_time",
+          "label": "Sprite time",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Current time",
+            "Play once",
+            "Loop",
+            "Stretch",
+            "Random still",
+            "Random loop",
+            "Freeze frame"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sprite_frame",
+          "label": "Sprite frame",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
           "id": "streak_length",
           "label": "Streak length",
           "kind": "float",
@@ -17526,6 +17553,8 @@
             "sprite_shape",
             "sprite_star_points",
             "sprite_layer",
+            "sprite_time",
+            "sprite_frame",
             "streak_length",
             "particle_blend",
             "max_particles"
@@ -17569,6 +17598,36 @@
           "on": "sprite_shape",
           "cond": "choice_is",
           "value": 4
+        },
+        {
+          "param": "sprite_time",
+          "on": "mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sprite_time",
+          "on": "sprite_shape",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sprite_frame",
+          "on": "mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sprite_frame",
+          "on": "sprite_shape",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sprite_frame",
+          "on": "sprite_time",
+          "cond": "choice_is",
+          "value": 6
         },
         {
           "param": "streak_length",

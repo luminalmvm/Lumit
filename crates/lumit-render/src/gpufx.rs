@@ -4780,7 +4780,7 @@ fn draw_points_tailed(
                 // The stream's `id` is the generator's own index, and it fits a
                 // word: a lattice and a candidate set are both bounded by the
                 // cap.
-                id: u32::try_from(s.id.get(i).copied().unwrap_or(0)).unwrap_or(u32::MAX),
+                id: s.id.get(i).map_or(0, |id| (id ^ (id >> 32)) as u32),
                 tail: tails.get(i).copied().unwrap_or(position),
                 // A capsule keeps its round ends, so only a dot is stretched.
                 stretch: if tails.get(i).is_some_and(|t| *t != position) {
@@ -4788,6 +4788,8 @@ fn draw_points_tailed(
                 } else {
                     s.stretch_of(i)
                 },
+                age: s.age.get(i).copied().unwrap_or(0.0),
+                life: s.life.get(i).copied().unwrap_or(0.0),
             }
         })
         .collect()
@@ -5369,6 +5371,7 @@ impl GpuEffect for CloneToPoints {
                         anchor: fit.anchor,
                         uv: fit.uv,
                         corner: fit.corner,
+                        ..Default::default()
                     },
                 ));
             }
@@ -5856,6 +5859,8 @@ fn stamp_box(
         id: 0,
         tail: centre,
         stretch: [1.0; 2],
+        age: 0.0,
+        life: 0.0,
     }];
     fx.points_draw_runs(
         ctx,
@@ -7266,6 +7271,7 @@ mod tests {
                 anchor: fit.anchor,
                 uv: fit.uv,
                 corner: fit.corner,
+                ..Default::default()
             },
         )];
         let out = fx.points_draw_runs(&ctx, &tex, w, h, &runs);

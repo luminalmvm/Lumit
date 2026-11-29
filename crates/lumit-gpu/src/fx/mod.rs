@@ -50,6 +50,7 @@ pub mod points_field;
 pub mod slices;
 pub mod smoke;
 pub mod split;
+pub mod sprite_atlas;
 pub mod sprite_flare;
 pub mod stabilise;
 pub mod stylise;
