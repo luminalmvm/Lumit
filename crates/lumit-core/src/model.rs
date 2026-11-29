@@ -3874,6 +3874,8 @@ pub struct AutoFolders {
     pub solids: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compositions: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub templates: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

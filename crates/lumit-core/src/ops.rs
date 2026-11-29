@@ -1107,6 +1107,7 @@ impl Op {
 pub enum AutoFolderKind {
     Solids,
     Compositions,
+    Templates,
 }
 
 #[must_use]
@@ -2675,6 +2676,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             let slot = match kind {
                 AutoFolderKind::Solids => &mut doc.auto_folders.solids,
                 AutoFolderKind::Compositions => &mut doc.auto_folders.compositions,
+                AutoFolderKind::Templates => &mut doc.auto_folders.templates,
             };
             let previous = std::mem::replace(slot, *folder);
             Ok(Op::SetAutoFolder {
