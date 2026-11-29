@@ -334,7 +334,7 @@ fn time_effects_follow_the_layers_own_motion() {
     assert_eq!(blurred.flow_below.len(), 1);
     let (offset, then, _, measure) = &blurred.flow_below[0];
     let full = lumit_core::fx::temporal::FlowWant::Full;
-    assert_eq!((*offset, *measure), (1, Some((1, full))));
+    assert_eq!((*offset, measure.clone()), (1, vec![(1, full)]));
     let next = 0.55 + 1.0 / 30.0;
     assert!((f64::from(then[0].position.0) - x_at(next)).abs() < 1e-3);
 

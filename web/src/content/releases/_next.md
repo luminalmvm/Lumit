@@ -14,3 +14,5 @@ section below, and when the release note is written the lines move into it.
 - A picture or video with an odd height is now read at its full height, where it was squeezed by a row. It is very slightly sharper.
 - Particulate in Sprite mode now holds the Sprite layer's last frame after that layer ends, and its first before it starts, where it used to draw discs.
 - A layer with no effects is no longer dimmed twice where it is part clear and the comp's lights, its shadows or the camera's depth of field reach it. Soft edges in those comps are a little brighter than before.
+- On an adjustment layer, Motion blur now works beside Datamosh or Denoise on the frames at a cut, where it did nothing, and Denoise beside Datamosh no longer averages in the shot before.
+- Footage in a node graph read or nested by another graph, or applied by a Node graph effect, now moves under Echo and the other effects that read other frames, where it held still.
