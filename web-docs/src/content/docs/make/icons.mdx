@@ -5,6 +5,8 @@ sidebar:
   order: 3
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 An icon set is a folder of SVG files, one per icon, each named after the icon it replaces.
 A set can replace one icon or all of them.
 
@@ -14,6 +16,10 @@ A set can replace one icon or all of them.
 Windows and `~/.config/lumit/icons` on macOS and Linux. A `razor.svg` in it replaces the
 Razor icon everywhere it appears. The row counts how many icons the folder replaces. Lumit
 reads the folder again when its window comes back to the front.
+
+<Shot file="icons-custom-row.webp" caption="Custom icons, reading 3 replaced over its folder." eager/>
+
+<Shot file="icons-custom-toolbar.webp" caption="The toolbar with Select, Pan and Zoom replaced."/>
 
 ## Drawing one
 

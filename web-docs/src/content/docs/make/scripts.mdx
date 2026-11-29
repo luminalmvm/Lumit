@@ -5,6 +5,8 @@ sidebar:
   order: 4
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A **script** is a JavaScript file that edits a project through Lumit's own commands. Running
 one, and what After Effects scripts can do, is in [Scripts](/use/scripts/).
 
@@ -57,6 +59,8 @@ lumit.comp.frame({ comp: comp.id, time: 18, out: "stripes.png" });
 **1. Save it as `stripes.js`** in the [Scripts folder](/use/scripts/#the-scripts-folder).
 
 **2. Choose File ▸ Scripts ▸ stripes.js.** The whole run is one undo step.
+
+<Shot file="make-scripts-stripes.webp" caption="The Stripes composition after the run, with five layers and their opacity keys." eager/>
 
 **3. Or run it from the command line**, with no window:
 
