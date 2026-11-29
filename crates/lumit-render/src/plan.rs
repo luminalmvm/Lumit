@@ -28,6 +28,7 @@ use lumit_core::fx::temporal::{flow_fields_on, FlowWant};
 use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
 use uuid::Uuid;
+pub(crate) mod comp_clips;
 mod media_source;
 pub(crate) mod puppet_reference;
 mod synthesis_key;
@@ -778,57 +779,22 @@ pub fn collect_comp_jobs(
                     .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
                     .collect();
                 let shown = lumit_core::sequence::shown_at(clips, lt);
-                let (first, second) = match shown {
-                    Shown::Nothing => (None, None),
-                    Shown::One { clip, .. } => (Some(clip), None),
+                let showing = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
+                    Shown::Nothing => [None, None],
+                    Shown::One { clip, .. } => [Some(clip), None],
                     Shown::Two {
                         outgoing, incoming, ..
-                    } => (Some(outgoing), Some(incoming)),
+                    } => [Some(outgoing), Some(incoming)],
                 };
-                for clip in first.into_iter().chain(second) {
-                    let ClipSource::Comp(nested_id) = clip.source else {
-                        continue;
-                    };
-                    // A clip that is a copy of a graphics template is planned
-                    // in the document its values make, so a picture it puts in
-                    // the template is the one fetched.
-                    let placed = shared.and_then(|shared| {
-                        lumit_core::template::placed::for_clip(
-                            shared,
-                            comp,
-                            layer,
-                            clip,
-                            lt,
-                            sample_times[idx],
-                        )
-                    });
-                    let within = placed.as_ref().map(|placed| PlanContext {
-                        doc: placed,
-                        shared: Some(placed),
-                        ..*ctx
-                    });
-                    let (ctx, doc) = match (&within, &placed) {
-                        (Some(within), Some(placed)) => (within, &**placed),
-                        _ => (ctx, doc),
-                    };
-                    // A multicam clip decodes its angle and no other.
-                    let Some(nested) = lumit_core::multicam::nested_for(doc, clip)
-                        .filter(|_| !visited.contains(&nested_id))
-                    else {
-                        continue;
-                    };
-                    let nested = nested.as_ref();
-                    let st = clip.nested_time(nested, lt);
-                    if sample_times[idx] == t
-                        && held
-                            .zip(placed.as_ref().or(shared))
-                            .is_some_and(|(held, read)| held(read, nested, st, None, ctx.chain))
-                    {
-                        continue;
+                let taus: Vec<f64> = moments.iter().map(|&(_, tau, _)| tau).collect();
+                let at_moments = taus.iter().flat_map(|&tau| showing(lt_of(tau)));
+                let mut planned = Vec::new();
+                for clip in showing(lt).into_iter().chain(at_moments).flatten() {
+                    if !planned.contains(&clip.id) {
+                        planned.push(clip.id);
+                        let times = (t, sample_times[idx], comp_dt);
+                        comp_clips::plan(ctx, comp, layer, clip, times, &taus, jobs, visited);
                     }
-                    visited.push(nested_id);
-                    collect_comp_jobs(ctx, nested, st, &[], jobs, visited, false);
-                    visited.pop();
                 }
                 let live = shown_job(shown, lt, None);
                 let in_gap = live.is_none();

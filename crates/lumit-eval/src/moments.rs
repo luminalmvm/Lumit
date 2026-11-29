@@ -68,16 +68,34 @@ fn feed_clip_moments(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
-    if !matches!(layer.kind, lumit_core::model::LayerKind::Sequence { .. }) {
+    use lumit_core::fx::temporal::{stack_is_temporal, stack_temporal_window};
+    let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
         return Some(());
-    }
+    };
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let at = comp.layers.iter().position(|l| l.id == layer.id);
     let shutter = lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, t);
-    for off in at.and_then(|at| shutter.get(at)).into_iter().flatten() {
+    let plays_comp = clips
+        .iter()
+        .any(|c| matches!(c.source, lumit_core::sequence::ClipSource::Comp(_)));
+    let (fx, on) = (&layer.effects, layer.switches.fx);
+    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+    let window = if plays_comp && stack_is_temporal(fx, on) {
+        stack_temporal_window(fx, on, lt / dt, 1.0 / dt)
+    } else {
+        Vec::new()
+    };
+    let neighbours = window.into_iter().filter(|&o| o != 0).map(f64::from);
+    for off in at
+        .and_then(|at| shutter.get(at))
+        .into_iter()
+        .flatten()
+        .copied()
+        .chain(neighbours)
+    {
         let tau = t + off * dt;
         h.update(b"clip-moment/");
-        feed_f64(h, *off);
+        feed_f64(h, off);
         let lt = lumit_core::time::layer_time(tau, layer.start_offset.0);
         feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
     }

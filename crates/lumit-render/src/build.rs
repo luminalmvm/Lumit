@@ -4144,6 +4144,10 @@ fn comp_walk(
                 if let DrawSource::Nested { paint, .. } = &mut source {
                     paint.clone_from(&layer.paint);
                 }
+                if let Some(Shown::One { clip, .. }) = comp_clips.filter(|_| !with.rebuild) {
+                    let at = (doc, comp, layer, (t_comp, frame_lt), pixels_by_layer);
+                    flow_below = moments::clip_neighbours(at, clip, visited, keys, inner);
+                }
                 (source, natural)
             }
             // Guarded so a Precomp acting as an adjustment falls
