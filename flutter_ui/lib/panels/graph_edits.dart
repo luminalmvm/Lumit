@@ -572,7 +572,8 @@ bool anyHandlesSplit({
 void applyInterpToSpan(GraphChannel channel, int span, BridgeSideInterp side) {
   final keys = channel.keys;
   if (span < 0 || span + 1 >= keys.length) return;
-  final hold = side is BridgeSideInterp_Hold;
+  final hold =
+      side is BridgeSideInterp_Hold || side is BridgeSideInterp_Dynamic;
   commitChannelEdits({
     channel: BridgeScalar.keyframed([
       for (var i = 0; i < keys.length; i++)
@@ -873,7 +874,10 @@ void applyEasingToSelection({
       next[i + 1] = BridgeKeyframe(
         time: next[i + 1].time,
         value: next[i + 1].value,
-        interpIn: sides == EaseSides.outOf ? next[i + 1].interpIn : eased.inTo,
+        interpIn: sides == EaseSides.outOf ||
+                eased.out is BridgeSideInterp_Dynamic
+            ? next[i + 1].interpIn
+            : eased.inTo,
         interpOut: next[i + 1].interpOut,
       );
       touched = true;
