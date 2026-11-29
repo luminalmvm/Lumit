@@ -544,7 +544,7 @@
   "@clipboardValueColumn": {
     "description": "Column heading in the keyframe data copied to the clipboard."
   },
-  "cloneSourceFirst": "Alt-click to set the clone source first",
+  "cloneSourceFirst": "No clone source set",
   "@cloneSourceFirst": {
     "description": "Notice when the clone stamp is used before a source is chosen. Alt is a key name."
   },
@@ -555,6 +555,34 @@
   "settingsOwnTitleBar": "Lumit's own title bar",
   "@settingsOwnTitleBar": {
     "description": "Settings window, Linux only: the switch that replaces the system's title bar with Lumit's menu bar carrying the minimise, maximise and close buttons."
+  },
+  "settingsGroupPrivacy": "Privacy",
+  "@settingsGroupPrivacy": {
+    "description": "Settings window: heading over a group of rows."
+  },
+  "usageNotice": "Lumit now collects anonymous telemetry to help improve your experience. This can be disabled in settings.",
+  "@usageNotice": {
+    "description": "Popup shown once after an update, telling the person that anonymous telemetry is collected and where to turn it off."
+  },
+  "usageOk": "OK",
+  "@usageOk": {
+    "description": "Popup button: dismiss the telemetry notice."
+  },
+  "usageSentNever": "Never your projects, files, names or paths.",
+  "@usageSentNever": {
+    "description": "Telemetry window: one line under the data, saying what is never sent."
+  },
+  "usageSentTitle": "Telemetry",
+  "@usageSentTitle": {
+    "description": "Title of the window that shows the telemetry exactly as it would be sent, of the notice popup, and the name of the Settings row that opens the window."
+  },
+  "usageShare": "Share anonymous telemetry",
+  "@usageShare": {
+    "description": "Name of the switch and the first-run tick that turn anonymous telemetry on or off."
+  },
+  "usageWhatIsSent": "What is sent",
+  "@usageWhatIsSent": {
+    "description": "Button or link that opens the window showing exactly what telemetry is sent."
   },
   "windowMinimise": "Minimise",
   "@windowMinimise": {
@@ -674,9 +702,9 @@
   "@deletePuppetPin": {
     "description": "Context-menu item on a puppet pin's Timeline row: remove that pin."
   },
-  "faultPanelTitle": "This panel could not be drawn",
+  "faultPanelTitle": "This part could not be drawn",
   "@faultPanelTitle": {
-    "description": "Heading of the box that replaces a panel whose contents failed to draw. The line under it is the fault's own words, which are not translated."
+    "description": "Heading of the box drawn in place of any part of the window that failed to draw: a whole panel, one row of a list or a single control. The line under it is the fault's own words, which are not translated."
   },
   "faultPanelWhere": "Recorded in {file}",
   "@faultPanelWhere": {
@@ -686,6 +714,14 @@
         "type": "String"
       }
     }
+  },
+  "faultCopy": "Copy details",
+  "@faultCopy": {
+    "description": "Button in the box drawn in place of a part of the window that failed to draw. Puts the fault's own words and the path of the report file on the clipboard, to paste into a bug report."
+  },
+  "faultCopied": "Copied",
+  "@faultCopied": {
+    "description": "Takes the place of the Copy details label on the fault box's button once it has been clicked."
   },
   "foldPuppet": "Puppet",
   "@foldPuppet": {
@@ -2598,7 +2634,7 @@
       }
     }
   },
-  "rotoSelectALayer": "Select a layer to stroke on",
+  "rotoSelectALayer": "No layer selected",
   "@rotoSelectALayer": {
     "description": "Status-area line when the Roto brush tool is used with no layer selected."
   },
@@ -2650,7 +2686,7 @@
       }
     }
   },
-  "selectALayerToPin": "Select a layer to pin",
+  "selectALayerToPin": "No layer selected",
   "@selectALayerToPin": {
     "description": "Status line when a puppet tool is used with no layer selected."
   },
@@ -2836,6 +2872,10 @@
   "settingsToolBarPosition": "Toolbar position",
   "@settingsToolBarPosition": {
     "description": "Settings window: the name of the row choosing whether the toolbar is a strip across the top or a rail down the left."
+  },
+  "settingsToolOptionsBeside": "Options beside the tool",
+  "@settingsToolOptionsBeside": {
+    "description": "Settings window and the toolbar's right-click menu: the switch that opens the armed tool's options right beside its button instead of after the tools."
   },
   "shapeDesk": "Desk",
   "@shapeDesk": {
@@ -3340,6 +3380,30 @@
   "fxAcross": "Across",
   "@fxAcross": {
     "description": "Effect controls — a Pattern option on Vary points and Pick points: a point's number is where it sits from left to right."
+  },
+  "fxCentreZ": "Centre Z",
+  "@fxCentreZ": {
+    "description": "Effect controls: a control on Vary points and Pick points. How far in front of or behind the layer's plane the pattern's centre sits."
+  },
+  "fxPlane": "Plane",
+  "@fxPlane": {
+    "description": "Effect controls: a control on Vary points and Pick points. The plane the Distance, Stripes, Checker and Waves patterns lie in."
+  },
+  "fxPlaneXy": "XY",
+  "@fxPlaneXy": {
+    "description": "Effect controls: a Plane option on Vary points and Pick points. Across and down, the layer's own plane. Axis letters."
+  },
+  "fxPlaneXz": "XZ",
+  "@fxPlaneXz": {
+    "description": "Effect controls: a Plane option on Vary points and Pick points. Across and into depth, lying flat like a floor. Axis letters."
+  },
+  "fxPlaneYz": "YZ",
+  "@fxPlaneYz": {
+    "description": "Effect controls: a Plane option on Vary points and Pick points. Down and into depth, standing side on. Axis letters."
+  },
+  "fxPlaneXyz": "XYZ",
+  "@fxPlaneXyz": {
+    "description": "Effect controls: a Plane option on Vary points and Pick points. A distance measured through all three axes. Axis letters."
   },
   "fxPicked": "Picked",
   "@fxPicked": {
@@ -4655,7 +4719,7 @@
   },
   "fxExpression": "Expression",
   "@fxExpression": {
-    "description": "Driver name in the Graph panel — a box whose outputs are what an expression returns."
+    "description": "Driver name in the Graph panel — a box whose outputs are what an expression returns. Also the row in a text layer's Source section whose words come from an expression."
   },
   "fxExtractChannels": "Extract channels",
   "@fxExtractChannels": {
@@ -4848,6 +4912,14 @@
   "fxHighlightExposure": "Highlight exposure",
   "@fxHighlightExposure": {
     "description": "Effect controls — a control on Depth of field."
+  },
+  "fxHighlightAngle": "Highlight angle",
+  "@fxHighlightAngle": {
+    "description": "Effect controls, a control on Gradient: which way a radial ramp's off-centre bright spot sits, in degrees."
+  },
+  "fxHighlightLength": "Highlight length",
+  "@fxHighlightLength": {
+    "description": "Effect controls, a control on Gradient: how far a radial ramp's bright spot sits off its centre, per cent of the radius."
   },
   "fxHighlightThreshold": "Highlight threshold",
   "@fxHighlightThreshold": {
@@ -6291,7 +6363,7 @@
   },
   "fxCloudy": "Cloudy",
   "@fxCloudy": {
-    "description": "Effect controls — a Sprite shape option on Particulate: a soft, billowing puff."
+    "description": "Effect controls — a Sprite shape option on Particulate: a soft, billowing puff. Also effect controls — a Fractal type option on Fractal noise."
   },
   "fxStarburstIntensity": "Starburst intensity",
   "@fxStarburstIntensity": {
@@ -6300,6 +6372,22 @@
   "fxStartAngle": "Start angle",
   "@fxStartAngle": {
     "description": "Effect controls — a control on Radial wipe: where the sweep begins."
+  },
+  "fxOpenTop": "Open top",
+  "@fxOpenTop": {
+    "description": "Effect controls — a control on Grid's Sphere layout: how much of the ball is left open from the top."
+  },
+  "fxRimWave": "Rim wave",
+  "@fxRimWave": {
+    "description": "Effect controls — a control on Grid's Sphere layout: how far the edge of the open top rises and falls round the ball."
+  },
+  "fxRimWaves": "Rim waves",
+  "@fxRimWaves": {
+    "description": "Effect controls — a control on Grid's Sphere layout: how many times the edge of the open top rises and falls on the way round."
+  },
+  "fxRimPhase": "Rim phase",
+  "@fxRimPhase": {
+    "description": "Effect controls — a control on Grid's Sphere layout: where round the ball the waves of the open top stand."
   },
   "fxStartColour": "Start colour",
   "@fxStartColour": {
@@ -6444,6 +6532,158 @@
   "fxTurbulent": "Turbulent",
   "@fxTurbulent": {
     "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxBlock": "Block",
+  "@fxBlock": {
+    "description": "Effect controls — a Noise type option on Fractal noise."
+  },
+  "fxSpline": "Spline",
+  "@fxSpline": {
+    "description": "Effect controls — a Noise type option on Fractal noise."
+  },
+  "fxTurbulentSmooth": "Turbulent smooth",
+  "@fxTurbulentSmooth": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxTurbulentSharp": "Turbulent sharp",
+  "@fxTurbulentSharp": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxDynamic": "Dynamic",
+  "@fxDynamic": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxDynamicProgressive": "Dynamic progressive",
+  "@fxDynamicProgressive": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxDynamicTwist": "Dynamic twist",
+  "@fxDynamicTwist": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxSmeary": "Smeary",
+  "@fxSmeary": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxSwirly": "Swirly",
+  "@fxSwirly": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxRocky": "Rocky",
+  "@fxRocky": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxTerrain": "Terrain",
+  "@fxTerrain": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxSubscale": "Subscale",
+  "@fxSubscale": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxStrings": "Strings",
+  "@fxStrings": {
+    "description": "Effect controls — a Fractal type option on Fractal noise."
+  },
+  "fxChips": "Chips",
+  "@fxChips": {
+    "description": "Effect controls — a Noise type option on Fractal noise: one flat grey per cell."
+  },
+  "fxCircular": "Circular",
+  "@fxCircular": {
+    "description": "Effect controls — a Noise type option on Fractal noise: a soft round dot per cell."
+  },
+  "fxBuya": "Buya",
+  "@fxBuya": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxCranal": "Cranal",
+  "@fxCranal": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxDents": "Dents",
+  "@fxDents": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's Dents noise: bright lumps parted by creases."
+  },
+  "fxHama": "Hama",
+  "@fxHama": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxLuka": "Luka",
+  "@fxLuka": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxNaki": "Naki",
+  "@fxNaki": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxNutous": "Nutous",
+  "@fxNutous": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxOber": "Ober",
+  "@fxOber": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxPezo": "Pezo",
+  "@fxPezo": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxPoxo": "Poxo",
+  "@fxPoxo": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxSema": "Sema",
+  "@fxSema": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxStupl": "Stupl",
+  "@fxStupl": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxZada": "Zada",
+  "@fxZada": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name; a proper name, not translated."
+  },
+  "fxBlisteredTurbulence": "Blistered turbulence",
+  "@fxBlisteredTurbulence": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name."
+  },
+  "fxDisplacedTurbulence": "Displaced turbulence",
+  "@fxDisplacedTurbulence": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name."
+  },
+  "fxWavyTurbulence": "Wavy turbulence",
+  "@fxWavyTurbulence": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name."
+  },
+  "fxDisplacedVoronoi": "Displaced Voronoi",
+  "@fxDisplacedVoronoi": {
+    "description": "Effect controls — a Noise type option on Fractal noise, after Cinema 4D's noise of that name."
+  },
+  "fxVlNoise": "VL noise",
+  "@fxVlNoise": {
+    "description": "Effect controls — a Noise type option on Fractal noise: Musgrave's variable-lacunarity noise, after Cinema 4D's VL noise."
+  },
+  "fxStucci": "Stucci",
+  "@fxStucci": {
+    "description": "Effect controls — a Noise type option on Fractal noise: soft plaster blobs in relief, after Blender's Stucci (Plastic). Stucci is the Italian word for plasterwork; keep it as a name."
+  },
+  "fxStucciWallIn": "Stucci wall in",
+  "@fxStucciWallIn": {
+    "description": "Effect controls — a Noise type option on Fractal noise: plaster with grooves cut into it, after Blender's Stucci Wall In."
+  },
+  "fxStucciWallOut": "Stucci wall out",
+  "@fxStucciWallOut": {
+    "description": "Effect controls — a Noise type option on Fractal noise: plaster with walls standing out of it, after Blender's Stucci Wall Out."
+  },
+  "fxWindy": "Windy",
+  "@fxWindy": {
+    "description": "Effect controls — a Noise type option on Fractal noise: fine waves whose height a broad wind field sets, after LuxCore's Windy texture."
+  },
+  "fxBillow": "Billow",
+  "@fxBillow": {
+    "description": "Effect controls — a Noise type option on Fractal noise: heaped round puffs, after Maya's Billow noise."
   },
   "fxTurbulentDisplace": "Turbulent displace",
   "@fxTurbulentDisplace": {
@@ -6844,6 +7084,28 @@
   "graphicsDeviceReset": "The graphics device was reset",
   "@graphicsDeviceReset": {
     "description": "Status line notice, shown once when the graphics card has been reset under Lumit (a driver update, a watchdog reset, a laptop switching GPUs) and the engine has already rebuilt its renderer. Nothing is lost and there is nothing for the user to do."
+  },
+  "frameOverBudgetTitle": "Memory budget exceeded",
+  "@frameOverBudgetTitle": {
+    "description": "Title of the window shown when the frame the Viewer asked for needs more video memory than Lumit is allowed to use, so it was not drawn. Usually follows an edit that made the frame too heavy."
+  },
+  "frameOverBudgetFacts": "This frame needs {needed} of video memory. Lumit may use {allowed}.",
+  "@frameOverBudgetFacts": {
+    "description": "Body of the memory budget window: how much video memory the frame needs and how much Lumit is allowed to use, each a size with its unit.",
+    "placeholders": {
+      "needed": {
+        "type": "String",
+        "example": "14.2 GB"
+      },
+      "allowed": {
+        "type": "String",
+        "example": "11.4 GB"
+      }
+    }
+  },
+  "frameOverBudgetUndo": "Undo",
+  "@frameOverBudgetUndo": {
+    "description": "The only button in the memory budget window when an edit caused the frame to be too heavy. It undoes that edit, as Edit > Undo does, and closes the window."
   },
   "importFootage": "Import footage",
   "@importFootage": {
@@ -7962,6 +8224,50 @@
   "keymapKeyboardPanel": "In one panel",
   "@keymapKeyboardPanel": {
     "description": "Settings window, Shortcuts: the legend under the keyboard picture for a key whose shortcut only works while one panel is in use. Its partner reads Anywhere."
+  },
+  "keymapLayout": "Layout",
+  "@keymapLayout": {
+    "description": "Settings window, Shortcuts: the label beside the list under the keyboard picture that picks which keyboard layout the picture and the shortcut names follow."
+  },
+  "keymapLayoutAutomatic": "Automatic",
+  "@keymapLayoutAutomatic": {
+    "description": "Settings window, Shortcuts: the keyboard layout list entry that follows the layout the computer is using."
+  },
+  "keymapLayoutUs": "English (US)",
+  "@keymapLayoutUs": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
+  },
+  "keymapLayoutUk": "English (UK)",
+  "@keymapLayoutUk": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
+  },
+  "keymapLayoutGerman": "German",
+  "@keymapLayoutGerman": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
+  },
+  "keymapLayoutFrench": "French",
+  "@keymapLayoutFrench": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
+  },
+  "keymapLayoutSpanish": "Spanish",
+  "@keymapLayoutSpanish": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
+  },
+  "keymapLayoutItalian": "Italian",
+  "@keymapLayoutItalian": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
+  },
+  "keymapLayoutSwedish": "Swedish",
+  "@keymapLayoutSwedish": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
+  },
+  "keymapLayoutSwissGerman": "Swiss German",
+  "@keymapLayoutSwissGerman": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
+  },
+  "keymapLayoutRussian": "Russian",
+  "@keymapLayoutRussian": {
+    "description": "Settings window, Shortcuts: a keyboard layout in the layout list."
   },
   "keymapPresetLoaded": "{name} loaded.",
   "@keymapPresetLoaded": {
@@ -9766,9 +10072,9 @@
   "@previewShowing": {
     "description": "What the Viewer is doing: putting the finished frame on screen."
   },
-  "previewStopped": "Preview stopped. Reopen the project.",
+  "previewStopped": "Preview stopped.",
   "@previewStopped": {
-    "description": "Status line notice, shown once when the engine's render worker has ended and no further frames will arrive — it could not build a renderer, or it failed repeatedly. The rest of the editor still works, so the wording says what to do rather than alarming."
+    "description": "Status line notice, shown once when the engine's render worker has ended and no further frames will arrive: it could not build a renderer, or it failed repeatedly. The rest of the editor still works."
   },
   "audioChannels": "{count} ch",
   "@audioChannels": {
@@ -10303,11 +10609,11 @@
   "@selectACompositionFirst": {
     "description": "Empty-state line in a panel that needs a composition before it can show anything."
   },
-  "selectALayer": "Select a layer",
+  "selectALayer": "No layer selected",
   "@selectALayer": {
     "description": "Empty-state line in a panel that needs a layer selected."
   },
-  "selectALayerToPaint": "Select a layer to paint on",
+  "selectALayerToPaint": "No layer selected",
   "@selectALayerToPaint": {
     "description": "Shown when the brush is used with no layer selected."
   },
@@ -11047,6 +11353,58 @@
   "@textAnimatorSelectorWiggly": {
     "description": "Option in the Animators section's Selector picker: each letter's share wanders on its own over time, as After Effects' Wiggly selector."
   },
+  "textAnimatorSelectorStagger": "Stagger",
+  "@textAnimatorSelectorStagger": {
+    "description": "Option in the Animators section's Selector picker: every word or letter plays the same Amount animation, one after another, as Cavalry's Stagger."
+  },
+  "textAnimatorAmount": "Amount",
+  "@textAnimatorAmount": {
+    "description": "Row label for a Stagger selector's animation, a per cent each word or letter plays; its curve in the graph editor is the one every unit moves on."
+  },
+  "textAnimatorDelay": "Delay",
+  "@textAnimatorDelay": {
+    "description": "Row label for a Stagger selector: seconds between one word or letter starting and the next."
+  },
+  "textAnimatorDelayEase": "Delay ease",
+  "@textAnimatorDelayEase": {
+    "description": "Row label for a Stagger selector, a per cent from -100 to 100: how the delays are shared out. 0 keeps them even; above 0 the first start close together and the later ones further apart."
+  },
+  "textAnimatorBounceAmplitude": "Bounce amplitude",
+  "@textAnimatorBounceAmplitude": {
+    "description": "Row label for a Stagger selector: how far each word or letter swings on past each of Amount's keys, by the speed it arrived with, as After Effects' inertial-bounce expression. 0 is no bounce."
+  },
+  "textAnimatorBounceFrequency": "Bounce frequency",
+  "@textAnimatorBounceFrequency": {
+    "description": "Row label for a Stagger selector: how many times a second the bounce swings."
+  },
+  "textAnimatorBounceDecay": "Bounce decay",
+  "@textAnimatorBounceDecay": {
+    "description": "Row label for a Stagger selector: how fast the bounce dies away; higher settles sooner."
+  },
+  "textAnimatorOrder": "Order",
+  "@textAnimatorOrder": {
+    "description": "Row label for the order a Stagger selector starts its words or letters in."
+  },
+  "textAnimatorOrderForward": "Forward",
+  "@textAnimatorOrderForward": {
+    "description": "Option in a Stagger selector's Order picker: first to last."
+  },
+  "textAnimatorOrderBackward": "Backward",
+  "@textAnimatorOrderBackward": {
+    "description": "Option in a Stagger selector's Order picker: last to first."
+  },
+  "textAnimatorOrderFromCentre": "From centre",
+  "@textAnimatorOrderFromCentre": {
+    "description": "Option in a Stagger selector's Order picker: the middle first, out to both ends."
+  },
+  "textAnimatorOrderFromEdges": "From edges",
+  "@textAnimatorOrderFromEdges": {
+    "description": "Option in a Stagger selector's Order picker: both ends first, in to the middle."
+  },
+  "textAnimatorOrderRandom": "Random",
+  "@textAnimatorOrderRandom": {
+    "description": "Option in a Stagger selector's Order picker: an order of its own for each Seed."
+  },
   "textAnimatorProperty": "Property",
   "@textAnimatorProperty": {
     "description": "Submenu of a text animator's Add menu listing what the animator can change: Position, Rotation, Scale, Opacity, Fill offset and the variable font's axes."
@@ -11082,6 +11440,26 @@
   "textAnimatorInvert": "Invert",
   "@textAnimatorInvert": {
     "description": "Label of a Proximity selector's checkbox: the letters far from the target are moved and the near ones are left alone."
+  },
+  "textAnimatorMode": "Mode",
+  "@textAnimatorMode": {
+    "description": "Row label for a Range selector's mode, as After Effects' Mode: Add moves the letters the range reaches, Subtract moves the others."
+  },
+  "textAnimatorModeAdd": "Add",
+  "@textAnimatorModeAdd": {
+    "description": "Option in a Range selector's Mode picker: the letters the range reaches are moved."
+  },
+  "textAnimatorModeSubtract": "Subtract",
+  "@textAnimatorModeSubtract": {
+    "description": "Option in a Range selector's Mode picker: the letters the range reaches are left alone and the others are moved."
+  },
+  "textAnimatorEaseHigh": "Ease high",
+  "@textAnimatorEaseHigh": {
+    "description": "Row label for a Range selector's ease into the whole way, a per cent from -100 to 100, as After Effects' Ease High: 100 flattens the top of the ramp, -100 steepens it."
+  },
+  "textAnimatorEaseLow": "Ease low",
+  "@textAnimatorEaseLow": {
+    "description": "Row label for a Range selector's ease out of nothing, a per cent from -100 to 100, as After Effects' Ease Low: 100 flattens the bottom of the ramp, -100 steepens it."
   },
   "textAnimatorAddAxis": "Add font axis",
   "@textAnimatorAddAxis": {
@@ -11689,6 +12067,10 @@
   "@tipSampleFromViewer": {
     "description": "Tooltip on the eyedropper that reads a colour off the picture. One or two words."
   },
+  "tipSwapColours": "Swap colours",
+  "@tipSwapColours": {
+    "description": "Tooltip on the button between two paired colour rows in Effect controls, such as Start colour and End colour. Pressing it swaps the two colours, keyframes and all. One or two words."
+  },
   "tipShowEverything": "Show everything",
   "@tipShowEverything": {
     "description": "Tooltip on the Project panel's filter when it is showing only missing footage. One or two words."
@@ -12109,6 +12491,77 @@
   "@shapeStrokeWidth": {
     "description": "Timeline row under a shape layer's art: how wide its outline is, in pixels."
   },
+  "shapeStrokeGradient": "Stroke gradient",
+  "@shapeStrokeGradient": {
+    "description": "Timeline row under a shape layer's art: whether its outline is one colour or a gradient, and which kind."
+  },
+  "shapeStrokeGradientColour": "Stroke gradient colour",
+  "@shapeStrokeGradientColour": {
+    "description": "Timeline row under a shape layer's art: the colour its gradient outline ends at."
+  },
+  "shapeStrokeGradientStops": "Stroke gradient stops",
+  "@shapeStrokeGradientStops": {
+    "description": "Timeline row under a shape layer's art, and the editor it opens: the colours along its gradient outline."
+  },
+  "shapeStrokeGradientStartOpacity": "Stroke gradient start opacity",
+  "@shapeStrokeGradientStartOpacity": {
+    "description": "Timeline row under a shape layer's art: how opaque its gradient outline is where it starts, as a percentage."
+  },
+  "shapeStrokeGradientEndOpacity": "Stroke gradient end opacity",
+  "@shapeStrokeGradientEndOpacity": {
+    "description": "Timeline row under a shape layer's art: how opaque its gradient outline is where it ends, as a percentage."
+  },
+  "shapeStrokeGradientStartX": "Stroke gradient start x",
+  "@shapeStrokeGradientStartX": {
+    "description": "Timeline row under a shape layer's art: the x its outline's gradient starts at, in pixels."
+  },
+  "shapeStrokeGradientStartY": "Stroke gradient start y",
+  "@shapeStrokeGradientStartY": {
+    "description": "Timeline row under a shape layer's art: the y its outline's gradient starts at, in pixels."
+  },
+  "shapeStrokeGradientEndX": "Stroke gradient end x",
+  "@shapeStrokeGradientEndX": {
+    "description": "Timeline row under a shape layer's art: the x its outline's gradient ends at, in pixels."
+  },
+  "shapeStrokeGradientEndY": "Stroke gradient end y",
+  "@shapeStrokeGradientEndY": {
+    "description": "Timeline row under a shape layer's art: the y its outline's gradient ends at, in pixels."
+  },
+  "shapeStrokeGradientStopPositionRow": "Stroke stop {n} position",
+  "@shapeStrokeGradientStopPositionRow": {
+    "description": "Timeline row under a shape layer's art: how far along its gradient outline one of the stops sits, as a percentage. {n} counts the stops up from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "shapeStrokeGradientStopColourRow": "Stroke stop {n} colour",
+  "@shapeStrokeGradientStopColourRow": {
+    "description": "Timeline row under a shape layer's art: the colour of one of the stops along its gradient outline, which keys like the stroke's colour. {n} counts the stops up from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "shapeStrokeGradientStopOpacityRow": "Stroke stop {n} opacity",
+  "@shapeStrokeGradientStopOpacityRow": {
+    "description": "Timeline row under a shape layer's art: how opaque one of the stops along its gradient outline is, as a percentage. {n} counts the stops up from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "shapeStrokeHighlightLength": "Stroke highlight length",
+  "@shapeStrokeHighlightLength": {
+    "description": "Timeline row under a shape layer's art: how far a radial gradient outline's centre sits off its start point, as a percentage of its radius."
+  },
+  "shapeStrokeHighlightAngle": "Stroke highlight angle",
+  "@shapeStrokeHighlightAngle": {
+    "description": "Timeline row under a shape layer's art: the angle a radial gradient outline's centre is moved off its start point at, in degrees."
+  },
   "shapePoints": "Points",
   "@shapePoints": {
     "description": "Timeline row under a polygon or star in a shape layer's art: how many corners or tips it has."
@@ -12161,6 +12614,14 @@
   "@shapeGradientRadial": {
     "description": "One choice on a shape layer's Gradient row: the fill ramps outwards from a point."
   },
+  "shapeGradientAlong": "Along the path",
+  "@shapeGradientAlong": {
+    "description": "One choice on a shape layer's Stroke gradient row: the outline's colours run along its own line, from where it starts to where it ends."
+  },
+  "shapeGradientAngle": "Angle",
+  "@shapeGradientAngle": {
+    "description": "One choice on a shape layer's Gradient row: the fill's colours sweep round a point, like a colour wheel."
+  },
   "shapeGradientStartOpacity": "Gradient start opacity",
   "@shapeGradientStartOpacity": {
     "description": "Timeline row under a shape layer's art: how opaque its gradient fill is where it starts, as a percentage."
@@ -12180,6 +12641,15 @@
   "shapeGradientStopOpacity": "Opacity",
   "@shapeGradientStopOpacity": {
     "description": "Gradient editor: label over how opaque the selected stop is, as a percentage."
+  },
+  "shapeGradientStopColourRow": "Stop {n} colour",
+  "@shapeGradientStopColourRow": {
+    "description": "Timeline row under a shape layer's art: the colour of one of the stops along its gradient, which keys like the fill's colour. {n} counts the stops up from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "shapeGradientStopOpacityRow": "Stop {n} opacity",
   "@shapeGradientStopOpacityRow": {
@@ -12787,6 +13257,10 @@
   "orientTowardsCamera": "Towards camera",
   "@orientTowardsCamera": {
     "description": "Orient choice on a 3D layer: the layer always faces the camera."
+  },
+  "transformCurvedPath": "Curved motion path",
+  "@transformCurvedPath": {
+    "description": "A checked row in Layer > Transform: Position runs along a smooth path through its keys rather than straight from key to key."
   },
   "transformAnchorPointX": "Anchor point x",
   "@transformAnchorPointX": {
@@ -15051,13 +15525,13 @@
   "@menuImportFolder": {
     "description": "Item in the File menu, under Import footage. Opens a folder chooser, then imports the footage in that folder and every folder inside it, keeping the folders as folders in the project."
   },
-  "aeBundleFromAep": "That folder holds a project file. Import it with File › Import .aep project…",
+  "aeBundleFromAep": "That folder holds a project file.",
   "@aeBundleFromAep": {
-    "description": "Status line notice when the Bridge bundle folder chooser was pointed at a folder holding an .aep instead of a bundle. Names both routes; lumit-bridge.jsx is a file name and stays untranslated."
+    "description": "Status line notice when the Bridge bundle folder chooser was pointed at a folder holding an .aep instead of a bundle."
   },
-  "aeAepUnreadable": "This .aep project could not be read. Export a bundle with lumit-bridge.jsx and import that folder.",
+  "aeAepUnreadable": "This .aep project could not be read.",
   "@aeAepUnreadable": {
-    "description": "Status line notice when the After Effects import could not read the .aep file it was given. Calm, and points at the Bridge route as the way through; lumit-bridge.jsx is a file name and stays untranslated."
+    "description": "Status line notice when the After Effects import could not read the .aep file it was given."
   },
   "aeCouldNotImport": "There is no Lumit bundle at {path}",
   "@aeCouldNotImport": {
@@ -16192,7 +16666,7 @@
   },
   "settingsStyle": "Style",
   "@settingsStyle": {
-    "description": "Settings window, Appearance: the name of the row choosing how an audio waveform is drawn."
+    "description": "Settings window, Appearance: the heading over the interface style rows, and the name of the Waveforms row choosing how an audio waveform is drawn."
   },
   "settingsSurround": "Surround",
   "@settingsSurround": {
@@ -16957,9 +17431,21 @@
   "@compLightsLikeAfterEffects": {
     "description": "Composition settings checkbox: light layers from black, with ambient lights as their base, rather than adding light to the picture. On for compositions imported from an .aep project."
   },
+  "compGroupBlending": "Blending",
+  "@compGroupBlending": {
+    "description": "Section of the Composition settings window about how the composition's layers mix with each other."
+  },
+  "compBlendInDisplay": "Blend in display colours",
+  "@compBlendInDisplay": {
+    "description": "Composition settings checkbox: mix layers, opacity, blend modes and gradients in display sRGB values, as a web browser, Figma or After Effects in 8 or 16 bit does, rather than in linear light. Off by default."
+  },
   "histSetLighting": "Set lighting",
   "@histSetLighting": {
     "description": "Undo history entry: a composition's lighting was switched between Lumit's and After Effects' way."
+  },
+  "histSetBlending": "Set blending",
+  "@histSetBlending": {
+    "description": "Undo history entry: a composition was switched between blending its layers in linear light and in display colours."
   },
   "compSamples": "Samples",
   "@compSamples": {
@@ -19020,7 +19506,7 @@
   "@dropProjectFile": {
     "description": "Status-line notice after a .lum project file was dragged onto the Project panel from the file manager. It is not opened silently, because opening one replaces the project on screen."
   },
-  "dropAeProject": "Import .aep projects from the File menu",
+  "dropAeProject": "That is an .aep project file",
   "@dropAeProject": {
     "description": "Status-line notice after an .aep file or a zipped Lumit Bridge bundle was dragged onto the Project panel from the file manager. It is not imported silently, because the conversion is a long job that ends in a report."
   },
@@ -20452,6 +20938,10 @@
   "@histSetAxisMode": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
   },
+  "histSetMotionPath": "Set motion path",
+  "@histSetMotionPath": {
+    "description": "A row of the Edit > History window: a layer's motion path was switched between straight and curved. Sent by the engine as English and looked up here."
+  },
   "histSetRotationOrder": "Set rotation order",
   "@histSetRotationOrder": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
@@ -21648,7 +22138,7 @@
   "@graphNoComp": {
     "description": "The Node graph panel's empty state when the composition it was drawing has gone. One line under the panel's name."
   },
-  "graphBoxNoFootage": "Wire footage into this box first",
+  "graphBoxNoFootage": "No footage wired into this box",
   "@graphBoxNoFootage": {
     "description": "Status-area line when Analyse or Propagate is pressed on a Remove background, Depth or Roto brush box in a node graph, or the Roto brush is used on one, and no footage is wired into the box's picture socket. These effects read a footage file, and in a node graph the file is the one wired in."
   },
@@ -21973,6 +22463,19 @@
   "planeFailedRuntimeMissing": "The model runtime is not installed",
   "@planeFailedRuntimeMissing": {
     "description": "Status line on an effect that reads a shot with a trained model, when the analysis was refused: the library every model needs is missing. It is installed from the Addons page in Settings."
+  },
+  "planeFailedRuntimeFailed": "The model runtime would not load",
+  "@planeFailedRuntimeFailed": {
+    "description": "Status line on an effect that reads a shot with a trained model, when the analysis failed: the library every model needs is installed and would not open on this computer."
+  },
+  "planeFailedRuntimeFailedWhy": "The model runtime would not load: {reason}",
+  "@planeFailedRuntimeFailedWhy": {
+    "description": "As planeFailedRuntimeFailed, followed by the library's own reason, which is untranslated English from the library.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
   },
   "planeFailedPackMissing": "The model this effect asks for is not installed",
   "@planeFailedPackMissing": {
@@ -22686,7 +23189,7 @@
   "@firstRunWorkspaceNodes": {
     "description": "First-run screen: under the Nodes workspace's card, what it is for: effects drawn as boxes joined by wires. Short."
   },
-  "shareAway": "The host cannot be reached. Keep working, and your changes are merged when it is back.",
+  "shareAway": "The host cannot be reached.",
   "@shareAway": {
     "description": "Bottom-strip notice in a shared project, shown to a guest when the connection to the host (the person sharing the project) drops. The guest can carry on editing."
   },
@@ -23092,8 +23595,8 @@
   "@keyShowOrHideTheLayerControls": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyTurnThePickedPathPoints": "Turn the picked path points",
-  "@keyTurnThePickedPathPoints": {
+  "keyTransformThePickedPathPoints": "Transform the picked path points",
+  "@keyTransformThePickedPathPoints": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
   "keyTurnSnappingToTheGridOnOrOff": "Turn snapping to the grid on or off",
@@ -25028,7 +25531,7 @@
   "@backupErrorLastVersion": {
     "description": "Said when the only version of a project is deleted from the Project history window."
   },
-  "backupErrorDownload": "Download failed. Try again.",
+  "backupErrorDownload": "Download failed.",
   "@backupErrorDownload": {
     "description": "Said when a fetched version does not match what the server said it was. Nothing was written."
   },
@@ -25036,7 +25539,7 @@
   "@backupErrorWrite": {
     "description": "Said when a fetched version could not be written to the folder chosen for it."
   },
-  "backupErrorSignedOut": "Sign in to use backup.",
+  "backupErrorSignedOut": "Not signed in.",
   "@backupErrorSignedOut": {
     "description": "Said when backup is asked for and nobody is signed in."
   },
@@ -25436,7 +25939,7 @@
   "@accountUsernameHint": {
     "description": "Placeholder of the username field. Lower case because usernames are."
   },
-  "accountUsernameBad": "Use 3 to 20 letters, numbers, _ or .",
+  "accountUsernameBad": "Usernames are 3 to 20 letters, numbers, _ or .",
   "@accountUsernameBad": {
     "description": "Notice when a username is refused: it may only hold a to z, 0 to 9, underscore and full stop, 3 to 20 of them, and may not start or end with a full stop."
   },
@@ -26763,7 +27266,7 @@
       }
     }
   },
-  "shareVersionsUpdate": "Update to Lumit {version} to edit this project.",
+  "shareVersionsUpdate": "This project needs Lumit {version}.",
   "@shareVersionsUpdate": {
     "description": "Bottom-strip notice when a newer Lumit keeps the project than the one running. The project is open on this computer, so it does not say open. A press leads to the update. {version} is a version of Lumit, such as 0.7.0.",
     "placeholders": {
@@ -28926,6 +29429,570 @@
   "fxCheckerboard": "Checkerboard",
   "@fxCheckerboard": {
     "description": "Effect name: the Checkerboard effect, one of the effects that come with Lumit."
+  },
+  "fxProgression": "Progression",
+  "@fxProgression": {
+    "description": "Effect controls: a control on Conical gradient, Sweep gradient, Gradient map, Voronoi, Wave pattern, Gabor and Pixel flow."
+  },
+  "fxQuadratic": "Quadratic",
+  "@fxQuadratic": {
+    "description": "Effect controls: an option of Progression on Conical gradient, Sweep gradient, Gradient map, Voronoi, Wave pattern, Gabor and Pixel flow."
+  },
+  "fxEasing": "Easing",
+  "@fxEasing": {
+    "description": "Effect controls: an option of Progression on Conical gradient, Sweep gradient, Gradient map, Voronoi, Wave pattern, Gabor and Pixel flow."
+  },
+  "fxF2": "F2",
+  "@fxF2": {
+    "description": "Effect controls: an option of Mode on Voronoi."
+  },
+  "fxSmoothF1": "Smooth F1",
+  "@fxSmoothF1": {
+    "description": "Effect controls: an option of Mode on Voronoi."
+  },
+  "fxDistanceToEdge": "Distance to edge",
+  "@fxDistanceToEdge": {
+    "description": "Effect controls: an option of Mode on Voronoi."
+  },
+  "fxNSphereRadius": "N-sphere radius",
+  "@fxNSphereRadius": {
+    "description": "Effect controls: an option of Mode on Voronoi."
+  },
+  "fxFlagstone": "Flagstone",
+  "@fxFlagstone": {
+    "description": "Effect controls: an option of Mode on Voronoi."
+  },
+  "fxChessCells": "Chess cells",
+  "@fxChessCells": {
+    "description": "Effect controls: an option of Mode on Voronoi."
+  },
+  "fxLineColour": "Line colour",
+  "@fxLineColour": {
+    "description": "Effect controls: a control on Voronoi and Tile patterns."
+  },
+  "fxDistanceMetric": "Distance metric",
+  "@fxDistanceMetric": {
+    "description": "Effect controls: a control on Voronoi."
+  },
+  "fxEuclidean": "Euclidean",
+  "@fxEuclidean": {
+    "description": "Effect controls: an option of Distance metric on Voronoi."
+  },
+  "fxManhattan": "Manhattan",
+  "@fxManhattan": {
+    "description": "Effect controls: an option of Distance metric on Voronoi."
+  },
+  "fxChebychev": "Chebychev",
+  "@fxChebychev": {
+    "description": "Effect controls: an option of Distance metric on Voronoi."
+  },
+  "fxMinkowski": "Minkowski",
+  "@fxMinkowski": {
+    "description": "Effect controls: an option of Distance metric on Voronoi."
+  },
+  "fxExponent": "Exponent",
+  "@fxExponent": {
+    "description": "Effect controls: a control on Voronoi."
+  },
+  "fxLacunarity": "Lacunarity",
+  "@fxLacunarity": {
+    "description": "Effect controls: a control on Voronoi."
+  },
+  "fxWavePattern": "Wave pattern",
+  "@fxWavePattern": {
+    "description": "Effect name: the Wave pattern effect, one of the effects that come with Lumit."
+  },
+  "fxProfile": "Profile",
+  "@fxProfile": {
+    "description": "Effect controls: a control on Wave pattern. Also effect controls: on Holographic foil, the shape of the bevel's wall."
+  },
+  "fxSaw": "Saw",
+  "@fxSaw": {
+    "description": "Effect controls: an option of Profile on Wave pattern."
+  },
+  "fxDetailScale": "Detail scale",
+  "@fxDetailScale": {
+    "description": "Effect controls: a control on Wave pattern."
+  },
+  "fxTilePatterns": "Tile patterns",
+  "@fxTilePatterns": {
+    "description": "Effect name: the Tile patterns effect, one of the effects that come with Lumit."
+  },
+  "fxBricks": "Bricks",
+  "@fxBricks": {
+    "description": "Effect controls: an option of Type on Tile patterns."
+  },
+  "fxFancyTiles": "Fancy tiles",
+  "@fxFancyTiles": {
+    "description": "Effect controls: an option of Type on Tile patterns."
+  },
+  "fxScales": "Scales",
+  "@fxScales": {
+    "description": "Effect controls: an option of Type on Tile patterns."
+  },
+  "fxFlemishBond": "Flemish bond",
+  "@fxFlemishBond": {
+    "description": "Effect controls: an option of Type on Tile patterns."
+  },
+  "fxEnglishBond": "English bond",
+  "@fxEnglishBond": {
+    "description": "Effect controls: an option of Type on Tile patterns."
+  },
+  "fxChainLink": "Chain link",
+  "@fxChainLink": {
+    "description": "Effect controls: an option of Type on Tile patterns."
+  },
+  "fxHerringbone": "Herringbone",
+  "@fxHerringbone": {
+    "description": "Effect controls: an option of Type on Tile patterns."
+  },
+  "fxBasketWeave": "Basket weave",
+  "@fxBasketWeave": {
+    "description": "Effect controls: an option of Type on Tile patterns."
+  },
+  "fxRowHeight": "Row height",
+  "@fxRowHeight": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxRowOffset": "Row offset",
+  "@fxRowOffset": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxOffsetFrequency": "Offset frequency",
+  "@fxOffsetFrequency": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxSquash": "Squash",
+  "@fxSquash": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxSquashFrequency": "Squash frequency",
+  "@fxSquashFrequency": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxLineSoftness": "Line softness",
+  "@fxLineSoftness": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxHoles": "Holes",
+  "@fxHoles": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxEdgeRoughness": "Edge roughness",
+  "@fxEdgeRoughness": {
+    "description": "Effect controls: a control on Tile patterns, how frayed each tile's edge is, and on Turbiniu, how much the strokes' sides are torn."
+  },
+  "fxTileColour1": "Tile colour 1",
+  "@fxTileColour1": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxTileColour2": "Tile colour 2",
+  "@fxTileColour2": {
+    "description": "Effect controls: a control on Tile patterns."
+  },
+  "fxChainmail": "Chainmail",
+  "@fxChainmail": {
+    "description": "Effect name: the Chainmail effect, one of the effects that come with Lumit."
+  },
+  "fxRingRadius": "Ring radius",
+  "@fxRingRadius": {
+    "description": "Effect controls: a control on Chainmail."
+  },
+  "fxRingWidth": "Ring width",
+  "@fxRingWidth": {
+    "description": "Effect controls: a control on Chainmail."
+  },
+  "fxMetalColour": "Metal colour",
+  "@fxMetalColour": {
+    "description": "Effect controls: a control on Chainmail."
+  },
+  "fxBackgroundColour": "Background colour",
+  "@fxBackgroundColour": {
+    "description": "Effect controls: a control on Chainmail, Scratches, Matrix effect, Pixel flow and Sine wave fan."
+  },
+  "fxShading": "Shading",
+  "@fxShading": {
+    "description": "Effect controls: a control on Chainmail."
+  },
+  "fxWoodgrain": "Woodgrain",
+  "@fxWoodgrain": {
+    "description": "Effect name: the Woodgrain effect, one of the effects that come with Lumit."
+  },
+  "fxLightWood": "Light wood",
+  "@fxLightWood": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxDarkWood": "Dark wood",
+  "@fxDarkWood": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxRingSpacing": "Ring spacing",
+  "@fxRingSpacing": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxRingSharpness": "Ring sharpness",
+  "@fxRingSharpness": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxRingIntensity": "Ring intensity",
+  "@fxRingIntensity": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxRingUnevenness": "Ring unevenness",
+  "@fxRingUnevenness": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxRingNoise": "Ring noise",
+  "@fxRingNoise": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxRingNoiseSize": "Ring noise size",
+  "@fxRingNoiseSize": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxGraininess": "Graininess",
+  "@fxGraininess": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxGrainSize": "Grain size",
+  "@fxGrainSize": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxPlankDepth": "Plank depth",
+  "@fxPlankDepth": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxTrunkWobble": "Trunk wobble",
+  "@fxTrunkWobble": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxTrunkWobbleLength": "Trunk wobble length",
+  "@fxTrunkWobbleLength": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxAngularWobble": "Angular wobble",
+  "@fxAngularWobble": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxTrunkCentre": "Trunk centre",
+  "@fxTrunkCentre": {
+    "description": "Effect controls: a control on Woodgrain."
+  },
+  "fxLayers": "Layers",
+  "@fxLayers": {
+    "description": "Effect controls: a control on Scratches. Also effect controls: a control on Holographic foil, how many layers of glitter flakes lie over each other."
+  },
+  "fxSteps": "Steps",
+  "@fxSteps": {
+    "description": "Effect controls: a control on Scratches."
+  },
+  "fxCurl": "Curl",
+  "@fxCurl": {
+    "description": "Effect controls: a control on Scratches."
+  },
+  "fxScratchColour": "Scratch colour",
+  "@fxScratchColour": {
+    "description": "Effect controls: a control on Scratches."
+  },
+  "fxFlakes": "Flakes",
+  "@fxFlakes": {
+    "description": "Effect name: the Flakes effect, one of the effects that come with Lumit."
+  },
+  "fxFlakeColour": "Flake colour",
+  "@fxFlakeColour": {
+    "description": "Effect controls: a control on Flakes."
+  },
+  "fxFlakeSize": "Flake size",
+  "@fxFlakeSize": {
+    "description": "Effect controls: a control on Flakes."
+  },
+  "fxFlakeSizeVariance": "Flake size variance",
+  "@fxFlakeSizeVariance": {
+    "description": "Effect controls: a control on Flakes."
+  },
+  "fxSparkle": "Sparkle",
+  "@fxSparkle": {
+    "description": "Effect controls: a control on Flakes. Also effect controls: a choice on Holographic foil, Material: embossed dots that all share one grating, so they light up together."
+  },
+  "fxBlendFactor": "Blend factor",
+  "@fxBlendFactor": {
+    "description": "Effect controls: a control on Flakes."
+  },
+  "fxGabor": "Gabor",
+  "@fxGabor": {
+    "description": "Effect name: the Gabor effect, one of the effects that come with Lumit."
+  },
+  "fxPacketSize": "Packet size",
+  "@fxPacketSize": {
+    "description": "Effect controls: a control on Gabor."
+  },
+  "fxAnisotropy": "Anisotropy",
+  "@fxAnisotropy": {
+    "description": "Effect controls: a control on Gabor."
+  },
+  "fxMagic": "Magic",
+  "@fxMagic": {
+    "description": "Effect name: the Magic effect, one of the effects that come with Lumit."
+  },
+  "fxMatrixEffect": "Matrix effect",
+  "@fxMatrixEffect": {
+    "description": "Effect name: Matrix effect, one of the effects that come with Lumit."
+  },
+  "fxGlyphSize": "Glyph size",
+  "@fxGlyphSize": {
+    "description": "Effect controls: a control on Matrix effect."
+  },
+  "fxTrailLength": "Trail length",
+  "@fxTrailLength": {
+    "description": "Effect controls: a control on Matrix effect."
+  },
+  "fxGlyphChanges": "Glyph changes",
+  "@fxGlyphChanges": {
+    "description": "Effect controls: a control on Matrix effect."
+  },
+  "fxTextColour": "Text colour",
+  "@fxTextColour": {
+    "description": "Effect controls: a control on Matrix effect."
+  },
+  "fxHeadColour": "Head colour",
+  "@fxHeadColour": {
+    "description": "Effect controls: a control on Matrix effect."
+  },
+  "fxPixelFlow": "Pixel flow",
+  "@fxPixelFlow": {
+    "description": "Effect name: the Pixel flow effect, one of the effects that come with Lumit."
+  },
+  "fxSpeedVariation": "Speed variation",
+  "@fxSpeedVariation": {
+    "description": "Effect controls: a control on Pixel flow."
+  },
+  "fxGap": "Gap",
+  "@fxGap": {
+    "description": "Effect controls: a control on Pixel flow."
+  },
+  "fxSineWaveFan": "Sine wave fan",
+  "@fxSineWaveFan": {
+    "description": "Effect name: the Sine wave fan effect, one of the effects that come with Lumit."
+  },
+  "fxWaveAmount": "Wave amount",
+  "@fxWaveAmount": {
+    "description": "Effect controls: a control on Sine wave fan."
+  },
+  "fxWaveLength": "Wave length",
+  "@fxWaveLength": {
+    "description": "Effect controls: a control on Sine wave fan."
+  },
+  "fxMovement": "Movement",
+  "@fxMovement": {
+    "description": "Effect controls: a control on Sine wave fan."
+  },
+  "fxBombing": "Bombing",
+  "@fxBombing": {
+    "description": "Effect name: the Bombing effect, one of the effects that come with Lumit."
+  },
+  "fxBulletSize": "Bullet size",
+  "@fxBulletSize": {
+    "description": "Effect controls: a control on Bombing."
+  },
+  "fxJitter": "Jitter",
+  "@fxJitter": {
+    "description": "Effect controls: a control on Bombing."
+  },
+  "fxScaleVariation": "Scale variation",
+  "@fxScaleVariation": {
+    "description": "Effect controls: a control on Bombing."
+  },
+  "fxRandomRotation": "Random rotation",
+  "@fxRandomRotation": {
+    "description": "Effect controls: a control on Bombing."
+  },
+  "fxSourceCentre": "Source centre",
+  "@fxSourceCentre": {
+    "description": "Effect controls: a control on Bombing."
+  },
+  "fxSourceSize": "Source size",
+  "@fxSourceSize": {
+    "description": "Effect controls: a control on Bombing."
+  },
+  "fxDotColour": "Dot colour",
+  "@fxDotColour": {
+    "description": "Effect controls: a control on Bombing."
+  },
+  "fxOverLayer": "Over layer",
+  "@fxOverLayer": {
+    "description": "Effect controls: an option of Composite on Bombing."
+  },
+  "fxBulletsOnly": "Bullets only",
+  "@fxBulletsOnly": {
+    "description": "Effect controls: an option of Composite on Bombing."
+  },
+  "fxWeave": "Weave",
+  "@fxWeave": {
+    "description": "Effect name: the Weave effect, one of the effects that come with Lumit."
+  },
+  "fxThreadSpacing": "Thread spacing",
+  "@fxThreadSpacing": {
+    "description": "Effect controls: a control on Weave."
+  },
+  "fxWarpWidth": "Warp width",
+  "@fxWarpWidth": {
+    "description": "Effect controls: a control on Weave."
+  },
+  "fxWeftWidth": "Weft width",
+  "@fxWeftWidth": {
+    "description": "Effect controls: a control on Weave."
+  },
+  "fxWarpColour": "Warp colour",
+  "@fxWarpColour": {
+    "description": "Effect controls: a control on Weave."
+  },
+  "fxWeftColour": "Weft colour",
+  "@fxWeftColour": {
+    "description": "Effect controls: a control on Weave."
+  },
+  "fxGapColour": "Gap colour",
+  "@fxGapColour": {
+    "description": "Effect controls: a control on Weave."
+  },
+  "fxThreadShading": "Thread shading",
+  "@fxThreadShading": {
+    "description": "Effect controls: a control on Weave."
+  },
+  "fxWidthVariation": "Width variation",
+  "@fxWidthVariation": {
+    "description": "Effect controls: a control on Weave."
+  },
+  "fxWaterDrop": "Water drop",
+  "@fxWaterDrop": {
+    "description": "Effect name: the Water drop effect, one of the effects that come with Lumit."
+  },
+  "fxStartTime": "Start time",
+  "@fxStartTime": {
+    "description": "Effect controls: a control on Water drop."
+  },
+  "fxCalmColour": "Calm colour",
+  "@fxCalmColour": {
+    "description": "Effect controls: a control on Water drop."
+  },
+  "fxCrestColour": "Crest colour",
+  "@fxCrestColour": {
+    "description": "Effect controls: a control on Water drop."
+  },
+  "fxTroughColour": "Trough colour",
+  "@fxTroughColour": {
+    "description": "Effect controls: a control on Water drop."
+  },
+  "fxSoftbox": "Softbox",
+  "@fxSoftbox": {
+    "description": "Effect name: the Softbox effect, one of the effects that come with Lumit. Also effect controls: a choice on Holographic foil, Lighting: one large soft square light."
+  },
+  "fxFrameWidth": "Frame width",
+  "@fxFrameWidth": {
+    "description": "Effect controls: a control on Softbox."
+  },
+  "fxFrameSoftness": "Frame softness",
+  "@fxFrameSoftness": {
+    "description": "Effect controls: a control on Softbox."
+  },
+  "fxFrameColour": "Frame colour",
+  "@fxFrameColour": {
+    "description": "Effect controls: a control on Softbox."
+  },
+  "fxSpot": "Spot",
+  "@fxSpot": {
+    "description": "Effect controls: a control on Softbox. Also effect controls: a choice on Holographic foil, Lighting: one small bright spot in a dark room."
+  },
+  "fxHotSpot": "Hot spot",
+  "@fxHotSpot": {
+    "description": "Effect controls: an option of Spot on Softbox."
+  },
+  "fxDarkSpot": "Dark spot",
+  "@fxDarkSpot": {
+    "description": "Effect controls: an option of Spot on Softbox."
+  },
+  "fxSpotCentre": "Spot centre",
+  "@fxSpotCentre": {
+    "description": "Effect controls: a control on Softbox."
+  },
+  "fxSpotInnerRadius": "Spot inner radius",
+  "@fxSpotInnerRadius": {
+    "description": "Effect controls: a control on Softbox."
+  },
+  "fxSpotOuterRadius": "Spot outer radius",
+  "@fxSpotOuterRadius": {
+    "description": "Effect controls: a control on Softbox."
+  },
+  "fxSpotStrength": "Spot strength",
+  "@fxSpotStrength": {
+    "description": "Effect controls: a control on Softbox."
+  },
+  "fxSpotFalloff": "Spot falloff",
+  "@fxSpotFalloff": {
+    "description": "Effect controls: a control on Softbox."
+  },
+  "fxCylinderRotationX": "Rotation X",
+  "@fxCylinderRotationX": {
+    "description": "Effect controls: a control on Cylinder."
+  },
+  "fxCylinderRotationY": "Rotation Y",
+  "@fxCylinderRotationY": {
+    "description": "Effect controls: a control on Cylinder."
+  },
+  "fxCylinderRotationZ": "Rotation Z",
+  "@fxCylinderRotationZ": {
+    "description": "Effect controls: a control on Cylinder."
+  },
+  "fxRotationOrder": "Rotation order",
+  "@fxRotationOrder": {
+    "description": "Effect controls: a control on Cylinder."
+  },
+  "fxXyz": "XYZ",
+  "@fxXyz": {
+    "description": "Effect controls: an option of Rotation order on Cylinder."
+  },
+  "fxXzy": "XZY",
+  "@fxXzy": {
+    "description": "Effect controls: an option of Rotation order on Cylinder."
+  },
+  "fxYxz": "YXZ",
+  "@fxYxz": {
+    "description": "Effect controls: an option of Rotation order on Cylinder."
+  },
+  "fxYzx": "YZX",
+  "@fxYzx": {
+    "description": "Effect controls: an option of Rotation order on Cylinder."
+  },
+  "fxZxy": "ZXY",
+  "@fxZxy": {
+    "description": "Effect controls: an option of Rotation order on Cylinder."
+  },
+  "fxZyx": "ZYX",
+  "@fxZyx": {
+    "description": "Effect controls: an option of Rotation order on Cylinder."
+  },
+  "fxOffsetXPercent": "Offset X (%)",
+  "@fxOffsetXPercent": {
+    "description": "Effect controls: a control on Cylinder."
+  },
+  "fxOffsetYPercent": "Offset Y (%)",
+  "@fxOffsetYPercent": {
+    "description": "Effect controls: a control on Cylinder."
+  },
+  "fxFull": "Full",
+  "@fxFull": {
+    "description": "Effect controls: an option of Render on Cylinder."
+  },
+  "fxLightHeight": "Light height",
+  "@fxLightHeight": {
+    "description": "Effect controls: a control on Cylinder."
+  },
+  "fxSpecular": "Specular",
+  "@fxSpecular": {
+    "description": "Effect controls: a control on Cylinder."
+  },
+  "fxTransparencyFalloff": "Transparency falloff",
+  "@fxTransparencyFalloff": {
+    "description": "Effect controls: a control on Cylinder."
   },
   "fxHalftone": "Halftone",
   "@fxHalftone": {
@@ -32546,6 +33613,232 @@
   "@pasteImageFailed": {
     "description": "Status-line error after Paste found a picture on the system clipboard and could not write it to disk, so nothing was imported."
   },
+  "textAnimatorEnabled": "Show animator",
+  "@textAnimatorEnabled": {
+    "description": "Tooltip of the eye beside a text animator's name: off leaves every letter as if the animator were not there."
+  },
+  "textAnimatorSolo": "Solo animator",
+  "@textAnimatorSolo": {
+    "description": "Tooltip of the solo switch beside a text animator's name: while any animator of the layer is soloed, only the soloed ones count."
+  },
+  "textAnimatorMore": "More",
+  "@textAnimatorMore": {
+    "description": "Button beside a text animator's name opening a menu of what can be done with the whole animator: duplicate, copy, make an out animation, save as preset, move, remove."
+  },
+  "textAnimatorMoreTip": "Duplicate, copy, paste, Make out, save as preset, move up or down",
+  "@textAnimatorMoreTip": {
+    "description": "Tooltip of the More button beside a text animator's name, listing what its menu holds."
+  },
+  "textAnimatorDrag": "Drag onto another animator to move it there",
+  "@textAnimatorDrag": {
+    "description": "Tooltip of the grip beside a text animator's name, in the Effect controls panel and the Timeline."
+  },
+  "textAnimatorDuplicate": "Duplicate",
+  "@textAnimatorDuplicate": {
+    "description": "Menu row: adds a copy of the text animator right after it."
+  },
+  "textAnimatorCopy": "Copy animator",
+  "@textAnimatorCopy": {
+    "description": "Menu row: keeps the text animator to paste on another Text layer."
+  },
+  "textAnimatorCopyAll": "Copy all animators",
+  "@textAnimatorCopyAll": {
+    "description": "Menu row on the Animators heading: keeps every animator of the layer to paste on another Text layer."
+  },
+  "textAnimatorPaste": "Paste animators",
+  "@textAnimatorPaste": {
+    "description": "Menu row: adds the text animators copied last to this Text layer, after its own."
+  },
+  "textAnimatorMakeOut": "Make out animation",
+  "@textAnimatorMakeOut": {
+    "description": "Menu row: adds a copy of the text animator played backwards, its keys moved to start at the playhead, so the letters leave the way they came in."
+  },
+  "textAnimatorOutName": "{name} out",
+  "@textAnimatorOutName": {
+    "description": "Name given to the animator Make out animation adds.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "textAnimatorSavePreset": "Save as preset…",
+  "@textAnimatorSavePreset": {
+    "description": "Menu row: saves the text animator as a preset of its own, listed under My presets in Add animator."
+  },
+  "textAnimatorSaveAllPreset": "Save all as preset…",
+  "@textAnimatorSaveAllPreset": {
+    "description": "Menu row on the Animators heading: saves every animator of the layer as one preset, listed under My presets in Add animator."
+  },
+  "textAnimatorPresetName": "Animator preset name",
+  "@textAnimatorPresetName": {
+    "description": "Title of the dialog asking what to call a saved text animator preset."
+  },
+  "textAnimatorMyPresets": "My presets",
+  "@textAnimatorMyPresets": {
+    "description": "Submenu of Add animator listing the text animator presets the user saved."
+  },
+  "textAnimatorRename": "Double-click to rename",
+  "@textAnimatorRename": {
+    "description": "Tooltip on a text animator's name: double-clicking it edits the name; Enter keeps it, Esc goes back."
+  },
+  "textAnimatorLink": "Link to",
+  "@textAnimatorLink": {
+    "description": "Row label: another animator of the same layer whose selectors pick this animator's letters too, so one curve drives both. None uses the animator's own selectors."
+  },
+  "textAnimatorLinkOffset": "Link offset",
+  "@textAnimatorLinkOffset": {
+    "description": "Row label: seconds later this animator reads the linked animator's selection; negative reads ahead."
+  },
+  "textAnimatorSelectorNumber": "Selector {number}",
+  "@textAnimatorSelectorNumber": {
+    "description": "Heading over one of a text animator's selectors, counted from 1 top to bottom.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "textAnimatorRemoveSelector": "Remove selector",
+  "@textAnimatorRemoveSelector": {
+    "description": "Button on a text animator's second or later selector: takes that selector off."
+  },
+  "textAnimatorAdvanced": "Advanced",
+  "@textAnimatorAdvanced": {
+    "description": "Twirl over a selector's less used rows: Based on, Mode, Shape, the eases, Units and Randomize order."
+  },
+  "textAnimatorModeIntersect": "Intersect",
+  "@textAnimatorModeIntersect": {
+    "description": "Option in a selector's Mode picker: each letter is moved as far as this selector and the ones above agree on."
+  },
+  "textAnimatorModeMin": "Min",
+  "@textAnimatorModeMin": {
+    "description": "Option in a selector's Mode picker: the smaller of this selector's weight and the ones above."
+  },
+  "textAnimatorModeMax": "Max",
+  "@textAnimatorModeMax": {
+    "description": "Option in a selector's Mode picker: the larger of this selector's weight and the ones above."
+  },
+  "textAnimatorModeDifference": "Difference",
+  "@textAnimatorModeDifference": {
+    "description": "Option in a selector's Mode picker: how far apart this selector's weight and the ones above are."
+  },
+  "textAnimatorBasisCharactersExcludingSpaces": "Characters excluding spaces",
+  "@textAnimatorBasisCharactersExcludingSpaces": {
+    "description": "Option in a selector's Based on picker: letters are counted one by one, spaces left out."
+  },
+  "textAnimatorBasisLines": "Lines",
+  "@textAnimatorBasisLines": {
+    "description": "Option in a selector's Based on picker: whole lines, broken where the text was broken with Enter."
+  },
+  "textAnimatorUnits": "Units",
+  "@textAnimatorUnits": {
+    "description": "Row label: what a Range selector's Start, End and Offset count in."
+  },
+  "textAnimatorUnitsPercentage": "Percentage",
+  "@textAnimatorUnitsPercentage": {
+    "description": "Option in a Range selector's Units: per cent of the text."
+  },
+  "textAnimatorUnitsIndex": "Index",
+  "@textAnimatorUnitsIndex": {
+    "description": "Option in a Range selector's Units: letters (or words, or lines) counted from 0."
+  },
+  "textAnimatorRandomize": "Randomize order",
+  "@textAnimatorRandomize": {
+    "description": "Row label of a checkbox: a Range selector reaches the letters in an order of their own for each Seed."
+  },
+  "textAnimatorDelayIn": "Delay in",
+  "@textAnimatorDelayIn": {
+    "description": "Row label: whether a Stagger's Delay is shown in seconds or in frames."
+  },
+  "textAnimatorDelaySeconds": "Seconds",
+  "@textAnimatorDelaySeconds": {
+    "description": "Option of a Stagger's Delay in: the delay is shown in seconds."
+  },
+  "textAnimatorDelayFrames": "Frames",
+  "@textAnimatorDelayFrames": {
+    "description": "Option of a Stagger's Delay in: the delay is shown in frames of the composition."
+  },
+  "textAnimatorTotal": "Total duration",
+  "@textAnimatorTotal": {
+    "description": "Row label of a checkbox: a Stagger's Delay is the time from the first unit's start to the last one's, whatever the length of the text."
+  },
+  "textAnimatorRepeat": "After last key",
+  "@textAnimatorRepeat": {
+    "description": "Row label: what a Stagger does after Amount's last key: hold it, loop, or ping-pong."
+  },
+  "textAnimatorRepeatOnce": "Hold",
+  "@textAnimatorRepeatOnce": {
+    "description": "Option of a Stagger's After last key: Amount stays at its last key."
+  },
+  "textAnimatorRepeatLoop": "Loop",
+  "@textAnimatorRepeatLoop": {
+    "description": "Option of a Stagger's After last key: Amount plays again from its first key."
+  },
+  "textAnimatorRepeatPingPong": "Ping-pong",
+  "@textAnimatorRepeatPingPong": {
+    "description": "Option of a Stagger's After last key: Amount plays back to its first key, then forwards again."
+  },
+  "textAnimatorBouncePreset": "Bounce preset",
+  "@textAnimatorBouncePreset": {
+    "description": "Row label: sets a Stagger's three bounce numbers at once."
+  },
+  "textAnimatorBounceNone": "None",
+  "@textAnimatorBounceNone": {
+    "description": "Bounce preset: no bounce (amplitude 0)."
+  },
+  "textAnimatorBounceSoft": "Soft",
+  "@textAnimatorBounceSoft": {
+    "description": "Bounce preset: a small, quickly settling bounce."
+  },
+  "textAnimatorBounceMedium": "Medium",
+  "@textAnimatorBounceMedium": {
+    "description": "Bounce preset: the inertial bounce expression's usual numbers."
+  },
+  "textAnimatorBounceElastic": "Elastic",
+  "@textAnimatorBounceElastic": {
+    "description": "Bounce preset: a wide, fast, slowly dying bounce."
+  },
+  "textAnimatorBounceCustom": "Custom",
+  "@textAnimatorBounceCustom": {
+    "description": "Bounce preset shown when the three bounce numbers match no preset."
+  },
+  "textAnimatorBounceOn": "Bounce after",
+  "@textAnimatorBounceOn": {
+    "description": "Row label: whether a Stagger bounces after every key of Amount or after the last only."
+  },
+  "textAnimatorBounceEveryKey": "Every key",
+  "@textAnimatorBounceEveryKey": {
+    "description": "Option of Bounce after: the units bounce after each of Amount's keys."
+  },
+  "textAnimatorBounceLastKey": "Last key only",
+  "@textAnimatorBounceLastKey": {
+    "description": "Option of Bounce after: the units bounce after Amount's last key only."
+  },
+  "textAnimatorSkew": "Skew",
+  "@textAnimatorSkew": {
+    "description": "Text animator property: degrees a reached letter is slanted, about its middle on the baseline."
+  },
+  "textAnimatorSkewAxis": "Skew axis",
+  "@textAnimatorSkewAxis": {
+    "description": "Text animator property: degrees of the line a letter is slanted along; 0 leans it sideways."
+  },
+  "textAnimatorTracking": "Tracking amount",
+  "@textAnimatorTracking": {
+    "description": "Text animator property: extra room after a reached letter, in thousandths of an em."
+  },
+  "textAnimatorBlur": "Blur",
+  "@textAnimatorBlur": {
+    "description": "Text animator property: pixels a reached letter is blurred by."
+  },
+  "textAnimatorCharacterOffset": "Character offset",
+  "@textAnimatorCharacterOffset": {
+    "description": "Text animator property: a reached letter is set as the character this many further on (1 turns a into b)."
+  },
+  "textAnimatorAnimatorAmount": "Animator amount",
+  "@textAnimatorAnimatorAmount": {
+    "description": "Row label: per cent of the whole text animator's effect; 50 moves every letter half as far as its selectors say."
+  },
   "fxAgX": "AgX",
   "@fxAgX": {
     "description": "Effect controls: a choice on Holographic foil, Highlights: the AgX curve, a softer filmic roll-off."
@@ -32722,21 +34015,9 @@
   "@fxShortWaves": {
     "description": "Effect controls: a choice on Holographic foil, Passes: a custom dye that lets the short, cool wavelengths through."
   },
-  "fxSoftbox": "Softbox",
-  "@fxSoftbox": {
-    "description": "Effect controls: a choice on Holographic foil, Lighting: one large soft square light."
-  },
-  "fxSparkle": "Sparkle",
-  "@fxSparkle": {
-    "description": "Effect controls: a choice on Holographic foil, Material: embossed dots that all share one grating, so they light up together."
-  },
   "fxSpectrum": "Spectrum",
   "@fxSpectrum": {
     "description": "Effect controls: a control on Holographic foil, the colour of a light, as the kind of lamp it is."
-  },
-  "fxSpot": "Spot",
-  "@fxSpot": {
-    "description": "Effect controls: a choice on Holographic foil, Lighting: one small bright spot in a dark room."
   },
   "fxSpotA": "Spot A",
   "@fxSpotA": {
@@ -32768,7 +34049,7 @@
   },
   "fxTilt": "Tilt",
   "@fxTilt": {
-    "description": "Effect controls: a group heading on Holographic foil, how the sheet is tipped toward the viewer."
+    "description": "Effect controls: a group heading on Holographic foil, how the sheet is tipped toward the viewer; and a control on Grid's Sphere layout, how far the ball leans its top towards the camera."
   },
   "fxTiltX": "Tilt x",
   "@fxTiltX": {
@@ -33005,10 +34286,6 @@
   "fxHex": "Hex",
   "@fxHex": {
     "description": "Effect controls: a choice on Holographic foil, glitter flakes with six sides."
-  },
-  "fxLayers": "Layers",
-  "@fxLayers": {
-    "description": "Effect controls: a control on Holographic foil, how many layers of glitter flakes lie over each other."
   },
   "fxNebulaGlitter": "Nebula glitter",
   "@fxNebulaGlitter": {
@@ -33250,10 +34527,6 @@
   "@fxPressedLogo": {
     "description": "Effect presets: a Holographic foil look, the layer's outline pressed into rainbow foil as a bevel."
   },
-  "fxProfile": "Profile",
-  "@fxProfile": {
-    "description": "Effect controls: on Holographic foil, the shape of the bevel's wall."
-  },
   "fxSoftPastelSatin": "Soft pastel satin",
   "@fxSoftPastelSatin": {
     "description": "Effect presets: a Holographic foil look, pale wide bands on soft satin metal."
@@ -33277,10 +34550,6 @@
   "fxShardSize": "Shard size",
   "@fxShardSize": {
     "description": "Effect controls: a control on Shatter burst, how big a shard is before it flies."
-  },
-  "fxGap": "Gap",
-  "@fxGap": {
-    "description": "Effect controls: a control on Shatter burst, how far each shard is shrunk from its neighbours."
   },
   "fxTumble": "Tumble",
   "@fxTumble": {
@@ -33329,5 +34598,760 @@
   "fxHeat": "Heat",
   "@fxHeat": {
     "description": "Effect controls: a control on Shatter burst, how hot the light on the glass runs: brighter goes through the edge colour to white rather than toward a pale tint."
+  },
+  "fxBurn": "Burn",
+  "@fxBurn": {
+    "description": "Effect controls: a control on Sprite flare, how far light too bright for its colour runs to white, as on film: red goes orange, yellow, then white."
+  },
+  "fxDefocus": "Defocus",
+  "@fxDefocus": {
+    "description": "Effect controls: a control on Sprite flare, how far out of focus its brightest part is: light past full spreads before Burn, so a burnt middle is a soft glow and fainter lines stay sharp."
+  },
+  "fxLightRays": "Light rays",
+  "@fxLightRays": {
+    "description": "Effect name: light streaming out of the picture's bright parts, away from a source point."
+  },
+  "fxPreProcess": "Pre-process",
+  "@fxPreProcess": {
+    "description": "Effect controls: a heading on Light rays over what is done to the picture before the rays are drawn."
+  },
+  "fxUseMask": "Use mask",
+  "@fxUseMask": {
+    "description": "Effect controls: a switch on Light rays; only a circle around the source point throws rays."
+  },
+  "fxMaskRadius": "Mask radius",
+  "@fxMaskRadius": {
+    "description": "Effect controls: a control on Light rays, the size of the circle Use mask keeps, in pixels."
+  },
+  "fxMaskFeather": "Mask feather",
+  "@fxMaskFeather": {
+    "description": "Effect controls: a control on Light rays, how far past the mask's radius the circle fades out, in pixels."
+  },
+  "fxSourcePointX": "Source point X",
+  "@fxSourcePointX": {
+    "description": "Effect controls: a control on Light rays, where the rays start, across."
+  },
+  "fxSourcePointY": "Source point Y",
+  "@fxSourcePointY": {
+    "description": "Effect controls: a control on Light rays, where the rays start, down."
+  },
+  "fxRayLength": "Ray length",
+  "@fxRayLength": {
+    "description": "Effect controls: a control on Light rays, how far the rays reach."
+  },
+  "fxSourcePointAffectsShimmer": "Source point affects shimmer",
+  "@fxSourcePointAffectsShimmer": {
+    "description": "Effect controls: a switch on Light rays; moving the source point moves the shimmer."
+  },
+  "fxReduceFlicker": "Reduce flicker",
+  "@fxReduceFlicker": {
+    "description": "Effect controls: a switch on Light rays; a calmer shimmer while the source point moves."
+  },
+  "fxUseLoop": "Use loop",
+  "@fxUseLoop": {
+    "description": "Effect controls: a switch on Light rays; the shimmer repeats after a number of turns of Phase."
+  },
+  "fxRevolutionsInLoop": "Revolutions in loop",
+  "@fxRevolutionsInLoop": {
+    "description": "Effect controls: a control on Light rays, how many turns of Phase make one loop of the shimmer."
+  },
+  "fxBoostLight": "Boost light",
+  "@fxBoostLight": {
+    "description": "Effect controls: a control on Light rays that brightens the rays, up to burning them out to white."
+  },
+  "fxColourise": "Colourise",
+  "@fxColourise": {
+    "description": "Effect controls: a menu on Light rays: how the rays are coloured, and ready-made colourings."
+  },
+  "fxOneColour": "One colour",
+  "@fxOneColour": {
+    "description": "Effect controls: a Colourise choice on Light rays, the rays in a single colour."
+  },
+  "fx3ColourGradient": "3-colour gradient",
+  "@fx3ColourGradient": {
+    "description": "Effect controls: a Colourise choice on Light rays, the rays coloured by brightness from three colours."
+  },
+  "fx5ColourGradient": "5-colour gradient",
+  "@fx5ColourGradient": {
+    "description": "Effect controls: a Colourise choice on Light rays, the rays coloured by brightness from five colours."
+  },
+  "fxEmber": "Ember",
+  "@fxEmber": {
+    "description": "Effect presets: a Light rays colouring, red shadows through orange to pale yellow."
+  },
+  "fxRust": "Rust",
+  "@fxRust": {
+    "description": "Effect presets: a Light rays colouring, brown through orange to peach."
+  },
+  "fxAcid": "Acid",
+  "@fxAcid": {
+    "description": "Effect presets: a Light rays colouring, dark green through lime to pale yellow-green."
+  },
+  "fxLagoon": "Lagoon",
+  "@fxLagoon": {
+    "description": "Effect presets: a Light rays colouring, dark green through sea green to pale cyan."
+  },
+  "fxOrchid": "Orchid",
+  "@fxOrchid": {
+    "description": "Effect presets: a Light rays colouring, deep blue through violet to pale pink."
+  },
+  "fxPlum": "Plum",
+  "@fxPlum": {
+    "description": "Effect presets: a Light rays colouring, dark purple through magenta to pink."
+  },
+  "fxDusk": "Dusk",
+  "@fxDusk": {
+    "description": "Effect presets: a Light rays colouring, muted mauves to white."
+  },
+  "fxTwilight": "Twilight",
+  "@fxTwilight": {
+    "description": "Effect presets: a Light rays colouring, dark violet through rust to cream."
+  },
+  "fxDawn": "Dawn",
+  "@fxDawn": {
+    "description": "Effect presets: a five-colour Light rays colouring, navy through mauve and rose to pale peach."
+  },
+  "fxIsotope": "Isotope",
+  "@fxIsotope": {
+    "description": "Effect presets: a five-colour Light rays colouring, greens from near black to yellow-green."
+  },
+  "fxThermal": "Thermal",
+  "@fxThermal": {
+    "description": "Effect presets: a five-colour Light rays colouring like a heat camera, blue through green and orange to red."
+  },
+  "fxMidHigh": "Mid-high",
+  "@fxMidHigh": {
+    "description": "Effect controls: a colour on Light rays, between Midtones and Highlights in the five-colour gradient."
+  },
+  "fxMidLow": "Mid-low",
+  "@fxMidLow": {
+    "description": "Effect controls: a colour on Light rays, between Shadows and Midtones in the five-colour gradient."
+  },
+  "fxBasedOn": "Based on",
+  "@fxBasedOn": {
+    "description": "Effect controls: a menu on Light rays, what the colours are picked by: lightness, a channel or the alpha's edges."
+  },
+  "fxAlphaEdges": "Alpha edges",
+  "@fxAlphaEdges": {
+    "description": "Effect controls: a Based on choice on Light rays, the edges of the layer's alpha."
+  },
+  "fxEdgeThickness": "Edge thickness",
+  "@fxEdgeThickness": {
+    "description": "Effect controls: a control on Light rays, how wide the alpha edges are, in pixels."
+  },
+  "fxSourceOpacity": "Source opacity",
+  "@fxSourceOpacity": {
+    "description": "Effect controls: a control on Light rays, how much of the picture shows under the rays."
+  },
+  "fxRaysOpacity": "Rays opacity",
+  "@fxRaysOpacity": {
+    "description": "Effect controls: a control on Light rays, how strong the rays are."
+  },
+  "fxBlendMode": "Blend mode",
+  "@fxBlendMode": {
+    "description": "Effect controls: a menu on Light rays, how the rays go onto the picture; None shows the rays alone."
+  },
+  "fxExtendBeyondLayer": "Extend beyond layer",
+  "@fxExtendBeyondLayer": {
+    "description": "Effect controls: a switch on Light rays; the layer is given room so its rays are not cut off at its bounding box."
+  },
+  "resolveImportRunning": "Another Resolve import is running.",
+  "@resolveImportRunning": {
+    "description": "Error sent back to DaVinci Resolve when a second Resolve selection import is asked for while one is still running."
+  },
+  "resolveBusy": "Lumit is busy.",
+  "@resolveBusy": {
+    "description": "Error when a Resolve selection import arrives while Lumit is opening a project or doing other work."
+  },
+  "resolveOneComp": "The selection must contain one composition.",
+  "@resolveOneComp": {
+    "description": "Error when the clips sent from DaVinci Resolve did not become exactly one composition."
+  },
+  "resolveProjectTitle": "Lumit project for Resolve",
+  "@resolveProjectTitle": {
+    "description": "Title of the window asking which Lumit project a DaVinci Resolve project links to, shown the first time clips are sent from it."
+  },
+  "resolveProjectBody": "Choose a project for {name}. All linked compositions will use it.",
+  "@resolveProjectBody": {
+    "description": "Body of the window asking which Lumit project a DaVinci Resolve project links to. {name} is the Resolve project's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "resolveProjectExisting": "Choose existing",
+  "@resolveProjectExisting": {
+    "description": "Button in the Lumit project for Resolve window: pick a Lumit project that already exists."
+  },
+  "resolveProjectNew": "Create new",
+  "@resolveProjectNew": {
+    "description": "Button in the Lumit project for Resolve window: save a new Lumit project for the link."
+  },
+  "resolveProjectDefaultName": "Resolve project",
+  "@resolveProjectDefaultName": {
+    "description": "File name suggested for a new Lumit project linked to DaVinci Resolve, when the Resolve project has no name."
+  },
+  "resolveImportClipsFailed": "Could not import the selected clips.",
+  "@resolveImportClipsFailed": {
+    "description": "Error when the clips sent from DaVinci Resolve could not be brought into the Lumit project."
+  },
+  "resolveImportFailed": "Resolve import: {error}",
+  "@resolveImportFailed": {
+    "description": "Status-line error when importing clips sent from DaVinci Resolve failed. {error} is the reason.",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "resolveNotAProject": "Not a Lumit project",
+  "@resolveNotAProject": {
+    "description": "Error when a file named by a DaVinci Resolve link is not a Lumit project."
+  },
+  "resolveNoIdentity": "Missing Lumit project identity",
+  "@resolveNoIdentity": {
+    "description": "Error when a Lumit project named by a DaVinci Resolve link has no identity to link by."
+  },
+  "resolveInvalidIdentity": "Invalid linked Lumit project identity",
+  "@resolveInvalidIdentity": {
+    "description": "Error when a DaVinci Resolve link carries a Lumit project identity that is not well formed."
+  },
+  "resolvePathAmbiguous": "This path belongs to multiple linked projects. Choose its current path.",
+  "@resolvePathAmbiguous": {
+    "description": "Error when the project path in a DaVinci Resolve link was used by more than one linked Lumit project."
+  },
+  "resolveMissingTitle": "Linked project not found",
+  "@resolveMissingTitle": {
+    "description": "Title of the window shown when the Lumit project a DaVinci Resolve link names cannot be found."
+  },
+  "resolveMissingBody": "The linked Lumit project may have been moved or renamed. Locate it once to reconnect all its linked compositions in Resolve.",
+  "@resolveMissingBody": {
+    "description": "Body of the Linked project not found window."
+  },
+  "resolveMissingLocate": "Locate project",
+  "@resolveMissingLocate": {
+    "description": "Button in the Linked project not found window: pick the project's file."
+  },
+  "resolveDifferentProject": "That file is a different Lumit project.",
+  "@resolveDifferentProject": {
+    "description": "Notice when the file picked to reconnect a DaVinci Resolve link is another Lumit project."
+  },
+  "resolveInvalidProject": "That file is not a valid Lumit project.",
+  "@resolveInvalidProject": {
+    "description": "Notice when the file picked to reconnect a DaVinci Resolve link is not a Lumit project."
+  },
+  "resolveCompNotFound": "The linked composition was not found.",
+  "@resolveCompNotFound": {
+    "description": "Notice when a DaVinci Resolve link opens its Lumit project but the composition it names is not in it."
+  },
+  "resolveLinkFailed": "Resolve link: {error}",
+  "@resolveLinkFailed": {
+    "description": "Status-line error when opening a DaVinci Resolve link in Lumit failed. {error} is the reason.",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "fxTurbiniu": "Turbiniu",
+  "@fxTurbiniu": {
+    "description": "Effect name: strokes or marks drawn along a vector mask, or between two masks on the same layer."
+  },
+  "fxOverlapMode": "Overlap mode",
+  "@fxOverlapMode": {
+    "description": "Effect controls: a choice on Turbiniu, how strokes that cross are drawn over one another."
+  },
+  "fxSourceOver": "Source over",
+  "@fxSourceOver": {
+    "description": "Choice on Turbiniu's Overlap mode: a stroke covers the ones under it."
+  },
+  "fxAdditive": "Additive",
+  "@fxAdditive": {
+    "description": "Choice on Turbiniu's Overlap mode: crossing strokes add their light together."
+  },
+  "fxEdgeSampling": "Edge sampling",
+  "@fxEdgeSampling": {
+    "description": "Effect controls: a choice on Turbiniu, how many samples smooth the edges of the strokes."
+  },
+  "fxSingleSample": "Single sample",
+  "@fxSingleSample": {
+    "description": "Choice on Turbiniu's Edge sampling: one sample per pixel, faster, harder edges."
+  },
+  "fxFiveSamples": "Five samples",
+  "@fxFiveSamples": {
+    "description": "Choice on Turbiniu's Edge sampling: five samples per pixel, smoother edges."
+  },
+  "fxStrokeCount": "Stroke count",
+  "@fxStrokeCount": {
+    "description": "Effect controls: a control on Turbiniu, how many strokes are drawn along or between the guides."
+  },
+  "fxPathResolution": "Path resolution",
+  "@fxPathResolution": {
+    "description": "Effect controls: a control on Turbiniu, how many pieces each drawn path is cut into; more follows curves closer."
+  },
+  "fxStrokeSpacing": "Stroke spacing",
+  "@fxStrokeSpacing": {
+    "description": "Effect controls: a group heading on Turbiniu, the controls that spread the strokes between the guides."
+  },
+  "fxSpacingProfile": "Spacing profile",
+  "@fxSpacingProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how the strokes are spread between the first and second guide."
+  },
+  "fxPathWarp": "Path warp",
+  "@fxPathWarp": {
+    "description": "Effect controls: a group heading on Turbiniu, a noise that pushes each path sideways."
+  },
+  "fxSamplingDomain": "Sampling domain",
+  "@fxSamplingDomain": {
+    "description": "Effect controls: a choice on Turbiniu, what a noise pattern is laid over: the picture, each path's own length, or the order of the samples."
+  },
+  "fxImageCoordinates": "Image coordinates",
+  "@fxImageCoordinates": {
+    "description": "Choice on Turbiniu's Sampling domain: the pattern is fixed to the picture."
+  },
+  "fxPathCoordinates": "Path coordinates",
+  "@fxPathCoordinates": {
+    "description": "Choice on Turbiniu's Sampling domain: the pattern runs along each path's length."
+  },
+  "fxSampleOrder": "Sample order",
+  "@fxSampleOrder": {
+    "description": "Choice on Turbiniu's Sampling domain: the pattern follows the order the samples are drawn in."
+  },
+  "fxWarpDistance": "Warp distance",
+  "@fxWarpDistance": {
+    "description": "Effect controls: a control on Turbiniu, how far the noise pushes each path sideways, in pixels."
+  },
+  "fxPatternFrequency": "Pattern frequency",
+  "@fxPatternFrequency": {
+    "description": "Effect controls: a control on Turbiniu, how fine a noise pattern is."
+  },
+  "fxHorizontalStretch": "Horizontal stretch",
+  "@fxHorizontalStretch": {
+    "description": "Effect controls: a control on Turbiniu, how much a noise pattern is stretched across."
+  },
+  "fxVerticalStretch": "Vertical stretch",
+  "@fxVerticalStretch": {
+    "description": "Effect controls: a control on Turbiniu, how much a noise pattern is stretched up and down."
+  },
+  "fxHorizontalShift": "Horizontal shift",
+  "@fxHorizontalShift": {
+    "description": "Effect controls: a control on Turbiniu, how far a noise pattern is moved across."
+  },
+  "fxVerticalShift": "Vertical shift",
+  "@fxVerticalShift": {
+    "description": "Effect controls: a control on Turbiniu, how far a noise pattern is moved up and down."
+  },
+  "fxPatternPhase": "Pattern phase",
+  "@fxPatternPhase": {
+    "description": "Effect controls: a control on Turbiniu, where a noise pattern is in its change; key it to animate the pattern."
+  },
+  "fxPhasePeriod": "Phase period",
+  "@fxPhasePeriod": {
+    "description": "Effect controls: a control on Turbiniu, after how much Pattern phase the pattern comes round again, so it loops; 0 never loops."
+  },
+  "fxHorizontalStepPerStroke": "Horizontal step per stroke",
+  "@fxHorizontalStepPerStroke": {
+    "description": "Effect controls: a control on Turbiniu, how far the warp pattern moves across from one stroke to the next."
+  },
+  "fxPhaseStepPerStroke": "Phase step per stroke",
+  "@fxPhaseStepPerStroke": {
+    "description": "Effect controls: a control on Turbiniu, how far a pattern's phase moves on from one stroke to the next."
+  },
+  "fxPatternSeed": "Pattern seed",
+  "@fxPatternSeed": {
+    "description": "Effect controls: a control on Turbiniu, which noise pattern is drawn."
+  },
+  "fxStrengthProfile": "Strength profile",
+  "@fxStrengthProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how strong a noise is along each path."
+  },
+  "fxProfileShift": "Profile shift",
+  "@fxProfileShift": {
+    "description": "Effect controls: a control on Turbiniu, how far a strength profile is moved along the path, per cent."
+  },
+  "fxProfileSpan": "Profile span",
+  "@fxProfileSpan": {
+    "description": "Effect controls: a control on Turbiniu, how much of the path a strength profile covers, per cent."
+  },
+  "fxRepeatProfile": "Repeat profile",
+  "@fxRepeatProfile": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether a strength profile repeats past its span."
+  },
+  "fxDrawAs": "Draw as",
+  "@fxDrawAs": {
+    "description": "Effect controls: a choice on Turbiniu, whether each path is drawn as a stroke or as marks along it."
+  },
+  "fxMarks": "Marks",
+  "@fxMarks": {
+    "description": "Effect controls: a Draw as option on Turbiniu, small polygons placed along each path instead of a stroke."
+  },
+  "fxMarkShape": "Mark shape",
+  "@fxMarkShape": {
+    "description": "Effect controls: a group heading on Turbiniu, the controls for how strokes or marks are drawn."
+  },
+  "fxMarkSides": "Mark sides",
+  "@fxMarkSides": {
+    "description": "Effect controls: a control on Turbiniu, how many sides each mark has."
+  },
+  "fxMarkFillRate": "Mark fill rate",
+  "@fxMarkFillRate": {
+    "description": "Effect controls: a control on Turbiniu, what share of the places along a path get a mark, per cent."
+  },
+  "fxMarkHeading": "Mark heading",
+  "@fxMarkHeading": {
+    "description": "Effect controls: a dial on Turbiniu, which way the marks point."
+  },
+  "fxFollowTangent": "Follow tangent",
+  "@fxFollowTangent": {
+    "description": "Effect controls: a control on Turbiniu, how far the marks turn to follow the path's direction, per cent."
+  },
+  "fxHeadingVariation": "Heading variation",
+  "@fxHeadingVariation": {
+    "description": "Effect controls: a group heading on Turbiniu, a noise that turns the marks."
+  },
+  "fxHeadingDeviation": "Heading deviation",
+  "@fxHeadingDeviation": {
+    "description": "Effect controls: a control on Turbiniu, how far the noise turns the marks, in degrees."
+  },
+  "fxCoverageWave": "Coverage wave",
+  "@fxCoverageWave": {
+    "description": "Effect controls: a group heading on Turbiniu, a wave that makes the strokes come and go along their length."
+  },
+  "fxCoverageTexture": "Coverage texture",
+  "@fxCoverageTexture": {
+    "description": "Effect controls: a group heading on Turbiniu, a noise that makes the strokes come and go along their length."
+  },
+  "fxCoverageVariation": "Coverage variation",
+  "@fxCoverageVariation": {
+    "description": "Effect controls: a control on Turbiniu, how strongly the noise thins the strokes out."
+  },
+  "fxBaseCoverage": "Base coverage",
+  "@fxBaseCoverage": {
+    "description": "Effect controls: a control on Turbiniu, how much of a stroke is drawn before the noise or the wave thins it."
+  },
+  "fxWaveDepth": "Wave depth",
+  "@fxWaveDepth": {
+    "description": "Effect controls: a control on Turbiniu, how strongly the wave thins the strokes out."
+  },
+  "fxWaveRate": "Wave rate",
+  "@fxWaveRate": {
+    "description": "Effect controls: a control on Turbiniu, how many waves run along a stroke."
+  },
+  "fxWavePhase": "Wave phase",
+  "@fxWavePhase": {
+    "description": "Effect controls: a control on Turbiniu, where the wave is along the stroke; key it to make it travel."
+  },
+  "fxCoverageBias": "Coverage bias",
+  "@fxCoverageBias": {
+    "description": "Effect controls: a control on Turbiniu, how much coverage is added to the wave, so less or more of each stroke shows."
+  },
+  "fxBrushTexture": "Brush texture",
+  "@fxBrushTexture": {
+    "description": "Effect controls: a group on Turbiniu holding the controls that make the strokes look painted with a dry, torn brush."
+  },
+  "fxDryBrush": "Dry brush",
+  "@fxDryBrush": {
+    "description": "Effect controls: a control on Turbiniu, how much the paint runs out, opening gaps in each stroke."
+  },
+  "fxDryBrushProfile": "Dry brush profile",
+  "@fxDryBrushProfile": {
+    "description": "Effect controls: a curve on Turbiniu, where along the stroke the brush runs dry."
+  },
+  "fxDryBrushGrain": "Dry brush grain",
+  "@fxDryBrushGrain": {
+    "description": "Effect controls: a control on Turbiniu, how long the dry gaps are, in pixels along the stroke."
+  },
+  "fxRoughEdgeDepth": "Rough edge depth",
+  "@fxRoughEdgeDepth": {
+    "description": "Effect controls: a control on Turbiniu, how far in from the outer strokes the tearing reaches."
+  },
+  "fxRoughEdgeGrain": "Rough edge grain",
+  "@fxRoughEdgeGrain": {
+    "description": "Effect controls: a control on Turbiniu, how long each tear is, in pixels along the stroke."
+  },
+  "fxCoverageHardness": "Coverage hardness",
+  "@fxCoverageHardness": {
+    "description": "Effect controls: a control on Turbiniu, from soft, wet coverage to crisp, dry coverage."
+  },
+  "fxPaintDensityColour": "Paint density colour",
+  "@fxPaintDensityColour": {
+    "description": "Effect controls: a group on Turbiniu that recolours the strokes by how much paint they carry."
+  },
+  "fxDensityColour": "Density colour",
+  "@fxDensityColour": {
+    "description": "Effect controls: a control on Turbiniu, how strongly the strokes are recoloured by how much paint they carry."
+  },
+  "fxThinPaintColour": "Thin paint colour",
+  "@fxThinPaintColour": {
+    "description": "Effect controls: a colour on Turbiniu, given to thin paint."
+  },
+  "fxMidPaintColour": "Mid paint colour",
+  "@fxMidPaintColour": {
+    "description": "Effect controls: a colour on Turbiniu, given to paint of middle thickness."
+  },
+  "fxDensePaintColour": "Dense paint colour",
+  "@fxDensePaintColour": {
+    "description": "Effect controls: a colour on Turbiniu, given to dense paint."
+  },
+  "fxPathTrim": "Path trim",
+  "@fxPathTrim": {
+    "description": "Effect controls: a group heading on Turbiniu, the controls that draw only part of each path."
+  },
+  "fxPathTravel": "Path travel",
+  "@fxPathTravel": {
+    "description": "Effect controls: a control on Turbiniu, how far the drawn part is moved along each path."
+  },
+  "fxTrimIn": "Trim in",
+  "@fxTrimIn": {
+    "description": "Effect controls: a control on Turbiniu, where along each path the drawn part starts, per cent."
+  },
+  "fxTrimOut": "Trim out",
+  "@fxTrimOut": {
+    "description": "Effect controls: a control on Turbiniu, where along each path the drawn part ends, per cent."
+  },
+  "fxWrapTrim": "Wrap trim",
+  "@fxWrapTrim": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether a drawn part moved past the end comes round from the start."
+  },
+  "fxStrokeTips": "Stroke tips",
+  "@fxStrokeTips": {
+    "description": "Effect controls: a group heading on Turbiniu, the shape of each stroke's two ends."
+  },
+  "fxLeadingTip": "Leading tip",
+  "@fxLeadingTip": {
+    "description": "Effect controls: a choice on Turbiniu, the shape of each stroke's start."
+  },
+  "fxTrailingTip": "Trailing tip",
+  "@fxTrailingTip": {
+    "description": "Effect controls: a choice on Turbiniu, the shape of each stroke's end."
+  },
+  "fxFlat": "Flat",
+  "@fxFlat": {
+    "description": "Choice on Turbiniu's Leading tip and Trailing tip: the stroke ends square."
+  },
+  "fxSolidArrow": "Solid arrow",
+  "@fxSolidArrow": {
+    "description": "Choice on Turbiniu's Leading tip and Trailing tip: the stroke ends in a filled arrowhead."
+  },
+  "fxOpenArrow": "Open arrow",
+  "@fxOpenArrow": {
+    "description": "Choice on Turbiniu's Leading tip and Trailing tip: the stroke ends in an arrowhead drawn as two lines."
+  },
+  "fxRounded": "Rounded",
+  "@fxRounded": {
+    "description": "Choice on Turbiniu's Leading tip and Trailing tip: the stroke ends in a half circle."
+  },
+  "fxLeadingTipReach": "Leading tip reach",
+  "@fxLeadingTipReach": {
+    "description": "Effect controls: a control on Turbiniu, how far the start's arrowhead reaches."
+  },
+  "fxLeadingTipSpread": "Leading tip spread",
+  "@fxLeadingTipSpread": {
+    "description": "Effect controls: a control on Turbiniu, how wide the start's arrowhead opens."
+  },
+  "fxTrailingTipReach": "Trailing tip reach",
+  "@fxTrailingTipReach": {
+    "description": "Effect controls: a control on Turbiniu, how far the end's arrowhead reaches."
+  },
+  "fxTrailingTipSpread": "Trailing tip spread",
+  "@fxTrailingTipSpread": {
+    "description": "Effect controls: a control on Turbiniu, how wide the end's arrowhead opens."
+  },
+  "fxStrokeVariation": "Stroke variation",
+  "@fxStrokeVariation": {
+    "description": "Effect controls: a group heading on Turbiniu, random differences between the strokes."
+  },
+  "fxSpacingJitter": "Spacing jitter",
+  "@fxSpacingJitter": {
+    "description": "Effect controls: a control on Turbiniu, how much the strokes' spacing differs at random."
+  },
+  "fxTravelJitter": "Travel jitter",
+  "@fxTravelJitter": {
+    "description": "Effect controls: a control on Turbiniu, how much the strokes' Path travel differs at random."
+  },
+  "fxPaletteJitter": "Palette jitter",
+  "@fxPaletteJitter": {
+    "description": "Effect controls: a control on Turbiniu, how much the strokes' place in the palette differs at random."
+  },
+  "fxWidthJitter": "Width jitter",
+  "@fxWidthJitter": {
+    "description": "Effect controls: a control on Turbiniu, how much the strokes' width differs at random."
+  },
+  "fxCoverageJitter": "Coverage jitter",
+  "@fxCoverageJitter": {
+    "description": "Effect controls: a control on Turbiniu, how much the strokes' coverage differs at random."
+  },
+  "fxVariationSeed": "Variation seed",
+  "@fxVariationSeed": {
+    "description": "Effect controls: a control on Turbiniu, which random differences the strokes get."
+  },
+  "fxAcrossStrokeColour": "Across-stroke colour",
+  "@fxAcrossStrokeColour": {
+    "description": "Effect controls: a group heading on Turbiniu, a palette laid across the strokes, from the first to the last."
+  },
+  "fxPaletteCombine": "Palette combine",
+  "@fxPaletteCombine": {
+    "description": "Effect controls: a choice on Turbiniu, how the across-stroke and along-path palettes are put together."
+  },
+  "fxSum": "Sum",
+  "@fxSum": {
+    "description": "Choice on Turbiniu: two palettes or two waves are added together."
+  },
+  "fxProduct": "Product",
+  "@fxProduct": {
+    "description": "Choice on Turbiniu: two palettes or two waves are multiplied together."
+  },
+  "fxPaletteSize": "Palette size",
+  "@fxPaletteSize": {
+    "description": "Effect controls: a control on Turbiniu, how many of the palette's swatches are used."
+  },
+  "fxPaletteSwatch1": "Palette swatch 1",
+  "@fxPaletteSwatch1": {
+    "description": "Effect controls: the first colour of a Turbiniu palette."
+  },
+  "fxPaletteSwatch2": "Palette swatch 2",
+  "@fxPaletteSwatch2": {
+    "description": "Effect controls: the second colour of a Turbiniu palette."
+  },
+  "fxPaletteSwatch3": "Palette swatch 3",
+  "@fxPaletteSwatch3": {
+    "description": "Effect controls: the third colour of a Turbiniu palette."
+  },
+  "fxPaletteSwatch4": "Palette swatch 4",
+  "@fxPaletteSwatch4": {
+    "description": "Effect controls: the fourth colour of a Turbiniu palette."
+  },
+  "fxPaletteSwatch5": "Palette swatch 5",
+  "@fxPaletteSwatch5": {
+    "description": "Effect controls: the fifth colour of a Turbiniu palette."
+  },
+  "fxAcrossStrokeColourProfile": "Across-stroke colour profile",
+  "@fxAcrossStrokeColourProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how the palette is spread across the strokes."
+  },
+  "fxAcrossStrokePaletteShift": "Across-stroke palette shift",
+  "@fxAcrossStrokePaletteShift": {
+    "description": "Effect controls: a control on Turbiniu, how far the across-stroke palette is moved, per cent."
+  },
+  "fxAcrossStrokePaletteSpan": "Across-stroke palette span",
+  "@fxAcrossStrokePaletteSpan": {
+    "description": "Effect controls: a control on Turbiniu, how many strokes the across-stroke palette covers, per cent."
+  },
+  "fxRepeatAcrossStrokePalette": "Repeat across-stroke palette",
+  "@fxRepeatAcrossStrokePalette": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the across-stroke palette repeats past its span."
+  },
+  "fxFirstGuide": "First guide",
+  "@fxFirstGuide": {
+    "description": "Effect controls: a group heading on Turbiniu, the first mask the strokes follow and its style."
+  },
+  "fxSecondGuide": "Second guide",
+  "@fxSecondGuide": {
+    "description": "Effect controls: a group heading on Turbiniu, the second mask; the strokes are spread between it and the first."
+  },
+  "fxFirstPath": "First path",
+  "@fxFirstPath": {
+    "description": "Effect controls: a mask menu on Turbiniu, the mask the strokes follow."
+  },
+  "fxSecondPath": "Second path",
+  "@fxSecondPath": {
+    "description": "Effect controls: a mask menu on Turbiniu, a second mask; left empty, the strokes are stacked along the first."
+  },
+  "fxReverseGuide": "Reverse guide",
+  "@fxReverseGuide": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the guide is followed from its other end."
+  },
+  "fxInheritFirstGuideStyle": "Inherit first guide style",
+  "@fxInheritFirstGuideStyle": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the second guide uses the first guide's width, coverage and colours."
+  },
+  "fxEdgeSoftness": "Edge softness",
+  "@fxEdgeSoftness": {
+    "description": "Effect controls: a control on Turbiniu, how soft the strokes' edges are."
+  },
+  "fxWidthProfile": "Width profile",
+  "@fxWidthProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how a stroke's width changes along its length."
+  },
+  "fxWidthProfileShift": "Width profile shift",
+  "@fxWidthProfileShift": {
+    "description": "Effect controls: a control on Turbiniu, how far the width profile is moved along the stroke, per cent."
+  },
+  "fxWidthProfileSpan": "Width profile span",
+  "@fxWidthProfileSpan": {
+    "description": "Effect controls: a control on Turbiniu, how much of the stroke the width profile covers, per cent."
+  },
+  "fxRepeatWidthProfile": "Repeat width profile",
+  "@fxRepeatWidthProfile": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the width profile repeats past its span."
+  },
+  "fxCoverageProfile": "Coverage profile",
+  "@fxCoverageProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how much of a stroke shows along its length."
+  },
+  "fxCoverageProfileShift": "Coverage profile shift",
+  "@fxCoverageProfileShift": {
+    "description": "Effect controls: a control on Turbiniu, how far the coverage profile is moved along the stroke, per cent."
+  },
+  "fxCoverageProfileSpan": "Coverage profile span",
+  "@fxCoverageProfileSpan": {
+    "description": "Effect controls: a control on Turbiniu, how much of the stroke the coverage profile covers, per cent."
+  },
+  "fxRepeatCoverageProfile": "Repeat coverage profile",
+  "@fxRepeatCoverageProfile": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the coverage profile repeats past its span."
+  },
+  "fxAlongPathColourProfile": "Along-path colour profile",
+  "@fxAlongPathColourProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how the palette is spread along each stroke."
+  },
+  "fxAlongPathPaletteShift": "Along-path palette shift",
+  "@fxAlongPathPaletteShift": {
+    "description": "Effect controls: a control on Turbiniu, how far the along-path palette is moved along the stroke, per cent."
+  },
+  "fxRepeatAlongPathPalette": "Repeat along-path palette",
+  "@fxRepeatAlongPathPalette": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the along-path palette repeats past its span."
+  },
+  "fxWaveCombine": "Wave combine",
+  "@fxWaveCombine": {
+    "description": "Effect controls: a choice on Turbiniu, how the two coverage waves are put together."
+  },
+  "fxWave1Depth": "Wave 1 depth",
+  "@fxWave1Depth": {
+    "description": "Effect controls: a control on Turbiniu, how strongly the first wave thins the strokes out."
+  },
+  "fxWave1Rate": "Wave 1 rate",
+  "@fxWave1Rate": {
+    "description": "Effect controls: a control on Turbiniu, how many of the first waves run along a stroke."
+  },
+  "fxWave1Phase": "Wave 1 phase",
+  "@fxWave1Phase": {
+    "description": "Effect controls: a control on Turbiniu, where the first wave is along the stroke."
+  },
+  "fxWave2Depth": "Wave 2 depth",
+  "@fxWave2Depth": {
+    "description": "Effect controls: a control on Turbiniu, how strongly the second wave thins the strokes out."
+  },
+  "fxWave2Rate": "Wave 2 rate",
+  "@fxWave2Rate": {
+    "description": "Effect controls: a control on Turbiniu, how many of the second waves run along a stroke."
+  },
+  "fxWave2Phase": "Wave 2 phase",
+  "@fxWave2Phase": {
+    "description": "Effect controls: a control on Turbiniu, where the second wave is along the stroke."
+  },
+  "fxSampleSpacingProfile": "Sample spacing profile",
+  "@fxSampleSpacingProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how the samples are spread along each path."
+  },
+  "fxEffectAmount": "Effect amount",
+  "@fxEffectAmount": {
+    "description": "Effect controls: a control on Turbiniu, how much of the effect is mixed over the layer, per cent."
+  },
+  "fxPaletteShiftJitter": "Palette shift jitter",
+  "@fxPaletteShiftJitter": {
+    "description": "Effect controls: a control on Turbiniu, how much the strokes' shift along the palette differs at random."
   }
 }

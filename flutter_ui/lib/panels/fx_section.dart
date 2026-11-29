@@ -20,7 +20,9 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeKeyframe;
+import 'package:lumit_flutter/src/rust/api/effect.dart'
+    show BridgeEffectInstance, BridgeKeyframe;
+import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 
 import '../icons/icons.dart';
 import '../theme/theme.dart';
@@ -39,7 +41,6 @@ import 'keyframe_controls_frb.dart' show KeyframeControlsFrb, editPickedKeys;
 /// by the 1px edge it always reserves, so one icon button measures 18.
 const double fxStopwatchColumn = 18;
 
-/// What every row reserves before its label.
 const double fxKeyColumnWidth = fxStopwatchColumn;
 
 /// How wide a row's link mark is: a 14px glyph with 4 either side.
@@ -50,8 +51,6 @@ const double fxLinkMarkWidth = 22;
 /// the control column, which is the point of it being fixed.
 const double fxLabelColumnWidth = 142;
 
-/// How wide the whole name side is, so the controls stack into one column down
-/// the panel.
 const double fxNameColumnWidth = fxKeyColumnWidth + 4 + fxLabelColumnWidth;
 
 /// The room the control column keeps before the label starts taking the
@@ -96,7 +95,6 @@ class FxRowHover extends InheritedWidget {
   bool updateShouldNotify(FxRowHover old) => old.over != over;
 }
 
-/// The pointer's place on one row, handed down through [FxRowHover].
 class FxRowHoverRegion extends StatefulWidget {
   final Widget child;
   const FxRowHoverRegion({super.key, required this.child});
@@ -317,6 +315,82 @@ Widget fxEnableSwitch({
 /// outlines), so a drop indicator is recognisably one.
 const double fxDropLineWidth = 2;
 
+typedef EffectDrag = ({String layer, String effect});
+
+void fxMoveEffect(LayerReference layer, List<BridgeEffectInstance> stack,
+    String from, String onto, bool after) {
+  final it = stack.indexWhere((e) => '${e.id()}' == from);
+  final at = stack.indexWhere((e) => '${e.id()}' == onto);
+  if (it < 0 || at < 0) return;
+  final slot = at + (after ? 1 : 0);
+  final to = slot > it ? slot - 1 : slot;
+  if (to == it) return;
+  try {
+    layer.reorderEffect(effect: stack[it], newIndex: to);
+  } catch (_) {}
+}
+
+class FxDropZone<T extends Object> extends StatefulWidget {
+  final bool Function(T data) accepts;
+  final void Function(T data, bool after) onDropped;
+  final Widget child;
+
+  const FxDropZone({
+    super.key,
+    required this.accepts,
+    required this.onDropped,
+    required this.child,
+  });
+
+  @override
+  State<FxDropZone<T>> createState() => _FxDropZoneState<T>();
+}
+
+class _FxDropZoneState<T extends Object> extends State<FxDropZone<T>> {
+  bool? _after;
+
+  void _aim(bool? after) {
+    if (after != _after && mounted) setState(() => _after = after);
+  }
+
+  bool _below(Offset at) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return false;
+    return box.globalToLocal(at).dy > box.size.height / 2;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return DragTarget<T>(
+      onWillAcceptWithDetails: (d) => widget.accepts(d.data),
+      onMove: (d) => _aim(_below(d.offset)),
+      onLeave: (_) => _aim(null),
+      onAcceptWithDetails: (d) {
+        final after = _below(d.offset);
+        _aim(null);
+        widget.onDropped(d.data, after);
+      },
+      builder: (context, over, _) => Stack(
+        fit: StackFit.passthrough,
+        children: [
+          widget.child,
+          if (over.isNotEmpty && _after != null)
+            Positioned(
+              key: const ValueKey('fx-drop-line'),
+              left: 0,
+              right: 0,
+              top: _after! ? null : 0,
+              bottom: _after! ? 0 : null,
+              height: fxDropLineWidth,
+              child: IgnorePointer(child: ColoredBox(color: t.accent)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// What every surface that lights an effect draws its pick from: the layer the
 /// picked effects are on, and the instances themselves in stack order.
 ///
@@ -334,10 +408,8 @@ class FxSelection {
   /// row is keyed by on both sides of the Timeline's table.
   final String? layer;
 
-  /// The picked instances, in stack order.
   final List<UuidValue> effects;
 
-  /// Whether [effect] on [layer] is one of the picked ones.
   bool holds(String layer, UuidValue effect) =>
       this.layer == layer && effects.contains(effect);
 }
@@ -361,17 +433,13 @@ class FxPick {
 
   final ValueListenable<FxSelection> selection;
 
-  /// The layer this section's effect is on, as its id in string form.
   final String layer;
   final UuidValue effect;
 
-  /// Whether this section is picked as the selection now stands.
   bool get picked => selection.value.holds(layer, effect);
 }
 
-/// One twirl-open section: Source, Transform, or one effect.
 class FxSection extends StatelessWidget {
-  /// The section's own control, left of the name — an effect's enable switch.
   final Widget? leading;
   final String title;
   final bool open;
@@ -436,16 +504,11 @@ class FxSection extends StatelessWidget {
   /// stack without the heading being rebuilt.
   final String? dragKey;
 
-  /// A heading dropped on this one: the [dragKey] it came from. Called only
-  /// when [dragKey] is set and the two differ.
-  final void Function(String from)? onDropped;
+  /// A heading dropped on this card: the [dragKey] it came from, and whether
+  /// it lands after this one. Called only when [dragKey] is set and the two
+  /// differ.
+  final void Function(String from, bool after)? onDropped;
 
-  /// Whether the effect dragged from [from] lands below this heading, which is
-  /// which edge the drop line is drawn on. Asked while the pointer is over
-  /// this heading, so the answer is read from the list as it is now.
-  final bool Function(String from)? landsBelow;
-
-  /// The rows under the heading, drawn only while [open].
   final List<Widget> rows;
 
   /// While true the heading's name is an inline editor instead of a label —
@@ -458,7 +521,6 @@ class FxSection extends StatelessWidget {
   /// contract every inline rename in the application has.
   final ValueChanged<String>? onRenamed;
 
-  /// `Escape` while renaming: close the editor and keep the old name.
   final VoidCallback? onRenameCancelled;
 
   /// False while the effect is **bypassed**. The heading takes a dashed
@@ -490,7 +552,6 @@ class FxSection extends StatelessWidget {
     this.twirlKey,
     this.dragKey,
     this.onDropped,
-    this.landsBelow,
     this.renaming = false,
     this.onRenamed,
     this.onRenameCancelled,
@@ -501,7 +562,6 @@ class FxSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    // Bypassed: the heading wears a dashed outline and its rows dim.
     final heading = enabled
         ? _draggableHeading(t)
         : DashedOutline(child: _draggableHeading(t));
@@ -549,7 +609,18 @@ class FxSection extends StatelessWidget {
 
     // Round mode keeps the bubble the sharp shape does without; the rows inside
     // are identical either way.
-    if (t.tokens.cardRadius <= 0) return column;
+    final card = t.tokens.cardRadius <= 0 ? column : _card(t, column);
+    final key = dragKey;
+    final dropped = onDropped;
+    if (key == null || dropped == null) return card;
+    return FxDropZone<String>(
+      accepts: (from) => from != key,
+      onDropped: dropped,
+      child: card,
+    );
+  }
+
+  Widget _card(LumitTheme t, Widget column) {
     return Container(
       margin: const EdgeInsets.fromLTRB(6, 4, 6, 4),
       decoration: BoxDecoration(
@@ -568,61 +639,22 @@ class FxSection extends StatelessWidget {
     );
   }
 
-  /// The heading, wrapped in the drag-and-drop that reorders the stack when
-  /// this section has a place in one. Dragging the *name* is how a stack is
+  /// The heading, wrapped in the drag that reorders the stack when this
+  /// section has a place in one. Dragging the *name* is how a stack is
   /// reordered everywhere else in the application (layers in the Timeline,
   /// items in the Project panel), so an effect stack reorders the same way.
-  ///
-  /// **The drop indicator** (owner, desk test). The heading used to take a
-  /// line along its top edge whichever way the drag came from, which said the
-  /// wrong thing half the time: dropping an effect from *above* onto this one
-  /// puts it after this one, and a line drawn above it pointed at the gap it
-  /// was not going into. The line is now drawn on the edge the effect will
-  /// actually land against — under the heading when it is travelling down the
-  /// stack, over it when it is travelling up — so it reads as the insertion
-  /// point rather than as a highlight on the row.
   Widget _draggableHeading(LumitTheme t) {
     final key = dragKey;
     if (key == null || onDropped == null) return _heading(t);
-    return DragTarget<String>(
-      onWillAcceptWithDetails: (d) => d.data != key,
-      onAcceptWithDetails: (d) => onDropped!(d.data),
-      builder: (context, candidate, _) {
-        // Which side the gap is on: a heading dragged from above this one
-        // lands below it, and one from below lands above it.
-        final from = candidate.isEmpty ? null : candidate.first;
-        final line = BorderSide(color: t.accent, width: fxDropLineWidth);
-        return Draggable<String>(
-          data: key,
-          // The pointer carries the effect's name and nothing else: a
-          // full-width card under the cursor hides the stack it is being
-          // placed into.
-          feedback: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: t.surface2,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-              border: Border.all(color: t.accent),
-            ),
-            child: Text(title, style: t.small),
-          ),
-          childWhenDragging: Opacity(opacity: 0.4, child: _heading(t)),
-          child: from == null
-              ? _heading(t)
-              : DecoratedBox(
-                  key: const ValueKey('fx-drop-line'),
-                  // Foreground, so the line sits over the heading's own fill
-                  // rather than being painted under it.
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    border: landsBelow?.call(from) ?? false
-                        ? Border(bottom: line)
-                        : Border(top: line),
-                  ),
-                  child: _heading(t),
-                ),
-        );
-      },
+    return Draggable<String>(
+      data: key,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      // The pointer carries the effect's name and nothing else: a
+      // full-width card under the cursor hides the stack it is being
+      // placed into.
+      feedback: fxDragChip(t, title),
+      childWhenDragging: Opacity(opacity: 0.4, child: _heading(t)),
+      child: _heading(t),
     );
   }
 
@@ -675,7 +707,6 @@ class FxSection extends StatelessWidget {
                   onCancel: onRenameCancelled ?? () {},
                 )
               : Text(t.kickerCase(title),
-                  // Bypassed, the name drops to muted with the fill.
                   style: enabled ? t.kickerOn : t.kicker,
                   overflow: TextOverflow.ellipsis),
         ),
@@ -693,6 +724,8 @@ class FxSection extends StatelessWidget {
                 SizedBox(
                     width: fxKeyColumnWidth + 4 + fxLabelWidthFor(box.maxWidth),
                     child: names),
+                // The 6 a row leaves between its name and its control.
+                const SizedBox(width: 6),
                 Expanded(child: Row(children: actions)),
               ]),
             ),
@@ -755,8 +788,6 @@ class FxSection extends StatelessWidget {
     );
   }
 
-  /// The heading's box, around contents built above it: the fill, the fixed
-  /// height and the padding. [hover] is how far the pointer has lit it.
   Widget _headingBox(LumitTheme t, bool lit, Widget content, double hover) =>
       Container(
         height: fxHeadingHeight,
@@ -775,7 +806,6 @@ class FxSection extends StatelessWidget {
       );
 }
 
-/// A reading that gives its place to the actions under the pointer.
 class _FxRestOnly extends StatelessWidget {
   final Widget child;
   const _FxRestOnly({required this.child});
@@ -807,7 +837,6 @@ class _FxPickedFill extends StatefulWidget {
 
   final FxPick pick;
 
-  /// The heading, drawn lit or unlit.
   final Widget Function(bool lit) box;
 
   @override
@@ -860,11 +889,15 @@ class FxRenameField extends StatefulWidget {
   final String initial;
   final ValueChanged<String> onDone;
   final VoidCallback onCancel;
+
+  /// How wide the field is; the name column's width when not given.
+  final double? width;
   const FxRenameField(
       {super.key,
       required this.initial,
       required this.onDone,
-      required this.onCancel});
+      required this.onCancel,
+      this.width});
 
   @override
   State<FxRenameField> createState() => _FxRenameFieldState();
@@ -878,9 +911,23 @@ class _FxRenameFieldState extends State<FxRenameField> {
       extentOffset: widget.initial.length,
     );
 
+  /// Its own focus, asked for once it is on screen. `autofocus` alone is not
+  /// enough: it does nothing while another panel (the Node graph, say) holds
+  /// the focus, and the typing then went there.
+  final FocusNode _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_focus.hasFocus) _focus.requestFocus();
+    });
+  }
+
   @override
   void dispose() {
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -888,7 +935,8 @@ class _FxRenameFieldState extends State<FxRenameField> {
   Widget build(BuildContext context) => HouseTextField(
         key: const ValueKey('fx-rename-field'),
         controller: _controller,
-        width: fxNameColumnWidth - 40,
+        focusNode: _focus,
+        width: widget.width ?? fxNameColumnWidth - 40,
         autofocus: true,
         submitOnLostFocus: true,
         onSubmitted: widget.onDone,
@@ -940,7 +988,6 @@ Widget fxTwoColumnRow({
 }) {
   final height = fxRowHeight(ThemeScope.of(context).theme);
   final strip = FxKeyStripScope.widthOf(context);
-  // In a narrow panel the lane has a line of its own under an animated row.
   final under = FxKeyStripScope.stackedLane(context, lane);
   // A value edit on a row with keys picked in the strip moves them all.
   final picks = FxKeyStripScope.maybeOf(context);
@@ -1055,7 +1102,6 @@ Widget fxGroupHeaderRow(
     onSecondaryTapUp:
         onContextMenu == null ? null : (d) => onContextMenu(d.globalPosition),
     child: HoverMark(builder: (context, lit) {
-      // Shut, the name and the twirl light towards how they read open.
       final ink = open
           ? t.textPrimary
           : Color.lerp(t.textMuted, t.textPrimary, lit)!;
@@ -1102,7 +1148,6 @@ Widget fxGroupHeaderRow(
                 SizedBox(
                     width: fxLabelWidthFor(constraints.maxWidth),
                     child: name),
-                // On the same edge as the controls in the rows around it.
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -1145,3 +1190,13 @@ Widget fxTextAction(
     ),
   );
 }
+
+Widget fxDragChip(LumitTheme t, String title) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: t.surface2,
+        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        border: Border.all(color: t.accent),
+      ),
+      child: Text(title, style: t.small),
+    );

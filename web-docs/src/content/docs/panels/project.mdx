@@ -27,7 +27,8 @@ headings, the tree, a preview card while one item is selected, and a bottom bar.
 shows or hides the panel.
 
 Click a column heading to sort the tree by that column, and again to reverse the order. A
-folder keeps its own items. The sort lasts until the panel is closed.
+folder keeps its own items. Numbers in a name sort by value, *Shot 2* before *Shot 10*. The
+sort lasts until the panel is closed.
 
 A file or solid no composition uses has a muted name.
 
@@ -101,9 +102,9 @@ import those from the menu.
 | Click on empty space | Clears the selection. |
 
 A command from the row menu on a row that is part of the selection acts on the whole
-selection, and a footage row dragged from it takes the selected footage with it. On a row
-that is not, each takes that row alone. With several rows selected the count on the bottom
-bar reads how many, as `3 of 10`.
+selection. A footage row dragged from it takes the selected footage with it, and a folder
+row takes every selected row. On a row that is not, each takes that row alone. With several
+rows selected the count on the bottom bar reads how many, as `3 of 10`.
 
 **Reveal in Project panel**, on a layer's menu in the Timeline, the Hierarchy and the
 Viewer, selects the layer's source here and opens the folders it is filed in.
@@ -124,12 +125,14 @@ With several footage items selected, each of them lands in the new composition a
 
 ## Into a composition
 
-Footage, composition and solid rows drag onto the Timeline, where a composition lands as a
-Precomp layer and a solid as a Solid layer. With `Alt` held, the layer under the pointer
-takes the item as its source, see [Layers](/use/layers/#replace-a-layers-source).
+Footage, composition and solid rows drag onto the Timeline or the Viewer, where a
+composition lands as a Precomp layer and a solid as a Solid layer. With `Alt` held in the
+Timeline, the layer under the pointer takes the item as its source, see
+[Layers](/use/layers/#replace-a-layers-source).
 
 **Add to composition** on the row's menu puts the selected items at the top of the open
-composition, footage end to end. Lumit refuses to place a composition inside itself.
+composition, starting at the playhead, footage end to end. Lumit refuses to place a
+composition inside itself.
 
 **Reveal in composition**, or a click on the card's uses line, opens the composition that
 uses the item with those layers selected. An item used in several lists them to pick from.
@@ -155,7 +158,8 @@ name matches shows everything in it. Every folder is open while the tree is narr
 **New folder** on the bottom bar makes a folder, inside the selected folder when one is
 selected. It is named *Folder* and the next unused number.
 
-- Drag footage and composition rows onto a folder row to file them there.
+- Drag rows onto a folder row to file them there. A folder brings everything inside it.
+- Drag rows onto empty space in the tree to take them out of their folder.
 - **Move to folder** on the row menu lists every folder in the project.
 - **Move to root** takes a row out of its folder.
 
@@ -211,7 +215,8 @@ everything.
 | `stopped` | The conversion was stopped. Click the badge to start it again. |
 | `no 3D app` | No 3D app was found to convert the model. Click the badge for the row in Settings. |
 
-A row too narrow for its badges leaves some out. The name's tooltip lists them all.
+A row too narrow for its badges leaves some out, `stand-in` and `proxy` first. The name's
+tooltip lists them all.
 
 ## The row menu
 

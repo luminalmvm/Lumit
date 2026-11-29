@@ -1,3 +1,4 @@
+import Carbon
 import Cocoa
 import FlutterMacOS
 import UserNotifications
@@ -420,6 +421,39 @@ class MainFlutterWindow: NSWindow {
   /// The primary screen, which the splash is centred on.
   private var splashScreen: NSScreen? { NSScreen.screens.first ?? NSScreen.main }
 
+  // What each key types on the layout in use with nothing held, for
+  // lib/state/key_layout.dart. Nil when one types nothing.
+  private static func keyboardKeys(_ codes: [Int]) -> String? {
+    guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+      let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+    else { return nil }
+    let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+    return data.withUnsafeBytes { bytes -> String? in
+      guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else {
+        return nil
+      }
+      var keys = ""
+      for code in codes {
+        var dead: UInt32 = 0
+        var length = 0
+        var typed = [UniChar](repeating: 0, count: 4)
+        func press(_ key: Int) {
+          UCKeyTranslate(
+            layout, UInt16(key), UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()), 0,
+            &dead, 4, &length, &typed)
+        }
+        press(code)
+        // A dead key types its mark when a space follows.
+        if length == 0 && dead != 0 {
+          press(kVK_Space)
+        }
+        guard length > 0 else { return nil }
+        keys += String(utf16CodeUnits: typed, count: 1)
+      }
+      return keys
+    }
+  }
+
   /// Put the splash on screen, or give it new pixels: premultiplied RGBA,
   /// "width" by "height", in "bytes". False if it could not.
   private func showSplash(_ args: [String: Any]) -> Bool {
@@ -585,6 +619,9 @@ class MainFlutterWindow: NSWindow {
       case "backdrop":
         result(self?.setBackdrop(call.arguments as? [String: Any] ?? [:]) ?? false)
         return
+      case "keyboardKeys":
+        result(MainFlutterWindow.keyboardKeys(call.arguments as? [Int] ?? []))
+        return
       default:
         if let self = self {
           self.answerWindows(call, result)
@@ -626,6 +663,13 @@ class MainFlutterWindow: NSWindow {
       self?.whenStill(0, after: 0.5) {
         self?.windowChannel?.invokeMethod("displaysChanged", arguments: nil)
       }
+    }
+    // Another keyboard layout picked, from the menu bar or by a shortcut.
+    DistributedNotificationCenter.default().addObserver(
+      forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+      object: nil, queue: .main
+    ) { [weak self] _ in
+      self?.windowChannel?.invokeMethod("keyboardLayoutChanged", arguments: nil)
     }
     // Reduce transparency switched in System Settings: Dart asks for the
     // backdrop again and learns whether it shows.

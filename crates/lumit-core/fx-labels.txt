@@ -8,12 +8,14 @@
 16 mm
 2 kHz
 250 Hz
+3-colour gradient
 31 Hz
 35 mm
 35 mm stills
 3D
 3D point
 4 kHz
+5-colour gradient
 500 Hz
 63 Hz
 64
@@ -23,13 +25,19 @@
 A
 APS-C
 Accumulation motion blur
+Acid
 Across
+Across-stroke colour
+Across-stroke colour profile
+Across-stroke palette shift
+Across-stroke palette span
 Adaptive
 Add
 Add grain
 Add input
 Add to picked
 Add up
+Additive
 Adjust
 Adjust time by
 AgX
@@ -46,9 +54,12 @@ All frames
 All points
 Along
 Along edges
+Along-path colour profile
+Along-path palette shift
 Alpha
 Alpha bias
 Alpha blur
+Alpha edges
 Alpha from
 Alternate
 Alternate rows
@@ -143,7 +154,9 @@ Bandwidth (nm)
 Bars
 Base colour
 Base colour layer
+Base coverage
 Base roughness
+Based on
 Basic
 Beam
 Beat markers
@@ -165,6 +178,7 @@ Bevel width (mm)
 Bezier warp
 BiRefNet
 Bias
+Billow
 Black and white
 Black balance
 Black clip
@@ -174,7 +188,10 @@ Black range
 Black saturation
 Blades
 Blend
+Blend mode
+Blistered turbulence
 Blobs
+Block
 Block glitch
 Block size
 Blocks
@@ -197,6 +214,7 @@ Blur size
 Body opacity
 Boolean
 Boolean layer
+Boost light
 Border
 Both
 Both ways
@@ -229,14 +247,17 @@ Broadband, green
 Broadcast safe
 Brush hardness
 Brush size
+Brush texture
 Brushed
 Brushed metal
 Bulge
 Buoyancy
+Burn
 Burst
 Burst count
 Burst interval
 Bursts
+Buya
 By strength
 Bypass
 CDL
@@ -255,6 +276,7 @@ Cells
 Centre
 Centre X
 Centre Y
+Centre Z
 Centre bias
 Change
 Change above
@@ -266,6 +288,7 @@ Character
 Checkbox
 Checkbox control
 Checker
+Chips
 Chirp
 Chisel hard
 Chisel soft
@@ -281,6 +304,7 @@ Chroma noise
 Chromatic aberration
 Chrome
 Circle
+Circular
 Clamp
 Clarity
 Clean black
@@ -347,6 +371,7 @@ Colour overlay
 Colour ramp
 Colour variation
 Colour warper
+Colourise
 Colours
 Column mix
 Column widths
@@ -403,7 +428,17 @@ Count nested inputs
 Cover left
 Cover right
 Coverage
+Coverage bias
+Coverage hardness
+Coverage jitter
+Coverage profile
+Coverage profile shift
+Coverage profile span
+Coverage texture
+Coverage variation
+Coverage wave
 Crackle
+Cranal
 Crease height (µm)
 Crease width (µm)
 Creased
@@ -442,6 +477,7 @@ Darken
 Darker
 Darker colour
 Datamosh
+Dawn
 Daylight
 De-esser
 Death
@@ -453,13 +489,17 @@ Deep blue
 Deep emerald
 Deep red
 Deep yellow
+Defocus
 Deform
 Deformer
 Delay
 Denoise
 Denominator
+Dense paint colour
 Density
+Density colour
 Density layer
+Dents
 Depth
 Depth (nm)
 Depth Anything V3 Small
@@ -498,6 +538,8 @@ Dirt scale
 Disc
 Disperse
 Dispersion
+Displaced Voronoi
+Displaced turbulence
 Displacement
 Displacement map
 Display
@@ -517,6 +559,7 @@ Down
 Draft
 Drag
 Draw along
+Draw as
 Drift
 Drive
 Drivers
@@ -526,8 +569,15 @@ Drop shadow
 Drop the rest
 Droplets
 Dry
+Dry brush
+Dry brush grain
+Dry brush profile
 Duration
+Dusk
 Dust
+Dynamic
+Dynamic progressive
+Dynamic twist
 Each path
 Each point
 Ease
@@ -542,7 +592,11 @@ Edge colour
 Edge fade
 Edge margin
 Edge repeat
+Edge roughness
+Edge sampling
 Edge sharpness
+Edge softness
+Edge thickness
 Edge type
 Edge width
 Edge width (nm)
@@ -551,6 +605,7 @@ Edit expression…
 Edit flare…
 Edit lens…
 Edit shader…
+Effect amount
 Efficiency
 Eight hues
 Ektachrome 100
@@ -578,6 +633,7 @@ Element 8
 Element 9
 Ellipse
 Ellipse outline
+Ember
 Emboss
 Emission colour
 Emission layer
@@ -618,6 +674,7 @@ Expansion
 Explosion
 Exposure
 Expression
+Extend beyond layer
 Extra scale
 Extract channels
 Extrusion depth
@@ -670,12 +727,15 @@ Fire
 Fire brightness
 Fire colour
 Fire core
+First guide
+First path
 Fish
 Fisheye
 Fit cell
 Fit piece
 Fit to size
 Five
+Five samples
 Flag
 Flake curve
 Flake layers
@@ -685,6 +745,7 @@ Flake tilt
 Flare options
 Flash
 Flash colour
+Flat
 Flicker
 Flicker speed
 Flight
@@ -712,6 +773,7 @@ Foil only
 Follow
 Follow layer rotation
 Follow motion
+Follow tangent
 Follow the vectors
 For
 Force on all layers
@@ -828,6 +890,7 @@ Halation
 Half
 Half speed
 Halo
+Hama
 Hammered
 Hard
 Hard colour
@@ -837,6 +900,8 @@ Hard mix
 Hardness
 Harmonics
 Haze
+Heading deviation
+Heading variation
 Heat
 Height
 Height map
@@ -850,10 +915,12 @@ High range
 High soft clip
 Highlight
 Highlight amount
+Highlight angle
 Highlight balance
 Highlight boost
 Highlight colour
 Highlight exposure
+Highlight length
 Highlight opacity
 Highlight range
 Highlight saturation
@@ -876,6 +943,9 @@ Horizontal blocks
 Horizontal channel
 Horizontal distortion
 Horizontal phase shift
+Horizontal shift
+Horizontal step per stroke
+Horizontal stretch
 How to treat
 Hue
 Hue and saturation
@@ -897,6 +967,7 @@ IOR
 Ice
 Ice blue
 Image
+Image coordinates
 Image layer
 In high
 In low
@@ -907,6 +978,7 @@ Include spaces
 Incoming
 Index
 Inflate
+Inherit first guide style
 Initial speed
 Ink over foil
 Inner bevel
@@ -942,6 +1014,7 @@ Iris centre y
 Iris points
 Iris wipe
 Irregularity
+Isotope
 Iterations
 Jagged
 Jitter x
@@ -968,6 +1041,7 @@ Label points
 Label rotation
 Label scale
 Lacquer index
+Lagoon
 Laser
 Latitude
 Lattice
@@ -982,6 +1056,9 @@ Layer time
 Layer's box
 Layers
 Layout
+Leading tip
+Leading tip reach
+Leading tip spread
 Learn
 Left
 Left and right
@@ -1018,6 +1095,7 @@ Light flicker
 Light from
 Light leak
 Light range
+Light rays
 Light saturation
 Light size
 Light tint
@@ -1059,6 +1137,7 @@ Lower left x
 Lower left y
 Lower right x
 Lower right y
+Luka
 Lum mix
 Lum v sat
 Luma
@@ -1090,10 +1169,17 @@ Map slope
 Map softness
 Map white to
 Maps
+Mark fill rate
+Mark heading
+Mark shape
+Mark sides
 Markers
+Marks
 Mask
+Mask feather
 Mask path
 Mask points
+Mask radius
 Mask/Path
 Master
 Material
@@ -1129,6 +1215,9 @@ Mesh warp
 Metallic
 Method
 Micro Four Thirds
+Mid paint colour
+Mid-high
+Mid-low
 Middle
 Middle colour
 Midtone
@@ -1162,6 +1251,7 @@ Move
 Moves
 Multiply
 NTSC
+Naki
 Name
 Native
 Near blur
@@ -1202,11 +1292,13 @@ Number from
 Number of echoes
 Number range
 Number to
+Nutous
 OCIO colour space transform
 OCIO configuration
 OCIO display transform
 OCIO file transform
 OCIO look transform
+Ober
 Off
 Office
 Offset
@@ -1224,6 +1316,7 @@ On transparent
 On trigger
 Once at start
 One after another
+One colour
 One point
 Opacity
 Opacity %
@@ -1231,12 +1324,15 @@ Opacity by
 Opacity layer
 Opacity over life
 Opaque print
+Open arrow
 Open graph
+Open top
 Operate on alpha
 Operation
 Optical
 Orange
 Orange peel (µm)
+Orchid
 Order
 Order by
 Orientation
@@ -1262,12 +1358,23 @@ Output width
 Outside
 Outside colour
 Outside mask
+Overlap mode
 Overlay
 PAL
 Padding x
 Padding y
 Paint
+Paint density colour
 Paint style
+Palette combine
+Palette jitter
+Palette shift jitter
+Palette size
+Palette swatch 1
+Palette swatch 2
+Palette swatch 3
+Palette swatch 4
+Palette swatch 5
 Panel
 Parallel
 Parametric EQ
@@ -1282,11 +1389,19 @@ Parts
 Pass
 Passes
 Path
+Path coordinates
 Path layer
 Path overlap
+Path resolution
+Path travel
+Path trim
+Path warp
 Paths
 Pattern
 Pattern depth (mm)
+Pattern frequency
+Pattern phase
+Pattern seed
 Pattern size (mm)
 Peak
 Per
@@ -1296,10 +1411,13 @@ Perlin
 Persistence
 Perspective
 Petals
+Pezo
 Phase
 Phase from
 Phase offset
 Phase per copy
+Phase period
+Phase step per stroke
 Phase x
 Phase y
 Phaser
@@ -1336,9 +1454,11 @@ Place x
 Place y
 Placement
 Planar track
+Plane
 Planes
 Plasma
 Plastic
+Plum
 Point
 Point 1 x
 Point 1 y
@@ -1374,8 +1494,10 @@ Post
 Posterize
 Posterize time
 Power
+Poxo
 Pre
 Pre-delay
+Pre-process
 Preserve luminance
 Preserve luminosity
 Preset
@@ -1385,7 +1507,10 @@ Print stock
 Prism
 Producer x
 Producer y
+Product
 Profile
+Profile shift
+Profile span
 Projected from
 Projection time
 Propagate
@@ -1425,8 +1550,10 @@ Range
 Raster
 Rate
 Ratio
+Ray length
 Ray traced
 Rays
+Rays opacity
 Read
 Reading
 Rec. 709
@@ -1446,6 +1573,7 @@ Red phase
 Reds
 Reduce
 Reduce brightness
+Reduce flicker
 Reduce saturation
 Reduction
 Reference
@@ -1475,9 +1603,14 @@ Removed noise
 Render
 Rendered
 Repeat
+Repeat across-stroke palette
+Repeat along-path palette
+Repeat coverage profile
 Repeat edge pixels
 Repeat end
+Repeat profile
 Repeat start
+Repeat width profile
 Repeat words
 Repeats
 Replace colour
@@ -1495,6 +1628,8 @@ Reverb only
 Reverb reduction
 Reverb time
 Reverse
+Reverse guide
+Revolutions in loop
 Rig rotation
 Right
 Right bottom tangent x
@@ -1505,6 +1640,9 @@ Right top tangent x
 Right top tangent y
 Right trim
 Rim brightness
+Rim phase
+Rim wave
+Rim waves
 Rims
 Ring
 Ring wave
@@ -1512,6 +1650,7 @@ Rings
 Ripple
 Rise
 Robust Video Matting
+Rocky
 Roll
 Roll speed
 Rolling shutter
@@ -1531,11 +1670,14 @@ Rotation x
 Rotation y
 Rotation z
 Roto brush
+Rough edge depth
+Rough edge grain
 Roughen
 Roughen edges
 Roughness
 Round
 Round corners
+Rounded
 Roundness
 Row gap
 Row open
@@ -1544,13 +1686,17 @@ Row stagger
 Rows
 Rows/columns jitter
 Rubber
+Rust
 Safe margin
 Same
 Same as Per
+Sample order
 Sample size
+Sample spacing profile
 Sample x
 Sample y
 Samples
+Sampling domain
 Sand size
 Sand tilt
 Sandblast
@@ -1589,7 +1735,9 @@ Screen softness
 Scribble
 Scrim
 Seal
+Second guide
 Second input
+Second path
 Second tint
 Seconds
 Security seal
@@ -1599,6 +1747,7 @@ Segment
 Segment length
 Segments
 Selectivity
+Sema
 Semicircle
 Sensitivity
 Sensor
@@ -1642,6 +1791,7 @@ Sheet width (mm)
 Shift per row
 Shift x
 Shift y
+Shimmer
 Shine
 Short waves
 Show
@@ -1662,6 +1812,7 @@ Simulation
 Sine
 Single
 Single layer, straw
+Single sample
 Six hues
 Size
 Size by
@@ -1689,6 +1840,7 @@ Slope
 Slope channel
 Slow motion with blur
 Smear
+Smeary
 Smoke
 Smoke and fire
 Smoke colour
@@ -1705,6 +1857,7 @@ Soft pastel satin
 Softbox
 Softness
 Solar
+Solid arrow
 Sort
 Sort by
 Sort distribution
@@ -1716,10 +1869,17 @@ Source green
 Source height
 Source layer
 Source luminance
+Source opacity
+Source over
+Source point X
+Source point Y
+Source point affects shimmer
 Source red
 Source width
 Space
 Spacing
+Spacing jitter
+Spacing profile
 Spacing x
 Spacing y
 Spacing z
@@ -1756,6 +1916,7 @@ Spiky
 Spin
 Spin blur
 Spiral
+Spline
 Split
 Split channels
 Split colours
@@ -1810,21 +1971,31 @@ Streak
 Streak length
 Streaks
 Strength
+Strength profile
 Stretch
 Stretch to fit
 Stretch x
 Stretch y
 Strike
+Strings
 Strip
 Stripes
 Strobe
 Stroke
 Stroke colour
+Stroke count
 Stroke emboss
+Stroke spacing
+Stroke tips
+Stroke variation
 Stroke width
 Strokes
 Strong
+Stucci
+Stucci wall in
+Stucci wall out
 Studio
+Stupl
 Style
 Stylise
 Sub influence
@@ -1834,8 +2005,10 @@ Sub-steps
 Subject
 Subject colour
 Subject depth (mm)
+Subscale
 Subtract
 Subtract from layer
+Sum
 Sunburst
 Super 16
 Super 35
@@ -1845,6 +2018,7 @@ Surface
 Surroundings
 Swing
 Swirl (mm)
+Swirly
 Switch
 Symmetric
 Sync
@@ -1855,6 +2029,7 @@ Tele lens width
 Temperature
 Temporal
 Temporal strength
+Terrain
 Text
 Text layer
 Text step
@@ -1865,9 +2040,11 @@ Texture layer
 Textures
 Texturize
 The stock's own
+Thermal
 Thickness
 Thickness max
 Thickness min
+Thin paint colour
 This comp
 Three
 Threshold
@@ -1914,6 +2091,9 @@ Torch
 Toxic
 Track points
 Trail
+Trailing tip
+Trailing tip reach
+Trailing tip spread
 Trails
 Transform
 Transform points
@@ -1921,13 +2101,16 @@ Transition
 Transition width
 Transmission
 Travel
+Travel jitter
 Tremolo
 Triangle
 Triangles
 Trigger
 Trim
 Trim bottom
+Trim in
 Trim left
+Trim out
 Trim right
 Trim top
 Tritone
@@ -1935,15 +2118,19 @@ True peak
 Tumble
 Tumble variation
 Tungsten
+Turbiniu
 Turbulence
 Turbulence amount
 Turbulence scale
 Turbulence speed
 Turbulent
 Turbulent displace
+Turbulent sharp
+Turbulent smooth
 Turn
 Turn points
 Turns
+Twilight
 Twirl
 Twist
 Twitch frequency
@@ -1976,7 +2163,9 @@ Use hue
 Use inner radius
 Use light colour
 Use light intensity
+Use loop
 Use luma
+Use mask
 Use masks
 Use middle colour
 Use point colour
@@ -1986,9 +2175,11 @@ Use source colour
 Use this frame
 Utility
 V line rel width
+VL noise
 Value
 Value noise
 Variation
+Variation seed
 Varnish
 Vary by
 Vary points
@@ -2006,6 +2197,8 @@ Vertical axis
 Vertical blocks
 Vertical channel
 Vertical distortion
+Vertical shift
+Vertical stretch
 Vibrancy
 Vibrato
 Video
@@ -2036,9 +2229,20 @@ Warming filter (81)
 Warming filter (85)
 Warming filter (LBA)
 Warp
+Warp distance
 Wave
+Wave 1 depth
+Wave 1 phase
+Wave 1 rate
+Wave 2 depth
+Wave 2 phase
+Wave 2 rate
 Wave angle
+Wave combine
+Wave depth
 Wave height
+Wave phase
+Wave rate
 Wave speed
 Wave type
 Wave warp
@@ -2049,6 +2253,7 @@ Waveform
 Wavelength
 Waves
 Waviness
+Wavy turbulence
 Weak
 Wear
 Wet
@@ -2064,6 +2269,10 @@ Whole sound
 Widen
 Widest pitch (nm)
 Width
+Width jitter
+Width profile
+Width profile shift
+Width profile span
 Wiggle
 Wiggle type
 Wiggles per second
@@ -2079,6 +2288,7 @@ Window 1
 Window 2
 Window 3
 Window 4
+Windy
 Wipe
 Wipe angle
 Wipe centre x
@@ -2088,12 +2298,16 @@ Word gap
 Words
 Work area
 Wrap
+Wrap trim
 X
 X amount
 X frequency
 X wave
 X wave frequency
 X wave phase
+XY
+XYZ
+XZ
 Y
 Y amount
 Y edges
@@ -2101,6 +2315,7 @@ Y frequency
 Y wave
 Y wave frequency
 Y wave phase
+YZ
 Yellow
 Yellows
 Z
@@ -2110,6 +2325,7 @@ Z frequency
 Z wave
 Z wave frequency
 Z wave phase
+Zada
 Zebra
 Zoom
 Zoom blur

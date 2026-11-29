@@ -86,10 +86,10 @@ mod autosave;
 mod awake;
 mod beats;
 mod captioning;
-// ASC CDL files, read and written.
 mod cdl;
 mod claim;
 mod closing;
+mod effect_seed;
 // The command line, which the browser build has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod cli;
@@ -104,6 +104,7 @@ mod framecache;
 mod layered;
 mod light_settings;
 mod live;
+mod mask_shape;
 mod media;
 mod motion_path;
 mod names;
@@ -120,6 +121,7 @@ mod remote;
 mod render;
 mod scratch;
 mod script;
+mod shape_item;
 mod shape_paint;
 mod sound_span;
 mod speech;

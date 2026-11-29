@@ -52,6 +52,10 @@ opt-level = 3
 [profile.dev.package.lumit-flow]
 opt-level = 3
 
+# Every video frame turns from YUV into RGB in lumit-media's own loop.
+[profile.dev.package.lumit-media]
+opt-level = 3
+
 # The browser build (scripts/build-web.ps1). One codegen unit and full LTO make
 # the engine's wasm much smaller, and the page downloads every byte of it.
 [profile.web]

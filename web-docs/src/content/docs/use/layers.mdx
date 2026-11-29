@@ -12,9 +12,10 @@ the top layer composites over everything below it.
 
 ## Add a layer
 
-- Drag an asset from the Project panel into the timeline. Several dropped together lie end
-  to end in the panel's order, and the composition lengthens to fit. Hold `Shift` to stack
-  them all at the start.
+- Drag an asset from the Project panel into the timeline, where it starts at the pointer,
+  or onto the Viewer, where it starts at the playhead. Several dropped together in the
+  timeline lie end to end in the panel's order, and the composition lengthens to fit. Hold
+  `Shift` to start them all together.
 - Or choose **Layer ▸ New** and pick the type of layer you need.
 
 A layer made from the **Layer** menu lands directly above the selected layer, above the
@@ -67,7 +68,8 @@ soloed while another Audio layer is.
 
 **Layer ▸ Layer settings…** (`Ctrl+Shift+Y`) opens on the selected layer's **Name**. On a
 Solid layer it also holds **Solid size**, from 1 to 16384 pixels each way, and **Solid
-colour**. The solid's item in the Project panel takes the same name.
+colour**. The solid's item in the Project panel takes the same name. The Viewer shows the colour
+as it is picked, and **Cancel** puts it back.
 
 A duplicated layer, and a solid dragged in from the Project panel, share one solid item. When
 other layers use the layer's solid, the window adds **Change every layer using this solid**.
@@ -234,23 +236,25 @@ apply to the layer is left out.
 
 ## Label colours
 
-The dot after the layer number is the layer's **label colour**. Click it for nine chips; the
-first is plain grey. The pick applies to every selected layer, locked ones included. The
-label colours the dot and the layer's bar.
+The dot after the layer number is the layer's **label colour**. Click it for twelve chips;
+the first is plain grey. The pick applies to every selected layer, locked ones included.
+The label colours the dot and the layer's bar.
 
 Each new layer starts on its kind's colour:
 
 | Kind | Colour |
 | --- | --- |
-| Footage, Audio and Light | Azure |
-| Solid, Model and 3D shape | Amber |
+| Footage and Audio | Azure |
+| Solid | Amber |
 | Precomp | Violet |
 | Text | Mint |
 | Camera | Teal |
 | Sequence | Indigo |
 | Adjustment | Magenta |
 | Null | Coral |
-| Shape | Grey |
+| Shape | Lime |
+| Light | Yellow |
+| Model and 3D shape | Rose |
 
 ## Switches
 
@@ -316,7 +320,9 @@ The Motion blur effect is different, see
 **Collapse** is a switch on a Precomp layer. On, the layers of the nested composition are
 drawn straight into this one with the Precomp layer's transform applied to each. The nested
 composition is not drawn to a picture of its own first, and its layers are not cut off at
-its edges.
+its edges. Its shape and text layers are drawn at the size they are shown and stay sharp
+when the Precomp layer is scaled up. An ordinary Precomp layer is drawn at the nested
+composition's size and then scaled.
 
 The switch does nothing, and the layer draws as an ordinary Precomp layer, while any of
 these holds:
@@ -333,6 +339,10 @@ these holds:
 **Adjustment is a switch**, on any layer that draws something — turn it on and the layer's
 effect stack runs on the composite of everything below it. Effects apply only to the area
 the layer covers.
+
+The layer's [blend mode](/use/blend-modes/) combines the result of the effect stack with the
+composite below, within the area the layer covers and at its opacity. With no effects, a
+mode other than Normal blends the composite below onto itself.
 
 **Layer ▸ New ▸ Adjustment** makes a comp-sized layer with the switch already on. Turn the
 switch off on one of those and it becomes an ordinary white solid.

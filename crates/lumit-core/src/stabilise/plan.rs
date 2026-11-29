@@ -24,19 +24,17 @@ use super::path::{corrections, sigma_frames, Model, Smoothing};
 use super::shown::Shown;
 use crate::anim::Keyframe;
 
-/// The smoothing as the Smoothness row holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Smoothness {
     /// One standard deviation, in frames, for the whole shot.
     Even(f64),
-    /// The row's keys, read at the layer time each analysed frame shows at:
-    /// the source frame `first + i` at `rate`, less `start`, the source time
-    /// the layer starts on.
+    /// The row's keys, read at the layer time each analysed frame shows at,
+    /// which is `times[i]` for analysed frame `i`, the analysis being at
+    /// `rate`.
     Keyed {
         keys: Vec<Keyframe>,
         rate: f64,
-        start: f64,
-        first: i64,
+        times: Vec<f64>,
     },
 }
 
@@ -47,16 +45,11 @@ impl Smoothness {
     pub fn sigmas(&self, frames: usize) -> Vec<f64> {
         match self {
             Smoothness::Even(s) => vec![*s; frames],
-            Smoothness::Keyed {
-                keys,
-                rate,
-                start,
-                first,
-            } => {
+            Smoothness::Keyed { keys, rate, times } => {
                 let rate = rate.max(1.0);
                 (0..frames)
                     .map(|i| {
-                        let lt = (*first as f64 + i as f64) / rate - start;
+                        let lt = times.get(i).or(times.last()).copied().unwrap_or(0.0);
                         let pct = crate::anim::evaluate(keys, lt).unwrap_or(50.0);
                         sigma_frames(pct.clamp(0.0, 300.0), rate)
                     })
@@ -71,23 +64,16 @@ impl Smoothness {
                 0u8.hash(h);
                 s.to_bits().hash(h);
             }
-            Smoothness::Keyed {
-                keys,
-                rate,
-                start,
-                first,
-            } => {
+            Smoothness::Keyed { keys, rate, times } => {
                 1u8.hash(h);
                 serde_json::to_vec(keys).unwrap_or_default().hash(h);
                 rate.to_bits().hash(h);
-                start.to_bits().hash(h);
-                first.hash(h);
+                times.iter().for_each(|t| t.to_bits().hash(h));
             }
         }
     }
 }
 
-/// Everything a plan depends on beyond the analysis.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlanRows {
     pub model: Model,
@@ -125,20 +111,17 @@ impl PlanRows {
     }
 }
 
-/// What one analysed frame is drawn with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameMap {
     /// Output pixel to the input pixel it shows, scale included, in the
     /// analysis's pixels.
     pub map: Mat3,
-    /// The scale the frame is drawn at.
     pub scale: f64,
     /// For Crop: the scale whose centred frame the picture is cut to. One
     /// otherwise.
     pub crop: f64,
 }
 
-/// A finished plan.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     /// A hash of the analysis generation and the rows, unique enough to name
@@ -218,8 +201,6 @@ pub fn refit(analysis: &Analysis, dropped: &[u32]) -> Vec<Step> {
     let gone = |id: u32| dropped.binary_search(&id).is_ok();
     let (agree, close) = (analysis.agree_px(), close_px(analysis.scale));
     let size = [f64::from(analysis.width), f64::from(analysis.height)];
-    // The steps the dropped specks crossed, and the kept specks alive in each
-    // stretch of frames, in id order.
     let mut touched = vec![false; steps.len()];
     let mut alive: Vec<Vec<usize>> = vec![Vec::new(); (analysis.frames / BUCKET + 1) as usize];
     for (k, run) in analysis.runs.iter().enumerate() {
@@ -283,7 +264,6 @@ pub fn refit(analysis: &Analysis, dropped: &[u32]) -> Vec<Step> {
     steps
 }
 
-/// Frames to a stretch of the index [`refit`] walks.
 const BUCKET: u32 = 16;
 
 /// The refits in hand, newest last: the analysis generation, the dropped
@@ -338,7 +318,6 @@ pub fn judged_by(step: &Step, model: Model) -> Option<Mat3> {
     }
 }
 
-/// Make the plan for `analysis` under `rows`.
 #[must_use]
 pub fn build(analysis: &Analysis, generation: u64, rows: &PlanRows) -> Plan {
     let frames = analysis.frames as usize;
@@ -398,8 +377,6 @@ fn plans() -> &'static Mutex<HashMap<Uuid, Vec<Arc<Plan>>>> {
 /// was at a moment ago, so a slider scrubbed back and forth costs nothing.
 const KEPT_PLANS: usize = 3;
 
-/// The plan for `effect`'s `analysis` (filed at `generation`) under `rows`,
-/// made now if it is not already in hand.
 #[must_use]
 pub fn plan_for(effect: Uuid, analysis: &Analysis, generation: u64, rows: &PlanRows) -> Arc<Plan> {
     let id = rows.key(generation);
@@ -438,7 +415,6 @@ pub fn held(effect: Uuid, id: u64) -> Option<Arc<Plan>> {
         .cloned()
 }
 
-/// A plan waiting to be made: the analysis, its generation and the rows.
 type Wanted = (Arc<Analysis>, u64, PlanRows);
 
 /// The effects a worker is making a plan for, each with the plan asked for
@@ -508,7 +484,6 @@ pub fn make_later(effect: Uuid, analysis: Arc<Analysis>, generation: u64, rows: 
     }
 }
 
-/// Drop every plan `keep` does not ask for.
 pub fn retain(keep: impl Fn(&Uuid) -> bool) {
     if let Ok(mut held) = plans().lock() {
         held.retain(|id, _| keep(id));

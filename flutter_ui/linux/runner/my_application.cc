@@ -720,6 +720,79 @@ static FlValue* displays_value(GdkDisplay* display) {
   return displays;
 }
 
+// The keyboard layout as the last key pressed in a Lumit window had it. GTK
+// can't be asked outright, so a switch shows from the next key.
+static gint key_group = 0;
+
+static void layout_changed_cb(MyApplication* self) {
+  if (self->window_channel != nullptr) {
+    fl_method_channel_invoke_method(self->window_channel,
+                                    "keyboardLayoutChanged", nullptr, nullptr,
+                                    nullptr, nullptr);
+  }
+}
+
+static gboolean key_group_cb(GtkWidget* widget,
+                             GdkEventKey* event,
+                             MyApplication* self) {
+  if (event->group != key_group) {
+    key_group = event->group;
+    layout_changed_cb(self);
+  }
+  return FALSE;
+}
+
+// What a key types. GTK gives a dead key none, so it gets the mark Windows
+// gives it.
+static gunichar typed_by(guint keyval) {
+  switch (keyval) {
+    case GDK_KEY_dead_grave:
+      return '`';
+    case GDK_KEY_dead_acute:
+      return 0xB4;
+    case GDK_KEY_dead_circumflex:
+      return '^';
+    case GDK_KEY_dead_tilde:
+      return '~';
+    case GDK_KEY_dead_diaeresis:
+      return 0xA8;
+    case GDK_KEY_dead_abovering:
+      return 0xB0;
+    case GDK_KEY_dead_cedilla:
+      return 0xB8;
+    case GDK_KEY_dead_caron:
+      return 0x2C7;
+  }
+  return gdk_keyval_to_unicode(keyval);
+}
+
+// What each key types on the layout in use with nothing held, for
+// lib/state/key_layout.dart. Keys come as scancodes, which XKB counts from 8.
+// Null when one types nothing.
+static FlValue* keyboard_keys(FlValue* codes) {
+  if (codes == nullptr || fl_value_get_type(codes) != FL_VALUE_TYPE_LIST) {
+    return fl_value_new_null();
+  }
+  GdkKeymap* keymap = gdk_keymap_get_for_display(gdk_display_get_default());
+  g_autoptr(GString) keys = g_string_new(nullptr);
+  for (size_t i = 0; i < fl_value_get_length(codes); i++) {
+    FlValue* code = fl_value_get_list_value(codes, i);
+    guint keyval = 0;
+    if (fl_value_get_type(code) != FL_VALUE_TYPE_INT ||
+        !gdk_keymap_translate_keyboard_state(
+            keymap, fl_value_get_int(code) + 8, static_cast<GdkModifierType>(0),
+            key_group, &keyval, nullptr, nullptr, nullptr)) {
+      return fl_value_new_null();
+    }
+    const gunichar typed = typed_by(keyval);
+    if (typed == 0) {
+      return fl_value_new_null();
+    }
+    g_string_append_unichar(keys, typed);
+  }
+  return fl_value_new_string(keys->str);
+}
+
 // The window has no title bar, so Flutter draws the buttons one would hold
 // and says here what was pressed (lib/shell/window_frame.dart). Every call
 // answers whether the window is maximised, which is all the button's drawing
@@ -750,6 +823,11 @@ static void window_method_cb(FlMethodChannel* channel,
   if (g_strcmp0(asked, "splashClose") == 0) {
     fl_method_call_respond_success(call, nullptr, nullptr);
     close_splash(self);
+    return;
+  }
+  if (g_strcmp0(asked, "keyboardKeys") == 0) {
+    g_autoptr(FlValue) keys = keyboard_keys(args);
+    fl_method_call_respond_success(call, keys, nullptr);
     return;
   }
   // The style's see-through window (backdrop.cc).
@@ -863,6 +941,10 @@ static void window_method_cb(FlMethodChannel* channel,
       // is first shown on its first frame, after this.
       gtk_window_set_focus_on_map(window, !flag(args, "quiet"));
       follow_normal_bounds(window);
+      g_signal_handlers_disconnect_by_func(window, (gpointer)key_group_cb,
+                                           self);
+      g_signal_connect(window, "key-press-event", G_CALLBACK(key_group_cb),
+                       self);
     }
     return;
   }
@@ -1031,6 +1113,7 @@ static void my_application_activate(GApplication* application) {
   self->window = window;
   // Before the view connects its own, so this one is asked first.
   g_signal_connect(window, "delete-event", G_CALLBACK(window_delete_cb), self);
+  g_signal_connect(window, "key-press-event", G_CALLBACK(key_group_cb), self);
 
   // Lumit's own title bar is switched on in Settings, which leaves this file
   // beside the settings (lib/shell/window_frame.dart). Without it the window
@@ -1108,6 +1191,9 @@ static void my_application_activate(GApplication* application) {
                            G_CALLBACK(displays_changed_cb), self);
   g_signal_connect_swapped(gdk_screen_get_default(), "monitors-changed",
                            G_CALLBACK(displays_changed_cb), self);
+  // Layouts added or taken away in the system's settings.
+  g_signal_connect_swapped(gdk_keymap_get_for_display(gdk_display_get_default()),
+                           "keys-changed", G_CALLBACK(layout_changed_cb), self);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   // Pin the renderer to Skia, as the Windows runner does with its typed

@@ -27,7 +27,7 @@ use crate::wire::{self, Receiver, Sender};
 use crate::{dialled, global_address, local_address, ShareError};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::Arc;
@@ -44,7 +44,6 @@ const VERSION: u32 = 1;
 /// have lists. Only read from a caller that has shown it holds the key.
 const HELLO_LIMIT: u32 = 64 << 20;
 
-/// How often a thread that waits looks to see whether it has been stopped.
 const BEAT: Duration = Duration::from_millis(50);
 
 /// How long the sender waits after a try that failed, doubled each time
@@ -55,14 +54,6 @@ const LONGEST_WAIT: Duration = Duration::from_secs(30);
 /// How long a link has to last for the sender to try again at once when it
 /// drops. One that drops sooner is no better than not reaching the worker.
 const STEADY: Duration = Duration::from_secs(1);
-
-/// Where a worker listens: every address. Tests keep to this machine, so
-/// running them never asks the firewall.
-const EVERY: IpAddr = if cfg!(test) {
-    IpAddr::V4(Ipv4Addr::LOCALHOST)
-} else {
-    IpAddr::V4(Ipv4Addr::UNSPECIFIED)
-};
 
 /// What a job's link tells whoever runs it. Called from the link's threads
 /// with no lock of this module's held but the one that keeps these in order.
@@ -102,10 +93,8 @@ fn room(key: &[u8; 32]) -> String {
 /// through the relay.
 type Opened = (TcpStream, Sender, Receiver, bool);
 
-/// One way the sender tries to the worker.
 type Dial = Box<dyn FnOnce() -> std::io::Result<TcpStream> + Send>;
 
-/// A caller to the worker still saying hello.
 struct Greeter {
     id: u64,
     /// Where it came from, for one on this machine's own port.
@@ -115,7 +104,6 @@ struct Greeter {
     since: Instant,
 }
 
-/// One end of a job's link, shared by its threads.
 struct End {
     job: Uuid,
     key: [u8; 32],
@@ -138,8 +126,7 @@ struct End {
 /// One end of a job's link. Dropping it stops it.
 pub struct Link {
     end: Arc<End>,
-    /// The port the worker listens on, when it does.
-    port: Option<u16>,
+    listening: Option<SocketAddr>,
 }
 
 fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> Result<(), ShareError> {
@@ -170,7 +157,10 @@ impl Link {
             holds: Mutex::new(holds),
             greeters: Mutex::new(Vec::new()),
         });
-        Link { end, port: None }
+        Link {
+            end,
+            listening: None,
+        }
     }
 
     /// Where the worker listens, for the sender: this machine's address on
@@ -178,13 +168,12 @@ impl Link {
     /// Empty on the sender, or when not listening.
     #[must_use]
     pub fn addresses(&self) -> Vec<SocketAddr> {
-        let Some(port) = self.port else {
+        let Some(listening) = self.listening else {
             return Vec::new();
         };
-        // ponytail: the address the default route leaves from, as a host's
-        // invite has. Every interface's, when std can list them.
-        let here: Vec<IpAddr> = if cfg!(test) {
-            vec![EVERY]
+        let port = listening.port();
+        let here: Vec<IpAddr> = if !listening.ip().is_unspecified() {
+            vec![listening.ip()]
         } else {
             [Some(local_address()), global_address()]
                 .into_iter()
@@ -215,7 +204,6 @@ impl Link {
         self.end.hub.holders(item)
     }
 
-    /// Whether the other end is here now.
     #[must_use]
     pub fn linked(&self) -> bool {
         self.end.current.lock().is_some()
@@ -248,14 +236,14 @@ impl Drop for Link {
     }
 }
 
-/// The worker's end of job `job`: listen on this machine's addresses when
-/// `listen` is set, keep a room at `relay` when one is given, and take the
+/// The worker's end of job `job`: listen at `listen` when one is given,
+/// `0.0.0.0` for every address, keep a room at `relay` when one is given, and take the
 /// sender from either. Lumit's own relay is used only while its door is
 /// open, and tried again when it opens later.
 pub fn work(
     job: Uuid,
     key: [u8; 32],
-    listen: bool,
+    listen: Option<IpAddr>,
     relay: Option<&str>,
     footage: Arc<dyn Footage>,
     limits: Arc<Limits>,
@@ -263,9 +251,9 @@ pub fn work(
 ) -> Result<Link, ShareError> {
     // Made first, so that a thread that cannot be started stops the rest.
     let mut link = Link::new(job, key, Hub::patient(footage, limits), None, events);
-    if listen {
-        let (listeners, port) = host::listen(EVERY, 0)?;
-        link.port = Some(port);
+    if let Some(address) = listen {
+        let (listeners, port) = host::listen(address, 0)?;
+        link.listening = Some(SocketAddr::new(address, port));
         let end = link.end.clone();
         spawn("lumit-share-remote-accept", move || end.accept(&listeners))?;
     }
@@ -305,7 +293,6 @@ impl End {
         self.stop.load(Ordering::Relaxed)
     }
 
-    /// Cut the link this end has now, if it has one.
     fn cut(&self) {
         if let Some((_, socket)) = self.current.lock().as_ref() {
             let _ = socket.shutdown(Shutdown::Both);
@@ -343,7 +330,6 @@ impl End {
         }
     }
 
-    /// The worker's accepting thread.
     fn accept(self: &Arc<Self>, listeners: &[TcpListener]) {
         while !self.stopped() {
             let mut quiet = true;
@@ -390,7 +376,6 @@ impl End {
         }
     }
 
-    /// Take the sender from the relay and greet it, on a thread of its own.
     fn take(self: &Arc<Self>, relay: &str, name: &str, token: &str, guest: u64) {
         let end = self.clone();
         let (relay, name, token) = (relay.to_owned(), name.to_owned(), token.to_owned());
@@ -553,8 +538,6 @@ impl End {
         }
     }
 
-    /// On the sender: say hello on a connection to the worker, and hear it
-    /// let this end in.
     fn say_hello(&self, opened: Opened) -> Option<Opened> {
         let (socket, mut sender, mut receiver, relayed) = opened;
         let hello = Hello {

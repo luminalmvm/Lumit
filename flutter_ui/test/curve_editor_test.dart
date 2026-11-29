@@ -1,10 +1,3 @@
-// The curve editor's two chrome decisions (item 6.32): the channel buttons
-// beside the graph, and the graph-size option that survives a restart.
-//
-// The maths the plot draws with is covered by the effect display tests; what
-// is asserted here is that switching channels still writes to the channel the
-// user is looking at, and that the size the user chose is the size they get
-// back.
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,7 +19,6 @@ void main() {
         ),
       );
 
-  /// A three-channel editor reporting every commit into [commits].
   Widget editor(
     List<(int, List<List<double>>)> commits, {
     double plotSize = curvePlotSizeDefault,
@@ -49,14 +41,12 @@ void main() {
     await tester.pumpWidget(host(editor(commits)));
     await tester.pump();
 
-    // Every channel is a button beside the graph, one letter each.
     expect(find.text('M'), findsOneWidget);
     expect(find.text('R'), findsOneWidget);
     expect(find.text('G'), findsOneWidget);
     expect(find.text('Master'), findsNothing,
         reason: 'the channel strip above the plot is gone');
 
-    // Master is showing: a tap in the middle of the plot adds a point to it.
     await tester.tapAt(tester.getCenter(find.byType(CurveEditor)));
     await tester.pump();
     expect(commits.single.$1, 0);
@@ -70,5 +60,54 @@ void main() {
     expect(commits.single.$1, 2,
         reason: 'the edit must land on the channel showing');
     expect(commits.single.$2.length, 3);
+  });
+
+  testWidgets('a corner point is caught by the half of its knob past the square',
+      (tester) async {
+    final commits = <List<List<double>>>[];
+    const size = 150.0;
+    await tester.pumpWidget(host(
+      CurveEditor(
+        points: curveIdentity,
+        size: size,
+        onLive: (_) {},
+        onCommit: commits.add,
+      ),
+    ));
+    await tester.pump();
+    final topLeft = tester.getTopLeft(find.byType(CurveEditor));
+    final grab = topLeft + const Offset(size - 3, 3);
+    await tester.dragFrom(grab, const Offset(0, 40));
+    await tester.pump();
+    expect(commits, isNotEmpty, reason: 'the drag took hold of the point');
+    expect(commits.last.last[1], lessThan(1.0),
+        reason: 'the white point came down');
+  });
+
+  testWidgets('a drag redraws the plot while nothing else rebuilds it',
+      (tester) async {
+    const size = 150.0;
+    await tester.pumpWidget(host(
+      CurveEditor(
+        points: curveIdentity,
+        size: size,
+        onLive: (_) {},
+        onCommit: (_) {},
+      ),
+    ));
+    await tester.pump();
+    final plot = find.descendant(
+        of: find.byType(CurveEditor), matching: find.byType(CustomPaint));
+    final topLeft = tester.getTopLeft(find.byType(CurveEditor));
+    final gesture = await tester.startGesture(topLeft + const Offset(size - 3, 3));
+    await gesture.moveBy(const Offset(0, 20));
+    await tester.pump();
+    final first = tester.widget<CustomPaint>(plot).painter!;
+    await gesture.moveBy(const Offset(0, 20));
+    await tester.pump();
+    final second = tester.widget<CustomPaint>(plot).painter!;
+    expect(second.shouldRepaint(first), isTrue,
+        reason: 'the point moved, so the plot must repaint');
+    await gesture.up();
   });
 }

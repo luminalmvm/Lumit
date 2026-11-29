@@ -30,6 +30,7 @@ use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
 
+pub mod channel;
 mod comp;
 mod layer;
 mod math;
@@ -229,7 +230,6 @@ fn eval_dynamic(
 
 const MAXIMUM_DEPTH: u32 = 100;
 
-/// A JavaScript text read into a program, or why it does not read.
 type Read = Result<Rc<script::parse::Program>, Rc<str>>;
 
 thread_local! {
@@ -264,7 +264,6 @@ fn program_for(expression: &str) -> Read {
     program
 }
 
-/// Run a JavaScript expression, or say why it did not run.
 fn run_javascript(
     expression: &str,
     context: Option<&ExpressionContext>,
@@ -333,7 +332,7 @@ fn own_on_layer(context: &ExpressionContext, expression: &str) -> Option<script:
 fn own_of_row(context: &ExpressionContext, row: Row<'_>) -> Option<script::OwnKeys> {
     let comp = context.document.comp(context.comp?)?;
     let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
-    let (props, axis) = point_row::point_of_row(layer, row)?;
+    let (props, axis) = point_row::point_of_row(comp, layer, row)?;
     Some(script::OwnKeys {
         keys: crate::anim::keys_kept_in(&props.get(axis)?.extra)?,
         offset: layer.start_offset.0.to_f64(),
@@ -417,11 +416,18 @@ fn carrier<'c>(
 
 /// A row an expression can sit on: a transform property, or an effect
 /// parameter by the effect's id and its own. An effect's point is the pair
-/// of rows its schema names `<stem>_x` and `<stem>_y`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row<'a> {
     Transform(crate::model::TransformProp),
-    Effect { effect: Uuid, param: &'a str },
+    Effect {
+        effect: Uuid,
+        param: &'a str,
+    },
+    Channel {
+        effect: Uuid,
+        param: &'a str,
+        channel: usize,
+    },
 }
 
 /// What `value` reads on a property: the number under its expression, or
@@ -450,7 +456,6 @@ pub fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usi
         .write(&mut property.extra);
 }
 
-/// [`note_point`] for the row `prop` of `layer`, given that row's new state.
 pub fn note_transform_point(
     layer: &crate::model::Layer,
     prop: crate::model::TransformProp,
@@ -471,10 +476,11 @@ pub fn note_transform_point(
     note_point(next, &point, axis);
 }
 
-/// [`note_point`] for the parameter `param` of `inst`, when it is half of a
-/// pair and its expression was only just put on.
 pub fn note_effect_point(inst: &mut crate::model::EffectInstance, param: &str) {
     use crate::model::EffectValue;
+    if channel::note_colour(inst, param) {
+        return;
+    }
     let Some(pair) = crate::fx::builtins::schema(&inst.effect.match_name)
         .and_then(|schema| schema.pairs().find(|p| p.x == param || p.y == param))
     else {
@@ -505,12 +511,12 @@ pub fn note_effect_point(inst: &mut crate::model::EffectInstance, param: &str) {
 pub fn slot_of_row(context: &ExpressionContext, row: Row<'_>, own: Option<f64>) -> Slot {
     let layer = context.comp.zip(context.layer).and_then(|(comp, layer)| {
         let comp = context.document.comp(comp)?;
-        comp.layers.iter().find(|l| l.id == layer)
+        Some((comp, comp.layers.iter().find(|l| l.id == layer)?))
     });
-    let Some(layer) = layer else {
+    let Some((comp, layer)) = layer else {
         return Slot::default();
     };
-    let Some((props, axis)) = point_row::point_of_row(layer, row) else {
+    let Some((props, axis)) = point_row::point_of_row(comp, layer, row) else {
         return Slot::default();
     };
     let Some(this) = props.get(axis) else {
@@ -583,12 +589,9 @@ pub fn within_steps<T>(steps: u32, work: impl FnOnce() -> T) -> T {
 /// Run a Rhai expression for the one number a property wants. `-1` when it
 /// fails.
 pub fn evaluate(expression: &str, context: Option<Arc<ExpressionContext>>) -> f64 {
-    convert_result(eval_dynamic(expression, context, &[]))
+    convert_result(eval_dynamic(expression, context, &[]), Slot::default())
 }
 
-/// [`evaluate`] in the language named, for the callers that hold an
-/// expression's text and its language but not the property it came off: the
-/// panels, sampling a row to show its number.
 pub fn evaluate_in(
     language: Language,
     expression: &str,
@@ -615,7 +618,7 @@ pub fn evaluate_with(
     slot: Slot,
 ) -> f64 {
     match language {
-        Language::Rhai => evaluate(expression, context),
+        Language::Rhai => convert_result(eval_dynamic(expression, context, &[]), slot),
         Language::JavaScript => javascript_number(expression, context.as_deref(), slot),
     }
 }
@@ -642,10 +645,6 @@ pub fn evaluate_with_keys(
     })
 }
 
-/// [`evaluate`] for a property that is in hand, whose `extra` says which
-/// language its expression is in and what the expression may know about the
-/// property: its value before the expression, and which number of a point it
-/// is ([`Slot`]).
 pub fn evaluate_property(
     expression: &str,
     context: Option<Arc<ExpressionContext>>,
@@ -679,7 +678,7 @@ pub fn evaluate_property_at(
         });
     }
     match Language::of(extra) {
-        Language::Rhai => evaluate(expression, context),
+        Language::Rhai => convert_result(eval_dynamic(expression, context, &[]), Slot::read(extra)),
         Language::JavaScript => {
             javascript_number(expression, context.as_deref(), Slot::read(extra))
         }
@@ -693,14 +692,16 @@ pub fn evaluate_property_at(
 /// itself. The point of the feature is putting a value on screen, and refusing
 /// a type would only mean the user has to wrap it in a conversion.
 ///
-/// A broken expression prints nothing rather than failing the frame — these are
-/// typed against a live preview, where a half-written expression is invalid for
-/// most of the time it takes to write it.
-pub fn evaluate_text(expression: &str, context: Option<Arc<ExpressionContext>>) -> String {
-    match eval_dynamic(expression, context, &[]) {
-        Ok(val) => val.to_string(),
-        Err(_) => String::new(),
-    }
+/// A broken expression answers why, for the Source rows to show, rather than
+/// failing the frame. The layer then draws its own words, as a number row
+/// falls back to its own value ([`crate::model::TextDocument::resolved_text`]).
+pub fn evaluate_text(
+    expression: &str,
+    context: Option<Arc<ExpressionContext>>,
+) -> Result<String, String> {
+    eval_dynamic(expression, context, &[])
+        .map(|val| val.to_string())
+        .map_err(|e| e.to_string())
 }
 
 /// Sample an expression across a span of time — what the graph editor draws as
@@ -728,14 +729,14 @@ pub fn evaluate_range(
     // A curve is a few hundred samples. More than a screen is wide draws
     // nothing new, and the number comes from outside.
     let samples = samples.clamp(0, 8192);
+    let slot = context.map_or_else(Slot::default, |c| match row {
+        Some(row) => slot_of_row(c, row, None),
+        None => slot_on_layer(c, expression),
+    });
     if language == Language::JavaScript {
         if program_for(expression).is_err() {
             return Vec::new();
         }
-        let slot = context.map_or_else(Slot::default, |c| match row {
-            Some(row) => slot_of_row(c, row, None),
-            None => slot_on_layer(c, expression),
-        });
         let own = context.and_then(|c| match row {
             Some(row) => own_of_row(c, row),
             None => own_on_layer(c, expression),
@@ -772,7 +773,10 @@ pub fn evaluate_range(
                     None => Dynamic::UNIT,
                 });
 
-                convert_result(engine.eval_ast_with_scope::<Dynamic>(&mut scope, &ast))
+                convert_result(
+                    engine.eval_ast_with_scope::<Dynamic>(&mut scope, &ast),
+                    slot,
+                )
             })
             .collect()
     })
@@ -791,7 +795,6 @@ pub fn evaluate_range(
 pub enum ExprValue {
     /// One number: a float, a whole number, or a boolean read as 1 and 0.
     Number(f64),
-    /// Two numbers - a position, a scale, an anchor.
     Point(f64, f64),
     /// Three or four - a colour, alpha defaulting to opaque.
     Colour([f32; 4]),
@@ -814,7 +817,6 @@ pub fn evaluate_value(
     evaluate_value_in(Language::Rhai, expression, context, vars)
 }
 
-/// [`evaluate_value`] in the language named.
 pub fn evaluate_value_in(
     language: Language,
     expression: &str,
@@ -879,7 +881,7 @@ pub fn fault_in(
         Ok(ExprValue::Number(n)) if !n.is_finite() => Some("not a finite number".into()),
         Ok(ExprValue::Number(_)) => None,
         // JavaScript gives a property the number that is its own of a list.
-        Ok(_) if language == Language::JavaScript => None,
+        Ok(_) if language == Language::JavaScript || slot.values().len() > 1 => None,
         Ok(_) => Some("an array - a property takes one number".into()),
     }
 }
@@ -897,8 +899,15 @@ fn list_value(numbers: &[f64]) -> Result<ExprValue, String> {
     }
 }
 
-fn convert_result(result: Result<Dynamic, Box<rhai::EvalAltResult>>) -> f64 {
+fn convert_result(result: Result<Dynamic, Box<rhai::EvalAltResult>>, slot: Slot) -> f64 {
     let Ok(val) = result else { return -1.0 };
+    if slot.values().len() > 1 && val.is_array() {
+        return val
+            .try_cast::<rhai::Array>()
+            .and_then(|items| items.into_iter().nth(usize::from(slot.axis)))
+            .and_then(as_f64)
+            .unwrap_or(-1.0);
+    }
     as_f64(val).unwrap_or(-1.0)
 }
 

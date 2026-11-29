@@ -1,8 +1,5 @@
 use super::*;
 
-/// An old flare's glow and streak draw exactly what they drew, about the
-/// middle of the picture it runs on, and its ghosts land where they were. One
-/// whose rows move keeps them, and they go on drawing the same.
 #[test]
 fn a_version_1_sprite_flare_carries_over() {
     use crate::anim::{Keyframe, Property, SideInterp};
@@ -26,13 +23,9 @@ fn a_version_1_sprite_flare_carries_over() {
     ];
     for (id, v) in old {
         e.params.retain(|p| p.id != id);
-        e.params.push(EffectParam {
-            id: id.to_owned(),
-            value: EffectValue::Float(Property::fixed(v)),
-            extra: serde_json::Map::new(),
-        });
+        e.params
+            .push(EffectParam::new(id, EffectValue::Float(Property::fixed(v))));
     }
-    // The same flare with its glow keyed, 1.2 halfway through a second.
     let mut moving = e.clone();
     for p in &mut moving.params {
         if p.id == "glow_intensity" {
@@ -77,7 +70,6 @@ fn a_version_1_sprite_flare_carries_over() {
     );
     assert!((d.elements[2].num("place") - 1.8).abs() < 1e-6);
 
-    // Without the ghosts, the new drawing is the old formula.
     let matches_v1 = |d: &Design| {
         let only: Vec<Element> = (d.elements.iter())
             .filter(|el| el.kind != Kind::Ghost)
@@ -89,6 +81,7 @@ fn a_version_1_sprite_flare_carries_over() {
         };
         let mut frame = Frame::preview(w, h, [20.0, 18.0], 1.0);
         frame.lights[0].colour = [1.0, 0.5, 0.25];
+        frame.burn = 0.0;
         let mut new = vec![0.0; (w * h * 4) as usize];
         raster::draw(&design, &frame, w, h, &mut new);
         let (s, c) = 12f32.to_radians().sin_cos();
@@ -110,8 +103,6 @@ fn a_version_1_sprite_flare_carries_over() {
     };
     matches_v1(&d);
 
-    // A keyed or wired row keeps every old row, drawn in front of an empty
-    // design.
     for kept in [&moving, &wired] {
         assert!(V1_PARAMS.iter().all(|row| kept.param(row.id).is_some()));
         assert_eq!(SpriteFlareDef.derived(kept).len(), V1_PARAMS.len());
@@ -132,7 +123,6 @@ fn a_version_1_sprite_flare_carries_over() {
     matches_v1(&with_v1_rows(kept, op.params));
 }
 
-/// Mask points lights each corner of the mask, where it is at that moment.
 #[test]
 fn mask_points_light_each_corner_as_the_mask_moves() {
     use crate::mask::{Mask, PathKeyframe};
@@ -180,7 +170,6 @@ fn mask_points_light_each_corner_as_the_mask_moves() {
     );
     let get = |id| pushed.iter().find(|(k, _)| *k == id).map(|(_, v)| *v);
     assert_eq!(get(SpriteFlare::DERIVED_LIGHT_COUNT), Some(Value::Int(4)));
-    // Halfway between the keys, half the 40 px move.
     assert_eq!(
         get(SpriteFlare::DERIVED_LIGHTS[0]),
         Some(Value::Vec4([120.0, 50.0, 1.0, 1.0]))

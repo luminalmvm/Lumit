@@ -18,6 +18,7 @@ import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
@@ -42,8 +43,6 @@ const double _badgeTextSize = 9;
 /// resolves to that colour at 28% over the panel, on both badges.
 const double _badgeBorderAlpha = 0.28;
 
-/// The dot for each other person who has a composition open in a shared
-/// project, the Timeline's label dot's own size.
 const double _personDotSize = personDiscSize;
 
 /// How many people a composition's row marks before the last is a count,
@@ -76,15 +75,11 @@ int projectDefaultLabel(ItemReference item, {required bool audio}) =>
       ItemReference_Folder() || ItemReference_Composition() => 0,
     };
 
-/// What a click on a row does to the selection.
 enum SelectMode {
-  /// Plain click: this row, and only this row.
   replace,
 
-  /// `Ctrl` (or `Cmd`): add this row, or drop it if it was already in.
   toggle,
 
-  /// `Shift`: every row between the anchor and this one.
   range,
 }
 
@@ -114,7 +109,6 @@ class ProjectBadge extends StatelessWidget {
 
   const ProjectBadge({super.key, required this.label, required this.colour});
 
-  /// How wide a badge saying [label] is drawn, edge to edge.
   static double widthOf(LumitTheme t, String label, TextScaler scale) =>
       _lineWidth(label, t.mono.copyWith(fontSize: _badgeTextSize), scale) +
       2 * (_badgePad + 1);
@@ -189,8 +183,6 @@ class _BreathingState extends State<_Breathing>
 /// every build and a panel holds few different names and fewer badges.
 double _lineWidth(String text, TextStyle style, TextScaler scale) {
   final key = '$text|${style.fontFamily}|${scale.scale(style.fontSize ?? 0)}';
-  // ponytail: emptied when it has grown, not trimmed. A project with more
-  // than a few hundred names on screen at once would want the oldest out.
   if (_lineWidths.length > 512) _lineWidths.clear();
   return _lineWidths[key] ??= () {
     final words = TextPainter(
@@ -220,7 +212,16 @@ Future<bool> relinkFootage(FootageReference footage,
   return true;
 }
 
-/// One Project panel row.
+List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
+      FootageDragData(:final footage) => [
+          for (final f in footage) ItemReference.footage(f),
+        ],
+      CompDragData(:final comp) => [ItemReference.composition(comp)],
+      SolidDragData(:final solid) => [ItemReference.solid(solid)],
+      ProjectItemsDragData(:final items) => items,
+      _ => null,
+    };
+
 class ProjectRowFrb extends StatefulWidget {
   final ItemReference item;
 
@@ -231,7 +232,6 @@ class ProjectRowFrb extends StatefulWidget {
   final int depth;
   final bool missing;
 
-  /// On disk, but the engine cannot decode it.
   final bool undecodable;
 
   /// The pictures a 3D model names that are missing, shown in its badge's
@@ -242,7 +242,6 @@ class ProjectRowFrb extends StatefulWidget {
   /// needs none or is done.
   final BridgeBlenderState? blender;
 
-  /// A press on its converting badge and on its stopped one.
   final VoidCallback? onStopBlender;
   final VoidCallback? onConvertAgain;
 
@@ -271,7 +270,6 @@ class ProjectRowFrb extends StatefulWidget {
   /// in place of the comp glyph. Handed in from the panel's cache too.
   final bool multicam;
 
-  /// A 3D model rather than footage that plays, which wears the cube.
   final bool model;
 
   /// Whether any composition places this item. A file or solid nothing uses
@@ -282,7 +280,6 @@ class ProjectRowFrb extends StatefulWidget {
   /// but footage — nothing else has a media reference to stand in for.
   final BridgeProxy? proxy;
 
-  /// This footage is read from a stand-in another person sent.
   final bool standIn;
 
   /// The other people in a shared project who have this composition open,
@@ -298,13 +295,9 @@ class ProjectRowFrb extends StatefulWidget {
   final List<int> holders;
   final bool selected;
 
-  /// Whether this is one of the alternate rows, which stand on a slightly
-  /// different ground so the eye can follow a line across the columns.
   final bool shaded;
   final bool renaming;
 
-  /// Which optional columns this width carries, and the finished strings to put
-  /// in them — both worked out by the panel, for the same reason the name is.
   final ProjectColumns columns;
   final ProjectCells cells;
 
@@ -331,6 +324,7 @@ class ProjectRowFrb extends StatefulWidget {
   /// The panel's whole footage selection, read when a drag starts so dragging
   /// any selected row brings the rest with it.
   final List<FootageReference> Function() selectedFootage;
+  final List<ItemReference> Function() picked;
   final VoidCallback onEndRename;
 
   /// A right press on the row, at this point in the window. The panel holds
@@ -351,8 +345,6 @@ class ProjectRowFrb extends StatefulWidget {
   /// than waiting for the engine's change stream to come back around.
   final VoidCallback onLocalEdit;
 
-  /// Tag this row — and the rest of the selection, when this row is part of
-  /// one — from the context menu's chip strip.
   final ValueChanged<int> onSetLabel;
 
   /// File these items into this row's folder — the drop gesture. Null on every
@@ -398,6 +390,7 @@ class ProjectRowFrb extends StatefulWidget {
     required this.loneSelection,
     required this.onSelect,
     required this.selectedFootage,
+    required this.picked,
     required this.onEndRename,
     required this.onMenu,
     required this.onNewComposition,
@@ -437,7 +430,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     }
   }
 
-  /// Escape: shut the editor, rename nothing.
   void _cancelRename() {
     _rename?.dispose();
     _rename = null;
@@ -459,8 +451,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   /// decides, at mouse-up, between renaming and collapsing the selection.
   bool _wasSelectedAtDown = false;
 
-  /// The click in flight: where it started, whether it wandered past the
-  /// touch slop (a drag, not a click), and whether it was the primary button.
   Offset _downAt = Offset.zero;
   bool _dragged = false;
   bool _primaryDown = false;
@@ -522,13 +512,10 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     if (widget.renaming) return;
     if (item case ItemReference_Composition(:final field0)) {
       final ui = Provider.of<LumitUiState>(context, listen: false);
-      // With a source side on screen, a multicam comp shows its angles there
-      // to be picked and placed, as footage loads into it.
       var multicam = false;
       try {
         multicam = field0.isMulticam();
       } catch (_) {
-        // A comp that has gone opens as nothing below.
       }
       if (multicam && ui.hasSourceView) {
         ui.showAngles(field0);
@@ -542,8 +529,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     // already the size, rate and length of the media, because that dialogue
     // reads the selection (the longest item wins when there are several).
     if (item case ItemReference_Footage(:final field0)) {
-      // With a source side on screen, as the Cut workspace has, the clip
-      // loads into it to be marked and placed.
       final ui = Provider.of<LumitUiState>(context, listen: false);
       if (ui.hasSourceView) {
         ui.openFootageView(field0);
@@ -554,8 +539,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       return;
     }
     if (item is ItemReference_Folder) widget.onToggleFolder();
-    // Nothing for the other kinds. Renaming is `Enter` on the selection, with
-    // the row menu's Rename as the mouse path.
   }
 
   Future<void> _doRelink(FootageReference footage) async {
@@ -697,35 +680,46 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         child: row,
       );
     }
-    // A folder row takes what the other rows drag: dropping on it files the
-    // items there. Two nested targets rather than one, because a
-    // `DragTarget` is typed and the panel's rows carry two payload types — the
-    // same two the Timeline consumes.
-    final drop = widget.onDropItems;
-    if (drop != null) {
-      return DragTarget<FootageDragData>(
-        onAcceptWithDetails: (d) =>
-            drop([for (final f in d.data.footage) ItemReference.footage(f)]),
-        builder: (context, footageOver, _) => DragTarget<CompDragData>(
-          onAcceptWithDetails: (d) =>
-              drop([ItemReference.composition(d.data.comp)]),
-          builder: (context, compOver, _) => Container(
-            // The drop-target treatment (§6.5), painted over the row rather
-            // than behind it: the row draws its own fill, and a drop with no
-            // feedback is indistinguishable from one that did nothing.
-            foregroundDecoration: footageOver.isEmpty && compOver.isEmpty
-                ? null
-                : BoxDecoration(
-                    border: Border.all(color: t.accent, width: 1.5),
-                    color: t.accent.withValues(alpha: 0.1),
-                  ),
-            child: row,
-          ),
-        ),
+    if (item case ItemReference_Folder(:final field0)) {
+      final selection = widget.selected ? widget.picked() : const [];
+      final dragged = selection.length > 1
+          ? List<ItemReference>.from(selection)
+          : <ItemReference>[item];
+      final label = dragged.length > 1
+          ? l10n.projectItemCount(dragged.length)
+          : widget.name;
+      final drop = widget.onDropItems;
+      return Draggable<ProjectItemsDragData>(
+        data: ProjectItemsDragData(dragged, label),
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.folder),
+        child: drop == null
+            ? row
+            : DragTarget<Object>(
+                onWillAcceptWithDetails: (d) =>
+                    droppedProjectItems(d.data)
+                        ?.every((i) => !_holds(i, field0.internalid)) ??
+                    false,
+                onAcceptWithDetails: (d) => drop(droppedProjectItems(d.data)!),
+                builder: (context, over, _) => Container(
+                  foregroundDecoration: over.isEmpty
+                      ? null
+                      : BoxDecoration(
+                          border: Border.all(color: t.accent, width: 1.5),
+                          color: t.accent.withValues(alpha: 0.1),
+                        ),
+                  child: row,
+                ),
+              ),
       );
     }
     return row;
   }
+
+  static bool _holds(ItemReference item, UuidValue folder) =>
+      item is ItemReference_Folder &&
+      (item.field0.internalid == folder ||
+          item.field0.getChildren().any((c) => _holds(c, folder)));
 
   /// The twirl's slot. A shut folder has to say so, or it reads as an empty
   /// one; the caret is its own target as well, the way the Hierarchy's is —
@@ -782,8 +776,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     final (icon, tint) = _iconFor(item, t);
     final tag = widget.label != 0 ? widget.label : widget.inherited;
     final thumb = widget.thumbnails && !widget.missing ? widget.thumb : null;
-    // The glyph is also the colour control: it already wears the label
-    // colour, so pressing it is where a person looks to change it.
     return KeyedSubtree(
       key: ValueKey<String>('project-glyph-${projectItemId(item)}'),
       child: LumitTooltip(
@@ -820,8 +812,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       ),
                     )
                   : Center(
-                      // The tint says what the item is, so it is lifted and
-                      // not replaced.
                       child: Builder(builder: (_) {
                         final colour = Color.lerp(
                             widget.missing
@@ -859,8 +849,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   /// badges used to crush it to three letters. So the badges take what is
   /// left past that, and the ones that do not fit are left out, the last
   /// first. What a row is stays on the name's tooltip, badge or no badge.
-  /// The badges that want acting on, missing and undecodable, are not among
-  /// these and are never left out.
+  /// The badges that want acting on, missing and undecodable, come before the
+  /// quiet ones, so they are the last left out.
   Widget _nameAndBadges(LumitTheme t) {
     final id = projectItemId(item);
     final badges = [
@@ -881,9 +871,13 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           ],
         null => const <(String, String, Color)>[],
       },
-      // The library has a newer version of this graphics template.
       if (widget.onUpdate != null)
         ('update-$id', l10n.templateUpdate, t.accent),
+      if (widget.missing) ('relink-$id', l10n.projectItemMissing, t.warning),
+      if (widget.undecodable)
+        ('undecodable-$id', l10n.projectItemUndecodable, t.warning),
+      if (widget.missingPictures.isNotEmpty)
+        ('pictures-$id', l10n.projectItemMissing, t.warning),
       // Reading from its proxy. **Quiet on purpose**: a proxy is a fact
       // about which file the item is being read from, not something that
       // wants acting on, so it takes the badge family's shape at
@@ -897,16 +891,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       // its reason.
       if (widget.standIn)
         ('stand-in-$id', l10n.projectItemStandIn, t.textMuted),
-      if (widget.missing) ('relink-$id', l10n.projectItemMissing, t.warning),
-      if (widget.undecodable)
-        ('undecodable-$id', l10n.projectItemUndecodable, t.warning),
-      if (widget.missingPictures.isNotEmpty)
-        ('pictures-$id', l10n.projectItemMissing, t.warning),
     ];
     final name = _nameOrEditor(t);
     if (badges.isEmpty && widget.people.isEmpty) return name;
-    // Who else has this composition open, a dot each in their colour. The
-    // name is the tooltip.
     final scale = MediaQuery.textScalerOf(context);
     return LayoutBuilder(
       builder: (context, box) {
@@ -992,7 +979,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                   ),
                 )
               else if (key.startsWith('no-blender-'))
-                // Straight to the row that fixes it.
                 LumitTooltip(
                   message: l10n.tipProjectNoBlender,
                   child: GestureDetector(
@@ -1005,7 +991,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                 )
               else if (key.startsWith('converting-') ||
                   key.startsWith('stopped-'))
-                // A press on it stops the conversion, or starts it again.
                 LumitTooltip(
                   message: key.startsWith('stopped-')
                       ? l10n.tipProjectConvertAgain
@@ -1174,7 +1159,6 @@ class _MulticamGlyph extends CustomPainter {
   bool shouldRepaint(_MulticamGlyph old) => old.colour != colour;
 }
 
-/// The floating label shown under the pointer while a row is dragged.
 class _DragFeedbackFrb extends StatefulWidget {
   final String name;
   final LumitIcon icon;

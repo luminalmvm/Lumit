@@ -3,3 +3,10 @@ project or a setting does adds its line here. Each nightly's GitHub release carr
 section below, and when the release note is written the lines move into it.
 
 ## Before you update
+
+- Sprite flare's light now runs to white where it is brighter than full, because **Burn** starts at 100. Set **Burn** to 0 to keep a flare as it was.
+- Depth of field pro no longer lets what is under the layer show through where its highlights are.
+- Flow now makes its in-between frames on a layer whose Retime has an expression, such as `loopOut`. It stayed off there.
+- An adjustment layer now uses its blend mode, where it was always drawn as Normal. A project with a mode other than Normal on an adjustment layer will look different.
+- An expression on an effect's colour that reads its layer or comp now draws the colour its swatch shows, where it used to run without them.
+- Video footage is up to 3 codes brighter in its darks, where it was read too dark before. Anything matched by eye to dark footage may look slightly different.

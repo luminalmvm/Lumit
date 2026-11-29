@@ -1,7 +1,3 @@
-// Graphics templates from the library put to use: brought into the project
-// once, then placed as a composition from the Project panel is, in the
-// Timeline as a Precomp layer or in the Cut timeline as a clip. And a `.lumt`
-// handed to Lumit, put into the library.
 
 import 'dart:io';
 import 'dart:math' show max;
@@ -10,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
-import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/template/library.dart';
 import 'package:uuid/uuid.dart';
@@ -21,9 +16,8 @@ import '../shell/settings_account.dart' show askBefore;
 import '../state/copies.dart' show focusCopyWords;
 import '../state/dock.dart';
 import '../state/template_library.dart';
-import 'layer_fold_frb.dart' show timeOfSubframe;
+import 'layer_fold_frb.dart' show startLayersAt;
 
-/// How long Insert title makes a template that has an intro or an outro.
 const int _titleSeconds = 5;
 
 /// Bring the library template at [path] into the open project, filed in the
@@ -45,7 +39,6 @@ Future<CompositionReference?> bringTemplate(LumitState app, String path) async {
   }
 }
 
-/// **Open**: bring the template in and front its composition for editing.
 Future<void> openTemplate(LumitState app, LumitUiState ui, String path) async {
   final comp = await bringTemplate(app, path);
   if (comp == null) return;
@@ -68,7 +61,7 @@ Future<void> placeTemplateInTimeline(LumitState app, LumitUiState ui,
     if (template == null) return;
     final layer = comp.addPrecompLayer(comp: template, row: row);
     made = layer;
-    if (atFrame != null) _startAt(comp, layer, atFrame);
+    if (atFrame != null) startLayersAt(comp, [layer], atFrame);
   } catch (_) {
     // A composition cannot place itself. The engine refuses and nothing is
     // placed.
@@ -78,26 +71,6 @@ Future<void> placeTemplateInTimeline(LumitState app, LumitUiState ui,
   app.notifyDocumentChanged();
   ui.model.refresh();
   if (made case final layer?) ui.setSelection([layer]);
-}
-
-/// Move [layer] so its in point is at [frame], keeping its length.
-void _startAt(CompositionReference comp, LayerReference layer, int frame) {
-  final settings = comp.getSettings();
-  final (fpsNum, fpsDen) = (settings.fpsNum, settings.fpsDen);
-  final fps = fpsNum / max(1, fpsDen);
-  final span = layer.getSpan();
-  double seconds(BridgeRational r) => r.num / max(1, r.den);
-  final length =
-      ((seconds(span.outPoint) - seconds(span.inPoint)) * fps).round();
-  final lead =
-      ((seconds(span.startOffset) - seconds(span.inPoint)) * fps).round();
-  layer.setSpan(
-    span: BridgeSpan(
-      inPoint: timeOfSubframe(frame.toDouble(), fpsNum, fpsDen),
-      outPoint: timeOfSubframe((frame + length).toDouble(), fpsNum, fpsDen),
-      startOffset: timeOfSubframe((frame + lead).toDouble(), fpsNum, fpsDen),
-    ),
-  );
 }
 
 /// The template at [path] as one clip in [comp] at [frame], on [target] or a
@@ -121,7 +94,6 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
     };
     result = comp.cutPlaceComp(target: target, comp: template, atFrame: frame);
     if (result == BridgeCutResult.done) {
-      // A new track goes to the top of the stack.
       final layer = target ?? comp.getLayers().first;
       final clip = layer
           .getClips()
@@ -146,7 +118,6 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
       }
     }
   } catch (_) {
-    // A clip that went away between the draw and the press.
   } finally {
     project.endUndoGroup();
   }
@@ -155,7 +126,6 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
   app.notifyDocumentChanged();
   ui.model.refresh();
   if (made case final picked?) {
-    // The Cut timeline lights it, and Effect controls shows its card.
     ui.cutPickRequest.value = {picked.clip.toString()};
     ui.cutClip.value = picked;
     ui.setSelection([picked.layer]);
@@ -212,7 +182,6 @@ bool insertTitleTemplate(LumitState app, LumitUiState ui,
   return true;
 }
 
-/// What a `.lumt` is called before it has been read: its file's name.
 String _stem(String path) {
   final name = path.split(RegExp(r'[/\\]')).last;
   final dot = name.lastIndexOf('.');

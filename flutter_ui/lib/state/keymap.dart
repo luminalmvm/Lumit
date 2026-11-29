@@ -25,6 +25,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge.dart';
 
 import '../l10n/strings.dart';
 import '../src/rust/api/keymap.dart';
+import 'key_layout.dart';
 import 'os_keys.dart';
 import 'workspace.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -84,7 +85,6 @@ String? keyName(LogicalKeyboardKey key) {
   if (_modifierKeys.contains(key)) return null;
   final named = _namedKeys[key];
   if (named != null) return named;
-  // Function keys are F-and-a-number in both worlds.
   final label = key.keyLabel;
   if (label.isEmpty) return null;
   // A single letter is upper-cased, which is how the keymap stores it; anything
@@ -100,7 +100,15 @@ String? keyName(LogicalKeyboardKey key) {
 /// keymap and its shareable file stay platform-neutral because of that
 /// translation, so a keymap written on a Mac still reads on Windows.
 String? chordText(KeyEvent event) {
-  final name = keyName(event.logicalKey);
+  keyLayout.follow();
+  final logical = event.logicalKey;
+  final label = logical.keyLabel;
+  final name = _namedKeys[logical] ??
+      (label.length == 1 && RegExp('[A-Za-z]').hasMatch(label)
+          ? label.toUpperCase()
+          : null) ??
+      keyLayout.nameAt(event.physicalKey) ??
+      keyName(logical);
   if (name == null) return null;
   final keys = HardwareKeyboard.instance.logicalKeysPressed;
   bool held(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
@@ -126,6 +134,10 @@ final Map<String, LogicalKeyboardKey> _keysByName = {
   for (final e in _namedKeys.entries.toList().reversed) e.value: e.key,
 };
 
+String _keyOf(String chord) =>
+    // `Mod++` would split into an empty last part; the trailing `+` *is* the key.
+    chord == '+' || chord.endsWith('++') ? '+' : chord.split('+').last;
+
 /// A chord as macOS's own menu bar wants it: a [SingleActivator] for the native
 /// `PlatformMenuItem` to draw beside its row.
 ///
@@ -135,12 +147,12 @@ final Map<String, LogicalKeyboardKey> _keysByName = {
 /// spell as a logical key, so a row shows no shortcut rather than the wrong one.
 SingleActivator? activatorForChord(String chord) {
   if (chord.isEmpty) return null;
-  // `Mod++` would split into an empty last part; the trailing `+` *is* the key.
-  final keyText = chord.endsWith('+') ? '+' : chord.split('+').last;
+  final keyText = _keyOf(chord);
   final mods = chord.substring(0, chord.length - keyText.length).split('+');
+  final legend = keyLayout.legend(keyText);
   final key = _keysByName[keyText] ??
-      (keyText.length == 1
-          ? LogicalKeyboardKey(keyText.toLowerCase().codeUnitAt(0))
+      (legend.length == 1
+          ? LogicalKeyboardKey(legend.toLowerCase().codeUnitAt(0))
           : null);
   if (key == null) return null;
   return SingleActivator(
@@ -161,19 +173,25 @@ SingleActivator? activatorForChord(String chord) {
 String chordLabel(String chord) {
   if (chord.isEmpty) return '';
   final mac = defaultTargetPlatform == TargetPlatform.macOS;
+  final key = _keyOf(chord);
+  final legend = keyLayout.legend(key);
   return chord
-      .replaceAll('*', 'Numpad *')
-      .replaceAll('Mod+', mac ? '⌘' : 'Ctrl+')
-      .replaceAll('Alt+', mac ? '⌥' : 'Alt+')
-      .replaceAll('Shift+', mac ? '⇧' : 'Shift+')
-      .replaceAll('ArrowLeft', '←')
-      .replaceAll('ArrowRight', '→')
-      .replaceAll('ArrowUp', '↑')
-      .replaceAll('ArrowDown', '↓')
-      .replaceAll('PageUp', 'Page Up')
-      .replaceAll('PageDown', 'Page Down')
-      // The mark alone is a speck at a menu's size.
-      .replaceAll('`', 'Backtick');
+          .substring(0, chord.length - key.length)
+          .replaceAll('Mod+', mac ? '⌘' : 'Ctrl+')
+          .replaceAll('Alt+', mac ? '⌥' : 'Alt+')
+          .replaceAll('Shift+', mac ? '⇧' : 'Shift+') +
+      switch (key) {
+        '*' => 'Numpad *',
+        'ArrowLeft' => '←',
+        'ArrowRight' => '→',
+        'ArrowUp' => '↑',
+        'ArrowDown' => '↓',
+        'PageUp' => 'Page Up',
+        'PageDown' => 'Page Down',
+        // The mark alone is a speck at a menu's size.
+        _ when legend == '`' => 'Backtick',
+        _ => legend,
+      };
 }
 
 /// How far a wheel event moved, on whichever axis carries it. Some platforms
@@ -194,6 +212,58 @@ class KeymapState extends ChangeNotifier {
   KeymapState({Workspace? workspace}) : _workspace = workspace {
     _restore();
     refresh();
+    keyLayout.override = workspace?.keyLayout;
+    keyLayout.addListener(notifyListeners);
+    keyLayout.refresh().then((_) => _placeKeys());
+  }
+
+  @override
+  void dispose() {
+    keyLayout.removeListener(notifyListeners);
+    super.dispose();
+  }
+
+  void setKeyLayout(String? id) {
+    _workspace
+      ?..keyLayout = id
+      ..save();
+    keyLayout.override = id;
+    keyLayout.refresh();
+    notifyListeners();
+  }
+
+  static const Map<String, int> _virtualKeys = {
+    ';': 0xBA, '=': 0xBB, ',': 0xBC, '-': 0xBD, '.': 0xBE, '/': 0xBF,
+    '`': 0xC0, '[': 0xDB, r'\': 0xDC, ']': 0xDD, '"': 0xDE, 'ß': 0xDF,
+    'SS': 0xDF, 'Â': 0xE2,
+  };
+
+  Future<void> _placeKeys() async {
+    final workspace = _workspace;
+    if (workspace == null ||
+        workspace.keysByPlace ||
+        keyLayout.windowsLayout == null) {
+      return;
+    }
+    final moves = <(BridgeKeyBinding, String)>[];
+    for (final group in _groups) {
+      for (final b in group.bindings) {
+        final key = _keyOf(b.chord);
+        final virtualKey = _virtualKeys[key];
+        final name =
+            virtualKey == null ? null : keyLayout.nameOfVirtualKey(virtualKey);
+        if (name != null && name != key && b.chord != b.stock) {
+          moves.add(
+              (b, b.chord.substring(0, b.chord.length - key.length) + name));
+        }
+      }
+    }
+    workspace
+      ..keysByPlace = true
+      ..save();
+    for (final (b, chord) in moves) {
+      await rebind(b.context, b.action, chord);
+    }
   }
 
   final Workspace? _workspace;
@@ -204,7 +274,6 @@ class KeymapState extends ChangeNotifier {
   List<BridgeWheelBinding> _wheel = const [];
   BridgeHandleModifier _breakHandles = BridgeHandleModifier.alt;
 
-  /// The whole table, grouped by where each binding is live.
   List<BridgeKeymapGroup> get groups => _groups;
 
   /// Chords that could fire two actions at once. Empty in the shipped keymap;
@@ -217,8 +286,6 @@ class KeymapState extends ChangeNotifier {
   /// keymap carries one on purpose (`L` in the Timeline).
   List<BridgeKeyShadow> get shadows => _shadows;
 
-  /// Which modifier turns the scroll wheel into each of its actions, as the
-  /// engine last answered.
   List<BridgeWheelBinding> get wheel => _wheel;
 
   /// Whether the modifier [action] answers to is held right now. Read from the
@@ -247,11 +314,8 @@ class KeymapState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The modifier that breaks or joins a keyframe's handles as a drag begins
-  /// in the Graph editor.
   BridgeHandleModifier get breakHandles => _breakHandles;
 
-  /// Whether that modifier is held right now.
   bool get breakHandlesHeld => switch (_breakHandles) {
         BridgeHandleModifier.alt => altActuallyHeld(),
         BridgeHandleModifier.ctrl => HardwareKeyboard.instance.isControlPressed,
@@ -281,12 +345,15 @@ class KeymapState extends ChangeNotifier {
     final hits = keymapSearch(query: _query.trim())
         .map((b) => '${b.context}/${b.action}')
         .toSet();
+    final shown = _query.trim().toLowerCase();
     return _groups
         .map((g) => BridgeKeymapGroup(
               context: g.context,
               label: g.label,
               bindings: g.bindings
-                  .where((b) => hits.contains('${b.context}/${b.action}'))
+                  .where((b) =>
+                      hits.contains('${b.context}/${b.action}') ||
+                      chordLabel(b.chord).toLowerCase().contains(shown))
                   .toList(),
             ))
         .where((g) => g.bindings.isNotEmpty)
@@ -345,7 +412,6 @@ class KeymapState extends ChangeNotifier {
     _byChord = byChord;
   }
 
-  /// Re-read the table, the conflicts and the shadows from the engine.
   void refresh() {
     _groups = keymapGroups();
     _conflicts = keymapConflicts();
@@ -383,17 +449,14 @@ class KeymapState extends ChangeNotifier {
     }
   }
 
-  /// Leave an action with no chord at all.
   Future<void> unbind(BridgeKeyContext context, String action) async {
     _adopt(await keymapUnbind(context: context, action: action));
   }
 
-  /// Put one row back to what the shipped keymap gives it.
   Future<void> resetBinding(BridgeKeyContext context, String action) async {
     _adopt(await keymapResetBinding(context: context, action: action));
   }
 
-  /// Replace the whole keymap with a shipped preset.
   Future<void> loadPreset(BridgeKeymapPreset preset) async {
     _adopt(await keymapLoadPreset(preset: preset), set: preset.name);
   }
@@ -403,7 +466,6 @@ class KeymapState extends ChangeNotifier {
   /// gone.
   Object? get inForce {
     final set = _workspace?.keymapSet;
-    // Nothing stored is the shipped keymap, untouched.
     if (set == null && _workspace?.keymapJson == null) {
       return BridgeKeymapPreset.lumit;
     }
@@ -432,7 +494,6 @@ class KeymapState extends ChangeNotifier {
     return _sets;
   }
 
-  /// Read the shortcuts folder again, after something else changed it.
   void reloadSets() {
     _readSets();
     notifyListeners();
@@ -458,8 +519,6 @@ class KeymapState extends ChangeNotifier {
   File _setFile(String name) => File('${Workspace.shortcutsFolder()}'
       '${Platform.pathSeparator}$name.$_setExtension');
 
-  /// The name a set is saved under: what the person typed, with what a file
-  /// name cannot hold taken out.
   static String _setName(String name) =>
       name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '').trim();
 
@@ -481,7 +540,6 @@ class KeymapState extends ChangeNotifier {
     return named;
   }
 
-  /// Use the set called [name]. Null on success, else why not.
   Future<String?> useSet(String name) async {
     final String text;
     try {
@@ -527,8 +585,6 @@ class KeymapState extends ChangeNotifier {
   /// workspace stores, so a file a user shares is a file that restores.
   String toJson() => keymapToJson();
 
-  /// Take a keymap from text — an imported file, or the stored blob. Returns
-  /// null on success or the engine's words when the text is not a keymap.
   Future<String?> fromJson(String json, {String? set}) async {
     try {
       _adopt(await keymapFromJson(json: json), set: set);

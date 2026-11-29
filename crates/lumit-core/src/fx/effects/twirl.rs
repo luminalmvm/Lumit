@@ -12,16 +12,13 @@ use crate::fx::{
 };
 use lumit_fx_macros::Effect;
 
-/// Twirl's controls.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "twirl",
     label = "Twirl",
     version = 1,
     category = Distortion,
-    // One sine/cosine pair and one bilinear tap a pixel.
     cost = Cheap,
-    // The circle can span the whole frame.
     roi = FullFrame,
     premultiplied = true,
     // The matte scales the displacement, inside the kernel (the owner's rule
@@ -62,7 +59,13 @@ pub struct Twirl {
     #[slider(label = "Centre Y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub centre_y: f32,
 
-    /// The host-uniform Mix every effect ends with (docs/08 §1.5), per cent.
+    #[choice(
+        label = "Edges",
+        options = *crate::fx::builtins::EDGE_OPTIONS,
+        default = 2
+    )]
+    pub edge: u32,
+
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -90,12 +93,12 @@ impl Twirl {
             // radius` test short-circuits before the reciprocal is used anyway.
             inv_radius: 1.0 / radius.max(1e-3),
             angle: self.angle.to_radians(),
+            edge: self.edge.min(2),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }
 }
 
-/// Twirl's behaviour.
 pub struct TwirlDef;
 
 impl EffectDef for TwirlDef {

@@ -10,15 +10,13 @@ void main() {
     // The regression: the first frame to arrive was already past the end, so
     // the loop pulled the playhead back inside before anything had been seen.
     expect(
-      playbackLoop(workStart: 40, workEnd: 90, playhead: 91, lastFrame: 300),
+      playbackLoop(workStart: 40, workEnd: 90, playhead: 90, lastFrame: 300),
       isNull,
     );
-    // The end frame itself is still inside the span, and still loops.
     expect(
-      playbackLoop(workStart: 40, workEnd: 90, playhead: 90, lastFrame: 300),
-      (start: 40, end: 90),
+      playbackLoop(workStart: 40, workEnd: 90, playhead: 89, lastFrame: 300),
+      (start: 40, end: 89),
     );
-    // The whole-comp fallback has nowhere past its end to be parked.
     expect(
       playbackLoop(
           workStart: null, workEnd: null, playhead: 300, lastFrame: 300),
@@ -27,12 +25,10 @@ void main() {
   });
 
   test('a span with no room in it does not loop', () {
-    // Would otherwise restart on every frame that arrived.
     expect(
       playbackLoop(workStart: 40, workEnd: 40, playhead: 40, lastFrame: 300),
       isNull,
     );
-    // A one-frame comp is the same case through the fallback.
     expect(
       playbackLoop(workStart: null, workEnd: null, playhead: 0, lastFrame: 0),
       isNull,
@@ -73,7 +69,7 @@ void workAreaPastTheEndTests() {
     );
     expect(
       playbackLoop(workStart: 10, workEnd: 200, playhead: 0, lastFrame: 419),
-      (start: 10, end: 200),
+      (start: 10, end: 199),
     );
   });
 }

@@ -8,7 +8,7 @@
 use hayro::hayro_interpret::font::GlyphRun;
 use hayro::hayro_interpret::util::TransformExt;
 use hayro::hayro_interpret::{
-    interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image,
+    interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, FillRule, Image,
     ImageDrawProps, InterpreterCache, InterpreterSettings, Paint, SoftMask,
 };
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect};
@@ -20,7 +20,6 @@ use crate::MediaError;
 /// thousand.
 pub const MAX_POINTS: usize = 1 << 20;
 
-/// One painted path: its runs, and how it is painted.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AiPath {
     pub contours: Vec<AiContour>,
@@ -29,6 +28,8 @@ pub struct AiPath {
     pub stroke: Option<[u8; 4]>,
     /// In pixels.
     pub stroke_width: f64,
+    #[serde(default)]
+    pub even_odd: bool,
 }
 
 /// One run of a path, in the artboard's pixels from its top left. Each point
@@ -71,7 +72,6 @@ pub(super) fn paths(bytes: Vec<u8>, index: Option<u32>) -> Result<Vec<AiPath>, M
 #[derive(Default)]
 struct Kept {
     paths: Vec<AiPath>,
-    /// The last path kept, as it was placed.
     last: Option<BezPath>,
     points: usize,
 }
@@ -84,8 +84,6 @@ impl<'a> Device<'a> for Kept {
         let placed = props.transform * path.clone();
         let colour = match &props.paint {
             Paint::Color(colour) => colour.to_rgba().to_rgba8(),
-            // ponytail: a gradient or pattern comes across as flat grey. The
-            // upgrade is the shading's own stops as a gradient fill.
             Paint::Pattern(_) => [128, 128, 128, 255],
         };
         let width = |w: f32| f64::from(w) * props.transform.determinant().abs().sqrt();
@@ -105,6 +103,10 @@ impl<'a> Device<'a> for Kept {
             DrawMode::FillAndStroke(_, s) => (Some(colour), Some(colour), width(s.line_width)),
             DrawMode::Invisible => return,
         };
+        let even_odd = matches!(
+            mode,
+            DrawMode::Fill(FillRule::EvenOdd) | DrawMode::FillAndStroke(FillRule::EvenOdd, _)
+        );
         let contours = contours(&placed, fill.is_some());
         self.points += contours.iter().map(|c| c.points.len()).sum::<usize>();
         self.paths.push(AiPath {
@@ -112,6 +114,7 @@ impl<'a> Device<'a> for Kept {
             fill,
             stroke,
             stroke_width,
+            even_odd,
         });
         self.last = Some(placed);
     }
@@ -191,8 +194,6 @@ mod tests {
     use super::super::fixture::{document, Layer};
     use super::*;
 
-    /// One layer's square comes back as one closed path where it sat, in its
-    /// own colour, and the other layer's does not come with it.
     #[test]
     fn a_layer_reads_as_its_own_paths() {
         let layers = [

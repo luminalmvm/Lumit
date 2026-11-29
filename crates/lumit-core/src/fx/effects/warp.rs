@@ -18,16 +18,13 @@ use crate::fx::{
 };
 use lumit_fx_macros::Effect;
 
-/// Warp's controls.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "warp",
     label = "Warp",
     version = 1,
     category = Distortion,
-    // A handful of arithmetic and one bilinear tap a pixel.
     cost = Cheap,
-    // Every style can pull from anywhere in the frame.
     roi = FullFrame,
     premultiplied = true,
     // The matte scales the displacement, inside the kernel (the owner's rule
@@ -87,7 +84,6 @@ pub struct Warp {
     )]
     pub horizontal_distortion: f32,
 
-    /// Per cent: the same taper between top and bottom.
     #[slider(
         label = "Vertical distortion",
         min = -100.0,
@@ -99,7 +95,13 @@ pub struct Warp {
     )]
     pub vertical_distortion: f32,
 
-    /// The host-uniform Mix every effect ends with (docs/08 §1.5), per cent.
+    #[choice(
+        label = "Edges",
+        options = *crate::fx::builtins::EDGE_OPTIONS,
+        default = 2
+    )]
+    pub edge: u32,
+
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -130,12 +132,12 @@ impl Warp {
             h_distort: (self.horizontal_distortion / 100.0)
                 .clamp(-Self::MAX_TAPER, Self::MAX_TAPER),
             v_distort: (self.vertical_distortion / 100.0).clamp(-Self::MAX_TAPER, Self::MAX_TAPER),
+            edge: self.edge.min(2),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }
 }
 
-/// Warp's behaviour.
 pub struct WarpDef;
 
 impl EffectDef for WarpDef {

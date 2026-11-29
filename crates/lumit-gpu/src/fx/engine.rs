@@ -1,7 +1,3 @@
-//! Construction of the effect engine: `FxEngine::new` compiles every WGSL
-//! kernel, builds the bind-group layouts and assembles the pipeline table.
-//! The per-effect apply methods live in the sibling family modules.
-
 use crate::GpuContext;
 
 use super::{at_depth, FxEngine};
@@ -459,6 +455,7 @@ impl FxEngine {
         let shake_mb_mod = module(include_str!("../fx_shake_mb.wgsl"), "fx-shake-mb");
         let jolt_mod = module(include_str!("../fx_jolt.wgsl"), "fx-jolt");
         let flicker_mod = module(include_str!("../fx_flicker.wgsl"), "fx-flicker");
+        let premultiply_mod = module(include_str!("../fx_premultiply.wgsl"), "fx-premultiply");
         let light_leak_mod = module(
             &format!("{noise_core}{}", include_str!("../fx_light_leak.wgsl")),
             "fx-light-leak",
@@ -617,6 +614,7 @@ impl FxEngine {
         let jolt = pipeline(&jolt_mod, "fx-jolt", "jolt");
         let light_leak = pipeline(&light_leak_mod, "fx-light-leak", "light_leak");
         let flicker = pipeline(&flicker_mod, "fx-flicker", "flicker");
+        let premultiply = pipeline(&premultiply_mod, "fx-premultiply", "premultiply");
         let slices = pipeline(&slices_mod, "fx-slices", "slices");
         let glow_bright = pipeline(&glow_mod, "fx-glow-bright", "glow_bright");
         let glow_combine = pipeline(&glow_mod, "fx-glow", "glow_combine");
@@ -781,6 +779,7 @@ impl FxEngine {
             jolt: jolt.wait(),
             light_leak: light_leak.wait(),
             flicker: flicker.wait(),
+            premultiply: premultiply.wait(),
             slices: slices.wait(),
             glow_bright: glow_bright.wait(),
             glow_combine: glow_combine.wait(),
@@ -808,6 +807,7 @@ impl FxEngine {
             lens_dirt: Default::default(),
             holographic_foil: Default::default(),
             shatter_burst: Default::default(),
+            light_rays: Default::default(),
             hologram: Default::default(),
             film: Default::default(),
             grade: Default::default(),
@@ -818,6 +818,7 @@ impl FxEngine {
             depth_points: Default::default(),
             sprite_flare: Default::default(),
             energy_line: super::energy_line::LazyEnergyLine::spawn(ctx),
+            turbiniu: Default::default(),
             audio_spectrum: Default::default(),
             mesh: Default::default(),
             environment: Default::default(),

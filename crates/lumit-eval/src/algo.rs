@@ -1,5 +1,3 @@
-//! The number that names how frames are drawn, and why it last moved.
-
 /// Bump when any rendering algorithm's output changes — or when the key itself
 /// starts covering something it did not: every cached frame keyed under the old
 /// version stops being addressed, which is what makes a fix to the key safe.
@@ -68,4 +66,6 @@
 ///   Scale, Crop and Blend fade out as Amplitude reaches 0.
 /// * 37: a comp shown at two times in one frame draws its footage at both, where
 ///   both drew one and the wrong picture could be banked under the other's name.
-pub const ALGO_VERSION: u32 = 37;
+/// * 39: an adjustment layer's blend mode is used, where it drew as Normal.
+/// * 40: Depth of field pro keeps an opaque picture opaque under its highlights.
+pub const ALGO_VERSION: u32 = 40;

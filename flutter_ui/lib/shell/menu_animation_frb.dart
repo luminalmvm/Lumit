@@ -28,7 +28,13 @@ import '../panels/graph_edits.dart';
 import '../panels/graph_maths.dart';
 import '../panels/preset_save.dart';
 import '../panels/layer_fold_frb.dart'
-    show asOneUndoStep, transformGroupPath;
+    show
+        asOneUndoStep,
+        everyFoldPath,
+        foldRowPath,
+        laneKeysOf,
+        layerFoldRows,
+        transformGroupPath;
 import '../panels/text_animation_presets.dart' show textPresetRows;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, transformGroups;
@@ -103,7 +109,6 @@ bool editKeysAtPlayhead(
   return true;
 }
 
-/// Which of the four a side currently is.
 KeyframeInterp interpOf(BridgeSideInterp side) => switch (side) {
       BridgeSideInterp_Hold() => KeyframeInterp.hold,
       BridgeSideInterp_Linear() => KeyframeInterp.linear,
@@ -136,7 +141,6 @@ BridgeSideInterp sideFor(
   };
 }
 
-/// [key] with one or both sides replaced.
 BridgeKeyframe _keyWith(
   BridgeKeyframe key, {
   BridgeSideInterp? inSide,
@@ -219,10 +223,11 @@ bool toggleKeysAtPlayhead(
   return true;
 }
 
-/// Animation ▸ Set keyframe: a key at the playhead on every picked row, or the
-/// ones already there taken away, which is when the row says so.
+/// Animation ▸ Set keyframe: a key at the playhead on every picked row, else on
+/// the selected layers' keyed rows, or the ones there taken away.
 MenuEntry setKeyframeRow(LumitState app, LumitUiState ui) {
-  final channels = _keyable(selectedChannels(ui));
+  final picked = selectedChannels(ui);
+  final channels = _keyable(picked.isNotEmpty ? picked : _keyedRows(ui));
   return MenuEntry(
     _allKeyedAtPlayhead(ui, channels)
         ? l10n.tipRemoveKeyframe
@@ -230,6 +235,22 @@ MenuEntry setKeyframeRow(LumitState app, LumitUiState ui) {
     channels.isEmpty ? null : () => toggleKeysAtPlayhead(app, ui, channels),
     action: 'keyframe.toggle',
   );
+}
+
+List<GraphChannel> _keyedRows(LumitUiState ui) {
+  final ids = ui.selectedLayerIds;
+  return graphChannels(layers: ui.model.layers, selected: [
+    for (final entry in ui.model.layers)
+      if (ids.contains(entry.layer.internallayerId))
+        for (final row in layerFoldRows(
+          entry: entry,
+          open: everyFoldPath,
+          hasAudio: true,
+          volumeDb: entry.info.volumeDb,
+        ))
+          if (laneKeysOf(row).isNotEmpty)
+            foldRowPath('${entry.layer.internallayerId}', row),
+  ]);
 }
 
 /// The keyframe command for one Transform property of the selected layers:
@@ -293,8 +314,6 @@ MenuEntry toggleHoldRow(LumitState app, LumitUiState ui) {
   );
 }
 
-/// Animation ▸ Keyframe interpolation…: how the keys under the playhead are
-/// approached and left.
 MenuEntry keyframeInterpolationRow(
     BuildContext context, LumitState app, LumitUiState ui) {
   final at = keyAtPlayhead(ui);
@@ -355,8 +374,6 @@ MenuEntry keyframeSpeedRow(
   );
 }
 
-/// Animation ▸ Animate text: a blank animator or a named animation on every
-/// selected Text layer.
 MenuEntry animateTextRow(LumitState app, LumitUiState ui) =>
     MenuEntry.submenu(l10n.menuAnimateText, textPresetRows(app, ui));
 
@@ -448,7 +465,6 @@ MenuEntry trackCameraRow(LumitState app, LumitUiState ui) => MenuEntry(
       ),
     );
 
-/// The tracker's own name in the effect registry.
 const String _cameraTrack = 'camera_track';
 
 /// Animation ▸ Stabilise: adds the effect, whose analysis starts by itself,
@@ -467,12 +483,7 @@ MenuEntry stabiliseRow(LumitState app, LumitUiState ui) => MenuEntry(
       action: 'layer.stabilise',
     );
 
-/// Stabilise's own name in the effect registry.
 const String _stabilise = 'stabilise';
-
-// ---------------------------------------------------------------------------
-// Presets
-// ---------------------------------------------------------------------------
 
 /// The file the save row writes, which a test names, and the open row's file
 /// dialogue, which a test replaces: no plugin channel opens a real dialogue in
@@ -520,7 +531,6 @@ MenuEntry applyAnimationPresetRow(LumitState app, LumitUiState ui) {
   );
 }
 
-/// The preset at [path] onto [layer], as one undo step.
 Future<void> applyPresetFile(
     LumitState app, LayerReference layer, String path, int frame) async {
   final String text;

@@ -27,7 +27,6 @@ use crate::fx::effects::stabilise::{
 };
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer};
 
-/// A choice row's index, or `fallback` where the row is missing.
 #[must_use]
 pub fn choice(inst: &EffectInstance, id: &str, fallback: u32) -> u32 {
     match inst.param(id) {
@@ -36,7 +35,6 @@ pub fn choice(inst: &EffectInstance, id: &str, fallback: u32) -> u32 {
     }
 }
 
-/// One Stabilise's rows on one layer of one comp.
 pub struct Reader<'a> {
     pub doc: &'a Arc<Document>,
     pub comp: &'a Composition,
@@ -68,7 +66,6 @@ impl Reader<'_> {
         }
     }
 
-    /// The comp's frame rate.
     #[must_use]
     pub fn comp_fps(&self) -> f64 {
         self.comp.frame_rate.fps().max(1.0)
@@ -144,15 +141,39 @@ impl Reader<'_> {
                 return Smoothness::Keyed {
                     keys: keys.clone(),
                     rate,
-                    // ponytail: exact without a Retime; a retimed layer reads
-                    // its keys at the source's own clock.
-                    start: self.layer.source_time_at(0.0),
-                    first: a.first,
+                    times: self.shown_times(a, rate),
                 };
             }
         }
         let pct = self.float("smoothness", 0.0, 50.0).clamp(0.0, 300.0);
         Smoothness::Even(sigma_frames(pct, rate))
+    }
+
+    fn shown_times(&self, a: &Analysis, rate: f64) -> Vec<f64> {
+        let layer = self.layer;
+        let start = layer.source_time_at(0.0);
+        let mut times: Vec<f64> = (0..i64::from(a.frames))
+            .map(|i| (a.first + i) as f64 / rate - start)
+            .collect();
+        if layer.retime.is_none() {
+            return times;
+        }
+        let fps = self.comp_fps();
+        let first_frame = (layer.in_point.0.to_f64() * fps - 1e-9).ceil() as i64;
+        let last_frame = (layer.out_point.0.to_f64() * fps - 1e-9).ceil() as i64;
+        let mut seen = vec![false; times.len()];
+        for n in first_frame..last_frame {
+            let lt = crate::time::layer_time(n as f64 / fps, layer.start_offset.0);
+            let at = (layer.source_time_at(lt) * rate).round() as i64 - a.first;
+            if let Some(i) = usize::try_from(at)
+                .ok()
+                .filter(|&i| i < times.len() && !seen[i])
+            {
+                seen[i] = true;
+                times[i] = lt;
+            }
+        }
+        times
     }
 }
 
@@ -220,7 +241,6 @@ fn spans() -> &'static Mutex<Spans> {
     SPANS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Drop every walked span `keep` does not ask for.
 pub fn retain(keep: impl Fn(&Uuid) -> bool) {
     if let Ok(mut m) = spans().lock() {
         m.retain(|id, _| keep(id));
