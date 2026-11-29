@@ -1534,7 +1534,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     // widgets per playhead move on a three-layer project, which is what made
     // the playhead lag the pointer. The frame below is therefore a *snapshot*
     // for the few rows that cannot listen for themselves, and those are wrapped
-    // in [_AtPlayhead] where they are built.
+    // in [AtPlayhead] where they are built.
     //
     // Which effects are picked is the shell's — the Timeline picks them
     // too — so the headings redraw when that changes, wherever the click
@@ -1655,7 +1655,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         onToggle: () => _toggle('source'),
                       ),
                       if (_filter.needle.isEmpty)
-                      _AtPlayhead(
+                      AtPlayhead(
                         builder: (context, at) => FlowRowsFrb(
                           key: ValueKey<String>(
                               'flow-card-${layer.internallayerId}'),
@@ -1668,7 +1668,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           onToggle: () => _toggle('flow'),
                         ),
                       ),
-                      _TransformSection(
+                      TransformCard(
                         key: ValueKey<String>(
                             'tf-card-${layer.internallayerId}'),
                         layer: layer,
@@ -2336,8 +2336,8 @@ bool _sameReading(List<Object?> a, List<Object?> b) {
 /// something new from `didUpdateWidget`, which only runs when the frame arrives
 /// as a *property*. Those are built through this, so they keep following a
 /// scrub without the panel above them following it too.
-class _AtPlayhead extends StatelessWidget {
-  const _AtPlayhead({required this.builder});
+class AtPlayhead extends StatelessWidget {
+  const AtPlayhead({super.key, required this.builder});
 
   final Widget Function(BuildContext context, int frame) builder;
 
@@ -3062,7 +3062,7 @@ class _EffectSection extends StatelessWidget {
             case final badge?)
           badge,
         if (displayAt(playheadFrame) != null)
-          _AtPlayhead(builder: (context, at) => displayAt(at)!),
+          AtPlayhead(builder: (context, at) => displayAt(at)!),
         if (onOpenShaderGraph case final open?)
           fxTwoColumnRow(
             context: context,
@@ -3759,7 +3759,7 @@ class _SwapPairState extends State<_SwapPair> {
   }
 }
 
-class _TransformSection extends StatelessWidget {
+class TransformCard extends StatelessWidget {
   final LayerReference layer;
   final CompositionReference comp;
   final BridgeTransform transform;
@@ -3786,7 +3786,7 @@ class _TransformSection extends StatelessWidget {
   final bool open;
   final VoidCallback onToggle;
 
-  const _TransformSection({
+  const TransformCard({
     super.key,
     required this.layer,
     required this.comp,
@@ -3855,7 +3855,7 @@ class _TransformSection extends StatelessWidget {
             Expanded(
               // Its own listener: the badge reads the solve under the playhead,
               // and the card around it no longer redraws on a scrub.
-              child: _AtPlayhead(
+              child: AtPlayhead(
                 builder: (context, at) => CameraLinkBadge(
                   key: ValueKey<String>('tf-link-${layer.internallayerId}'),
                   camera: layer,
