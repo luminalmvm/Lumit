@@ -499,6 +499,7 @@ class _KeyLaneState extends State<KeyLane> {
           Positioned.fill(
             key: ValueKey<String>('tl-key-strip-${widget.rowId}'),
             child: MouseRegion(
+              hitTestBehavior: HitTestBehavior.deferToChild,
               cursor: SystemMouseCursors.resizeLeftRight,
               onHover: (d) => _hoverIx.value = _nearestKey(d.localPosition.dx),
               onExit: (_) => _hoverIx.value = null,
