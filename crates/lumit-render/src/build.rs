@@ -3922,9 +3922,9 @@ fn comp_walk(
             })
         });
 
-        // How much of the layer's opacity a composition clip inside a fade is
-        // showing, or a dissolve between clips with an opacity of their own.
-        // One everywhere else.
+        // How much of the layer's opacity a dissolve between clips with an
+        // opacity of their own is showing. A fade on one clip is in its
+        // picture. One everywhere else.
         let mut clip_share = 1.0f32;
         // What a Sequence layer shows where a composition is one of the clips
         // showing. `None` at every other moment, where the decoded pixels
@@ -4122,12 +4122,10 @@ fn comp_walk(
                 };
                 let (mut source, natural) = match (under, top) {
                     (None, None) => continue,
-                    // One picture: it is the layer's source as it stands,
-                    // and a fade is taken where the layer is composited.
-                    (Some(((source, size), share)), None)
-                    | (None, Some(((source, size), share))) => {
-                        clip_share *= share as f32;
-                        (source, size)
+                    // One picture: it is the layer's source as it stands, and
+                    // a fade is drawn into it before the layer's effects run.
+                    (Some((picture, share)), None) | (None, Some((picture, share))) => {
+                        crate::overlap::faded(layer, picture, share, lt)
                     }
                     (Some(going), Some(coming)) => crate::overlap::mixed(
                         (doc, comp, layer),
