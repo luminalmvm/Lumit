@@ -118,6 +118,7 @@ class BackupVersion {
 
 class BackupProject {
   final String id, name;
+  final String? file;
   final DateTime updated;
 
   final int versions, bytes;
@@ -128,6 +129,7 @@ class BackupProject {
     required this.id,
     required this.name,
     required this.updated,
+    this.file,
     this.versions = 0,
     this.bytes = 0,
     this.head,
@@ -137,6 +139,9 @@ class BackupProject {
       ? BackupProject(
           id: j['id'] as String,
           name: '${j['name'] ?? ''}',
+          file: j['file'] is String && j['file'] != ''
+              ? j['file'] as String
+              : null,
           updated: _at(j['updated']),
           versions: j['versions'] is int ? j['versions'] as int : 0,
           bytes: j['bytes'] is int ? j['bytes'] as int : 0,
@@ -402,6 +407,28 @@ class BackupState extends ChangeNotifier {
     _keep();
   }
 
+  static bool _copy(Map fact, BackupProject there, String named) =>
+      fact['seen'] is! int &&
+      there.file != null &&
+      there.file!.toLowerCase() != named.trim().toLowerCase();
+
+  String _part(String from, String path) {
+    final held = _idAt(path);
+    if (held != null && held != from) return held;
+    final to = _mint();
+    final kept = _known[from];
+    if (kept is Map && kept['out'] == true) _fact(to)['out'] = true;
+    _note(to, path);
+    if (id == from) id = to;
+    if (_stamped == from) _stamped = to;
+    if (_waiting[from] case final waiting? when _samePath(waiting.path, path)) {
+      _waiting.remove(from);
+    }
+    _watch();
+    notifyListeners();
+    return to;
+  }
+
   String? localPath(String id) {
     final known = _known[id];
     final path = known is Map ? known['path'] : null;
@@ -594,10 +621,10 @@ class BackupState extends ChangeNotifier {
     final facts = _facts;
     try {
       final (_, hash) = await _measure(path);
-      BackupVersion? head;
+      BackupProject? there;
       var reached = true;
       try {
-        head = (await history(to)).$1.head;
+        there = (await history(to)).$1;
       } on CloudError catch (e) {
         // Not there is an answer. Anything else is no answer at all.
         reached = e.status == 404;
@@ -606,6 +633,12 @@ class BackupState extends ChangeNotifier {
         return;
       }
       final fact = _fact(to);
+      if (there != null && _copy(fact, there, _named(path))) {
+        _part(to, path);
+        _queue(path);
+        return;
+      }
+      final head = there?.head;
       final seen = fact['seen'] is int ? fact['seen'] as int : 0;
       if (reached && head != null && head.hash == hash) {
         fact
@@ -841,6 +874,21 @@ class BackupState extends ChangeNotifier {
     final fact = _fact(save.id);
     final about = '/v1/projects/${save.id}/versions';
     try {
+      if (fact['seen'] is! int) {
+        BackupProject? there;
+        try {
+          there = (await history(save.id)).$1;
+        } on CloudError catch (e) {
+          if (e.status != 404) rethrow;
+        }
+        if (_gone || !identical(facts, _facts)) return false;
+        if (there != null && _copy(fact, there, save.named)) {
+          if (save.auto) return false;
+          return await _send(_Save(_part(save.id, save.path), save.path,
+              save.named, save.doc, save.project,
+              pictured: save.pictured, sure: save.sure));
+        }
+      }
       if (await File(save.path).length() > backupLargest) {
         throw const CloudError('too_large', 413);
       }
@@ -1079,6 +1127,7 @@ class BackupState extends ChangeNotifier {
       BackupProject(
           id: said.id,
           name: said.name,
+          file: said.file,
           updated: said.updated,
           versions: said.versions,
           bytes: said.bytes,
