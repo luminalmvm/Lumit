@@ -23,7 +23,7 @@ pub mod deep_filter;
 
 /// The manifest format this build reads. A higher one is refused rather than
 /// guessed at.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// The longest an addon id may be. It is also a folder name, so it stays
 /// short enough to sit inside a path with room to spare.

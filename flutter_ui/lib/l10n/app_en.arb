@@ -22334,6 +22334,19 @@
   "@settingsAddonsRemove": {
     "description": "Settings window, Addons: the button that deletes an installed addon from this machine."
   },
+  "settingsAddonsInstallAsk": "Install {name}?",
+  "@settingsAddonsInstallAsk": {
+    "description": "Settings window, Addons: the question asked before installing a model pack whose licence rules out commercial use. The name is the pack's own and is not translated.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsNonCommercial": "Non-commercial use only",
+  "@settingsAddonsNonCommercial": {
+    "description": "Settings window, Addons: the line under the question asked before installing a model pack whose licence rules out commercial use."
+  },
   "settingsAddonsNeedsRuntime": "Needs the runtime",
   "@settingsAddonsNeedsRuntime": {
     "description": "Settings window, Addons: what a model pack's button reads while the runtime it needs is not installed. The button cannot be pressed."
