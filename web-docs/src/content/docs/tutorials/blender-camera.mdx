@@ -1,0 +1,60 @@
+---
+title: Matching a Blender camera
+description: Bring a Blender scene's camera, lights and empties into a composition, and fix a layer to a point in the render.
+sidebar:
+  order: 21
+---
+
+Lumit makes a composition from the cameras, lights and empties of a Blender scene. This
+walk-through fixes a text layer to a point in a Blender render, where it stays as the
+camera moves. What comes across is listed under
+[Importing media](/use/importing/#cameras-and-lights-from-blender).
+
+## In Blender
+
+**1. Mark the point.** Choose **Add ▸ Empty ▸ Plain Axes**, move the empty to where the
+layer goes, and name it.
+
+**2. Render the animation.** Choose **Render ▸ Render Animation**.
+
+**3. Save the file.**
+
+## In Lumit
+
+**4. Import the scene.** Choose **File ▸ Import .blend cameras and lights…** and pick the
+`.blend`. A composition opens with a Camera layer, a Light layer for each light and a Null
+layer for each empty.
+
+**5. Add the render.** Choose **File ▸ Import footage…**, pick the render, and drag it from
+the Project panel to the bottom of the Timeline.
+
+**6. Add the text.** Choose **Layer ▸ New ▸ Text** and turn on the layer's
+[3D switch](/use/camera/#3d-layers).
+
+**7. Parent it to the null.** In the Timeline's **Parent** column, pick the Null layer named
+after the empty.
+
+**8. Put it on the point.** Select the text layer, press `P`, and set **Position** to
+0, 0, 0.
+
+**9. Leave the text unlit.** On the layer's row menu, choose **Switches ▸ Accepts lights**
+to turn it off. With it on, the scene's lights shade the text.
+
+**10. Play.** The text keeps its place in the render.
+
+## Without Blender on this computer
+
+**1. Select what to bring.** In Blender, select the cameras, lights and empties.
+
+**2. Export.** Choose **File ▸ Export ▸ Adobe After Effects (.jsx)**, which the **Export:
+Adobe After Effects (.jsx)** add-on adds. Leave **Scale** at 100.
+
+**3. Import the script.** In Lumit, choose **File ▸ Import .blend cameras and lights…** and
+pick the `.jsx`.
+
+## Related
+
+- [Importing media](/use/importing/#cameras-and-lights-from-blender)
+- [Cameras and 3D](/use/camera/)
+- [Layers](/use/layers/#light-layers)
+- [Transforming layers](/use/transform/#parenting)

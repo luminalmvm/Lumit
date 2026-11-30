@@ -16,7 +16,9 @@
 // is that conversion, and it is the whole reason this file exists.
 
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
+import 'dynamic_ease.dart';
 import 'graph_maths.dart'
     show
         minTangentReach,
@@ -160,6 +162,38 @@ class EasingCurve {
   String toString() => 'EasingCurve($x1, $y1, $x2, $y2)';
 }
 
+class DynamicEasingCurve extends EasingCurve {
+  final BridgeDynamicSide side;
+
+  DynamicEasingCurve(this.side) : super(0, 0, 1, 1);
+
+  @override
+  ({BridgeSideInterp out, BridgeSideInterp inTo}) sidesFor(
+          double chordSlope) =>
+      (out: BridgeSideInterp.dynamic_(side), inTo: BridgeSideInterp.dynamic_(side));
+
+  @override
+  double xAt(double u) => u;
+
+  @override
+  double yAt(double u) => dynamicShape(side, u)
+      .clamp(-easingHandleReach, 1 + easingHandleReach)
+      .toDouble();
+
+  @override
+  double valueAt(double x) => yAt(x);
+
+  @override
+  EasingCurve get reversed => DynamicEasingCurve(reversedDynamicSide(side));
+
+  @override
+  bool operator ==(Object other) =>
+      other is DynamicEasingCurve && other.side == side;
+
+  @override
+  int get hashCode => side.hashCode;
+}
+
 /// The shape the span from `keys[index]` to the key after it is drawn in:
 /// [EasingCurve.sidesFor] run backwards, for the panel's Read. Null where
 /// there is no shape to take, a held span, two keys on one frame, or two at
@@ -169,6 +203,9 @@ EasingCurve? easingCurveOfSpan(List<BridgeKeyframe> keys, int index) {
   final a = keys[index];
   final b = keys[index + 1];
   if (a.interpOut is BridgeSideInterp_Hold) return null;
+  if (a.interpOut case BridgeSideInterp_Dynamic(:final field0)) {
+    return DynamicEasingCurve(field0);
+  }
   final dt = rationalSeconds(b.time) - rationalSeconds(a.time);
   final dv = b.value - a.value;
   if (dt <= 0 || dv == 0) return null;

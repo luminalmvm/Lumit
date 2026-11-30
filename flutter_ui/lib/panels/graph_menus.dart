@@ -205,6 +205,12 @@ extension _GraphMenus on GraphEditorFrbState {
         _tickRow(close, l10n.easeEasy, shapes ? () => shape(easyEase) : null),
         _tickRow(close, l10n.easeHold,
             shapes ? () => shape(const BridgeSideInterp.hold()) : null),
+        if (shapes)
+          ...dynamicEaseMenuRows(
+              keyPrefix: 'graph-curve-menu',
+              close: () => close(null),
+              onPick: (side) => shape(BridgeSideInterp.dynamic_(side)),
+              ticked: false),
         const MenuDivider(),
         ..._curveListRows(close, channel),
       ],

@@ -8,6 +8,7 @@ import '../lib.dart';
 import 'assets.dart';
 import 'composition.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'layer.dart';

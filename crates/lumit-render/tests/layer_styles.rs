@@ -263,6 +263,26 @@ fn an_interior_style_does_not_paint_the_outer_style_it_sits_above() {
 }
 
 #[test]
+fn a_drop_shadow_is_cast_by_the_layer_and_not_by_its_outer_glow() {
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut glow = style("style_outer_glow", &[("opacity", 100.0)]);
+    tint(&mut glow, "glow_colour", [0.0, 1.0, 0.0, 1.0]);
+    let (doc, comp) = project(vec![red_shadow(), glow]);
+    let (rgba, w, _) = r.render_rgba(&doc, comp, 0, 1.0).unwrap();
+
+    assert!(px(&rgba, w, BOX + 4, BOX + 4) > 80, "no shadow to read");
+    let past = (BOX + 10, BOX + 10);
+    assert!(
+        px(&rgba, w, past.0, past.1) < 8,
+        "the glow cast a shadow of its own: {:?}",
+        rgb(&rgba, w, past.0, past.1)
+    );
+}
+
+#[test]
 fn a_style_edit_renames_the_frame_and_removing_it_restores_the_name() {
     struct Stub;
     impl lumit_eval::SourceStamper for Stub {

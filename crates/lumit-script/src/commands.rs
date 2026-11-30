@@ -52,8 +52,9 @@ macro_rules! ease {
 macro_rules! side {
     () => {
         concat!(
-            r#"{"description":"Linear, hold, auto or clamped, or an ease, or a list with an ease for each value","oneOf":[{"enum":["linear","hold","auto","clamped"]},"#,
+            r#"{"description":"Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic out of this key","oneOf":[{"enum":["linear","hold","auto","clamped"]},"#,
             ease!(),
+            r#",{"type":"object","properties":{"type":{"enum":["back","bounce","elastic"]},"direction":{"enum":["in","out","in_out"]},"amplitude":{"type":"number","description":"A multiple of the usual strength, 1 when left out"},"period":{"type":"number","description":"Elastic's period as a fraction of the span, 0.3 when left out"}},"required":["type","direction"],"additionalProperties":false}"#,
             r#",{"type":"array","minItems":1,"items":"#,
             ease!(),
             r#"}]}"#

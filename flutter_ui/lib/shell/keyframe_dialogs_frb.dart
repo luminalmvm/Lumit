@@ -15,20 +15,45 @@
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
 import '../l10n/strings.dart';
+import '../panels/easing_editor.dart' show dynamicShapeName;
 import '../panels/graph_maths.dart' show KeyEase;
 import '../panels/key_ease_fields.dart';
+import '../panels/timeline_key_lane_frb.dart'
+    show dynamicEaseMenuRows, menuPicker;
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 
-enum KeyframeInterp { linear, bezier, hold, auto }
+enum KeyframeInterp {
+  linear,
+  bezier,
+  hold,
+  auto,
+  bounceIn(BridgeDynamicKind.bounce, BridgeEaseDirection.in_),
+  bounceOut(BridgeDynamicKind.bounce, BridgeEaseDirection.out),
+  bounceInOut(BridgeDynamicKind.bounce, BridgeEaseDirection.inOut),
+  elasticIn(BridgeDynamicKind.elastic, BridgeEaseDirection.in_),
+  elasticOut(BridgeDynamicKind.elastic, BridgeEaseDirection.out),
+  elasticInOut(BridgeDynamicKind.elastic, BridgeEaseDirection.inOut),
+  backIn(BridgeDynamicKind.back, BridgeEaseDirection.in_),
+  backOut(BridgeDynamicKind.back, BridgeEaseDirection.out),
+  backInOut(BridgeDynamicKind.back, BridgeEaseDirection.inOut);
+
+  final BridgeDynamicKind? kind;
+  final BridgeEaseDirection? direction;
+
+  const KeyframeInterp([this.kind, this.direction]);
+}
 
 String keyframeInterpLabel(KeyframeInterp interp) => switch (interp) {
-      KeyframeInterp.linear => l10n.keyInterpLinear,
+      KeyframeInterp(:final kind?, :final direction?) =>
+        dynamicShapeName(kind, direction),
       KeyframeInterp.bezier => l10n.keyInterpBezier,
       KeyframeInterp.hold => l10n.keyInterpHold,
       KeyframeInterp.auto => l10n.keyInterpAuto,
+      _ => l10n.keyInterpLinear,
     };
 
 /// Ask what the keys under the playhead should be approached and left by.
@@ -86,7 +111,10 @@ class _InterpBodyState extends State<_InterpBody> {
             BareDropdown<KeyframeInterp>(
               key: const ValueKey('key-interp-in'),
               value: _in,
-              options: KeyframeInterp.values,
+              options: [
+                for (final v in KeyframeInterp.values)
+                  if (v.kind == null) v,
+              ],
               label: keyframeInterpLabel,
               onChanged: (v) => setState(() => _in = v),
             ),
@@ -94,12 +122,27 @@ class _InterpBodyState extends State<_InterpBody> {
           _labelled(
             context,
             l10n.keyInterpOut,
-            BareDropdown<KeyframeInterp>(
+            menuPicker<KeyframeInterp>(
               key: const ValueKey('key-interp-out'),
-              value: _out,
-              options: KeyframeInterp.values,
-              label: keyframeInterpLabel,
-              onChanged: (v) => setState(() => _out = v),
+              label: keyframeInterpLabel(_out),
+              onPicked: (v) => setState(() => _out = v),
+              rows: (close) => [
+                for (final v in KeyframeInterp.values)
+                  if (v.kind == null)
+                    MenuRow(
+                      key: ValueKey<String>('key-interp-out-${v.name}'),
+                      selected: v == _out,
+                      onPressed: () => close(v),
+                      child: Text(keyframeInterpLabel(v)),
+                    ),
+                ...dynamicEaseMenuRows(
+                  keyPrefix: 'key-interp-out',
+                  current: (_out.kind, _out.direction),
+                  close: () => close(null),
+                  onPick: (side) => close(KeyframeInterp.values.firstWhere(
+                      (v) => v.kind == side.kind && v.direction == side.direction)),
+                ),
+              ],
             ),
           ),
         ],

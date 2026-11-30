@@ -80,7 +80,7 @@ pub(crate) fn motion_path_of(
                 Some(if out { along } else { -along })
             }
             SideInterp::Linear => Some((neighbour.value - key.value) / 3.0),
-            SideInterp::Hold | SideInterp::Auto { .. } => None,
+            SideInterp::Hold | SideInterp::Auto { .. } | SideInterp::Dynamic(_) => None,
         }
     };
     let eased = |keys: &[Keyframe], i: usize, out: bool| {

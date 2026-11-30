@@ -14,6 +14,7 @@ pub mod edits;
 pub mod environment;
 pub mod expression;
 pub mod extrude;
+pub mod file_layer;
 pub mod fx;
 pub mod grade;
 pub mod grade_solve;

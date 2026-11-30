@@ -1599,30 +1599,7 @@ fn decode_comp(
         // clips would each have shown alone. See [`Cut::Under`] for the fit.
         // The frame may be the cache's own, so the fade writes to a copy.
         if let Some((gain, below)) = under {
-            use lumit_core::pixels;
-            use lumit_media::decode::PixelFormat::{LinearF32, Srgb8};
-            let below = below.filter(|p| p.format == format).and_then(|p| {
-                if (p.width, p.height) == (width, height) {
-                    Some(p.rgba)
-                } else if format == Srgb8 {
-                    Some(Arc::new(pixels::letterbox_resize(
-                        &p.rgba,
-                        p.width,
-                        p.height,
-                        width,
-                        height,
-                        pixels::Resample::Fast,
-                    )))
-                } else {
-                    None
-                }
-            });
-            let below = below.as_ref().map(|p| p.as_slice());
-            let rgba = Arc::make_mut(&mut rgba);
-            match format {
-                Srgb8 => pixels::dissolve_rgba(rgba, below, gain),
-                LinearF32 => pixels::dissolve_f32(rgba, below, gain),
-            }
+            crate::overlap::dissolve(&mut rgba, (width, height, format), below.as_ref(), gain);
         }
         layers.push(CompLayerPixels {
             layer: job.layer,

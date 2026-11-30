@@ -315,6 +315,7 @@ that overlap crossfade.
 - **Transition ▸** on a clip's menu offers **Fade in** and **Fade out**, which bring a
   picture clip up from or down to transparent, and a sound clip from or to silence. Each is
   one second long, and goes on every selected clip.
+- A fade comes before the clip's effects and its track's.
 - Where another clip meets the end nearer the pointer, a sound clip's **Transition ▸** offers
   **Add dissolve** for that edit point.
 - A fade or a dissolve already in place is offered as **Remove fade in**, **Remove fade
@@ -401,8 +402,10 @@ layer** hands it back to the track's.
 Keyframes on a clip's effects move with the clip. A cut gives each piece its own copy of
 the stack.
 
-Inside a dissolve each clip's effects fade out or in with the clip. The blend mode is that
-of the clip that is more than half of the picture.
+Inside a dissolve each clip's effects are on that clip alone. Where a clip or the track has
+an effect that reads other frames, such as **Echo** or **Motion blur**, or the track has a
+Puppet, both clips' effects are on the mixed picture, and fade out or in with their clip.
+The blend mode is that of the clip that is more than half of the picture.
 
 ## Speed
 

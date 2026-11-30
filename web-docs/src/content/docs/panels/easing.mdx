@@ -64,6 +64,28 @@ it. Click a tile to load its shape into the box and apply it to the selection.
 Right-click a tile for **Apply**, **Apply in only**, **Apply out only**, **Copy as
 cubic-bezier** and **Save…**.
 
+## Bounce and elastic
+
+**Bounce and elastic**, in the row of buttons under the box, swaps the drawn curve for the
+nine [bounce, elastic and back shapes](/use/keyframes/#bounce-and-elastic). Pressing it
+again brings the drawn curve back as it was.
+
+While it is on:
+
+- The box draws the shape and has no handles.
+- **Amplitude** and **Period** stand in place of the four numbers.
+- The tiles are the nine shapes. A click loads one and applies it to the selection.
+- **Apply** puts the shape on every selected span, on the side going out of its first
+  keyframe.
+- **Reverse** swaps in for out.
+- **Save…**, **Copy as cubic-bezier**, **Paste**, **Apply in only** and **Apply out only**
+  are greyed.
+
+**Read from keyframes** on a span that holds one of the nine shapes turns the button on and
+loads the shape with its amplitude and period.
+
+The popup has no **Bounce and elastic** button.
+
 ## Apply
 
 **Apply** puts the shape in the box on the selection. A span between two keyframes takes
@@ -103,6 +125,10 @@ eases, to type or drag:
 <Shot file="easing-one-keyframe.webp" caption="One keyframe selected: its frame, its speed and influence on each side, and Continuous ticked." />
 
 The first or last keyframe of a curve shows only the side it has.
+
+A keyframe whose side going out is a bounce, elastic or back shape shows **Out** in place
+of its speed and influence out, with **Amplitude** for Elastic and Back and **Period** for
+Elastic. The keyframe that ends such a stretch shows no speed or influence in.
 
 ## As a popup
 

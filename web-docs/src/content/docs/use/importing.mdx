@@ -23,7 +23,7 @@ Dragging files from your file manager onto the Lumit window works as well, and s
 bar and a double-click on the panel's empty space. An empty editor offers **Import
 footage** beside **Open**.
 
-**File ▸ Import folder…** imports the footage in a folder and every folder inside it. Each
+**File ▸ Import ▸ Folder…** imports the footage in a folder and every folder inside it. Each
 folder becomes a project folder of the same name. Hidden files and folders are left out.
 
 Everything picked at once is one undo step. While the files are read, a card shows how far
@@ -102,6 +102,8 @@ named after the file.
   becomes an Adjustment layer carrying the nearest effect. It arrives switched off, since
   the same numbers give a different picture in Lumit. Switch it on and set it by eye.
 - A 16 bit document keeps its depth.
+- Each footage item stays with its layer when the layers are moved, added or deleted in
+  Photoshop and the file is saved.
 
 :::note[Not built yet]
 The other adjustment layers, a Vibrance below zero, a Curves drawn freehand or with more
@@ -122,6 +124,8 @@ footage item.
 - A layer's opacity, blend mode, clipping masks and effects are drawn into its picture.
 - Sublayers are drawn as part of the top-level layer they are in.
 - A point in Illustrator is a pixel in Lumit.
+- A footage item holds its layer by its place in the file. Moving, adding or deleting
+  layers in Illustrator changes which one it shows.
 
 **Layer ▸ Create ▸ Shapes from vector layer** makes a [shape layer](/use/shapes/) of a
 layer's paths, one group per path, and switches the layer off. **Split into shape layers**
@@ -355,9 +359,53 @@ the file, and its pictures are written beside the file in a folder named after i
 **Import report** lists what didn't come across. See
 [Lottie and SVG](/use/lottie-and-svg/#import-a-lottie).
 
+## Cameras and lights from Blender
+
+**File ▸ Import .blend cameras and lights…** makes a composition from a Blender scene. The
+composition takes the scene's resolution, frame rate and frame range, and the file's name.
+The import is one undo step.
+
+A `.blend` is read by your own Blender, the **3D app** in
+[Settings](/use/settings/#general), which runs in the background until the composition
+opens. With no Blender found, nothing is imported.
+
+| In Blender | In the composition |
+| --- | --- |
+| Camera | A one-node [Camera layer](/use/camera/) with **Position**, **Orientation** and **Zoom**. **Depth of field** is on if the camera's is, with **Focus distance** measured to the focus object where there is one, and **Aperture** at the camera's f-stop. **Blur level** is set to give the blur Blender draws. |
+| Point light | A **Point** [light](/use/layers/#light-layers). |
+| Sun | A **Parallel** light. |
+| Spot light | A **Spot** light, with **Cone angle** and **Cone feather**. |
+| Area light | An **Area** light, with **Size**. |
+| Empty | A Null layer with the 3D switch on, with **Position**, **Orientation** and **Scale**. |
+| A camera solve's 3D markers | A Null layer each. |
+
+- Every camera, light and empty in the scene is imported, hidden ones included. Meshes are
+  not. The same file imports as a [3D model](#3d-models).
+- A value that changes over the scene's frame range has a keyframe on every frame. Parents,
+  constraints and drivers are read into those keyframes, and the layers have no parents.
+- A Blender unit is 100 pixels, and the scene's origin is the middle of the composition.
+- A light keeps its colour. Its **Intensity** is the one that lights a layer at the default
+  [Material options](/use/layers/#light-layers) as brightly as Blender lights a matt
+  surface. A point, spot or area light's **Falloff** is **Inverse square clamped**, with a
+  **Radius** of 100 pixels. An area light spreads its light differently from Blender's.
+- A composition with lights has **Lights start from black** on, in linear light. See
+  [Compositions](/use/compositions/).
+- Where markers switch the scene's camera, a Camera layer named `Active_Camera` follows
+  them.
+- A character in a name that is not a letter or a digit arrives as an underscore.
+- Importing the file again makes another composition.
+
+A `.jsx` written by Blender's **Export: Adobe After Effects (.jsx)** add-on can be picked
+in place of the `.blend`, and needs no Blender on this computer. It holds the active camera
+and what was selected, and a selected object that is not a camera or a light becomes a
+Null layer. It carries no depth of field and no area light size, and its planes and image
+planes are left out. Light falloff is right at the add-on's **Scale** of 100.
+
+See [Matching a Blender camera](/tutorials/blender-camera/).
+
 ## After Effects projects
 
-A whole After Effects project can be imported via **File ▸ Import .aep
+A whole After Effects project can be imported via **File ▸ Import ▸ .aep
 project…**, with support for compositions, markers, layers, keyframes, and built-in
 effects. It takes an `.aep`, or a zipped [Lumit Bridge](#lumit-bridge) bundle. A text layer
 keeps its font, spacing, outline, alignment, and box width. A

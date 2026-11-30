@@ -845,11 +845,7 @@ pub fn run_ops(
             _ => None,
         })
         .collect();
-    let held_limit = ops
-        .iter()
-        .position(|op| kept_for.contains(&op.instance))
-        .map_or(held_limit, |i| held_limit.min(i + 1));
-    let held_limit = combine::key_limit(ops, mattes, held_limit);
+    let held_limit = outer_style::held_limit(ops, mattes, &kept_for, held_limit);
     let mut late_streams: Vec<(u32, lumit_core::fx::points::PointsStream)> = Vec::new();
     if let Some((store, _)) = cache {
         let mut store = store.borrow_mut();
@@ -1226,7 +1222,8 @@ pub fn run_ops(
                 LayerInput::EffectKey(from) => run.key_of(from),
                 _ => m.texture(&tex),
             })
-            .cloned();
+            .cloned()
+            .or_else(|| outer_style::shape(&resolved, &tex, &mut spent, &mut kept));
         // The mattes and layer inputs were all rendered at the layer's own
         // raster, before the walk started. Once an op has grown it they
         // no longer line up with the picture, so they are grown into the same
@@ -1353,11 +1350,11 @@ pub fn run_ops(
                 // to have measured, and a stack with both consumers no longer
                 // gives the second one whatever the first happened to want.
                 AuxKind::FlowField => AuxData::FlowField {
-                    field: lumit_core::fx::temporal::effect_flow_neighbour(gpu.match_name())
-                        .and_then(|offset| {
+                    field: lumit_core::fx::temporal::effect_flow_field_keys(gpu.match_name())
+                        .and_then(|keys| {
                             flow_fields
                                 .iter()
-                                .find(|(o, _)| *o == offset)
+                                .find(|(o, _)| keys.contains(o))
                                 .map(|(_, t)| t)
                         }),
                     neighbours,
@@ -1940,6 +1937,7 @@ pub(crate) fn op_keys(
         .collect()
 }
 
+mod outer_style;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

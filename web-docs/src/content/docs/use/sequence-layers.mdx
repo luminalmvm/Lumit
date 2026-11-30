@@ -92,6 +92,12 @@ the layer keeps its own footage.
 Masks, transforms and switches on a Sequence layer apply to its **whole output**, once
 the clips have been retimed. So do the layer's own effects.
 
+An effect on the layer that reads other frames reads a clip that plays a composition at
+those frames, as it does a Precomp layer. [Echo](/effects/temporal/echo/),
+[Motion blur](/effects/temporal/motion-blur/), [Timewarp](/effects/temporal/timewarp/) and
+[Posterize time](/effects/temporal/posterize-time/) read whatever the layer shows at each
+frame. Any other reads no frame at which another clip or a gap is showing.
+
 A clip also carries an effect stack and a blend mode of its own, set in the
 [Cut workspace](/use/cutting/#effects-and-blend-mode-on-a-clip).
 

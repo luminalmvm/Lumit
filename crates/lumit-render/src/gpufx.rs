@@ -2975,12 +2975,12 @@ impl GpuEffect for StyleDropShadow {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let d = lumit_core::fx::styles::defs::DropShadowStyle::read(p).packed();
-        fx.drop_shadow(
+        fx.style_shadow(
             ctx,
             tex,
+            aux.matte(),
             w,
             h,
-            aux.matte(),
             &lumit_gpu::fx::blur::DropShadowOp {
                 colour: d.colour,
                 opacity: d.opacity,
@@ -3023,12 +3023,12 @@ macro_rules! drop_shadow_core_style {
                 aux: AuxSlot<'_>,
             ) -> Tex {
                 let d = lumit_core::fx::styles::defs::$ty::read(p).packed();
-                fx.drop_shadow(
+                fx.style_shadow(
                     ctx,
                     tex,
+                    aux.matte(),
                     w,
                     h,
-                    aux.matte(),
                     &lumit_gpu::fx::blur::DropShadowOp {
                         colour: d.colour,
                         opacity: d.opacity,

@@ -694,6 +694,10 @@
       }
     }
   },
+  "blenderNotFound": "No 3D app found",
+  "@blenderNotFound": {
+    "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
+  },
   "projectOpenElsewhere": "This project is already open in another Lumit window",
   "@projectOpenElsewhere": {
     "description": "Bottom-strip notice when a project was not opened because another running copy of Lumit has it open, and that window could not be brought forward. Not an error: the project is safe where it is."
@@ -2107,6 +2111,54 @@
   "@easingBackInOut": {
     "description": "Easing preset tile: the move pulls back, overshoots, and settles (the web's easeInOutBack)."
   },
+  "easingBounceIn": "Bounce in",
+  "@easingBounceIn": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move bounces off its start before it sets off (the web's easeInBounce)."
+  },
+  "easingBounceOut": "Bounce out",
+  "@easingBounceOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move lands and bounces to rest at its end (the web's easeOutBounce)."
+  },
+  "easingBounceInOut": "Bounce in out",
+  "@easingBounceInOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move bounces at both its start and its end (the web's easeInOutBounce)."
+  },
+  "easingElasticIn": "Elastic in",
+  "@easingElasticIn": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move winds up like a spring before it sets off (the web's easeInElastic)."
+  },
+  "easingElasticOut": "Elastic out",
+  "@easingElasticOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move overshoots and springs to rest at its end (the web's easeOutElastic)."
+  },
+  "easingElasticInOut": "Elastic in out",
+  "@easingElasticInOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move springs at both its start and its end (the web's easeInOutElastic)."
+  },
+  "easingBounceMenu": "Bounce…",
+  "@easingBounceMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three bounce shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingElasticMenu": "Elastic…",
+  "@easingElasticMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three elastic shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingBackMenu": "Back…",
+  "@easingBackMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three back shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingAmplitude": "Amplitude",
+  "@easingAmplitude": {
+    "description": "Field for a bounce, elastic or back keyframe shape: how strongly it overshoots, in per cent of the usual strength."
+  },
+  "easingPeriod": "Period",
+  "@easingPeriod": {
+    "description": "Field for an elastic keyframe shape: how long one swing of the spring lasts, in per cent of the span between the two keys."
+  },
+  "easingBounceAndElastic": "Bounce and elastic",
+  "@easingBounceAndElastic": {
+    "description": "Tooltip on the Easing panel toggle that shows the bounce, elastic and back shapes a keyframe's out side can take."
+  },
   "easeLinear": "Linear",
   "@easeLinear": {
     "description": "Keyframe easing: a straight line between two keys."
@@ -2277,6 +2329,10 @@
   "fileTypeAeProject": "Project to import",
   "@fileTypeAeProject": {
     "description": "A file type in the system's Open dialogue for the After Effects import: an .aep project, or a zipped Lumit Bridge bundle."
+  },
+  "fileTypeBlender": "Scene to import",
+  "@fileTypeBlender": {
+    "description": "A file type in the system's Open dialogue for File > Import .blend cameras and lights: a .blend scene, or a .jsx script exported from Blender."
   },
   "fileTypeProject": "Lumit project",
   "@fileTypeProject": {
@@ -8185,7 +8241,7 @@
   },
   "keyInterpOut": "Out",
   "@keyInterpOut": {
-    "description": "Row label in the Keyframe interpolation dialogue: the side the animation leaves by."
+    "description": "Row label in the Keyframe interpolation dialogue, and at the foot of the Easing panel beside a bounce, elastic or back shape: the side the animation leaves by."
   },
   "keymapAfterEffects": "After Effects",
   "@keymapAfterEffects": {
@@ -8767,9 +8823,13 @@
   "@menuExport": {
     "description": "Menu item."
   },
-  "menuExportRemote": "Export on another computer…",
+  "menuExportAs": "Export as",
+  "@menuExportAs": {
+    "description": "File menu submenu after Export, holding Lottie or SVG and On another computer."
+  },
+  "menuExportRemote": "On another computer…",
   "@menuExportRemote": {
-    "description": "File menu item, after Export: export the composition on another of the account's computers. Lumit Pro."
+    "description": "Row in the File menu's Export as submenu: export the composition on another of the account's computers. Lumit Pro."
   },
   "menuFile": "File",
   "@menuFile": {
@@ -11171,6 +11231,18 @@
   "@sourceText": {
     "description": "Field label: the words a text layer shows."
   },
+  "sourceTextContent": "Content",
+  "@sourceTextContent": {
+    "description": "Field label in the Source rows of a text layer: whether it shows typed words or a number."
+  },
+  "sourceTextDecimals": "Decimal places",
+  "@sourceTextDecimals": {
+    "description": "Field label in the Source rows of a text layer showing a number: how many digits follow the point."
+  },
+  "sourceTextNumber": "Number",
+  "@sourceTextNumber": {
+    "description": "Option in the text layer's Content picker: the layer shows a number that can be keyed to count up or down."
+  },
   "sourceTextPath": "Path",
   "@sourceTextPath": {
     "description": "Field label in the Source rows of a text layer: which mask on the layer the words run along."
@@ -11182,6 +11254,22 @@
   "sourceTextPathOffset": "Path offset",
   "@sourceTextPathOffset": {
     "description": "Field label in the Source rows of a text layer: how far along the mask the words start, in pixels."
+  },
+  "sourceTextPrefix": "Prefix",
+  "@sourceTextPrefix": {
+    "description": "Field label in the Source rows of a text layer showing a number: words shown before it."
+  },
+  "sourceTextSeparator": "Thousands separator",
+  "@sourceTextSeparator": {
+    "description": "Field label in the Source rows of a text layer showing a number: whether a comma goes between thousands."
+  },
+  "sourceTextSuffix": "Suffix",
+  "@sourceTextSuffix": {
+    "description": "Field label in the Source rows of a text layer showing a number: words shown after it."
+  },
+  "sourceTextValue": "Value",
+  "@sourceTextValue": {
+    "description": "Field label in the Source rows of a text layer showing a number: the number itself, which can be keyed."
   },
   "sourceZoom": "Zoom",
   "@sourceZoom": {
@@ -15533,13 +15621,29 @@
   "@fxWindow": {
     "description": "Effect controls — how long a stretch of sound the Audio level driver measures."
   },
-  "menuImportAe": "Import .aep project…",
+  "menuImportAe": ".aep project…",
   "@menuImportAe": {
-    "description": "Item in the File menu, under Import folder: opens a file chooser for an .aep project, which Lumit reads directly and opens as the project."
+    "description": "Row in the File menu's Import submenu: opens a file chooser for an .aep project, which Lumit reads directly and opens as the project."
+  },
+  "menuImportCaptions": "Captions…",
+  "@menuImportCaptions": {
+    "description": "Row in the File menu's Import submenu: make a caption layer from a subtitle file (.srt, .vtt and others)."
+  },
+  "menuImportBlender": "Import .blend cameras and lights…",
+  "@menuImportBlender": {
+    "description": "Item in the File menu, under Import .aep project: opens a file chooser for a Blender scene (.blend) or a .jsx script exported from Blender, and brings its cameras, lights and empties in as a new composition. .blend is a file extension and stays as it is."
   },
   "menuImportFootage": "Import footage…",
   "@menuImportFootage": {
     "description": "Item in the File menu's Import submenu — opens the file chooser for video, image and audio files. Also the command palette's name for the same command."
+  },
+  "menuImportFromFolder": "Folder…",
+  "@menuImportFromFolder": {
+    "description": "Row in the File menu's Import submenu. Opens a folder chooser, then imports the footage in that folder and every folder inside it, keeping the folders as folders in the project."
+  },
+  "menuImportMenu": "Import",
+  "@menuImportMenu": {
+    "description": "File menu submenu after Import footage, holding Folder, Captions and .aep project."
   },
   "menuImportFolder": "Import folder…",
   "@menuImportFolder": {
@@ -31540,9 +31644,9 @@
   "@transcriptSpeakersTitle": {
     "description": "Title of the small window listing the transcript's speakers with a field to rename each."
   },
-  "menuExportVector": "Export as Lottie or SVG…",
+  "menuExportVector": "Lottie or SVG…",
   "@menuExportVector": {
-    "description": "File menu item: opens the Lottie and SVG window, which writes a composition as a Lottie, a dotLottie or an animated SVG."
+    "description": "Row in the File menu's Export as submenu: opens the Lottie and SVG window, which writes a composition as a Lottie, a dotLottie or an animated SVG."
   },
   "keyExportAsLottieOrSvg": "Export as Lottie or SVG",
   "@keyExportAsLottieOrSvg": {

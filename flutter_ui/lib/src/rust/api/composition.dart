@@ -14,6 +14,7 @@ import 'cut.dart';
 import 'cut/multicam.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'export.dart';
 import 'folder.dart';
 import 'footage.dart';

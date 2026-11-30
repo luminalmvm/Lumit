@@ -67,7 +67,8 @@ enum KeyShape { diamond, hourglass, square }
 KeyShape keyShapeOfSide(BridgeSideInterp side) => switch (side) {
       BridgeSideInterp_Hold() => KeyShape.square,
       BridgeSideInterp_Bezier() ||
-      BridgeSideInterp_Auto() =>
+      BridgeSideInterp_Auto() ||
+      BridgeSideInterp_Dynamic() =>
         KeyShape.hourglass,
       _ => KeyShape.diamond,
     };

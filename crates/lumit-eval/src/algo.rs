@@ -70,4 +70,5 @@
 /// * 40: Depth of field pro keeps an opaque picture opaque under its highlights.
 /// * 41: a Precomp layer shown larger than its comp draws the comp that large.
 /// * 42: a lit or depth blurred layer with no effects is multiplied by its alpha once.
-pub const ALGO_VERSION: u32 = 42;
+/// * 46: clips take Accumulation motion blur, temporal effects and fades as layers do.
+pub const ALGO_VERSION: u32 = 46;

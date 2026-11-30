@@ -49,7 +49,8 @@ import 'graph_maths.dart';
 import 'key_block.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart';
-import 'timeline_key_lane_frb.dart' show channelKeyMenuRows, keyMenuWidth;
+import 'timeline_key_lane_frb.dart'
+    show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
 import 'timeline_snap.dart';
 import 'graph_channels.dart';
 import 'graph_clipboard.dart';
@@ -1390,7 +1391,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final at = _secondsOfX(local.dx);
     final i = keys.lastIndexWhere((k) => rationalSeconds(k.time) <= at);
     if (i < 0 || i + 1 >= keys.length) return false;
-    if (keys[i].interpOut is BridgeSideInterp_Hold) return false;
+    if (keys[i].interpOut is BridgeSideInterp_Hold ||
+        keys[i].interpOut is BridgeSideInterp_Dynamic) {
+      return false;
+    }
     final spanPx = _xOfSeconds(rationalSeconds(keys[i + 1].time)) -
         _xOfSeconds(rationalSeconds(keys[i].time));
     if (spanPx < 1) return false;
@@ -1880,7 +1884,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       channel: channel,
       index: index,
       isOut: isOut,
-      mirrored: hasOther && !widget.breakHandles && (alt ? !joined : joined),
+      mirrored: hasOther &&
+          !spanIsDynamic(keys, index, isOut: !isOut) &&
+          !widget.breakHandles &&
+          (alt ? !joined : joined),
       speed: speed,
       influence: sideInfluence(side),
       partnerSpeed: sideSpeedAtKey(keys, index, isOut: !isOut),
@@ -3698,6 +3705,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       GraphChannel channel, List<BridgeKeyframe> keys, int index, bool isOut) {
     final nb = _neighbour(keys, index, isOut);
     if (nb == null) return null;
+    if (spanIsDynamic(keys, index, isOut: isOut)) return null;
     final key = keys[index];
     final side = isOut ? key.interpOut : key.interpIn;
     if (widget.lens == GraphLens.value) {

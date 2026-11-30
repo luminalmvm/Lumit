@@ -41,7 +41,7 @@ impl AuxSlot<'_> {
 
 pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
     (!l.flow_below.is_empty() || !l.neighbours.is_empty())
-        && l.flow_below.iter().all(|n| n.3.is_none())
+        && l.flow_below.iter().all(|n| n.3.is_empty())
         && l.fx.iter().all(|op| {
             let name = op.def.schema().match_name;
             name == "echo"

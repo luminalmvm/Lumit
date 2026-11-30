@@ -523,6 +523,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         keyPrefix: 'fx-key-menu',
         many: _selection.length > 1,
         onInterp: interp,
+        onInterpOut: (side) => interp(side, inSide: false),
         onEaseIn: () => interp(easyEase, outSide: false),
         onEaseOut: () => interp(easyEase, inSide: false),
         onTangents: (mode) => _rewrite((keys, i) => BridgeKeyframe(

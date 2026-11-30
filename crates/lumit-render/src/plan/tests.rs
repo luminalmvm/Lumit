@@ -591,6 +591,37 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         Some(flow),
         "a Flow clip makes its in-betweens with its own flow settings"
     );
+
+    use lumit_core::sequence::{Clip, ClipSource};
+    let span = Rational::new(10, 1).unwrap();
+    let clip = Clip::new(
+        ClipSource::Footage(below_item),
+        Rational::ZERO,
+        span,
+        Rational::ZERO,
+        span,
+    );
+    comp.layers[2].kind = LayerKind::Sequence { clips: vec![clip] };
+    let jobs = plan_comp_frame(&doc, &comp, 1.0, Quality::default(), &probes);
+    let row = jobs.iter().find(|j| j.layer == below_id).expect("planned");
+    let picked: Vec<_> = row
+        .cuts
+        .iter()
+        .map(|c| match c {
+            crate::decode::Cut::Moment(o, Some(clip)) => (*o, clip.source_frame, clip.blend),
+            _ => panic!("a shutter moment"),
+        })
+        .collect();
+    assert_eq!(
+        picked,
+        vec![
+            (-0.375, 59, Some((60, 0.25))),
+            (-0.125, 59, Some((60, 0.75))),
+            (0.125, 60, Some((61, 0.25))),
+            (0.375, 60, Some((61, 0.75))),
+        ],
+        "a clip on a Sequence layer is fetched at every shutter moment too"
+    );
 }
 
 #[test]

@@ -1245,39 +1245,50 @@ List<MenuSection> lumitMenus(
                     : () =>
                         importFootageFrb(context, app, picker: footagePicker),
                 action: 'file.import'),
+            MenuEntry.submenu(l10n.menuImportMenu, [
+              MenuEntry(
+                  l10n.menuImportFromFolder,
+                  project == null
+                      ? null
+                      : () async {
+                          final folder = await pickFolder();
+                          if (folder != null) {
+                            await importDroppedPaths(app, [folder]);
+                          }
+                        }),
+              MenuEntry(
+                  l10n.menuImportCaptions,
+                  comp == null
+                      ? null
+                      : () => unawaited(importCaptionsFrb(context))),
+              // The After Effects route. The Bridge-bundle entry is gone
+              // (owner, repeatedly): the bundle format itself remains
+              // supported for anything that already produced one, just not
+              // offered here. Not gated on a project: an import *replaces*
+              // whatever is loaded, the way opening a `.lum` does, so it is
+              // offered with none.
+              MenuEntry(
+                  l10n.menuImportAe,
+                  () => importAeBundleFrb(context, app,
+                      picker: aeProjectPicker ?? pickAeProject)),
+            ]),
             MenuEntry(
-                l10n.menuImportFolder,
+                l10n.menuImportBlender,
                 project == null
                     ? null
-                    : () async {
-                        final folder = await pickFolder();
-                        if (folder != null) {
-                          await importDroppedPaths(app, [folder]);
-                        }
-                      }),
-            MenuEntry(
-                l10n.captionsImportEllipsis,
-                comp == null ? null : () => unawaited(importCaptionsFrb(context))),
-            // The After Effects route, a row of its own now it is the only
-            // one. The Bridge-bundle entry is gone (owner, repeatedly): the
-            // bundle format itself remains supported for anything that
-            // already produced one, just not offered here. Not gated on a
-            // project: an import *replaces* whatever is loaded, the way
-            // opening a `.lum` does, so it is offered with none.
-            MenuEntry(
-                l10n.menuImportAe,
-                () => importAeBundleFrb(context, app,
-                    picker: aeProjectPicker ?? pickAeProject)),
+                    : () => unawaited(importBlenderFrb(context, app))),
             MenuEntry(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
                 action: 'file.export'),
-            MenuEntry(l10n.menuExportVector,
-                comp == null ? null : () => showVectorExportFrb(context),
-                action: 'file.export.vector'),
-            if (!kIsWeb)
-              MenuEntry(l10n.menuExportRemote,
-                  comp == null ? null : () => exportRemoteFrb(context),
-                  action: 'export.remote', needsPro: needsPro()),
+            MenuEntry.submenu(l10n.menuExportAs, [
+              MenuEntry(l10n.menuExportVector,
+                  comp == null ? null : () => showVectorExportFrb(context),
+                  action: 'file.export.vector'),
+              if (!kIsWeb)
+                MenuEntry(l10n.menuExportRemote,
+                    comp == null ? null : () => exportRemoteFrb(context),
+                    action: 'export.remote', needsPro: needsPro()),
+            ]),
             // Scripts, sharing this project and joining somebody else's, and
             // exports sent out for comments. A page runs and sends nothing.
             if (!kIsWeb) ...[
@@ -2839,6 +2850,23 @@ Future<void> importAeBundleFrb(BuildContext context, LumitState app,
   final report = await app.importAeBundle(path);
   if (report == null || !context.mounted) return;
   await showAeImportReport(context: context, report: report);
+}
+
+Future<void> importBlenderFrb(BuildContext context, LumitState app) async {
+  final project = app.project;
+  final path = await pickBlenderScene();
+  if (project == null || path == null) return;
+  try {
+    final comp = await project.importBlender(path: path);
+    if (comp == null) {
+      app.postNotice(l10n.blenderNotFound, error: true);
+      return;
+    }
+    if (context.mounted) context.read<LumitUiState>().setSelectedComp(comp);
+    app.notifyDocumentChanged();
+  } catch (_) {
+    app.postNotice(l10n.couldNotOpen(path), error: true);
+  }
 }
 
 Future<void> newCompositionFrb(BuildContext context, LumitState app) async {

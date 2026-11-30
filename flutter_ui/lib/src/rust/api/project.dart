@@ -651,6 +651,10 @@ class ProjectReference {
         that: this,
       );
 
+  Future<CompositionReference?> importBlender({required String path}) =>
+      BridgeLib.instance.api
+          .crateApiProjectProjectReferenceImportBlender(that: this, path: path);
+
   /// Import each of `paths`, as one undo step: a layered file as a
   /// composition ([`Self::import_layers`]) and any other as footage
   /// ([`Self::import_footage`]). This is the call the Import command makes.

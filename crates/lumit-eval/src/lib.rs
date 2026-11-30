@@ -46,6 +46,7 @@ mod orient;
 mod overlap_key;
 pub mod pool;
 mod projection;
+mod puppet_key;
 mod quality;
 pub mod schedule;
 
@@ -450,7 +451,7 @@ fn feed_comp(
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
         // As the build draws it: a Sequence layer wearing its clip's effects
         // and blend mode, so a change to either retires the frame.
-        let worn = lumit_core::grade::groups::worn_at(doc, layer, lt);
+        let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         moments::feed_own_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
         let layer = worn.as_ref().unwrap_or(layer);
         feed_layer(h, doc, comp, layer, t, lt, quality, stamper, visited)?;
@@ -2050,28 +2051,7 @@ fn feed_layer(
     // name and the cache would hand back the first one for the whole of
     // playback. Hashed only when the layer carries a block, so every layer
     // nobody has pinned — which is nearly all of them — keeps the name it had.
-    if let Some(puppet) = &layer.puppet {
-        h.update(b"puppet");
-        feed_f64(h, puppet.density);
-        feed_f64(h, puppet.expansion);
-        feed_f64(h, puppet.reference_time.to_f64());
-        for pin in puppet.pins_at(lt) {
-            h.update(pin.id.as_bytes());
-            h.update(&[pin.kind as u8]);
-            for v in [
-                pin.rest[0],
-                pin.rest[1],
-                pin.now[0],
-                pin.now[1],
-                pin.rotation,
-                pin.scale,
-                pin.amount,
-                pin.extent,
-            ] {
-                feed_f64(h, v);
-            }
-        }
-    }
+    puppet_key::feed_puppet(h, layer, lt);
 
     // Masks: static paths are plain data, so the serialised list names them.
     //
@@ -2595,13 +2575,10 @@ fn feed_source(
                     }
                     feed_clip(h, clip)?;
                 }
-                Shown::Two {
-                    outgoing,
-                    incoming,
-                    gain,
-                    opacity,
+                shown @ Shown::Two {
+                    outgoing, incoming, ..
                 } => {
-                    overlap_key::feed_overlap(h, outgoing, incoming, gain, opacity, lt);
+                    overlap_key::feed_overlap(h, doc, layer, shown, lt);
                     feed_clip(h, outgoing)?;
                     feed_clip(h, incoming)?;
                 }
@@ -3009,6 +2986,7 @@ mod tests {
                     text: text.into(),
                     expression: None,
                     keys: None,
+                    number: None,
                     size: 72.0,
                     fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                     path: None,
@@ -4557,12 +4535,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 42, which renamed every frame.
+        // Pinned under ALGO_VERSION 46, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                111_699_544_574_428_492_332_921_674_332_978_834_544,
-                51_987_723_987_017_205_357_632_777_770_956_989_829
+                336_935_704_273_489_804_573_283_958_284_898_866_773,
+                278_692_776_993_734_657_607_025_225_922_911_392_797
             )
         );
 

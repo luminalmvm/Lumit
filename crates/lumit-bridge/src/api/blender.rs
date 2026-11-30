@@ -2,12 +2,17 @@
 //! for.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use flutter_rust_bridge::frb;
 use lumit_core::model::ProjectItem;
+use lumit_core::ops::Op;
 use lumit_scene::blender::{self, State};
 
+use crate::api::composition::CompositionReference;
 use crate::api::{footage::FootageReference, project::ProjectReference, BridgeError};
+
+static IMPORT_STOPPED: AtomicBool = AtomicBool::new(false);
 
 /// The Blender 3D models open with.
 #[frb(non_opaque)]
@@ -54,11 +59,57 @@ pub fn find_blender() -> Option<BridgeBlender> {
 /// so quitting never waits on a reply: with none running it returns at once.
 #[frb(sync)]
 pub fn stop_blenders() {
+    IMPORT_STOPPED.store(true, Ordering::Relaxed);
     blender::stop_where(&|_| true);
     blender::wait_for_stopped();
 }
 
 impl ProjectReference {
+    pub fn import_blender(
+        &self,
+        path: String,
+    ) -> Result<Option<CompositionReference>, BridgeError> {
+        IMPORT_STOPPED.store(false, Ordering::Relaxed);
+        let source = PathBuf::from(path);
+        let text = if source
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("jsx"))
+        {
+            let bytes = lumit_ingress::read_capped(&source, 64 << 20)
+                .map_err(|_| BridgeError::ReadFailed)?;
+            String::from_utf8_lossy(&bytes).into_owned()
+        } else {
+            match blender::to_jsx(&source, &IMPORT_STOPPED) {
+                Ok(text) => text,
+                Err(lumit_scene::SceneError::NoBlender { .. }) => return Ok(None),
+                Err(_) => return Err(BridgeError::ReadFailed),
+            }
+        };
+        let stem = source
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let imported =
+            lumit_import::blender::import(&text, &stem).map_err(|_| BridgeError::ReadFailed)?;
+        let state = self.state()?;
+        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+        let base = state.store.snapshot().items.len();
+        let ops = imported
+            .items
+            .into_iter()
+            .enumerate()
+            .map(|(n, item)| Op::AddItem {
+                index: base + n,
+                item: Box::new(item),
+            })
+            .collect();
+        state
+            .store
+            .commit(Op::Batch { ops })
+            .map_err(BridgeError::OpError)?;
+        Ok(Some(CompositionReference::new(self.id, imported.comp)))
+    }
+
     /// Stop Blender on any file no item of this project names any more.
     #[frb(sync)]
     pub fn stop_unused_blenders(&self) {

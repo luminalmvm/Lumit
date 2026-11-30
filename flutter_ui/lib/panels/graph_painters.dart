@@ -28,7 +28,8 @@ class KeyGlyphPainter extends CustomPainter {
         key_.interpIn is BridgeSideInterp_Bezier ||
         key_.interpOut is BridgeSideInterp_Bezier ||
         key_.interpIn is BridgeSideInterp_Auto ||
-        key_.interpOut is BridgeSideInterp_Auto) {
+        key_.interpOut is BridgeSideInterp_Auto ||
+        key_.interpOut is BridgeSideInterp_Dynamic) {
       canvas.drawCircle(Offset(half, half), half - 1, paint);
       return;
     }
