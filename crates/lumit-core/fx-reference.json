@@ -28484,7 +28484,8 @@
           "unit": "raw",
           "default": 0,
           "options": [
-            "Depth Anything V3 Small"
+            "Depth Anything V3",
+            "Depth Pro 2"
           ],
           "dividers_after": []
         },

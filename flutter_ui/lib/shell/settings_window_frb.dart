@@ -3517,7 +3517,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                   small: true,
                   onPressed: service.busy || service.runtimeInstalled == null
                       ? null
-                      : () => unawaited(service.install(offer.id)),
+                      : () => unawaited(_installOffer(service, offer)),
                   child: Text(_offerLabel(service, offer), style: t.small),
                 ),
               ],
@@ -3528,6 +3528,16 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           ? l10n.settingsAddonsOfferDetail(offer.licence, size)
           : l10n.settingsAddonsOfferTerms(offer.licence, size, offer.notes),
     );
+  }
+
+  Future<void> _installOffer(AddonService service, Addon offer) async {
+    if (offer.nonCommercial &&
+        !await askBefore(context,
+            l10n.settingsAddonsInstallAsk(offer.name), l10n.settingsAddonsInstall,
+            summary: l10n.settingsAddonsNonCommercial)) {
+      return;
+    }
+    await service.install(offer.id);
   }
 
   /// What an offer's button reads: nothing can be installed before the runtime
