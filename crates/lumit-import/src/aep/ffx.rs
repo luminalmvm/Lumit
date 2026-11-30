@@ -86,6 +86,7 @@ pub fn parse_preset(bytes: &[u8]) -> Result<Preset, AepError> {
     );
     let ctx = Ctx {
         params: None,
+        effects: None,
         timebase: f64::from(u32_at(header, beso::TIMEBASE).unwrap_or_default()),
         comp,
         layer,

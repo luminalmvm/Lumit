@@ -179,7 +179,7 @@ fn same_file(a: &FootageItem, b: &FootageItem) -> bool {
         }
     };
     file && a.sequence == b.sequence
-        && a.source_layer == b.source_layer
+        && lumit_core::file_layer::FileLayer::same(a.source_layer, b.source_layer)
         && a.colour_space == b.colour_space
 }
 

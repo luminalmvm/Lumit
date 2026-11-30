@@ -110,6 +110,8 @@ const PARAM_FLOAT_SLIDER: u8 = 10;
 /// popup's options come last, from the `pdnm` after its definition.
 pub(crate) type ParamTypes = std::collections::HashMap<String, (u8, String, Vec<String>)>;
 
+pub(crate) type Definitions = std::collections::HashMap<String, ParamTypes>;
+
 /// What a group needs to know about where it sits, so the values inside it can
 /// be put back into the DOM's units.
 ///
@@ -119,9 +121,10 @@ pub(crate) type ParamTypes = std::collections::HashMap<String, (u8, String, Vec<
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Ctx<'a> {
     /// The containing effect's parameter definitions, when there is one, read
-    /// from its own `parT`. They are the only way to tell a real parameter
+    /// from its own `parT` or [`Self::effects`]. Only they tell a real parameter
     /// from a topic heading, and they carry the plug-in's own parameter names.
     pub params: Option<&'a ParamTypes>,
+    pub effects: Option<&'a Definitions>,
     /// `cdta`'s internal timebase: keyframe times are a count of these per
     /// second.
     pub timebase: f64,
@@ -142,6 +145,22 @@ pub(crate) struct Ctx<'a> {
     /// here, where the map is known, rather than left for a reader that has
     /// no way to tell the two apart.
     pub layers: Option<&'a std::collections::HashMap<u32, u32>>,
+}
+
+impl Ctx<'_> {
+    pub(crate) fn for_comp(timebase: f64, size: (f64, f64)) -> Ctx<'static> {
+        Ctx {
+            params: None,
+            effects: None,
+            timebase,
+            comp: size,
+            layer: size,
+            has_source: false,
+            start: 0.0,
+            in_effect: false,
+            layers: None,
+        }
+    }
 }
 
 pub(crate) struct Read {
@@ -410,14 +429,14 @@ pub(super) fn read_effect(
         .map(|chunk| chunk.text())
         .filter(|name| !name.trim().is_empty());
 
-    let param_types = inside
+    let own = inside
         .iter()
         .find(|chunk| chunk.is_list(b"parT"))
         .map(read_param_types)
-        .unwrap_or_default();
+        .filter(|types| !types.is_empty());
     let inner = Ctx {
         in_effect: true,
-        params: Some(&param_types),
+        params: own.as_ref().or_else(|| ctx.effects?.get(match_name)),
         ..ctx
     };
 
@@ -441,6 +460,21 @@ pub(super) fn read_effect(
         group: Some(children),
         ..Property::default()
     }
+}
+
+pub(crate) fn read_definitions(root: &[Chunk<'_>]) -> Definitions {
+    root.iter()
+        .filter(|chunk| chunk.is_list(b"EfdG"))
+        .flat_map(|table| table.children().ok())
+        .filter(|chunk| chunk.is_list(b"EfDf"))
+        .filter_map(|entry| {
+            let inside: Vec<Chunk<'_>> = entry.children().ok().collect();
+            let name = inside.iter().find(|chunk| chunk.id == *b"tdmn")?.text();
+            let sspc = inside.iter().find(|chunk| chunk.is_list(b"sspc"))?;
+            let part = sspc.children().ok().find(|chunk| chunk.is_list(b"parT"))?;
+            Some((name, read_param_types(&part)))
+        })
+        .collect()
 }
 
 /// One effect's `parT` list: alternating `tdmn` match names and 148-byte

@@ -257,8 +257,8 @@ List<Widget> viewerCompareRows(LumitUiState ui, VoidCallback close) {
 List<Widget> viewerLoopRows(LumitUiState ui, VoidCallback close) => [
       for (final (mode, text) in [
         (LoopMode.workArea, l10n.tipTransportLoopWorkArea),
-        (LoopMode.pingPong, l10n.tipTransportLoopPingPong),
         (LoopMode.once, l10n.tipTransportLoopOnce),
+        (LoopMode.pingPong, l10n.tipTransportLoopPingPong),
       ])
         viewerRow(text, () => ui.workspace.setLoopMode(mode), close,
             id: 'viewer-loop-${mode.name}',

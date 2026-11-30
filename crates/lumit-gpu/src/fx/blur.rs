@@ -1097,8 +1097,9 @@ struct DropShadowParams {
     invert: u32,
     /// 1 = composite inside the shape and over it, not underneath.
     inner: u32,
+    shaped: u32,
     /// The uniform's size has to be a multiple of 16 bytes.
-    _pad: [u32; 2],
+    _pad: u32,
 }
 
 impl FxEngine {
@@ -1165,47 +1166,8 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &DropShadowOp,
     ) -> wgpu::Texture {
-        // The blur takes no matte: it is where the SHAPE stands, and the claim
-        // is on the shadow's Opacity where the shadow FALLS.
-        let soft = self.blur(
-            ctx,
-            src,
-            w,
-            h,
-            None,
-            &BlurOp {
-                radius_px: op.softness_px,
-                // Transparent: a shape touching the frame border casts a shadow
-                // that leaves the frame, and repeating the border pixel outward
-                // would smear it into a fan.
-                edge: 0,
-                mix: 1.0,
-            },
-        );
-        let out = work_texture(ctx, w, h, "fx-drop-shadow-out");
-        self.dispatch_matted(
-            ctx,
-            &self.drop_shadow,
-            src,
-            &soft,
-            matte,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&DropShadowParams {
-                colour: [op.colour[0], op.colour[1], op.colour[2], 1.0],
-                offset: op.offset,
-                opacity: op.opacity,
-                mix_amt: op.mix,
-                shadow_only: u32::from(op.shadow_only),
-                matte_on: f32::from(matte.is_some()),
-                spread_scale: op.spread_scale,
-                knockout: u32::from(op.knockout),
-                invert: u32::from(op.invert),
-                inner: u32::from(op.inner),
-                _pad: [0; 2],
-            }),
-        );
-        out
+        self.cast_shadow(ctx, src, None, w, h, matte, op)
     }
 }
+
+mod shadow;

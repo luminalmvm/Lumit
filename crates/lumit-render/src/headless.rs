@@ -3917,7 +3917,7 @@ fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {
     lumit_media::sequence::MediaSource {
         path: footage_path(f),
         sequence_fps: f.sequence_fps(),
-        source_layer: f.source_layer,
+        source_layer: f.file_layer(),
         render_pass: f.interpretation.render_pass.clone(),
         interpret: crate::source::interpretation(f),
         stamp: None,

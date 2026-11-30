@@ -244,7 +244,7 @@ pub fn analysed(
     let source = MediaSource {
         path,
         sequence_fps: f.sequence_fps(),
-        source_layer: f.source_layer,
+        source_layer: f.file_layer(),
         render_pass: f.interpretation.render_pass.clone(),
         interpret,
         stamp: None,
