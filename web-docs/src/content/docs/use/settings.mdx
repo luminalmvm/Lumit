@@ -303,8 +303,10 @@ What the export dialogue opens on.
 - **Hardware video decoding**: Windows and Linux only, on by default. The graphics card
   decodes video. Linux uses NVDEC where NVIDIA's driver has it, and otherwise VA-API. The
   card takes 4:2:0 footage, and 4:2:2 as well through NVDEC. Video the card cannot take or
-  fails on decodes on the processor. macOS decodes on the processor. If importing video
-  freezes the computer, turn it off and open the project again.
+  fails on decodes on the processor. While the card is short of memory, the Viewer decodes
+  footage on the processor, and goes back to the card when there is room. macOS decodes on
+  the processor. If importing video freezes the computer, turn it off and open the project
+  again.
 - **Render plugins on the graphics card**: on by default. OFX plugins that support CUDA,
   OpenCL or Metal render on the graphics card.
 - **Largest picture**: the widest and tallest picture Lumit makes, 8192 px by default. The
@@ -324,13 +326,14 @@ What the export dialogue opens on.
 - **Resource governor**: how much **Graphics memory** and **Ordinary memory** is in use
   against its budget, the most held at once, and how many requests it has turned away. Under
   each is **Room to spare**, **Getting tight**, **Nearly full**, which pauses cache fill, or
-  **Full**, which gives back frames. On Windows the figures include memory Lumit holds
-  outside its caches, and the caches give way to it. A graphics card that shares the
-  computer's memory takes its budget out of the memory budget. An export or a thumbnail
-  being made counts against the same budgets as the Viewer. When they need more than is
-  left, they take turns, so an export can run slower. While an export runs, the Viewer gives
-  way and may show a smaller picture until there is room. When another program takes
-  memory, Lumit holds less.
+  **Full**, which gives back frames. A graphics card that shares the computer's memory
+  takes its budget out of the memory budget. The Viewer, an export and thumbnails share
+  both budgets, and a frame with no room waits while another of them draws. While an export
+  runs, a Viewer frame that still has no room is not drawn: the Viewer keeps the last
+  picture and tries again smaller. With no export running, it does so once where giving
+  back cached frames can make room, and is drawn otherwise. On Windows the figures include
+  memory Lumit holds outside its caches, the caches give way to it, and the budgets shrink
+  while other programs take memory.
 
 ## Addons
 

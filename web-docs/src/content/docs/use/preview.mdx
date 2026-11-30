@@ -147,20 +147,24 @@ Under load, Lumit reduces quality on its own to keep responding. It may drop res
 while scrubbing effect values as you change them.
 
 A drag of a value, handle, bar, key or clip shows in the Viewer as it moves, and is
-written once, on release. While a value is dragged, the picture is drawn at the Viewer's
-own resolution when a frame there takes 25 milliseconds or less. Otherwise it is drawn at
-the finest of half, a third, a quarter, a sixth and an eighth that keeps up, picked from
-what frames have cost. A drag whose frames take longer than 50 milliseconds goes coarser.
-Until a drag in a composition has been timed, it starts at the first of full, half, a
-third and a quarter with no more pixels than 640×360, and at a quarter where none has. On
-graphics that share the computer's memory, no drag is drawn larger than that. Lens flares
-draw at **Draft** quality. A tenth of a second after the pointer stops, button held or
-not, the picture is drawn at the Viewer's own resolution. **Edit ▸ Settings ▸ Preview and
-cache ▸ Full resolution while dragging** renders a drag at the Viewer's own resolution.
+written once, on release.
 
-With a graphics card that has its own memory, a scrub whose frames take longer than 50
-milliseconds is drawn coarser while it moves, and at the Viewer's own resolution a tenth
-of a second after it stops.
+While a value is dragged, the picture is drawn at the Viewer's own resolution where a
+frame takes 25 milliseconds or less. Otherwise it is drawn at the finest of a half, a
+third, a quarter, a sixth and an eighth that does. A drag whose frames take longer than 50
+milliseconds goes coarser. The first drag in a composition starts at the first of full, a
+half, a third and a quarter with no more pixels than 640×360, and at a quarter where none
+has. On graphics that share the computer's memory, no drag is drawn larger than that. Lens
+flares draw at **Draft** quality. A tenth of a second after the pointer stops, button held
+or not, the picture is drawn at the Viewer's own resolution. **Edit ▸ Settings ▸ Preview
+and cache ▸ Full resolution while dragging** renders a drag at the Viewer's own resolution.
+
+With a graphics card that has its own memory, a drag of the playhead is drawn smaller
+while full size cannot keep a picture every 25 milliseconds. It is drawn at the Viewer's
+own resolution a tenth of a second after it stops, and at once on release. A step, a click
+and a typed time are always drawn at the Viewer's own resolution. A drag of the playhead
+may show the [nearest frame](/panels/viewer/#notices) of footage until the exact one is
+read.
 
 - **Adaptive resolution limit**: how coarse a slow drag may go. **Auto** stops at an
   eighth, and **1/2**, **1/4**, **1/8** and **1/16** stop there.
@@ -173,9 +177,10 @@ The first two are in **Edit ▸ Settings ▸ Preview and cache** and on the View
 [deck](/panels/viewer/#the-deck). **Live update** is in the picture's
 [right-click menu](/panels/viewer/#the-right-click-menu).
 
-A frame that needs more video memory than Lumit may use is not drawn, and the Viewer keeps
-the last picture. A window headed **Memory budget exceeded** gives both sizes. See
-[Troubleshooting](/reference/troubleshooting/#memory-budget-exceeded).
+A frame that needs more video memory than Lumit may use is drawn smaller, at a half to
+an eighth. Where an eighth is still too big, and during playback, it is not drawn, the
+Viewer keeps the last picture, and a window headed **Memory budget exceeded** gives both
+sizes. See [Troubleshooting](/reference/troubleshooting/#memory-budget-exceeded).
 
 ## Suspend updates
 
