@@ -543,6 +543,13 @@ impl Manifest {
             .or_else(|| self.platforms.get("any"))
     }
 
+    #[must_use]
+    pub fn download_size(&self) -> u64 {
+        self.platform().map_or(0, |platform| {
+            platform.downloads.iter().map(|d| d.size).sum()
+        })
+    }
+
     /// What the addon folder should hold once installed, with the size of
     /// each file that is a whole download. An archive entry's unpacked size is
     /// not in the manifest, so only its presence can be checked.
