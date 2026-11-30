@@ -59,6 +59,22 @@ impl Limiter {
         self.lookahead as u32
     }
 
+    pub(crate) fn copy_from(&mut self, from: &Limiter) {
+        if self.delay.len() != from.delay.len() || self.need.len() != from.need.len() {
+            return;
+        }
+        self.delay.copy_from_slice(&from.delay);
+        self.need.copy_from_slice(&from.need);
+        self.lookahead = from.lookahead;
+        self.pos = from.pos;
+        self.head = from.head;
+        self.len = from.len;
+        self.frame = from.frame;
+        self.gain = from.gain;
+        self.release = from.release;
+        self.upsampler = from.upsampler.clone();
+    }
+
     pub fn reset(&mut self) {
         self.delay.fill(0.0);
         self.pos = 0;

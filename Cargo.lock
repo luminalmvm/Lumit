@@ -2243,6 +2243,7 @@ dependencies = [
 name = "lumit-audio"
 version = "0.11.2"
 dependencies = [
+ "arc-swap",
  "cpal",
  "lumit-media",
  "parking_lot",

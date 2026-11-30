@@ -27,7 +27,7 @@
   "crates/lumit-audio/src/block/tests.rs": 11,
   "crates/lumit-audio/src/duck.rs": 25,
   "crates/lumit-audio/src/jog.rs": 31,
-  "crates/lumit-audio/src/lib.rs": 210,
+  "crates/lumit-audio/src/lib.rs": 208,
   "crates/lumit-audio/src/limiter.rs": 22,
   "crates/lumit-audio/src/live.rs": 45,
   "crates/lumit-audio/src/loudness.rs": 59,

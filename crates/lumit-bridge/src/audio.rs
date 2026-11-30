@@ -189,6 +189,8 @@ struct AudioState {
     /// prepared: where, and how long. Sounded once that mix lands, so a scrub
     /// straight after an edit is never the mix from before it.
     scrub_held: Option<(f64, f64)>,
+    start_held: Option<f64>,
+    loaded_extra: u64,
 }
 
 impl AudioState {
@@ -218,6 +220,8 @@ impl AudioState {
             live: automation::Live::default(),
             scrub_doc: std::sync::Weak::new(),
             scrub_held: None,
+            start_held: None,
+            loaded_extra: 0,
         }
     }
 }
@@ -439,6 +443,7 @@ fn forget(st: &mut AudioState) {
     st.loaded_comp = None;
     st.loaded_sig = None;
     st.loaded_plan = None;
+    st.start_held = None;
 }
 
 /// Where the sound is heard now, in comp seconds, and whether it is playing.
@@ -477,6 +482,12 @@ fn run_prepare(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64) {
                             send(&st, Cmd::Scrub { at, len });
                         }
                     }
+                    if let Some(at) = st.start_held.take() {
+                        if st.loaded_comp == Some(comp) && st.playing {
+                            send(&st, Cmd::Start(at));
+                            automation::start_pass(&mut st, at, None);
+                        }
+                    }
                     None
                 }
             }
@@ -497,6 +508,14 @@ fn run_prepare(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64) {
 /// start + transport intent). `seq` is the edit count the request was made
 /// at: a fader held until its edit's mix lands is let go here.
 fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
+    let extra = extra_stamp();
+    {
+        let mut st = lock();
+        if st.loaded_extra == extra && holds_doc(&st, comp, doc) {
+            automation::landed(&mut st, seq);
+            return;
+        }
+    }
     let Some(c) = doc.comp(comp) else {
         let mut st = lock();
         if st.loaded_comp == Some(comp) {
@@ -542,6 +561,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
             if let Some(loaded) = st.loaded_plan.as_mut() {
                 loaded.doc = Some(Arc::clone(doc));
             }
+            st.loaded_extra = extra;
             automation::landed(&mut st, seq);
             return;
         }
@@ -631,6 +651,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         }
         st.loaded_sig = Some(sig);
         st.loaded_plan = Some(loaded);
+        st.loaded_extra = extra;
         automation::landed(&mut st, seq);
         let _ = tx.send(Cmd::Swap(plan));
     } else {
@@ -646,6 +667,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         st.loaded_comp = Some(comp);
         st.loaded_sig = Some(sig);
         st.loaded_plan = Some(loaded);
+        st.loaded_extra = extra;
         if st.playing {
             automation::start_pass(&mut st, start.unwrap_or(0.0), None);
         }
@@ -658,6 +680,32 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
 pub(crate) fn prepare(comp: Uuid, doc: Arc<Document>) {
     let mut st = lock();
     kick_prepare(&mut st, comp, doc);
+}
+
+pub(crate) fn revised(doc: &Arc<Document>) {
+    let mut st = lock();
+    let wanted = st
+        .pending_prepare
+        .as_ref()
+        .map(|p| p.0)
+        .or_else(|| st.build.as_ref().map(|b| b.0))
+        .or(st.loaded_comp);
+    if let Some(comp) = wanted.filter(|c| doc.comp(*c).is_some()) {
+        kick_prepare(&mut st, comp, Arc::clone(doc));
+    }
+}
+
+fn holds_doc(st: &AudioState, comp: Uuid, doc: &Arc<Document>) -> bool {
+    st.loaded_comp == Some(comp)
+        && st
+            .loaded_plan
+            .as_ref()
+            .and_then(|l| l.doc.as_ref())
+            .is_some_and(|d| Arc::ptr_eq(d, doc))
+}
+
+fn extra_stamp() -> u64 {
+    lumit_render::voice::stamp() ^ rack_stamp().rotate_left(7)
 }
 
 /// Start playback of `comp`'s audio from `start` seconds.
@@ -680,6 +728,11 @@ pub(crate) fn play(comp: Uuid, start: f64, doc: Arc<Document>, slow: u32) {
         // A start from somewhere else, a loop going round: the pass being
         // written ends there and a new one begins.
         automation::end_pass(&mut st);
+        if st.worker_busy || !holds_doc(&st, comp, &doc) {
+            st.start_held = Some(start.max(0.0));
+            kick_prepare(&mut st, comp, doc);
+            return;
+        }
         send(&st, Cmd::Start(start.max(0.0)));
         automation::start_pass(&mut st, start.max(0.0), Some(&doc));
         return;
@@ -700,6 +753,7 @@ pub(crate) fn play(comp: Uuid, start: f64, doc: Arc<Document>, slow: u32) {
 pub(crate) fn pause() {
     let mut st = lock();
     st.playing = false;
+    st.start_held = None;
     automation::end_pass(&mut st);
     send(&st, Cmd::Pause);
 }
@@ -709,6 +763,7 @@ pub(crate) fn pause() {
 pub(crate) fn hold_for_picture() {
     let mut st = lock();
     st.playing = false;
+    st.start_held = None;
     send(&st, Cmd::Pause);
 }
 
@@ -756,6 +811,9 @@ pub(crate) fn resume() {
 /// pass being written ends there, and a new one begins if it is playing.
 pub(crate) fn seek(secs: f64) {
     let mut st = lock();
+    if st.start_held.is_some() {
+        st.start_held = Some(secs.max(0.0));
+    }
     automation::end_pass(&mut st);
     send(&st, Cmd::Seek(secs.max(0.0)));
     if st.playing {
@@ -773,6 +831,7 @@ pub(crate) fn seek_for_picture(secs: f64) {
 pub(crate) fn stop() {
     let mut st = lock();
     st.playing = false;
+    st.start_held = None;
     automation::end_pass(&mut st);
     // Stop means stop: a preview whose file is still decoding does not then
     // start on its own a second later.

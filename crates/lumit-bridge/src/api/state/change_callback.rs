@@ -21,6 +21,9 @@ impl LumitBridgeState {
         project_id: Uuid,
         journal: &SharedJournal,
     ) {
+        #[cfg(feature = "media")]
+        crate::audio::revised(&document_change.doc);
+
         let (comp, layer, items) = scope::op_scope(&document_change.op);
         // What this machine has and wants of a shared project's footage is
         // looked at again, on that project's own thread: a clip placed in

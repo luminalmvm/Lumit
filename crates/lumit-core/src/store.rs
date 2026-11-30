@@ -193,10 +193,11 @@ pub struct HistoryEntry {
 }
 
 /// What an observer is told after the store publishes a new snapshot: the op
-/// that actually moved the document. The Flutter bridge turns this into a
-/// scoped change so only the affected panels rebuild, rather than the whole UI.
+/// that moved the document, and the snapshot. The Flutter bridge turns this
+/// into a scoped change so only the affected panels rebuild, not the whole UI.
 pub struct DocumentChange {
     pub op: Op,
+    pub doc: Arc<Document>,
     /// Made on this machine: a commit, undo or redo here. False for an edit
     /// someone else made in a shared project, and for the host's answer to
     /// one made here, which was counted when it was made.
@@ -286,7 +287,11 @@ impl DocumentStore {
         // commits from inside it) and crosses FFI, so it must never run under
         // any lock.
         if let Some(callback) = self.on_change.load_full() {
-            callback(DocumentChange { op, local });
+            callback(DocumentChange {
+                op,
+                doc: self.snapshot(),
+                local,
+            });
         }
     }
 

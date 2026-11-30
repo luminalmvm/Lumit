@@ -103,7 +103,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, rate: u32) -> std::io::Result<std::thre
 /// its target. `true` when anything was written, which means there may be
 /// more and it should be called again at once.
 pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
-    let plan = shared.plan.read().clone();
+    let plan = shared.plan.load_full();
     let Some(plan) = plan else {
         racks.puller = RackPuller::new(racks.rate, false);
         return false;
@@ -269,7 +269,7 @@ mod tests {
         .finish()
         .unwrap();
         let plan = Arc::new(plan);
-        *shared.plan.write() = Some(Arc::clone(&plan));
+        shared.plan.store(Some(Arc::clone(&plan)));
         let mut racks = RackThread::new(rate);
         let mut work = MixWork::new(rate);
         work.set_limiter(false);
@@ -319,6 +319,6 @@ mod tests {
             shared.playhead.store(at + 1_000, Ordering::Relaxed);
         }
         assert_eq!(opens.load(Ordering::Relaxed), 1);
-        *shared.plan.write() = None;
+        shared.plan.store(None);
     }
 }
