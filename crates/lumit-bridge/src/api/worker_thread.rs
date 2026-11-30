@@ -1543,9 +1543,19 @@ fn prepare_frame(
     let prepared = state
         .renderer
         .render_prepared_named(document, comp, frame, quality, bgra, name);
-    if prepared.is_ok() && state.renderer.frame_texture_hits() == hits_before {
+    if state.renderer.frame_texture_hits() == hits_before {
         let cost = started.elapsed().as_secs_f64();
-        crate::preview_size::observe_still(comp, state.view_id(), quality.display_scale, cost);
+        match &prepared {
+            Ok(_) => crate::preview_size::observe_still(
+                comp,
+                state.view_id(),
+                quality.display_scale,
+                cost,
+            ),
+            Err(_) => {
+                crate::preview_size::observe_cut(comp, state.view_id(), quality.display_scale, cost)
+            }
+        }
     }
     // Answered from the card: no numbers were made, so note the frame for the
     // idle measure.

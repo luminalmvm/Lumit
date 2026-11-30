@@ -180,6 +180,12 @@ pub(crate) fn observe_still(comp: Uuid, view: u32, scale: f32, cost: f64) {
     });
 }
 
+pub(crate) fn observe_cut(comp: Uuid, view: u32, scale: f32, cost: f64) {
+    with(key(comp, view, scale), |b| {
+        b.cost[0] = Some(b.cost[0].map_or(cost, |c| c.max(cost)));
+    });
+}
+
 pub(crate) fn observe_fill(comp: Uuid, view: u32, scale: f32, cost: f64) {
     with(key(comp, view, scale), |b| {
         b.fill = Some(b.fill.map_or(cost, |c| 0.5 * c + 0.5 * cost));
