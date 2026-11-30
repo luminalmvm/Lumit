@@ -1301,6 +1301,9 @@ impl Realiser<'_> {
             self.transparent(1, 1)
         };
         self.ctx.end_frame();
+        if !self.ctx.in_frame() {
+            self.compositor.drop_unreserved();
+        }
         if let Some(p) = self.profiler {
             p.leave_comp();
         }
@@ -1704,6 +1707,7 @@ impl Realiser<'_> {
         let mut fields = Vec::with_capacity(l.flow_below.len());
         for (offset, draws, camera, measure) in &l.flow_below {
             let then = self.realise(*camera, width, height, background, draws);
+            self.ctx.flush_paced();
             // Only an offset a flow consumer asked for is measured. An Echo
             // or a plugin reads the neighbour picture and nothing more. A
             // field measured on the other side of the frame is turned round.

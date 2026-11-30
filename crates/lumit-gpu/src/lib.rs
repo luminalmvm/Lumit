@@ -1268,7 +1268,7 @@ impl GpuContext {
             return;
         };
         let index = self.submit([enc.finish()]);
-        self.keep_within(&self.batches_in_flight, index, BATCHES_IN_FLIGHT);
+        self.pace(index);
     }
 
     /// An encoder to record into.

@@ -13,6 +13,7 @@ use glam::Mat4;
 mod cut;
 mod display;
 mod join;
+mod kept;
 mod motion_blur;
 pub mod order;
 
@@ -552,9 +553,9 @@ pub struct Compositor {
     black: wgpu::Texture,
     /// The last multisample attachment and the ledger's charge for it, kept
     /// for the next composite of the same shape.
-    kept: std::sync::Mutex<Option<(wgpu::Texture, lumit_budget::Reservation)>>,
+    kept: std::sync::Mutex<Option<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
     /// The motion blur's scratch, kept for the next blurring layer.
-    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], lumit_budget::Reservation)>>,
+    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
 }
 
@@ -893,9 +894,10 @@ impl Compositor {
         let size = texture.size();
         let bytes = crate::texture_bytes(texture.format(), size.width, size.height)
             .saturating_mul(u64::from(texture.sample_count()));
-        let Ok(held) = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes) else {
+        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        if held.is_none() && !ctx.in_frame() {
             return;
-        };
+        }
         if let Ok(mut k) = self.kept.lock() {
             *k = Some((texture, held));
         }
