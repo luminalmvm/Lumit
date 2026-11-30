@@ -61,6 +61,7 @@ fn a_proximity_selector_follows_its_null() {
         text: "WWWWWW".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 72.0,
         fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
         path: None,

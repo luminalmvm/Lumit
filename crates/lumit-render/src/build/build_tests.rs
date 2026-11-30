@@ -131,6 +131,7 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
                 text: "hi".into(),
                 expression: None,
                 keys: None,
+                number: None,
                 size: 24.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,

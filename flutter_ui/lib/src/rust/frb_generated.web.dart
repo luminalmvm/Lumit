@@ -25,6 +25,7 @@ import 'api/cut/transcript.dart';
 import 'api/denoise.dart';
 import 'api/drive.dart';
 import 'api/effect.dart';
+import 'api/effect/dynamic_side.dart';
 import 'api/effect_colour_pairs.dart';
 import 'api/effect_presets.dart';
 import 'api/export.dart';
@@ -346,6 +347,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeDuck dco_decode_box_autoadd_bridge_duck(dynamic raw);
 
   @protected
+  BridgeDynamicSide dco_decode_box_autoadd_bridge_dynamic_side(dynamic raw);
+
+  @protected
   BridgeEffectInstanceInfo dco_decode_box_autoadd_bridge_effect_instance_info(
       dynamic raw);
 
@@ -637,6 +641,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextKeys dco_decode_box_autoadd_bridge_text_keys(dynamic raw);
+
+  @protected
+  BridgeTextNumber dco_decode_box_autoadd_bridge_text_number(dynamic raw);
 
   @protected
   BridgeTextStyle dco_decode_box_autoadd_bridge_text_style(dynamic raw);
@@ -1024,6 +1031,15 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeDuck dco_decode_bridge_duck(dynamic raw);
+
+  @protected
+  BridgeDynamicKind dco_decode_bridge_dynamic_kind(dynamic raw);
+
+  @protected
+  BridgeDynamicSide dco_decode_bridge_dynamic_side(dynamic raw);
+
+  @protected
+  BridgeEaseDirection dco_decode_bridge_ease_direction(dynamic raw);
 
   @protected
   BridgeEffectInfo dco_decode_bridge_effect_info(dynamic raw);
@@ -1910,6 +1926,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId dco_decode_bridge_shot_id(dynamic raw);
 
   @protected
+  BridgeShownText dco_decode_bridge_shown_text(dynamic raw);
+
+  @protected
   BridgeSideInterp dco_decode_bridge_side_interp(dynamic raw);
 
   @protected
@@ -2034,6 +2053,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextKeys dco_decode_bridge_text_keys(dynamic raw);
+
+  @protected
+  BridgeTextNumber dco_decode_bridge_text_number(dynamic raw);
 
   @protected
   BridgeTextStyle dco_decode_bridge_text_style(dynamic raw);
@@ -3081,6 +3103,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTextKeys? dco_decode_opt_box_autoadd_bridge_text_keys(dynamic raw);
 
   @protected
+  BridgeTextNumber? dco_decode_opt_box_autoadd_bridge_text_number(dynamic raw);
+
+  @protected
   BridgeTrackFailure? dco_decode_opt_box_autoadd_bridge_track_failure(
       dynamic raw);
 
@@ -3456,6 +3481,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeDuck sse_decode_box_autoadd_bridge_duck(SseDeserializer deserializer);
 
   @protected
+  BridgeDynamicSide sse_decode_box_autoadd_bridge_dynamic_side(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeEffectInstanceInfo sse_decode_box_autoadd_bridge_effect_instance_info(
       SseDeserializer deserializer);
 
@@ -3813,6 +3842,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextKeys sse_decode_box_autoadd_bridge_text_keys(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeTextNumber sse_decode_box_autoadd_bridge_text_number(
       SseDeserializer deserializer);
 
   @protected
@@ -4256,6 +4289,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeDuck sse_decode_bridge_duck(SseDeserializer deserializer);
+
+  @protected
+  BridgeDynamicKind sse_decode_bridge_dynamic_kind(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeDynamicSide sse_decode_bridge_dynamic_side(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeEaseDirection sse_decode_bridge_ease_direction(
+      SseDeserializer deserializer);
 
   @protected
   BridgeEffectInfo sse_decode_bridge_effect_info(SseDeserializer deserializer);
@@ -5288,6 +5333,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId sse_decode_bridge_shot_id(SseDeserializer deserializer);
 
   @protected
+  BridgeShownText sse_decode_bridge_shown_text(SseDeserializer deserializer);
+
+  @protected
   BridgeSideInterp sse_decode_bridge_side_interp(SseDeserializer deserializer);
 
   @protected
@@ -5436,6 +5484,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextKeys sse_decode_bridge_text_keys(SseDeserializer deserializer);
+
+  @protected
+  BridgeTextNumber sse_decode_bridge_text_number(SseDeserializer deserializer);
 
   @protected
   BridgeTextStyle sse_decode_bridge_text_style(SseDeserializer deserializer);
@@ -6693,6 +6744,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeTextNumber? sse_decode_opt_box_autoadd_bridge_text_number(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeTrackFailure? sse_decode_opt_box_autoadd_bridge_track_failure(
       SseDeserializer deserializer);
 
@@ -7081,6 +7136,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeDuck self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_dynamic_side(
+      BridgeDynamicSide self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_effect_instance_info(
       BridgeEffectInstanceInfo self, SseSerializer serializer);
 
@@ -7443,6 +7502,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_text_keys(
       BridgeTextKeys self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_text_number(
+      BridgeTextNumber self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_text_style(
@@ -7931,6 +7994,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void sse_encode_bridge_duck(BridgeDuck self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_dynamic_kind(
+      BridgeDynamicKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_dynamic_side(
+      BridgeDynamicSide self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_ease_direction(
+      BridgeEaseDirection self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_effect_info(
@@ -9083,6 +9158,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_bridge_shot_id(BridgeShotId self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_shown_text(
+      BridgeShownText self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_side_interp(
       BridgeSideInterp self, SseSerializer serializer);
 
@@ -9243,6 +9322,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_text_keys(
       BridgeTextKeys self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_text_number(
+      BridgeTextNumber self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_text_style(
@@ -10526,6 +10609,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_text_keys(
       BridgeTextKeys? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_text_number(
+      BridgeTextNumber? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_track_failure(

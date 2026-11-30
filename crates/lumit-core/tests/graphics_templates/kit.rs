@@ -101,6 +101,7 @@ pub fn kit() -> Kit {
         text: "Hello".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 72.0,
         fill: LinearColour([1.0; 4]),
         path: None,

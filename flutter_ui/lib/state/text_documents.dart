@@ -75,6 +75,7 @@ extension TextDocumentCopy on BridgeTextDocument {
         text: text ?? this.text,
         expression: expression ?? this.expression,
         keys: clearKeys ? null : keys,
+        number: number,
         size: size ?? this.size,
         fill: fill ?? this.fill,
         path: clearPath ? null : (path ?? this.path),

@@ -45,6 +45,7 @@ pub fn build(media: &RefMedia) -> Result<(Document, Uuid), String> {
                 text: "Lumit reference comp".into(),
                 expression: None,
                 keys: None,
+                number: None,
                 size: 96.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,

@@ -497,12 +497,13 @@ impl Clip {
         if keys.len() < 2 {
             return None;
         }
+        let keys = &*crate::anim::dynamic::baked(keys);
         // Through `resolved_side`, so an automatic tangent reads as the speed
         // its neighbours give it rather than as the ease it is remembering.
         let side = |s: SideInterp, chord: f64| match s {
             SideInterp::Bezier { speed, .. } => speed,
             SideInterp::Hold => 0.0,
-            SideInterp::Linear | SideInterp::Auto { .. } => chord,
+            SideInterp::Linear | SideInterp::Auto { .. } | SideInterp::Dynamic(_) => chord,
         };
         let mut out = Vec::with_capacity((keys.len() - 1) * 2);
         for i in 0..keys.len() - 1 {

@@ -1703,7 +1703,7 @@ impl Realiser<'_> {
             // Only an offset a flow consumer asked for is measured. An Echo
             // or a plugin reads the neighbour picture and nothing more. A
             // field measured on the other side of the frame is turned round.
-            if let Some((under, want)) = *measure {
+            for &(under, want) in measure {
                 if let Some(field) = self.field_to(now, &then, under != *offset, want) {
                     fields.push((under, field));
                 }

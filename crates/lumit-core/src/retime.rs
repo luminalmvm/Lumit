@@ -729,6 +729,7 @@ impl Retime {
     /// times; returns None otherwise (caller keeps its store).
     pub fn from_source_keyframes(keys: &[crate::anim::Keyframe]) -> Option<Self> {
         use crate::anim::SideInterp;
+        let keys = &*crate::anim::dynamic::baked(keys);
         if keys.len() < 2 || keys[0].time != Rational::ZERO {
             return None;
         }

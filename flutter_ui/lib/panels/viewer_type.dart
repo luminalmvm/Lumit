@@ -920,6 +920,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       }
     }();
     if (document == null) return;
+    if (document.number != null) {
+      widget.uiState.setSelection([layer]);
+      return;
+    }
     // Keyed words are typed at the playhead: the edit opens on the word shown
     // there, and the preview and the write treat it as the layer's own words.
     final keyed = document.keys != null;

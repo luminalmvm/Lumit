@@ -6,6 +6,7 @@
 import '../api.dart';
 import '../frb_generated.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 import 'text_keys.dart';
@@ -855,6 +856,7 @@ class BridgeTextDocument {
   /// restores what was typed.
   final String? expression;
   final BridgeTextKeys? keys;
+  final BridgeTextNumber? number;
 
   /// Pixel size at natural scale.
   final double size;
@@ -882,6 +884,7 @@ class BridgeTextDocument {
     required this.text,
     this.expression,
     this.keys,
+    this.number,
     required this.size,
     required this.fill,
     this.path,
@@ -896,6 +899,7 @@ class BridgeTextDocument {
       text.hashCode ^
       expression.hashCode ^
       keys.hashCode ^
+      number.hashCode ^
       size.hashCode ^
       fill.hashCode ^
       path.hashCode ^
@@ -912,6 +916,7 @@ class BridgeTextDocument {
           text == other.text &&
           expression == other.expression &&
           keys == other.keys &&
+          number == other.number &&
           size == other.size &&
           fill == other.fill &&
           path == other.path &&

@@ -20,6 +20,9 @@ import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
+
+import 'dynamic_ease.dart';
 
 /// A rational time as plain seconds — the evaluation domain (docs/14 §2:
 /// authoritative times stay rational; evaluation converts once).
@@ -298,6 +301,9 @@ double evaluateKeys(List<BridgeKeyframe> keys, double t) {
   final dt = t2 - t1;
   if (dt <= 0) return a.value;
   if (a.interpOut is BridgeSideInterp_Hold) return a.value;
+  if (a.interpOut case BridgeSideInterp_Dynamic(:final field0)) {
+    return a.value + (b.value - a.value) * dynamicShape(field0, (t - t1) / dt);
+  }
   if (a.interpOut is BridgeSideInterp_Linear &&
       b.interpIn is BridgeSideInterp_Linear) {
     return a.value + (b.value - a.value) * ((t - t1) / dt);
@@ -335,6 +341,10 @@ double speedInSpan(List<BridgeKeyframe> keys, int i, double t) {
   final dt = rationalSeconds(b.time) - rationalSeconds(a.time);
   if (dt <= 0) return 0;
   if (a.interpOut is BridgeSideInterp_Hold) return 0;
+  if (a.interpOut case BridgeSideInterp_Dynamic(:final field0)) {
+    final u = (t - rationalSeconds(a.time)) / dt;
+    return (b.value - a.value) / dt * dynamicSlope(field0, u);
+  }
   if (a.interpOut is BridgeSideInterp_Linear &&
       b.interpIn is BridgeSideInterp_Linear) {
     return (b.value - a.value) / dt;
@@ -376,7 +386,10 @@ double sideAccelerationAtKey(List<BridgeKeyframe> keys, int index,
 CubicSpan? _shapedSpan(List<BridgeKeyframe> keys, int i) {
   final a = keys[i], b = keys[i + 1];
   if (rationalSeconds(b.time) <= rationalSeconds(a.time)) return null;
-  if (a.interpOut is BridgeSideInterp_Hold) return null;
+  if (a.interpOut is BridgeSideInterp_Hold ||
+      a.interpOut is BridgeSideInterp_Dynamic) {
+    return null;
+  }
   if (a.interpOut is BridgeSideInterp_Linear &&
       b.interpIn is BridgeSideInterp_Linear) {
     return null;
@@ -398,7 +411,11 @@ double? influenceForAcceleration(List<BridgeKeyframe> keys, int index,
   if (span < 0 || span + 1 >= keys.length) return null;
   final a = keys[span], b = keys[span + 1];
   final dt = rationalSeconds(b.time) - rationalSeconds(a.time);
-  if (dt <= 0 || a.interpOut is BridgeSideInterp_Hold) return null;
+  if (dt <= 0 ||
+      a.interpOut is BridgeSideInterp_Hold ||
+      a.interpOut is BridgeSideInterp_Dynamic) {
+    return null;
+  }
   final chord = (b.value - a.value) / dt;
   final (s1, r1) =
       sideParams(a.interpOut, chord, _autoOf(keys, span, isOut: true));
@@ -428,7 +445,11 @@ BridgeSideInterp? sideForAcceleration(List<BridgeKeyframe> keys, int index,
   if (span < 0 || span + 1 >= keys.length) return null;
   final a = keys[span], b = keys[span + 1];
   final dt = rationalSeconds(b.time) - rationalSeconds(a.time);
-  if (dt <= 0 || a.interpOut is BridgeSideInterp_Hold) return null;
+  if (dt <= 0 ||
+      a.interpOut is BridgeSideInterp_Hold ||
+      a.interpOut is BridgeSideInterp_Dynamic) {
+    return null;
+  }
   final chord = (b.value - a.value) / dt;
   final (s1, r1) =
       sideParams(a.interpOut, chord, _autoOf(keys, span, isOut: true));
@@ -707,6 +728,9 @@ double sideSpeedAtKey(List<BridgeKeyframe> keys, int index,
   if (dt <= 0) return 0;
   if (a.interpOut is BridgeSideInterp_Hold) return 0;
   final chord = (b.value - a.value) / dt;
+  if (a.interpOut case BridgeSideInterp_Dynamic(:final field0)) {
+    return chord * dynamicSlope(field0, isOut ? 0 : 1);
+  }
   final side = isOut ? key.interpOut : key.interpIn;
   return switch (side) {
     BridgeSideInterp_Bezier(:final field0) => field0.speed,
@@ -742,12 +766,14 @@ class KeyEase {
   final double? inInfluence;
   final double? outSpeed;
   final double? outInfluence;
+  final BridgeDynamicSide? outDynamic;
 
   const KeyEase({
     this.inSpeed,
     this.inInfluence,
     this.outSpeed,
     this.outInfluence,
+    this.outDynamic,
   });
 
   bool get hasIn => inSpeed != null || inInfluence != null;
@@ -759,10 +785,14 @@ class KeyEase {
         inInfluence: other.inInfluence ?? inInfluence,
         outSpeed: other.outSpeed ?? outSpeed,
         outInfluence: other.outInfluence ?? outInfluence,
+        outDynamic: other.outDynamic ?? outDynamic,
       );
 
   KeyEase side({required bool isOut}) => isOut
-      ? KeyEase(outSpeed: outSpeed, outInfluence: outInfluence)
+      ? KeyEase(
+          outSpeed: outSpeed,
+          outInfluence: outInfluence,
+          outDynamic: outDynamic)
       : KeyEase(inSpeed: inSpeed, inInfluence: inInfluence);
 
   @override
@@ -771,10 +801,12 @@ class KeyEase {
       other.inSpeed == inSpeed &&
       other.inInfluence == inInfluence &&
       other.outSpeed == outSpeed &&
-      other.outInfluence == outInfluence;
+      other.outInfluence == outInfluence &&
+      other.outDynamic == outDynamic;
 
   @override
-  int get hashCode => Object.hash(inSpeed, inInfluence, outSpeed, outInfluence);
+  int get hashCode =>
+      Object.hash(inSpeed, inInfluence, outSpeed, outInfluence, outDynamic);
 
   @override
   String toString() =>
@@ -785,14 +817,25 @@ class KeyEase {
 /// side resolved against its neighbours. An end key has one side only.
 KeyEase keyEaseOf(List<BridgeKeyframe> keys, int index) {
   final key = keys[index];
-  final hasIn = index > 0;
+  final hasIn = index > 0 && !spanIsDynamic(keys, index, isOut: false);
   final hasOut = index + 1 < keys.length;
+  final out = key.interpOut;
+  final eased = hasOut && out is! BridgeSideInterp_Dynamic;
   return KeyEase(
     inSpeed: hasIn ? sideSpeedAtKey(keys, index, isOut: false) : null,
     inInfluence: hasIn ? sideInfluence(key.interpIn) : null,
-    outSpeed: hasOut ? sideSpeedAtKey(keys, index, isOut: true) : null,
-    outInfluence: hasOut ? sideInfluence(key.interpOut) : null,
+    outSpeed: eased ? sideSpeedAtKey(keys, index, isOut: true) : null,
+    outInfluence: eased ? sideInfluence(out) : null,
+    outDynamic: hasOut && out is BridgeSideInterp_Dynamic ? out.field0 : null,
   );
+}
+
+bool spanIsDynamic(List<BridgeKeyframe> keys, int index,
+    {required bool isOut}) {
+  final first = isOut ? index : index - 1;
+  return first >= 0 &&
+      first + 1 < keys.length &&
+      keys[first].interpOut is BridgeSideInterp_Dynamic;
 }
 
 /// `keys[index]` with the numbers in [ease] written onto it.
@@ -807,7 +850,10 @@ BridgeKeyframe keyWithEase(List<BridgeKeyframe> keys, int index, KeyEase ease) {
   final key = keys[index];
   BridgeSideInterp side(bool isOut, double? speed, double? influence) {
     final was = isOut ? key.interpOut : key.interpIn;
-    if (speed == null && influence == null) return was;
+    if (speed == null && influence == null ||
+        spanIsDynamic(keys, index, isOut: isOut)) {
+      return was;
+    }
     return BridgeSideInterp.bezier(BridgeBezierSide(
       speed: speed ?? sideSpeedAtKey(keys, index, isOut: isOut),
       influence: (influence ?? sideInfluence(was))
@@ -820,7 +866,9 @@ BridgeKeyframe keyWithEase(List<BridgeKeyframe> keys, int index, KeyEase ease) {
     time: key.time,
     value: key.value,
     interpIn: side(false, ease.inSpeed, ease.inInfluence),
-    interpOut: side(true, ease.outSpeed, ease.outInfluence),
+    interpOut: ease.outDynamic == null
+        ? side(true, ease.outSpeed, ease.outInfluence)
+        : BridgeSideInterp.dynamic_(ease.outDynamic!),
   );
 }
 
@@ -957,6 +1005,15 @@ const double maxInfluence = 10.0;
       for (var s = 0; s <= 64; s++) {
         grow(evaluateKeys(keys, t0 + (t1 - t0) * s / 64));
       }
+      for (var i = 0; i + 1 < keys.length; i++) {
+        if (keys[i].interpOut is! BridgeSideInterp_Dynamic) continue;
+        final a = rationalSeconds(keys[i].time);
+        final b = rationalSeconds(keys[i + 1].time);
+        for (var s = 1; s < 48; s++) {
+          final t = a + (b - a) * s / 48;
+          if (t >= t0 && t <= t1) grow(evaluateKeys(keys, t));
+        }
+      }
     }
   }
   if (lo > hi) return (0, 1);
@@ -1041,8 +1098,17 @@ String easeToText(BridgeSideInterp side) => switch (side) {
       BridgeSideInterp_Auto(:final field0) =>
         '${field0.clamped ? 'clamp' : 'auto'}'
             '(${_number(field0.speed)},${_number(field0.influence)})',
+      BridgeSideInterp_Dynamic(:final field0) => '${field0.kind.name}'
+          '(${_directionText[field0.direction]},'
+          '${_number(field0.amplitude)},${_number(field0.period)})',
       _ => 'linear',
     };
+
+const _directionText = {
+  BridgeEaseDirection.in_: 'in',
+  BridgeEaseDirection.out: 'out',
+  BridgeEaseDirection.inOut: 'in_out',
+};
 
 /// The easing a clipboard cell names, defaulting to linear for anything this
 /// build does not recognise — including a table from another editor, which
@@ -1063,6 +1129,21 @@ BridgeSideInterp easeFromText(String text) {
             BridgeBezierSide(speed: speed, influence: reach))
         : BridgeSideInterp.auto(BridgeAutoSide(
             clamped: name == 'clamp', speed: speed, influence: reach));
+  }
+  for (final kind in BridgeDynamicKind.values) {
+    if (!cell.startsWith('${kind.name}(') || !cell.endsWith(')')) continue;
+    final parts =
+        cell.substring(kind.name.length + 1, cell.length - 1).split(',');
+    if (parts.length != 3) break;
+    final direction = _directionText.entries
+        .where((e) => e.value == parts[0])
+        .firstOrNull
+        ?.key;
+    final amplitude = double.tryParse(parts[1]);
+    final period = double.tryParse(parts[2]);
+    if (direction == null || amplitude == null || period == null) break;
+    return BridgeSideInterp.dynamic_(BridgeDynamicSide(
+        kind: kind, direction: direction, amplitude: amplitude, period: period));
   }
   return const BridgeSideInterp.linear();
 }
@@ -1495,12 +1576,21 @@ List<BridgeKeyframe> reversedKeys(
   final sum =
       rationalSeconds(keys.first.time) + rationalSeconds(keys.last.time);
   return [
-    for (final key in keys.reversed)
+    for (var i = keys.length - 1; i >= 0; i--)
       BridgeKeyframe(
-        time: timeOf(sum - rationalSeconds(key.time)),
-        value: key.value,
-        interpIn: turnedSide(key.interpOut),
-        interpOut: turnedSide(key.interpIn),
+        time: timeOf(sum - rationalSeconds(keys[i].time)),
+        value: keys[i].value,
+        interpIn: switch (keys[i].interpOut) {
+          BridgeSideInterp_Dynamic() when i + 1 < keys.length =>
+            turnedSide(keys[i + 1].interpIn),
+          BridgeSideInterp_Dynamic() => const BridgeSideInterp.linear(),
+          final side => turnedSide(side),
+        },
+        interpOut: switch (i > 0 ? keys[i - 1].interpOut : null) {
+          BridgeSideInterp_Dynamic(:final field0) =>
+            BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
+          _ => turnedSide(keys[i].interpIn),
+        },
       ),
   ];
 }
@@ -1970,10 +2060,13 @@ BridgeKeyframe keyframeAmong(
       after = key;
     }
   }
+  final carried = before?.interpOut;
   return BridgeKeyframe(
     time: time,
     value: value,
-    interpIn: inheritedSide(before?.interpOut ?? after?.interpIn),
-    interpOut: inheritedSide(after?.interpIn ?? before?.interpOut),
+    interpIn: inheritedSide(carried ?? after?.interpIn),
+    interpOut: after != null && carried is BridgeSideInterp_Dynamic
+        ? carried
+        : inheritedSide(after?.interpIn ?? carried),
   );
 }

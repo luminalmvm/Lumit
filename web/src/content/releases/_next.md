@@ -17,3 +17,5 @@ section below, and when the release note is written the lines move into it.
 - Four or more Smooth drivers wired one into the next now all smooth, where those past the third did nothing. Whatever such a chain drives will move more calmly.
 - Audio level, Beat trigger, Audio spectrum and a duck now hear a retimed layer, Precomp or clip, which they read as silence. Whatever they drive will now follow that sound.
 - A graphics template copy whose Volume or audio effect control is keyed, or runs an expression, now plays it moving, where it held its first value. Its sound will change over the copy.
+- On an adjustment layer, Motion blur now works beside Datamosh or Denoise on the frames at a cut, where it did nothing, and Denoise beside Datamosh no longer averages in the shot before.
+- Footage in a node graph read or nested by another graph, or applied by a Node graph effect, now moves under Echo and the other effects that read other frames, where it held still.
