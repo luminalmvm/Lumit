@@ -28,6 +28,8 @@ use std::sync::Arc;
 /// not depend on.
 pub const AUDIO_BLOCK_FRAMES: usize = 512;
 
+const LIVE_RUN_IN: usize = 4;
+
 /// One opened rack, with its state. Fed one [`AUDIO_BLOCK_FRAMES`] block at
 /// a time, in order.
 pub trait RackStream: Send {
@@ -384,8 +386,12 @@ impl RackPuller {
             .stream
             .as_ref()
             .map_or((0, 0), |s| (s.latency() as usize, s.tail() as usize));
-        let preroll =
-            tail.min(self.rate as usize).div_ceil(AUDIO_BLOCK_FRAMES) * AUDIO_BLOCK_FRAMES;
+        let reach = if self.offline {
+            self.rate as usize
+        } else {
+            self.rate as usize / LIVE_RUN_IN
+        };
+        let preroll = tail.min(reach).div_ceil(AUDIO_BLOCK_FRAMES) * AUDIO_BLOCK_FRAMES;
         pull.latency = latency;
         pull.out.clear();
         pull.out_from = start - (preroll + latency) as i64;

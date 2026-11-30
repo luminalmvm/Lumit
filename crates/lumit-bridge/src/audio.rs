@@ -473,6 +473,7 @@ fn heard(st: &AudioState) -> Option<(f64, bool)> {
 fn run_prepare(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64) {
     let mut exact = false;
     loop {
+        lumit_audio::hurry_this_thread(!exact);
         let rough = prepare_once(comp, &doc, seq, exact);
         let next = {
             let mut st = lock();

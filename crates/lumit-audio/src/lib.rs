@@ -204,6 +204,14 @@ const FILL_REST: std::time::Duration = std::time::Duration::from_millis(40);
 /// not push the playhead's own blocks out.
 const FILL_HOLD_MS: u64 = 2_000;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn hurry_this_thread(on: bool) {
+    priority::hurry(on);
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn hurry_this_thread(_on: bool) {}
+
 fn nanos() -> u64 {
     static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
     let start = START.get_or_init(web_time::Instant::now);
