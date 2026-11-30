@@ -5965,14 +5965,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                               entry.layer.internallayerId.toString()] = h),
                       sequenceBlanks: _sequenceBlanks(rows),
                       hScroll: _hLane,
-                      onClipPreview: (entry, clip, keys) =>
-                          comp.renderFrameWithClipRetime(
-                        frame: ui.playheadFrame.value,
-                        scale: 1.0,
-                        layer: entry.layer,
-                        clip: clip.id,
-                        retime: BridgeScalar.keyframed(keys),
-                      ),
                       summaries: _summaries,
                       waveformStyle: _waveformStyle,
                       fps: ui.model.fps,

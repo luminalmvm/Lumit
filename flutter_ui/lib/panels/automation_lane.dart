@@ -389,6 +389,7 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                           reading: reading,
                           speed: speed,
                           onChanged: (v) => _commitAt(scalar, v, frame),
+                          stageLive: false,
                           onChangeLive: _move,
                           onChangeEnd: (v) => _commitAt(scalar, v, frame),
                           onDragCancel: () {

@@ -20,6 +20,7 @@ pub(super) struct Staging {
 
 struct Stage {
     owner: ThreadId,
+    opened: u64,
     tick: Option<Vec<Op>>,
     ops: Arc<Vec<Op>>,
     seq: u64,
@@ -72,11 +73,13 @@ impl DocumentStore {
         match stage.as_mut() {
             Some(s) if s.owner == owner && !ended => s.tick = Some(Vec::new()),
             _ => {
+                let seq = self.staging.next();
                 *stage = Some(Stage {
                     owner,
+                    opened: seq,
                     tick: Some(Vec::new()),
                     ops: Arc::new(Vec::new()),
-                    seq: self.staging.next(),
+                    seq,
                     slots: Vec::new(),
                 })
             }
@@ -101,8 +104,8 @@ impl DocumentStore {
         stage.take().map(|_| self.staging.next())
     }
 
-    pub fn staging(&self) -> bool {
-        self.staging.stage.lock().is_some()
+    pub fn staging(&self) -> Option<u64> {
+        self.staging.stage.lock().as_ref().map(|s| s.opened)
     }
 
     pub fn staged(&self, fixup: Fixup, may_copy: bool) -> Option<(Arc<Document>, u64)> {

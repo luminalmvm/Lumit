@@ -7,6 +7,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import '../l10n/strings.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -88,6 +89,10 @@ class KeyLane extends StatefulWidget {
   /// rows this lane does not have.
   final ValueChanged<KeyStretch> onMoveKeys;
 
+  final void Function(KeyStretch moved)? onStageKeys;
+
+  final ProjectReference? project;
+
   final List<List<String>> Function()? staggerUnits;
   final VoidCallback onChanged;
 
@@ -110,6 +115,8 @@ class KeyLane extends StatefulWidget {
     required this.onSelectKey,
     required this.onKeyMenu,
     required this.onMoveKeys,
+    this.onStageKeys,
+    this.project,
     this.staggerUnits,
     required this.onChanged,
   });
@@ -213,6 +220,11 @@ class _KeyLaneState extends State<KeyLane> {
   void _dragBy(DragUpdateDetails d) {
     setState(() => _deltaPx += d.delta.dx);
     _publish();
+    final moved = widget.stretch.value;
+    final stage = widget.onStageKeys;
+    if (stage != null && moved != null) {
+      _tick.tick(widget.project, () => stage(moved));
+    }
     _pointer = Rect.fromCenter(center: d.globalPosition, width: 40, height: 0);
     _scrollToPointer();
   }
@@ -222,8 +234,11 @@ class _KeyLaneState extends State<KeyLane> {
     _stopScroll();
     _escape.dispose();
     _hoverIx.dispose();
+    _tick.cancel();
     super.dispose();
   }
+
+  final StagedEdit _tick = StagedEdit();
 
   /// The key nearest [dx], within the twelve-pixel grab the per-key slots
   /// give, or null on open ground. Binary search over [_xs].
@@ -377,6 +392,7 @@ class _KeyLaneState extends State<KeyLane> {
 
   void _abandon() {
     _stopScroll();
+    _tick.cancel();
     widget.stretch.value = null;
     if (!mounted) return;
     setState(() {
@@ -411,6 +427,7 @@ class _KeyLaneState extends State<KeyLane> {
     // A drag that stayed inside the frame it started on writes nothing — there
     // is no travel to apply, and an undo step for it would undo nothing.
     if (moved != null) widget.onMoveKeys(moved);
+    _tick.cancel();
   }
 
   @override

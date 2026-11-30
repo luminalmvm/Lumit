@@ -731,6 +731,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
             decimals: decimals,
             suffix: suffix,
             resetTo: resetTo,
+            stageLive: false,
             onChangeLive: (v) => previewText(ui, target, change(v.toDouble())),
             onChangeEnd: (v) => commitText(ui, target, change(v.toDouble())),
             onDragCancel: () => cancelTextPreview(ui, target),

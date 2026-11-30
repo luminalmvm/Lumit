@@ -159,7 +159,6 @@ extension _Inspector on _FlareWindowState {
             signed: signed,
             speed: counter ? 0.1 : span / 300,
             onChanged: (n) => _set(e, c, n),
-            onChangeLive: (n) => _set(e, c, n),
           ),
         );
     switch (c.edit) {

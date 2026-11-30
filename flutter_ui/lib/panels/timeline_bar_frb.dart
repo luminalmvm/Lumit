@@ -8,8 +8,10 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -482,10 +484,14 @@ class _BarState extends State<Bar> {
   void dispose() {
     widget.dragPreview.removeListener(_followSelectionDrag);
     _escape.dispose();
+    _tick.cancel();
     super.dispose();
   }
 
+  final StagedEdit _tick = StagedEdit();
+
   void _abandon() {
+    _tick.cancel();
     if (!mounted) return;
     setState(() {
       _delta = 0;
@@ -898,6 +904,14 @@ class _BarState extends State<Bar> {
                             }
                             _publishPreview();
                           });
+                          final write = _writeFor(inFrame, outFrame);
+                          if (write != null) {
+                            _tick.tick(
+                                ProjectReference(
+                                    internalid:
+                                        widget.entry.layer.internalprojectId),
+                                write);
+                          }
                         },
                   onHorizontalDragEnd: widget.razor || held
                       ? null
@@ -1242,6 +1256,27 @@ class _BarState extends State<Bar> {
   /// carried the whole selection is **still one**: a single
   /// `slide_layers` batch, not one `set_span` per layer.
   void _commit(int inFrame, int outFrame) {
+    final write = _writeFor(inFrame, outFrame);
+    setState(() {
+      _stretch = false;
+      _delta = 0;
+      _deltaPx = 0;
+      _grab = null;
+      _moving = null;
+      _movingIds = null;
+      _fanned = false;
+      _fan = null;
+      _caught = null;
+    });
+    widget.dragPreview.value = null;
+    if (write != null) {
+      write();
+      widget.onChanged();
+    }
+    _tick.cancel();
+  }
+
+  void Function()? _writeFor(int inFrame, int outFrame) {
     final grab = _grab;
     final moving = _moving;
     // Read before the gesture is cleared below: how far the pointer went, to
@@ -1263,27 +1298,13 @@ class _BarState extends State<Bar> {
     if (moving != null && !_fanned) delta = max(delta, -moving.minIn);
     final stretch = _stretch;
     final fan = _fanned ? _fan : null;
-    setState(() {
-      _stretch = false;
-      _delta = 0;
-      _deltaPx = 0;
-      _grab = null;
-      _moving = null;
-      _movingIds = null;
-      _fanned = false;
-      _fan = null;
-      _caught = null;
-    });
-    widget.dragPreview.value = null;
-    if (grab == null) return;
+    if (grab == null) return null;
 
     if (fan != null && moving != null) {
-      widget.comp.fanLayers(
-        layerIds: moving.layerIds,
-        deltas: [for (final id in moving.layerIds) fan['$id'] ?? 0],
-      );
-      widget.onChanged();
-      return;
+      return () => widget.comp.fanLayers(
+            layerIds: moving.layerIds,
+            deltas: [for (final id in moving.layerIds) fan['$id'] ?? 0],
+          );
     }
 
     // Sound may sit between two frames. With the setting off an Audio layer
@@ -1304,30 +1325,28 @@ class _BarState extends State<Bar> {
         ticks = -(past / fps * 48000).round();
       }
     }
-    if (delta == 0 && ticks == 0) return;
+    if (delta == 0 && ticks == 0) return null;
 
     if (stretch) {
       final grabbedIn = grab == BarGrab.trimIn;
-      try {
-        widget.entry.layer.stretchTo(
-          inPoint: widget.comp.timeOfFrame(
-              frame: grabbedIn ? inFrame + delta : inFrame),
-          outPoint: widget.comp.timeOfFrame(
-              frame: grabbedIn ? outFrame : outFrame + delta),
-        );
-      } catch (_) {}
-      widget.onChanged();
-      return;
+      return () {
+        try {
+          widget.entry.layer.stretchTo(
+            inPoint: widget.comp.timeOfFrame(
+                frame: grabbedIn ? inFrame + delta : inFrame),
+            outPoint: widget.comp.timeOfFrame(
+                frame: grabbedIn ? outFrame : outFrame + delta),
+          );
+        } catch (_) {}
+      };
     }
 
     if (grab == BarGrab.move && (moving != null || ticks != 0)) {
-      widget.comp.slideLayers(
-        layerIds: moving?.layerIds ?? [widget.entry.layer.internallayerId],
-        delta: delta,
-        nudgeTicks: ticks,
-      );
-      widget.onChanged();
-      return;
+      return () => widget.comp.slideLayers(
+            layerIds: moving?.layerIds ?? [widget.entry.layer.internallayerId],
+            delta: delta,
+            nudgeTicks: ticks,
+          );
     }
 
     final span = widget.entry.info.span;
@@ -1346,21 +1365,20 @@ class _BarState extends State<Bar> {
     }
     // A bar cannot be trimmed past itself; the op refuses it, and refusing here
     // first means the gesture simply stops rather than raising.
-    if (newOut <= newIn) return;
+    if (newOut <= newIn) return null;
 
-    widget.entry.layer.setSpan(
-      span: BridgeSpan(
-        inPoint: widget.comp.timeOfFrame(frame: newIn),
-        outPoint: widget.comp.timeOfFrame(frame: newOut),
-        startOffset: offsetShift == 0
-            ? span.startOffset
-            : widget.comp.timeOfFrame(
-                frame: widget.comp.frameAtTime(time: span.startOffset) +
-                    offsetShift,
-              ),
-      ),
-    );
-    widget.onChanged();
+    return () => widget.entry.layer.setSpan(
+          span: BridgeSpan(
+            inPoint: widget.comp.timeOfFrame(frame: newIn),
+            outPoint: widget.comp.timeOfFrame(frame: newOut),
+            startOffset: offsetShift == 0
+                ? span.startOffset
+                : widget.comp.timeOfFrame(
+                    frame: widget.comp.frameAtTime(time: span.startOffset) +
+                        offsetShift,
+                  ),
+          ),
+        );
   }
 }
 

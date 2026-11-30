@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../l10n/strings.dart';
 import '../../src/rust/api/project.dart' show ProjectReference;
 import '../../state/app_state.dart' show LumitState;
+import '../../state/staged_edit.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
 import '../time_readout.dart' show monoSlotWidth;
@@ -242,9 +243,9 @@ class DragValueField extends StatefulWidget {
   final VoidCallback? onChangeStart;
 
   /// Fired with the live value on every accumulated drag tick, when
-  /// supplied (a live-preview fast path, see [onChangeEnd]). Without it the
-  /// field shows the dragged number itself and nothing is written until the
-  /// drag ends.
+  /// supplied, for a row that echoes the number itself. Either way the
+  /// release's edit is staged on each tick, shown and heard but not written,
+  /// and committed once when the drag ends.
   final ValueChanged<num>? onChangeLive;
 
   /// Fired once, with the final value, when a drag ends (mouse-up). Falls
@@ -256,6 +257,10 @@ class DragValueField extends StatefulWidget {
   /// Fired when a drag is cancelled (a gesture cancel, or a released drag
   /// that never crossed one [speed] increment — so nothing was ever ticked).
   final VoidCallback? onDragCancel;
+
+  final bool stageLive;
+
+  final ValueChanged<num>? onStage;
 
   const DragValueField({
     super.key,
@@ -277,6 +282,8 @@ class DragValueField extends StatefulWidget {
     this.onChangeLive,
     this.onChangeEnd,
     this.onDragCancel,
+    this.stageLive = true,
+    this.onStage,
     this.setExpression,
     this.autofocus = false,
     this.onSubmitted,
@@ -320,6 +327,7 @@ class _DragValueFieldState extends State<DragValueField>
   /// The project while a drag holds an undo group open. A row that writes on
   /// every tick would otherwise leave one undo step per tick.
   ProjectReference? _group;
+  final StagedEdit _staged = StagedEdit();
 
   void _closeGroup() {
     _group?.endUndoGroup();
@@ -446,6 +454,7 @@ class _DragValueFieldState extends State<DragValueField>
     // The chip lives in the Overlay rather than under this field, so a field
     // disposed mid-drag would leave it on screen over whatever came next.
     _hideLadder();
+    _staged.cancel();
     _closeGroup();
     _refusal?.cancel();
     _factor.dispose();
@@ -776,10 +785,17 @@ class _DragValueFieldState extends State<DragValueField>
             _dragAccum = 0;
             _lastDragValue = next;
             final live = widget.onChangeLive;
-            if (live == null) {
-              setState(() {});
-            } else {
-              _edit(false, () => live(next));
+            setState(() {});
+            if (live != null) _edit(false, () => live(next));
+            if (widget.stageLive) {
+              final commit =
+                  widget.onStage ?? widget.onChangeEnd ?? widget.onChanged;
+              _staged.tick(
+                  _group,
+                  () => _edit(false, () {
+                        commit(next);
+                        live?.call(next);
+                      }));
             }
           }
         },
@@ -792,6 +808,7 @@ class _DragValueFieldState extends State<DragValueField>
             try {
               _edit(false, () => (widget.onChangeEnd ?? widget.onChanged)(v));
             } finally {
+              _staged.cancel();
               _closeGroup();
             }
           } else {
@@ -801,6 +818,7 @@ class _DragValueFieldState extends State<DragValueField>
             // is open the editor. Before this, a click that moved
             // at all did nothing, and value boxes felt like they swallowed
             // clicks.
+            _staged.cancel();
             _closeGroup();
             widget.onDragCancel?.call();
             _beginEdit();
@@ -810,6 +828,7 @@ class _DragValueFieldState extends State<DragValueField>
           _lastDragValue = null;
           _hideLadder();
           setState(() => _dragging = false);
+          _staged.cancel();
           widget.onDragCancel?.call();
           _closeGroup();
         },

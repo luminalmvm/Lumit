@@ -34,7 +34,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'viewer_gizmo.dart';
 import 'viewer_layer_map.dart';
@@ -232,11 +232,11 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   /// relative to where it started rather than to a document it is changing.
   LayerBox? _acting;
 
-  final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _tick = StagedEdit();
 
   @override
   void dispose() {
-    _throttle.cancel();
+    _tick.cancel();
     super.dispose();
   }
 
@@ -373,30 +373,21 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final at = _pointer;
     if (box == null || at == null) return;
     final anchor = _wantedAnchor(box, at);
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithTransformPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: box.layer,
-          transform:
-              transformPannedBehind(box, box.layer.getTransform(), anchor),
-        );
-      } catch (_) {
-        // A preview is a courtesy; the commit still lands.
-      }
-    });
+    _tick.tick(
+        Provider.of<LumitState>(context, listen: false).project,
+        () => setPannedBehind(box, anchor,
+            comp: widget.comp, frame: widget.uiState.playheadFrame.value));
   }
 
   void _onPanEnd() {
     final box = _acting;
     final at = _pointer;
-    _throttle.cancel();
     // One op for all four properties, so one drag is one undo step: the anchor
     // and the position are only meaningful together here — half of this edit
     // would move the picture, which is the one thing pan-behind promises not to
     // do.
     if (box != null && at != null && at != _downAt) _place(box, at);
+    _tick.cancel();
     setState(() {
       _acting = null;
       _downAt = null;

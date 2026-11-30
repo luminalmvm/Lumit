@@ -828,6 +828,7 @@ class _ExposureFieldState extends State<_ExposureField> {
         signed: true,
         resetTo: 0,
         onChanged: (v) => _commit(_snap(v)),
+        stageLive: false,
         onChangeLive: (v) {
           final stops = _snap(v);
           setState(() => _live = stops);

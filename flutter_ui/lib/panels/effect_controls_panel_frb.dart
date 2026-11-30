@@ -31,8 +31,8 @@
 // **How an edit reaches the document.** `getEffects` hands back a *staged* copy
 // of the stack, `setValue` edits that copy, and `LayerReference.setEffects`
 // commits the whole list as one `SetLayerEffects` op. So a drag mutates the copy
-// and renders it through `renderFrameWithPreview` — which patches a clone of the
-// document engine-side — and only the release commits. A drag therefore costs
+// and stages that same `setEffects` on each tick — shown and heard, never
+// written — and only the release commits. A drag therefore costs
 // one undo entry rather than one per tick, which is the whole reason the staged
 // shape exists.
 
@@ -399,23 +399,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// The layer's stack as a Custom shader's home (docs/impl/custom-shader.md
   /// §3.2, CS3).
   ///
-  /// The live preview rides the drag path exactly as a parameter does
-  /// (`render_frame_with_preview`'s own words: "the live drag path, which
-  /// never touches the document").
+  /// The live preview is the staged write, exactly as a parameter's drag is:
+  /// shown and heard on each change, and written only when it is applied,
+  /// so the document never holds a value nobody chose.
   InstanceHome _shaderHome(LayerReference layer) {
-    final ui = context.read<LumitUiState>();
-    final comp = ui.selectedComp;
-    return InstanceHome.layer(
-      layer,
-      draw: comp == null
-          ? null
-          : (staged) => comp.renderFrameWithPreview(
-                frame: ui.playheadFrame.value,
-                scale: ui.viewerScale,
-                layer: layer,
-                effects: staged,
-              ),
-    );
+    return InstanceHome.layer(layer);
   }
 
   /// How many Action buttons have been pressed in this panel's life.

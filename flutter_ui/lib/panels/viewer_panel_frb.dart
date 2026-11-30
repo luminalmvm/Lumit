@@ -9,9 +9,9 @@
 // it is larger than the panel.
 //
 // **What the overlay does.** The selected layer gets a bounding box with a
-// centre handle. Dragging the handle moves the layer: the drag previews through
-// `renderFrameWithTransformPreview`, which patches a clone of the document
-// engine-side, and commits one `set_transform` pair on release. So dragging in
+// centre handle. Dragging the handle moves the layer: the drag stages the same
+// `set_transform` pair the release commits, shown and heard but never written,
+// and commits it once on release. So dragging in
 // the Viewer costs the same one undo step that dragging the number in Effect
 // controls does.
 //

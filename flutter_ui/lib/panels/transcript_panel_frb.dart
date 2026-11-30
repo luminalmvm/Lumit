@@ -1612,6 +1612,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                     speed: 0.01,
                     decimals: 1,
                     suffix: ' s',
+                    stageLive: false,
                     onChangeLive: (v) => set(() => pauseLive = v),
                     onChanged: (v) {
                       pauseLive = null;

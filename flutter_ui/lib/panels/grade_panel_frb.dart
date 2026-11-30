@@ -42,6 +42,7 @@ import '../state/template_controls.dart' show ControlRow;
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart' show hsvToRgb;
 import '../widgets/controls.dart';

@@ -63,6 +63,7 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/keymap.dart';
 import '../state/settings.dart';
+import '../state/staged_edit.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
@@ -409,6 +410,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escape.dispose();
+    _staged.cancel();
     _boundTools?.removeListener(_onToolChanged);
     _ui?.cutLinked.removeListener(_onToolChanged);
     _ui?.workspace.removeListener(_onToolChanged);
@@ -2163,6 +2165,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
   void _clearDrag() {
+    _staged.cancel();
     _press = null;
     _drag.value = null;
     _caught.value = null;
@@ -2243,14 +2246,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final end = clip.endFrame.toInt() + (head ? 0 : drag.shift);
       if (end <= start) return;
       try {
-        comp.renderFrameWithClipSpan(
-          frame: max(0, head ? start : end - 1),
-          scale: 1.0,
-          layer: _tracks[row].entry.layer,
-          clip: clip.id,
-          startFrame: start,
-          endFrame: end,
-        );
+        comp.renderStagedAt(frame: max(0, head ? start : end - 1));
         _edgeShown = true;
       } catch (_) {}
     });
@@ -2390,6 +2386,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _marquee.value = Rect.fromPoints(held.from, at);
     } else if (held.clip != null) {
       _showDrag(_press!);
+      _stageDrag(_press!);
     }
   }
 
@@ -2770,36 +2767,54 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// the links hold and the whole of it is one undo step. The engine decides
   /// what it will take, and says why when it will not.
   void _commit(CutDrag drag, {bool stretch = false}) {
+    final write = _cutWrite(drag, stretch: stretch);
+    final result = write == null ? null : _cut(write);
+    _staged.cancel();
+    if (result != null) _afterCut(result);
+  }
+
+  void _stageDrag(_Press held) => _staged.tick(
+      Provider.of<LumitState>(context, listen: false).project,
+      () => _cutWrite(_dragOf(held), stretch: held.stretch)?.call());
+
+  final StagedEdit _staged = StagedEdit();
+
+  BridgeCutResult Function()? _cutWrite(CutDrag drag, {bool stretch = false}) {
     final comp = _ui?.selectedComp;
-    if (comp == null) return;
-    if (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0) return;
+    if (comp == null) return null;
+    if (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0) return null;
     final pressed = _pressedClip(drag);
-    if (pressed == null) return;
+    if (pressed == null) return null;
     // A fade handle let go: the fade at that end is the length the handle
     // was dragged to, and none at all back at the corner.
     if (drag.fade case final into?) {
       final ui = _ui!;
       final fps = ui.model.fps;
       final frames = cutFadeFrames(pressed, fps, into: into, shift: drag.shift);
-      if (frames == cutFadeFrames(pressed, fps, into: into)) return;
-      _transition(ui, comp, pressed, endEdge: !into, frames: frames);
-      return;
+      if (frames == cutFadeFrames(pressed, fps, into: into)) return null;
+      return () => _named(
+          'Transition',
+          () => comp.cutTransition(
+                clip: pressed.id,
+                endEdge: !into,
+                frames: frames,
+                linked: _linked,
+              ));
     }
     final linked = _linked;
     // Shift on an edge: the clip plays faster or slower to fill its new
     // length.
     if (stretch && drag.grab != BarGrab.move) {
       final into = drag.grab == BarGrab.trimIn;
-      _afterCut(_cut(() => comp.cutStretch(
+      return () => comp.cutStretch(
             clip: pressed.id,
             startFrame: pressed.startFrame + (into ? drag.shift : 0),
             endFrame: pressed.endFrame + (into ? 0 : drag.shift),
             ripple: drag.tool == CutTool.ripple,
             linked: linked,
-          )));
-      return;
+          );
     }
-    final result = _cut(() => switch ((drag.tool, drag.grab)) {
+    return () => switch ((drag.tool, drag.grab)) {
           (CutTool.roll, _) => comp.cutRoll(
               clip: pressed.id,
               endEdge: drag.grab == BarGrab.trimOut,
@@ -2841,8 +2856,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               linked: linked,
               how: _how(sub: drag.sub, copy: _duplicating),
             ),
-        });
-    _afterCut(result);
+        };
   }
 
   /// The clip the press began on, which [_press] no longer holds once the
@@ -4806,13 +4820,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         return hit != null && _badgeAt(track, index, hit.clip, at) != null;
       },
       onTapped: _speedTaps.tap,
-      onPreview: (clip, keys) => comp.renderFrameWithClipRetime(
-        frame: ui.playheadFrame.value,
-        scale: 1.0,
-        layer: track.entry.layer,
-        clip: clip.id,
-        retime: BridgeScalar.keyframed(keys),
-      ),
       onChanged: () => _afterCut(BridgeCutResult.done),
     );
   }

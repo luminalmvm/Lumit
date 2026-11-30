@@ -48,7 +48,7 @@ import '../l10n/strings.dart';
 import '../state/copies.dart';
 import '../state/dock.dart' show Panel;
 import '../state/motion_paths.dart' show motionPathWith;
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import '../widgets/share_marks.dart';
 import '../shell/menu_bar_frb.dart' show menuEntriesFlyout;
@@ -2235,7 +2235,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// The claim this layer displaced to take Delete for path points.
   bool Function()? _priorDeleteClaim;
 
-  final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _tick = StagedEdit();
+
+  bool _staging = false;
+
+  void _changed() {
+    if (!_staging) widget.onChanged();
+  }
 
   final DoubleTap _taps = DoubleTap();
 
@@ -2342,7 +2348,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (widget.uiState.deleteClaim == _deleteClaim) {
       widget.uiState.deleteClaim = _priorDeleteClaim;
     }
-    _throttle.cancel();
+    _tick.cancel();
     super.dispose();
   }
 
@@ -3149,7 +3155,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             viewerRow(l10n.viewerMenuClosePath, () {
               try {
                 box.layer.setPathClosed(id: pathId, closed: !path.closed);
-                widget.onChanged();
+                _changed();
               } catch (_) {
               }
             }, close, id: 'viewer-path-close', ticked: path.closed),
@@ -3209,7 +3215,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           at: widget.comp
               .timeOfFrame(frame: widget.uiState.playheadFrame.value),
         );
-        widget.onChanged();
+        _changed();
       } else {
         final first = path.keyOf(0);
         _commitEdit((_) => (keyOf, was, closed) =>
@@ -3253,7 +3259,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               entry,
         ]);
       }
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -3272,7 +3278,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               entry,
         ]);
       }
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -3338,7 +3344,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           if (key.yIndex != null) without(tf.positionY, key.yIndex, key.y),
         ],
       );
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -3689,7 +3695,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       }
     });
-    widget.onChanged();
+    _changed();
   }
 
   /// Write new Positions, in composition pixels: one op a layer for both axes,
@@ -3735,7 +3741,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       },
     );
-    if (landed) widget.onChanged();
+    if (landed) _changed();
   }
 
   void _onPanStart(DragStartDetails details) {
@@ -3994,36 +4000,24 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       _delta += details.delta;
       _axisLocked = HardwareKeyboard.instance.isShiftPressed;
     });
-    switch (_drag) {
-      case _GizmoDrag.move:
-        _previewMove();
-      case _GizmoDrag.scale:
-        _previewScale();
-      case _GizmoDrag.rotate:
-        _previewRotate();
-      case _GizmoDrag.anchor:
-        _previewAnchor();
-      case _GizmoDrag.points:
-        _previewPoints();
-      case _GizmoDrag.turnPoints ||
-            _GizmoDrag.scalePoints ||
-            _GizmoDrag.movePoints:
-        _previewEdit(_boxEdit);
-      case _GizmoDrag.handle:
-        final edit = _handleEdit();
-        if (edit != null) _previewEdit((_) => edit);
-      case _GizmoDrag.feather:
-        _previewFeather();
-      case _GizmoDrag.motionKey:
-        _previewMotionKey();
-      case _GizmoDrag.axis3d:
-        _preview3d();
-      case _GizmoDrag.marquee || _GizmoDrag.none:
-        break;
-    }
+    if (_drag == _GizmoDrag.axis3d) _live3d();
+    if (_drag == _GizmoDrag.marquee || _drag == _GizmoDrag.none) return;
+    _tick.tick(Provider.of<LumitState>(context, listen: false).project, () {
+      _staging = true;
+      try {
+        _commitDrag();
+      } finally {
+        _staging = false;
+      }
+    });
   }
 
   void _onPanEnd() {
+    _commitDrag(release: true);
+    _onPanCancel();
+  }
+
+  void _commitDrag({bool release = false}) {
     switch (_drag) {
       case _GizmoDrag.move:
         _commitMove();
@@ -4038,7 +4032,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       case _GizmoDrag.turnPoints ||
             _GizmoDrag.scalePoints ||
             _GizmoDrag.movePoints:
-        _commitBoxDrag();
+        if (release) {
+          _commitBoxDrag();
+        } else {
+          final map = _boxMap();
+          if (map != null && _pointer != _origin) {
+            _commitEdit((box) => pointsMapped(box, _points, map));
+          }
+        }
       case _GizmoDrag.handle:
         final edit = _handleEdit();
         if (edit != null && _delta != Offset.zero) _commitEdit((_) => edit);
@@ -4047,17 +4048,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       case _GizmoDrag.motionKey:
         _commitMotionKey();
       case _GizmoDrag.marquee:
-        _commitMarquee();
+        if (release) _commitMarquee();
       case _GizmoDrag.axis3d:
         _commit3d();
       case _GizmoDrag.none:
         break;
     }
-    _onPanCancel();
   }
 
   void _onPanCancel() {
-    _throttle.cancel();
+    _tick.cancel();
     if (_drag == _GizmoDrag.axis3d) {
       widget.uiState.liveTransforms.value = const {};
     }
@@ -4079,45 +4079,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       _riders = const {};
       _onScreen = false;
     });
-  }
-
-  /// A live preview, but only for a single layer: the engine patches one
-  /// layer's transform into a clone of the document per request (the preview
-  /// path), so a set being dragged shows the picture move on release
-  /// instead. The boxes follow the pointer either way, which is what makes the
-  /// gesture readable.
-  void _previewMove() {
-    final selected = _selected;
-    if (selected.length != 1) return;
-    _throttle.request(() => _sendMovePreview(selected.single));
-  }
-
-  void _sendMovePreview(LayerBox box) {
-    final (x, y, z) = _movedPosition(box);
-    _sendPreview(box,
-        (tf) => transformWith(tf, positionX: x, positionY: y, positionZ: z));
-  }
-
-  /// Ask for the provisional picture, and never let a refusal end the gesture.
-  ///
-  /// A preview is a courtesy: the drag is the user's, and it must finish and
-  /// commit whatever the renderer is doing. Without this guard a machine with
-  /// no working render worker — no GPU adapter, a worker that has stopped —
-  /// threw out of the pointer handler and the drag died mid-stroke, taking the
-  /// commit with it. The bridge throws on any refusal (docs/TODO.md: a panic or
-  /// an error both arrive as a Dart throw), so the catch is deliberately broad.
-  void _sendPreview(
-      LayerBox box, BridgeTransform Function(BridgeTransform) patch) {
-    try {
-      widget.comp.renderFrameWithTransformPreview(
-        frame: widget.uiState.playheadFrame.value,
-        scale: widget.uiState.viewerScale,
-        layer: box.layer,
-        transform: patch(box.layer.getTransform()),
-      );
-    } catch (_) {
-      // The boxes still follow the pointer, and the commit still lands.
-    }
   }
 
   /// Where a dragged layer's Position lands: the magnet's travel, not the
@@ -4259,10 +4220,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             positionX: to.$1, positionY: to.$2, positionZ: to.$3),
       };
 
-  /// The boxes and the picture follow the drag: the boxes are rebuilt from
-  /// the provisional transforms, children included, and one layer moving
-  /// alone is previewed as every other drag previews.
-  void _preview3d() {
+  /// The boxes follow the drag: they are rebuilt from the provisional
+  /// transforms, children included, while the staged edit moves the picture.
+  void _live3d() {
     final moves = _moves3d();
     final live = {
       for (final (box, props, _, to) in moves)
@@ -4270,21 +4230,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     };
     if (live.isEmpty) return;
     widget.uiState.liveTransforms.value = live;
-    if (moves.length != 1) return;
-    final layer = moves.single.$1.layer;
-    final patched = live.values.single;
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithTransformPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: layer,
-          transform: patched,
-        );
-      } catch (_) {
-        // A preview is a courtesy; the move still lands.
-      }
-    });
   }
 
   /// One op a layer for the values the drag changed, the lot as one undo
@@ -4321,7 +4266,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       },
     );
-    if (landed) widget.onChanged();
+    if (landed) _changed();
   }
 
   List<String> _readout3d() {
@@ -4374,14 +4319,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     );
   }
 
-  void _previewScale() {
-    final box = _acting;
-    final scale = _scaleNow();
-    if (box == null || scale == null) return;
-    _throttle.request(() => _sendPreview(
-        box, (tf) => transformWith(tf, scaleX: scale.$1, scaleY: scale.$2)));
-  }
-
   void _commitScale() {
     final box = _acting;
     final scale = _scaleNow();
@@ -4400,7 +4337,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         keyed(box.transform?.scaleY, scale.$2),
       ],
     );
-    widget.onChanged();
+    _changed();
   }
 
   double? _rotationNow() {
@@ -4424,14 +4361,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     );
   }
 
-  void _previewRotate() {
-    final box = _acting;
-    final rotation = _rotationNow();
-    if (box == null || rotation == null) return;
-    _throttle.request(
-        () => _sendPreview(box, (tf) => transformWith(tf, rotation: rotation)));
-  }
-
   void _commitRotate() {
     final box = _acting;
     final rotation = _rotationNow();
@@ -4443,7 +4372,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             rotation,
             widget.comp,
             widget.uiState.playheadFrame.value));
-    widget.onChanged();
+    _changed();
   }
 
   /// Where the anchor is being dragged to, in layer space, with the same two
@@ -4458,16 +4387,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         lockFrom: started);
   }
 
-  void _previewAnchor() {
-    final box = _acting;
-    final anchor = _anchorNow();
-    if (box == null || anchor == null) return;
-    _throttle.request(() => _sendPreview(
-          box,
-          (tf) => transformPannedBehind(box, tf, anchor),
-        ));
-  }
-
   void _commitAnchor() {
     final box = _acting;
     final anchor = _anchorNow();
@@ -4477,7 +4396,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       // the one thing panning behind promises not to do.
       setPannedBehind(box, anchor,
           comp: widget.comp, frame: widget.uiState.playheadFrame.value);
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -4498,6 +4417,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// point added, removed or converted. [editFor] gives the edit in each
   /// layer's own terms.
   void _commitEdit(VertexEdit Function(LayerBox box) editFor) {
+    if (_staging) return _commitEditUngrouped(editFor);
     final project = Provider.of<LumitState>(context, listen: false).project;
     project?.beginUndoGroup();
     try {
@@ -4530,7 +4450,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // drag has just written a keyframe; the row that keyframe belongs to
           // is the one the author now wants to see, and without this the key
           // lands on a row nobody is looking at.
-          if (mask.pathKeys.isNotEmpty) {
+          if (mask.pathKeys.isNotEmpty && !_staging) {
             widget.uiState.requestSelectProperty(
               '${box.id}/masks/${mask.id}/${MaskValue.path.name}',
             );
@@ -4560,7 +4480,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // A keyed shape edit shows itself in the Timeline: the row
           // the new key belongs to is the one the author now wants to see.
           for (final item in contents.items) {
-            if (item.pathKeys.isEmpty) continue;
+            if (item.pathKeys.isEmpty || _staging) continue;
             widget.uiState.requestSelectProperty(
               '${box.id}/contents/${item.id}/${ShapeValue.path.name}',
             );
@@ -4571,60 +4491,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       }
     }
-    if (landed) widget.onChanged();
-  }
-
-  /// The picture under a point drag, while it is being dragged.
-  ///
-  /// A point drag used to show only its wireframe and leave the picture until
-  /// the release — the same "no room in the preview call" the transform drags
-  /// once had, and the reason a path edit was a guess until you let go. The
-  /// engine patches **one** layer's paths into a clone of the document per
-  /// request, so this previews a single layer, exactly as a move does.
-  void _previewPoints() => _previewEdit((box) =>
-      _pointsMoved(_points, pointDeltaIn(box, _delta, from: _origin)));
-
-  void _previewEdit(VertexEdit Function(LayerBox box) editFor) {
-    final touched = [
-      for (final box in _editablePointBoxes)
-        if (shapeContentsEdited(box, editFor(box)) != null ||
-            box.masks.any((m) => maskEdited(box, m, editFor(box)) != null))
-          box,
-    ];
-    if (touched.length != 1) return;
-    final box = touched.single;
-    _throttle.request(() => _sendEditPreview(box, editFor(box)));
-  }
-
-  void _sendEditPreview(LayerBox box, VertexEdit edit) {
-    final contents = shapeContentsEdited(box, edit);
-    try {
-      if (contents != null) {
-        // The engine moves the layer with the art's corner as the commit does,
-        // and seats a keyed path's picture itself. A position written here as
-        // well moved the picture twice when a key's top or left point moved.
-        widget.comp.renderFrameWithShapePreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: box.layer,
-          contents: contents,
-        );
-        return;
-      }
-      final masks = [
-        for (final mask in box.masks)
-          maskEdited(box, mask, edit) ?? mask,
-      ];
-      widget.comp.renderFrameWithMaskPreview(
-        frame: widget.uiState.playheadFrame.value,
-        scale: widget.uiState.viewerScale,
-        layer: box.layer,
-        masks: masks,
-      );
-    } catch (_) {
-      // A preview is a courtesy: the wireframe still follows the pointer and
-      // the commit still lands.
-    }
+    if (landed) _changed();
   }
 
   void _takeHandle(PathHandle handle, HandleLink link,
@@ -4736,7 +4603,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       }
     }
     setState(_points.clear);
-    if (landed) widget.onChanged();
+    if (landed) _changed();
     return landed;
   }
 
@@ -4787,26 +4654,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     return maskWithFeatherAt(f.mask, f.index, width);
   }
 
-  void _previewFeather() {
-    final f = _featherAt;
-    final mask = _featherNow();
-    if (f == null || mask == null) return;
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithMaskPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: f.box.layer,
-          masks: [
-            for (final m in f.box.masks) m.id == mask.id ? mask : m,
-          ],
-        );
-      } catch (_) {
-        // A preview is a courtesy, the release still lands.
-      }
-    });
-  }
-
   void _commitFeather() {
     final f = _featherAt;
     final mask = _featherNow();
@@ -4816,7 +4663,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         mask: mask,
         at: widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value),
       );
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -4890,16 +4737,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     return (key, (tf) => transformWithMotionHandle(tf, key, side, to, link));
   }
 
-  /// The picture under a key or handle drag: the frame on screen, rendered
-  /// with the curve as it would be. Where the playhead is outside the span the
-  /// drag changes, the engine hands back the frame it has.
-  void _previewMotionKey() {
-    final box = _acting;
-    final edit = _motionEdit();
-    if (box == null || edit == null) return;
-    _throttle.request(() => _sendPreview(box, edit.$2));
-  }
-
   /// Write the moved key or handle: one op for whichever axes have a key at
   /// that time, so one drag is one undo step, exactly as a move of a still
   /// layer is. The path follows the pointer meanwhile, through [_live].
@@ -4920,7 +4757,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           if (key.yIndex != null) tf.positionY,
         ],
       );
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }

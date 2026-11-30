@@ -25,11 +25,14 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeScalar_Keyframed, BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -264,6 +267,8 @@ class AudioClipStrip extends StatefulWidget {
   final void Function(BridgeClip clip, bool into, Offset at) onFadeMenu;
   final void Function(AudioClipEdit edit) onCommit;
 
+  final void Function(AudioClipEdit? edit)? onStage;
+
   final VoidCallback onChanged;
 
   /// The header's three controls. Null draws them without a gesture, which is
@@ -299,6 +304,7 @@ class AudioClipStrip extends StatefulWidget {
     required this.onMenu,
     required this.onFadeMenu,
     required this.onCommit,
+    this.onStage,
     required this.onChanged,
     this.onToggleFx,
     this.onAddEffect,
@@ -467,6 +473,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     _escape.begin(() {
       setState(() => _drag = null);
       _publish();
+      widget.onStage?.call(null);
     });
     _publish();
   }
@@ -491,6 +498,24 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     _pressedControl = false;
     setState(() => _drag = null);
     _publish();
+    widget.onStage?.call(null);
+    _gainTick.cancel();
+  }
+
+  final StagedEdit _gainTick = StagedEdit();
+
+  AudioClipEdit? _editOf(_ClipDrag held) {
+    if (!held.moved) return null;
+    final shift = _shiftOf(held);
+    if (shift == 0 && held.grab != BarGrab.move) return null;
+    return (
+      clip: held.clip,
+      grab: held.grab,
+      shift: shift,
+      sub: _subOf(held),
+      at: held.at,
+      stretch: held.stretch,
+    );
   }
 
   void _move(PointerMoveEvent event) {
@@ -506,6 +531,11 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           stretch: held.stretch,
         ));
     _publish();
+    final now = _drag;
+    if (now != null && !_pressedControl && !widget.razor) {
+      final edit = _editOf(now);
+      if (edit != null) widget.onStage?.call(edit);
+    }
   }
 
   void _up(PointerUpEvent event) {
@@ -527,18 +557,11 @@ class _AudioClipStripState extends State<AudioClipStrip> {
       }
       return;
     }
-    final shift = _shiftOf(held);
     // A trim that moved nothing is not an edit. A move that moved no frames
     // still is: it may have crossed on to another track.
-    if (shift == 0 && held.grab != BarGrab.move) return;
-    widget.onCommit((
-      clip: held.clip,
-      grab: held.grab,
-      shift: shift,
-      sub: _subOf(held),
-      at: held.at,
-      stretch: held.stretch,
-    ));
+    final edit = _editOf(held);
+    if (edit != null) widget.onCommit(edit);
+    widget.onStage?.call(null);
   }
 
   /// The pointer went down on a clip's gain line.
@@ -559,7 +582,10 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           grabbedAt: clip.gainDb,
           travelled: 0,
         ));
-    _escape.begin(() => setState(() => _gain = null));
+    _escape.begin(() {
+      setState(() => _gain = null);
+      _gainTick.cancel();
+    });
   }
 
   /// The band's own arithmetic read from [clipGainTopDb] down: the dB the drag
@@ -578,15 +604,20 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           grabbedAt: held.grabbedAt,
           travelled: travelled,
         ));
+    final layer = widget.track.entry.layer;
+    _gainTick.tick(ProjectReference(internalid: layer.internalprojectId),
+        () => layer.setClipGain(clip: UuidValue.fromString(held.clip), db: db));
   }
 
   void _gainUp(BridgeClip clip) {
     final held = _gain;
     final commit = _escape.end();
     setState(() => _gain = null);
-    if (held == null || !commit || held.db == held.grabbedAt) return;
-    widget.track.entry.layer.setClipGain(clip: clip.id, db: held.db);
-    widget.onChanged();
+    if (held != null && commit && held.db != held.grabbedAt) {
+      widget.track.entry.layer.setClipGain(clip: clip.id, db: held.db);
+      widget.onChanged();
+    }
+    _gainTick.cancel();
   }
 
   double _originOf(BridgeClip clip) {

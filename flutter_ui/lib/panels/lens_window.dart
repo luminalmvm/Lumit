@@ -504,8 +504,6 @@ class _LensWindowState extends State<_LensWindow> {
                 suffix: 'mm',
                 onChanged: (v) => _edit(BridgeLens(
                     name: lens.name, focalMm: v.toDouble(), rows: lens.rows)),
-                onChangeLive: (v) => _edit(BridgeLens(
-                    name: lens.name, focalMm: v.toDouble(), rows: lens.rows)),
               ),
             ),
           ]),
@@ -667,7 +665,6 @@ class _LensWindowState extends State<_LensWindow> {
           decimals: decimals,
           speed: 0.1,
           onChanged: (v) => _setRow(i, apply(v.toDouble())),
-          onChangeLive: (v) => _setRow(i, apply(v.toDouble())),
         );
     final count = _draft!.rows.length;
     return ViewerRightClick(

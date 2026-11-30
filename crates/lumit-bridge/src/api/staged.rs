@@ -3,7 +3,10 @@ use std::sync::Arc;
 use flutter_rust_bridge::frb;
 use lumit_core::store::DocumentStore;
 
-use crate::api::{project::ProjectReference, worker_thread::WorkerRequest, BridgeError};
+use crate::api::{
+    composition::CompositionReference, project::ProjectReference, worker_thread::WorkerRequest,
+    BridgeError,
+};
 
 impl ProjectReference {
     #[frb(sync)]
@@ -50,7 +53,14 @@ impl ProjectReference {
             return;
         };
         if let Some(sender) = &state.sender {
-            let _ = sender.send(WorkerRequest::RenderStaged);
+            let _ = sender.send(WorkerRequest::RenderStaged(None));
         }
+    }
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn render_staged_at(&self, frame: u64) -> Result<(), BridgeError> {
+        self.dispatch(WorkerRequest::RenderStaged(Some(frame)))
     }
 }

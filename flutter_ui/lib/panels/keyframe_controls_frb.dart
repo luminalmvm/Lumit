@@ -224,6 +224,10 @@ class KeyedValueField extends StatefulWidget {
   /// does. Returns whether it planted one.
   final bool Function()? onStart;
 
+  final VoidCallback? onEnd;
+
+  final ValueChanged<double>? onStage;
+
   const KeyedValueField({
     super.key,
     required this.fieldKey,
@@ -231,6 +235,8 @@ class KeyedValueField extends StatefulWidget {
     required this.onCommit,
     this.onLive,
     this.onStart,
+    this.onEnd,
+    this.onStage,
     this.min = -1000000,
     this.max = 1000000,
     this.speed = 1,
@@ -256,6 +262,7 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
 
   void _commit(num value) {
     setState(() => _staged = null);
+    widget.onEnd?.call();
     try {
       _ordinary(() => widget.onCommit(value.toDouble()));
     } finally {
@@ -286,8 +293,11 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
           _ordinary(() => widget.onLive?.call(v.toDouble()));
         },
         onChangeEnd: _commit,
+        onStage: (v) =>
+            _ordinary(() => (widget.onStage ?? widget.onCommit)(v.toDouble())),
         onDragCancel: () {
           setState(() => _staged = null);
+          widget.onEnd?.call();
           _planted = false;
         },
       );

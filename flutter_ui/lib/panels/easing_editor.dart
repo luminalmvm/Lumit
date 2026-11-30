@@ -746,10 +746,6 @@ class _EasingEditorState extends State<EasingEditor>
                 _show(next(v.toDouble()));
                 _applyIfLive();
               },
-              onChangeLive: (v) {
-                _show(next(v.toDouble()));
-                _applyIfLive();
-              },
             ),
           ),
         );

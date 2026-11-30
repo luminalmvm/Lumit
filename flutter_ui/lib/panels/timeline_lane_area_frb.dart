@@ -178,10 +178,6 @@ class LayerArea extends StatelessWidget {
 
   final void Function(BridgeLayerEntry entry, double height)? onGraphHeight;
 
-  final void Function(
-          BridgeLayerEntry entry, BridgeClip clip, List<BridgeKeyframe> keys)?
-      onClipPreview;
-
   /// The lane's horizontal scroll, so an open view's axis labels can sit at
   /// the window's edge rather than at the start of time.
   final ScrollController? hScroll;
@@ -338,7 +334,6 @@ class LayerArea extends StatelessWidget {
     this.onGraphHeight,
     this.sequenceBlanks = const [],
     this.hScroll,
-    this.onClipPreview,
     required this.summaries,
     required this.waveformStyle,
     required this.fps,
@@ -489,20 +484,20 @@ class LayerArea extends StatelessWidget {
   /// rows and layers, and a lane knows only its own — the same reason the
   /// block stretch commits here.
   void _moveHeldKeys(KeyStretch moved) {
-    if (commitKeyGesture(
-      places: _selectedKeyPlaces(),
-      moved: moved,
-      whole: magnet &&
-          !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
-      fpsNum: fpsNum,
-      fpsDen: fpsDen,
-      project: project,
-      comp: comp,
-    )) {
-      onChanged();
-    }
+    if (_writeHeldKeys(moved)) onChanged();
   }
+
+  bool _writeHeldKeys(KeyStretch moved) => commitKeyGesture(
+        places: _selectedKeyPlaces(),
+        moved: moved,
+        whole: magnet &&
+            !snapSuspended(
+                controlPressed: HardwareKeyboard.instance.isControlPressed),
+        fpsNum: fpsNum,
+        fpsDen: fpsDen,
+        project: project,
+        comp: comp,
+      );
 
   /// Every **selected** key, with where it sits: the one walk the block box,
   /// its badge, the stretch commit, Reverse and Stagger all read.
@@ -784,6 +779,8 @@ class LayerArea extends StatelessWidget {
                                   stretch: stretch,
                                   magnet: magnet,
                                   onMove: _moveHeldKeys,
+                                  onStage: _writeHeldKeys,
+                                  project: project,
                                   staggerUnits: _staggerUnits,
                                 ),
                               ),
@@ -1036,9 +1033,6 @@ class LayerArea extends StatelessWidget {
                                               sequenceClipExtra,
                                           onGraphHeight: (h) => onGraphHeight
                                               ?.call(rows[i].entry, h),
-                                          onPreview: (clip, keys) =>
-                                              onClipPreview?.call(
-                                                  rows[i].entry, clip, keys),
                                           onChanged: onChanged,
                                         ),
                                       // One lane per fold-out row the outline shows,
@@ -1442,6 +1436,8 @@ class LayerArea extends StatelessWidget {
         onKeyMenu: (index, position) => onKeyMenu('$rowId#$index', position),
         onSelectKey: (index, additive) => _selectKey('$rowId#$index', additive),
         onMoveKeys: _moveHeldKeys,
+        onStageKeys: _writeHeldKeys,
+        project: project,
         staggerUnits: _staggerUnits,
         onChanged: onChanged,
       ),

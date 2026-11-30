@@ -2,7 +2,6 @@ use std::sync::mpsc::Receiver;
 
 use crate::api::composition::BridgePlaybackMode;
 use flutter_rust_bridge::frb;
-use lumit_core::model::EffectInstance;
 use lumit_render::headless::HeadlessRenderer;
 
 // The quality policy is v0's, shared rather than copied: two implementations of
@@ -2029,8 +2028,7 @@ pub enum WorkerRequest {
     #[cfg(windows)]
     ResolveFrame(resolve::Request),
     RenderComp(RenderCompRequest),
-    RenderCompWithPreview(RenderCompRequestWithPreview),
-    RenderStaged,
+    RenderStaged(Option<u64>),
     TraceScope(RenderScopeRequest),
     /// Read the pixels under the dropper (docs/07 §6.1).
     SamplePixels(SamplePixelsRequest),
@@ -2899,65 +2897,6 @@ pub struct SamplePixelsRequest {
 /// transport (a 1080p frame is 8 MiB, and 8.8 ms in the codec).
 #[frb(ignore)]
 pub const MAX_WINDOW: u32 = 129;
-
-#[frb(ignore)]
-pub struct RenderCompRequestWithPreview {
-    pub comp: CompositionReference,
-    pub frame: u64,
-    pub scale: f32,
-    /// The layer every field below one is about. `None` on a node graph's
-    /// preview, which has no layer to be about: a node graph holds boxes
-    /// instead of layers, and `graph_instances` is the only field it sets.
-    pub layer: Option<LayerReference>,
-    /// The comp graph's **Fx boxes**, while one of their numbers is being
-    /// dragged. Exactly `drivers`' reason, on the other canvas: a box's value
-    /// is one op per drag, not one per tick. Patched onto the clone by id
-    /// before any layer is looked up, the wires and the layout being the
-    /// document's.
-    pub graph_instances: Option<Vec<EffectInstance>>,
-    pub effects: Option<Vec<EffectInstance>>,
-    /// The layer's driver graph **nodes**, while one of their numbers is being
-    /// dragged. Exactly `effects`' reason, for the other half of the
-    /// layer's parameters: a driver's value is one op per drag, not one per
-    /// tick, and a driven parameter is the thing the picture is following — so
-    /// without this the picture does not move until the pointer is let go. The
-    /// wires, the layout and the badges are not staged: a drag on a number
-    /// changes none of them.
-    pub drivers: Option<Vec<EffectInstance>>,
-    pub transform: Option<crate::api::layer::BridgeTransform>,
-    /// A text layer's document, while it is being typed. The Type tool
-    /// writes the layer once, when the edit ends; this is what keeps the
-    /// picture in step in the meantime without an undo step per keystroke.
-    pub text: Option<crate::api::assets::BridgeTextDocument>,
-    /// A layer's whole paint list, while one of its strokes is being dragged.
-    /// The same reason as `text` above: a stroke's opacity is one op
-    /// per drag, not one per tick, so the picture is kept in step by previewing
-    /// rather than by writing.
-    pub paint: Option<Vec<crate::api::layer::BridgeStroke>>,
-    /// One clip's retime map, while its envelope point is being dragged.
-    /// The same reason as `text` and `paint`: a re-speed is one op
-    /// per drag, not one per tick, and a retime decides *which frame* is
-    /// decoded — so without this the picture simply does not move until the
-    /// pointer is let go, which is the one edit where watching it matters
-    /// most.
-    pub clip_retime: Option<(Uuid, crate::api::effect::BridgeScalar)>,
-    /// One clip's edges as comp frames, while one of them is being dragged,
-    /// so the Viewer shows the frame at the edge.
-    pub clip_span: Option<(Uuid, i64, i64)>,
-    pub solid: Option<(crate::api::assets::BridgeColourRgba, bool)>,
-    /// The layer's own Retime map, while a key of it is being dragged
-    /// in the graph editor. Exactly `clip_retime`'s reason, for the property
-    /// rather than a clip: the map decides which source frame is decoded, so
-    /// the drag cannot ride the retained pixels and the provisional map has to
-    /// reach the render plan.
-    pub retime: Option<crate::api::effect::BridgeScalar>,
-    /// A shape layer's whole art list, while one of its items is being dragged.
-    /// The same reason as `paint` above.
-    pub contents: Option<Vec<crate::api::shape::BridgeShapeEntry>>,
-    /// A layer's whole mask list, while one of them is being dragged.
-    /// The same reason as `paint` and `contents` above.
-    pub masks: Option<Vec<crate::api::layer::BridgeMask>>,
-}
 
 /// The way into the render worker. Each send also turns over the epochs of
 /// the work it replaces, so a render the worker is part way through can see it
@@ -3842,15 +3781,16 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
 
     // Render ahead while the ring has room and frames remain.
     if playback.ring.len() < playback.capacity() {
-        let (document, revision) = {
+        let store = {
             let Ok(document) = state.project.state() else {
                 return;
             };
             let Ok(document) = document.read() else {
                 return;
             };
-            document.store.snapshot_and_revision()
+            std::sync::Arc::clone(&document.store)
         };
+        let (document, revision) = staged::playing(&store);
         // An edit landed while the run was going. The frames banked ahead
         // were made from the document as it was, so all but the one about to
         // go out are made again: the edit is on screen a frame later, not a
@@ -4559,17 +4499,7 @@ fn handle_requests(
                     Ok(())
                 }
                 WorkerRequest::TraceScope(req) => trace_scope(req, state, stream),
-                WorkerRequest::RenderCompWithPreview(req) => {
-                    let watch = vec![state.epochs.lane(PREVIEW_LANE).token()];
-                    let settle = vec![state.epochs.lane(state.active_view()).token()];
-                    let epochs = state.epochs.clone();
-                    let turn =
-                        crate::lanes::Lanes::begin(&epochs.stops, PREVIEW_LANE, watch, settle);
-                    let out = render_comp_with_preview(req, state, stream);
-                    crate::lanes::Lanes::end(&epochs.stops, turn);
-                    out
-                }
-                WorkerRequest::RenderStaged => staged::render(state, stream),
+                WorkerRequest::RenderStaged(at) => staged::render(state, stream, at),
                 WorkerRequest::Play(req) => start_playback(req, state),
                 WorkerRequest::StopPlayback => {
                     state.playback = None;
@@ -4689,9 +4619,7 @@ fn classify_request(r: &WorkerRequest) -> DrainClass {
         // whichever view was latched, and a drag fronts the view it is in
         // before it stages anything (docs/impl/multi-viewer.md §2.1). So the
         // whole preview lane collapses together, as it always did.
-        WorkerRequest::RenderCompWithPreview(_) | WorkerRequest::RenderStaged => {
-            DrainClass::PictureNewestWins(PREVIEW_LANE)
-        }
+        WorkerRequest::RenderStaged(_) => DrainClass::PictureNewestWins(PREVIEW_LANE),
     }
 }
 
@@ -4868,297 +4796,8 @@ fn render_comp(
     Ok(())
 }
 
-/// Replace a text layer's document with the one being typed.
-///
-/// Only a text layer has a document to replace; anything else is a preview from
-/// a layer that changed kind under the tool, and is ignored rather than failing
-/// the frame — a provisional picture is never worth taking the worker down for.
-#[frb(ignore)]
-fn apply_text_preview(
-    kind: &mut lumit_core::model::LayerKind,
-    document: crate::api::assets::BridgeTextDocument,
-    offset: lumit_core::time::Rational,
-) -> (f64, f64) {
-    if let lumit_core::model::LayerKind::Text { document: existing } = kind {
-        // Through the one conversion, so the typing preview carries the
-        // expression and applies the same "an empty box is no expression"
-        // rule as a committed write. Rebuilding the document by hand here
-        // dropped the expression, so a preview frame of an expression-driven
-        // caption fell back to the typed words mid-keystroke.
-        // Keys the seam cannot read are a preview nobody can draw, so the
-        // layer keeps the document it has rather than the frame failing.
-        if let Ok(mut written) = crate::api::assets::text_document_of(document, offset) {
-            let shift = lumit_text::restyle::shift(existing, &written);
-            // The preview leaves captions as they are, as the committed write does.
-            written.captions = existing.captions.clone();
-            *existing = written;
-            return shift;
-        }
-    }
-    (0.0, 0.0)
-}
-
-/// Render a frame under effect values the user is still dragging.
-///
-/// The effect stack is patched on a *clone* of the snapshot, so a drag never
-/// touches the document — no commit, no undo entry, no journal write.
-///
-/// Note this is a *different* idiom from the v0 bridge's `preview_effect_param`
-/// (ABI 12), which keeps a persistent overlay in `Bridge::preview` and replays
-/// `Op::SetLayerEffects` over it. Here the whole effect list rides along with the
-/// render request instead. Worth converging on one of the two when this path is
-/// finished.
-/// The clip of a Sequence layer a staged list belongs to, read off the ids as
-/// the styles are: the clip whose own stack holds the list's first effect.
-fn staged_clip<'a>(
-    layer: &'a mut lumit_core::model::Layer,
-    staged: &[lumit_core::model::EffectInstance],
-) -> Option<&'a mut lumit_core::sequence::Clip> {
-    let first = staged.first()?.id;
-    let lumit_core::model::LayerKind::Sequence { clips } = &mut layer.kind else {
-        return None;
-    };
-    clips
-        .iter_mut()
-        .find(|c| c.effects.iter().any(|e| e.id == first))
-}
-
-fn render_comp_with_preview(
-    req: RenderCompRequestWithPreview,
-    state: &mut WorkerState,
-    stream: &mut WorkerResponseStream,
-) -> Result<(), BridgeError> {
-    let mut document = {
-        let document = state.project.state()?;
-        let document = document.read().map_err(|_| BridgeError::ReadFailed)?;
-        (*document.store.snapshot()).clone()
-    };
-
-    // Which of the layer's instance lists a staged effect list belongs to is a
-    // question about the document, so it is asked before the clone is borrowed
-    // mutably. A placed graph's Inputs answer to `is_graph_inputs`, the one
-    // rule the commit uses, so a drag and its mouse-up cannot land in
-    // different places.
-    let staged_graph_inputs = match (&req.layer, &req.effects) {
-        (Some(layer_ref), Some(staged)) => staged.first().is_some_and(|first| {
-            document
-                .comp(layer_ref.comp_id)
-                .and_then(|c| c.layers.iter().find(|l| l.id == layer_ref.layer_id))
-                .is_some_and(|layer| crate::api::layer::is_graph_inputs(&document, layer, first))
-        }),
-        _ => false,
-    };
-
-    // A grade group's list is the document's, not the layer's.
-    let staged_effects = req
-        .effects
-        .filter(|staged| !lumit_core::grade::groups::stage(&mut document, staged));
-
-    if let (Some(layer), Some((colour, all))) = (&req.layer, req.solid) {
-        crate::api::layer_solid::stage_solid(&mut document, layer, colour, all);
-    }
-
-    let comp = document
-        .comp_mut(req.layer.map_or(req.comp.id, |l| l.comp_id))
-        .ok_or(BridgeError::InvalidComp)?;
-
-    // The graph's boxes first, before any layer is looked up: a node graph has
-    // none. Substituted by id, so a box the drag does not name keeps what the
-    // document gave it.
-    if let (Some(staged), Some(graph)) = (req.graph_instances, comp.graph.as_mut()) {
-        for node in &mut graph.nodes {
-            let lumit_core::comp_graph::GraphNode::Fx(instance) = node else {
-                continue;
-            };
-            if let Some(replacement) = staged.iter().find(|i| i.id == instance.id) {
-                *instance = replacement.clone();
-            }
-        }
-    }
-
-    let Some(layer_ref) = req.layer else {
-        crate::realtime::draft_flares(&mut document);
-        let document = std::sync::Arc::new(document);
-        return publish_preview(state, stream, &req.comp, req.frame, req.scale, document);
-    };
-    let index = comp
-        .layers
-        .iter()
-        .position(|i| i.id == layer_ref.layer_id)
-        .ok_or(BridgeError::InvalidLayer)?;
-
-    if let Some(effects) = staged_effects {
-        // **Which list this is, read off the ids** (docs/impl/layer-styles.md
-        // §5). What is dragged arrives as one whole list, and the layer says which.
-        let layer = &mut comp.layers[index];
-        if let Some(first) = effects
-            .first()
-            .filter(|f| lumit_core::fx::effects::template::comp_of(f).is_some())
-        {
-            // A copy of a graphics template: the rows that moved are the
-            // copy's own from here, as the commit will store them, on the
-            // clip they belong to or on the layer.
-            let first = first.clone();
-            match crate::api::template::copy::clip_of_inputs(layer, &first) {
-                Some(id) => {
-                    if let lumit_core::model::LayerKind::Sequence { clips } = &mut layer.kind {
-                        if let Some(clip) = clips.iter_mut().find(|c| c.id == id) {
-                            let before = clip.inputs.take();
-                            clip.inputs =
-                                crate::api::template::copy::stored(first, before.as_ref());
-                        }
-                    }
-                }
-                None => {
-                    let before = layer.graph_inputs.take();
-                    layer.graph_inputs = crate::api::template::copy::stored(first, before.as_ref());
-                }
-            }
-        } else if staged_graph_inputs {
-            // A placed graph's Inputs are one instance, staged as a list of
-            // one (docs/impl/node-graph-comp.md §5.3).
-            layer.graph_inputs = effects.into_iter().next();
-        } else if effects
-            .first()
-            .is_some_and(|f| layer.styles.iter().any(|s| s.id == f.id))
-        {
-            layer.styles = effects;
-        } else if lumit_render::model_material::owns(layer, &effects) {
-            crate::api::place::stage_rows(comp, index, effects);
-        } else if lumit_render::model_motion::owns(layer, &effects) {
-            lumit_render::model_motion::stage(&*layer_ref.snapshot()?, layer, &effects);
-        } else if let Some(clip) = staged_clip(layer, &effects) {
-            clip.effects = effects;
-        } else {
-            layer.effects = effects;
-        }
-    }
-    if let Some(drivers) = req.drivers {
-        // The nodes only: the wires are the document's, and a driver whose
-        // number is being dragged is still wired exactly where it was.
-        comp.layers[index].graph.nodes = drivers;
-    }
-    if let Some(document) = req.text {
-        let layer = &mut comp.layers[index];
-        let offset = layer.start_offset.0;
-        // A restyle moves the anchor when it is written, so the preview moves
-        // it too and the words don't jump as the drag ends.
-        let shift = apply_text_preview(&mut layer.kind, document, offset);
-        crate::api::assets::shift_property(&mut layer.transform.anchor_x, shift.0);
-        crate::api::assets::shift_property(&mut layer.transform.anchor_y, shift.1);
-    }
-    if let Some(paint) = req.paint {
-        // Keys cross the seam on the comp clock, so the layer's own
-        // zero comes back off on the way in, exactly as the retime below does.
-        let offset = comp.layers[index].start_offset.0;
-        comp.layers[index].paint = paint
-            .into_iter()
-            .map(|s| s.write_at(offset))
-            .collect::<Result<Vec<_>, _>>()?;
-    }
-    if let Some(map) = req.retime {
-        // Keys cross the seam on the comp clock, so the layer's own
-        // zero comes back off on the way in. A layer with no Retime is left
-        // alone rather than given one: a preview must not invent a state the
-        // document cannot be in.
-        let offset = comp.layers[index].start_offset.0;
-        if let (Ok(animation), Some(retime)) =
-            (map.animation_at(offset), comp.layers[index].retime.clone())
-        {
-            comp.layers[index].retime = Some(lumit_core::anim::Property {
-                animation,
-                extra: retime.extra,
-            });
-        }
-    }
-    if let Some((clip, map)) = req.clip_retime {
-        // Clip time, so no layer offset is applied on the way in.
-        if let Ok(animation) = map.animation_at(lumit_core::time::Rational::ZERO) {
-            if let lumit_core::model::LayerKind::Sequence { clips } = &mut comp.layers[index].kind {
-                if let Some(c) = clips.iter_mut().find(|c| c.id == clip) {
-                    c.retime = Some(lumit_core::anim::Property {
-                        animation,
-                        extra: serde_json::Map::new(),
-                    });
-                }
-            }
-        }
-    }
-    if let Some((clip, start, end)) = req.clip_span {
-        // The row's own zero comes off, then the same trim the commit makes.
-        let offset = comp.layers[index].start_offset.0;
-        let rate = comp.frame_rate;
-        let at = |f: i64| rate.time_of_frame(f).ok()?.0.checked_sub(offset).ok();
-        if let (Some(start), Some(end), lumit_core::model::LayerKind::Sequence { clips }) =
-            (at(start), at(end), &mut comp.layers[index].kind)
-        {
-            if let Some(c) = clips.iter_mut().find(|c| c.id == clip) {
-                if let Some(next) = crate::api::layer::trimmed(c, start, end) {
-                    *c = next;
-                }
-            }
-        }
-    }
-    if let Some(masks) = req.masks {
-        // The preview's masks are the layer's own, so they read on its clock.
-        let offset = comp.layers[index].start_offset.0;
-        let written: Result<Vec<_>, _> = masks.into_iter().map(|m| m.write(offset)).collect();
-        if let Ok(written) = written {
-            comp.layers[index].masks = written;
-        }
-    }
-    if let Some(items) = req.contents {
-        // Only a shape layer has art; a stale request against another kind
-        // renders the layer as it stands rather than failing the frame, which
-        // is the same courtesy `apply_text_preview` gives.
-        // The preview's art is the layer's own, so its trims read on the
-        // layer's clock, exactly as its masks do above.
-        let offset = comp.layers[index].start_offset.0;
-        // The frame being previewed, in composition time: a point drag on an
-        // item whose **shape** is keyed lands on the key sitting there, and the
-        // preview has to show it landing there rather than on the still path
-        // nothing reads (the same as a shape edit on a keyed mask).
-        let at = comp
-            .frame_rate
-            .time_of_frame(req.frame as i64)
-            .ok()
-            .map(|t| t.0);
-        let layer = &mut comp.layers[index];
-        if let lumit_core::model::LayerKind::Shape { contents } = &mut layer.kind {
-            if let Ok(written) = crate::api::shape::write_entries(&items, contents, offset, at) {
-                // The position follows the art's corner, as the commit's
-                // does, or a growing stroke slides the art while it is
-                // dragged and jumps back on release. The masks stay on the art.
-                let shift = lumit_core::shape::corner_shift(contents, &written);
-                *contents = written;
-                if let Some(masks) = lumit_core::shape::masks_on_art(&layer.masks, shift) {
-                    layer.masks = masks;
-                }
-                for (property, delta) in [
-                    (&mut layer.transform.position_x, shift.0),
-                    (&mut layer.transform.position_y, shift.1),
-                ] {
-                    if let lumit_core::anim::Animation::Static(value) = &mut property.animation {
-                        *value += delta;
-                    }
-                }
-            }
-        }
-    }
-    if let Some(transform) = &req.transform {
-        // The preview's keys arrive on the composition's clock like every other
-        // read; the layer's own offset carries them back.
-        transform.write_layer(&mut comp.layers[index])?;
-    }
-
-    crate::realtime::draft_flares(&mut document);
-    let document = std::sync::Arc::new(document);
-    publish_preview(state, stream, &req.comp, req.frame, req.scale, document)
-}
-
-/// Publish one provisional frame of `document`, which is a clone nobody
-/// committed. Apart from [`render_comp_with_preview`] so the node graph's arm
-/// and the layer's share it word for word.
+/// Publish one provisional frame of `document`, a staged copy nobody
+/// committed, which the stage hands over whole for every kind of drag.
 ///
 /// A drag is not playback, so EveryFrame: the adaptive tier learns from a
 /// dozen measured frames and a drag is over before it has finished, which is

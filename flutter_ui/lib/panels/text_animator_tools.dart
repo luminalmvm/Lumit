@@ -409,8 +409,6 @@ Widget animatorSettingControl(
         decimals: 0,
         onChanged: (v) =>
             put(selectorWith(s, seed: v.round().clamp(0, 99999).toInt())),
-        onChangeLive: (v) =>
-            put(selectorWith(s, seed: v.round().clamp(0, 99999).toInt())),
       );
   return switch (setting) {
     AnimatorSetting.selector => BareDropdown<BridgeSelectorKind>(

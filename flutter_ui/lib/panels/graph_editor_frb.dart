@@ -33,7 +33,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/state/preview_throttle.dart';
+import 'package:lumit_flutter/state/staged_edit.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
@@ -529,7 +529,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   final _keyTap = DoubleTap();
   String? _keyTapId;
 
-  final PreviewThrottle _preview = PreviewThrottle();
+  final StagedEdit _preview = StagedEdit();
 
   @override
   void initState() {
@@ -1601,12 +1601,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       ui.liveTransforms.value = {id: transform};
       _publishedLive = true;
     }
-    _preview.request(() => previewChannelEdits(
-          comp: widget.comp,
-          edits: edits,
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-        ));
+    _preview.tick(ProjectReference(internalid: widget.comp.internalproject),
+        () => commitChannelEdits(edits));
   }
 
   Offset _keyPoint(

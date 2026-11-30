@@ -17,7 +17,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry, menuEntriesFlyout;
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../theme/theme.dart';
@@ -51,7 +51,7 @@ class TextTarget {
 }
 
 mixin TextTargetState<T extends StatefulWidget> on State<T> {
-  final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _tick = StagedEdit();
 
   static BridgeTextStyle? _copiedStyle;
   static BridgeParagraphStyle? _copiedParagraph;
@@ -87,7 +87,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
 
   @override
   void dispose() {
-    _throttle.cancel();
+    _tick.cancel();
     super.dispose();
   }
 
@@ -140,42 +140,31 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
     final comp = ui.selectedComp;
     if (target.layers.isEmpty || comp == null) return;
     final layer = target.layers.first;
-    _throttle.request(() {
-      try {
-        ui.liveText.value = {layer.internallayerId: document};
-        comp.renderFrameWithTextPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: layer,
-          document: document,
-        );
-      } catch (_) {
-        // A preview is a courtesy, the edit carries on without it.
-      }
-    });
+    ui.liveText.value = {layer.internallayerId: document};
+    _tick.tick(Provider.of<LumitState>(context, listen: false).project,
+        () => _write(target, change));
   }
 
   void cancelTextPreview(LumitUiState ui, TextTarget target) {
-    _throttle.cancel();
+    _tick.cancel();
     setState(() => _staged = null);
     if (ui.liveText.value.isNotEmpty) ui.liveText.value = const {};
-    final comp = ui.selectedComp;
-    if (target.layers.isEmpty || comp == null) return;
-    try {
-      comp.renderFrameWithTextPreview(
-        frame: ui.playheadFrame.value,
-        scale: ui.viewerScale,
-        layer: target.layers.first,
-        document: target.held,
-      );
-    } catch (_) {
+  }
+
+  void _write(TextTarget target, TextChange change) {
+    for (final layer in target.layers) {
+      try {
+        final current = layer.getText();
+        if (current != null) layer.setText(document: change(current));
+      } catch (_) {
+        // A layer that went mid-gesture keeps nothing of it.
+      }
     }
   }
 
   /// Write [change] to every selected text layer as one undo step, or to the
   /// Type tool's options when none is selected.
   void commitText(LumitUiState ui, TextTarget target, TextChange change) {
-    _throttle.cancel();
     if (_staged != null) setState(() => _staged = null);
     if (ui.liveText.value.isNotEmpty) ui.liveText.value = const {};
     if (target.layers.isEmpty) {
@@ -186,21 +175,17 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
             fill: ToolColour(next.fill.r, next.fill.g, next.fill.b))
         ..textStyle = next.style
         ..paragraphStyle = next.paragraph;
+      _tick.cancel();
       return;
     }
     final project = Provider.of<LumitState>(context, listen: false).project;
     final group = target.layers.length > 1 && project != null;
     if (group) project.beginUndoGroup();
     try {
-      for (final layer in target.layers) {
-        try {
-          final current = layer.getText();
-          if (current != null) layer.setText(document: change(current));
-        } catch (_) {
-        }
-      }
+      _write(target, change);
     } finally {
       if (group) project.endUndoGroup();
+      _tick.cancel();
     }
     ui.model.refresh();
   }

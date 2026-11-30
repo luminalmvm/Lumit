@@ -6886,9 +6886,9 @@ impl LayerReference {
     /// undo step (docs/17 "commands down"), and the two frontends cannot drift
     /// apart on what an effect edit means.
     ///
-    /// Unlike v0 there is no drag overlay to discard here. The frb preview lives
-    /// in the render request (`CompositionReference::render_frame_with_preview`)
-    /// rather than in a field beside the document, so a failed edit cannot leave
+    /// Unlike v0 there is no drag overlay to discard here. A drag is staged on
+    /// the store (`ProjectReference::stage_arm`), never in a field beside the
+    /// document's own copy, so a failed edit cannot leave
     /// a stale staged value laid over later frames — the bug v0 had to clear the
     /// overlay at the top of `with_effects` to avoid.
     #[frb(ignore)]
@@ -7271,8 +7271,8 @@ impl LayerReference {
     }
 
     /// Commit a staged effect stack — the mouse-up for a gesture Dart has been
-    /// editing through `BridgeEffectInstance::set_value` and previewing through
-    /// `CompositionReference::render_frame_with_preview`. The whole drag becomes
+    /// editing through `BridgeEffectInstance::set_value` and staging through
+    /// this same call between `ProjectReference::stage_arm` and its disarm. The whole drag becomes
     /// one undo step, which is the entire point of staging (docs/17 ABI v12).
     ///
     /// Only parameter *values* may cross this way: the staged stack must still

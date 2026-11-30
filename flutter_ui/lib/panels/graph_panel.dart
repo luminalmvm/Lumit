@@ -65,7 +65,7 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import '../state/settings.dart' show InterfaceSettings;
 import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
@@ -1070,7 +1070,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// The same for a driver box, whose commit is `setGraph`.
   ({String key, Map<String, BridgeEffectValue> values})? _driverDrag;
-  final PreviewThrottle _driverPreview = PreviewThrottle();
+  final StagedEdit _driverPreview = StagedEdit();
 
   /// The layer's name, taken at the same moment, so the Source box can be
   /// headed without asking the model during a paint.
@@ -1680,18 +1680,11 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (ui == null || layer == null || comp == null) return;
     if (key.startsWith('driver:')) {
       setState(() => _driverDrag = (key: key, values: values));
-      _driverPreview.request(() {
-        try {
-          comp.renderFrameWithDriverPreview(
-            frame: ui.playheadFrame.value,
-            scale: ui.viewerScale,
-            layer: layer,
-            drivers: _driversWith(layer, info.id, values),
-          );
-        } catch (_) {
-          // The graph moved under the drag; the release re-reads.
-        }
-      });
+      _driverPreview.tick(
+          ProjectReference(internalid: layer.internalprojectId),
+          () => layer.setGraph(
+              drivers: _driversWith(layer, info.id, values),
+              wiring: layer.getGraph().wiring));
       return;
     }
     setState(() {
@@ -1711,14 +1704,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final frame = ui.playheadFrame.value;
     final home = driver
         ? InstanceHome.drivers(layer)
-        : InstanceHome.layer(layer,
-            draw: comp == null
-                ? null
-                : (staged) => comp.renderFrameWithPreview(
-                    frame: frame,
-                    scale: ui.viewerScale,
-                    layer: layer,
-                    effects: staged));
+        : InstanceHome.layer(layer);
     void applied() => ui.model.refresh();
     if (info.name == 'expression' &&
         editExpressionOn(

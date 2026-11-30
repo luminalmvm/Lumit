@@ -25,6 +25,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
@@ -46,7 +47,6 @@ class SpeedEnvelope extends StatefulWidget {
   final int fpsNum;
   final int fpsDen;
   final VoidCallback onChanged;
-  final void Function(BridgeClip clip, List<BridgeKeyframe> keys)? onPreview;
 
   /// Reports a click and answers whether it was the second of a double.
   final bool Function() onTapped;
@@ -72,7 +72,6 @@ class SpeedEnvelope extends StatefulWidget {
     required this.fpsNum,
     required this.fpsDen,
     required this.onChanged,
-    this.onPreview,
     required this.onTapped,
     this.onClip = false,
     this.shows,
@@ -112,6 +111,12 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   void initState() {
     super.initState();
     _probeRates();
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
   }
 
   @override
@@ -204,7 +209,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// moves both ends by the same amount.
   bool _segment = false;
 
-  bool _previewDue = false;
+  final StagedEdit _tick = StagedEdit();
 
   List<BridgeClip>? _clipList;
 
@@ -464,20 +469,13 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         dx: fine || _segment ? held.dx : held.dx + e.delta.dx,
                         fine: fine,
                       );
-                      // The picture follows the point. A retime decides *which*
-                      // frame is decoded, so this is the one drag where nothing
-                      // moves on screen until it is asked to. Once a frame at
-                      // most, with the latest keys.
-                      if (widget.onPreview != null && !_previewDue) {
-                        _previewDue = true;
-                        WidgetsBinding.instance.scheduleFrameCallback((_) {
-                          _previewDue = false;
-                          final now = _drag;
-                          if (mounted && now != null) {
-                            widget.onPreview?.call(now.clip, _shown(now.clip));
-                          }
-                        });
-                      }
+                      // The picture and the sound follow the point. A retime
+                      // decides *which* frame is decoded and what is heard, so
+                      // the gesture's own write is staged on every move.
+                      _tick.tick(
+                          Provider.of<LumitState>(context, listen: false)
+                              .project,
+                          () => _writeAll(_writesNow()));
                     }),
                     onPointerUp: (e) {
                       if (_secondary) {
@@ -501,6 +499,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       _downAt = null;
                     },
                     onPointerCancel: (_) => setState(() {
+                      _tick.cancel();
                       _drag = null;
                       _moving = false;
                       _frozen = null;
@@ -1014,8 +1013,17 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   }
 
   void _commit() {
+    final writes = _writesNow();
+    // Let go first, so a refused write never leaves the drag held.
+    setState(() => _drag = null);
+    final wrote = _writeAll(writes);
+    _tick.cancel();
+    if (wrote) widget.onChanged();
+  }
+
+  List<(BridgeClip, List<BridgeKeyframe>)> _writesNow() {
     final held = _drag;
-    if (held == null) return;
+    if (held == null) return const [];
     // Every clip the selection reaches into, not just the one under the
     // pointer: a box drawn across two clips moves the points in both.
     final touched = _shifting
@@ -1037,8 +1045,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
               : _withSpeed(clip, _keysOf(clip), held.index, held.speed),
         ),
     ];
-    // Let go first, so a refused write never leaves the drag held.
-    setState(() => _drag = null);
+    return writes;
+  }
+
+  bool _writeAll(List<(BridgeClip, List<BridgeKeyframe>)> writes) {
     var wrote = false;
     // One undo step for the whole gesture, however many clips it reached.
     asOneUndoStep(
@@ -1049,7 +1059,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         wrote = _put(clip, keys) || wrote;
       }
     });
-    if (wrote) widget.onChanged();
+    return wrote;
   }
 
   void _write(BridgeClip clip, List<BridgeKeyframe> keys) {

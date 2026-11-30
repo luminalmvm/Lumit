@@ -387,6 +387,7 @@ extension _PlayerColumn on _VectorWindowState {
           decimals: 0,
           resetTo: 0,
           onChanged: (f) => _seek(f.round(), stop: true),
+          stageLive: false,
           onChangeLive: (f) => _seek(f.round(), stop: true),
         ),
         Text(

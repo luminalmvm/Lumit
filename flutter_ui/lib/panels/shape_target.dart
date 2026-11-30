@@ -3,10 +3,12 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/comp_time.dart';
+import '../state/staged_edit.dart';
 import '../state/tools.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show ShapeValue, shapeItemWith, stillColour;
@@ -201,6 +203,7 @@ bool commitShapes(LumitState state, LumitUiState ui, List<ShapeTarget> targets,
     }
   } finally {
     group?.endUndoGroup();
+    _shapeTick.cancel();
   }
   if (!wrote) return false;
   state.notifyDocumentChanged();
@@ -208,21 +211,23 @@ bool commitShapes(LumitState state, LumitUiState ui, List<ShapeTarget> targets,
   return true;
 }
 
-void previewShapes(LumitUiState ui, ShapeTarget target, ShapeEdit? edit) {
+final StagedEdit _shapeTick = StagedEdit();
+
+void dropShapePreview() => _shapeTick.cancel();
+
+void previewShapes(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit? edit) {
   final comp = ui.selectedComp;
-  if (comp == null) return;
-  final frame = ui.playheadFrame.value;
-  try {
-    final contents = target.layer.getShapeContents();
-    comp.renderFrameWithShapePreview(
-      frame: frame,
-      scale: ui.viewerScale,
-      layer: target.layer,
-      contents: (edit == null
-              ? null
-              : editedContents(contents, target.items, edit, comp, frame)) ??
-          contents,
-    );
-  } catch (_) {
+  if (edit == null || comp == null || targets.isEmpty) {
+    _shapeTick.cancel();
+    return;
   }
+  final frame = ui.playheadFrame.value;
+  _shapeTick.tick(
+      ProjectReference(internalid: targets.first.layer.internalprojectId), () {
+    for (final target in targets) {
+      final next = editedContents(
+          target.layer.getShapeContents(), target.items, edit, comp, frame);
+      if (next != null) target.layer.setShapeContents(contents: next, at: null);
+    }
+  });
 }

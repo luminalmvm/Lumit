@@ -1,4 +1,8 @@
+use std::cell::Cell;
 use std::sync::Arc;
+
+use lumit_core::model::Document;
+use lumit_core::store::DocumentStore;
 
 use super::{
     publish_preview, render_comp, BridgePlaybackMode, RenderCompRequest, WorkerResponseStream,
@@ -6,14 +10,19 @@ use super::{
 };
 use crate::api::BridgeError;
 
+thread_local! {
+    static AT: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
+}
+
 pub(super) fn render(
     state: &mut WorkerState,
     stream: &mut WorkerResponseStream,
+    at: Option<u64>,
 ) -> Result<(), BridgeError> {
     if state.playback.is_some() {
         return Ok(());
     }
-    let Some((view, comp, frame, scale)) = state.last_shown.clone() else {
+    let Some((view, comp, shown, scale)) = state.last_shown.clone() else {
         return Ok(());
     };
     let store = {
@@ -21,11 +30,12 @@ pub(super) fn render(
         let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
         Arc::clone(&project.store)
     };
+    let opened = store.staging();
     let Some((document, _seq)) = store.staged(crate::realtime::draft_flares, true) else {
         let prefix = state.prefix;
         let request = RenderCompRequest {
             comp,
-            frame,
+            frame: shown,
             scale,
             mode: BridgePlaybackMode::EveryFrame,
             prefix,
@@ -33,6 +43,13 @@ pub(super) fn render(
             active: true,
         };
         return render_comp(request, state, stream);
+    };
+    if let (Some(opened), Some(at)) = (opened, at) {
+        AT.set(Some((opened, at)));
+    }
+    let frame = match AT.get() {
+        Some((held, at)) if Some(held) == opened => at,
+        _ => shown,
     };
     #[cfg(feature = "media")]
     crate::audio::staged::staged(&document, _seq);
@@ -43,4 +60,12 @@ pub(super) fn render(
     let out = publish_preview(state, stream, &comp, frame, scale, document);
     crate::lanes::Lanes::end(&epochs.stops, turn);
     out
+}
+
+pub(super) fn playing(store: &DocumentStore) -> (Arc<Document>, u64) {
+    let (committed, revision) = store.snapshot_and_revision();
+    match store.staged(crate::realtime::draft_flares, true) {
+        Some((document, seq)) => (document, revision ^ seq.rotate_left(32)),
+        None => (committed, revision),
+    }
 }

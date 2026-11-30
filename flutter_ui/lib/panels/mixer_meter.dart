@@ -580,7 +580,6 @@ class _DbWellState extends State<DbWell> {
                 max: 12,
                 decimals: 1,
                 onChanged: (v) => widget.onCommit(v.toDouble()),
-                onChangeLive: (v) => widget.onCommit(v.toDouble()),
                 onSubmitted: () => setState(() => _typing = false),
               ),
             )
