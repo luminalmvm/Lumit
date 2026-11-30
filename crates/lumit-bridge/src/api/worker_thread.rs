@@ -604,6 +604,7 @@ fn sync_caches(state: &mut WorkerState) {
     //
     // Non-blocking, and once a turn: it drains what has already finished.
     state.renderer.reclaim_gpu();
+    crate::framecache::real::follow(&mut state.renderer);
 
     // The driver's own accounting. The byte figures are Vulkan and D3D12 only
     // — Metal keeps none — so the live-object counts ride with them: those
@@ -3100,6 +3101,7 @@ fn build_viewer_renderer(
     }
     // No renderer means no Viewer, but the editor itself stays usable — the
     // worker just stops instead of taking the process down with it.
+    crate::framecache::real::note_floor();
     let mut renderer = match pool.parked.take() {
         Some(set) => HeadlessRenderer::reusing(set),
         None => {
@@ -3145,6 +3147,7 @@ fn build_viewer_renderer(
             renderer.unified_memory(),
         );
         renderer.set_memory_budgets(vram, ram);
+        crate::framecache::account::account_against(renderer.ledger());
         crate::framecache::size_to_machine(vram, ram, crate::api::system::free_memory_bytes());
     }
     // This is the *Viewer's* renderer, so a Lens flare's bake is made beside
@@ -3156,9 +3159,9 @@ fn build_viewer_renderer(
     renderer.set_deferred_flare_bakes(true);
     // A frame that can never fit the memory budget is not drawn here but
     // said ([`over_budget::tell`]). An export draws it anyway.
-    // Windows gives a card that shares the machine's memory a token figure of
-    // its own, so a budget from it, or from no figure, is not held to.
-    renderer.refuse_frames_over_budget(card != 0 && !(cfg!(windows) && renderer.unified_memory()));
+    // A budget from no figure is not held to. A card that shares the machine's
+    // memory is budgeted from that memory, so it is held to it.
+    renderer.refuse_frames_over_budget(card != 0 || renderer.unified_memory());
 
     // The two profiler sinks (docs/13 §7.1), installed for the session and fed
     // from inside a render — which is why they take a *clone* of the reply

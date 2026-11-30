@@ -45,6 +45,7 @@ mod budget;
 mod crop;
 mod faults;
 mod routes;
+mod shed;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

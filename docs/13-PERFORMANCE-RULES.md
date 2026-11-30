@@ -102,8 +102,12 @@ clones the whole document.
 
 One component owns memory. `lumit-budget` is the ledger.
 
-- Defaults: VRAM 70% of a dedicated card, 40% of RAM for shared-memory GPUs. RAM 60% for
-  caches, queues and buffers. Both can be changed in settings.
+- Defaults: VRAM 70% of a dedicated card. RAM 60% for caches, queues and buffers. A
+  shared-memory GPU takes 40% of RAM out of that 60%, never on top. Both can be changed in
+  settings.
+- The budgets cover the real figures, not only the ledger's: the process's memory above its
+  idle floor, and the card's own usage. What no reservation covers is read from the
+  platform's counters, held on the ledger, and caches give way to it.
 - Every renderer takes its ceilings from the machine, an export's own included.
 - Every frame-sized allocation registers its size, tier and owner. A request is granted or
   denied, and a deny starts the ladder.

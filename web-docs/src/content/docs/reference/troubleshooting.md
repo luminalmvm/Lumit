@@ -86,8 +86,8 @@ The need is counted from the composition's size at the preview resolution, with 
 each adjustment layer and each layer with motion blur. What Lumit may use is the **Graphics
 memory** budget under **Settings ▸ Preview and cache ▸ Resource governor**.
 
-The Viewer draws the frame on Windows with a graphics card that shares the computer's
-memory, and with a card that reports no memory figure. An export draws it too. See
+The Viewer draws the frame with a card that reports no memory figure. An export draws it
+too. See
 [Exporting](/use/export/#the-queue).
 
 ## Does exporting look the same as what I see in the Viewer?

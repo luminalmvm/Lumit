@@ -146,6 +146,8 @@ pub fn shared_vram_budget_for(physical_bytes: u64) -> u64 {
     physical_bytes.saturating_mul(40) / 100
 }
 
+pub const UNIFIED_CARD_FLOOR: u64 = 1 << 30;
+
 /// The pair of budgets a machine's own figures give, with the fallbacks applied
 /// where it would not answer (docs/13 §3).
 ///
@@ -173,17 +175,18 @@ pub fn shared_vram_budget_for(physical_bytes: u64) -> u64 {
 pub fn budgets_for(reported_vram: u64, physical_ram: u64, unified: bool) -> (u64, u64) {
     let ram = ram_budget_for(physical_ram);
     let card = vram_budget_for(reported_vram);
-    // On unified memory the share of the machine is a *ceiling* on the card's
-    // own figure rather than a replacement for it: Metal's
-    // `recommendedMaxWorkingSetSize` is already a share of the unified memory
-    // and is the better number of the two, so the cap only bites where the card
-    // reported something optimistic — or nothing at all, which is where it
-    // becomes the whole answer.
-    let vram = match (unified, shared_vram_budget_for(physical_ram)) {
-        (true, 0) => card,
-        (true, share) if card == 0 => share,
-        (true, share) => card.min(share),
-        (false, _) => card,
+    // On unified memory the card's share comes out of the memory share rather
+    // than on top of it, so the two together are what the machine can spare.
+    // The card's own figure is not used there: Windows reports a token
+    // carve-out for an integrated card, and Metal's working set is larger
+    // than the share anyway. The floor keeps 1080p drawable on a small
+    // machine, and never takes more than half the share.
+    let (vram, ram) = match (unified, shared_vram_budget_for(physical_ram)) {
+        (true, 0) | (false, _) => (card, ram),
+        (true, share) => {
+            let card = share.max(UNIFIED_CARD_FLOOR.min(ram / 2));
+            (card, ram.saturating_sub(card))
+        }
     };
     (
         if vram == 0 { DEFAULT_VRAM_BUDGET } else { vram },
@@ -221,6 +224,7 @@ struct Meter {
     used: AtomicU64,
     peak: AtomicU64,
     denials: AtomicU64,
+    outside: AtomicU64,
 }
 
 impl Meter {
@@ -230,6 +234,7 @@ impl Meter {
             used: AtomicU64::new(0),
             peak: AtomicU64::new(0),
             denials: AtomicU64::new(0),
+            outside: AtomicU64::new(0),
         }
     }
 
@@ -240,7 +245,10 @@ impl Meter {
     /// and one refusal, and a fetch-add would let both through and then have
     /// both discover it, by which point both have allocated.
     fn take(&self, bytes: u64) -> Result<(), (u64, u64)> {
-        let budget = self.budget.load(Ordering::Relaxed);
+        let budget = self
+            .budget
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.outside.load(Ordering::Relaxed));
         let mut used = self.used.load(Ordering::Relaxed);
         loop {
             let Some(next) = used.checked_add(bytes) else {
@@ -385,7 +393,26 @@ impl Ledger {
 
     #[must_use]
     pub fn free(&self, tier: Tier) -> u64 {
-        self.budget(tier).saturating_sub(self.used(tier))
+        self.budget(tier).saturating_sub(self.held(tier))
+    }
+
+    #[must_use]
+    pub fn outside(&self, tier: Tier) -> u64 {
+        self.meter(tier).outside.load(Ordering::Relaxed)
+    }
+
+    pub fn set_outside(&self, tier: Tier, bytes: u64) {
+        self.meter(tier).outside.store(bytes, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn held(&self, tier: Tier) -> u64 {
+        self.used(tier).saturating_add(self.outside(tier))
+    }
+
+    #[must_use]
+    pub fn spare(&self, tier: Tier) -> u64 {
+        (self.budget(tier).saturating_mul(85) / 100).saturating_sub(self.held(tier))
     }
 
     #[must_use]
@@ -426,7 +453,7 @@ impl Ledger {
     /// asking once per effect costs nothing measurable.
     #[must_use]
     pub fn pressure(&self, tier: Tier) -> Pressure {
-        let (used, budget) = (self.used(tier), self.budget(tier));
+        let (used, budget) = (self.held(tier), self.budget(tier));
         if budget == 0 {
             return Pressure::Full;
         }
@@ -458,7 +485,7 @@ impl Ledger {
 
     fn tier_snapshot(&self, tier: Tier) -> TierSnapshot {
         TierSnapshot {
-            used: self.used(tier),
+            used: self.held(tier),
             budget: self.budget(tier),
             peak: self.peak(tier),
             denials: self.denials(tier),
@@ -608,6 +635,18 @@ mod tests {
         assert!(
             small < DEFAULT_VRAM_BUDGET,
             "under the fallback, which on this card is the whole of it"
+        );
+
+        let (card, host) = budgets_for(512 << 20, 16 * GB, true);
+        assert_eq!(
+            card,
+            16 * GB * 40 / 100,
+            "a shared card takes 40% of the machine"
+        );
+        assert_eq!(
+            card + host,
+            16 * GB * 60 / 100,
+            "out of the 60%, not on top of it"
         );
     }
 

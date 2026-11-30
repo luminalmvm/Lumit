@@ -107,6 +107,7 @@ pub(crate) struct Cache {
     clock: u64,
     hits: u64,
     misses: u64,
+    account: account::Account,
 }
 
 impl Cache {
@@ -118,6 +119,7 @@ impl Cache {
             clock: 0,
             hits: 0,
             misses: 0,
+            account: account::Account::default(),
         }
     }
 
@@ -152,6 +154,9 @@ impl Cache {
             self.used = self.used.saturating_sub(old.bytes.len());
         }
         self.evict_until_fits(bytes);
+        if !self.account.takes(self.used, bytes) {
+            return;
+        }
         self.clock += 1;
         let clock = self.clock;
         self.map.insert(
@@ -162,10 +167,13 @@ impl Cache {
             },
         );
         self.used += bytes;
+        self.account.resync(self.used);
     }
 
     fn evict_until_fits(&mut self, incoming: usize) {
-        while !self.map.is_empty() && self.used + incoming > self.budget {
+        while !self.map.is_empty()
+            && (self.used + incoming > self.budget || !self.account.takes(self.used, incoming))
+        {
             let Some(oldest) = self
                 .map
                 .iter()
@@ -178,6 +186,7 @@ impl Cache {
                 self.used = self.used.saturating_sub(e.bytes.len());
             }
         }
+        self.account.resync(self.used);
     }
 
     fn set_budget(&mut self, budget: usize) {
@@ -201,6 +210,7 @@ impl Cache {
     fn clear(&mut self) {
         self.map.clear();
         self.used = 0;
+        self.account.resync(0);
     }
 
     /// `(used_bytes, budget_bytes, entries, hits, misses)`.
@@ -767,7 +777,9 @@ pub(crate) mod governor {
     }
 }
 
+pub(crate) mod account;
 pub(crate) mod gpu;
+pub(crate) mod real;
 
 pub(crate) mod disk {
     use std::path::{Path, PathBuf};
