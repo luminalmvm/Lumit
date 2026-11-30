@@ -27,6 +27,7 @@ import 'import.dart';
 import 'layer.dart';
 import 'mixer.dart';
 import 'model.dart';
+import 'model_patch.dart';
 import 'model_rows.dart';
 import 'multicam.dart';
 import 'orient.dart';
@@ -2157,6 +2158,10 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceGetModel(
         that: this,
       );
+
+  BridgeModelPatch getModelPatch({required int held}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceGetModelPatch(
+          that: this, held: held);
 
   /// This composition's **node graph**, whole, in one crossing
   /// (docs/impl/node-graph-comp.md §4.1): every box the canvas draws with its

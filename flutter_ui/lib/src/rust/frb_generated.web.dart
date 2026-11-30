@@ -54,6 +54,7 @@ import 'api/lens.dart';
 import 'api/library.dart';
 import 'api/mixer.dart';
 import 'api/model.dart';
+import 'api/model_patch.dart';
 import 'api/model_rows.dart';
 import 'api/multicam.dart';
 import 'api/multicam/grid.dart';
@@ -1456,6 +1457,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeModelPartPlace dco_decode_bridge_model_part_place(dynamic raw);
+
+  @protected
+  BridgeModelPatch dco_decode_bridge_model_patch(dynamic raw);
 
   @protected
   BridgeModelRows dco_decode_bridge_model_rows(dynamic raw);
@@ -4754,6 +4758,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeModelPartPlace sse_decode_bridge_model_part_place(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeModelPatch sse_decode_bridge_model_patch(SseDeserializer deserializer);
 
   @protected
   BridgeModelRows sse_decode_bridge_model_rows(SseDeserializer deserializer);
@@ -8474,6 +8481,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_model_part_place(
       BridgeModelPartPlace self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_model_patch(
+      BridgeModelPatch self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_model_rows(

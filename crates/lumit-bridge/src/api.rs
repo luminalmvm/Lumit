@@ -59,6 +59,7 @@ pub mod library;
 pub mod mask_clipboard;
 pub mod mixer;
 pub mod model;
+pub mod model_patch;
 pub mod model_rows;
 pub mod multicam;
 pub mod notes;

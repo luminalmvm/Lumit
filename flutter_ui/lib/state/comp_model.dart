@@ -219,7 +219,7 @@ class CompModel extends ChangeNotifier {
       if (revision == _revision && _model != null) return;
       // Asked before the model is, so a read landing between the two is seen.
       final reads = modelReads();
-      _model = comp.getModel();
+      _model = _patched(comp);
       _revision = revision;
       _whileReading(reads);
     } catch (_) {
@@ -229,7 +229,45 @@ class CompModel extends ChangeNotifier {
       // a comp that is still there.
       _model = null;
       _revision = null;
+      _token = 0;
     }
+  }
+
+  int _token = 0;
+
+  BridgeCompModel _patched(CompositionReference comp) {
+    final patch = comp.getModelPatch(held: _token);
+    final held = {
+      for (final e in _model?.layers ?? const <BridgeLayerEntry>[])
+        e.layer.internallayerId: e,
+    };
+    final fresh = {
+      for (final e in patch.model.layers) e.layer.internallayerId: e,
+    };
+    final layers = <BridgeLayerEntry>[];
+    for (final id in patch.order) {
+      final e = fresh[id] ?? held[id];
+      if (e == null) {
+        _token = 0;
+        return comp.getModel();
+      }
+      layers.add(e);
+    }
+    _token = patch.token;
+    final m = patch.model;
+    return BridgeCompModel(
+      durationFrames: m.durationFrames,
+      startFrame: m.startFrame,
+      fps: m.fps,
+      fpsNum: m.fpsNum,
+      fpsDen: m.fpsDen,
+      motionBlurEnabled: m.motionBlurEnabled,
+      background: m.background,
+      isNodeGraph: m.isNodeGraph,
+      graphBoxes: m.graphBoxes,
+      layers: layers,
+      groups: m.groups,
+    );
   }
 
   /// Held while a Model layer's file is still being read, so the rows that
