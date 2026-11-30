@@ -3615,6 +3615,18 @@ void addMarkerFrb(
 }) =>
     writeMarkers(comp, markersWithFrb(comp, frame: frame, label: label));
 
+/// Add a region over the Cut time selection, or a marker at the playhead.
+void addMarkerAtPlayheadFrb(LumitUiState ui, CompositionReference comp) {
+  final range = ui.activeCutTimeSelection;
+  if (range == null) {
+    addMarkerFrb(comp, frame: ui.playheadFrame.value);
+    return;
+  }
+  final markers = markersWithFrb(comp, frame: range.start, label: '');
+  markers[markers.length - 1] = markers.last.withSpan(range.end - range.start);
+  writeMarkers(comp, markers);
+}
+
 List<Widget> _markerStepRows(
         String keyPrefix, void Function(String?) close,
         {bool enabled = true}) =>

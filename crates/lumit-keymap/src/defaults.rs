@@ -373,12 +373,11 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "Shift+E", "cut.speed.toggle"),
         row(Cut, "Shift+V", "cut.envelope.volume"),
         row(Cut, "Shift+P", "cut.envelope.pan"),
-        // Vegas's own keys for takes and regions, free in every context live
+        // Vegas's own keys for takes, free in every context live
         // here. Minimising the tracks has none: Vegas puts it on the grave key,
         // which maximises the panel here.
         row(Cut, "T", "cut.take.next"),
         row(Cut, "Shift+T", "cut.take.prev"),
-        row(Cut, "R", "marker.add.region"),
         row(Cut, "Mod+Alt+V", "cut.paste.attributes"),
         row(Cut, "Mod+G", "cut.group"),
         row(Cut, "Mod+Shift+G", "cut.ungroup"),

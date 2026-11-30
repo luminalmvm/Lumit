@@ -1505,7 +1505,7 @@ List<MenuSection> lumitMenus(
             ],
             MenuEntry.divider(),
             MenuEntry(l10n.menuAddMarkerAtPlayhead,
-                onComp((c) => _markerAtPlayhead(ui, c)),
+                onComp((c) => addMarkerAtPlayheadFrb(ui, c)),
                 action: 'marker.add'),
             MenuEntry(l10n.menuPreviousMarker,
                 onComp((c) => stepToMarkerFrb(ui, c, back: true)),
@@ -3169,12 +3169,6 @@ VoidCallback? trimCompAction(LumitState app, CompositionReference? comp) {
     app.notifyDocumentChanged();
   };
 }
-
-/// The menu's *Add marker* — the same call the keyboard makes, so the two
-/// cannot drift into different ideas of what dropping a marker means (the
-/// one-per-frame rule included).
-void _markerAtPlayhead(LumitUiState ui, CompositionReference comp) =>
-    addMarkerFrb(comp, frame: ui.playheadFrame.value);
 
 /// Move the playhead to the composition marker either side of it, beats
 /// included. False when there is none that way.

@@ -1346,7 +1346,8 @@ class _LumitAppViewState extends State<LumitAppView> {
       // the playhead; `Ctrl`+digit sets the numbered one and the bare digit
       // returns to it. The numbered pair is the whole point — the key that
       // marks a moment is the key that goes back to it.
-      case 'marker.add':
+      // Keep old custom region bindings as an alias of the marker action.
+      case 'marker.add' || 'marker.add.region':
         // With the source side in front the marker goes on its footage, at
         // the frame shown.
         if (ui.activePanel == Panel.viewer &&
@@ -1357,29 +1358,12 @@ class _LumitAppViewState extends State<LumitAppView> {
         } else if (comp == null) {
           handled = false;
         } else {
-          addMarkerFrb(comp, frame: ui.playheadFrame.value);
+          addMarkerAtPlayheadFrb(ui, comp);
           state.notifyDocumentChanged();
         }
       case 'marker.prev' || 'marker.next':
         handled = comp != null &&
             stepToMarkerFrb(ui, comp, back: action == 'marker.prev');
-      // A region over the work area, as Vegas makes one over its time
-      // selection. Ahead of the numbered markers, which share the prefix.
-      case 'marker.add.region':
-        if (comp == null) {
-          handled = false;
-        } else {
-          final work = workAreaFrames(comp);
-          final selection = ui.activeCutTimeSelection;
-          final start = selection?.start ?? work.start;
-          final end = selection?.end ?? work.end;
-          final list = markersWithFrb(comp, frame: start, label: '');
-          writeMarkers(comp, [
-            ...list.take(list.length - 1),
-            list.last.withSpan(end - start),
-          ]);
-          state.notifyDocumentChanged();
-        }
       case final id when id.startsWith('marker.add.'):
         if (comp == null) {
           handled = false;
@@ -1639,7 +1623,6 @@ bool _pressedOnce(String action) =>
       'mask.feather',
       'mask.invert',
       'comp.trim.workarea',
-      'marker.add.region',
       'export.queue.add',
       'export.queue.open',
       'library.open',
