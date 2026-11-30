@@ -217,8 +217,7 @@ While an edge is dragged the Viewer shows the frame at the edge, the clip draws 
 outline of its whole source, and a readout beside the pointer counts the frames moved.
 
 With **Snap** on, clip edges snap to nearby cuts, markers, and the playhead.
-A ruler scrub catches a target only as the playhead crosses it. A line marks
-the catch. Keep dragging past it or reverse direction to release it.
+A ruler scrub catches a target only as the playhead crosses it. A highlight through the tracks marks the caught frame. Keep dragging past it or reverse direction to release it.
 Hold Shift to scrub freely while Snap is on.
 
 Audio clips show separate left and right waveforms for stereo material. The lighter
@@ -592,6 +591,8 @@ playhead, the view pages along when the playhead leaves it.
 Markers run as lines down through the tracks, and a region, a marker with a length, as a
 faint band. **Add Marker** (`Shift+M` by default, `M` in the Vegas preset) saves the
 active time selection as a region or marks the playhead when no range is selected.
+Right-click a saved region to restore its range, loop playback, or export that span.
+With a time selection active, Delete removes the selected span in Cut.
 
 The ruler carries the playhead and [markers](/use/markers/) as the
 [Timeline's](/panels/timeline/#moving-about) does, and the strip above it shows the whole

@@ -7,10 +7,12 @@
 
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/state/comp_time.dart' show markersOf;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -481,6 +483,34 @@ void main() {
       final point = markersOf(comp).last;
       expect(comp.frameAtTime(time: point.time), p.uiState.playheadFrame.value);
       expect(point.durationFrames, isNull);
+
+      await tester.tap(find.byKey(ValueKey('tl-marker-${region.id}')),
+          buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ctl-region-select')));
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, range);
+      expect(p.uiState.playheadFrame.value, range.start);
+
+      final rulerFinder = find.byKey(const ValueKey('tl-ruler'));
+      final ruler = tester.getRect(rulerFinder);
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+      final edge = ruler.topLeft + Offset(
+          axis.xOf(range.start) * ruler.width / axis.width, ruler.height / 4);
+      final scrub = await tester.startGesture(
+          edge - const Offset(32, 0), kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 60));
+      await scrub.moveTo(edge - const Offset(8, 0));
+      await tester.pump();
+      await scrub.moveTo(edge + const Offset(4, 0));
+      await tester.pump();
+      final latch = find.byKey(const ValueKey('ctl-playhead-latch'));
+      expect(latch, findsOneWidget);
+      expect(p.uiState.playheadFrame.value, range.start);
+      await scrub.moveTo(edge + const Offset(18, 0));
+      await tester.pump();
+      expect(latch, findsNothing);
+      await scrub.up();
     });
 
     testWidgets('Shift+M drops a marker at the playhead', (tester) async {

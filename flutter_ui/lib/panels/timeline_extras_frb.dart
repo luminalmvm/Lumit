@@ -569,6 +569,7 @@ Future<void> showMarkerMenuFrb({
   String keyPrefix = 'marker-menu',
   VoidCallback? onGoTo,
   ValueChanged<bool>? onStep,
+  List<Widget> Function(VoidCallback close)? regionRows,
 }) async {
   final isRegion = (marker.durationFrames ?? 0) > 0;
   int? fitted(int? frames) => frames == null || regionRoom == null
@@ -588,6 +589,10 @@ Future<void> showMarkerMenuFrb({
         ),
       if (onStep != null) ..._markerStepRows(keyPrefix, close),
       if (onGoTo != null || onStep != null) const MenuDivider(),
+      if (isRegion && regionRows != null) ...[
+        ...regionRows(() => close(null)),
+        const MenuDivider(),
+      ],
       MenuRow(
         key: ValueKey<String>('$keyPrefix-edit'),
         onPressed: () => close('edit'),
@@ -1691,6 +1696,7 @@ class TimelineRuler extends StatefulWidget {
 
   final List<SnapTarget> snapTargets;
   final bool latchPlayhead;
+  final ValueChanged<SnapTarget?>? onPlayheadSnap;
 
   /// Whether the magnet is on. `Ctrl` held suspends it for the moment, the
   /// same escape hatch every other drag in the panel offers.
@@ -1724,6 +1730,8 @@ class TimelineRuler extends StatefulWidget {
   final Widget? cache;
 
   final List<Widget> Function(VoidCallback close)? groundRows;
+  final List<Widget> Function(BridgeMarker region, VoidCallback close)?
+      regionRows;
 
   const TimelineRuler({
     super.key,
@@ -1739,9 +1747,11 @@ class TimelineRuler extends StatefulWidget {
     this.onMarkerPreview,
     this.cache,
     this.groundRows,
+    this.regionRows,
     this.snapTargets = const [],
     this.magnet = true,
     this.latchPlayhead = false,
+    this.onPlayheadSnap,
   });
 
   @override
@@ -1881,7 +1891,10 @@ class _TimelineRulerState extends State<TimelineRuler> {
       ).caught;
     }
     if (caught != null) frame = caught.frame.round();
-    if (caught != _caught) setState(() => _caught = caught);
+    if (caught != _caught) {
+      setState(() => _caught = caught);
+      widget.onPlayheadSnap?.call(caught);
+    }
     widget.onSeek(frame);
     if (!_sounds) {
       _endJog();
@@ -2106,6 +2119,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
     if (_caught == null || _dragMarker != null || _dragSpan != null) return;
     if (_dragFrame != null) return;
     setState(() => _caught = null);
+    widget.onPlayheadSnap?.call(null);
   }
 
   void _abandonWorkDrag() {
@@ -2147,6 +2161,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
       regionFrames: max(1, widget.fps.round()),
       onGoTo: () => widget.onSeek(frameAtTime(widget.comp, marker.time)),
       onStep: _step,
+      regionRows: widget.regionRows == null
+          ? null
+          : (close) => widget.regionRows!(marker, close),
     );
   }
 

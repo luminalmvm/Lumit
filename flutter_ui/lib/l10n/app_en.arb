@@ -13975,6 +13975,9 @@
   "@workAreaClear": {
     "description": "Menu item: go back to previewing the whole composition."
   },
+  "cutSelectRegion": "Select region range",
+  "cutLoopRegion": "Loop region",
+  "cutExportRegion": "Export region",
   "cutLiftSelection": "Lift time selection",
   "@cutLiftSelection": {
     "description": "Cut timeline, ruler menu: take out what is inside the time selection, leaving an empty gap where it was."

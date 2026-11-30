@@ -288,6 +288,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   _Press? _press;
   final ValueNotifier<CutDrag?> _drag = ValueNotifier<CutDrag?>(null);
   final ValueNotifier<SnapTarget?> _caught = ValueNotifier<SnapTarget?>(null);
+  final ValueNotifier<SnapTarget?> _playheadCaught = ValueNotifier(null);
 
   /// Where something dragged from the Project panel would land, drawn as a
   /// clip that is not there yet. The drop puts it down exactly there.
@@ -432,6 +433,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _hLane.dispose();
     _drag.dispose();
     _caught.dispose();
+    _playheadCaught.dispose();
     _landing.dispose();
     _hint.dispose();
     _hover.dispose();
@@ -872,7 +874,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       case 'cut.ungroup':
         _group(join: false);
       case 'cut.delete.ripple':
-        _deleteSelected(ripple: true);
+        if (ui.activeCutTimeSelection == null) {
+          _deleteSelected(ripple: true);
+        } else {
+          _removeTimeSelection(ui, comp, ripple: true);
+        }
       case 'cut.lift':
         _removeTimeSelection(ui, comp, ripple: false);
       case 'cut.extract':
@@ -1242,6 +1248,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// Delete into one that removes its whole track.
   bool _deleteClaim() {
     if (!_keysAreOurs) return _pass(_heldDelete);
+    final ui = _ui;
+    if (!_headPicked && ui != null && ui.activeCutTimeSelection != null) {
+      _removeTimeSelection(ui, ui.selectedComp, ripple: _autoRipple);
+      return true;
+    }
     if (_selected.isEmpty) return !_headPicked;
     return _deleteSelected(ripple: _autoRipple);
   }
@@ -2923,6 +2934,30 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           ));
     }, name: all ? 'Split all tracks' : 'Split');
     _afterCut(result);
+  }
+
+  List<Widget> _regionRows(LumitUiState ui, CompositionReference comp,
+      BridgeMarker region, VoidCallback close) {
+    final start = comp.frameAtTime(time: region.time);
+    final end = min(start + (region.durationFrames ?? 0), comp.durationFrames());
+    if (start < 0 || end <= start) return const [];
+    void select() {
+      ui.cutTimeSelection.value =
+          (comp: comp.internalid, start: start, end: end);
+      ui.scrubTo(start);
+    }
+
+    return [
+      _row((_) => close(), 'ctl-region-select', l10n.cutSelectRegion, select),
+      _row((_) => close(), 'ctl-region-loop', l10n.cutLoopRegion, () {
+        select();
+        ui.play(loopMode: LoopMode.workArea);
+      }, enabled: end - start > 1),
+      _row((_) => close(), 'ctl-region-export', l10n.cutExportRegion, () {
+        select();
+        exportFrb(context);
+      }),
+    ];
   }
 
   List<Widget> _rulerRows(
@@ -4872,8 +4907,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
                 onMarkersChanged: _afterWrite,
                 groundRows: (close) => _rulerRows(ui, comp, close),
+                regionRows: (region, close) =>
+                    _regionRows(ui, comp, region, close),
                 snapTargets: _snapTargets,
                 latchPlayhead: true,
+                onPlayheadSnap: (target) => _playheadCaught.value = target,
                 magnet: _snap,
                 cache: TimelineCacheBar(
                     comp: comp, axis: axis, revision: _cacheRevision!),
@@ -5207,6 +5245,41 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             ),
           ),
           PlayheadOverlay(playhead: ui.playheadFrame, xOf: axis.xOf),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ValueListenableBuilder<SnapTarget?>(
+                valueListenable: _playheadCaught,
+                builder: (context, target, _) {
+                  if (target == null) return const SizedBox.shrink();
+                  final x = axis.xOf(target.frame.round());
+                  return Stack(children: [
+                    Positioned(
+                      key: const ValueKey('ctl-playhead-latch'),
+                      left: x - 5,
+                      width: 10,
+                      top: 0,
+                      bottom: 0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.accent.withValues(alpha: 0.30),
+                          border: Border.symmetric(
+                            vertical: BorderSide(color: t.accent),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: x - 6,
+                      width: 12,
+                      top: t.density.ruler - 5,
+                      height: 5,
+                      child: ColoredBox(color: t.accent),
+                    ),
+                  ]);
+                },
+              ),
+            ),
+          ),
         ],
       ),
     );

@@ -1088,7 +1088,7 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// `shuttle` is the run's place on the J and L ladder ([shuttle]), zero for
   /// ordinary playback.
-  void play({int shuttle = 0}) {
+  void play({int shuttle = 0, LoopMode? loopMode}) {
     final comp = selectedComp;
     if (comp == null) return;
     // The work area is the span being worked on, so it is the span playback
@@ -1110,6 +1110,7 @@ class LumitUiState extends ChangeNotifier {
       playhead: playheadFrame.value,
       lastFrame: last,
     );
+    _loopModeOverride = loopMode;
     _shuttle = shuttle;
     // A shuttle is a way of getting somewhere, so it has nowhere to go back to.
     _playedFrom = shuttle == 0 ? playheadFrame.value : null;
@@ -1160,6 +1161,7 @@ class LumitUiState extends ChangeNotifier {
   /// parked past the span's end, which makes the run a preview of the tail
   /// rather than a pass round the span ([playbackLoop]).
   ({int start, int end})? _loop;
+  LoopMode? _loopModeOverride;
 
   /// Whether the leg now running plays backwards: ping-pong's every other
   /// leg. The engine plays one leg at a time and the loop mode is the
@@ -1188,8 +1190,9 @@ class LumitUiState extends ChangeNotifier {
     notifyListeners();
     if (!playing.value || _shuttle != 0) return;
     final from = _playedFrom;
+    final loopMode = _loopModeOverride;
     stopPlayback(restorePlayhead: false);
-    play();
+    play(loopMode: loopMode);
     _playedFrom = from;
   }
 
@@ -1280,6 +1283,7 @@ class LumitUiState extends ChangeNotifier {
   void stopPlayback({bool restorePlayhead = true}) {
     playing.value = false;
     _loop = null;
+    _loopModeOverride = null;
     _reverse = false;
     _turned = false;
     selectedComp?.stopPlayback();
@@ -1898,7 +1902,7 @@ class LumitUiState extends ChangeNotifier {
     // asked for.
     final comp = selectedComp;
     if (loop == null || comp == null || _shuttle < 0) return;
-    switch (workspace.performance.loop) {
+    switch (_loopModeOverride ?? workspace.performance.loop) {
       case LoopMode.workArea:
         if (frame >= loop.end) {
           _turn(comp, loop.start, reverse: false);
