@@ -1543,6 +1543,29 @@ class CompositionReference {
               withPicture: withPicture,
               arrival: arrival);
 
+  void cutPreviewMove(
+          {required int frame,
+          required double scale,
+          required List<UuidValue> clips,
+          required UuidValue grabbed,
+          required int byFrames,
+          LayerReference? target,
+          required bool linked,
+          required bool copy,
+          required BridgeCutMove how}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutPreviewMove(
+              that: this,
+              frame: frame,
+              scale: scale,
+              clips: clips,
+              grabbed: grabbed,
+              byFrames: byFrames,
+              target: target,
+              linked: linked,
+              copy: copy,
+              how: how);
+
   /// Razor: cut every clip under `at_frame` on `layers`, or on every
   /// unlocked Sequence layer when the list is empty. With `linked` a clip
   /// linked to one that was cut is cut too, and the later halves are

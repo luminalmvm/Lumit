@@ -2005,6 +2005,7 @@ pub enum WorkerRequest {
     ResolveFrame(resolve::Request),
     RenderComp(RenderCompRequest),
     RenderCompWithPreview(RenderCompRequestWithPreview),
+    RenderCutMovePreview(super::cut::CutMovePreview),
     TraceScope(RenderScopeRequest),
     /// Read the pixels under the dropper (docs/07 §6.1).
     SamplePixels(SamplePixelsRequest),
@@ -4506,6 +4507,11 @@ fn handle_requests(
                         lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
                     render_comp_with_preview(req, state, stream)
                 }
+                WorkerRequest::RenderCutMovePreview(req) => {
+                    let _stop =
+                        lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
+                    render_cut_move_preview(req, state, stream)
+                }
                 WorkerRequest::Play(req) => start_playback(req, state),
                 WorkerRequest::StopPlayback => {
                     state.playback = None;
@@ -4625,7 +4631,9 @@ fn classify_request(r: &WorkerRequest) -> DrainClass {
         // whichever view was latched, and a drag fronts the view it is in
         // before it stages anything (docs/impl/multi-viewer.md §2.1). So the
         // whole preview lane collapses together, as it always did.
-        WorkerRequest::RenderCompWithPreview(_) => DrainClass::PictureNewestWins(PREVIEW_LANE),
+        WorkerRequest::RenderCompWithPreview(_) | WorkerRequest::RenderCutMovePreview(_) => {
+            DrainClass::PictureNewestWins(PREVIEW_LANE)
+        }
     }
 }
 
@@ -4847,6 +4855,24 @@ fn staged_clip<'a>(
         .find(|c| c.effects.iter().any(|e| e.id == first))
 }
 
+fn render_cut_move_preview(
+    req: super::cut::CutMovePreview,
+    state: &mut WorkerState,
+    stream: &mut WorkerResponseStream,
+) -> Result<(), BridgeError> {
+    if !crate::realtime::live_update() {
+        return Ok(());
+    }
+    let mut document = {
+        let project = state.project.state()?;
+        let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        (*project.store.snapshot()).clone()
+    };
+    req.stage(&mut document)?;
+    publish_preview(state, stream, &req.comp, req.frame, req.scale, document)
+}
+
+#[frb(ignore)]
 fn render_comp_with_preview(
     req: RenderCompRequestWithPreview,
     state: &mut WorkerState,

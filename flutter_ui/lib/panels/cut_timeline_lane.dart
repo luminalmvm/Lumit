@@ -170,6 +170,13 @@ class CutTrackPainter extends CustomPainter {
         : size.width;
     final held = drag.value;
     final locked = track.entry.info.switches.locked;
+    final overwrite = held != null &&
+        !locked &&
+        !held.overlap &&
+        held.grab == BarGrab.move &&
+        held.tool != CutTool.slip &&
+        held.tool != CutTool.slide &&
+        (held.shift != 0 || held.sub != 0 || held.trackShift != 0);
     // A dragged clip may be entering from outside the window, so the window
     // is widened by the travel.
     final slack = held == null ? 0 : held.shift.abs();
@@ -238,7 +245,15 @@ class CutTrackPainter extends CustomPainter {
               sound: sound);
         }
       }
-      for (var i = lo; i < hi; i++) {
+      final order = [
+        for (var i = lo; i < hi; i++)
+          if (!overwrite || !held.clips.contains(track.clips[i].id.toString()))
+            i,
+        if (overwrite)
+          for (var i = lo; i < hi; i++)
+            if (held.clips.contains(track.clips[i].id.toString())) i,
+      ];
+      for (final i in order) {
         final clip = track.clips[i];
         final span = spans[i - lo];
         if (span == null) continue;
@@ -247,6 +262,9 @@ class CutTrackPainter extends CustomPainter {
         if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
         final box = Rect.fromLTWH(
             left, cutClipInset, width, size.height - cutClipInset * 2);
+        if (overwrite && held.clips.contains(clip.id.toString())) {
+          canvas.drawRect(box, Paint()..color = colours.edge);
+        }
         _clipBox(canvas, clip, box, held, mark,
             sound: sound, seamLeft: seam(i - 1), seamRight: seam(i));
         if (seam(i - 1)) _seam(canvas, box);
@@ -335,6 +353,7 @@ class CutTrackPainter extends CustomPainter {
       if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
       final box = Rect.fromLTWH(
           left, cutClipInset, width, size.height - cutClipInset * 2);
+      if (overwrite) canvas.drawRect(box, Paint()..color = colours.edge);
       _clipBox(canvas, clip, box, held, null, sound: sound);
     }
   }

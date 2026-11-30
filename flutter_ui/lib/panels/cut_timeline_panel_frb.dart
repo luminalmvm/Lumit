@@ -2241,8 +2241,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The drag as it stands, published for the lanes: the frames, what it
   /// snapped to, and the readout beside the pointer, which says how far a
   /// clip has gone, or how long a fade in hand now is.
-  /// A trim's edge frame is asked of the Viewer once a frame, the newest
-  /// edge, as Vegas shows it while an edge is dragged.
+  /// The Viewer samples the latest drag once per animation frame, so mouse
+  /// polling faster than the display does not queue more render requests.
   bool _edgeDue = false;
   bool _edgeShown = false;
 
@@ -2253,11 +2253,45 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _edgeDue = false;
       final held = _press;
       final drag = _drag.value;
-      final comp = _ui?.selectedComp;
+      final ui = _ui;
+      final comp = ui?.selectedComp;
       final clip = held?.clip;
       final row = held?.track;
-      if (held == null || drag == null || comp == null || clip == null) return;
+      if (held == null ||
+          drag == null ||
+          ui == null ||
+          comp == null ||
+          clip == null ||
+          ui.playing.value) {
+        return;
+      }
       if (row == null || row >= _tracks.length) return;
+      if (held.grab == BarGrab.move) {
+        if (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0) {
+          if (_edgeShown) ui.requestFrame();
+          _edgeShown = false;
+          return;
+        }
+        final start = max(0, clip.startFrame + drag.shift);
+        final end = clip.endFrame + drag.shift;
+        final playhead = ui.playheadFrame.value;
+        final frame = playhead >= start && playhead < end ? playhead : start;
+        try {
+          comp.cutPreviewMove(
+            frame: frame,
+            scale: ui.viewerScale,
+            clips: _moveClipIds(drag),
+            grabbed: clip.id,
+            byFrames: drag.shift,
+            target: _moveTarget(clip, drag.trackShift),
+            linked: _linked,
+            copy: drag.copy,
+            how: _how(sub: drag.sub, copy: drag.copy),
+          );
+          _edgeShown = true;
+        } catch (_) {}
+        return;
+      }
       final head = held.grab == BarGrab.trimIn;
       final start = clip.startFrame.toInt() + (head ? drag.shift : 0);
       final end = clip.endFrame.toInt() + (head ? 0 : drag.shift);
@@ -2279,13 +2313,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   void _showDrag(_Press held) {
     final drag = _dragOf(held);
     final was = _drag.value;
-    if (was == null || !_sameDrag(was, drag)) _drag.value = drag;
-    if (held.fade == null &&
-        !held.stretch &&
-        held.clip != null &&
-        held.grab != BarGrab.move &&
-        (held.tool == CutTool.select || held.tool == CutTool.ripple)) {
-      _showEdge();
+    if (was == null || !_sameDrag(was, drag)) {
+      _drag.value = drag;
+      if (held.fade == null &&
+          !held.stretch &&
+          held.clip != null &&
+          (held.tool == CutTool.select || held.tool == CutTool.ripple)) {
+        _showEdge();
+      }
     }
     final row = cutTrackAt(_tracks, held.at.dy, _tops) ?? held.track ?? 0;
     final String text;
@@ -2754,6 +2789,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       a.editPoint == b.editPoint &&
       a.rippleFrom == b.rippleFrom &&
       a.fade == b.fade &&
+      a.copy == b.copy &&
+      a.overlap == b.overlap &&
       setEquals(a.clips, b.clips) &&
       mapEquals(a.others, b.others);
 
@@ -2838,11 +2875,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             ),
           (_, BarGrab.move) =>
             (_duplicating ? comp.cutDuplicate : comp.cutMove)(
-              clips: [
-                for (final id in drag.clips)
-                  if (_trackOfClip[id] case final at?)
-                    if (_tracks[at].clip(id) case final c?) c.id,
-              ],
+              clips: _moveClipIds(drag),
               grabbed: pressed.id,
               byFrames: drag.shift,
               target: _moveTarget(pressed, drag.trackShift),
@@ -2852,6 +2885,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         });
     _afterCut(result);
   }
+
+  List<UuidValue> _moveClipIds(CutDrag drag) => [
+        for (final id in drag.clips)
+          if (_trackOfClip[id] case final at?)
+            if (_tracks[at].clip(id) case final clip?) clip.id,
+      ];
 
   /// The clip the press began on, which [_press] no longer holds once the
   /// pointer is up: what a move of several is grabbed by, and what an edge

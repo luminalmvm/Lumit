@@ -27,6 +27,7 @@ use crate::api::{
     project::ProjectReference,
     state::LumitBridgeState,
     streams::BridgeStreamsArrival,
+    worker_thread::WorkerRequest,
     BridgeError,
 };
 
@@ -172,6 +173,97 @@ impl From<TimeError> for Stop {
 }
 
 type Cut<T = ()> = Result<T, Stop>;
+
+#[frb(ignore)]
+pub struct CutMovePreview {
+    pub comp: CompositionReference,
+    pub frame: u64,
+    pub scale: f32,
+    clips: Vec<Uuid>,
+    grabbed: Uuid,
+    by_frames: i64,
+    target: Option<LayerReference>,
+    linked: bool,
+    copy: bool,
+    how: BridgeCutMove,
+}
+
+impl CutMovePreview {
+    pub(crate) fn stage(
+        &self,
+        document: &mut lumit_core::model::Document,
+    ) -> Result<(), BridgeError> {
+        let comp = document
+            .comp(self.comp.id)
+            .ok_or(BridgeError::InvalidComp)?
+            .clone();
+        let op = Edit::from_comp(&self.comp, comp)
+            .and_then(|edit| {
+                edit.move_by(
+                    &self.clips,
+                    self.grabbed,
+                    self.by_frames,
+                    self.target,
+                    self.linked,
+                    self.copy,
+                    self.how.clone(),
+                )
+            })
+            .and_then(Edit::batch);
+        match op {
+            Ok(Some(op)) => {
+                lumit_core::ops::apply(document, &op).map_err(BridgeError::OpError)?;
+            }
+            Ok(None) | Err(Stop::Refused(_)) => {}
+            Err(Stop::Failed(error)) => return Err(error),
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[allow(clippy::expect_used)]
+fn overwrite_preview_matches_the_committed_move() {
+    let (_project, comp, track, length) = super::tests::cut_row(2);
+    let before = track.get_clips().expect("clips");
+    let grabbed = before[1].id;
+    let how = BridgeCutMove {
+        ripple: false,
+        overlap: false,
+        transition: None,
+        nudge_ticks: 0,
+    };
+    let preview = CutMovePreview {
+        comp: comp.clone(),
+        frame: 0,
+        scale: 1.0,
+        clips: vec![grabbed],
+        grabbed,
+        by_frames: -length / 2,
+        target: None,
+        linked: false,
+        copy: false,
+        how: how.clone(),
+    };
+    let mut staged = (*comp.document().expect("document")).clone();
+    preview.stage(&mut staged).expect("preview");
+    let staged_kind = &staged.comp(comp.id).expect("comp").layers[0].kind;
+    assert_eq!(track.get_clips().expect("unchanged clips"), before);
+
+    let committed = comp
+        .cut_move(vec![grabbed], grabbed, -length / 2, None, false, how)
+        .expect("move");
+    assert_eq!(committed, BridgeCutResult::Done);
+    assert_eq!(
+        *staged_kind,
+        comp.composition().expect("comp").layers[0].kind,
+    );
+    assert_eq!(
+        track.get_clips().expect("moved clips")[0].end_frame,
+        length / 2
+    );
+}
 
 /// One Sequence layer as an edit works on it. Its clips are placed in **comp
 /// time**, the layer's own zero already added, so several rows are edited on
@@ -365,6 +457,10 @@ fn retrimmed(clip: &Clip, by_start: Rational, by_end: Rational, ripple: bool) ->
 impl<'a> Edit<'a> {
     fn open(of: &'a CompositionReference) -> Cut<Self> {
         let comp = of.composition()?;
+        Self::from_comp(of, comp)
+    }
+
+    fn from_comp(of: &'a CompositionReference, comp: Composition) -> Cut<Self> {
         let mut rows = Vec::new();
         for layer in &comp.layers {
             rows.extend(Row::of(layer)?);
@@ -601,7 +697,17 @@ impl<'a> Edit<'a> {
 
     /// Write the edit: one `Batch` of every row that changed, every layer a
     /// ripple carried and every layer made. Nothing changed writes nothing.
-    fn commit(mut self) -> Cut {
+    fn commit(self) -> Cut {
+        let of = self.of;
+        if let Some(op) = self.batch()? {
+            let proj = of.project()?;
+            let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
+            proj.store.commit(op).map_err(BridgeError::OpError)?;
+        }
+        Ok(())
+    }
+
+    fn batch(mut self) -> Cut<Option<Op>> {
         self.settle_transitions()?;
         relink::relink(&mut self.rows);
         let (project, comp) = (self.of.project_id(), self.comp.id);
@@ -683,7 +789,7 @@ impl<'a> Edit<'a> {
             ops.push(Op::RemoveLayer { comp, layer });
         }
         if ops.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         // A composition has a fixed length, and a clip past its end would be
         // out of sight. So it grows to the last clip's end, on to the next
@@ -700,12 +806,7 @@ impl<'a> Edit<'a> {
                 background: self.comp.background,
             });
         }
-        let proj = self.of.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(Op::Batch { ops })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
+        Ok(Some(Op::Batch { ops }))
     }
 
     /// Make a silent picture row heard without changing what is heard: its
@@ -899,7 +1000,7 @@ impl<'a> Edit<'a> {
         linked: bool,
         copy: bool,
         how: BridgeCutMove,
-    ) -> Cut {
+    ) -> Cut<Self> {
         self.arriving = how.overlap.then(|| how.transition.clone());
         let mut delta = self.time(by_frames)?;
         let mut named = clips.to_vec();
@@ -1014,7 +1115,7 @@ impl<'a> Edit<'a> {
             self.ripple(at, delta)?;
         }
         self.land(lifted, how.overlap)?;
-        self.commit()
+        Ok(self)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1460,7 +1561,8 @@ impl CompositionReference {
         how: BridgeCutMove,
     ) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |edit| {
-            edit.move_by(&clips, grabbed, by_frames, target, linked, false, how)
+            edit.move_by(&clips, grabbed, by_frames, target, linked, false, how)?
+                .commit()
         })
     }
 
@@ -1479,8 +1581,37 @@ impl CompositionReference {
         how: BridgeCutMove,
     ) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |edit| {
-            edit.move_by(&clips, grabbed, by_frames, target, linked, true, how)
+            edit.move_by(&clips, grabbed, by_frames, target, linked, true, how)?
+                .commit()
         })
+    }
+
+    #[frb(sync)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn cut_preview_move(
+        &self,
+        frame: u64,
+        scale: f32,
+        clips: Vec<Uuid>,
+        grabbed: Uuid,
+        by_frames: i64,
+        target: Option<LayerReference>,
+        linked: bool,
+        copy: bool,
+        how: BridgeCutMove,
+    ) -> Result<(), BridgeError> {
+        self.dispatch(WorkerRequest::RenderCutMovePreview(CutMovePreview {
+            comp: self.clone(),
+            frame,
+            scale,
+            clips,
+            grabbed,
+            by_frames,
+            target,
+            linked,
+            copy,
+            how,
+        }))
     }
 
     /// Trim a clip so its edges land on `start_frame` and `end_frame`, as

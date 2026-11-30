@@ -4443,7 +4443,7 @@ fn row_frames(row: &LayerReference) -> Vec<(i64, i64)> {
 /// A composition with one picture Sequence layer holding clips of seconds
 /// one to three of a file, end to end: the layer, and a clip's length in
 /// frames.
-fn cut_row(clips: i64) -> (ProjectReference, CompositionReference, LayerReference, i64) {
+pub(super) fn cut_row(clips: i64) -> (ProjectReference, CompositionReference, LayerReference, i64) {
     use crate::api::cut::BridgeCutResult;
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let comp = project.new_composition("Scene".into(), None).expect("comp");
