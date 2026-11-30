@@ -1057,19 +1057,20 @@ pub fn borrow_uncertain(f: &FlowField, g: &FlowField) -> FlowField {
         let src = &levels[levels.len() - 1].2;
         let (nw, nh) = (lw.div_ceil(2), lh.div_ceil(2));
         let mut next = vec![[0.0f32; 3]; nw * nh];
-        for (i, cell) in next.iter_mut().enumerate() {
-            let (cx, cy) = (i % nw, i / nw);
-            let mut sum = [0.0f32; 3];
-            let mut count = 0.0f32;
-            for y in (cy * 2)..((cy * 2) + 2).min(lh) {
-                for x in (cx * 2)..((cx * 2) + 2).min(lw) {
-                    let s = src[y * lw + x];
-                    sum = [sum[0] + s[0], sum[1] + s[1], sum[2] + s[2]];
-                    count += 1.0;
+        rows::rows(&mut next, nw, |cy, row| {
+            for (cx, cell) in row.iter_mut().enumerate() {
+                let mut sum = [0.0f32; 3];
+                let mut count = 0.0f32;
+                for y in (cy * 2)..((cy * 2) + 2).min(lh) {
+                    for x in (cx * 2)..((cx * 2) + 2).min(lw) {
+                        let s = src[y * lw + x];
+                        sum = [sum[0] + s[0], sum[1] + s[1], sum[2] + s[2]];
+                        count += 1.0;
+                    }
                 }
+                *cell = [sum[0] / count, sum[1] / count, sum[2] / count];
             }
-            *cell = [sum[0] / count, sum[1] / count, sum[2] / count];
-        }
+        });
         levels.push((nw, nh, next));
     }
     // Pull: from the coarsest level down, a pixel takes its own average by
@@ -1089,33 +1090,34 @@ pub fn borrow_uncertain(f: &FlowField, g: &FlowField) -> FlowField {
     for level in (0..top).rev() {
         let (lw, lh, ref cells) = levels[level];
         let mut cur = vec![[0.0f32; 2]; lw * lh];
-        for (i, out) in cur.iter_mut().enumerate() {
-            let (x, y) = (i % lw, i / lw);
-            let fx = ((x as f32 + 0.5) / 2.0 - 0.5).clamp(0.0, cw as f32 - 1.0);
-            let fy = ((y as f32 + 0.5) / 2.0 - 0.5).clamp(0.0, ch as f32 - 1.0);
-            let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
-            let (x1, y1) = ((x0 + 1).min(cw - 1), (y0 + 1).min(ch - 1));
-            let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
-            let (c00, c10, c01, c11) = (
-                coarse[y0 * cw + x0],
-                coarse[y0 * cw + x1],
-                coarse[y1 * cw + x0],
-                coarse[y1 * cw + x1],
-            );
-            let up = [
-                (c00[0] * (1.0 - tx) + c10[0] * tx) * (1.0 - ty)
-                    + (c01[0] * (1.0 - tx) + c11[0] * tx) * ty,
-                (c00[1] * (1.0 - tx) + c10[1] * tx) * (1.0 - ty)
-                    + (c01[1] * (1.0 - tx) + c11[1] * tx) * ty,
-            ];
-            let s = cells[i];
-            let own = normalised(s);
-            let c = s[2].min(1.0);
-            *out = [
-                own[0] * c + up[0] * (1.0 - c),
-                own[1] * c + up[1] * (1.0 - c),
-            ];
-        }
+        rows::rows(&mut cur, lw, |y, row| {
+            for (x, out) in row.iter_mut().enumerate() {
+                let fx = ((x as f32 + 0.5) / 2.0 - 0.5).clamp(0.0, cw as f32 - 1.0);
+                let fy = ((y as f32 + 0.5) / 2.0 - 0.5).clamp(0.0, ch as f32 - 1.0);
+                let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
+                let (x1, y1) = ((x0 + 1).min(cw - 1), (y0 + 1).min(ch - 1));
+                let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+                let (c00, c10, c01, c11) = (
+                    coarse[y0 * cw + x0],
+                    coarse[y0 * cw + x1],
+                    coarse[y1 * cw + x0],
+                    coarse[y1 * cw + x1],
+                );
+                let up = [
+                    (c00[0] * (1.0 - tx) + c10[0] * tx) * (1.0 - ty)
+                        + (c01[0] * (1.0 - tx) + c11[0] * tx) * ty,
+                    (c00[1] * (1.0 - tx) + c10[1] * tx) * (1.0 - ty)
+                        + (c01[1] * (1.0 - tx) + c11[1] * tx) * ty,
+                ];
+                let s = cells[y * lw + x];
+                let own = normalised(s);
+                let c = s[2].min(1.0);
+                *out = [
+                    own[0] * c + up[0] * (1.0 - c),
+                    own[1] * c + up[1] * (1.0 - c),
+                ];
+            }
+        });
         coarse = cur;
         cw = lw;
         ch = lh;
