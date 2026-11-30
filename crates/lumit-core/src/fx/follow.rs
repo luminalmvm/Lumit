@@ -72,6 +72,11 @@ pub fn inner(layer: &Layer, at: usize, follow: Follow) -> Layer {
         inner.effects.truncate(at);
         inner.styles.clear();
     }
+    if let LayerKind::Sequence { clips } = &mut inner.kind {
+        for clip in clips {
+            (clip.fx, clip.blend) = (false, None);
+        }
+    }
     inner
 }
 

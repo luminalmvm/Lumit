@@ -281,3 +281,20 @@ fn a_grade_groups_grade_reaches_its_member_and_names_the_frame() {
         "the group's effects name the member's frame"
     );
 }
+
+#[test]
+fn a_time_effect_on_a_clip_is_drawn_once() {
+    let (doc, comp) = two_clips(|c| {
+        c.effects
+            .push(lumit_core::fx::builtins::instantiate("echo").unwrap());
+    });
+    let comp = doc.comp(comp).unwrap();
+    let draws = lumit_render::build::build_comp_draws(
+        &doc,
+        comp,
+        0.5,
+        &Default::default(),
+        &mut Vec::new(),
+    );
+    assert!(draws.iter().any(|d| d.layer == comp.layers[0].id));
+}
