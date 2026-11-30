@@ -52,7 +52,9 @@ pub(super) fn render(
         _ => shown,
     };
     #[cfg(feature = "media")]
-    crate::audio::staged::staged(&document, _seq);
+    if !store.stage_holds_sound() {
+        crate::audio::staged::staged(&document, _seq);
+    }
     let watch = vec![state.epochs.lane(PREVIEW_LANE).token()];
     let settle = vec![state.epochs.lane(state.active_view()).token()];
     let epochs = state.epochs.clone();

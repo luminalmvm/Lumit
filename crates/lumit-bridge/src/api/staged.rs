@@ -20,9 +20,7 @@ impl ProjectReference {
         let store = self.held_store()?;
         if store.stage_disarm().is_some() {
             #[cfg(feature = "media")]
-            if let Some((doc, seq)) = store.staged(crate::realtime::draft_flares, false) {
-                crate::audio::staged::staged(&doc, seq);
-            }
+            crate::audio::staged::follow(&store);
             self.show_staged();
         }
         Ok(())

@@ -143,3 +143,25 @@ fn an_edit_from_another_thread_mid_gesture_is_committed_and_kept() {
     assert_ne!(volume_of(&committed, comp, layer), Animation::Static(-12.0));
     assert!(store.can_undo());
 }
+
+#[test]
+fn a_staged_move_in_time_holds_the_sound_and_a_level_change_does_not() {
+    let (store, comp, layer) = doc_with_layer();
+    tick(&store, &[volume(comp, layer, -6.0)]);
+    assert!(!store.stage_holds_sound());
+    tick(
+        &store,
+        &[Op::SetLayerSpan {
+            comp,
+            layer,
+            in_point: t(1, 1),
+            out_point: t(11, 1),
+            start_offset: t(1, 1),
+        }],
+    );
+    assert!(store.stage_holds_sound());
+    tick(&store, &[volume(comp, layer, -9.0)]);
+    assert!(!store.stage_holds_sound());
+    store.stage_end();
+    assert!(!store.stage_holds_sound());
+}

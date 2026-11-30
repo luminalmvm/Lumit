@@ -1,6 +1,7 @@
 use super::DocumentStore;
-use crate::model::Document;
+use crate::model::{Document, LayerKind};
 use crate::ops::{apply, Op};
+use crate::sequence::Clip;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -24,6 +25,7 @@ struct Stage {
     tick: Option<Vec<Op>>,
     ops: Arc<Vec<Op>>,
     seq: u64,
+    holds_sound: bool,
     slots: Vec<Slot>,
 }
 
@@ -32,6 +34,38 @@ struct Slot {
     base: u64,
     seq: u64,
     undo: Vec<Op>,
+}
+
+fn same_timing(a: &Clip, b: &Clip) -> bool {
+    a.source == b.source
+        && a.angle == b.angle
+        && a.source_in == b.source_in
+        && a.source_out == b.source_out
+        && a.place_start == b.place_start
+        && a.place_duration == b.place_duration
+        && a.retime == b.retime
+}
+
+fn moves_time(base: &Document, op: &Op) -> bool {
+    match op {
+        Op::Batch { ops } => ops.iter().any(|op| moves_time(base, op)),
+        Op::SetLayerSpan { .. } | Op::SetRetimeProperty { .. } => true,
+        Op::SetSequenceClips { comp, layer, clips } => {
+            let was = base
+                .comp(*comp)
+                .and_then(|c| c.layers.iter().find(|l| l.id == *layer));
+            let Some(LayerKind::Sequence { clips: old }) = was.map(|l| &l.kind) else {
+                return true;
+            };
+            clips.len() != old.len()
+                || clips.iter().any(|c| {
+                    old.iter()
+                        .find(|o| o.id == c.id)
+                        .is_none_or(|o| !same_timing(o, c))
+                })
+        }
+        _ => false,
+    }
 }
 
 fn replay(doc: &mut Document, ops: &[Op]) -> Vec<Op> {
@@ -80,6 +114,7 @@ impl DocumentStore {
                     tick: Some(Vec::new()),
                     ops: Arc::new(Vec::new()),
                     seq,
+                    holds_sound: false,
                     slots: Vec::new(),
                 })
             }
@@ -93,6 +128,8 @@ impl DocumentStore {
         if tick == *s.ops {
             return None;
         }
+        let base = self.snapshot();
+        s.holds_sound = tick.iter().any(|op| moves_time(&base, op));
         s.ops = Arc::new(tick);
         s.seq = self.staging.next();
         Some(s.seq)
@@ -102,6 +139,14 @@ impl DocumentStore {
         let mut stage = self.staging.stage.lock();
         self.staging.ended.store(false, Ordering::Release);
         stage.take().map(|_| self.staging.next())
+    }
+
+    pub fn stage_holds_sound(&self) -> bool {
+        self.staging
+            .stage
+            .lock()
+            .as_ref()
+            .is_some_and(|s| s.holds_sound)
     }
 
     pub fn staging(&self) -> Option<u64> {

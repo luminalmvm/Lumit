@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use lumit_core::model::Document;
+use lumit_core::store::DocumentStore;
 
 static SEEN: Mutex<u64> = Mutex::new(0);
 
@@ -17,4 +18,23 @@ pub(crate) fn ended(doc: &Arc<Document>, seq: u64) {
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     *seen = (*seen).max(seq);
     super::revised(doc);
+}
+
+pub(crate) fn follow(store: &Arc<DocumentStore>) {
+    if store.stage_holds_sound() {
+        return;
+    }
+    if let Some((doc, seq)) = store.staged(crate::realtime::draft_flares, false) {
+        staged(&doc, seq);
+        return;
+    }
+    let store = Arc::clone(store);
+    super::engine::spawn(move || {
+        if let Some((doc, seq)) = store
+            .staged(crate::realtime::draft_flares, true)
+            .filter(|_| !store.stage_holds_sound())
+        {
+            staged(&doc, seq);
+        }
+    });
 }
