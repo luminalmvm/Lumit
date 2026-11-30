@@ -69,10 +69,10 @@ class UsageData {
   Timer? _clock;
 
   bool get active =>
+      const String.fromEnvironment('LUMIT_TELEMETRY') == 'on' &&
       !kIsWeb &&
       workspace.shareUsage &&
-      workspace.usageNoticeSeen &&
-      !Platform.environment.containsKey('FLUTTER_TEST');
+      workspace.usageNoticeSeen;
 
   void start() {
     if (!active || _clock != null) return;

@@ -57,6 +57,11 @@ on:
         type: boolean
         default: false
 
+# Only these builds send anonymous telemetry. Every other build, a test or a
+# contributor's, sends nothing.
+env:
+  LUMIT_TELEMETRY: "on"
+
 # Only the publish job writes to the repository, so only it gets a token
 # that can.
 permissions:
@@ -263,7 +268,7 @@ jobs:
         working-directory: flutter_ui
         run: |
           flutter pub get
-          flutter build linux --release
+          flutter build linux --release --dart-define=LUMIT_TELEMETRY="$LUMIT_TELEMETRY"
       - name: Stage the bundle
         run: |
           version="${RELEASE_VERSION#v}"
@@ -395,7 +400,7 @@ jobs:
         working-directory: flutter_ui
         run: |
           flutter pub get
-          flutter build linux --release
+          flutter build linux --release --dart-define=LUMIT_TELEMETRY="$LUMIT_TELEMETRY"
       - name: Build the AppImage
         run: |
           version="${RELEASE_VERSION#v}"
