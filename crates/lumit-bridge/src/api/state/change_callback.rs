@@ -21,18 +21,6 @@ impl LumitBridgeState {
         project_id: Uuid,
         journal: &SharedJournal,
     ) {
-        // Journal first, then tell the interface. A crash between the two loses
-        // the redraw, which the next one fixes; a crash the other way round
-        // loses the edit, which nothing does.
-        if let Ok(journal) = journal.lock() {
-            if let Some(journal) = journal.as_ref() {
-                // A journal that cannot be written is not worth taking the
-                // editor down for — the work is still in the document, and the
-                // next save writes it properly.
-                let _ = journal.append(&document_change.op);
-            }
-        }
-
         let (comp, layer, items) = scope::op_scope(&document_change.op);
         // What this machine has and wants of a shared project's footage is
         // looked at again, on that project's own thread: a clip placed in
@@ -60,6 +48,17 @@ impl LumitBridgeState {
             )),
             _ => None,
         };
+        // Journal first, then tell the interface. The line is written on the
+        // journal's own thread, in order, a moment after the commit; a save,
+        // a close and a quit wait for it.
+        if let Ok(journal) = journal.lock() {
+            if let Some(journal) = journal.as_ref() {
+                // A journal that cannot be written is not worth taking the
+                // editor down for — the work is still in the document, and the
+                // next save writes it properly.
+                journal.append_later(document_change.op);
+            }
+        }
         let change = ScopedChange {
             project: ProjectReference::new(project_id),
             item: transcript.or_else(|| {

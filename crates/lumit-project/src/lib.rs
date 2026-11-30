@@ -1,6 +1,7 @@
 pub mod bring;
 mod dirs;
 pub mod fixtures;
+mod journal_queue;
 pub mod library_home;
 mod open_claim;
 pub mod pack;
@@ -1576,6 +1577,13 @@ impl JournalFile {
     }
 
     pub fn append(&self, op: &Op) -> Result<(), ProjectError> {
+        journal_queue::flush();
+        let mut line = serde_json::to_string(op)?;
+        line.push('\n');
+        self.write_lines(line.as_bytes())
+    }
+
+    fn write_lines(&self, lines: &[u8]) -> Result<(), ProjectError> {
         if let Some(parent) = self.path.parent() {
             lumit_ingress::files::create_dir_all(parent)?;
         }
@@ -1587,9 +1595,7 @@ impl JournalFile {
             let _ = lumit_ingress::files::remove_file(&self.path);
             let _ = lumit_ingress::files::remove_file(&closed);
         }
-        let mut line = serde_json::to_string(op)?;
-        line.push('\n');
-        lumit_ingress::files::append(&self.path, line.as_bytes())?;
+        lumit_ingress::files::append(&self.path, lines)?;
         Ok(())
     }
 
@@ -1597,6 +1603,7 @@ impl JournalFile {
     /// tolerated and dropped; a malformed line mid-file stops the replay there
     /// (later ops may depend on the lost one).
     pub fn read(&self) -> Result<Vec<Op>, ProjectError> {
+        journal_queue::flush();
         let file = match lumit_ingress::files::open(&self.path) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -1618,12 +1625,14 @@ impl JournalFile {
 
     #[must_use]
     pub fn size(&self) -> u64 {
+        journal_queue::flush();
         lumit_ingress::files::len(&self.path).unwrap_or(0)
     }
 
     /// Drop the first `bytes` of the journal, which a save has just written
     /// into the project file, and keep the edits made after them.
     pub fn forget(&self, bytes: u64) -> Result<(), ProjectError> {
+        journal_queue::flush();
         let mut all = match lumit_ingress::files::open(&self.path) {
             Ok(all) => all,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -1665,6 +1674,7 @@ impl JournalFile {
     }
 
     pub fn clear(&self) -> Result<(), ProjectError> {
+        journal_queue::flush();
         let _ = lumit_ingress::files::remove_file(&self.closed_marker());
         match lumit_ingress::files::remove_file(&self.path) {
             Ok(()) => {}

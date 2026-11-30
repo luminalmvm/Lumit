@@ -2818,6 +2818,15 @@ fn closing_a_never_saved_project_removes_its_journal() {
     project
         .new_composition("Scene".into(), None)
         .expect("an edit");
+    let state = project.state().expect("state");
+    let journal = state
+        .read()
+        .expect("read")
+        .journal
+        .lock()
+        .expect("journal")
+        .clone();
+    assert!(journal.is_some_and(|journal| journal.size() > 0));
     assert_eq!(held(), 1, "the edit was journalled");
 
     project.close().expect("closed");
