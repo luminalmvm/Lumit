@@ -210,6 +210,8 @@ pub struct DepthAnything {
     #[serde(flatten)]
     pub normalise: Normalise,
     pub output_kind: DepthKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<[u32; 2]>,
 }
 
 impl Default for DepthAnything {
@@ -222,6 +224,7 @@ impl Default for DepthAnything {
             multiple: 14,
             normalise: IMAGENET,
             output_kind: DepthKind::InverseRelative,
+            fixed: None,
         }
     }
 }
@@ -446,6 +449,7 @@ pub enum Arch {
     /// Depth, Depth Anything 3.
     #[serde(rename = "depth-anything-3")]
     DepthAnything3(DepthAnything),
+    DepthPro(DepthAnything),
     Rvm(Rvm),
     Birefnet(Birefnet),
     Sam2(Sam2),
@@ -461,7 +465,7 @@ impl Arch {
     pub fn task(&self) -> Task {
         match self {
             Arch::Rife(_) => Task::Synthesis,
-            Arch::DepthAnything(_) | Arch::DepthAnything3(_) => Task::Depth,
+            Arch::DepthAnything(_) | Arch::DepthAnything3(_) | Arch::DepthPro(_) => Task::Depth,
             Arch::Rvm(_) | Arch::Birefnet(_) => Task::Matte,
             Arch::Sam2(_) => Task::Segmentation,
             Arch::Whisper(_) => Task::Speech,
@@ -473,7 +477,9 @@ impl Arch {
     pub fn files(&self) -> Vec<&str> {
         match self {
             Arch::Rife(m) => vec![m.file.as_str()],
-            Arch::DepthAnything(m) | Arch::DepthAnything3(m) => vec![m.file.as_str()],
+            Arch::DepthAnything(m) | Arch::DepthAnything3(m) | Arch::DepthPro(m) => {
+                vec![m.file.as_str()]
+            }
             Arch::Rvm(m) => vec![m.file.as_str()],
             Arch::Birefnet(m) => vec![m.file.as_str()],
             Arch::Sam2(m) => vec![m.encoder.as_str(), m.decoder.as_str()],

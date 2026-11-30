@@ -1202,6 +1202,7 @@ Map<String, String> get _built => {
       "Density layer": l10n.fxDensityLayer,
       "Depth": l10n.fxDepth,
       "Depth Anything V3": l10n.fxDepthAnythingV3,
+      "Depth Pro 2": l10n.fxDepthPro2,
       "Depth channel": l10n.fxDepthChannel,
       "Depth invert": l10n.fxDepthInvert,
       "Depth layer": l10n.fxDepthLayer,

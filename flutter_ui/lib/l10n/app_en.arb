@@ -4357,6 +4357,10 @@
   "@fxDepthAnythingV3": {
     "description": "Effect controls - an option on the Depth effect's Model row. The name of a family of model packs, so it stays as it is in every language."
   },
+  "fxDepthPro2": "Depth Pro 2",
+  "@fxDepthPro2": {
+    "description": "Effect controls - an option on the Depth effect's Model row. The name of a family of model packs, so it stays as it is in every language."
+  },
   "fxDepthChannel": "Depth channel",
   "@fxDepthChannel": {
     "description": "Effect controls — a control on Depth of field."
