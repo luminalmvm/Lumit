@@ -252,9 +252,14 @@ impl Meter {
         self.used.load(Ordering::Relaxed) & !SHARED
     }
 
+    fn id(&self) -> usize {
+        std::ptr::from_ref(self).addr()
+    }
+
     fn outside_now(&self) -> u64 {
         if self.shared() {
             process::outside(self.tier)
+                .saturating_add(process::wanted_by_others(self.tier, self.id()))
         } else {
             self.outside.load(Ordering::Relaxed)
         }
@@ -340,6 +345,7 @@ impl Meter {
 pub struct Ledger {
     vram: Meter,
     ram: Meter,
+    drawing: AtomicU64,
 }
 
 impl Default for Ledger {
@@ -347,6 +353,7 @@ impl Default for Ledger {
         Ledger {
             vram: Meter::new(DEFAULT_VRAM_BUDGET, Tier::Vram),
             ram: Meter::new(DEFAULT_RAM_BUDGET, Tier::Ram),
+            drawing: AtomicU64::new(0),
         }
     }
 }
@@ -362,6 +369,7 @@ impl Ledger {
         Arc::new(Ledger {
             vram: Meter::new(vram, Tier::Vram),
             ram: Meter::new(ram, Tier::Ram),
+            drawing: AtomicU64::new(0),
         })
     }
 
@@ -372,6 +380,38 @@ impl Ledger {
                 process::add(meter.tier, word);
             }
         }
+    }
+
+    pub fn want(&self, tier: Tier, bytes: u64) {
+        let meter = self.meter(tier);
+        if meter.shared() {
+            process::want(tier, meter.id(), bytes);
+        }
+    }
+
+    pub fn unwant(&self, tier: Tier) {
+        process::unwant(tier, self.meter(tier).id());
+    }
+
+    pub fn begin_drawing(&self) {
+        if self.vram.shared() {
+            self.drawing.fetch_add(1, Ordering::AcqRel);
+            process::draw(true);
+        }
+    }
+
+    pub fn end_drawing(&self) {
+        let ours = self
+            .drawing
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+        if ours.is_ok() {
+            process::draw(false);
+        }
+    }
+
+    #[must_use]
+    pub fn others_drawing(&self) -> bool {
+        self.vram.shared() && process::drawing() > self.drawing.load(Ordering::Acquire)
     }
 
     #[must_use]
@@ -677,6 +717,10 @@ impl Drop for Ledger {
             if meter.shared() {
                 process::sub(meter.tier, meter.bytes());
             }
+            process::unwant(meter.tier, meter.id());
+        }
+        for _ in 0..self.drawing.load(Ordering::Acquire) {
+            process::draw(false);
         }
     }
 }

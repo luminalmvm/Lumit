@@ -132,3 +132,37 @@ impl crate::GpuContext {
         self.over_budget.excess.load(Ordering::Relaxed)
     }
 }
+
+const TURN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+const GIVE_BACK: std::time::Duration = std::time::Duration::from_millis(300);
+
+impl crate::GpuContext {
+    pub fn wait_for_frame_room(&self, estimate: u64, stop: impl Fn() -> bool) -> bool {
+        let tier = lumit_budget::Tier::Vram;
+        if cfg!(target_arch = "wasm32") || estimate > self.ledger.budget(tier) {
+            return false;
+        }
+        let patient = !self.refuses_frames_over_budget();
+        let began = web_time::Instant::now();
+        let (mut moved, mut held) = (began, u64::MAX);
+        let mut room = false;
+        while !room && !stop() && began.elapsed() < TURN_WAIT {
+            let (others, drawing) = (self.ledger.others(tier), self.ledger.others_drawing());
+            if drawing || others < held {
+                moved = web_time::Instant::now();
+            }
+            held = others;
+            let could = patient
+                && moved.elapsed() < GIVE_BACK
+                && self.ledger.free(tier).saturating_add(others) >= estimate;
+            if !drawing && !could {
+                break;
+            }
+            self.ledger.want(tier, estimate);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            room = self.ledger.free(tier) >= estimate && self.try_begin_frame(estimate).is_ok();
+        }
+        self.ledger.unwant(tier);
+        room
+    }
+}

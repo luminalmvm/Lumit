@@ -973,6 +973,7 @@ impl GpuContext {
     pub fn begin_frame(&self) {
         if self.frame_depth.get() == 0 {
             self.note_frame_start();
+            self.ledger.begin_drawing();
         }
         self.frame_depth.set(self.frame_depth.get() + 1);
     }
@@ -1174,6 +1175,7 @@ impl GpuContext {
             self.flush();
             self.note_frame_end();
             self.release_frame_memory();
+            self.ledger.end_drawing();
             // The frame's last submission comes after every batch it paced.
             if let Ok(mut batches) = self.batches_in_flight.lock() {
                 batches.clear();
