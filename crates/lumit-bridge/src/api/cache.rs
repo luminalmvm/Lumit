@@ -268,6 +268,11 @@ pub fn set_cache_budget(bytes: u64) -> BridgeCacheStats {
     read()
 }
 
+#[frb(sync)]
+pub fn set_preview_cache_enabled(enabled: bool) {
+    crate::framecache::set_preview_enabled(enabled);
+}
+
 /// Empty the cache. Every frame is re-rendered from here on, so this is a
 /// deliberate act rather than something to do on a timer.
 #[frb(sync)]
@@ -319,6 +324,9 @@ impl crate::api::composition::CompositionReference {
     /// answer rather than another composition's frames.
     #[frb(sync)]
     pub fn cached_frames(&self, frames: u64, scale: f32) -> Vec<u8> {
+        if !crate::framecache::preview_enabled() {
+            return Vec::new();
+        }
         let scale_q = lumit_render::headless::preview_scale_q(crate::render::quality_for(scale));
         crate::framecache::bar::read_packed(self.id, frames, scale_q)
     }

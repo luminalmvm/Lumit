@@ -304,6 +304,9 @@ fn frame_name(
     frame: u64,
     quality: lumit_render::plan::Quality,
 ) -> Option<u128> {
+    if !crate::framecache::preview_enabled() {
+        return None;
+    }
     // The name folds in the look the renderer is set to
     // (`named_under_view`), and each view looks its own way, so the memo is
     // keyed by view as well (docs/impl/multi-viewer.md §2.3).
@@ -551,7 +554,11 @@ fn sync_caches(state: &mut WorkerState) {
     } else {
         usize::MAX
     };
-    let budget = crate::framecache::vram::budget().min(ceiling);
+    let budget = if crate::framecache::preview_enabled() {
+        crate::framecache::vram::budget().min(ceiling)
+    } else {
+        0
+    };
     if budget != state.applied_vram_budget {
         state.applied_vram_budget = budget;
         // One VRAM budget, shared: a quarter holds the per-effect and nested
@@ -640,7 +647,11 @@ fn sync_caches(state: &mut WorkerState) {
 #[frb(ignore)]
 fn sync_disk(state: &mut WorkerState) {
     let (epoch, location) = crate::framecache::disk::location();
-    let root = disk_root(state, &location);
+    let root = if crate::framecache::preview_enabled() {
+        disk_root(state, &location)
+    } else {
+        None
+    };
     if (epoch, root.clone()) != state.seen_disk_location {
         state.seen_disk_location = (epoch, root.clone());
         crate::framecache::disk::publish_root(
@@ -1447,7 +1458,7 @@ fn prepare_frame(
     bgra: bool,
     cacheable: bool,
 ) -> Result<lumit_render::headless::PreparedFrame, String> {
-    let name = cacheable
+    let name = (cacheable && crate::framecache::preview_enabled())
         .then(|| state.renderer.frame_key(document, comp, frame, quality))
         .flatten();
     // A held frame is served even while the render-time column is measuring. A
@@ -1761,6 +1772,10 @@ fn republish(
 /// nothing (or no room) left, so an idle editor stops spending the GPU.
 #[frb(ignore)]
 fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+    if !crate::framecache::preview_enabled() {
+        state.fill_exhausted = true;
+        return;
+    }
     // The fill banks for the view the user is working in, under its look.
     state.serve_active();
     // A 3D viewport is a draft that moves all the time: filling through it
@@ -4754,7 +4769,7 @@ fn render_comp(
     // A committed document: cacheable, and a held frame serves the scrub.
     // Not a 3D viewport's draft, which is never banked, so it never pushes
     // the Viewer's own frames out.
-    let cacheable = !view.is_some_and(|v| v.draft);
+    let cacheable = crate::framecache::preview_enabled() && !view.is_some_and(|v| v.draft);
     let before = over_budget::mark(state);
     watched(state, stream, req.frame, true, |state, stream| {
         publish_frame(
@@ -5395,6 +5410,9 @@ fn stand_in(
     document: &std::sync::Arc<lumit_core::model::Document>,
     bgra: bool,
 ) -> Option<lumit_render::headless::PreparedFrame> {
+    if !crate::framecache::preview_enabled() {
+        return None;
+    }
     let view = state.view_id();
     let showing = state
         .stand_ins

@@ -145,7 +145,7 @@ impl Cache {
     /// budget is not cached (it would evict everything and still not fit).
     fn put(&mut self, key: FrameKey, entry: Entry) {
         let bytes = entry.bytes.len();
-        if bytes == 0 || bytes > self.budget {
+        if !preview_enabled() || bytes == 0 || bytes > self.budget {
             return;
         }
         if let Some(old) = self.map.remove(&key) {
@@ -542,6 +542,20 @@ pub(crate) fn trim_if_memory_low() -> bool {
 
 pub(crate) fn clear() {
     with_cache(|c| c.clear());
+}
+
+static PREVIEW_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(crate) fn preview_enabled() -> bool {
+    PREVIEW_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn set_preview_enabled(enabled: bool) {
+    PREVIEW_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    if !enabled {
+        clear();
+        vram::request_clear();
+    }
 }
 
 /// `(used_bytes, budget_bytes, entries, hits, misses)`.

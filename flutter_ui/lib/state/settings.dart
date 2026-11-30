@@ -111,6 +111,7 @@ class PerformanceSettings {
   /// picked, in which case the engine keeps its default rather than pointing
   /// the tier at nothing.
   String? diskCacheFolder;
+  bool previewCacheEnabled;
 
   PerformanceSettings({
     // **Every frame is the shipped default**. Adaptive keeps time by
@@ -125,6 +126,7 @@ class PerformanceSettings {
     this.diskBudgetBytes,
     this.diskCacheLocation,
     this.diskCacheFolder,
+    this.previewCacheEnabled = true,
     this.fullResDragPreviews = false,
     this.dragResolutionLimit = 0,
     this.wireframeDrags = false,
@@ -142,6 +144,7 @@ class PerformanceSettings {
         if (diskBudgetBytes != null) 'disk_budget_bytes': diskBudgetBytes,
         if (diskCacheLocation != null) 'disk_cache_location': diskCacheLocation,
         if (diskCacheFolder != null) 'disk_cache_folder': diskCacheFolder,
+        'preview_cache_enabled': previewCacheEnabled,
         'full_res_drag_previews': fullResDragPreviews,
         'drag_resolution_limit': dragResolutionLimit,
         'wireframe_drags': wireframeDrags,
@@ -173,6 +176,7 @@ class PerformanceSettings {
         diskBudgetBytes: _positiveInt(j['disk_budget_bytes']),
         diskCacheLocation: _nonEmpty(j['disk_cache_location']),
         diskCacheFolder: _nonEmpty(j['disk_cache_folder']),
+        previewCacheEnabled: j['preview_cache_enabled'] as bool? ?? true,
         // Absent — a file written before the switch existed — is off, which is
         // the behaviour that file was written under.
         fullResDragPreviews: j['full_res_drag_previews'] == true,

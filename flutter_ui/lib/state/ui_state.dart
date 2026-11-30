@@ -1352,6 +1352,13 @@ class LumitUiState extends ChangeNotifier {
     if (!on) requestFrame();
   }
 
+  void setPreviewCache(bool enabled) {
+    setPreviewCacheEnabled(enabled: enabled);
+    workspace.performance.previewCacheEnabled = enabled;
+    workspace.settingsChanged();
+    requestFrame();
+  }
+
   /// Follows Caps Lock into [viewerSuspended] while the setting asks for it.
   ///
   /// Every key event looks at the lock, and only a *change* of the lock moves
@@ -3259,6 +3266,7 @@ class LumitUiState extends ChangeNotifier {
     // leave the engine on its own default rather than writing today's default
     // into the file forever.
     final perf = this.workspace.performance;
+    setPreviewCacheEnabled(enabled: perf.previewCacheEnabled);
     final ramBudget = perf.cacheBudgetBytes;
     if (ramBudget != null) setCacheBudget(bytes: ramBudget);
     final vramBudget = perf.vramBudgetBytes;

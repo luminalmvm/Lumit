@@ -222,7 +222,21 @@ class ViewerDeck extends StatelessWidget {
                     tip: muted ? l10n.tipTransportUnmute : l10n.tipTransportMute,
                   ),
                   viewerBarGapBox(viewerBarGap),
-                  _CacheMeter(comp: comp, duration: duration),
+                  LumitTooltip(
+                    message: l10n.viewerPreviewCache,
+                    child: BareDropdown<bool>(
+                      key: const ValueKey('viewer-preview-cache'),
+                      dense: true,
+                      value: ui.workspace.performance.previewCacheEnabled,
+                      options: const [true, false],
+                      label: (enabled) => enabled
+                          ? l10n.viewerPreviewCacheOn
+                          : l10n.viewerPreviewCacheOff,
+                      onChanged: ui.setPreviewCache,
+                    ),
+                  ),
+                  if (ui.workspace.performance.previewCacheEnabled)
+                    _CacheMeter(comp: comp, duration: duration),
                   if (loose) const Spacer() else const SizedBox(width: 24),
                   ViewerProgressBar(
                     tracker: Provider.of<LumitUiState>(context, listen: false)

@@ -90,6 +90,18 @@
   "@cacheClearAll": {
     "description": "Right-click menu of the cache meter in the bottom strip: empties the RAM, graphics card and disk caches of rendered frames. The disk one asks first."
   },
+  "viewerPreviewCache": "Preview cache",
+  "@viewerPreviewCache": {
+    "description": "Tooltip for the shared Viewer control for preview frame caching."
+  },
+  "viewerPreviewCacheOn": "Cache on",
+  "@viewerPreviewCacheOn": {
+    "description": "Viewer menu option to keep and reuse rendered preview frames."
+  },
+  "viewerPreviewCacheOff": "Cache off",
+  "@viewerPreviewCacheOff": {
+    "description": "Viewer menu option to render preview frames on demand."
+  },
   "cacheSettingsEllipsis": "Preview and cache settings…",
   "@cacheSettingsEllipsis": {
     "description": "Right-click menu of the cache meter in the bottom strip: opens Settings on its Preview and cache page."

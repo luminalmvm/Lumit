@@ -34,6 +34,9 @@ BridgeGovernorReport governorReport() =>
 BridgeCacheStats setCacheBudget({required int bytes}) =>
     BridgeLib.instance.api.crateApiCacheSetCacheBudget(bytes: bytes);
 
+void setPreviewCacheEnabled({required bool enabled}) => BridgeLib.instance.api
+    .crateApiCacheSetPreviewCacheEnabled(enabled: enabled);
+
 /// Empty the cache. Every frame is re-rendered from here on, so this is a
 /// deliberate act rather than something to do on a timer.
 BridgeCacheStats clearCache() =>
