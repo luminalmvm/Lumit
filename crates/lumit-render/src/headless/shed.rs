@@ -14,6 +14,7 @@ impl HeadlessRenderer {
             self.start_demotions();
         }
         if gone < want {
+            let held = self.ledger().held(lumit_budget::Tier::Vram);
             if let Some(parts) = self.parts.as_ref() {
                 parts.fx_cache.borrow_mut().trim_under_pressure();
                 for fx in parts.fx_all() {
@@ -24,9 +25,16 @@ impl HeadlessRenderer {
             }
             self.pool.let_go_of_flow();
             self.upload_pool.clear();
-            crate::decode::on_card::card_short();
+            let freed = held.saturating_sub(self.ledger().held(lumit_budget::Tier::Vram));
+            if (gone as u64).saturating_add(freed) < bytes {
+                crate::decode::on_card::card_short();
+            }
         }
         gone as u64
+    }
+
+    pub fn given_way(&self) -> u64 {
+        self.gpu.given_way()
     }
 
     #[must_use]

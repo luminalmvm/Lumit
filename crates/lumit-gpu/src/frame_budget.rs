@@ -47,6 +47,8 @@ pub(crate) struct Gate {
     peak: AtomicU64,
     excess: AtomicU64,
     yields: AtomicU64,
+    yielded_at: AtomicU64,
+    wanted: AtomicU64,
 }
 
 impl crate::GpuContext {
@@ -139,6 +141,13 @@ pub struct Yielded;
 
 const TURN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 const GIVE_BACK: std::time::Duration = std::time::Duration::from_millis(300);
+const YIELD_ONCE_MS: u64 = 1_000;
+
+fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
+    let start = START.get_or_init(web_time::Instant::now);
+    u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX / 2) + YIELD_ONCE_MS
+}
 
 impl crate::GpuContext {
     pub fn wait_for_frame_room(&self, estimate: u64, stop: impl Fn() -> bool) -> bool {
@@ -153,7 +162,8 @@ impl crate::GpuContext {
     ) -> Result<Option<lumit_budget::Reservation>, Yielded> {
         let tier = lumit_budget::Tier::Vram;
         let mut held = self.ledger.try_reserve(tier, bytes);
-        if held.is_none() && !(may_yield && self.yields_to_export()) {
+        let gives_way = may_yield && self.gives_way(bytes);
+        if held.is_none() && !self.yields_to_export() {
             self.wait_for_room(
                 bytes,
                 || stop.is_some_and(|stop| stop()),
@@ -163,11 +173,37 @@ impl crate::GpuContext {
                 },
             );
         }
-        if held.is_none() && may_yield && self.refuses_frames_over_budget() {
-            self.note_yield();
+        if held.is_none() && gives_way {
+            self.give_way(bytes);
             return Err(Yielded);
         }
         Ok(held)
+    }
+
+    #[must_use]
+    pub fn gives_way(&self, bytes: u64) -> bool {
+        let tier = lumit_budget::Tier::Vram;
+        let floor = self
+            .ledger
+            .outside(tier)
+            .saturating_add(self.ledger.others(tier));
+        let last = self.over_budget.yielded_at.load(Ordering::Relaxed);
+        self.refuses_frames_over_budget()
+            && bytes <= self.ledger.budget(tier).saturating_sub(floor)
+            && last.saturating_add(YIELD_ONCE_MS) < now_ms()
+    }
+
+    pub fn give_way(&self, bytes: u64) {
+        self.over_budget
+            .yielded_at
+            .store(now_ms(), Ordering::Relaxed);
+        self.over_budget.wanted.fetch_max(bytes, Ordering::Relaxed);
+        self.note_yield();
+    }
+
+    #[must_use]
+    pub fn given_way(&self) -> u64 {
+        self.over_budget.wanted.swap(0, Ordering::Relaxed)
     }
 
     #[must_use]

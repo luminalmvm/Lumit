@@ -116,7 +116,8 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
         }
     }
     let owed = outside.1.and_then(|outside| settle(Tier::Vram, outside));
-    if let Some(owed) = owed.or(gave_way.then_some(u64::MAX)) {
+    let wanted = renderer.given_way();
+    if let Some(owed) = owed.max((wanted > 0).then_some(wanted)) {
         renderer.shed_vram(owed);
     }
     if gave_way {

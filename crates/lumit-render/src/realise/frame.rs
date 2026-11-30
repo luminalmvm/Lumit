@@ -54,8 +54,12 @@ impl Realiser<'_> {
         if !self.ctx.yields_to_export() && self.ctx.skip_over_budget(estimate) {
             return false;
         }
-        if self.ctx.refuses_frames_over_budget() {
+        if self.ctx.yields_to_export() {
             self.ctx.note_yield();
+            return false;
+        }
+        if self.ctx.gives_way(estimate) {
+            self.ctx.give_way(estimate);
             return false;
         }
         true
