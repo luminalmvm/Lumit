@@ -201,7 +201,7 @@ fn a_clips_effects_and_blend_reach_that_clip_alone() {
 }
 
 #[test]
-fn a_clips_effects_fade_with_it_through_a_dissolve() {
+fn a_clips_effects_run_on_its_own_picture_through_a_dissolve() {
     let second = |n: i64| Rational::new(n, 1).unwrap();
     let clip = |at: i64, length: i64| {
         Clip::new(
@@ -215,7 +215,7 @@ fn a_clips_effects_fade_with_it_through_a_dissolve() {
     let mut first = clip(0, 2);
     first
         .effects
-        .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+        .push(lumit_core::fx::builtins::instantiate("echo").unwrap());
     let row = layer(
         "row",
         LayerKind::Sequence {
@@ -223,14 +223,36 @@ fn a_clips_effects_fade_with_it_through_a_dissolve() {
         },
     );
     let mix = |lt: f64| {
-        lumit_core::sequence::worn_at(&row, lt)
+        lumit_core::sequence::worn_at(&Document::new(), &row, lt)
             .and_then(|worn| worn.effects.first()?.float_at("mix", lt))
     };
     assert_eq!(mix(0.5), Some(100.0), "whole before the dissolve");
     let (early, late) = (mix(1.25).unwrap(), mix(1.75).unwrap());
     assert!(early < 100.0 && late > 0.0, "{early} then {late}");
-    assert!(early > late, "less of it as the clip leaves");
-    assert_eq!(mix(2.5), None, "and gone with the clip");
+    assert!(early > late, "a time effect fades with its clip");
+    assert_eq!(mix(2.5), None, "and is gone with the clip");
+
+    let invert = lumit_core::fx::builtins::instantiate("invert").unwrap();
+    let id = invert.id;
+    let (doc, comp) = two_clips(|c| {
+        c.effects.push(invert.clone());
+        (c.source_out, c.place_duration) = (second(2), second(2));
+    });
+    let comp = doc.comp(comp).unwrap();
+    let draws = lumit_render::build::build_comp_draws(
+        &doc,
+        comp,
+        1.5,
+        &Default::default(),
+        &mut Vec::new(),
+    );
+    let row = draws.iter().find(|d| d.layer == comp.layers[0].id).unwrap();
+    let lumit_render::draw::DrawSource::Nested { draws: parts, .. } = &row.source else {
+        panic!("a dissolve is drawn as a mix");
+    };
+    assert!(row.fx_ids.is_empty(), "the mix wears no clip's stack");
+    assert_eq!(parts[0].fx_ids, [id], "the Invert runs on its own clip");
+    assert!(parts[1].fx_ids.is_empty(), "and not on the next");
 }
 
 #[test]

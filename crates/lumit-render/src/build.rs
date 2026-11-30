@@ -3939,6 +3939,27 @@ fn comp_walk(
         // A layer with a backdrop effect is drawn as an adjustment is: over
         // the composite below, its own picture handed to that effect instead.
         let adjusts = layer.is_adjustment() || backdrop_fx(layer);
+        let resolve = |tail: &lumit_core::model::Layer, at: f64| {
+            let diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
+            let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, tail);
+            let d = drivers_for(tail, at, context.clone());
+            resolve_layer_fx(tail, &d, at, frame_lt, diag, 1.0, &markers, context.clone())
+        };
+        let extras =
+            |tail: &lumit_core::model::Layer,
+             at: f64,
+             owner: Option<&lumit_core::model::Layer>,
+             (frame, blend): (i64, Option<(i64, f32)>)| follow::Extras {
+                colour_tables: colour_tables(&tail.effects, at),
+                dof_inputs: dof_inputs_for(tail.id, &tail.effects, None),
+                mattes: mattes_for(tail.id, &tail.effects, &tail.graph),
+                mask_paths: mask_paths_for(&tail.effects, owner, at),
+                roto_mattes: roto_mattes_for(&tail.effects, frame),
+                planes: planes_for(&tail.effects, frame, blend),
+                points_schedules: points_schedules_for(owner, &tail.effects, at, frame_lt, None),
+                flare_lens_files: flare_lens_files(&tail.effects, at),
+                graph_fx: graph_fx_for(Some(tail), &tail.effects, at, frame_lt),
+            };
         // **Time effects follow the layer's motion.** Echo's ghosts, Motion
         // blur's streak, Timewarp's moments and Posterize time's held frames
         // are the layer as it was then: placed where it was, with the effects
@@ -3961,38 +3982,8 @@ fn comp_walk(
                     pixels_by_layer,
                     visited,
                     &with,
-                    |tail, at| {
-                        let comp_diag =
-                            ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
-                        let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, tail);
-                        resolve_layer_fx(
-                            tail,
-                            &drivers_for(tail, at, context.clone()),
-                            at,
-                            frame_lt,
-                            comp_diag,
-                            1.0,
-                            &markers,
-                            context.clone(),
-                        )
-                    },
-                    |tail, at| follow::Extras {
-                        colour_tables: colour_tables(&tail.effects, at),
-                        dof_inputs: dof_inputs_for(tail.id, &tail.effects, None),
-                        mattes: mattes_for(tail.id, &tail.effects, &tail.graph),
-                        mask_paths: mask_paths_for(&tail.effects, None, at),
-                        roto_mattes: roto_mattes_for(&tail.effects, 0),
-                        planes: planes_for(&tail.effects, 0, None),
-                        points_schedules: points_schedules_for(
-                            None,
-                            &tail.effects,
-                            at,
-                            frame_lt,
-                            None,
-                        ),
-                        flare_lens_files: flare_lens_files(&tail.effects, at),
-                        graph_fx: graph_fx_for(Some(tail), &tail.effects, at, frame_lt),
-                    },
+                    resolve,
+                    |tail, at| extras(tail, at, None, (0, None)),
                 ) {
                     // The layer's own Matte gates the whole trail.
                     draws.push(CompLayerDraw { matte, ..d });
@@ -4002,7 +3993,7 @@ fn comp_walk(
         }
         let comp_clips = match &layer.kind {
             LayerKind::Sequence { clips } if !adjusts => {
-                use lumit_core::sequence::{Clip, ClipSource, Shown};
+                use lumit_core::sequence::{transition, Clip, ClipSource, Shown};
                 let plays =
                     |c: &Clip| matches!(c.source, ClipSource::Comp(_) | ClipSource::Solid(_));
                 let shown = lumit_core::sequence::shown_at(clips, lt);
@@ -4015,7 +4006,7 @@ fn comp_walk(
                         outgoing, incoming, ..
                     } if plays(outgoing)
                         || plays(incoming)
-                        || incoming.drawn_transition().is_some() =>
+                        || transition::drawn_apart(doc, layer, outgoing, incoming) =>
                     {
                         Some(shown)
                     }
@@ -4027,8 +4018,8 @@ fn comp_walk(
 
         let (source, natural) = match &layer.kind {
             LayerKind::Sequence { .. } if comp_clips.is_some() => {
-                use lumit_core::sequence::{Clip, ClipSource, Shown};
-                let (outgoing_id, wipe) = match comp_clips {
+                use lumit_core::sequence::{transition, Clip, ClipSource, Shown};
+                let (outgoing_id, apart) = match comp_clips {
                     Some(Shown::Two {
                         outgoing,
                         incoming,
@@ -4036,9 +4027,11 @@ fn comp_walk(
                         ..
                     }) => (
                         Some(outgoing.id),
-                        incoming
-                            .drawn_transition()
-                            .map(|e| (e, (outgoing, incoming), gain)),
+                        transition::drawn_apart(doc, layer, outgoing, incoming).then_some((
+                            incoming.drawn_transition(),
+                            (outgoing, incoming),
+                            gain,
+                        )),
                     ),
                     _ => (None, None),
                 };
@@ -4046,10 +4039,7 @@ fn comp_walk(
                     let nested_id = match clip.source {
                         ClipSource::Footage(_) => {
                             let lp = *pixels_by_layer.get(&layer.id)?;
-                            let lp = Some(clip.id)
-                                .filter(|id| Some(*id) == outgoing_id)
-                                .and_then(|_| crate::overlap::across(lp))
-                                .unwrap_or(lp);
+                            let lp = crate::overlap::pixels_of(lp, clip.id, outgoing_id);
                             return Some((
                                 DrawSource::Pixels {
                                     rgba: Arc::clone(&lp.rgba),
@@ -4146,20 +4136,15 @@ fn comp_walk(
                         clip_share *= share as f32;
                         (source, size)
                     }
-                    (Some((going, away)), Some((coming, here))) => match wipe {
-                        Some((effect, clips, gain)) => crate::overlap::wiped(
-                            layer,
-                            comp,
-                            going,
-                            coming,
-                            effect,
-                            clips,
-                            gain,
-                            (lt, frame_lt),
-                            context.clone(),
-                        ),
-                        None => crate::overlap::dissolved(layer, going, away, coming, here, lt),
-                    },
+                    (Some(going), Some(coming)) => crate::overlap::mixed(
+                        (doc, comp, layer),
+                        going,
+                        coming,
+                        apart,
+                        pixels_by_layer.get(&layer.id).copied(),
+                        (lt, frame_lt, context.clone()),
+                        |own, frame, d| extras(own, lt, Some(own), frame).onto(d, resolve(own, lt)),
+                    ),
                 };
                 // Paint on the layer is stamped into the picture once it is
                 // rendered, as a Precomp layer's is.

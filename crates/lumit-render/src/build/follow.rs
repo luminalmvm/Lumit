@@ -48,6 +48,25 @@ pub(super) struct Extras {
     pub graph_fx: Vec<GraphDraw>,
 }
 
+impl Extras {
+    pub(super) fn onto(
+        self,
+        d: &mut CompLayerDraw,
+        (fx_ids, fx): (Vec<Uuid>, lumit_core::fx::params::ResolvedStack),
+    ) {
+        (d.fx_ids, d.fx) = (fx_ids, fx);
+        d.colour_tables = self.colour_tables;
+        d.dof_inputs = self.dof_inputs;
+        d.mattes = self.mattes;
+        d.mask_paths = self.mask_paths;
+        d.roto_mattes = self.roto_mattes;
+        d.planes = self.planes;
+        d.points_schedules = self.points_schedules;
+        d.flare_lens_files = self.flare_lens_files;
+        d.graph_fx = self.graph_fx;
+    }
+}
+
 /// A copy of `comp` in which only `layer` draws, as [`follow::inner`] leaves
 /// it, with none of its own blend mode or Matte. The other layers stay,
 /// hidden, so a parent, an expression or a camera still finds them; cameras
