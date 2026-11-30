@@ -79,7 +79,7 @@ mod tests {
             super::raise(false);
             super::hurry(true);
             super::hurry(false);
-            drop(super::pro_audio());
+            let _ = super::pro_audio();
         })
         .join();
         assert!(done.is_ok());
