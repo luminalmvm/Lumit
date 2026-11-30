@@ -475,7 +475,7 @@ fn run_prepare(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64) {
     let mut exact = false;
     loop {
         lumit_audio::hurry_this_thread(!exact);
-        let rough = prepare_once(comp, &doc, seq, exact);
+        let rough = prepare_once(comp, &doc, seq, exact) | lumit_media::sequence::stamps_moved();
         let next = {
             let mut st = lock();
             st.polishing = false;
@@ -543,7 +543,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, exact: bool) -> bool 
         let mut st = lock();
         std::mem::take(&mut st.jobs)
     };
-    let jobs = builder.audio_jobs(doc, c);
+    let jobs = lumit_media::sequence::stamps_held(!exact, || builder.audio_jobs(doc, c));
     {
         let mut st = lock();
         st.jobs = builder;
