@@ -68,6 +68,8 @@ void _committed(void Function() write) {
   }
 }
 
+void dropDrawnPreview() => _drawn.cancel();
+
 class InstanceHome {
   final List<BridgeEffectInstance> Function() read;
 
@@ -425,6 +427,7 @@ Future<bool> showShaderEditor({
       onCancel: () => close(null),
     ),
   );
+  dropDrawnPreview();
   if (applied == null) return false;
   return applyShaderSource(home: home, effect: effect, source: applied);
 }

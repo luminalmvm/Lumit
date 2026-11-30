@@ -124,6 +124,7 @@ class _GradePanelFrbState extends State<GradePanelFrb>
   void dispose() {
     _changes?.cancel();
     _trackStop(quiet: true);
+    _beforeTick.cancel();
     _editor.clear();
     while (_touches > 0) {
       _touches--;

@@ -33,7 +33,7 @@ import '../theme/theme.dart';
 import '../widgets/angle_dial.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
-import 'shader_editor.dart' show InstanceHome;
+import 'shader_editor.dart' show InstanceHome, dropDrawnPreview;
 
 part 'flare_window_elements.dart';
 part 'flare_window_inspector.dart';
@@ -159,7 +159,7 @@ Future<bool> showFlareWindow({
   );
   if (chosen == null) {
     // The Viewer showed the window's edits; the document's own design again.
-    draw?.call(home.read());
+    dropDrawnPreview();
     return false;
   }
   final stack = home.read();
@@ -173,6 +173,7 @@ Future<bool> showFlareWindow({
     }
     return true;
   }
+  dropDrawnPreview();
   return false;
 }
 

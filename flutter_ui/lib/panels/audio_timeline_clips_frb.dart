@@ -350,6 +350,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
 
   @override
   void dispose() {
+    _gainTick.cancel();
     _escape.dispose();
     _over.dispose();
     super.dispose();
