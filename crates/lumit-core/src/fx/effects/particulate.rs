@@ -38,6 +38,8 @@ use crate::fx::{
 use lumit_fx_macros::Effect;
 
 pub mod rows;
+pub mod sprite_shape;
+pub mod sprite_time;
 
 const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
@@ -299,6 +301,11 @@ pub struct Particulate {
     /// The colour at death, blended to over normalised age in working space.
     #[colour(label = "End colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub end_colour: [f32; 4],
+
+    /// Colours between Colour and End colour. None by default, which is the
+    /// plain blend from one to the other.
+    #[gradient(label = "Colour over life", from = "colour", to = "end_colour")]
+    pub colour_over_life: crate::fx::colour_stops::ColourStops,
 
     /// How far round a particle is drawn. Invisible on a disc; it is Sprite and
     /// Streak that read it.
@@ -659,11 +666,34 @@ pub struct Particulate {
     )]
     pub feather: f32,
 
+    /// What Sprite mode stamps: the Sprite layer's picture, or a ready-made
+    /// shape tinted by the particle's colour ([`sprite_shape`]).
+    #[choice(label = "Sprite shape", options = *sprite_shape::SpriteShape::OPTIONS, default = 0)]
+    pub sprite_shape: u32,
+
+    /// How many points a Star sprite has.
+    #[counter(
+        label = "Star points",
+        min = 4,
+        max = 8,
+        default = 5,
+        hard_min = 4,
+        hard_max = 8,
+        unit = Raw
+    )]
+    pub sprite_star_points: i32,
+
     /// The layer drawn per particle in Sprite mode. **Unset
     /// draws discs** — a render mode must always draw something, which is this
     /// effect's documented deviation from the unset-is-identity convention.
     #[layer(label = "Sprite layer")]
     pub sprite_layer: bool,
+
+    #[choice(label = "Sprite time", options = *sprite_time::OPTIONS, default = 0)]
+    pub sprite_time: u32,
+
+    #[counter(label = "Sprite frame", min = 0, max = 100, default = 0, hard_min = 0, unit = Raw)]
+    pub sprite_frame: i32,
 
     /// How long a streak's tail is, seconds: the line runs from `p(t − length)`
     /// to `p(t)`, which is the closed form again and needs no history.
@@ -738,6 +768,13 @@ impl Particulate {
         p.float(Self::DERIVED_PX_SCALE, 1.0)
     }
 
+    pub const DERIVED_SPRITE_RATE: ParamId = ParamId::new("derived.sprite_rate");
+
+    #[must_use]
+    pub fn sprite_rate_of(p: Params<'_>) -> f32 {
+        p.float(Self::DERIVED_SPRITE_RATE, 0.0)
+    }
+
     #[must_use]
     pub fn density_row(&self) -> &'static str {
         if self.shape == 9 {
@@ -780,6 +817,7 @@ impl Particulate {
                 opacity_curve: cpu::curve_table(&self.opacity_over_life),
                 colour: self.colour,
                 end_colour: self.end_colour,
+                colour_ramp: self.colour_over_life.tables(self.colour, self.end_colour),
                 rotation_deg: self.rotation,
                 rotation_jitter_deg: self.rotation_jitter.clamp(0.0, 360.0),
                 spin_deg: self.spin,
@@ -808,6 +846,19 @@ impl Particulate {
             margin: self.edge_margin.max(0.0),
             frame: [0.0; 2],
         }
+    }
+
+    /// The ready-made shape Sprite mode stamps, as a [`sprite_shape::key`], or
+    /// `None` when it stamps the Sprite layer (or is not in Sprite mode).
+    #[must_use]
+    pub fn sprite_shape_key(self) -> Option<(sprite_shape::SpriteShape, u32)> {
+        if points::RenderMode::from_code(self.mode) != points::RenderMode::Sprite {
+            return None;
+        }
+        sprite_shape::key(
+            sprite_shape::SpriteShape::from_code(self.sprite_shape),
+            self.sprite_star_points.clamp(4, 8) as u32,
+        )
     }
 
     /// How the stream is drawn — the Render group, reduced.
@@ -901,44 +952,13 @@ impl EffectDef for ParticulateDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(Particulate::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
-    }
-}
-
-/// The op that gives `layer` in `comp` the effect stack `effects`. An effect
-/// arriving that draws in the scene, by any route, puts a 2D layer in 3D in the
-/// same step, so its switch, gizmo and views agree with where it draws.
-#[must_use]
-pub fn set_effects(
-    comp: uuid::Uuid,
-    layer: &crate::model::Layer,
-    effects: Vec<crate::model::EffectInstance>,
-) -> crate::ops::Op {
-    use crate::ops::Op;
-    let before: Vec<_> = layer
-        .effects
-        .iter()
-        .filter(|e| rows::is_scene(e))
-        .map(|e| e.id)
-        .collect();
-    let into_3d = !layer.switches.three_d
-        && effects.iter().any(|e| {
-            (rows::is_scene(e) && !before.contains(&e.id))
-                || (super::smoke::is_smoke(e) && !layer.effects.iter().any(|b| b.id == e.id))
-        });
-    let set = Op::SetLayerEffects {
-        comp,
-        layer: layer.id,
-        effects,
-    };
-    if !into_3d {
-        return set;
-    }
-    let three_d = Op::SetLayerThreeD {
-        comp,
-        layer: layer.id,
-        three_d: true,
-    };
-    Op::Batch {
-        ops: vec![set, three_d],
+        let doc = &cx.context.document;
+        let rate = cx
+            .context
+            .comp
+            .and_then(|id| doc.comp(id))
+            .and_then(|comp| sprite_time::planned(cx.inst, comp, cx.context.comp_time, cx.lt))
+            .map_or(0.0, |plan| plan.rate);
+        push(Particulate::DERIVED_SPRITE_RATE, Value::Float(rate));
     }
 }

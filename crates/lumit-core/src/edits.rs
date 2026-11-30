@@ -152,6 +152,7 @@ pub fn ensure_auto_folder_ops(
     let slot = match kind {
         AutoFolderKind::Solids => doc.auto_folders.solids,
         AutoFolderKind::Compositions => doc.auto_folders.compositions,
+        AutoFolderKind::Templates => doc.auto_folders.templates,
     };
     if let Some(id) = slot {
         if doc.folder(id).is_some() {
@@ -162,6 +163,7 @@ pub fn ensure_auto_folder_ops(
     let name = match kind {
         AutoFolderKind::Solids => "Solids",
         AutoFolderKind::Compositions => "Compositions",
+        AutoFolderKind::Templates => "Graphics templates",
     };
     (
         id,
@@ -376,12 +378,6 @@ pub struct LinkCopies {
     pub inside_ids: std::collections::HashMap<Uuid, Uuid>,
     pub outside: Vec<Layer>,
     pub outside_ids: std::collections::HashMap<Uuid, Uuid>,
-}
-
-impl LinkCopies {
-    pub fn is_empty(&self) -> bool {
-        self.inside.is_empty() && self.outside.is_empty()
-    }
 }
 
 /// The copies [`LinkCopies`] describes, for `moving` leaving `layers`.
@@ -691,6 +687,7 @@ pub fn precompose_ops(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -1118,6 +1115,7 @@ pub fn new_comp_ops(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -1258,20 +1256,40 @@ pub fn transform_ops(
     animation: lumit_core::anim::Animation,
     language: Option<lumit_core::expression::script::Language>,
 ) -> Vec<Op> {
+    transform_ops_with_keys(comp, layer, prop, animation, language, None)
+}
+
+/// [`transform_ops`], with the keys to keep under an expression that was
+/// already on the property (`None` leaves the ones it has).
+pub fn transform_ops_with_keys(
+    comp: Uuid,
+    layer: &Layer,
+    prop: lumit_core::model::TransformProp,
+    animation: lumit_core::anim::Animation,
+    language: Option<lumit_core::expression::script::Language>,
+    keys: Option<Vec<lumit_core::anim::Keyframe>>,
+) -> Vec<Op> {
     use lumit_core::expression::script::SLOT_KEY;
 
+    let next = layer.prop(prop).map(|held| {
+        let was_expression = matches!(held.animation, lumit_core::anim::Animation::Expression(_));
+        let mut next = held.clone();
+        next.set_animation(animation.clone());
+        if let Some(language) = language {
+            next.set_expression_language(language);
+        }
+        if let (true, Some(keys)) = (was_expression, &keys) {
+            next.set_keys_under_expression(keys);
+        }
+        next
+    });
     let mut ops = vec![Op::SetTransformProperty {
         comp,
         layer: layer.id,
         prop,
-        animation: animation.clone(),
+        animation: next.as_ref().map_or(animation, |n| n.animation.clone()),
     }];
-    if let Some(held) = layer.prop(prop) {
-        let mut next = held.clone();
-        next.set_animation(animation);
-        if let Some(language) = language {
-            next.set_expression_language(language);
-        }
+    if let (Some(held), Some(mut next)) = (layer.prop(prop), next) {
         // A new expression on half of a point reads the whole point, as one
         // imported from After Effects does.
         if !held.extra.contains_key(SLOT_KEY) {
@@ -1308,6 +1326,7 @@ pub fn transform_ops(
 }
 
 mod comp_settings;
+mod link_copies;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

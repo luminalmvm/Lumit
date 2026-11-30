@@ -72,6 +72,7 @@ fn group(runs: Vec<u8>) -> Vec<u8> {
 fn ctx() -> Ctx<'static> {
     Ctx {
         params: None,
+        effects: None,
         timebase: 25600.0,
         comp: (640.0, 360.0),
         layer: (640.0, 360.0),
@@ -257,4 +258,24 @@ fn a_keyframe_list_that_overstates_its_length_reads_only_what_is_there() {
     let out = keys[0].out_ease.as_deref().unwrap_or_default();
     assert_eq!(out[0].speed, Some(10.0));
     assert_eq!(out[0].influence, Some(DEFAULT_INFLUENCE));
+}
+
+#[test]
+fn an_effect_with_no_definitions_of_its_own_takes_the_projects() {
+    fn controls(nodes: &[Property], out: &mut Vec<Option<String>>) {
+        for node in nodes {
+            if node.match_name.as_deref() == Some("ADBE Gaussian Blur 2-0001") {
+                out.push(node.control.clone());
+            }
+            controls(node.children(), out);
+        }
+    }
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/ae-bridge/fixtures/fixture.aep");
+    let bundle = crate::aep::open_aep(&file).expect("the golden project");
+    let mut found = Vec::new();
+    for layer in bundle.capture.comps.iter().flat_map(|c| &c.layers) {
+        controls(&layer.properties, &mut found);
+    }
+    assert_eq!(found, vec![Some("slider".to_string()); 2]);
 }

@@ -5,6 +5,7 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'effect/dynamic_side.dart';
 import 'graph.dart';
 import 'layer.dart';
 import 'lens.dart';
@@ -13,10 +14,11 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 import 'roto.dart';
 import 'shader_fault.dart';
+import 'shape.dart';
 part 'effect.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `animation_at`, `animation_of`, `badge_of`, `bridge_derived_param`, `bridge_param`, `bridge_shader_ty`, `bridge_unit`, `bundle_name`, `catalogue`, `clamp_animation`, `core_unit`, `core`, `derived_params_of`, `document_for`, `driven_value`, `drop_stale_offers`, `fill_derived`, `hard_bounds`, `is_audio_effect`, `is_audio_match_name`, `of`, `on_picture`, `own_slot`, `param`, `plugin_category_key`, `presets_in`, `put`, `read_at`, `read_at`, `read_at`, `read_instance_info`, `read`, `read`, `sample_at`, `scan_audio_plugins`, `seconds_of`, `shader_error`, `validated`, `with_live_inputs`, `write_at`, `write_at`, `write`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `animation_at`, `animation_of`, `badge_of`, `bridge_derived_param`, `bridge_param`, `bridge_shader_ty`, `bridge_unit`, `bundle_name`, `catalogue`, `clamp_animation`, `core_unit`, `core`, `derived_params_of`, `document_for`, `driven_value`, `drop_stale_offers`, `fill_derived`, `hard_bounds`, `is_audio_effect`, `is_audio_match_name`, `keys_of`, `keys_under_at`, `of`, `on_picture`, `own_slot`, `param`, `plugin_category_key`, `presets_in`, `put`, `read_at`, `read_at`, `read_at`, `read_instance_info`, `read`, `read`, `sample_at`, `scan_audio_plugins`, `seconds_of`, `shader_error`, `validated`, `with_live_inputs`, `write_at`, `write_at`, `write`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `get_effects`, `new`
 
 /// Every built-in **effect**, in schema order — the Add-effect menu's source of
@@ -669,6 +671,8 @@ abstract class BridgeEffectInstance implements RustOpaqueInterface {
   /// in yet is a passthrough rather than a failure.
   BridgeShaderStatus shaderStatus();
 
+  void swapColours({required String id});
+
   /// **Sync parameters** (registry §4 rule 2): adopt every row this
   /// instance's state derives and the document lacks, at its default, on
   /// the **staged** copy. `LayerReference::set_effects` is the commit, so the
@@ -1020,7 +1024,7 @@ sealed class BridgeEffectValue with _$BridgeEffectValue {
     int field0,
   ) = BridgeEffectValue_Choice;
   const factory BridgeEffectValue.seed(
-    int field0,
+    BridgeScalar field0,
   ) = BridgeEffectValue_Seed;
   const factory BridgeEffectValue.file(
     BridgeFileParam field0,
@@ -1057,6 +1061,11 @@ sealed class BridgeEffectValue with _$BridgeEffectValue {
   const factory BridgeEffectValue.shape(
     List<Float32List> field0,
   ) = BridgeEffectValue_Shape;
+
+  /// A ramp's stops between its two colour rows, as a shape gradient's.
+  const factory BridgeEffectValue.gradient(
+    List<BridgeGradientStop> field0,
+  ) = BridgeEffectValue_Gradient;
 
   /// A name from the OCIO config, as the config spells it; empty is unset.
   /// Also what a [`BridgeParamKind::Text`] row holds: the text as typed.
@@ -1444,9 +1453,11 @@ sealed class BridgeParamKind with _$BridgeParamKind {
 
   /// One of the **owning layer's masks**, whose geometry the effect walks
   /// (docs/08 §1.2). The panel draws the layer's masks by name, with
-  /// "First mask" as the unset entry; the mask names come from the read model
+  /// `unset` naming the unset entry; the mask names come from the read model
   /// the panel already holds, so the row costs no call of its own.
-  const factory BridgeParamKind.maskPath() = BridgeParamKind_MaskPath;
+  const factory BridgeParamKind.maskPath({
+    required BridgeUnsetMask unset,
+  }) = BridgeParamKind_MaskPath;
 
   /// A tone curve, drawn as a curve editor. The panel edits the
   /// point list itself; there is no range to declare, because the points
@@ -1460,6 +1471,13 @@ sealed class BridgeParamKind with _$BridgeParamKind {
   /// An outline inside a box, as up to 32 points in `-1..1` of it. The
   /// row shows how many there are; the Viewer draws them.
   const factory BridgeParamKind.shape() = BridgeParamKind_Shape;
+
+  /// A ramp's stops, drawn as the ramp. Its two ends are the colour rows
+  /// `from` and `to`.
+  const factory BridgeParamKind.gradient({
+    required String from,
+    required String to,
+  }) = BridgeParamKind_Gradient;
 
   /// A closed range, drawn as a track and thumb with the value
   /// beside it. `min`/`max` are the travel *and* the hard bound — that is
@@ -1790,11 +1808,16 @@ sealed class BridgeScalar with _$BridgeScalar {
     List<BridgeKeyframe> field0,
   ) = BridgeScalar_Keyframed;
 
-  /// The text, and the language it is written in.
+  /// The text, the language it is written in, and the keys kept under it
+  /// (`value` reads them, `loopOut` repeats them). Read, `None` is no keys.
+  /// Written, `None` leaves whatever keys the property
+  /// has, so a caller that only changes the text need not carry them, and a
+  /// list replaces them.
   const factory BridgeScalar.expression(
     String field0,
-    BridgeExpressionLanguage field1,
-  ) = BridgeScalar_Expression;
+    BridgeExpressionLanguage field1, [
+    List<BridgeKeyframe>? field2,
+  ]) = BridgeScalar_Expression;
 }
 
 /// How far the plugin scan has got, so the splash can say what it is waiting on.
@@ -2030,6 +2053,9 @@ sealed class BridgeSideInterp with _$BridgeSideInterp {
   const factory BridgeSideInterp.auto(
     BridgeAutoSide field0,
   ) = BridgeSideInterp_Auto;
+  const factory BridgeSideInterp.dynamic_(
+    BridgeDynamicSide field0,
+  ) = BridgeSideInterp_Dynamic;
 }
 
 /// One entry of [`list_styles`]: the match name [`add_style`] takes, the
@@ -2088,6 +2114,13 @@ enum BridgeUnit {
 
   /// Comp-rate frames.
   frames,
+  ;
+}
+
+enum BridgeUnsetMask {
+  firstMask,
+  firstPath,
+  nothing,
   ;
 }
 

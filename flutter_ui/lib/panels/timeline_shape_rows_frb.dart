@@ -18,7 +18,6 @@ import '../theme/theme.dart';
 import '../state/layer_bounds.dart' show shapeContentsRect;
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
-import '../widgets/layer_picker.dart';
 import 'text_animator_rows_frb.dart';
 import 'package:lumit_flutter/state/preview_throttle.dart';
 import 'control_rows.dart' show ControlMark, shapeControlRow;
@@ -875,6 +874,9 @@ class AnimatorValueRow extends StatefulWidget {
   final int index;
   final BridgeTextAnimator animator;
   final TextAnimatorValue value;
+
+  /// Which of the animator's selectors a selector's number is on.
+  final int selector;
   final ValueColumn valueColumn;
   final int playheadFrame;
   final ValueChanged<int> onSeek;
@@ -888,6 +890,7 @@ class AnimatorValueRow extends StatefulWidget {
     required this.index,
     required this.animator,
     required this.value,
+    this.selector = 0,
     required this.valueColumn,
     required this.playheadFrame,
     required this.onSeek,
@@ -902,10 +905,17 @@ class AnimatorValueRow extends StatefulWidget {
 class _AnimatorValueRowState extends State<AnimatorValueRow> {
   double? _staged;
 
-  BridgeScalar get _scalar =>
-      textAnimatorScalarOf(widget.animator, widget.value);
+  BridgeScalar get _scalar => textAnimatorScalarOf(widget.animator, widget.value,
+      selector: widget.selector);
 
-  String get _rowKey => 'tl-anim-${widget.index}-${widget.value.name}';
+  String get _rowKey => widget.selector == 0
+      ? 'tl-anim-${widget.index}-${widget.value.name}'
+      : 'tl-anim-${widget.index}-s${widget.selector}-${widget.value.name}';
+
+  /// A Stagger's Delay shown in frames is kept in seconds.
+  double get _scale => widget.value == TextAnimatorValue.staggerDelay
+      ? delayScale(selectorAt(widget.animator, widget.selector), widget.comp)
+      : 1;
 
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
@@ -915,13 +925,15 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
         index: widget.index,
         value: widget.value,
         to: v,
+        selector: widget.selector,
       );
       widget.onChanged();
     } catch (_) {
     }
   }
 
-  void _commitStatic(num v) => _write(BridgeScalar.static_(v.toDouble()));
+  void _commitStatic(num v) =>
+      _write(BridgeScalar.static_(v.toDouble() / _scale));
 
   @override
   Widget build(BuildContext context) {
@@ -934,7 +946,11 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       rowKey: _rowKey,
       navigatorApart: true,
     );
-    return ParamRowMenu(
+    // A row that does nothing as the selector stands is drawn faint.
+    final idle = isSelectorValue(widget.value) &&
+        selectorItemIdle(selectorAt(widget.animator, widget.selector),
+            SelectorValueItem(widget.value));
+    final row = ParamRowMenu(
       menu: scalarRowMenu(context, keys,
           defaults: [textAnimatorDefault(widget.value)]),
       child: Row(
@@ -983,20 +999,21 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
         ],
       ),
     );
+    return idle ? Opacity(opacity: 0.4, child: row) : row;
   }
 
   Widget _field() {
     final key = ValueKey<String>(_rowKey);
     final scalar = _scalar;
     if (scalar is! BridgeScalar_Keyframed) {
-      final stored =
-          _staged ?? (scalar is BridgeScalar_Static ? scalar.field0 : 0.0);
+      final stored = _staged ??
+          (scalar is BridgeScalar_Static ? scalar.field0 * _scale : 0.0);
       return DragValueField(
         key: key,
         value: stored,
         min: -100000,
         max: 100000,
-        resetTo: textAnimatorDefault(widget.value),
+        resetTo: textAnimatorDefault(widget.value) * _scale,
         decimals: 1,
         onChanged: _commitStatic,
         onChangeLive: (v) => setState(() => _staged = v.toDouble()),
@@ -1064,27 +1081,26 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
 
   bool get _isColour => isColourValue(widget.value);
 
-  BridgeColour? get _colour => widget.value == ShapeValue.fillColour
-      ? widget.item?.fill
-      : widget.item?.stroke;
-
   /// What the stopwatch keys: a colour's red, green and blue together, the
   /// one number otherwise.
-  List<BridgeScalar> get _scalars => switch (_colour) {
-        final c? when _isColour => [c.r, c.g, c.b],
-        _ => [_scalar],
-      };
+  List<BridgeScalar> get _scalars => _isColour && widget.item != null
+      ? [
+          for (final channel in const [0, 1, 2])
+            shapeScalarOf(widget.item!, widget.value,
+                stop: shapeSlot(widget.value, widget.stop, channel)),
+        ]
+      : [_scalar];
 
   BridgeShapeItem _with(BridgeShapeItem i, List<BridgeScalar> to) {
     if (!_isColour) {
       return shapeWithScalar(i, widget.value, to.first, stop: widget.stop);
     }
-    final was = widget.value == ShapeValue.fillColour ? i.fill : i.stroke;
-    if (was == null || to.length < 3) return i;
-    final c = BridgeColour(r: to[0], g: to[1], b: to[2], a: was.a);
-    return widget.value == ShapeValue.fillColour
-        ? shapeItemWith(i, fill: c)
-        : shapeItemWith(i, stroke: c);
+    if (to.length < 3) return i;
+    final alpha = shapeColourOf(i, widget.value, stop: widget.stop)?.a ??
+        const BridgeScalar.static_(1);
+    return shapeWithColour(i, widget.value,
+        BridgeColour(r: to[0], g: to[1], b: to[2], a: alpha),
+        stop: widget.stop);
   }
 
   String get _rowKey =>
@@ -1139,7 +1155,11 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
   (double, double, String) get _units => switch (widget.value) {
         ShapeValue.path ||
         ShapeValue.fillColour ||
-        ShapeValue.strokeColour =>
+        ShapeValue.gradientColour ||
+        ShapeValue.gradientStopColour ||
+        ShapeValue.strokeColour ||
+        ShapeValue.strokeGradientColour ||
+        ShapeValue.strokeGradientStopColour =>
           (0, 0, ''),
         ShapeValue.strokeWidth => (0, 1000, ' px'),
         // A parametric shape's size and place in the art's own pixels, the
@@ -1165,13 +1185,28 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.gradientStartX ||
         ShapeValue.gradientStartY ||
         ShapeValue.gradientEndX ||
-        ShapeValue.gradientEndY =>
+        ShapeValue.gradientEndY ||
+        ShapeValue.strokeGradientStartX ||
+        ShapeValue.strokeGradientStartY ||
+        ShapeValue.strokeGradientEndX ||
+        ShapeValue.strokeGradientEndY =>
           (-10000, 10000, ' px'),
         ShapeValue.gradientStartOpacity ||
         ShapeValue.gradientEndOpacity ||
         ShapeValue.gradientStopPosition ||
-        ShapeValue.gradientStopOpacity =>
+        ShapeValue.gradientStopOpacity ||
+        ShapeValue.strokeGradientStartOpacity ||
+        ShapeValue.strokeGradientEndOpacity ||
+        ShapeValue.strokeGradientStopPosition ||
+        ShapeValue.strokeGradientStopOpacity =>
           (0, 100, '%'),
+        // Per cent of the radius off the start point, either way.
+        ShapeValue.gradientHighlight ||
+        ShapeValue.strokeGradientHighlight =>
+          (-100, 100, '%'),
+        ShapeValue.gradientHighlightAngle ||
+        ShapeValue.strokeGradientHighlightAngle =>
+          (-3600, 3600, '°'),
         ShapeValue.smoothAmount => (0, 1000, ' px'),
         ShapeValue.twistAngle ||
         ShapeValue.twistRotation ||
@@ -1372,39 +1407,10 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
   }
 }
 
-class _RampChip extends StatelessWidget {
-  final GradientRamp ramp;
-
-  /// Called with where the editor should open, in window coordinates.
-  final ValueChanged<Offset> onOpen;
-
-  const _RampChip({super.key, required this.ramp, required this.onOpen});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        final box = context.findRenderObject();
-        if (box is! RenderBox) return;
-        onOpen(box.localToGlobal(Offset(0, box.size.height + 4)));
-      },
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: CustomPaint(
-          size: const Size(96, 18),
-          painter: GradientRampPainter(ramp: ramp, theme: t),
-        ),
-      ),
-    );
-  }
-}
-
-/// A shape item's gradient choice or the gradient's second colour, and the
-/// other choices an item has, or a deform entry's Displace or Scale. None of
-/// them is a number, so this row carries a swatch or a dropdown where the
-/// others carry a value field, and no stopwatch, because none of them keys.
+/// A shape item's gradient choice and its ramp, and the other choices an item
+/// has, or a deform entry's Displace or Scale. None of them is a number, so
+/// this row carries a dropdown or the ramp where the others carry a value
+/// field, and no stopwatch, because none of them keys.
 class ShapePaintRow extends StatelessWidget {
   final LayerReference layer;
 
@@ -1427,6 +1433,21 @@ class ShapePaintRow extends StatelessWidget {
   /// that is not, and never reads this.
   BridgeShapeItem get item => _item!;
 
+  /// Whether the row is the outline's ramp rather than the fill's.
+  bool get _outline =>
+      which == ShapePaint.strokeGradient ||
+      which == ShapePaint.strokeGradientStops;
+
+  /// [i] as the ramp's code reads it: on the outline's rows, with the
+  /// outline's paint where the fill's is.
+  BridgeShapeItem _view(BridgeShapeItem i) =>
+      _outline ? shapeOutlineAsFill(i) : i;
+
+  /// [i] with [change] made to the row's ramp.
+  BridgeShapeItem _onRamp(
+          BridgeShapeItem i, BridgeShapeItem Function(BridgeShapeItem) change) =>
+      _outline ? shapeOutlineFrom(i, change(_view(i))) : change(i);
+
   /// The whole list back with this item changed, which is how every shape
   /// edit is written, so this is one op and one undo step.
   void _write(BridgeShapeItem Function(BridgeShapeItem) change) =>
@@ -1437,20 +1458,10 @@ class ShapePaintRow extends StatelessWidget {
   /// what the engine draws for a gradient with no second colour.
   static const _defaultEnd = BridgeColourRgba(r: 0, g: 0, b: 0, a: 1);
 
-  Color _shown(BridgeColourRgba c) => documentColour(
-        (c.r.clamp(0.0, 1.0) * 255).round(),
-        (c.g.clamp(0.0, 1.0) * 255).round(),
-        (c.b.clamp(0.0, 1.0) * 255).round(),
-        255,
-      );
-
-  BridgeColourRgba _picked(PickedColour p, double alpha) =>
-      BridgeColourRgba(r: p.r, g: p.g, b: p.b, a: alpha);
-
   /// Where a ramp nobody has aimed should start and end: down the art's own
-  /// box for a linear one, out from its middle for a radial one. A gradient
-  /// that read as one flat colour the moment it was switched on would look
-  /// broken rather than unaimed.
+  /// box for a linear one, out from its middle for a radial or angle one. A
+  /// gradient that read as one flat colour the moment it was switched on would
+  /// look broken rather than unaimed.
   BridgeShapeItem _aimed(BridgeShapeItem i, int kind) {
     final aimed = i.gradientStartX != const BridgeScalar.static_(0) ||
         i.gradientEndX != const BridgeScalar.static_(0) ||
@@ -1460,7 +1471,7 @@ class ShapePaintRow extends StatelessWidget {
     final box = shapeContentsRect(
         [BridgeShapeEntry(depth: 0, kind: BridgeShapeEntryKind.item(i))]);
     if (box == null) return shapeItemWith(i, gradient: kind);
-    final (start, end) = kind == 2
+    final (start, end) = kind == 2 || kind == 4
         ? (box.center, Offset(box.right, box.center.dy))
         : (Offset(box.center.dx, box.top), Offset(box.center.dx, box.bottom));
     return shapeItemWith(
@@ -1480,21 +1491,24 @@ class ShapePaintRow extends StatelessWidget {
     return sampledScalar(scalar, timeOfFrame(comp, ui.playheadFrame.value));
   }
 
+  /// One of the gradient's colours as it reads under the playhead.
+  BridgeColourRgba _nowColour(BridgeColour? c, LumitUiState ui) => switch (c) {
+        final c? => BridgeColourRgba(
+            r: _now(c.r, ui), g: _now(c.g, ui), b: _now(c.b, ui), a: _now(c.a, ui)),
+        null => _defaultEnd,
+      };
+
   GradientRamp _rampOf(BridgeShapeItem i, LumitUiState ui) => GradientRamp(
-        startColour: switch (i.fill) {
-          final c? => BridgeColourRgba(
-              r: _now(c.r, ui), g: _now(c.g, ui), b: _now(c.b, ui), a: _now(c.a, ui)),
-          null => _defaultEnd,
-        },
+        startColour: _nowColour(i.fill, ui),
         startOpacity: _now(i.gradientStartOpacity, ui),
-        endColour: i.gradientColour ?? _defaultEnd,
+        endColour: _nowColour(i.gradientColour, ui),
         endOpacity: _now(i.gradientEndOpacity, ui),
         between: [
           for (final (index, s) in i.gradientStops.indexed)
             RampStop(
               id: index,
               position: _now(s.position, ui),
-              colour: s.colour,
+              colour: _nowColour(s.colour, ui),
               opacity: _now(s.opacity, ui),
             ),
         ],
@@ -1510,21 +1524,27 @@ class ShapePaintRow extends StatelessWidget {
     return scalarWithValueAt(was, to, comp, ui.playheadFrame.value);
   }
 
+  /// [was] holding [to] now, channel by channel as [_held] holds a number.
+  /// The alpha is left as it is: the ramp's opacities fade it.
+  BridgeColour _heldColour(
+          BridgeColour? was, BridgeColourRgba to, LumitUiState ui) =>
+      switch (was) {
+        final c? => BridgeColour(
+            r: _held(c.r, to.r, ui),
+            g: _held(c.g, to.g, ui),
+            b: _held(c.b, to.b, ui),
+            a: c.a),
+        null => stillColour(to),
+      };
+
   /// [i] with the editor's ramp written into it. [known] is each of the
   /// editor's stops as it was last written, which is where a stop's keys are.
   BridgeShapeItem _withRamp(BridgeShapeItem i, GradientRamp ramp,
           LumitUiState ui, Map<int, BridgeGradientStop> known) =>
       shapeItemWith(
         i,
-        fill: switch (i.fill) {
-          final c? => BridgeColour(
-              r: _held(c.r, ramp.startColour.r, ui),
-              g: _held(c.g, ramp.startColour.g, ui),
-              b: _held(c.b, ramp.startColour.b, ui),
-              a: c.a),
-          null => stillColour(ramp.startColour),
-        },
-        gradientColour: ramp.endColour,
+        fill: _heldColour(i.fill, ramp.startColour, ui),
+        gradientColour: _heldColour(i.gradientColour, ramp.endColour, ui),
         gradientStartOpacity:
             _held(i.gradientStartOpacity, ramp.startOpacity, ui),
         gradientEndOpacity: _held(i.gradientEndOpacity, ramp.endOpacity, ui),
@@ -1533,12 +1553,12 @@ class ShapePaintRow extends StatelessWidget {
             switch (known[s.id]) {
               final was? => BridgeGradientStop(
                   position: _held(was.position, s.position, ui),
-                  colour: s.colour,
+                  colour: _heldColour(was.colour, s.colour, ui),
                   opacity: _held(was.opacity, s.opacity, ui),
                 ),
               null => BridgeGradientStop(
                   position: BridgeScalar.static_(s.position),
-                  colour: s.colour,
+                  colour: stillColour(s.colour),
                   opacity: BridgeScalar.static_(s.opacity),
                 ),
             },
@@ -1549,17 +1569,21 @@ class ShapePaintRow extends StatelessWidget {
   /// gradient's numbers is keyed, as a still one has nothing to follow.
   Widget _rampChip(BuildContext context, String key) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    Widget chip() => _RampChip(
+    final view = _view(item);
+    Widget chip() => RampChip(
           key: ValueKey<String>(key),
-          ramp: _rampOf(item, ui),
+          ramp: _rampOf(view, ui),
           onOpen: (at) => _editStops(context, at),
         );
-    final fill = item.fill;
+    final fill = view.fill;
+    final end = view.gradientColour;
     final still = [
       if (fill != null) ...[fill.r, fill.g, fill.b],
-      item.gradientStartOpacity,
-      item.gradientEndOpacity,
-      for (final s in item.gradientStops) ...[s.position, s.opacity],
+      if (end != null) ...[end.r, end.g, end.b],
+      view.gradientStartOpacity,
+      view.gradientEndOpacity,
+      for (final s in view.gradientStops)
+        ...[s.position, s.colour.r, s.colour.g, s.colour.b, s.opacity],
     ].every((s) => s is BridgeScalar_Static);
     if (still) return chip();
     return ValueListenableBuilder<int>(
@@ -1574,15 +1598,17 @@ class ShapePaintRow extends StatelessWidget {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final throttle = PreviewThrottle();
     final known = {
-      for (final (index, s) in item.gradientStops.indexed) index: s,
+      for (final (index, s) in _view(item).gradientStops.indexed) index: s,
     };
-    List<BridgeShapeEntry> contents(GradientRamp ramp) => layer
-        .getShapeContents()
-        .withItem(item.id, (other) => _withRamp(other, ramp, ui, known));
+    List<BridgeShapeEntry> contents(GradientRamp ramp) =>
+        layer.getShapeContents().withItem(
+            item.id,
+            (other) =>
+                _onRamp(other, (v) => _withRamp(v, ramp, ui, known)));
     showGradientStopsPopover(
       context: context,
       position: at,
-      ramp: _rampOf(item, ui),
+      ramp: _rampOf(_view(item), ui),
       onPreview: (ramp) => throttle.request(() {
         try {
           ui.selectedComp?.renderFrameWithShapePreview(
@@ -1600,9 +1626,9 @@ class ShapePaintRow extends StatelessWidget {
         try {
           final written = contents(ramp);
           layer.setShapeContents(contents: written, at: null);
-          final stops = written.items
-              .firstWhere((i) => i.id == item.id)
-              .gradientStops;
+          final stops =
+              _view(written.items.firstWhere((i) => i.id == item.id))
+                  .gradientStops;
           known.clear();
           for (final (index, s) in ramp.between.indexed) {
             known[s.id] = stops[index];
@@ -1652,25 +1678,46 @@ class ShapePaintRow extends StatelessWidget {
                   width: 96,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
-                    value: item.gradient <= 2 ? item.gradient : 0,
-                    options: const [0, 1, 2],
+                    value: const [1, 2, 4].contains(item.gradient)
+                        ? item.gradient
+                        : 0,
+                    options: const [0, 1, 2, 4],
                     label: (k) => switch (k) {
                       1 => l10n.shapeGradientLinear,
                       2 => l10n.shapeGradientRadial,
+                      4 => l10n.shapeGradientAngle,
                       _ => l10n.shapeGradientFlat,
                     },
                     onChanged: (k) => _write((i) => _aimed(i, k)),
                   ),
                 ),
-              ShapePaint.gradientColour => ColourSwatchButton(
-                  key: ValueKey<String>(key),
-                  colour: _shown(item.gradientColour ?? _defaultEnd),
-                  linear: true,
-                  scale: ColourScale.unit,
-                  onPicked: (p) => _write((i) => shapeItemWith(i,
-                      gradientColour: _picked(p, i.gradientColour?.a ?? 1))),
+              // The outline's, with along the path, which only a line has.
+              ShapePaint.strokeGradient => SizedBox(
+                  width: 96,
+                  child: BareDropdown<int>(
+                    key: ValueKey<String>(key),
+                    value: switch (item.strokeGradient?.kind) {
+                      final k? when k >= 1 && k <= 4 => k,
+                      _ => 0,
+                    },
+                    options: const [0, 1, 2, 4, 3],
+                    label: (k) => switch (k) {
+                      1 => l10n.shapeGradientLinear,
+                      2 => l10n.shapeGradientRadial,
+                      3 => l10n.shapeGradientAlong,
+                      4 => l10n.shapeGradientAngle,
+                      _ => l10n.shapeGradientFlat,
+                    },
+                    onChanged: (k) {
+                      // Flat on an outline with no ramp is what it already is.
+                      if (k == 0 && item.strokeGradient == null) return;
+                      _write((i) => _onRamp(i, (v) => _aimed(v, k)));
+                    },
+                  ),
                 ),
-              ShapePaint.gradientStops => _rampChip(context, key),
+              ShapePaint.gradientStops ||
+              ShapePaint.strokeGradientStops =>
+                _rampChip(context, key),
               ShapePaint.deformMode => SizedBox(
                   width: 96,
                   child: BareDropdown<int>(
@@ -1738,6 +1785,9 @@ class AnimatorSettingRow extends StatelessWidget {
   final int index;
   final BridgeTextAnimator animator;
   final AnimatorSetting setting;
+
+  /// Which of the animator's selectors the choice is on.
+  final int selector;
   final ValueColumn valueColumn;
   final VoidCallback onChanged;
 
@@ -1749,6 +1799,7 @@ class AnimatorSettingRow extends StatelessWidget {
     required this.index,
     required this.animator,
     required this.setting,
+    this.selector = 0,
     required this.valueColumn,
     required this.onChanged,
     this.onLabelTap,
@@ -1756,108 +1807,38 @@ class AnimatorSettingRow extends StatelessWidget {
 
   void _put(BridgeRangeSelector next) {
     try {
-      writeTextAnimator(layer, index, animatorWith(animator, selector: next));
+      writeTextAnimator(
+          layer, index, animatorWithSelectorAt(animator, selector, next));
       onChanged();
     } catch (_) {
     }
   }
 
-  String get _label => switch (setting) {
-        AnimatorSetting.selector => l10n.textAnimatorSelector,
-        AnimatorSetting.target => l10n.textAnimatorTarget,
-        AnimatorSetting.basis => l10n.textAnimatorBasis,
-        AnimatorSetting.shape => l10n.textAnimatorShape,
-        AnimatorSetting.invert => l10n.textAnimatorInvert,
-        AnimatorSetting.seed => l10n.textAnimatorSeed,
-      };
+  String get _tag => selector == 0 ? '$index' : '$index-s$selector';
 
-  Widget _control(BuildContext context) {
-    final s = animator.selector;
-    final key = ValueKey<String>('tl-anim-$index-${setting.name}');
-    return switch (setting) {
-      AnimatorSetting.selector => BareDropdown<BridgeSelectorKind>(
-          key: key,
-          dense: true,
-          value: s.kind,
-          options: BridgeSelectorKind.values,
-          label: (k) => switch (k) {
-            BridgeSelectorKind.range => l10n.textAnimatorSelectorRange,
-            BridgeSelectorKind.proximity => l10n.textAnimatorSelectorProximity,
-            BridgeSelectorKind.wiggly => l10n.textAnimatorSelectorWiggly,
-          },
-          onChanged: (k) =>
-              _put(animatorWithSelectorKind(animator, k).selector),
-        ),
-      AnimatorSetting.target => LayerPicker(
-          key: key,
-          dense: true,
-          layers:
-              Provider.of<LumitUiState>(context, listen: false).model.layers,
-          value: s.target,
-          empty: l10n.none,
-          missing: l10n.missingLayer,
-          offered: (l) => l.layer.internallayerId != layer.internallayerId,
-          onChanged: (picked) => _put(picked == null
-              ? selectorWith(s, clearTarget: true)
-              : selectorWith(s, target: picked)),
-        ),
-      AnimatorSetting.basis => BareDropdown<BridgeSelectorBasis>(
-          key: key,
-          dense: true,
-          value: s.basis,
-          options: BridgeSelectorBasis.values,
-          label: (b) => switch (b) {
-            BridgeSelectorBasis.characters => l10n.textAnimatorBasisCharacters,
-            BridgeSelectorBasis.words => l10n.textAnimatorBasisWords,
-          },
-          onChanged: (b) => _put(selectorWith(s, basis: b)),
-        ),
-      AnimatorSetting.shape => BareDropdown<BridgeSelectorShape>(
-          key: key,
-          dense: true,
-          value: s.shape,
-          options: BridgeSelectorShape.values,
-          label: (v) => switch (v) {
-            BridgeSelectorShape.square => l10n.textAnimatorShapeSquare,
-            BridgeSelectorShape.ramp => l10n.textAnimatorShapeRamp,
-            BridgeSelectorShape.smooth => l10n.textAnimatorShapeSmooth,
-            BridgeSelectorShape.bounce => l10n.textAnimatorShapeBounce,
-          },
-          onChanged: (v) => _put(selectorWith(s, shape: v)),
-        ),
-      AnimatorSetting.invert => Align(
-          alignment: Alignment.centerLeft,
-          child: HouseCheckbox(
-            key: key,
-            value: s.invert,
-            onChanged: (on) => _put(selectorWith(s, invert: on)),
-          ),
-        ),
-      AnimatorSetting.seed => SizedBox(
-          width: 72,
-          child: DragValueField(
-            key: key,
-            value: s.seed,
-            min: 0,
-            max: 99999,
-            resetTo: 0,
-            decimals: 0,
-            onChanged: (v) =>
-                _put(selectorWith(s, seed: v.round().clamp(0, 99999).toInt())),
-          ),
-        ),
-    };
-  }
+  String get _label => animatorSettingLabel(setting);
+
+  Widget _control(BuildContext context) => animatorSettingControl(
+        context,
+        layer: layer,
+        s: selectorAt(animator, selector),
+        k: selector,
+        setting: setting,
+        put: _put,
+        keyName: 'tl-anim-$_tag-${setting.name}',
+        dense: true,
+      );
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return Row(
       children: [
+        // Where a keyed row's stopwatch stands, so the names line up.
         const SizedBox(width: iconSize + 8),
         Expanded(
           child: GestureDetector(
-            key: ValueKey<String>('tl-anim-$index-${setting.name}-label'),
+            key: ValueKey<String>('tl-anim-$_tag-${setting.name}-label'),
             behavior: HitTestBehavior.opaque,
             onTap: onLabelTap,
             child: Text(t.propertyCase(_label),
@@ -1869,6 +1850,102 @@ class AnimatorSettingRow extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerLeft,
             child: SizedBox(width: 130, child: _control(context)),
+          ),
+        ),
+        SizedBox(width: valueColumn.rightInset),
+      ],
+    );
+  }
+}
+
+/// An animator's Link to (another animator whose selection it takes) or its
+/// Link offset, on the Timeline as in the Effect controls panel.
+class AnimatorLinkRow extends StatelessWidget {
+  final LayerReference layer;
+  final int index;
+  final BridgeTextAnimator animator;
+
+  /// The layer's other animators, by name: what Link to offers.
+  final List<String> others;
+
+  /// The offset row rather than the choice.
+  final bool offset;
+  final ValueColumn valueColumn;
+  final VoidCallback onChanged;
+  final VoidCallback? onLabelTap;
+
+  const AnimatorLinkRow({
+    super.key,
+    required this.layer,
+    required this.index,
+    required this.animator,
+    required this.others,
+    required this.offset,
+    required this.valueColumn,
+    required this.onChanged,
+    this.onLabelTap,
+  });
+
+  void _put(BridgeTextAnimator next) {
+    try {
+      writeTextAnimator(layer, index, next);
+      onChanged();
+    } catch (_) {
+      // The animator or its layer went away between the draw and the click.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final a = animator;
+    final name = offset ? 'link-offset' : 'link';
+    final control = offset
+        ? DragValueField(
+            key: ValueKey<String>('tl-anim-$index-$name'),
+            value: a.followOffset,
+            min: -60,
+            max: 60,
+            decimals: 2,
+            speed: 0.01,
+            suffix: ' s',
+            resetTo: 0,
+            onChanged: (v) => _put(animatorWith(a, followOffset: v.toDouble())),
+          )
+        : BareDropdown<String?>(
+            key: ValueKey<String>('tl-anim-$index-$name'),
+            value: a.follow,
+            options: [
+              null,
+              ...others.toSet(),
+              if (a.follow != null && !others.contains(a.follow)) a.follow,
+            ],
+            label: (n) => n ?? l10n.none,
+            onChanged: (n) => _put(n == null
+                ? animatorWith(a, clearFollow: true)
+                : animatorWith(a, follow: n)),
+          );
+    return Row(
+      children: [
+        const SizedBox(width: iconSize + 8),
+        Expanded(
+          child: GestureDetector(
+            key: ValueKey<String>('tl-anim-$index-$name-label'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onLabelTap,
+            child: Text(
+                t.propertyCase(offset
+                    ? l10n.textAnimatorLinkOffset
+                    : l10n.textAnimatorLink),
+                style: t.body,
+                overflow: TextOverflow.ellipsis),
+          ),
+        ),
+        SizedBox(
+          width: valueColumn.width,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(width: 130, child: control),
           ),
         ),
         SizedBox(width: valueColumn.rightInset),

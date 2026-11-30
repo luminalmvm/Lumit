@@ -8,10 +8,14 @@ use uuid::Uuid;
 
 mod axis_modes;
 mod blend_mode;
+pub mod blending;
 mod light;
 mod light_file;
 mod material;
+mod media_ref;
 mod parent_placement;
+mod seed;
+mod speed;
 
 /// Linear-light RGBA (docs/10-FILE-FORMAT.md §1.1).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -74,48 +78,6 @@ pub struct MediaRef {
     pub fingerprint: Option<Fingerprint>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
-}
-
-impl MediaRef {
-    /// The path to *show* for this reference — the Project panel's Path column
-    /// (docs/07 §3.1, docs/15 §12A.3a).
-    ///
-    /// The relative path, which is the one a saved project actually carries,
-    /// falling back to the absolute path when there is no relative one — a
-    /// project that has never been saved has nothing to be relative to, and
-    /// showing the file's real location then is more use than showing nothing.
-    ///
-    /// Display data, and only that: it says where the reference *points*, not
-    /// whether anything is there. Resolving it against the project folder and
-    /// deciding whether the file exists is [`crate::model`]'s business no more
-    /// than probing is — `lumit_project::resolve_media` answers that.
-    #[must_use]
-    pub fn display_path(&self) -> &str {
-        if self.relative_path.is_empty() {
-            &self.absolute_path
-        } else {
-            &self.relative_path
-        }
-    }
-
-    /// The path to *open* for this reference — the other way round from
-    /// [`Self::display_path`].
-    ///
-    /// The session's absolute path, falling back to the stored relative one
-    /// when there is none: an unsaved project has nothing to be relative to,
-    /// and a project just loaded has not had its media resolved yet.
-    ///
-    /// Says where to look, not whether anything is there — the same division
-    /// [`Self::display_path`] keeps, and `lumit_project::resolve_media` is
-    /// still what answers the second question.
-    #[must_use]
-    pub fn on_disk(&self) -> &str {
-        if self.absolute_path.is_empty() {
-            &self.relative_path
-        } else {
-            &self.absolute_path
-        }
-    }
 }
 
 /// A footage item that is a folder of numbered stills rather than one file
@@ -230,8 +192,8 @@ pub struct FootageItem {
     /// project written before sequences existed round-trips byte for byte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<SequenceRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_layer: Option<u32>,
+    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
+    pub source_layer: Option<crate::file_layer::FileLayer>,
     /// How the file is read: its alpha, rate, fields, pixel shape, loop and
     /// colour (docs/01-GLOSSARY.md: Interpretation). Skipped on save while it
     /// is the default, which reads the file as it is.
@@ -463,6 +425,9 @@ pub struct Composition {
     /// the picture; After Effects' lights a layer from black.
     #[serde(default, skip_serializing_if = "CompLighting::is_default")]
     pub lighting: CompLighting,
+    /// What the comp's layers mix in. Linear light unless set.
+    #[serde(default, skip_serializing_if = "blending::CompBlending::is_default")]
+    pub blending: blending::CompBlending,
     /// **The mix mark** (docs/impl/audio-timeline.md §2): set by the first
     /// edit made in the Audio timeline, and never by looking at the comp.
     ///
@@ -665,6 +630,11 @@ pub struct TransformGroup {
     pub axis_modes: AxisModes,
     #[serde(default, skip_serializing_if = "crate::orient::Orient::is_off")]
     pub orient: crate::orient::Orient,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::motion_path::MotionPath::is_straight"
+    )]
+    pub motion_path: crate::motion_path::MotionPath,
     /// How the layer takes the comp's lights. Kept beside the transform
     /// because it is animated the same way and read in the same places; a
     /// file from before it existed reads as the lights it had then, and a
@@ -822,6 +792,7 @@ impl Default for TransformGroup {
             anchor_z: Property::zero(),
             scale_z: Property::fixed(100.0),
             orient: crate::orient::Orient::Off,
+            motion_path: crate::motion_path::MotionPath::Straight,
             after_effects_order: false,
             opacity: Property::fixed(100.0),
             axis_modes: AxisModes::default(),
@@ -1128,11 +1099,7 @@ impl TransformGroup {
             self.orientation_at(lt, read)
         };
         Placement {
-            position: (
-                read(&self.position_x),
-                read(&self.position_y),
-                hidden(&self.position_z, 0.0),
-            ),
+            position: crate::motion_path::position(self, lt, flat, read),
             anchor: (
                 read(&self.anchor_x),
                 read(&self.anchor_y),
@@ -1575,9 +1542,6 @@ impl FileParam {
 
 /// One effect parameter's value (docs/08-EFFECTS.md §1.2 types, v1 subset).
 /// Floats, angles and percentages are all `Float`; points animate per axis;
-/// colours animate per channel (scene-linear RGBA). Bool/Choice/Seed are
-/// static in v1 — the tier-1 staples don't keyframe them. `File` carries a
-/// path chosen from a dialog, animatable only by stepping (hold keys).
 /// `Layer` references another layer as an auxiliary picture (a depth pass for
 /// depth of field, docs/impl/layer-input.md), the same shape [`MatteRef`]
 /// uses.
@@ -1641,6 +1605,10 @@ pub enum EffectValue {
     /// the box the rows beside it place. Static, and straightened on read
     /// ([`crate::fx::shape_points::ShapePoints::sanitised`]) as a curve is.
     Shape(Vec<[f32; 2]>),
+    /// A Gradient row's stops between its two colour rows, a shape gradient's
+    /// own stops. Static, and read through
+    /// [`crate::fx::colour_stops::ColourStops::sanitised`].
+    Gradient(Vec<crate::shape::GradientStop>),
 }
 
 /// One named parameter on an effect instance. `id` is the stable snake_case
@@ -1649,6 +1617,8 @@ pub enum EffectValue {
 pub struct EffectParam {
     pub id: String,
     pub value: EffectValue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed_keys: Option<Property>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -2641,11 +2611,7 @@ pub fn stored_camera_pose_lt(layer: &Layer, lt: f64) -> Option<CameraPose> {
         return None;
     };
     let tr = &layer.transform;
-    let position = (
-        tr.position_x.value_at(lt),
-        tr.position_y.value_at(lt),
-        tr.position_z.value_at(lt),
-    );
+    let position = crate::motion_path::position(tr, lt, false, &|p| p.value_at(lt));
     let stored = crate::camera::oriented(
         tr.orientation_at(lt, &|p: &Property| p.value_at(lt)),
         (
@@ -2881,6 +2847,13 @@ pub struct TextDocument {
     /// the expression off restores the words that were typed there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expression: Option<String>,
+    /// Keyed words ([`crate::text::keys`]). `text` is left alone while they
+    /// exist, so an older Lumit shows the words typed before keying. Boxed,
+    /// as the style is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<Box<crate::text::keys::TextKeys>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<Box<crate::text::number::TextNumber>>,
     /// Pixel size at natural scale.
     pub size: f64,
     pub fill: LinearColour,
@@ -2940,9 +2913,18 @@ impl TextDocument {
         if let Some(captions) = &self.captions {
             return std::borrow::Cow::Owned(crate::captions::show::at(captions, &context).text);
         }
-        match &self.expression {
-            None => std::borrow::Cow::Borrowed(&self.text),
-            Some(e) => std::borrow::Cow::Owned(crate::expression::evaluate_text(e, Some(context))),
+        match (&self.expression, &self.number, &self.keys) {
+            (Some(e), _, _) => match crate::expression::evaluate_text(e, Some(context)) {
+                Ok(words) => std::borrow::Cow::Owned(words),
+                Err(_) => std::borrow::Cow::Borrowed(&self.text),
+            },
+            (None, Some(n), _) => {
+                std::borrow::Cow::Owned(n.text_at(crate::text::keys::layer_time(&context)))
+            }
+            (None, None, Some(keys)) => {
+                std::borrow::Cow::Borrowed(keys.word_at(crate::text::keys::layer_time(&context)))
+            }
+            (None, None, None) => std::borrow::Cow::Borrowed(&self.text),
         }
     }
 }
@@ -3280,8 +3262,18 @@ impl Layer {
     ///
     /// The one place the mapping is decided, so the render plan and the frame
     /// cache key can never disagree about which source frame a layer shows.
+    ///
+    /// An expression on the map runs with `time` the comp's time, and reads
+    /// the keys kept under it (`value`, `loopOut`, `valueAtTime`): a looped
+    /// retime is `loopOut("cycle")`. It has no comp or layer to ask about,
+    /// because this is asked from places that hold only the layer.
     pub fn source_time_at(&self, lt: f64) -> f64 {
         match &self.retime {
+            Some(retime) if matches!(retime.animation, crate::anim::Animation::Expression(_)) => {
+                let mut at = crate::expression::ExpressionContext::detached();
+                at.comp_time = lt + self.start_offset.0.to_f64();
+                retime.value_at_with_context(lt, std::sync::Arc::new(at))
+            }
             Some(retime) => retime.value_at(lt),
             None => lt,
         }
@@ -3887,6 +3879,8 @@ pub struct AutoFolders {
     pub solids: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compositions: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub templates: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4892,18 +4886,12 @@ mod tests {
         let mut e = crate::fx::builtins::instantiate("dof").unwrap();
         assert_eq!(e.layer_source("depth"), LayerInputSource::EffectsAndMasks);
 
-        e.params.push(EffectParam {
-            id: "depth_after_effects".into(),
-            value: EffectValue::Bool(true),
-            extra: serde_json::Map::new(),
-        });
+        let on = EffectValue::Bool(true);
+        e.params.push(EffectParam::new("depth_after_effects", on));
         assert_eq!(e.layer_source("depth"), LayerInputSource::EffectsAndMasks);
 
-        e.params.push(EffectParam {
-            id: "depth_source".into(),
-            value: EffectValue::Choice(LayerInputSource::Masks.to_choice()),
-            extra: serde_json::Map::new(),
-        });
+        let masks = EffectValue::Choice(LayerInputSource::Masks.to_choice());
+        e.params.push(EffectParam::new("depth_source", masks));
         assert_eq!(e.layer_source("depth"), LayerInputSource::Masks);
     }
 
@@ -5079,6 +5067,7 @@ mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -5239,6 +5228,8 @@ mod tests {
             document: TextDocument {
                 text: "m".into(),
                 expression: None,
+                keys: None,
+                number: None,
                 size: 12.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,
@@ -5392,6 +5383,7 @@ mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,

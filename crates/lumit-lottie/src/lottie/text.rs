@@ -35,10 +35,10 @@ const MAX_TEXTS: usize = 120;
 fn texts(c: &Clock, document: &TextDocument) -> Vec<(String, f64)> {
     let times = c.times();
     let first = times.first().copied().unwrap_or(0.0);
-    if document.expression.is_none() {
+    if document.expression.is_none() && document.keys.is_none() && document.number.is_none() {
         return vec![(document.text.clone(), first)];
     }
-    c.baked.set(true);
+    c.baked.set(c.baked.get() || document.expression.is_some());
     let mut out: Vec<(String, f64)> = Vec::new();
     for lt in times {
         let words = document.resolved_text(c.context(lt)).into_owned();
@@ -158,7 +158,7 @@ fn letters(
     let animated = animated && !on_path;
     let layout = lumit_text::layout(&block, animated);
     let margin = if animated {
-        f64::from(lumit_text::animator_margin(block.size))
+        f64::from(lumit_text::animated::animator_margin(block.size))
     } else {
         0.0
     };

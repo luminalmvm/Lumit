@@ -97,8 +97,9 @@ Where there is no answer the list comes back empty.
 
 ### What a Rhai expression comes to
 
-A property takes one number. `true` reads as 1 and `false` as 0. Anything else, and an
-expression that fails, reads as −1.
+A property takes one number. `true` reads as 1 and `false` as 0. From a list, half of a
+point or a channel of a colour takes its own. Anything else, and an expression that fails,
+reads as −1.
 
 ### Rhai limits
 
@@ -129,7 +130,7 @@ Arithmetic on arrays works as it does in After Effects: `[10, 20] + [1, 2]` is `
 | Name | Is |
 | --- | --- |
 | `time` | The composition's time, in seconds. |
-| `value` | What the property held before the expression was put on it. Both halves of a point, as an array. |
+| `value` | What the property held before the expression was put on it, or the value of the keyframes under the expression at `time`. Both halves of a point, as an array. |
 | `thisComp` | The composition. |
 | `thisLayer` | The layer the expression is on. |
 | `thisProperty` | The property the expression is on. |
@@ -163,7 +164,7 @@ Arithmetic on arrays works as it does in After Effects: `[10, 20] + [1, 2]` is `
 | `.index` | Its number, from 1 at the top. |
 | `.inPoint`, `.outPoint` | Its in and out points, in seconds. |
 | `.startTime` | Where its own time zero sits in the composition, in seconds. |
-| `.width`, `.height` | The composition's size. |
+| `.width`, `.height` | On a Footage, Solid or Precomp layer, the size of its footage frame, its solid or its nested composition. On any other layer, the composition's size. |
 | `.hasParent`, `.parent` | Whether it has a parent, and the parent layer or `null`. |
 | `.active`, `.enabled` | Its visibility switch. |
 | `.position`, `.anchorPoint`, `.scale` | Each a property of two numbers, or three on a 3D layer, a camera or a light. |
@@ -220,10 +221,11 @@ A transform property, an effect's row, or `thisProperty`.
 | `.wiggle(freq, amp, octaves, amp_mult, t)` | See below. `.temporalWiggle` is the same. |
 | `.loopIn(type, numKeyframes)`, `.loopOut(type, numKeyframes)` | Repeats the keyframes before the first or after the last. `numKeyframes` limits the stretch repeated to that many spans of keyframes beside it; 0, the default, is all of them. |
 | `.loopInDuration(type, duration)`, `.loopOutDuration(type, duration)` | The same, with the stretch given in seconds. |
-| `.smooth()` | The value, unchanged. |
+| `.smooth(width, samples, t)` | The mean of `samples` values spaced evenly across `width` seconds centred on `t`. With none given, `width` is 0.2, `samples` is 5 and `t` is now. `samples` is held to 1 to 100, and 1 reads the value at `t`. |
 
 `valueAtTime`, `velocityAtTime`, `speedAtTime`, `key`, `nearestKey`, `wiggle` and the four
-loops can also be called with no dot in front, on the property the expression is on.
+loops can also be called with no dot in front, on the property the expression is on. Its
+keyframes are the ones [under the expression](/use/expressions/#keyframes-under-an-expression).
 
 The loop `type` is `"cycle"`, `"pingpong"`, `"offset"` or `"continue"`. With none given it
 is `"cycle"`.
@@ -299,8 +301,9 @@ project gives the same numbers on every machine.
 ### What a JavaScript expression comes to
 
 A property takes one number. From an array it takes its own: the first for the x half of a
-point, the second for the y half. An expression that fails, or comes to something that is
-not a number, leaves the property at `value`.
+point, the second for the y half, and one of four for a channel of a colour, in the order
+red, green, blue, alpha. An expression that fails, or comes to something that is not a
+number, leaves the property at `value`.
 
 ### JavaScript limits
 
@@ -316,7 +319,7 @@ not a number, leaves the property at `value`.
 
 ### Not built
 
-`smooth`, which returns the value unchanged, markers, text properties, `footage`, and
+Markers, text properties, `footage`, and
 reading a group by its internal name, as in `thisLayer("ADBE Transform Group")`.
 
 ## Related

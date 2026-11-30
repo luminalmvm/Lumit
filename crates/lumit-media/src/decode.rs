@@ -735,9 +735,10 @@ pub(crate) fn scaled_size(
         .map(|w| i32::try_from(w).unwrap_or(wide))
         .unwrap_or(wide)
         .clamp(2, wide.max(2));
-    // Preserve aspect; keep even dimensions (some swscale paths prefer it).
-    let dst_h = ((i64::from(src_h) * i64::from(dst_w) / i64::from(wide.max(1))) as i32).max(2) & !1;
-    (dst_w, dst_h)
+    // Even rows only when narrowed: at full width an odd picture keeps its last row.
+    let rows = (i64::from(src_h) * i64::from(dst_w) / i64::from(wide.max(1))) as i32;
+    let even = rows.max(2) & !1;
+    (dst_w, if dst_w == wide { rows } else { even })
 }
 
 /// [`scaled_size`]'s answer for a frame already in hand: one whose fields
@@ -843,7 +844,8 @@ fn unsafe_plane_slice(frame: &AVFrame, plane: usize, len: usize) -> Result<&[u8]
     // SAFETY: `frame` (`out` in the two convert functions) was just filled by
     // `alloc_buffer` + `sws.scale_frame`, which allocate and write exactly
     // `linesize[plane] * height` bytes for each plane the destination format
-    // has; `len` is computed by the caller from those same fields, and the
+    // has (a decoded frame, read by `scaler::yuv_to_rgba`, holds at least as
+    // much); `len` is computed by the caller from those same fields, and the
     // null check above rules out both a plane index this format does not have
     // and the one case rsmpeg cannot statically guarantee.
     #[allow(unsafe_code)]

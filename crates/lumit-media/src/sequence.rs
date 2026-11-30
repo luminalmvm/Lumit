@@ -264,9 +264,9 @@ pub struct MediaSource {
     /// of footage at exactly that rate. The rate is the item's, not the files'
     /// — stills carry no frame rate of their own, so somebody has to say.
     pub sequence_fps: Option<(u32, u32)>,
-    /// `Some(n)` reads layer `n` of a layered image file on its own
+    /// `Some((n, id))` reads layer `n` of a layered image file, or the one with `id`,
     /// (`crate::psd`) rather than the picture the file opens as.
-    pub source_layer: Option<u32>,
+    pub source_layer: Option<(u32, Option<u32>)>,
     /// The render pass of an EXR to read (`crate::exr::passes`). `None` is
     /// Auto, the beauty pass.
     pub render_pass: Option<String>,
@@ -501,13 +501,13 @@ pub(crate) fn open_run(
 mod tests {
     use super::*;
 
-    /// A 2×2 binary PPM of one colour. Netpbm is the one still format that can
+    /// A 2×3 binary PPM of one colour. Netpbm is the one still format that can
     /// be written by hand in three lines — no checksum, no compression — which
     /// is what makes it the fixture for "does the decoder read file N as frame
-    /// N" without pulling in an image encoder to find out.
+    /// N" without an image encoder. Its odd height must survive a full read.
     pub(crate) fn ppm(rgb: [u8; 3]) -> Vec<u8> {
-        let mut out = b"P6\n2 2\n255\n".to_vec();
-        for _ in 0..4 {
+        let mut out = b"P6\n2 3\n255\n".to_vec();
+        for _ in 0..6 {
             out.extend_from_slice(&rgb);
         }
         out
@@ -551,7 +551,7 @@ mod tests {
 
         let probe = crate::probe::probe(&src).unwrap();
         let video = probe.video.expect("a run of stills is picture");
-        assert_eq!((video.width, video.height), (2, 2));
+        assert_eq!((video.width, video.height), (2, 3));
         assert_eq!(
             (video.fps_num, video.fps_den),
             (30, 1),
@@ -565,7 +565,7 @@ mod tests {
         // Out of order on purpose: a sequence must seek as well as run forward.
         for (frame, file) in [(0usize, 1u8), (4, 5), (2, 3), (5, 6), (1, 2)] {
             let out = decoder.frame_rgba(frame, None).unwrap();
-            assert_eq!((out.width, out.height), (2, 2));
+            assert_eq!((out.width, out.height), (2, 3));
             assert_eq!(
                 out.rgba.first().copied(),
                 Some(file),

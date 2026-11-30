@@ -36,10 +36,10 @@ impl Svg<'_> {
     ) -> Result<(), LottieError> {
         let clock = Svg::layer_clock(scope, layer);
         // The words at every frame, through the one resolver the renderer
-        // reads, when an expression writes them.
-        let words: Vec<String> = match &document.expression {
-            None => vec![document.text.clone()],
-            Some(_) => self
+        // reads, when an expression, a number or keys write them.
+        let words: Vec<String> = match (&document.expression, &document.number, &document.keys) {
+            (None, None, None) => vec![document.text.clone()],
+            _ => self
                 .span
                 .grid
                 .iter()
@@ -148,7 +148,7 @@ impl Svg<'_> {
         let Some(line) = laid.lines.first() else {
             return Ok(());
         };
-        let margin = lumit_text::animator_margin(document.size as f32);
+        let margin = lumit_text::animated::animator_margin(document.size as f32);
         let chars: Vec<char> = text.chars().collect();
         let clock = Svg::layer_clock(scope, layer);
         let frames: Vec<Vec<lumit_core::text::GlyphXform>> = self

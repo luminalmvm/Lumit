@@ -22,13 +22,16 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import 'easing_curve.dart';
 import 'easing_editor.dart';
+import 'graph_maths.dart' show KeyEase;
 import 'key_ease_fields.dart';
+import 'timeline_key_lane_frb.dart' show dynamicEaseMenuRows, menuPicker;
 
 class EasingPanelFrb extends StatelessWidget {
   const EasingPanelFrb({super.key});
@@ -103,6 +106,41 @@ class _SelectedKey extends StatelessWidget {
             keyPrefix: 'easing-key',
             onChanged: claim.write,
           ),
+          if (claim.ease.outDynamic case final side?) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 78,
+                    child: Text(l10n.keyInterpOut,
+                        style: t.body,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: menuPicker<BridgeDynamicSide>(
+                      key: const ValueKey('easing-key-dynamic'),
+                      label: dynamicShapeName(side.kind, side.direction),
+                      onPicked: (s) => claim.write(KeyEase(outDynamic: s)),
+                      rows: (close) => dynamicEaseMenuRows(
+                          keyPrefix: 'easing-key',
+                          current: (side.kind, side.direction),
+                          close: () => close(null),
+                          onPick: close),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            DynamicSideWells(
+              side: side,
+              keyPrefix: 'easing-key',
+              hideIdle: true,
+              onChanged: (next) => claim.write(KeyEase(outDynamic: next)),
+            ),
+          ],
         ],
       ),
     );

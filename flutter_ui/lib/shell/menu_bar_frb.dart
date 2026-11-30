@@ -954,7 +954,7 @@ class LumitMenuBarFrb extends StatelessWidget {
       // The primary layer only: the ring is aimed at one layer.
       final layer = ui.selectedLayer.value;
       if (layer == null) return;
-      ui.addEffect(layer, name);
+      ui.addEffect(layer, name, onPickedClip: true);
       app.notifyDocumentChanged();
     }
 
@@ -1272,6 +1272,11 @@ List<MenuSection> lumitMenus(
                   () => importAeBundleFrb(context, app,
                       picker: aeProjectPicker ?? pickAeProject)),
             ]),
+            MenuEntry(
+                l10n.menuImportBlender,
+                project == null
+                    ? null
+                    : () => unawaited(importBlenderFrb(context, app))),
             MenuEntry(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
                 action: 'file.export'),
@@ -2389,7 +2394,7 @@ void addEffectToLayers(LumitState app, LumitUiState ui,
     Iterable<LayerReference> layers, String name) {
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
-      ui.addEffect(layer, name);
+      ui.addEffect(layer, name, onPickedClip: true);
     }
   });
   app.notifyDocumentChanged();
@@ -2847,6 +2852,23 @@ Future<void> importAeBundleFrb(BuildContext context, LumitState app,
   await showAeImportReport(context: context, report: report);
 }
 
+Future<void> importBlenderFrb(BuildContext context, LumitState app) async {
+  final project = app.project;
+  final path = await pickBlenderScene();
+  if (project == null || path == null) return;
+  try {
+    final comp = await project.importBlender(path: path);
+    if (comp == null) {
+      app.postNotice(l10n.blenderNotFound, error: true);
+      return;
+    }
+    if (context.mounted) context.read<LumitUiState>().setSelectedComp(comp);
+    app.notifyDocumentChanged();
+  } catch (_) {
+    app.postNotice(l10n.couldNotOpen(path), error: true);
+  }
+}
+
 Future<void> newCompositionFrb(BuildContext context, LumitState app) async {
   final comp = await app.newComposition(context);
   if (comp != null && context.mounted) {
@@ -3053,13 +3075,17 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
 /// The Edit menu's own row stays on [_pasteAction]: keyframes have never been
 /// one of its cases, and a row that greys on the clipboard being empty must not
 /// ungrey merely because the Timeline is open.
+///
+/// [claims] false skips the panels' claims, for a panel that took the chord and
+/// then found nothing of its own to paste.
 Future<bool> pasteSelectionFrb(
   LumitState app,
   LumitUiState ui,
   CompositionReference? comp,
-  LayerReference? layer,
-) async {
-  if (ui.pasteClaim?.call() ?? false) return true;
+  LayerReference? layer, {
+  bool claims = true,
+}) async {
+  if (claims && (ui.pasteClaim?.call() ?? false)) return true;
   // A picture the system clipboard holds is a last resort, except when the tray
   // is no longer what was copied last: its mirror on the system clipboard has
   // been replaced, and what replaced it may be a picture.

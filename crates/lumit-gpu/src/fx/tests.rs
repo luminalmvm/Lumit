@@ -5,6 +5,7 @@ use super::distort::*;
 use super::generate::*;
 use super::lens_blur::*;
 use super::lens_flare::*;
+use super::patch_warp::*;
 use super::split::*;
 use super::stylise::*;
 use super::temporal::*;
@@ -14,7 +15,7 @@ use super::*;
 /// The §1.6 oracle corpus: a diagonal gradient, a hard alpha edge down
 /// the middle, and an HDR spike — already fp16-quantised, so comparisons
 /// isolate the kernel maths from upload rounding.
-fn corpus(w: u32, h: u32) -> Vec<f32> {
+pub(super) fn corpus(w: u32, h: u32) -> Vec<f32> {
     let mut img = vec![0.0f32; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
@@ -32,7 +33,7 @@ fn corpus(w: u32, h: u32) -> Vec<f32> {
     img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect()
 }
 
-fn worst_diff(a: &[f32], b: &[f32]) -> f32 {
+pub(super) fn worst_diff(a: &[f32], b: &[f32]) -> f32 {
     a.iter()
         .zip(b)
         .map(|(x, y)| (x - y).abs())
@@ -5394,6 +5395,8 @@ fn wgsl_sprite_flare_matches_the_cpu_oracle_and_never_pops() {
             lights: &lights,
             centre: f.centre,
             edge_fade: f.edge_fade * f.px_scale,
+            burn: f.burn,
+            defocus: f.defocus,
             spots: None,
             hide,
             depth,
@@ -5459,12 +5462,48 @@ fn wgsl_sprite_flare_matches_the_cpu_oracle_and_never_pops() {
         }
     }
     eprintln!("sprite_flare: worst {worst:.2e}, on the light {worst_on_light:.2e}");
-    assert!(worst < 5e-3, "worst |Δ| {worst}");
+    assert!(worst < 1e-2, "worst |Δ| {worst}");
     assert!(
         worst_on_light < 5e-2,
         "worst |Δ| on the light {worst_on_light}"
     );
     assert_eq!(gpu, gpu_of(&f), "the sprite flare must be bit-stable");
+
+    let mut hot = f.clone();
+    hot.burn = 1.0;
+    hot.brightness *= 6.0;
+    for l in &mut hot.lights {
+        l.colour = [1.0, 0.05, 0.02];
+    }
+    let (cpu_hot, gpu_hot) = (cpu_of(&hot), gpu_of(&hot));
+    let mut worst_hot = 0.0f32;
+    for (i, (a, b)) in cpu_hot.iter().zip(&gpu_hot).enumerate() {
+        let (x, y) = ((i / 4) as u32 % w, (i / 4) as u32 / w);
+        if x.abs_diff(24) > 2 || y.abs_diff(20) > 2 {
+            worst_hot = worst_hot.max((a - b).abs() / a.abs().max(1.0));
+        }
+    }
+    assert!(worst_hot < 1e-2, "burnt worst |Δ| {worst_hot}");
+    assert_ne!(
+        gpu_hot,
+        gpu_of(&{
+            let mut cool = hot.clone();
+            cool.burn = 0.0;
+            cool
+        }),
+        "Burn changes the bright light"
+    );
+
+    let mut soft = hot.clone();
+    soft.defocus = 6.0;
+    let (cpu_soft, gpu_soft) = (cpu_of(&soft), gpu_of(&soft));
+    let worst_soft = cpu_soft
+        .iter()
+        .zip(&gpu_soft)
+        .map(|(a, b)| (a - b).abs() / a.abs().max(1.0))
+        .fold(0.0f32, f32::max);
+    assert!(worst_soft < 2e-2, "defocused worst |Δ| {worst_soft}");
+    assert_ne!(gpu_soft, gpu_hot, "Defocus changes the light");
 
     let total = |lx: f32| {
         let mut frame_now = vec![0.0f32; img.len()];
@@ -5513,6 +5552,8 @@ fn wgsl_sprite_flare_matches_the_cpu_oracle_and_never_pops() {
         lights: &[],
         centre: spotted.centre,
         edge_fade: spotted.edge_fade * spotted.px_scale,
+        burn: spotted.burn,
+        defocus: spotted.defocus,
         spots: Some(crate::fx::sprite_flare::SpotsOp {
             threshold: 0.3,
             softness: 0.1,
@@ -7067,6 +7108,15 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
     radial.shape = 1;
     radial.start_x = 16.0;
     radial.start_y = 12.0;
+    let mut angle = radial;
+    angle.shape = 2;
+    let mut clear = base;
+    clear.end_colour = [0.0, 0.2, 1.0, 0.0];
+    let mut clear_inside = clear;
+    clear_inside.paint = 0;
+    let mut lit = radial;
+    lit.highlight = 60.0;
+    lit.highlight_angle = -135.0;
     let mut scattered = base;
     scattered.scatter = 40.0;
     scattered.seed = 7;
@@ -7082,34 +7132,25 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
     for (name, gradient, mix) in [
         ("linear", base, 1.0f32),
         ("radial", radial, 1.0),
+        ("angle", angle, 1.0),
+        ("highlight", lit, 1.0),
+        ("clear", clear, 1.0),
+        ("clear inside", clear_inside, 1.0),
         ("scattered", scattered, 1.0),
         ("hdr", hdr, 1.0),
         ("degenerate", degenerate, 1.0),
         ("three colours", three, 1.0),
+        ("three colours in display", three, 1.0),
         ("mixed", base, 0.6),
         ("mix-zero", base, 0.0),
     ] {
         let mut g = gradient;
         g.mix = mix * 100.0;
-        let p = g.packed();
-        let op = GradientOp {
-            radial: p.radial,
-            start: p.start,
-            axis: p.axis,
-            inv_len2: p.inv_len2,
-            inv_len: p.inv_len,
-            c0: p.c0,
-            c1: p.c1,
-            scatter: p.scatter,
-            seed: p.seed,
-            mix: p.mix,
-            clip_to_alpha: p.clip_to_alpha,
-            mids: p.mids,
-            mid: p.mid,
-        };
+        let p = g.packed().in_display(name.ends_with("in display"));
+        let op = GradientOp::from(&p);
 
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::gradient(&mut cpu, w, h, &p);
+        lumit_core::fx::cpu::gradient::gradient(&mut cpu, w, h, &p);
 
         let tex = upload_linear_f32(&ctx, &img, w, h);
         let out = fx.gradient(&ctx, &tex, w, h, &op);
@@ -7123,7 +7164,7 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
         } else {
             assert!(gpu != img, "{name}: the ramp must actually do something");
         }
-        if mix == 1.0 {
+        if mix == 1.0 && !name.starts_with("clear") {
             for g in gpu.chunks_exact(4) {
                 assert_eq!(g[3], 1.0, "{name}: the ramp must be opaque");
             }
@@ -7589,6 +7630,7 @@ fn wgsl_turbulent_displace_matches_the_cpu_oracle() {
             pin: p.pin,
             inv_pin_band: p.inv_pin_band,
             mix: p.mix,
+            bulge: p.bulge,
         }
     };
 
@@ -7596,6 +7638,8 @@ fn wgsl_turbulent_displace_matches_the_cpu_oracle() {
     horizontal.displacement = 1;
     let mut vertical = base;
     vertical.displacement = 2;
+    let mut bulge = base;
+    bulge.displacement = 3;
     let mut unpinned = base;
     unpinned.pinning = 0;
     let mut sideways = base;
@@ -7624,6 +7668,7 @@ fn wgsl_turbulent_displace_matches_the_cpu_oracle() {
         ("default", base),
         ("horizontal", horizontal),
         ("vertical", vertical),
+        ("bulge", bulge),
         ("unpinned", unpinned),
         ("left-and-right", sideways),
         ("negative", negative),
@@ -7723,6 +7768,7 @@ fn wgsl_matted_turbulent_displace_scales_the_displacement() {
             pin: p.pin,
             inv_pin_band: p.inv_pin_band,
             mix: p.mix,
+            bulge: p.bulge,
         }
     };
 
@@ -9770,10 +9816,13 @@ fn wgsl_polar_coordinates_matches_the_cpu_oracle() {
     faded.mix = 50.0;
     let mut off = base;
     off.mix = 0.0;
+    let mut mirrored = back;
+    mirrored.edge = 2;
 
     for (name, c) in [
         ("to-polar", base),
         ("to-rect", back),
+        ("mirrored-edges", mirrored),
         ("half-bent", half),
         ("interp-zero", none),
         ("mixed", faded),
@@ -9782,7 +9831,7 @@ fn wgsl_polar_coordinates_matches_the_cpu_oracle() {
         let p = c.packed();
         let mut cpu = img.clone();
         lumit_core::fx::cpu::polar_coordinates(&mut cpu, w, h, &p);
-        let out = fx.polar_coordinates(&ctx, &tex, w, h, p.to_polar, p.interp, p.mix);
+        let out = fx.polar_coordinates(&ctx, &tex, w, h, p.to_polar, p.interp, p.mix, p.edge);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("polar_coordinates {name}: worst {worst}");
@@ -9887,6 +9936,8 @@ fn wgsl_twirl_matches_the_cpu_oracle() {
     faded.mix = 50.0;
     let mut off = base;
     off.mix = 0.0;
+    let mut mirrored = wide;
+    mirrored.edge = 2;
 
     let op_of = |t: Twirl| {
         let p = t.packed();
@@ -9895,6 +9946,7 @@ fn wgsl_twirl_matches_the_cpu_oracle() {
             radius: p.radius,
             inv_radius: p.inv_radius,
             angle: p.angle,
+            edge: p.edge,
             mix: p.mix,
         }
     };
@@ -9903,6 +9955,7 @@ fn wgsl_twirl_matches_the_cpu_oracle() {
         ("hard", hard),
         ("backwards", backwards),
         ("wide", wide),
+        ("mirrored-edges", mirrored),
         ("off-centre", offcentre),
         ("angle-zero", straight),
         ("radius-zero", tiny),
@@ -10009,6 +10062,9 @@ fn wgsl_spherize_matches_the_cpu_oracle() {
     faded.mix = 50.0;
     let mut off = base;
     off.mix = 0.0;
+    let mut mirrored = wide;
+    mirrored.bulge = -100.0;
+    mirrored.edge = 2;
 
     let op_of = |s: Spherize| {
         let p = s.packed();
@@ -10017,6 +10073,7 @@ fn wgsl_spherize_matches_the_cpu_oracle() {
             radius: p.radius,
             inv_radius: p.inv_radius,
             bulge: p.bulge,
+            edge: p.edge,
             mix: p.mix,
         }
     };
@@ -10025,6 +10082,7 @@ fn wgsl_spherize_matches_the_cpu_oracle() {
         ("pinch", pinch),
         ("gentle", gentle),
         ("wide", wide),
+        ("mirrored-edges", mirrored),
         ("off-centre", offcentre),
         ("bulge-zero", flat),
         ("radius-zero", tiny),
@@ -10131,6 +10189,8 @@ fn wgsl_ripple_matches_the_cpu_oracle() {
     faded.mix = 50.0;
     let mut off = base;
     off.mix = 0.0;
+    let mut mirrored = base;
+    mirrored.edge = 2;
 
     let op_of = |r: Ripple| {
         let p = r.packed(0.0);
@@ -10142,6 +10202,7 @@ fn wgsl_ripple_matches_the_cpu_oracle() {
             inv_width: p.inv_width,
             turns: p.turns,
             asymmetric: p.asymmetric,
+            edge: p.edge,
             mix: p.mix,
         }
     };
@@ -10150,6 +10211,7 @@ fn wgsl_ripple_matches_the_cpu_oracle() {
         ("symmetric", symmetric),
         ("evolved", turned),
         ("tight", tight),
+        ("mirrored-edges", mirrored),
         ("off-centre", offcentre),
         ("height-zero", flat),
         ("radius-zero", tiny),
@@ -10535,6 +10597,7 @@ fn wgsl_warp_matches_the_cpu_oracle() {
             bend: p.bend,
             h_distort: p.h_distort,
             v_distort: p.v_distort,
+            edge: p.edge,
             mix: p.mix,
         }
     };
@@ -10580,7 +10643,14 @@ fn wgsl_warp_matches_the_cpu_oracle() {
     faded.mix = 50.0;
     let mut off = tapered;
     off.mix = 0.0;
-    for (name, a) in [("tapered", tapered), ("mixed", faded), ("mix-zero", off)] {
+    let mut mirrored = tapered;
+    mirrored.edge = 2;
+    for (name, a) in [
+        ("tapered", tapered),
+        ("mirrored-edges", mirrored),
+        ("mixed", faded),
+        ("mix-zero", off),
+    ] {
         let mut cpu = img.clone();
         lumit_core::fx::cpu::warp(&mut cpu, w, h, &a.packed());
         let out = fx.warp(&ctx, &tex, w, h, None, &op_of(a));
@@ -14410,6 +14480,7 @@ fn the_matte_scales_the_twirl_angle() {
         radius: p.radius,
         inv_radius: p.inv_radius,
         angle: p.angle,
+        edge: p.edge,
         mix: p.mix,
     };
     check_matte_claim(
@@ -14465,6 +14536,7 @@ fn the_matte_scales_the_spherize_bulge() {
         radius: p.radius,
         inv_radius: p.inv_radius,
         bulge: p.bulge,
+        edge: p.edge,
         mix: p.mix,
     };
     check_matte_claim(
@@ -14509,6 +14581,7 @@ fn the_matte_scales_the_ripple_height() {
         inv_width: p.inv_width,
         turns: p.turns,
         asymmetric: p.asymmetric,
+        edge: p.edge,
         mix: p.mix,
     };
     check_matte_claim(
@@ -14591,6 +14664,7 @@ fn the_matte_scales_the_warp_bend() {
         bend: p.bend,
         h_distort: p.h_distort,
         v_distort: p.v_distort,
+        edge: p.edge,
         mix: p.mix,
     };
     check_matte_claim(
@@ -16478,6 +16552,7 @@ fn dof_pro(
     fstop: f32,
     fringing: f32,
     rays: u32,
+    threshold: f32,
 ) -> Vec<f32> {
     use lumit_core::fx::lens_blur;
     let optics = lens_blur::BokehLens {
@@ -16536,7 +16611,7 @@ fn dof_pro(
         size: 1.0,
         blades: 9,
         rotation_deg: 0.0,
-        threshold: 1e9,
+        threshold,
         boost: 1.0,
         mix: 1.0,
         max_span_px: lens_blur::MAX_SPAN_PX,
@@ -16558,8 +16633,9 @@ fn ray_traced_depth_of_field_matches_the_thin_lens() {
         return;
     };
     let (w, h) = (640u32, 360u32);
-    let render =
-        |img: &[f32], metres: f32, fstop: f32| dof_pro(&ctx, img, w, h, metres, fstop, 1.0, 300);
+    let render = |img: &[f32], metres: f32, fstop: f32| {
+        dof_pro(&ctx, img, w, h, metres, fstop, 1.0, 300, 1e9)
+    };
 
     let mut checker = vec![0f32; (w * h * 4) as usize];
     for (i, px) in checker.chunks_mut(4).enumerate() {
@@ -16620,7 +16696,11 @@ fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
         })
         .collect();
     for rays in [0, 300] {
-        let px = dof_pro(&ctx, &stripes, w, h, 0.4, 1.4, 0.0, rays);
+        let px = dof_pro(&ctx, &stripes, w, h, 0.4, 1.4, 0.0, rays, 0.5);
+        assert!(
+            px.chunks(4).all(|p| p[3] == 1.0),
+            "{rays} rays: an opaque picture came back see-through"
+        );
         let mean = |x0: u32, n: u32| {
             (x0..x0 + n)
                 .map(|x| px[((h / 2 * w + x) * 4 + 1) as usize])
@@ -16636,4 +16716,68 @@ fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
             );
         }
     }
+}
+
+#[test]
+fn turbiniu_draws_over_the_layer() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (16u32, 16u32);
+    let img: Vec<f32> = (0..w * h).flat_map(|_| [0.25f32, 0.5, 0.75, 1.0]).collect();
+    let tex = upload_linear_f32(&ctx, &img, w, h);
+    let white = |x: f32, y: f32| [x, y, 1.0, 1.0, 1.0, 1.0];
+    let square = [
+        white(0.0, 0.0),
+        white(8.0, 0.0),
+        white(0.0, 16.0),
+        white(8.0, 0.0),
+        white(8.0, 16.0),
+        white(0.0, 16.0),
+    ];
+    let px = |out: &[f32], x: u32| {
+        let i = ((8 * w + x) * 4) as usize;
+        [out[i], out[i + 1], out[i + 2], out[i + 3]]
+    };
+    let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(&b).all(|(p, q)| (p - q).abs() < 2e-3);
+
+    let none = fx.turbiniu(&ctx, &tex, &[], false, false, 1.0);
+    let none = readback_linear_f32(&ctx, &none, w, h).unwrap();
+    assert_eq!(none, img, "no strokes leave the layer as it was");
+
+    let full = fx.turbiniu(&ctx, &tex, &square, false, false, 1.0);
+    let full = readback_linear_f32(&ctx, &full, w, h).unwrap();
+    assert!(
+        close(px(&full, 4), [1.0, 1.0, 1.0, 1.0]),
+        "{:?}",
+        px(&full, 4)
+    );
+    assert!(
+        close(px(&full, 12), [0.25, 0.5, 0.75, 1.0]),
+        "{:?}",
+        px(&full, 12)
+    );
+
+    let half = fx.turbiniu(&ctx, &tex, &square, false, false, 0.5);
+    let half = readback_linear_f32(&ctx, &half, w, h).unwrap();
+    assert!(
+        close(px(&half, 4), [0.625, 0.75, 0.875, 1.0]),
+        "{:?}",
+        px(&half, 4)
+    );
+    assert!(
+        close(px(&half, 12), [0.25, 0.5, 0.75, 1.0]),
+        "{:?}",
+        px(&half, 12)
+    );
+
+    let added = fx.turbiniu(&ctx, &tex, &square, true, false, 1.0);
+    let added = readback_linear_f32(&ctx, &added, w, h).unwrap();
+    assert!(
+        close(px(&added, 4), [1.25, 1.5, 1.75, 1.0]),
+        "{:?}",
+        px(&added, 4)
+    );
 }

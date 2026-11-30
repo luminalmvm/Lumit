@@ -10,7 +10,7 @@ struct Params {
     arc: f32,
     /// @counter(1, 64) @default(1) Repetitions
     repetitions: i32,
-    /// @choice("Pad", "Repeat", "Mirror") @default("Pad") Spread
+    /// @choice("Edge repeat", "Repeat", "Mirror repeat") @default("Edge repeat") Spread
     spread: u32,
     /// @choice("Inside layer", "Whole frame") @default("Inside layer") Paint
     paint: u32,

@@ -100,6 +100,9 @@ fn claim(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effect
     if let Some(mapped) = super::fx_denoise::claim(conv, path, node) {
         return Some(mapped);
     }
+    if let Some(mapped) = super::fx_minimax::claim(conv, path, node) {
+        return Some(mapped);
+    }
     if let Some(mapped) = super::fx_stabilise::claim(conv, path, node) {
         return Some(mapped);
     }
@@ -538,6 +541,7 @@ fn collect(
         Some(value) => params.push(EffectParam {
             id,
             value,
+            seed_keys: None,
             // The name the row had, which is how an expression asks for it.
             extra: node
                 .name

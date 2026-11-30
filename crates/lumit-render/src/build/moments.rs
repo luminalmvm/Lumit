@@ -67,6 +67,7 @@ pub(super) fn picture_of(
         graph_fx: Vec::new(),
         place: None,
         points_schedules: Vec::new(),
+        mask_paths: Vec::new(),
     }
 }
 
@@ -104,6 +105,7 @@ pub(super) fn picture_at(
             values: &[],
             rebuild,
             seen_through: None,
+            magnified: 1.0,
         },
         Some(&mut probe),
     );
@@ -111,6 +113,52 @@ pub(super) fn picture_at(
         Probe::Picture { found, .. } => found,
         _ => None,
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sprite_pictures(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    (t, frame_t): (f64, f64),
+    frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
+    visited: &[Uuid],
+    clone: ((u32, u32), bool),
+    (owner, e): (Uuid, &EffectInstance),
+    list: &mut Vec<LayerInputDraw>,
+) {
+    use lumit_core::fx::effects::particulate::{sprite_time, Particulate};
+    use lumit_core::fx::registry::EffectMetadata;
+    let lt = comp
+        .layers
+        .iter()
+        .find(|l| l.id == owner)
+        .map_or(t, |l| lumit_core::time::layer_time(t, l.start_offset.0));
+    let whole = doc.comp(comp.id).unwrap_or(comp);
+    let Some(plan) = sprite_time::planned(e, whole, t, lt) else {
+        return;
+    };
+    let row = "sprite_layer";
+    let picture = |at: f64| {
+        picture_at(
+            doc,
+            comp,
+            (at, frame_t),
+            frame_pixels,
+            visited,
+            clone,
+            (e, row),
+        )
+        .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
+    };
+    let mut times = plan.times.iter().copied();
+    let first = times.next().filter(|at| at.to_bits() != t.to_bits());
+    let at = <Particulate as EffectMetadata>::SCHEMA
+        .layer_inputs()
+        .position(|r| r == row);
+    if let (Some(first), Some(slot)) = (first, at.and_then(|at| list.get_mut(at))) {
+        *slot = picture(first);
+    }
+    list.extend(times.map(picture));
 }
 
 pub(super) fn plain_input(
@@ -134,6 +182,7 @@ pub(super) fn plain_input(
         graph_fx: Vec::new(),
         place: None,
         points_schedules: Vec::new(),
+        mask_paths: Vec::new(),
     }
 }
 
@@ -220,6 +269,7 @@ pub(super) fn own_moments_pictures(
                 values: &[],
                 rebuild: true,
                 seen_through: None,
+                magnified: 1.0,
             },
             Some(&mut probe),
         );
@@ -229,4 +279,77 @@ pub(super) fn own_moments_pictures(
         }
     };
     LayerInputDraw::Several(moments.times().into_iter().map(picture).collect())
+}
+
+type Neighbour = (
+    i32,
+    Vec<crate::draw::CompLayerDraw>,
+    Option<lumit_core::model::CameraPose>,
+    Vec<(i32, lumit_core::fx::temporal::FlowWant)>,
+);
+
+pub(super) type At<'a> = (
+    &'a Arc<Document>,
+    &'a Composition,
+    &'a lumit_core::model::Layer,
+    (f64, f64),
+    &'a HashMap<Uuid, &'a CompLayerPixels>,
+);
+
+pub(super) fn clip_neighbours(
+    (doc, comp, layer, (t, frame_lt), pixels): At<'_>,
+    clip: &lumit_core::sequence::Clip,
+    visited: &mut Vec<Uuid>,
+    keys: Option<&dyn crate::cache::NestedKeyer>,
+    with: Walk<'_>,
+) -> Vec<Neighbour> {
+    let lumit_core::sequence::ClipSource::Comp(id) = clip.source else {
+        return Vec::new();
+    };
+    let Some(nested) =
+        lumit_core::multicam::nested_for(doc, clip).filter(|_| !visited.contains(&id))
+    else {
+        return Vec::new();
+    };
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let at = |o: i32| t + f64::from(o) * dt;
+    let lt = |o: i32| lumit_core::time::layer_time(at(o), layer.start_offset.0);
+    let mut offsets = crate::plan::comp_clips::neighbours(layer, clip, &nested, t, dt);
+    let names = |o| clip.nested_time(&nested, lt(o));
+    super::repeats::in_nested(doc, &mut offsets, keys, layer, &nested, names);
+    visited.push(id);
+    let below = offsets
+        .into_iter()
+        .map(|(offset, measure)| {
+            let placed = lumit_core::template::placed::for_clip(
+                doc,
+                comp,
+                layer,
+                clip,
+                lt(offset),
+                at(offset),
+            );
+            let doc = placed.as_ref().unwrap_or(doc);
+            let nested =
+                lumit_core::multicam::nested_for(doc, clip).unwrap_or_else(|| nested.clone());
+            let nt = clip.nested_time(&nested, lt(offset));
+            let frame_nt = clip.nested_time(&nested, frame_lt);
+            let rebuild = Walk {
+                rebuild: true,
+                ..with
+            };
+            let mut draws = comp_walk(
+                doc, &nested, nt, frame_nt, pixels, visited, None, false, rebuild, None,
+            );
+            super::strip_temporal_inputs(&mut draws);
+            (
+                offset,
+                draws,
+                Some(crate::track::camera_pose(doc, &nested, nt)),
+                measure,
+            )
+        })
+        .collect();
+    visited.pop();
+    below
 }

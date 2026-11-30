@@ -24,38 +24,52 @@ pub mod energy_line;
 mod engine;
 pub mod environment;
 pub mod film;
+pub mod flicker;
 mod gaussian;
 pub mod generate;
 pub mod grade_fx;
 pub mod grid_lines;
 pub mod ground;
+pub mod hologram;
+pub mod holographic_foil;
 pub mod jolt;
 pub mod lens_blur;
 mod lens_blur_pipes;
 pub mod lens_dirt;
 pub mod lens_flare;
 pub mod light_leak;
+pub mod light_rays;
 pub mod lighting;
+pub mod minimax;
 pub mod particulate;
 pub mod particulate_params;
 pub mod particulate_scene;
 pub mod particulate_sim;
+pub mod patch_warp;
 pub mod points_draw;
 pub mod points_field;
 pub mod slices;
 pub mod smoke;
 pub mod split;
+pub mod sprite_atlas;
 pub mod sprite_flare;
 pub mod stabilise;
 pub mod stylise;
 pub mod temporal;
 pub mod timewarp;
+pub mod turbiniu;
 pub mod utility;
 pub mod volumetric;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod denoise_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod light_rays_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod minimax_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
@@ -75,6 +89,7 @@ pub struct FxEngine {
     sharpen_simple: wgpu::ComputePipeline,
     sprite_flare: sprite_flare::LazySpriteFlare,
     energy_line: energy_line::LazyEnergyLine,
+    turbiniu: std::sync::OnceLock<turbiniu::TurbiniuPipelines>,
     audio_spectrum: audio_spectrum::LazyAudioSpectrum,
     pub(crate) mesh: std::sync::OnceLock<crate::mesh::MeshFx>,
     pub(crate) environment: std::sync::OnceLock<environment::EnvironmentFx>,
@@ -278,6 +293,9 @@ pub struct FxEngine {
     shake_mb: wgpu::ComputePipeline,
     jolt: wgpu::ComputePipeline,
     light_leak: wgpu::ComputePipeline,
+    /// Flicker: this frame's gains on the picture in one pass.
+    flicker: wgpu::ComputePipeline,
+    premultiply: wgpu::ComputePipeline,
     slices: wgpu::ComputePipeline,
     glow_bright: wgpu::ComputePipeline,
     glow_combine: wgpu::ComputePipeline,
@@ -349,6 +367,12 @@ pub struct FxEngine {
     kept: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>>,
     lens_blur: lens_blur::LazyLensBlur,
     lens_dirt: lens_dirt::LazyLensDirt,
+    /// Holographic foil, built the first time one is drawn.
+    holographic_foil: holographic_foil::LazyHolographicFoil,
+    light_rays: light_rays::LazyLightRays,
+    minimax: minimax::LazyMinimax,
+    /// Hologram, built the first time one is drawn.
+    hologram: hologram::LazyHologram,
     film: film::LazyFilm,
     grade: grade_fx::LazyGrade,
     correction: correction::LazyCorrection,

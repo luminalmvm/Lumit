@@ -1229,6 +1229,31 @@ void main() {
           (p.layer.getTransform().scaleX as BridgeScalar_Static).field0;
       expect(after, greaterThan(before),
           reason: 'pulling the corner away from the anchor grows the layer');
+
+      BridgeKeyframe key(int frame) => BridgeKeyframe(
+            time: p.comp.timeOfFrame(frame: frame),
+            value: 50,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      halveIt(p.layer);
+      p.layer.setTransform(
+          prop: BridgeTransformProp.scaleX,
+          value: BridgeScalar.keyframed([key(0), key(30)]));
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      final again = await tester.startGesture(box.bottomRight);
+      await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await again.moveBy(const Offset(10, 6));
+        await tester.pump();
+      }
+      await again.up();
+      await tester.pumpAndSettle();
+      final keys =
+          (p.layer.getTransform().scaleX as BridgeScalar_Keyframed).field0;
+      expect(keys.map((k) => k.value), [greaterThan(50), 50],
+          reason: 'the key at the playhead took the drag, the other stayed');
     });
 
     Future<
@@ -1445,7 +1470,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tapAt(fitted.center + const Offset(80, 60));
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      // Handed to the Pen the way the shell hands it, as there is no shell here.
+      p.uiState.penKeys.any((takes) => takes(const KeyDownEvent(
+          physicalKey: PhysicalKeyboardKey.enter,
+          logicalKey: LogicalKeyboardKey.enter,
+          timeStamp: Duration.zero)));
       await tester.pumpAndSettle();
       final open = p.layer.getMasks().last;
       expect(open.vertices, hasLength(2));
@@ -1562,6 +1591,8 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientHighlight: const BridgeScalar.static_(0),
+            gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
             combine: 0,
             hidden: false,

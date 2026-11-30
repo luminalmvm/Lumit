@@ -41,6 +41,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart' show FootageReference;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -105,6 +106,7 @@ import 'sound_mix_row_frb.dart';
 import 'spectral_lane_frb.dart';
 import 'stagger.dart';
 import 'timeline_razor.dart';
+import 'timeline_snap.dart' show SnapTarget, snappedDelta, snapSuspended;
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
 import 'shape_entries.dart';
@@ -119,7 +121,12 @@ import 'timeline_outline_row_frb.dart' show renameLayerInView;
 import 'transform_rows_frb.dart';
 import 'viewer_tool_cursor.dart' show handPanLayer;
 import 'text_animator_rows_frb.dart'
-    show TextAnimatorValue, removeTextAnimatorValue, removeTextAnimators;
+    show
+        TextAnimatorValue,
+        animatorsMovedNote,
+        watchAnimatorOrder,
+        removeTextAnimatorValue,
+        removeTextAnimators;
 
 export 'timeline_metrics_frb.dart';
 export 'timeline_layer_rows_frb.dart';
@@ -1641,6 +1648,24 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   /// The keys picked on [path]'s row, by index, in whichever view is up. A
   /// graph key on either axis of a row counts for the row, as a lane key does.
+  /// A Text layer's animators moved, renamed or taken out (or one of their
+  /// selectors): the keys picked on their rows go with them, and those of an
+  /// animator that is gone are let go.
+  void _onAnimatorsMoved() {
+    final note = animatorsMovedNote.value;
+    if (note == null || !mounted) return;
+    for (final picked in [_laneKeySelection, _graphKeySelection]) {
+      final kept = {
+        for (final id in picked)
+          if (note.timelineKey(id) case final m?) m,
+      };
+      picked
+        ..clear()
+        ..addAll(kept);
+    }
+    setState(() {});
+  }
+
   Set<int> _keysPickedOn(String path) {
     final channels = graphChannels(
         layers: Provider.of<LumitUiState>(context, listen: false).model.layers,
@@ -2186,6 +2211,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// The body the Project panel drops onto, so a drop can be measured against
   /// it: where in the stack the pointer let go is where the footage lands.
   final GlobalKey _dropArea = GlobalKey();
+  final GlobalKey _laneContent = GlobalKey();
+  final ValueNotifier<_DropLanding?> _dropLanding = ValueNotifier(null);
+  List<SnapTarget>? _dropSnap;
+  int? _dropCompFrames;
 
   /// Whether a dragged keyframe sticks to whole frames (docs/07 §4.5). On by
   /// default: landing between frames is the deliberate exception.
@@ -2245,6 +2274,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   void initState() {
     super.initState();
     renameLayerInView = _renameInView;
+    animatorsMovedNote.addListener(_onAnimatorsMoved);
     _zoomMotion = SmoothZoom(vsync: this, initial: 1, min: 1, max: 64)
       ..addListener(_onZoomTick);
     _vOutline.addListener(() => _followScroll(_vOutline, _vLane));
@@ -2263,6 +2293,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // is kept, not looked up again: `dispose` runs after the element is
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    // Folds and picks follow the animators through undo and redo too.
+    watchAnimatorOrder(_ui!);
     final columns = columnsFromJson(_ui!.workspace.timelineColumns);
     _groupOrder = columns.order;
     _groupWidths = columns.widths;
@@ -2807,7 +2839,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       try {
         if (all.contains(id)) {
           if (entry.layer.getText()?.animators.isEmpty ?? true) continue;
-          removeTextAnimators(entry.layer);
+          removeTextAnimators(entry.layer, ui: _ui);
           deleted = true;
           continue;
         }
@@ -2822,7 +2854,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         final gone = (whole[id]?.toList() ?? [])..sort((a, b) => b - a);
         for (final index in gone) {
           if (index < entry.layer.getText()!.animators.length) {
-            removeTextAnimators(entry.layer, index: index);
+            removeTextAnimators(entry.layer, index: index, ui: _ui);
             deleted = true;
           }
         }
@@ -3494,6 +3526,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       return pasted;
     }
     if (graphKeyClipboard.isEmpty && !ui.clipboard.isEmpty) return false;
+    final app = Provider.of<LumitState>(context, listen: false);
+    final fromText = graphKeyClipboard.isEmpty;
     pasteKeysAtPlayhead(
       channels: channels,
       playheadFrame: ui.playheadFrame.value,
@@ -3505,6 +3539,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       onPasted: _selectPasted,
     ).then((pasted) {
       if (pasted && mounted) ui.model.refresh();
+      // The system clipboard held no keyframe text, so Paste goes on as if no
+      // row were picked: a picture, or a copy from another window.
+      if (!pasted && fromText && mounted) {
+        pasteSelectionFrb(app, ui, ui.selectedComp, ui.selectedLayer.value,
+            claims: false);
+      }
     });
     return true;
   }
@@ -3574,8 +3614,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   /// Layers the last `U` or `UU` opened. A fresh `U` on them shuts them again,
   /// as in After Effects. A layer leaves the set when its own twirl turns or
-  /// another reveal opens it.
-  final Set<String> _cycleOpened = {};
+  /// another reveal opens it. Held with the folds, as [_open] is, so a
+  /// workspace change between two presses does not forget it.
+  late final Set<String> _cycleOpened = _folds.revealCycle;
 
   /// One press of the reveal key: `U` opens the **keyed rows**, `UU` opens
   /// every modified property whole, `UUU` shuts the layer again. A `U` after
@@ -3860,6 +3901,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   @override
   void dispose() {
     if (renameLayerInView == _renameInView) renameLayerInView = null;
+    animatorsMovedNote.removeListener(_onAnimatorsMoved);
     _mixRetry?.cancel();
     _itemChanges?.cancel();
     _captions.removeListener(_onCaptions);
@@ -3915,6 +3957,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _laneKeys.dispose();
     _laneMarquee.dispose();
     _markerPreview.dispose();
+    _dropLanding.dispose();
     _vOutline.dispose();
     _vLane.dispose();
     _outlineSettled.dispose();
@@ -4055,11 +4098,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     return true;
   }
 
-  List<FoldItem> _graphViewButtons(LumitTheme t) {
+  List<FoldItem> _graphViewButtons(BuildContext bar) {
+    final t = ThemeScope.of(bar).theme;
     FoldItem button(String key, String glyph, String label,
             {required String tip,
             String? action,
             required bool on,
+            double gap = 2,
             required VoidCallback onPressed}) =>
         FoldItem(
           label: label,
@@ -4068,7 +4113,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           selected: on,
           onPressed: onPressed,
           child: Padding(
-            padding: const EdgeInsets.only(left: 2),
+            padding: EdgeInsets.only(left: gap),
             child: LumitTooltip(
               message: tip,
               action: action,
@@ -4092,6 +4137,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       GraphScope.comp => l10n.tipGraphScopeComp,
     };
     return [
+      ...graphKeyCommands(
+        bar,
+        t,
+        lens: _graphLens,
+        breakHandles: _graphBreakHandles,
+        onToggleBreakHandles: () =>
+            setState(() => _graphBreakHandles = !_graphBreakHandles),
+        onInterp: _applyInterp,
+        onTangentMode: _applyTangentMode,
+        onOpenEasing: _openEasing,
+      ),
       button(
           'graph-scope',
           switch (_graphScope) {
@@ -4101,6 +4157,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           },
           scopeTip,
           tip: scopeTip,
+          gap: 12,
           on: _graphScope != GraphScope.selected,
           onPressed: () => setState(() => _graphScope = GraphScope
               .values[(_graphScope.index + 1) % GraphScope.values.length])),
@@ -4395,6 +4452,119 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   String? _replacing;
+
+  _DropLanding? _dropLandingOf(LumitUiState ui, Object? data, Offset global,
+      List<double> heights, List<SnapTarget> Function() snap,
+      DensityTokens density) {
+    final box = _laneContent.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    final fps = ui.model.fps;
+    final frames = max(1, _laneFrames);
+    final still = (5 * fps).round();
+    final run = !HardwareKeyboard.instance.isShiftPressed &&
+        data is FootageDragData &&
+        data.footage.length > 1;
+    int footageFrames(FootageReference f) {
+      final facts = ui.itemFacts(f);
+      if (facts == null || LumitUiState.framesOf(facts) <= 1) {
+        return run ? still : frames;
+      }
+      final seconds = facts.duration.num / max(1, facts.duration.den);
+      return max(1, (seconds * fps).round());
+    }
+
+    final (length, label) = switch (data) {
+      FootageDragData(:final footage, :final label) => (
+          run
+              ? footage.fold<int>(0, (n, f) => n + footageFrames(f))
+              : footage.fold<int>(0, (n, f) => max(n, footageFrames(f))),
+          label,
+        ),
+      CompDragData(:final comp, :final label) => (
+          _dropCompFrames ??= comp.durationFrames().toInt(),
+          label,
+        ),
+      SolidDragData(:final label) => (frames, label),
+      TemplateDragData(:final label, :final seconds) => (
+          seconds > 0 ? (seconds * fps).round() : still,
+          label,
+        ),
+      _ => (-1, ''),
+    };
+    if (length < 0) return null;
+    final local = box.globalToLocal(global);
+    final scrolled = _vLane.hasClients ? _vLane.offset : 0.0;
+    final slot = layerDropSlot(heights, local.dy - density.ruler + scrolled);
+    final top = heights.take(slot).fold<double>(0, (a, h) => a + h) - scrolled;
+    final axis = TimelineAxis(
+        frames: _laneFrames, width: _laneViewport * _zoom, inset: _axisPad);
+    final overLanes = local.dx - (_hLane.hasClients ? _hLane.offset : 0) >= 0;
+    final snapped = overLanes
+        ? snappedDelta(
+            rawFrames: axis.frameAtExact(local.dx),
+            perFrame: axis.perFrame,
+            sources: [0, length.toDouble()],
+            targets: snap(),
+            magnet: _magnet &&
+                !snapSuspended(
+                    controlPressed: HardwareKeyboard.instance.isControlPressed),
+          )
+        : (delta: ui.playheadFrame.value, caught: null);
+    return (
+      frame: snapped.delta.clamp(0, frames - 1),
+      length: length,
+      top: top,
+      label: label,
+      caught: snapped.caught,
+    );
+  }
+
+  Widget _dropGhost(LumitTheme t, _DropLanding landing) {
+    final axis = TimelineAxis(
+        frames: _laneFrames, width: _laneViewport * _zoom, inset: _axisPad);
+    final length = min(landing.length, _laneFrames - landing.frame);
+    final caught = landing.caught;
+    return Stack(
+      children: [
+        Positioned(
+          key: const ValueKey<String>('tl-drop-landing'),
+          left: axis.xOf(landing.frame.toDouble()),
+          top: landing.top + 1,
+          width: max(2.0, length * axis.perFrame),
+          height: max(2.0, t.density.laneRow - 2),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: t.accent.withValues(alpha: 0.16),
+              border: Border.all(color: t.accent, width: 1.5),
+              borderRadius: BorderRadius.circular(clipRadius(t)),
+            ),
+            child: Text(landing.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.small.copyWith(color: t.textPrimary)),
+          ),
+        ),
+        if (caught != null)
+          Positioned(
+            left: axis.xOf(caught.frame) - 0.5,
+            top: 0,
+            bottom: 0,
+            width: 1,
+            child: ColoredBox(color: t.accent),
+          ),
+      ],
+    );
+  }
+
+  void _addAt(CompositionReference comp, int frame,
+      LayerReference Function() make) {
+    try {
+      asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
+          () => startLayersAt(comp, [make()], frame));
+    } catch (_) {}
+  }
 
   BridgeLayerEntry? _layerUnder(List<BridgeLayerEntry> layers,
       List<double> heights, Offset global, DensityTokens density) {
@@ -4696,6 +4866,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // inside a `setState` reaches them without saying so itself.
     _publishLaneKeys();
 
+    List<SnapTarget> dropSnap() => _dropSnap ??= timelineSnapTargets(
+          rows: rows,
+          comp: comp,
+          playhead: ui.playheadFrame,
+          work: work,
+          fps: ui.model.fps,
+        );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -4731,14 +4909,28 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               if (id != _replacing) {
                 setState(() => _highlighted = _replacing = id);
               }
+              _dropLanding.value = id != null
+                  ? null
+                  : _dropLandingOf(ui, details.data, details.offset,
+                      blockHeights, dropSnap, t.density);
             },
             onLeave: (_) {
+              _dropLanding.value = null;
+              _dropSnap = null;
+              _dropCompFrames = null;
               if (_replacing != null) {
                 setState(() => _highlighted = _replacing = null);
               }
             },
             onAcceptWithDetails: (details) {
               _replacing = null;
+              final frame = _dropLandingOf(ui, details.data, details.offset,
+                          blockHeights, dropSnap, t.density)
+                      ?.frame ??
+                  ui.playheadFrame.value;
+              _dropLanding.value = null;
+              _dropSnap = null;
+              _dropCompFrames = null;
               if (HardwareKeyboard.instance.isAltPressed) {
                 final over = _layerUnder(
                     layers, blockHeights, details.offset, t.density);
@@ -4776,23 +4968,23 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       row: at,
                       arrival: ui.streamsArrival,
                       endToEnd: !HardwareKeyboard.instance.isShiftPressed,
-                      lightNames: modelLightNames());
+                      lightNames: modelLightNames(),
+                      startFrame: frame);
                   showDroppedModelSettingsFrb(context, placed);
                 case CompDragData(comp: final dropped):
-                  try {
-                    comp.addPrecompLayer(comp: dropped, row: at);
-                  } catch (_) {}
+                  _addAt(comp, frame,
+                      () => comp.addPrecompLayer(comp: dropped, row: at));
                 case SolidDragData(:final solid):
-                  try {
-                    comp.addSolidItemLayer(solid: solid, row: at);
-                  } catch (_) {}
+                  _addAt(comp, frame,
+                      () => comp.addSolidItemLayer(solid: solid, row: at));
                 case TemplateDragData(:final path):
                   placeTemplateInTimeline(
                       Provider.of<LumitState>(context, listen: false),
                       ui,
                       comp,
                       path,
-                      row: at);
+                      row: at,
+                      atFrame: frame);
               }
               ui.model.refresh();
             },
@@ -5385,43 +5577,23 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               onOpen: () => _openAudioWorkspace(ui),
               onMenu: (at) => _soundMixMenu(ui, comp, at),
             ),
-          // The outline's own end of the bottom bar: the key commands and the
-          // column-group toggles, where the lane side carries the zoom and the
-          // scrollbar. The block was already reserved to keep the two
-          // halves the same height — it now has something in it.
-          //
-          // One row, two runs. The strip is loose, so at any ordinary outline
-          // width it takes exactly the room its buttons need and the toggles
-          // keep the rest; squeezed, neither run overflows — the strip folds
-          // into its overflow mark and the toggles scroll, each inside its
-          // own share.
-          //
-          // In Layers the strip is four glyphs and never needs squeezing, so
-          // it is laid out at its own width and the toggles really do keep
-          // the rest. As a flexible half it left the toggles scrolling inside
-          // the other half with empty bar beside them.
+          // The outline's own end of the bottom bar: in Layers the key
+          // commands at their own width, then the column-group toggles, which
+          // keep the rest and scroll when squeezed. Graph view carries its key
+          // commands on the graph's bar instead.
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onSecondaryTapUp: (d) => _showColumnMenu(d.globalPosition),
             child: Row(children: [
-            Flexible(
-              flex: _graph ? 1 : 0,
-              child: KeyCommandStrip(
-                strip: !_graph,
-                lens: _graph ? _graphLens : null,
-                breakHandles: _graphBreakHandles,
-                onToggleBreakHandles: () => setState(
-                    () => _graphBreakHandles = !_graphBreakHandles),
+            if (!_graph)
+              KeyCommandStrip(
                 onInterp: (side) => _applyInterp(side),
-                onTangentMode: _applyTangentMode,
-                onOpenEasing: _openEasing,
                 onEaseBlock: (buttonContext) {
                   final box = buttonContext.findRenderObject();
                   if (box is! RenderBox) return;
                   _openEasePopover(box.localToGlobal(Offset.zero));
                 },
               ),
-            ),
             Expanded(
                 child: ColumnToggles(
               key: const ValueKey('tl-column-toggles'),
@@ -5460,7 +5632,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     required int fpsDen,
   }) {
     final t = ThemeScope.of(context).theme;
-    final shown = _shownChannels(ui, channels);
+    final shown = [
+      for (final c in _shownChannels(ui, channels))
+        if (!c.isSeed) c,
+    ];
     // The one shared target list (docs/07 §4.5), for the ruler's edges and
     // markers and for the pane's own key drags. Built from the read model, so
     // it costs no bridge calls.
@@ -5693,19 +5868,21 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           ),
           ),
         ),
-        LaneBottomBar(
-          zoom: _zoomMotion.target,
-          hScroll: _hLane,
-          magnet: _magnet,
-          onToggleMagnet: () => setState(() => _magnet = !_magnet),
-          onZoom: _setZoom,
-          onZoomLive: (z) => _setZoom(z, fly: false),
-          onZoomDragStart: _zoomDragStart,
-          onZoomDragEnd: _zoomDragEnd,
-          maxZoom: _maxZoom,
-          perFrame: axis.perFrame,
-          fps: ui.model.fps,
-          viewButtons: _graphViewButtons(ThemeScope.of(context).theme),
+        Builder(
+          builder: (bar) => LaneBottomBar(
+            zoom: _zoomMotion.target,
+            hScroll: _hLane,
+            magnet: _magnet,
+            onToggleMagnet: () => setState(() => _magnet = !_magnet),
+            onZoom: _setZoom,
+            onZoomLive: (z) => _setZoom(z, fly: false),
+            onZoomDragStart: _zoomDragStart,
+            onZoomDragEnd: _zoomDragEnd,
+            maxZoom: _maxZoom,
+            perFrame: axis.perFrame,
+            fps: ui.model.fps,
+            viewButtons: _graphViewButtons(bar),
+          ),
         ),
       ],
     );
@@ -5763,8 +5940,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   scrollDirection: Axis.horizontal,
                   controller: _hLane,
                   child: SizedBox(
+                    key: _laneContent,
                     width: axis.width,
-                    child: LayerArea(
+                    child: Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                    LayerArea(
                       comp: comp,
                       rows: rows,
                       barNames: _barNames,
@@ -5831,6 +6012,21 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       bounds: _barBounds,
                       selectionMove: () => _selectionMove(ui),
                     ),
+                    Positioned.fill(
+                      top: t.density.ruler,
+                      child: IgnorePointer(
+                        child: ClipRect(
+                          child: ValueListenableBuilder<_DropLanding?>(
+                            valueListenable: _dropLanding,
+                            builder: (context, landing, _) => landing == null
+                                ? const SizedBox.shrink()
+                                : _dropGhost(t, landing),
+                          ),
+                        ),
+                      ),
+                    ),
+                    ],
+                    ),
                   ),
                 ),
                 ),
@@ -5848,9 +6044,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 controller: _vLane,
                 showThumb: true,
                 header: [
+                  // The corner level with the ruler holds the comp marker
+                  // bin, as After Effects' does: a click marks the
+                  // playhead's frame.
                   Container(
                     height: t.density.ruler,
                     color: t.timelineOutOfRange,
+                    child: CompMarkerBin(
+                      comp: comp,
+                      playhead: ui.playheadFrame,
+                      onAdded: ui.model.refresh,
+                    ),
                   ),
                 ],
               ),
@@ -5968,3 +6172,11 @@ class _LiftCornerPainter extends CustomPainter {
   @override
   bool? hitTest(Offset position) => false;
 }
+
+typedef _DropLanding = ({
+  int frame,
+  int length,
+  double top,
+  String label,
+  SnapTarget? caught,
+});

@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 mod float_plate;
 mod follow;
+mod patch_prop;
 mod proximity;
+mod puppet_reference;
 
 // Regression: under auto res a footage layer decodes at a reduced size that
 // changes with viewport zoom. Its comp-space geometry must use the *native*
@@ -63,6 +65,7 @@ fn footage_geometry_uses_native_size_not_decoded_size() {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -94,6 +97,7 @@ fn footage_geometry_uses_native_size_not_decoded_size() {
         shutter: Vec::new(),
         source_key: 0,
         source_frame: 0,
+        blend: None,
     };
     let mut map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     map.insert(layer.id, &lp);
@@ -127,6 +131,8 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
             document: TextDocument {
                 text: "hi".into(),
                 expression: None,
+                keys: None,
+                number: None,
                 size: 24.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,
@@ -176,6 +182,7 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -208,6 +215,7 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -234,7 +242,11 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
         &mut visited,
     );
     assert_eq!(draws.len(), 1);
-    assert!(matches!(draws[0].source, DrawSource::Pixels { .. }));
+    // Its words are drawn as large as the collapsed layer shows them.
+    let DrawSource::Pixels { tex_w, .. } = &draws[0].source else {
+        panic!("a collapsed Precomp's text is spliced in as pixels");
+    };
+    assert!((*tex_w as f32 - 2.0 * draws[0].natural_size.0).abs() <= 2.0);
     let tr = &pre_layer.transform;
     let expect = lumit_gpu::composite::place_matrix(
         (
@@ -320,105 +332,6 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
 }
 
 #[test]
-fn patch_layer_prop_overrides_the_previewed_value() {
-    use lumit_core::model::TransformProp;
-    let item = Uuid::now_v7();
-    let layer = Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "clip".into(),
-        kind: LayerKind::Footage { item },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Comp".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![layer.clone()],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-
-    let patched = patch_layer_prop(&comp, layer.id, TransformProp::PositionX, 500.0);
-    assert_eq!(comp.layers[0].transform.position_x.value_at(0.0), 0.0);
-
-    let lp = CompLayerPixels {
-        layer: layer.id,
-        at: 0.0,
-        elsewhere: Vec::new(),
-        width: 1920,
-        height: 1080,
-        rgba: vec![0u8; 16].into(),
-        format: lumit_media::decode::PixelFormat::Srgb8,
-        natural_w: 1920,
-        natural_h: 1080,
-        temporal: Vec::new(),
-        flow_fields: Vec::new(),
-        shutter: Vec::new(),
-        source_key: 0,
-        source_frame: 0,
-    };
-    let mut map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
-    map.insert(layer.id, &lp);
-    let doc = Document::new();
-    let mut visited = vec![patched.id];
-    let draws = build_comp_draws(
-        &std::sync::Arc::new(doc.clone()),
-        &patched,
-        0.0,
-        &map,
-        &mut visited,
-    );
-    assert_eq!(draws.len(), 1);
-    assert_eq!(draws[0].position.0, 500.0);
-}
-
-#[test]
 fn a_live_adjustment_layer_emits_a_staging_draw() {
     let solid_def = Uuid::now_v7();
     let base = Layer {
@@ -484,6 +397,7 @@ fn a_live_adjustment_layer_emits_a_staging_draw() {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -594,6 +508,7 @@ fn a_paint_stroke_reaches_the_layers_pixels() {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -726,6 +641,7 @@ fn a_puppet_pin_carries_the_layers_pixels() {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -887,6 +803,7 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -942,4 +859,30 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
         drawn.mattes.len(),
         drawn.fx.len()
     );
+}
+
+// Regression: a Blend or Flow in-between read the plane of its first source
+// frame alone, so Depth stepped while the picture moved smoothly.
+#[test]
+fn a_blended_frame_reads_the_mix_of_its_two_planes() {
+    use crate::planes::{PlaneKind, PlaneOut};
+    let depth = lumit_core::fx::builtins::instantiate("depth").unwrap();
+    let plane = |v: u16| PlaneOut {
+        width: 1,
+        height: 1,
+        kind: PlaneKind::Depth,
+        data: v.to_le_bytes().to_vec(),
+    };
+    let run =
+        crate::planes::run_from_planes(30.0, 2, "t", &[(0, plane(0)), (1, plane(1000))]).unwrap();
+    crate::planes::publish(depth.id, run);
+    let read = |blend| {
+        let p = crate::planes::blend::plane_blended(depth.id, 0, blend).unwrap();
+        (u16::from_le_bytes([p.3[0], p.3[1]]), p.4)
+    };
+    let (alone, c0) = read(None);
+    let (mixed, c1) = read(Some((1, 0.25)));
+    assert_eq!((alone, mixed), (0, 250));
+    assert_ne!(c0, c1, "the texture memo must tell the mix from the frame");
+    crate::planes::forget(&[depth.id]);
 }

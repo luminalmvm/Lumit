@@ -9,7 +9,7 @@ import 'effect_param_row_frb.dart' show graphInputsOf;
 import 'graph_channels.dart';
 import 'graph_maths.dart';
 import 'key_block.dart';
-import 'keyframe_controls_frb.dart' show scaledScalar;
+import 'keyframe_controls_frb.dart' show asKeyed, scaledScalar;
 import 'layer_fold_frb.dart';
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
@@ -33,8 +33,8 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
         }
       }
       if (was == null ||
-          channel.scalar is BridgeScalar_Expression ||
-          was is BridgeScalar_Expression ||
+          asKeyed(channel.scalar) is BridgeScalar_Expression ||
+          asKeyed(was) is BridgeScalar_Expression ||
           next is BridgeScalar_Expression) {
         return;
       }
@@ -47,14 +47,14 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
         entry: channel.entry,
         effect: channel.effect,
         param: half,
-      )] = linkedPartnerScalar(channel.scalar, was, next);
+      )] = linkedPartnerScalar(asKeyed(channel.scalar), asKeyed(was), next);
       return;
     }
     final partner = channel.linkedPartner;
     if (partner == null) return;
     final was = read(channel.entry.info.transform, partner);
-    if (channel.scalar is BridgeScalar_Expression ||
-        was is BridgeScalar_Expression ||
+    if (asKeyed(channel.scalar) is BridgeScalar_Expression ||
+        asKeyed(was) is BridgeScalar_Expression ||
         next is BridgeScalar_Expression) {
       return;
     }
@@ -66,7 +66,7 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
       scalar: was,
       entry: channel.entry,
       prop: partner,
-    )] = linkedPartnerScalar(channel.scalar, was, next);
+    )] = linkedPartnerScalar(asKeyed(channel.scalar), asKeyed(was), next);
   });
   return out;
 }
@@ -102,7 +102,11 @@ void setChannelValue(
     BridgeEffectInstance instance, String key, BridgeScalar scalar) {
   final hash = key.indexOf('#');
   if (hash < 0) {
-    instance.setValue(id: key, value: BridgeEffectValue.float(scalar));
+    instance.setValue(
+        id: key,
+        value: instance.getValue(id: key) is BridgeEffectValue_Seed
+            ? BridgeEffectValue.seed(scalar)
+            : BridgeEffectValue.float(scalar));
     return;
   }
   final id = key.substring(0, hash);
@@ -124,7 +128,29 @@ void setChannelValue(
   if (next != null) instance.setValue(id: id, value: next);
 }
 
-void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits) {
+/// What [was] holds once a key command has written [next] over it: an
+/// expression keeps itself and takes [next]'s keys under it (none, when the
+/// command left a still value); anything else simply becomes [next].
+BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
+    switch ((was, next)) {
+      (
+        BridgeScalar_Expression(:final field0, :final field1),
+        BridgeScalar_Keyframed(field0: final keys)
+      ) =>
+        BridgeScalar.expression(field0, field1, keys),
+      (
+        BridgeScalar_Expression(:final field0, :final field1),
+        BridgeScalar_Static()
+      ) =>
+        BridgeScalar.expression(field0, field1, const []),
+      _ => next,
+    };
+
+/// [replace] writes each edit over an expression rather than under it, and to
+/// its own row alone: the expression editor's, whose keys or number take the
+/// expression off.
+void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
+    {bool replace = false}) {
   final transforms = <String,
       (LayerReference, List<BridgeTransformProp>, List<BridgeScalar>)>{};
   final effects =
@@ -133,7 +159,9 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits) {
   // one layer go in the one write.
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
-  withLinkedPartners(edits).forEach((channel, next) {
+  (replace ? edits : withLinkedPartners(edits)).forEach((channel, edited) {
+    final next =
+        replace ? edited : keptUnderExpression(channel.scalar, edited);
     final layerId = channel.entry.layer.internallayerId.toString();
     if (channel.prop != null) {
       final slot = transforms[layerId] ??= (channel.entry.layer, [], []);
@@ -157,6 +185,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits) {
       writeTextAnimatorScalar(
         layer: channel.entry.layer,
         index: channel.animator,
+        selector: channel.animatorSelector,
         value: value,
         to: next,
       );
@@ -543,7 +572,8 @@ bool anyHandlesSplit({
 void applyInterpToSpan(GraphChannel channel, int span, BridgeSideInterp side) {
   final keys = channel.keys;
   if (span < 0 || span + 1 >= keys.length) return;
-  final hold = side is BridgeSideInterp_Hold;
+  final hold =
+      side is BridgeSideInterp_Hold || side is BridgeSideInterp_Dynamic;
   commitChannelEdits({
     channel: BridgeScalar.keyframed([
       for (var i = 0; i < keys.length; i++)
@@ -844,7 +874,10 @@ void applyEasingToSelection({
       next[i + 1] = BridgeKeyframe(
         time: next[i + 1].time,
         value: next[i + 1].value,
-        interpIn: sides == EaseSides.outOf ? next[i + 1].interpIn : eased.inTo,
+        interpIn: sides == EaseSides.outOf ||
+                eased.out is BridgeSideInterp_Dynamic
+            ? next[i + 1].interpIn
+            : eased.inTo,
         interpOut: next[i + 1].interpOut,
       );
       touched = true;

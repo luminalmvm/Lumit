@@ -66,6 +66,7 @@ fn comp(name: &str, w: u32, h: u32, seconds: i64, layers: Vec<Layer>) -> Composi
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -272,6 +273,8 @@ fn fixture() -> (Arc<Document>, Uuid) {
     let title_doc = TextDocument {
         text: "Lumit".into(),
         expression: None,
+        keys: None,
+        number: None,
         size: 64.0,
         fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
         path: None,

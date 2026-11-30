@@ -65,6 +65,7 @@ double panelMinWidth(Panel panel) => switch (panel) {
       Panel.timeline => 220,
       // A parameter row: its name, its wells and its keyframe marks.
       Panel.effectControls => 240,
+      Panel.properties => 240,
       // The toolbar folds into one mark and the canvas draws at any size.
       Panel.graph => 200,
       Panel.effectsAndPresets => 180,
@@ -2623,6 +2624,7 @@ List<List<Panel>> panelGroups(DockNode root) {
       Panel.viewer,
       Panel.timeline,
       Panel.effectControls,
+      Panel.properties,
       Panel.effectsAndPresets,
     ],
     [Panel.scopes, Panel.grade, Panel.gradeNodes, Panel.shots, Panel.gallery],

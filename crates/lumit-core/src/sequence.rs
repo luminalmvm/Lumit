@@ -497,12 +497,13 @@ impl Clip {
         if keys.len() < 2 {
             return None;
         }
+        let keys = &*crate::anim::dynamic::baked(keys);
         // Through `resolved_side`, so an automatic tangent reads as the speed
         // its neighbours give it rather than as the ease it is remembering.
         let side = |s: SideInterp, chord: f64| match s {
             SideInterp::Bezier { speed, .. } => speed,
             SideInterp::Hold => 0.0,
-            SideInterp::Linear | SideInterp::Auto { .. } => chord,
+            SideInterp::Linear | SideInterp::Auto { .. } | SideInterp::Dynamic(_) => chord,
         };
         let mut out = Vec::with_capacity((keys.len() - 1) * 2);
         for i in 0..keys.len() - 1 {
@@ -1435,8 +1436,11 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
     } else {
         1.0
     };
-    let (gain, opacity) =
-        clip_opacity::weighed(outgoing, incoming, opacity(incoming.fade_in.shape, u));
+    let (gain, opacity) = clip_opacity::weighed(
+        lone_gain(clips, outgoing, lt) * clip_opacity::opaque(outgoing),
+        lone_gain(clips, incoming, lt) * clip_opacity::opaque(incoming),
+        opacity(incoming.fade_in.shape, u),
+    );
     Shown::Two {
         outgoing,
         incoming,
@@ -1446,7 +1450,7 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
 }
 
 #[must_use]
-pub fn worn_at(layer: &Layer, lt: f64) -> Option<Layer> {
+pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64) -> Option<Layer> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return None;
     };
@@ -1462,8 +1466,8 @@ pub fn worn_at(layer: &Layer, lt: f64) -> Option<Layer> {
             gain,
             ..
         } => (
-            // A transition draws each clip on its own, each with its own stack.
-            if incoming.drawn_transition().is_some() {
+            // An overlap drawn apart draws each clip on its own, each with its own stack.
+            if transition::drawn_apart(doc, layer, outgoing, incoming) {
                 Vec::new()
             } else {
                 vec![(outgoing, 1.0 - gain), (incoming, gain)]
@@ -1503,7 +1507,7 @@ fn scale_mix(effects: &mut [EffectInstance], share: f64) {
                 continue;
             }
             if let crate::model::EffectValue::Float(mix) = &mut param.value {
-                if let Some(scaled) = crate::ops::remapped(&mix.animation, share, 0.0) {
+                if let Some(scaled) = crate::anim::remapped(&mix.animation, share, 0.0) {
                     mix.animation = scaled;
                 }
             }

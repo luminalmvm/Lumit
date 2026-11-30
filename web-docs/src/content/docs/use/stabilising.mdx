@@ -5,6 +5,8 @@ sidebar:
   order: 14.6
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 [Stabilise](/effects/distortion/stabilise/) analyses how the picture moves through a shot
 and moves each frame to steady it. It is an effect, applied to the footage layer or
 Precomp layer holding the shot.
@@ -47,6 +49,8 @@ Where the camera moved too fast to be followed, the frames round it are steadied
 
 Moving a frame leaves part of the composition empty. **Edges** says what goes there.
 
+<Shot file="stabilising-edges-show.webp" caption="Edges on Show: the steadied frame moved and turned, the transparency board showing round it." eager/>
+
 | Edges | What it does | Rows it reads |
 | --- | --- | --- |
 | **Show** | leaves the edges empty | |
@@ -79,6 +83,8 @@ edge it stays empty.
 
 A thin bar above the line shows the analysed span against the frames asked for.
 
+<Shot file="stabilising-status.webp" caption="The Stabilise card on a finished shot, reading Stabilised at 101.5%." />
+
 ## The points
 
 With **Show points** on, the points the analysis followed draw over the picture. The ones
@@ -106,6 +112,8 @@ With **Use masks** on, what is inside the layer's masks is left out of the analy
 
 Whatever is added inside the precomp sits on a steady picture there, and moves with the
 shot outside it.
+
+<Shot file="stabilising-precomp.webp" caption="The Walk stabilised precomp above Walk, its Stabilise in Reverse following Walk." />
 
 ### Reverse on any layer
 

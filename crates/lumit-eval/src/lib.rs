@@ -46,6 +46,8 @@ mod orient;
 mod overlap_key;
 pub mod pool;
 mod projection;
+mod puppet_key;
+mod quality;
 pub mod schedule;
 
 /// A 128-bit content hash addressing one rendered comp frame (docs/06 §5.2:
@@ -59,12 +61,6 @@ pub struct FrameKey(pub u128);
 pub struct Quality {
     /// Preview resolution divisor (1 = Full, 2 = Half, …).
     pub divisor: u32,
-}
-
-impl Default for Quality {
-    fn default() -> Self {
-        Self { divisor: 1 }
-    }
 }
 
 /// Supplies the content identity of footage pixels: which source, and which
@@ -455,7 +451,7 @@ fn feed_comp(
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
         // As the build draws it: a Sequence layer wearing its clip's effects
         // and blend mode, so a change to either retires the frame.
-        let worn = lumit_core::grade::groups::worn_at(doc, layer, lt);
+        let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         moments::feed_own_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
         let layer = worn.as_ref().unwrap_or(layer);
         feed_layer(h, doc, comp, layer, t, lt, quality, stamper, visited)?;
@@ -869,10 +865,12 @@ fn feed_effect_stack(
         if e.effect.match_name == lumit_core::fx::effects::bake_points::MATCH_NAME {
             use lumit_core::fx::effects::bake_points::{reading, Reading};
             match marker_layer.map(|l| reading(doc, comp, l, e, lt)) {
-                Some(Reading::Baked(baked, frame)) => {
+                Some(Reading::Baked(baked, frame, next, between)) => {
                     h.update(b"baked/");
                     h.update(&baked.content);
                     h.update(&frame.to_le_bytes());
+                    h.update(&next.to_le_bytes());
+                    h.update(&between.to_le_bytes());
                 }
                 Some(Reading::Nothing) => {
                     h.update(b"unbaked/");
@@ -1174,6 +1172,41 @@ fn feed_effect_stack(
                 }
             }
         }
+        if allow_after_effects_refs && e.effect.match_name == "particulate" {
+            let plan = lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt);
+            let src = plan
+                .as_ref()
+                .and_then(|p| comp.layers.iter().find(|l| l.id == p.layer));
+            let others: Vec<f64> = plan
+                .iter()
+                .flat_map(|p| p.times.iter().copied())
+                .filter(|at| at.to_bits() != t.to_bits())
+                .collect();
+            if let (Some(src), false) = (src, others.is_empty()) {
+                h.update(b"sprite-time/");
+                for at in others {
+                    feed_f64(h, at);
+                    let slt = lumit_core::time::layer_time(at, src.start_offset.0);
+                    feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
+                    if e.layer_source("sprite_layer").folds_effects() {
+                        feed_effect_stack(
+                            h,
+                            src.switches.fx,
+                            &src.effects,
+                            Some(src),
+                            comp,
+                            doc,
+                            at,
+                            slt,
+                            quality,
+                            stamper,
+                            visited,
+                            false,
+                        )?;
+                    }
+                }
+            }
+        }
         // An expression is read about its layer at this moment, as the builder
         // reads it. Without that it ran detached, so `time` and anything naming
         // a layer gave the same number on every frame, and the stale frame was
@@ -1196,8 +1229,11 @@ fn feed_effect_stack(
                 EffectValue::Bool(b) => {
                     h.update(&[u8::from(*b)]);
                 }
-                EffectValue::Choice(v) | EffectValue::Seed(v) => {
+                EffectValue::Choice(v) => {
                     h.update(&v.to_le_bytes());
+                }
+                EffectValue::Seed(v) => {
+                    h.update(&p.seed_at(lt).unwrap_or(*v).to_le_bytes());
                 }
                 EffectValue::File(f) => {
                     // Which file is live at this time (the hold-keyed index
@@ -1422,6 +1458,14 @@ fn feed_effect_stack(
                         feed_f64(h, f64::from(xy[1]));
                     }
                 }
+                // The stops as the render reads them at this time.
+                EffectValue::Gradient(stops) => {
+                    lumit_core::fx::colour_stops::ColourStops::sanitised(stops, lt).feed_hash(
+                        &mut |b| {
+                            h.update(b);
+                        },
+                    );
+                }
             }
         }
         // A seeded effect (docs/08 §1.3 Randomness) draws from
@@ -1524,6 +1568,9 @@ fn feed_points_rows_at(
                     for ch in c {
                         feed_f64(h, ch.value_at(when));
                     }
+                }
+                EffectValue::Seed(_) if p.keyed_seed().is_some() => {
+                    h.update(&p.seed_at(when).unwrap_or(0).to_le_bytes());
                 }
                 _ => {}
             }
@@ -2004,28 +2051,7 @@ fn feed_layer(
     // name and the cache would hand back the first one for the whole of
     // playback. Hashed only when the layer carries a block, so every layer
     // nobody has pinned — which is nearly all of them — keeps the name it had.
-    if let Some(puppet) = &layer.puppet {
-        h.update(b"puppet");
-        feed_f64(h, puppet.density);
-        feed_f64(h, puppet.expansion);
-        feed_f64(h, puppet.reference_time.to_f64());
-        for pin in puppet.pins_at(lt) {
-            h.update(pin.id.as_bytes());
-            h.update(&[pin.kind as u8]);
-            for v in [
-                pin.rest[0],
-                pin.rest[1],
-                pin.now[0],
-                pin.now[1],
-                pin.rotation,
-                pin.scale,
-                pin.amount,
-                pin.extent,
-            ] {
-                feed_f64(h, v);
-            }
-        }
-    }
+    puppet_key::feed_puppet(h, layer, lt);
 
     // Masks: static paths are plain data, so the serialised list names them.
     //
@@ -2182,7 +2208,7 @@ fn feed_source(
             // and the identity embeds the width it was decoded at.
             let effective = flow_effective_at(
                 &layer.interpolation,
-                layer.retime.as_ref(),
+                || layer.speed_at(lt),
                 *item,
                 lt,
                 comp_fps,
@@ -2253,9 +2279,19 @@ fn feed_source(
                 current_depth: 0,
                 inputs: None,
             });
+            let blend = document.resolved_blend(&context);
             let (line, spoken, [x, y]) = lumit_core::captions::show::spoken(document, context);
             h.update(line.as_bytes());
             h.update(&[0]); // length delimiter: text then size never collide
+
+            // A fade between keyed words is a new picture at every frame. A held
+            // span feeds nothing here and keeps one key.
+            if let Some((other, weight)) = &blend {
+                h.update(b"xfade/");
+                h.update(other.as_bytes());
+                h.update(&[0]);
+                h.update(&weight.to_le_bytes());
+            }
 
             // A font from the library names the files it was drawn from.
             if let Some(font) = stamper.font_identity(&document.style.family) {
@@ -2322,9 +2358,13 @@ fn feed_source(
             // A Proximity selector's letters are weighed against where its
             // target is now, so a target dragged across the words keys each
             // frame apart.
-            for x in lumit_core::text::ports::layer_glyph_xforms(
-                doc, owner, layer, document, &line, comp_time, &spoken,
-            ) {
+            // During a fade the other word's letters reach the picture too.
+            let words = std::iter::once(line.as_ref()).chain(blend.as_ref().map(|b| b.0.as_ref()));
+            for x in words.flat_map(|words| {
+                lumit_core::text::ports::layer_glyph_xforms(
+                    doc, owner, layer, document, words, comp_time, &spoken,
+                )
+            }) {
                 let lone = [x.rotation, x.opacity, x.depth];
                 let pairs = x.position.into_iter().chain(x.scale).chain(x.turn);
                 for v in pairs.chain(lone).chain(x.fill).chain(x.plate) {
@@ -2450,7 +2490,7 @@ fn feed_source(
                     ClipSource::Footage(item) => {
                         let seq_interp = flow_effective_at(
                             &clip.interpolation,
-                            clip.retime.as_ref(),
+                            || lumit_core::retime::property_speed_at(clip.retime.as_ref(), lt),
                             item,
                             lt,
                             comp_fps,
@@ -2535,13 +2575,10 @@ fn feed_source(
                     }
                     feed_clip(h, clip)?;
                 }
-                Shown::Two {
-                    outgoing,
-                    incoming,
-                    gain,
-                    opacity,
+                shown @ Shown::Two {
+                    outgoing, incoming, ..
                 } => {
-                    overlap_key::feed_overlap(h, outgoing, incoming, gain, opacity, lt);
+                    overlap_key::feed_overlap(h, doc, layer, shown, lt);
                     feed_clip(h, outgoing)?;
                     feed_clip(h, incoming)?;
                 }
@@ -2614,7 +2651,7 @@ fn wants_flow(
 /// stale picture, and only one of those is a bug.
 fn flow_effective_at<'a>(
     interpolation: &'a lumit_core::retime::Interpolation,
-    retime: Option<&lumit_core::anim::Property>,
+    speed: impl FnOnce() -> f64,
     item: Uuid,
     lt: f64,
     comp_fps: f64,
@@ -2627,8 +2664,7 @@ fn flow_effective_at<'a>(
     let Some(native) = stamper.source_fps(item) else {
         return interpolation;
     };
-    let speed = lumit_core::retime::property_speed_at(retime, lt);
-    if p.engages(p.read_fps_at(lt, native), comp_fps, speed) {
+    if p.engages(p.read_fps_at(lt, native), comp_fps, speed()) {
         interpolation
     } else {
         &NEAREST
@@ -2949,6 +2985,8 @@ mod tests {
                 document: TextDocument {
                     text: text.into(),
                     expression: None,
+                    keys: None,
+                    number: None,
                     size: 72.0,
                     fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                     path: None,
@@ -3001,6 +3039,7 @@ mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -3544,11 +3583,7 @@ mod tests {
             },
             roto: None,
             enabled: true,
-            params: vec![EffectParam {
-                id: "radius".into(),
-                value: EffectValue::Float(radius),
-                extra: serde_json::Map::new(),
-            }],
+            params: vec![EffectParam::new("radius", EffectValue::Float(radius))],
             sample_temporally: true,
             custom_name: None,
             linked_pairs: Vec::new(),
@@ -3642,11 +3677,7 @@ mod tests {
             },
             roto: None,
             enabled: true,
-            params: vec![EffectParam {
-                id: "radius".into(),
-                value: EffectValue::Float(radius),
-                extra: serde_json::Map::new(),
-            }],
+            params: vec![EffectParam::new("radius", EffectValue::Float(radius))],
             sample_temporally: true,
             custom_name: None,
             linked_pairs: Vec::new(),
@@ -3738,11 +3769,10 @@ mod tests {
             let mut c = comp.clone();
             let params = &mut c.layers[0].effects[0].params;
             params.retain(|p| p.id != "depth_source");
-            params.push(EffectParam {
-                id: "depth_source".into(),
-                value: EffectValue::Choice(mode.to_choice()),
-                extra: serde_json::Map::new(),
-            });
+            params.push(EffectParam::new(
+                "depth_source",
+                EffectValue::Choice(mode.to_choice()),
+            ));
             c
         };
         let blur = || lumit_core::fx::builtins::instantiate("blur").unwrap();
@@ -3773,11 +3803,10 @@ mod tests {
 
         let legacy_bool = |comp: &Composition| {
             let mut c = comp.clone();
-            c.layers[0].effects[0].params.push(EffectParam {
-                id: "depth_after_effects".into(),
-                value: EffectValue::Bool(true),
-                extra: serde_json::Map::new(),
-            });
+            c.layers[0].effects[0].params.push(EffectParam::new(
+                "depth_after_effects",
+                EffectValue::Bool(true),
+            ));
             c
         };
         let mut legacy_src = comp.clone();
@@ -4506,12 +4535,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 37, which renamed every frame.
+        // Pinned under ALGO_VERSION 46, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                147_468_104_447_878_697_879_367_290_286_622_048_124,
-                257_304_935_719_304_727_937_549_597_088_181_006_687
+                336_935_704_273_489_804_573_283_958_284_898_866_773,
+                278_692_776_993_734_657_607_025_225_922_911_392_797
             )
         );
 
@@ -4781,4 +4810,5 @@ mod tests {
     }
 
     mod picture_free_edits;
+    mod seed_keys;
 }

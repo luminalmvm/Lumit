@@ -349,9 +349,9 @@
           "unit": "raw",
           "default": 1,
           "options": [
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },
@@ -1277,6 +1277,28 @@
           ],
           "slider_min": 0.0,
           "slider_max": 4.0
+        },
+        {
+          "id": "burn",
+          "label": "Burn",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "defocus",
+          "label": "Defocus",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 500.0
         },
         {
           "id": "evolution",
@@ -5119,9 +5141,9 @@
           "unit": "raw",
           "default": 1,
           "options": [
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },
@@ -5975,6 +5997,197 @@
       "matte_role": "strength"
     },
     {
+      "slug": "flicker",
+      "match_name": "flicker",
+      "label": "Flicker",
+      "version": 1,
+      "category": "Stylise",
+      "category_slug": "stylise",
+      "params": [
+        {
+          "id": "amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "kind": "float",
+          "unit": "raw",
+          "default": 12.0,
+          "slider_min": 0.0,
+          "slider_max": 60.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "motion",
+          "label": "Motion",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Smooth",
+            "Hold"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "time_offset",
+          "label": "Time offset",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "bias",
+          "label": "Bias",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -100.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "light",
+          "label": "Light",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "colour",
+          "label": "Colour",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "contrast",
+          "label": "Contrast",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "opacity",
+          "label": "Opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "matte_role": "strength"
+    },
+    {
       "slug": "shake",
       "match_name": "shake",
       "label": "Shake",
@@ -6396,9 +6609,9 @@
           "unit": "raw",
           "default": 2,
           "options": [
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },
@@ -6410,9 +6623,9 @@
           "default": 0,
           "options": [
             "Same",
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },
@@ -6724,9 +6937,9 @@
           "unit": "raw",
           "default": 2,
           "options": [
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },
@@ -7558,7 +7771,8 @@
           "options": [
             "Turbulent",
             "Horizontal",
-            "Vertical"
+            "Vertical",
+            "Bulge"
           ],
           "dividers_after": []
         },
@@ -8213,9 +8427,9 @@
           "unit": "raw",
           "default": 0,
           "options": [
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },
@@ -8390,9 +8604,9 @@
           "unit": "raw",
           "default": 0,
           "options": [
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },
@@ -8556,9 +8770,9 @@
           "unit": "raw",
           "default": 1,
           "options": [
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },
@@ -8661,6 +8875,19 @@
           "slider_max": 100.0,
           "hard_min": 0.0,
           "hard_max": 100.0
+        },
+        {
+          "id": "edge",
+          "label": "Edges",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
+          ],
+          "dividers_after": []
         },
         {
           "id": "mix",
@@ -8785,6 +9012,19 @@
           "default": 540.0,
           "slider_min": 0.0,
           "slider_max": 2160.0
+        },
+        {
+          "id": "edge",
+          "label": "Edges",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
+          ],
+          "dividers_after": []
         },
         {
           "id": "mix",
@@ -8916,6 +9156,19 @@
           "default": 540.0,
           "slider_min": 0.0,
           "slider_max": 2160.0
+        },
+        {
+          "id": "edge",
+          "label": "Edges",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
+          ],
+          "dividers_after": []
         },
         {
           "id": "mix",
@@ -9085,6 +9338,19 @@
           "default": 1.0,
           "slider_min": -5.0,
           "slider_max": 5.0
+        },
+        {
+          "id": "edge",
+          "label": "Edges",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
+          ],
+          "dividers_after": []
         },
         {
           "id": "mix",
@@ -9766,6 +10032,19 @@
           "slider_max": 100.0,
           "hard_min": -100.0,
           "hard_max": 100.0
+        },
+        {
+          "id": "edge",
+          "label": "Edges",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
+          ],
+          "dividers_after": []
         },
         {
           "id": "mix",
@@ -10569,7 +10848,7 @@
       "slug": "gradient",
       "match_name": "gradient",
       "label": "Gradient",
-      "version": 1,
+      "version": 2,
       "category": "Generate",
       "category_slug": "generate",
       "params": [
@@ -10581,7 +10860,8 @@
           "default": 0,
           "options": [
             "Linear",
-            "Radial"
+            "Radial",
+            "Angle"
           ],
           "dividers_after": []
         },
@@ -10604,20 +10884,6 @@
           "slider_max": 2160.0
         },
         {
-          "id": "start_colour",
-          "label": "Start colour",
-          "kind": "colour",
-          "unit": "raw",
-          "default": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "slider_min": 0.0,
-          "slider_max": 4.0
-        },
-        {
           "id": "end_x",
           "label": "End x",
           "kind": "float",
@@ -10636,6 +10902,20 @@
           "slider_max": 2160.0
         },
         {
+          "id": "start_colour",
+          "label": "Start colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
           "id": "end_colour",
           "label": "End colour",
           "kind": "colour",
@@ -10648,6 +10928,25 @@
           ],
           "slider_min": 0.0,
           "slider_max": 4.0
+        },
+        {
+          "id": "highlight",
+          "label": "Highlight length",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -100.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "highlight_angle",
+          "label": "Highlight angle",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
         },
         {
           "id": "colours",
@@ -10845,6 +11144,20 @@
         }
       ],
       "groups": [
+        {
+          "label": "",
+          "params": [
+            "highlight",
+            "highlight_angle"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "shape",
+            "values": [
+              1
+            ]
+          }
+        },
         {
           "label": "",
           "params": [
@@ -13890,6 +14203,2087 @@
       "matte_role": "strength"
     },
     {
+      "slug": "turbiniu",
+      "match_name": "turbiniu",
+      "label": "Turbiniu",
+      "version": 4,
+      "category": "Generate",
+      "category_slug": "generate",
+      "params": [
+        {
+          "id": "blending",
+          "label": "Overlap mode",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Source over",
+            "Additive"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "multisampling",
+          "label": "Edge sampling",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Single sample",
+            "Five samples"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "iterations",
+          "label": "Stroke count",
+          "kind": "int",
+          "unit": "raw",
+          "default": 3,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "curve_segments",
+          "label": "Path resolution",
+          "kind": "int",
+          "unit": "raw",
+          "default": 250,
+          "slider_min": 1.0,
+          "slider_max": 250.0,
+          "hard_min": 1.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "distribution_ramp",
+          "label": "Spacing profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "distortion_coordinates",
+          "label": "Sampling domain",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Image coordinates",
+            "Path coordinates",
+            "Sample order"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "distortion_amplitude",
+          "label": "Warp distance",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "distortion_frequency",
+          "label": "Pattern frequency",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "distortion_scale_x",
+          "label": "Horizontal stretch",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "distortion_scale_y",
+          "label": "Vertical stretch",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "distortion_offset_x",
+          "label": "Horizontal shift",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "distortion_offset_y",
+          "label": "Vertical shift",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "distortion_evolution",
+          "label": "Pattern phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "distortion_loop",
+          "label": "Phase period",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "distortion_line_offset",
+          "label": "Horizontal step per stroke",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "distortion_seed",
+          "label": "Pattern seed",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 32768.0
+        },
+        {
+          "id": "distortion_ramp",
+          "label": "Strength profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "distortion_ramp_offset",
+          "label": "Profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "distortion_ramp_scale",
+          "label": "Profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "distortion_ramp_loop",
+          "label": "Repeat profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "primitives",
+          "label": "Draw as",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Strokes",
+            "Marks"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "point_segments",
+          "label": "Mark sides",
+          "kind": "int",
+          "unit": "raw",
+          "default": 8,
+          "slider_min": 3.0,
+          "slider_max": 32.0,
+          "hard_min": 3.0,
+          "hard_max": 128.0
+        },
+        {
+          "id": "visible_points",
+          "label": "Mark fill rate",
+          "kind": "int",
+          "unit": "raw",
+          "default": 100,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "angle",
+          "label": "Mark heading",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "rotation_along_lines",
+          "label": "Follow tangent",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "rotation_noise_coordinates",
+          "label": "Sampling domain",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Image coordinates",
+            "Path coordinates",
+            "Sample order"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "rotation_noise_amplitude",
+          "label": "Heading deviation",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "rotation_noise_frequency",
+          "label": "Pattern frequency",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "rotation_noise_scale_x",
+          "label": "Horizontal stretch",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "rotation_noise_scale_y",
+          "label": "Vertical stretch",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "rotation_noise_offset_x",
+          "label": "Horizontal shift",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "rotation_noise_offset_y",
+          "label": "Vertical shift",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "rotation_noise_evolution",
+          "label": "Pattern phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "rotation_noise_loop",
+          "label": "Phase period",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "rotation_noise_line_offset",
+          "label": "Phase step per stroke",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "rotation_noise_seed",
+          "label": "Pattern seed",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 32768.0
+        },
+        {
+          "id": "rotation_noise_ramp",
+          "label": "Strength profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "rotation_noise_ramp_offset",
+          "label": "Profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "rotation_noise_ramp_scale",
+          "label": "Profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "rotation_noise_ramp_loop",
+          "label": "Repeat profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "alpha_noise_coordinates",
+          "label": "Sampling domain",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Image coordinates",
+            "Path coordinates",
+            "Sample order"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "alpha_noise_amplitude",
+          "label": "Coverage variation",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "alpha_noise_frequency",
+          "label": "Pattern frequency",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "alpha_noise_scale_x",
+          "label": "Horizontal stretch",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "alpha_noise_scale_y",
+          "label": "Vertical stretch",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "alpha_noise_offset_x",
+          "label": "Horizontal shift",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "alpha_noise_offset_y",
+          "label": "Vertical shift",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "alpha_noise_evolution",
+          "label": "Pattern phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "alpha_noise_loop",
+          "label": "Phase period",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "alpha_noise_line_offset",
+          "label": "Phase step per stroke",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "alpha_noise_seed",
+          "label": "Pattern seed",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 32768.0
+        },
+        {
+          "id": "alpha_noise_brightness",
+          "label": "Base coverage",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -2.0,
+          "hard_max": 2.0
+        },
+        {
+          "id": "alpha_noise_ramp",
+          "label": "Strength profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "alpha_noise_ramp_offset",
+          "label": "Profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "alpha_noise_ramp_scale",
+          "label": "Profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "alpha_noise_ramp_loop",
+          "label": "Repeat profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "alpha_sinus_amplitude",
+          "label": "Wave depth",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "alpha_sinus_frequency",
+          "label": "Wave rate",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -20.0,
+          "slider_max": 20.0,
+          "hard_min": -1000.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "alpha_sinus_offset",
+          "label": "Wave phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "alpha_sinus_line_offset",
+          "label": "Phase step per stroke",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "alpha_sinus_constant",
+          "label": "Coverage bias",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "stroke_offset",
+          "label": "Path travel",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -10000.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "stroke_begin",
+          "label": "Trim in",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -100.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "stroke_end",
+          "label": "Trim out",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "stroke_loop",
+          "label": "Wrap trim",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "cap_begin",
+          "label": "Leading tip",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Flat",
+            "Solid arrow",
+            "Open arrow",
+            "Rounded"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "arrow_length_begin",
+          "label": "Leading tip reach",
+          "kind": "float",
+          "unit": "px",
+          "default": 15.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "arrow_angle_begin",
+          "label": "Leading tip spread",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 45.0,
+          "slider_min": -180.0,
+          "slider_max": 180.0,
+          "hard_min": -180.0,
+          "hard_max": 180.0
+        },
+        {
+          "id": "cap_end",
+          "label": "Trailing tip",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Flat",
+            "Solid arrow",
+            "Open arrow",
+            "Rounded"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "arrow_length_end",
+          "label": "Trailing tip reach",
+          "kind": "float",
+          "unit": "px",
+          "default": 15.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "arrow_angle_end",
+          "label": "Trailing tip spread",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 45.0,
+          "slider_min": -180.0,
+          "slider_max": 180.0,
+          "hard_min": -180.0,
+          "hard_max": 180.0
+        },
+        {
+          "id": "distribution_random",
+          "label": "Spacing jitter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "offset_random",
+          "label": "Travel jitter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "gradient_random",
+          "label": "Palette jitter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "thickness_random",
+          "label": "Width jitter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "opacity_random",
+          "label": "Coverage jitter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "random_seed",
+          "label": "Variation seed",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 32768.0
+        },
+        {
+          "id": "gradient_blending",
+          "label": "Palette combine",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Sum",
+            "Product"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "cross_colours_count",
+          "label": "Palette size",
+          "kind": "int",
+          "unit": "raw",
+          "default": 1,
+          "slider_min": 1.0,
+          "slider_max": 5.0,
+          "hard_min": 1.0,
+          "hard_max": 5.0
+        },
+        {
+          "id": "cross_colour_1",
+          "label": "Palette swatch 1",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "cross_colour_2",
+          "label": "Palette swatch 2",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "cross_colour_3",
+          "label": "Palette swatch 3",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "cross_colour_4",
+          "label": "Palette swatch 4",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "cross_colour_5",
+          "label": "Palette swatch 5",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "cross_gradient",
+          "label": "Across-stroke colour profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "cross_gradient_offset",
+          "label": "Across-stroke palette shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "cross_gradient_scale",
+          "label": "Across-stroke palette span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "cross_gradient_loop",
+          "label": "Repeat across-stroke palette",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "dry_brush",
+          "label": "Dry brush",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "dry_brush_ramp",
+          "label": "Dry brush profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "dry_brush_scale",
+          "label": "Dry brush grain",
+          "kind": "float",
+          "unit": "px",
+          "default": 40.0,
+          "slider_min": 1.0,
+          "slider_max": 200.0,
+          "hard_min": 0.5,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "edge_roughness",
+          "label": "Edge roughness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "edge_roughness_depth",
+          "label": "Rough edge depth",
+          "kind": "float",
+          "unit": "percent",
+          "default": 35.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "edge_roughness_scale",
+          "label": "Rough edge grain",
+          "kind": "float",
+          "unit": "px",
+          "default": 12.0,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 0.5,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "coverage_hardness",
+          "label": "Coverage hardness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "density_colour",
+          "label": "Density colour",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "density_colour_thin",
+          "label": "Thin paint colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.8,
+            0.45,
+            0.15,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "density_colour_mid",
+          "label": "Mid paint colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.55,
+            0.08,
+            0.05,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "density_colour_dense",
+          "label": "Dense paint colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.05,
+            0.02,
+            0.03,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_1",
+          "label": "First path",
+          "kind": "mask_path",
+          "unit": "raw",
+          "self_default": true
+        },
+        {
+          "id": "mask_1_feather",
+          "label": "Edge softness",
+          "kind": "float",
+          "unit": "px",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "mask_1_density",
+          "label": "Sample spacing profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_1_thickness",
+          "label": "Stroke width",
+          "kind": "float",
+          "unit": "px",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "mask_1_thickness_ramp",
+          "label": "Width profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_1_thickness_ramp_offset",
+          "label": "Width profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_thickness_ramp_scale",
+          "label": "Width profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_thickness_ramp_loop",
+          "label": "Repeat width profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_1_invert",
+          "label": "Reverse guide",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_1_opacity",
+          "label": "Base coverage",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "mask_1_opacity_ramp",
+          "label": "Coverage profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_1_opacity_ramp_offset",
+          "label": "Coverage profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_opacity_ramp_scale",
+          "label": "Coverage profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_opacity_ramp_loop",
+          "label": "Repeat coverage profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_1_colours_count",
+          "label": "Palette size",
+          "kind": "int",
+          "unit": "raw",
+          "default": 1,
+          "slider_min": 1.0,
+          "slider_max": 5.0,
+          "hard_min": 1.0,
+          "hard_max": 5.0
+        },
+        {
+          "id": "mask_1_colour_1",
+          "label": "Palette swatch 1",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_1_colour_2",
+          "label": "Palette swatch 2",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_1_colour_3",
+          "label": "Palette swatch 3",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_1_colour_4",
+          "label": "Palette swatch 4",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_1_colour_5",
+          "label": "Palette swatch 5",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_1_gradient",
+          "label": "Along-path colour profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_1_gradient_offset",
+          "label": "Along-path palette shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_gradient_random",
+          "label": "Palette shift jitter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_gradient_loop",
+          "label": "Repeat along-path palette",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_1_sine_operation",
+          "label": "Wave combine",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Sum",
+            "Product"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "mask_1_sine_1_amplitude",
+          "label": "Wave 1 depth",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -10000.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "mask_1_sine_1_frequency",
+          "label": "Wave 1 rate",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "mask_1_sine_1_offset",
+          "label": "Wave 1 phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "mask_1_sine_2_amplitude",
+          "label": "Wave 2 depth",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -10000.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "mask_1_sine_2_frequency",
+          "label": "Wave 2 rate",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "mask_1_sine_2_offset",
+          "label": "Wave 2 phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "mask_2",
+          "label": "Second path",
+          "kind": "mask_path",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "clone_mask_1",
+          "label": "Inherit first guide style",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_2_feather",
+          "label": "Edge softness",
+          "kind": "float",
+          "unit": "px",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "mask_2_density",
+          "label": "Sample spacing profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_2_thickness",
+          "label": "Stroke width",
+          "kind": "float",
+          "unit": "px",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "mask_2_thickness_ramp",
+          "label": "Width profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_2_thickness_ramp_offset",
+          "label": "Width profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_thickness_ramp_scale",
+          "label": "Width profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_thickness_ramp_loop",
+          "label": "Repeat width profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_2_invert",
+          "label": "Reverse guide",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_2_opacity",
+          "label": "Base coverage",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "mask_2_opacity_ramp",
+          "label": "Coverage profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_2_opacity_ramp_offset",
+          "label": "Coverage profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_opacity_ramp_scale",
+          "label": "Coverage profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_opacity_ramp_loop",
+          "label": "Repeat coverage profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_2_colours_count",
+          "label": "Palette size",
+          "kind": "int",
+          "unit": "raw",
+          "default": 1,
+          "slider_min": 1.0,
+          "slider_max": 5.0,
+          "hard_min": 1.0,
+          "hard_max": 5.0
+        },
+        {
+          "id": "mask_2_colour_1",
+          "label": "Palette swatch 1",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_2_colour_2",
+          "label": "Palette swatch 2",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_2_colour_3",
+          "label": "Palette swatch 3",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_2_colour_4",
+          "label": "Palette swatch 4",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_2_colour_5",
+          "label": "Palette swatch 5",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mask_2_gradient",
+          "label": "Along-path colour profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_2_gradient_offset",
+          "label": "Along-path palette shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_gradient_random",
+          "label": "Palette shift jitter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_gradient_loop",
+          "label": "Repeat along-path palette",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_2_sine_operation",
+          "label": "Wave combine",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Sum",
+            "Product"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "mask_2_sine_1_amplitude",
+          "label": "Wave 1 depth",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -10000.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "mask_2_sine_1_frequency",
+          "label": "Wave 1 rate",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "mask_2_sine_1_offset",
+          "label": "Wave 1 phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "mask_2_sine_2_amplitude",
+          "label": "Wave 2 depth",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -10000.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "mask_2_sine_2_frequency",
+          "label": "Wave 2 rate",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "mask_2_sine_2_offset",
+          "label": "Wave 2 phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0
+        },
+        {
+          "id": "mix",
+          "label": "Effect amount",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Stroke spacing",
+          "params": [
+            "distribution_ramp"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Path warp",
+          "params": [
+            "distortion_coordinates",
+            "distortion_amplitude",
+            "distortion_frequency",
+            "distortion_scale_x",
+            "distortion_scale_y",
+            "distortion_offset_x",
+            "distortion_offset_y",
+            "distortion_evolution",
+            "distortion_loop",
+            "distortion_line_offset",
+            "distortion_seed",
+            "distortion_ramp",
+            "distortion_ramp_offset",
+            "distortion_ramp_scale",
+            "distortion_ramp_loop"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Mark shape",
+          "params": [
+            "primitives",
+            "point_segments",
+            "visible_points",
+            "angle",
+            "rotation_along_lines"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Heading variation",
+          "params": [
+            "rotation_noise_coordinates",
+            "rotation_noise_amplitude",
+            "rotation_noise_frequency",
+            "rotation_noise_scale_x",
+            "rotation_noise_scale_y",
+            "rotation_noise_offset_x",
+            "rotation_noise_offset_y",
+            "rotation_noise_evolution",
+            "rotation_noise_loop",
+            "rotation_noise_line_offset",
+            "rotation_noise_seed",
+            "rotation_noise_ramp",
+            "rotation_noise_ramp_offset",
+            "rotation_noise_ramp_scale",
+            "rotation_noise_ramp_loop"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Coverage texture",
+          "params": [
+            "alpha_noise_coordinates",
+            "alpha_noise_amplitude",
+            "alpha_noise_frequency",
+            "alpha_noise_scale_x",
+            "alpha_noise_scale_y",
+            "alpha_noise_offset_x",
+            "alpha_noise_offset_y",
+            "alpha_noise_evolution",
+            "alpha_noise_loop",
+            "alpha_noise_line_offset",
+            "alpha_noise_seed",
+            "alpha_noise_brightness",
+            "alpha_noise_ramp",
+            "alpha_noise_ramp_offset",
+            "alpha_noise_ramp_scale",
+            "alpha_noise_ramp_loop"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Coverage wave",
+          "params": [
+            "alpha_sinus_amplitude",
+            "alpha_sinus_frequency",
+            "alpha_sinus_offset",
+            "alpha_sinus_line_offset",
+            "alpha_sinus_constant"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Path trim",
+          "params": [
+            "stroke_offset",
+            "stroke_begin",
+            "stroke_end",
+            "stroke_loop"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Stroke tips",
+          "params": [
+            "cap_begin",
+            "arrow_length_begin",
+            "arrow_angle_begin",
+            "cap_end",
+            "arrow_length_end",
+            "arrow_angle_end"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Stroke variation",
+          "params": [
+            "distribution_random",
+            "offset_random",
+            "gradient_random",
+            "thickness_random",
+            "opacity_random",
+            "random_seed"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Across-stroke colour",
+          "params": [
+            "gradient_blending",
+            "cross_colours_count",
+            "cross_colour_1",
+            "cross_colour_2",
+            "cross_colour_3",
+            "cross_colour_4",
+            "cross_colour_5",
+            "cross_gradient",
+            "cross_gradient_offset",
+            "cross_gradient_scale",
+            "cross_gradient_loop"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Brush texture",
+          "params": [
+            "dry_brush",
+            "dry_brush_ramp",
+            "dry_brush_scale",
+            "edge_roughness",
+            "edge_roughness_depth",
+            "edge_roughness_scale",
+            "coverage_hardness"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Paint density colour",
+          "params": [
+            "density_colour",
+            "density_colour_thin",
+            "density_colour_mid",
+            "density_colour_dense"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "First guide",
+          "params": [
+            "mask_1",
+            "mask_1_feather",
+            "mask_1_density",
+            "mask_1_thickness",
+            "mask_1_thickness_ramp",
+            "mask_1_thickness_ramp_offset",
+            "mask_1_thickness_ramp_scale",
+            "mask_1_thickness_ramp_loop",
+            "mask_1_invert",
+            "mask_1_opacity",
+            "mask_1_opacity_ramp",
+            "mask_1_opacity_ramp_offset",
+            "mask_1_opacity_ramp_scale",
+            "mask_1_opacity_ramp_loop",
+            "mask_1_colours_count",
+            "mask_1_colour_1",
+            "mask_1_colour_2",
+            "mask_1_colour_3",
+            "mask_1_colour_4",
+            "mask_1_colour_5",
+            "mask_1_gradient",
+            "mask_1_gradient_offset",
+            "mask_1_gradient_random",
+            "mask_1_gradient_loop",
+            "mask_1_sine_operation",
+            "mask_1_sine_1_amplitude",
+            "mask_1_sine_1_frequency",
+            "mask_1_sine_1_offset",
+            "mask_1_sine_2_amplitude",
+            "mask_1_sine_2_frequency",
+            "mask_1_sine_2_offset"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Second guide",
+          "params": [
+            "mask_2",
+            "clone_mask_1",
+            "mask_2_feather",
+            "mask_2_density",
+            "mask_2_thickness",
+            "mask_2_thickness_ramp",
+            "mask_2_thickness_ramp_offset",
+            "mask_2_thickness_ramp_scale",
+            "mask_2_thickness_ramp_loop",
+            "mask_2_invert",
+            "mask_2_opacity",
+            "mask_2_opacity_ramp",
+            "mask_2_opacity_ramp_offset",
+            "mask_2_opacity_ramp_scale",
+            "mask_2_opacity_ramp_loop",
+            "mask_2_colours_count",
+            "mask_2_colour_1",
+            "mask_2_colour_2",
+            "mask_2_colour_3",
+            "mask_2_colour_4",
+            "mask_2_colour_5",
+            "mask_2_gradient",
+            "mask_2_gradient_offset",
+            "mask_2_gradient_random",
+            "mask_2_gradient_loop",
+            "mask_2_sine_operation",
+            "mask_2_sine_1_amplitude",
+            "mask_2_sine_1_frequency",
+            "mask_2_sine_1_offset",
+            "mask_2_sine_2_amplitude",
+            "mask_2_sine_2_frequency",
+            "mask_2_sine_2_offset"
+          ],
+          "collapsed": false
+        }
+      ],
+      "matte_role": "strength"
+    },
+    {
       "slug": "particulate",
       "match_name": "particulate",
       "label": "Particulate",
@@ -14279,6 +16673,12 @@
           ],
           "slider_min": 0.0,
           "slider_max": 4.0
+        },
+        {
+          "id": "colour_over_life",
+          "label": "Colour over life",
+          "kind": "gradient",
+          "unit": "raw"
         },
         {
           "id": "rotation",
@@ -14780,11 +17180,65 @@
           "hard_max": 100.0
         },
         {
+          "id": "sprite_shape",
+          "label": "Sprite shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Layer",
+            "Circle",
+            "Square",
+            "Triangle",
+            "Star",
+            "Cloudy"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sprite_star_points",
+          "label": "Star points",
+          "kind": "int",
+          "unit": "raw",
+          "default": 5,
+          "slider_min": 4.0,
+          "slider_max": 8.0,
+          "hard_min": 4.0,
+          "hard_max": 8.0
+        },
+        {
           "id": "sprite_layer",
           "label": "Sprite layer",
           "kind": "layer",
           "unit": "raw",
           "self_default": false
+        },
+        {
+          "id": "sprite_time",
+          "label": "Sprite time",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Current time",
+            "Play once",
+            "Loop",
+            "Stretch",
+            "Random still",
+            "Random loop",
+            "Freeze frame"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sprite_frame",
+          "label": "Sprite frame",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
         },
         {
           "id": "streak_length",
@@ -14992,6 +17446,7 @@
             "opacity_over_life",
             "colour",
             "end_colour",
+            "colour_over_life",
             "rotation",
             "rotation_jitter",
             "spin",
@@ -15095,7 +17550,11 @@
           "params": [
             "mode",
             "feather",
+            "sprite_shape",
+            "sprite_star_points",
             "sprite_layer",
+            "sprite_time",
+            "sprite_frame",
             "streak_length",
             "particle_blend",
             "max_particles"
@@ -15115,6 +17574,60 @@
           "on": "mode",
           "cond": "choice_is",
           "value": 1
+        },
+        {
+          "param": "sprite_layer",
+          "on": "sprite_shape",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sprite_shape",
+          "on": "mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sprite_star_points",
+          "on": "mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sprite_star_points",
+          "on": "sprite_shape",
+          "cond": "choice_is",
+          "value": 4
+        },
+        {
+          "param": "sprite_time",
+          "on": "mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sprite_time",
+          "on": "sprite_shape",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sprite_frame",
+          "on": "mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sprite_frame",
+          "on": "sprite_shape",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sprite_frame",
+          "on": "sprite_time",
+          "cond": "choice_is",
+          "value": 6
         },
         {
           "param": "streak_length",
@@ -15555,7 +18068,8 @@
             "Rings",
             "Spiral",
             "Hexagons",
-            "Point"
+            "Point",
+            "Sphere"
           ],
           "dividers_after": []
         },
@@ -15734,6 +18248,55 @@
           "slider_min": 0.0,
           "slider_max": 1000.0,
           "hard_min": 0.0
+        },
+        {
+          "id": "tilt",
+          "label": "Tilt",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "open_top",
+          "label": "Open top",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 180.0,
+          "hard_min": 0.0,
+          "hard_max": 180.0
+        },
+        {
+          "id": "rim_wave",
+          "label": "Rim wave",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 90.0,
+          "hard_min": 0.0,
+          "hard_max": 180.0
+        },
+        {
+          "id": "rim_waves",
+          "label": "Rim waves",
+          "kind": "float",
+          "unit": "raw",
+          "default": 3.0,
+          "slider_min": 0.0,
+          "slider_max": 12.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "rim_phase",
+          "label": "Rim phase",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
         },
         {
           "id": "size_from",
@@ -16063,7 +18626,20 @@
           "label": "",
           "params": [
             "start_angle",
-            "arc",
+            "arc"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "layout",
+            "values": [
+              2,
+              6
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
             "inner_radius"
           ],
           "collapsed": false,
@@ -16071,6 +18647,23 @@
             "param": "layout",
             "values": [
               2
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "tilt",
+            "open_top",
+            "rim_wave",
+            "rim_waves",
+            "rim_phase"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "layout",
+            "values": [
+              6
             ]
           }
         },
@@ -16176,6 +18769,12 @@
           "value": 5
         },
         {
+          "param": "spacing_x",
+          "on": "layout",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
           "param": "spacing_y",
           "on": "fit",
           "cond": "bool_is",
@@ -16194,6 +18793,12 @@
           "value": 5
         },
         {
+          "param": "spacing_y",
+          "on": "layout",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
           "param": "spacing_z",
           "on": "layout",
           "cond": "choice_is_not",
@@ -16206,10 +18811,20 @@
           "value": 5
         },
         {
+          "param": "fit",
+          "on": "layout",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
           "param": "width",
-          "on": "fit",
-          "cond": "bool_is",
-          "value": true
+          "on": "layout",
+          "cond": "or",
+          "value": {
+            "cond": "choice_is",
+            "or": "fit",
+            "value": 6
+          }
         },
         {
           "param": "width",
@@ -16219,9 +18834,13 @@
         },
         {
           "param": "height",
-          "on": "fit",
-          "cond": "bool_is",
-          "value": true
+          "on": "layout",
+          "cond": "or",
+          "value": {
+            "cond": "choice_is",
+            "or": "fit",
+            "value": 6
+          }
         },
         {
           "param": "height",
@@ -20731,7 +23350,8 @@
             "Number",
             "Stripes",
             "Checker",
-            "Waves"
+            "Waves",
+            "Depth"
           ],
           "dividers_after": []
         },
@@ -20788,6 +23408,29 @@
           "default": 540.0,
           "slider_min": 0.0,
           "slider_max": 2160.0
+        },
+        {
+          "id": "centre_z",
+          "label": "Centre Z",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -4000.0,
+          "slider_max": 4000.0
+        },
+        {
+          "id": "plane",
+          "label": "Plane",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "XY",
+            "XZ",
+            "YZ",
+            "XYZ"
+          ],
+          "dividers_after": []
         },
         {
           "id": "radius",
@@ -20949,15 +23592,8 @@
           "slider_max": 4.0
         },
         {
-          "id": "use_colour_mid",
-          "label": "Use middle colour",
-          "kind": "bool",
-          "unit": "raw",
-          "default": false
-        },
-        {
-          "id": "colour_mid",
-          "label": "Middle colour",
+          "id": "colour",
+          "label": "Colour",
           "kind": "colour",
           "unit": "raw",
           "default": [
@@ -20970,8 +23606,15 @@
           "slider_max": 4.0
         },
         {
-          "id": "colour",
-          "label": "Colour",
+          "id": "use_colour_mid",
+          "label": "Use middle colour",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "colour_mid",
+          "label": "Middle colour",
           "kind": "colour",
           "unit": "raw",
           "default": [
@@ -21295,6 +23938,39 @@
         {
           "label": "",
           "params": [
+            "centre_z"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "pattern",
+            "values": [
+              3,
+              11,
+              12,
+              13,
+              14
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "plane"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "pattern",
+            "values": [
+              3,
+              11,
+              12,
+              13
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
             "radius"
           ],
           "collapsed": false,
@@ -21303,7 +23979,8 @@
             "values": [
               3,
               6,
-              7
+              7,
+              14
             ]
           }
         },
@@ -21381,9 +24058,9 @@
             "stretch_x",
             "stretch_y",
             "colour_start",
+            "colour",
             "use_colour_mid",
             "colour_mid",
-            "colour",
             "both_ways",
             "rotation",
             "offset_x",
@@ -21575,7 +24252,8 @@
             "Number",
             "Stripes",
             "Checker",
-            "Waves"
+            "Waves",
+            "Depth"
           ],
           "dividers_after": []
         },
@@ -21645,6 +24323,29 @@
           "default": 540.0,
           "slider_min": 0.0,
           "slider_max": 2160.0
+        },
+        {
+          "id": "centre_z",
+          "label": "Centre Z",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -4000.0,
+          "slider_max": 4000.0
+        },
+        {
+          "id": "plane",
+          "label": "Plane",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "XY",
+            "XZ",
+            "YZ",
+            "XYZ"
+          ],
+          "dividers_after": []
         },
         {
           "id": "radius",
@@ -21919,6 +24620,39 @@
         {
           "label": "",
           "params": [
+            "centre_z"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "pattern",
+            "values": [
+              3,
+              11,
+              12,
+              13,
+              14
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "plane"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "pattern",
+            "values": [
+              3,
+              11,
+              12,
+              13
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
             "radius"
           ],
           "collapsed": false,
@@ -21927,7 +24661,8 @@
             "values": [
               3,
               6,
-              7
+              7,
+              14
             ]
           }
         },
@@ -25749,7 +28484,7 @@
           "unit": "raw",
           "default": 0,
           "options": [
-            "Depth Anything V2 Small"
+            "Depth Anything V3 Small"
           ],
           "dividers_after": []
         },
@@ -32182,7 +34917,7 @@
           "label": "Threshold",
           "kind": "float",
           "unit": "raw",
-          "default": 0.9,
+          "default": 0.5,
           "slider_min": 0.0,
           "slider_max": 4.0,
           "hard_min": 0.0
@@ -32203,7 +34938,7 @@
           "label": "Ambient",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 0.15,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0
@@ -33564,6 +36299,176 @@
       "matte_role": "own"
     },
     {
+      "slug": "minimax",
+      "match_name": "minimax",
+      "label": "Minimax",
+      "version": 1,
+      "category": "Stylise",
+      "category_slug": "stylise",
+      "params": [
+        {
+          "id": "operation",
+          "label": "Operation",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Maximum",
+            "Minimum",
+            "Maximum then minimum",
+            "Minimum then maximum"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "radius",
+          "label": "Radius",
+          "kind": "float",
+          "unit": "px",
+          "default": 10.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 500.0
+        },
+        {
+          "id": "angle",
+          "label": "Angle",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 90.0,
+          "slider_min": -180.0,
+          "slider_max": 180.0,
+          "hard_min": -3600.0,
+          "hard_max": 3600.0
+        },
+        {
+          "id": "directional",
+          "label": "Directional",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "shape",
+          "label": "Shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Round",
+            "Square"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "channels",
+          "label": "Channels",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Colour",
+            "Alpha",
+            "Colour and alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "keep_edges",
+          "label": "Keep edges",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "matte_role": "strength"
+    },
+    {
       "slug": "mosaic",
       "match_name": "mosaic",
       "label": "Mosaic",
@@ -34438,6 +37343,4485 @@
         "meaning": "says where the spans may form, alongside Min and Max: a pixel sorts only where the matte is at least half lit"
       },
       "matte_role": "own"
+    },
+    {
+      "slug": "holographic-foil",
+      "match_name": "holographic_foil",
+      "label": "Holographic foil",
+      "version": 1,
+      "category": "Stylise",
+      "category_slug": "stylise",
+      "params": [
+        {
+          "id": "material",
+          "label": "Material",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Prism",
+            "Shatter",
+            "Glitter",
+            "Sparkle",
+            "Vortex"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "print",
+          "label": "Print",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Ink over foil",
+            "Foil only",
+            "Opaque print"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "tilt_x",
+          "label": "Tilt x",
+          "kind": "float",
+          "unit": "degrees",
+          "default": -20.0,
+          "slider_min": -60.0,
+          "slider_max": 60.0,
+          "hard_min": -89.0,
+          "hard_max": 89.0
+        },
+        {
+          "id": "tilt_y",
+          "label": "Tilt y",
+          "kind": "float",
+          "unit": "degrees",
+          "default": -25.0,
+          "slider_min": -60.0,
+          "slider_max": 60.0,
+          "hard_min": -89.0,
+          "hard_max": 89.0
+        },
+        {
+          "id": "spin",
+          "label": "Spin",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -180.0,
+          "slider_max": 180.0
+        },
+        {
+          "id": "auto_tilt",
+          "label": "Auto tilt",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 25.0,
+          "hard_min": 0.0,
+          "hard_max": 90.0
+        },
+        {
+          "id": "auto_tilt_speed",
+          "label": "Auto tilt speed (Hz)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.25,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 30.0
+        },
+        {
+          "id": "follow_rotation",
+          "label": "Follow layer rotation",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "motion_blur",
+          "label": "Motion blur",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "sheet_width",
+          "label": "Sheet width (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 90.0,
+          "slider_min": 20.0,
+          "slider_max": 1000.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "view_distance",
+          "label": "View distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.35,
+          "slider_min": 0.1,
+          "slider_max": 5.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "pitch",
+          "label": "Pitch (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1765.0,
+          "slider_min": 500.0,
+          "slider_max": 2000.0,
+          "hard_min": 200.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "groove_angle",
+          "label": "Groove angle",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 180.0
+        },
+        {
+          "id": "pattern",
+          "label": "Pattern",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Linear",
+            "Rings",
+            "Sunburst",
+            "From map"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "centre_x",
+          "label": "Centre X",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": -100.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "centre_y",
+          "label": "Centre Y",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": -100.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "depth",
+          "label": "Depth (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "coverage",
+          "label": "Coverage",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "fan",
+          "label": "Fan",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 7.0,
+          "slider_min": 0.0,
+          "slider_max": 30.0,
+          "hard_min": 0.0,
+          "hard_max": 60.0
+        },
+        {
+          "id": "softness",
+          "label": "Softness",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.05,
+          "slider_min": 0.0,
+          "slider_max": 3.0,
+          "hard_min": 0.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "orientation_jitter",
+          "label": "Orientation jitter",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.3,
+          "slider_min": 0.0,
+          "slider_max": 5.0,
+          "hard_min": 0.0,
+          "hard_max": 30.0
+        },
+        {
+          "id": "pitch_jitter",
+          "label": "Pitch jitter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 3.0,
+          "hard_min": 0.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "lacquer",
+          "label": "Lacquer index",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.56,
+          "slider_min": 1.4,
+          "slider_max": 1.7,
+          "hard_min": 1.3,
+          "hard_max": 2.0
+        },
+        {
+          "id": "swirl",
+          "label": "Swirl (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 15.0,
+          "slider_min": 0.0,
+          "slider_max": 60.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "handedness",
+          "label": "Turn",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Anticlockwise",
+            "Clockwise"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "bands",
+          "label": "Bands",
+          "kind": "int",
+          "unit": "raw",
+          "default": 24,
+          "slider_min": 0.0,
+          "slider_max": 96.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "band_contrast",
+          "label": "Band contrast",
+          "kind": "float",
+          "unit": "percent",
+          "default": 45.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "shard_size",
+          "label": "Shard size (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 2.5,
+          "slider_min": 0.5,
+          "slider_max": 8.0,
+          "hard_min": 0.05,
+          "hard_max": 100.0
+        },
+        {
+          "id": "irregularity",
+          "label": "Irregularity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.9,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "splits",
+          "label": "Splits",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.8,
+          "slider_min": 0.0,
+          "slider_max": 3.0,
+          "hard_min": 0.0,
+          "hard_max": 3.0
+        },
+        {
+          "id": "directions",
+          "label": "Directions",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 24.0,
+          "hard_min": 0.0,
+          "hard_max": 180.0
+        },
+        {
+          "id": "shard_tilt",
+          "label": "Shard tilt",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 6.0,
+          "hard_min": 0.0,
+          "hard_max": 30.0
+        },
+        {
+          "id": "pitch_a",
+          "label": "Pitch A (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1150.0,
+          "slider_min": 500.0,
+          "slider_max": 2000.0,
+          "hard_min": 200.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "pitch_b",
+          "label": "Pitch B (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1080.0,
+          "slider_min": 500.0,
+          "slider_max": 2000.0,
+          "hard_min": 200.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "pitch_c",
+          "label": "Pitch C (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 870.0,
+          "slider_min": 500.0,
+          "slider_max": 2000.0,
+          "hard_min": 200.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "chirp",
+          "label": "Chirp",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 5.0,
+          "hard_min": 0.0,
+          "hard_max": 50.0
+        },
+        {
+          "id": "ridge_height",
+          "label": "Crease height (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.3,
+          "slider_min": -0.4,
+          "slider_max": 0.4,
+          "hard_min": -5.0,
+          "hard_max": 5.0
+        },
+        {
+          "id": "ridge_width",
+          "label": "Crease width (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 40.0,
+          "slider_min": 10.0,
+          "slider_max": 200.0,
+          "hard_min": 1.0,
+          "hard_max": 2000.0
+        },
+        {
+          "id": "creased",
+          "label": "Creased",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "flake_size",
+          "label": "Flake size (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 200.0,
+          "slider_min": 50.0,
+          "slider_max": 400.0,
+          "hard_min": 10.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "flake_shape",
+          "label": "Flake shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Hex",
+            "Square",
+            "Round"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "flake_layers",
+          "label": "Flake layers",
+          "kind": "int",
+          "unit": "raw",
+          "default": 2,
+          "slider_min": 1.0,
+          "slider_max": 3.0,
+          "hard_min": 1.0,
+          "hard_max": 3.0
+        },
+        {
+          "id": "flake_tilt",
+          "label": "Flake tilt",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 4.6,
+          "slider_min": 0.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0,
+          "hard_max": 45.0
+        },
+        {
+          "id": "flake_curve",
+          "label": "Flake curve",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.4,
+          "slider_min": 0.05,
+          "slider_max": 3.0,
+          "hard_min": 0.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "pitch_min",
+          "label": "Finest pitch (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 665.0,
+          "slider_min": 400.0,
+          "slider_max": 2000.0,
+          "hard_min": 200.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "pitch_max",
+          "label": "Widest pitch (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 740.0,
+          "slider_min": 400.0,
+          "slider_max": 2000.0,
+          "hard_min": 200.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "star_size",
+          "label": "Star size (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 600.0,
+          "slider_min": 150.0,
+          "slider_max": 1500.0,
+          "hard_min": 20.0,
+          "hard_max": 20000.0
+        },
+        {
+          "id": "star_density",
+          "label": "Stars",
+          "kind": "float",
+          "unit": "percent",
+          "default": 3.0,
+          "slider_min": 0.0,
+          "slider_max": 30.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "base_colour",
+          "label": "Base colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.0037,
+            0.003,
+            0.0176,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "dot_size",
+          "label": "Dot size (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 470.0,
+          "slider_min": 100.0,
+          "slider_max": 1500.0,
+          "hard_min": 10.0,
+          "hard_max": 20000.0
+        },
+        {
+          "id": "dot_cover",
+          "label": "Dot cover",
+          "kind": "float",
+          "unit": "percent",
+          "default": 40.0,
+          "slider_min": 10.0,
+          "slider_max": 80.0,
+          "hard_min": 1.0,
+          "hard_max": 90.0
+        },
+        {
+          "id": "dot_irregularity",
+          "label": "Irregularity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.8,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "dot_tilt",
+          "label": "Dot tilt",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.3,
+          "slider_min": 0.0,
+          "slider_max": 5.0,
+          "hard_min": 0.0,
+          "hard_max": 30.0
+        },
+        {
+          "id": "dot_dome",
+          "label": "Dome",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.3,
+          "slider_min": 0.05,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "speck_share",
+          "label": "Specks",
+          "kind": "float",
+          "unit": "percent",
+          "default": 9.0,
+          "slider_min": 0.0,
+          "slider_max": 30.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "speck_peak",
+          "label": "Speck colour (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 460.0,
+          "slider_min": 420.0,
+          "slider_max": 520.0,
+          "hard_min": 360.0,
+          "hard_max": 830.0
+        },
+        {
+          "id": "speck_width",
+          "label": "Speck width (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 25.0,
+          "slider_min": 10.0,
+          "slider_max": 60.0,
+          "hard_min": 1.0,
+          "hard_max": 300.0
+        },
+        {
+          "id": "speck_floor",
+          "label": "Speck floor",
+          "kind": "float",
+          "unit": "percent",
+          "default": 30.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "base_matte",
+          "label": "Base roughness",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 8.0,
+          "slider_min": 1.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0,
+          "hard_max": 45.0
+        },
+        {
+          "id": "sand_size",
+          "label": "Sand size",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.15,
+          "slider_max": 1.0,
+          "hard_min": 0.02,
+          "hard_max": 10.0
+        },
+        {
+          "id": "sand_tilt",
+          "label": "Sand tilt",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 5.0,
+          "slider_min": 0.0,
+          "slider_max": 8.0,
+          "hard_min": 0.0,
+          "hard_max": 45.0
+        },
+        {
+          "id": "tint",
+          "label": "Tint",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 4,
+          "options": [
+            "Clear",
+            "Gold",
+            "Blue",
+            "Custom",
+            "Auto"
+          ],
+          "dividers_after": [
+            2,
+            3
+          ]
+        },
+        {
+          "id": "tint_pass",
+          "label": "Passes",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Long waves",
+            "Short waves"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "tint_edge",
+          "label": "Edge (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 505.0,
+          "slider_min": 400.0,
+          "slider_max": 700.0,
+          "hard_min": 360.0,
+          "hard_max": 830.0
+        },
+        {
+          "id": "tint_width",
+          "label": "Edge width (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 35.0,
+          "slider_min": 5.0,
+          "slider_max": 150.0,
+          "hard_min": 1.0,
+          "hard_max": 300.0
+        },
+        {
+          "id": "tint_floor",
+          "label": "Floor",
+          "kind": "float",
+          "unit": "percent",
+          "default": 6.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "lighting",
+          "label": "Lighting",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 9,
+          "options": [
+            "Studio",
+            "Spot",
+            "Softbox",
+            "Strip",
+            "Dark",
+            "Desk",
+            "Office",
+            "Raking",
+            "Custom",
+            "Auto"
+          ],
+          "dividers_after": [
+            7,
+            8
+          ]
+        },
+        {
+          "id": "rig_rotation",
+          "label": "Rig rotation",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -180.0,
+          "slider_max": 180.0
+        },
+        {
+          "id": "spot_a_on",
+          "label": "On",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "spot_a_x",
+          "label": "Direction x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.38,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_a_y",
+          "label": "Direction y",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.57,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_a_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 1.5,
+          "slider_min": 0.2,
+          "slider_max": 10.0,
+          "hard_min": 0.05,
+          "hard_max": 45.0
+        },
+        {
+          "id": "spot_a_intensity",
+          "label": "Intensity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 970.0,
+          "slider_min": 0.0,
+          "slider_max": 5000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "spot_a_distance",
+          "label": "Distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.3,
+          "slider_max": 3.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "spot_a_spectrum",
+          "label": "Spectrum",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Equal",
+            "Daylight",
+            "Tungsten",
+            "LED",
+            "Fluorescent"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "spot_b_on",
+          "label": "On",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "spot_b_x",
+          "label": "Direction x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.12,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_b_y",
+          "label": "Direction y",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.17,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_b_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 2.5,
+          "slider_min": 0.2,
+          "slider_max": 10.0,
+          "hard_min": 0.05,
+          "hard_max": 45.0
+        },
+        {
+          "id": "spot_b_intensity",
+          "label": "Intensity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 485.0,
+          "slider_min": 0.0,
+          "slider_max": 5000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "spot_b_distance",
+          "label": "Distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.2,
+          "slider_min": 0.3,
+          "slider_max": 3.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "spot_b_spectrum",
+          "label": "Spectrum",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Equal",
+            "Daylight",
+            "Tungsten",
+            "LED",
+            "Fluorescent"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "spot_c_on",
+          "label": "On",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "spot_c_x",
+          "label": "Direction x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.42,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_c_y",
+          "label": "Direction y",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.71,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_c_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 1.0,
+          "slider_min": 0.2,
+          "slider_max": 10.0,
+          "hard_min": 0.05,
+          "hard_max": 45.0
+        },
+        {
+          "id": "spot_c_intensity",
+          "label": "Intensity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 970.0,
+          "slider_min": 0.0,
+          "slider_max": 5000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "spot_c_distance",
+          "label": "Distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.3,
+          "slider_max": 3.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "spot_c_spectrum",
+          "label": "Spectrum",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Equal",
+            "Daylight",
+            "Tungsten",
+            "LED",
+            "Fluorescent"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "panel_on",
+          "label": "On",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "panel_x",
+          "label": "Direction x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.43,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "panel_y",
+          "label": "Direction y",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.48,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "panel_width",
+          "label": "Width",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 14.0,
+          "slider_min": 1.0,
+          "slider_max": 80.0,
+          "hard_min": 0.5,
+          "hard_max": 120.0
+        },
+        {
+          "id": "panel_length",
+          "label": "Length",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 50.0,
+          "slider_min": 1.0,
+          "slider_max": 90.0,
+          "hard_min": 0.5,
+          "hard_max": 120.0
+        },
+        {
+          "id": "panel_intensity",
+          "label": "Intensity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.6,
+          "slider_min": 0.0,
+          "slider_max": 50.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "panel_distance",
+          "label": "Distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.9,
+          "slider_min": 0.3,
+          "slider_max": 3.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "panel_spectrum",
+          "label": "Spectrum",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Equal",
+            "Daylight",
+            "Tungsten",
+            "LED",
+            "Fluorescent"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "rims",
+          "label": "Rims",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "fill",
+          "label": "Fill",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.25,
+          "slider_min": 0.0,
+          "slider_max": 3.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "scrim",
+          "label": "Scrim",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.2,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "room",
+          "label": "Room",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.04,
+          "slider_min": 0.0,
+          "slider_max": 0.5,
+          "hard_min": 0.0
+        },
+        {
+          "id": "coat_roughness",
+          "label": "Coat roughness",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.01,
+          "slider_min": 0.01,
+          "slider_max": 0.5,
+          "hard_min": 0.005,
+          "hard_max": 1.0
+        },
+        {
+          "id": "relief_source",
+          "label": "Relief",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Scratches",
+            "Brushed",
+            "Hammered",
+            "Crinkled",
+            "Linen",
+            "Fingerprint",
+            "Sandblast",
+            "None",
+            "Bevel from alpha"
+          ],
+          "dividers_after": [
+            6,
+            7
+          ]
+        },
+        {
+          "id": "relief",
+          "label": "Strength",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.78,
+          "slider_min": 0.0,
+          "slider_max": 3.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "relief_scale",
+          "label": "Scale",
+          "kind": "float",
+          "unit": "raw",
+          "default": 3.5,
+          "slider_min": 1.0,
+          "slider_max": 12.0,
+          "hard_min": 0.1,
+          "hard_max": 100.0
+        },
+        {
+          "id": "relief_on",
+          "label": "Relief on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Foil",
+            "Varnish"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "relief_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "bevel_width",
+          "label": "Bevel width (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.5,
+          "slider_min": 0.1,
+          "slider_max": 5.0,
+          "hard_min": 0.02,
+          "hard_max": 50.0
+        },
+        {
+          "id": "bevel_height",
+          "label": "Bevel height (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 150.0,
+          "slider_min": 0.0,
+          "slider_max": 500.0,
+          "hard_min": 0.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "bevel_profile",
+          "label": "Profile",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Round",
+            "Bevel",
+            "Dome",
+            "Deboss"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "bevel_softness",
+          "label": "Softness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 20.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "waviness",
+          "label": "Waviness",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "orange_peel",
+          "label": "Orange peel (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "lines",
+          "label": "Lines",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "None",
+            "Lines",
+            "Crosshatch"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "line_pitch",
+          "label": "Line pitch (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.17,
+          "slider_min": 0.15,
+          "slider_max": 2.0,
+          "hard_min": 0.01,
+          "hard_max": 20.0
+        },
+        {
+          "id": "line_height",
+          "label": "Line height (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 15.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "bow",
+          "label": "Bow (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.6,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": -20.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "bow_axis",
+          "label": "Bow axis",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Across",
+            "Along"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "wear",
+          "label": "Wear",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "height_map",
+          "label": "Height map",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "height_map_placement",
+          "label": "Placement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "As placed in comp",
+            "Stretch to fit",
+            "Centre"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "height_map_scale",
+          "label": "Repeats",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 12.0,
+          "hard_min": 1.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "height_map_wrap",
+          "label": "Wrap",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Repeat",
+            "Mirror",
+            "Clamp"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "foil_mask",
+          "label": "Foil mask",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "foil_mask_placement",
+          "label": "Placement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "As placed in comp",
+            "Stretch to fit",
+            "Centre"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "direction_map",
+          "label": "Direction map",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "direction_map_placement",
+          "label": "Placement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "As placed in comp",
+            "Stretch to fit",
+            "Centre"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "direction_mode",
+          "label": "Reading",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Angle",
+            "Along edges"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "pitch_map",
+          "label": "Pitch map",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "pitch_map_placement",
+          "label": "Placement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "As placed in comp",
+            "Stretch to fit",
+            "Centre"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "pitch_white",
+          "label": "Pitch at white (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1600.0,
+          "slider_min": 500.0,
+          "slider_max": 2000.0,
+          "hard_min": 200.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "environment",
+          "label": "Environment",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "environment_amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "exposure",
+          "label": "Exposure",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -3.0,
+          "slider_max": 3.0
+        },
+        {
+          "id": "highlights",
+          "label": "Highlights",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Off",
+            "Neutral",
+            "AgX"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "quality",
+          "label": "Quality",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Draft",
+            "Normal",
+            "High"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Tilt",
+          "params": [
+            "tilt_x",
+            "tilt_y",
+            "spin",
+            "auto_tilt",
+            "auto_tilt_speed",
+            "follow_rotation",
+            "motion_blur"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Sheet",
+          "params": [
+            "sheet_width",
+            "view_distance"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Grating",
+          "params": [
+            "pitch",
+            "groove_angle",
+            "pattern",
+            "centre_x",
+            "centre_y",
+            "depth",
+            "coverage",
+            "fan",
+            "softness",
+            "orientation_jitter",
+            "pitch_jitter",
+            "lacquer"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Vortex",
+          "params": [
+            "swirl",
+            "handedness",
+            "bands",
+            "band_contrast"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "material",
+            "values": [
+              4
+            ]
+          }
+        },
+        {
+          "label": "Shatter",
+          "params": [
+            "shard_size",
+            "irregularity",
+            "splits",
+            "directions",
+            "shard_tilt",
+            "pitch_a",
+            "pitch_b",
+            "pitch_c",
+            "chirp",
+            "ridge_height",
+            "ridge_width",
+            "creased"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "material",
+            "values": [
+              1
+            ]
+          }
+        },
+        {
+          "label": "Glitter",
+          "params": [
+            "flake_size",
+            "flake_shape",
+            "flake_layers",
+            "flake_tilt",
+            "flake_curve",
+            "pitch_min",
+            "pitch_max",
+            "star_size",
+            "star_density",
+            "base_colour"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "material",
+            "values": [
+              2
+            ]
+          }
+        },
+        {
+          "label": "Sparkle",
+          "params": [
+            "dot_size",
+            "dot_cover",
+            "dot_irregularity",
+            "dot_tilt",
+            "dot_dome",
+            "speck_share",
+            "speck_peak",
+            "speck_width",
+            "speck_floor",
+            "base_matte",
+            "sand_size",
+            "sand_tilt"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "material",
+            "values": [
+              3
+            ]
+          }
+        },
+        {
+          "label": "Tint",
+          "params": [
+            "tint",
+            "tint_pass",
+            "tint_edge",
+            "tint_width",
+            "tint_floor"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Lights",
+          "params": [
+            "lighting",
+            "rig_rotation"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Spot A",
+          "params": [
+            "spot_a_on",
+            "spot_a_x",
+            "spot_a_y",
+            "spot_a_size",
+            "spot_a_intensity",
+            "spot_a_distance",
+            "spot_a_spectrum"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Spot B",
+          "params": [
+            "spot_b_on",
+            "spot_b_x",
+            "spot_b_y",
+            "spot_b_size",
+            "spot_b_intensity",
+            "spot_b_distance",
+            "spot_b_spectrum"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Spot C",
+          "params": [
+            "spot_c_on",
+            "spot_c_x",
+            "spot_c_y",
+            "spot_c_size",
+            "spot_c_intensity",
+            "spot_c_distance",
+            "spot_c_spectrum"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Panel",
+          "params": [
+            "panel_on",
+            "panel_x",
+            "panel_y",
+            "panel_width",
+            "panel_length",
+            "panel_intensity",
+            "panel_distance",
+            "panel_spectrum"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Surroundings",
+          "params": [
+            "rims",
+            "fill",
+            "scrim",
+            "room"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Surface",
+          "params": [
+            "coat_roughness",
+            "relief_source",
+            "relief",
+            "relief_scale",
+            "relief_on",
+            "relief_invert",
+            "bevel_width",
+            "bevel_height",
+            "bevel_profile",
+            "bevel_softness",
+            "waviness",
+            "orange_peel",
+            "lines",
+            "line_pitch",
+            "line_height",
+            "bow",
+            "bow_axis",
+            "wear"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Maps",
+          "params": [
+            "height_map",
+            "height_map_placement",
+            "height_map_scale",
+            "height_map_wrap",
+            "foil_mask",
+            "foil_mask_placement",
+            "direction_map",
+            "direction_map_placement",
+            "direction_mode",
+            "pitch_map",
+            "pitch_map_placement",
+            "pitch_white",
+            "environment",
+            "environment_amount"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Output",
+          "params": [
+            "exposure",
+            "highlights",
+            "quality",
+            "seed"
+          ],
+          "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "groove_angle",
+          "on": "pattern",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "groove_angle",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 4
+        },
+        {
+          "param": "pattern",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 4
+        },
+        {
+          "param": "orientation_jitter",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 4
+        },
+        {
+          "param": "pitch_jitter",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 4
+        },
+        {
+          "param": "pitch",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "groove_angle",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "pattern",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "centre_x",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "centre_y",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "orientation_jitter",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "pitch_jitter",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "pitch",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "groove_angle",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "pattern",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "centre_x",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "centre_y",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "fan",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "softness",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "orientation_jitter",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "pitch_jitter",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "tint_pass",
+          "on": "tint",
+          "cond": "choice_is",
+          "value": 3
+        },
+        {
+          "param": "tint_edge",
+          "on": "tint",
+          "cond": "choice_is",
+          "value": 3
+        },
+        {
+          "param": "tint_width",
+          "on": "tint",
+          "cond": "choice_is",
+          "value": 3
+        },
+        {
+          "param": "tint_floor",
+          "on": "tint",
+          "cond": "choice_is",
+          "value": 3
+        },
+        {
+          "param": "relief_source",
+          "on": "height_map",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "relief_scale",
+          "on": "height_map",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "relief",
+          "on": "relief_source",
+          "cond": "choice_is_not",
+          "value": 8
+        },
+        {
+          "param": "relief_scale",
+          "on": "relief_source",
+          "cond": "choice_is_not",
+          "value": 8
+        },
+        {
+          "param": "relief_invert",
+          "on": "relief_source",
+          "cond": "choice_is_not",
+          "value": 8
+        },
+        {
+          "param": "bevel_width",
+          "on": "relief_source",
+          "cond": "choice_is",
+          "value": 8
+        },
+        {
+          "param": "bevel_height",
+          "on": "relief_source",
+          "cond": "choice_is",
+          "value": 8
+        },
+        {
+          "param": "bevel_profile",
+          "on": "relief_source",
+          "cond": "choice_is",
+          "value": 8
+        },
+        {
+          "param": "bevel_softness",
+          "on": "relief_source",
+          "cond": "choice_is",
+          "value": 8
+        },
+        {
+          "param": "bevel_width",
+          "on": "height_map",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "bevel_height",
+          "on": "height_map",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "bevel_profile",
+          "on": "height_map",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "bevel_softness",
+          "on": "height_map",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "line_pitch",
+          "on": "lines",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "line_height",
+          "on": "lines",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "height_map_placement",
+          "on": "height_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "height_map_scale",
+          "on": "height_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "height_map_wrap",
+          "on": "height_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "foil_mask_placement",
+          "on": "foil_mask",
+          "cond": "layer_set"
+        },
+        {
+          "param": "direction_map_placement",
+          "on": "direction_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "direction_mode",
+          "on": "direction_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "pitch_map_placement",
+          "on": "pitch_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "pitch_white",
+          "on": "pitch_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "environment_amount",
+          "on": "environment",
+          "cond": "layer_set"
+        },
+        {
+          "param": "direction_map",
+          "on": "pattern",
+          "cond": "choice_is",
+          "value": 3
+        },
+        {
+          "param": "direction_map_placement",
+          "on": "pattern",
+          "cond": "choice_is",
+          "value": 3
+        },
+        {
+          "param": "direction_mode",
+          "on": "pattern",
+          "cond": "choice_is",
+          "value": 3
+        },
+        {
+          "param": "direction_map",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 4
+        },
+        {
+          "param": "direction_map_placement",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 4
+        },
+        {
+          "param": "direction_mode",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 4
+        },
+        {
+          "param": "direction_map",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "direction_map_placement",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "direction_mode",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "direction_map",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "direction_map_placement",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "direction_mode",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "pitch_map",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "pitch_map_placement",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "pitch_white",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "pitch_map",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "pitch_map_placement",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "pitch_white",
+          "on": "material",
+          "cond": "choice_is_not",
+          "value": 2
+        }
+      ],
+      "matte": {
+        "param": "matte",
+        "meaning": "scales Coverage per pixel: white keeps the grating, black leaves plain mirror foil"
+      },
+      "matte_role": "own"
+    },
+    {
+      "slug": "hologram",
+      "match_name": "hologram",
+      "label": "Hologram",
+      "version": 1,
+      "category": "Stylise",
+      "category_slug": "stylise",
+      "params": [
+        {
+          "id": "hologram_type",
+          "label": "Type",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Reflection",
+            "Rainbow"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "efficiency",
+          "label": "Efficiency",
+          "kind": "float",
+          "unit": "percent",
+          "default": 85.0,
+          "slider_min": 5.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "glare",
+          "label": "Glare",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "subject_colour",
+          "label": "Subject colour",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Replay colour only",
+            "Tinted by the layer",
+            "Full colour"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "subject_depth",
+          "label": "Subject depth (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": -8.0,
+          "slider_min": -40.0,
+          "slider_max": 15.0,
+          "hard_min": -500.0,
+          "hard_max": 500.0
+        },
+        {
+          "id": "depth_map",
+          "label": "Depth map",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "depth_map_placement",
+          "label": "Placement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "As placed in comp",
+            "Stretch to fit",
+            "Centre"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "depth_scale",
+          "label": "Depth scale (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 10.0,
+          "slider_min": 0.0,
+          "slider_max": 40.0,
+          "hard_min": 0.0,
+          "hard_max": 500.0
+        },
+        {
+          "id": "depth_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "backdrop",
+          "label": "Backdrop",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "None",
+            "Grid",
+            "Stars",
+            "Seal",
+            "Rosette",
+            "Spiral",
+            "Lattice",
+            "Sunburst",
+            "Sparkle"
+          ],
+          "dividers_after": [
+            0,
+            2
+          ]
+        },
+        {
+          "id": "backdrop_depth",
+          "label": "Backdrop depth (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": -30.0,
+          "slider_min": -80.0,
+          "slider_max": -5.0,
+          "hard_min": -1000.0,
+          "hard_max": 0.0
+        },
+        {
+          "id": "backdrop_layer",
+          "label": "Backdrop layer",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "backdrop_layer_placement",
+          "label": "Placement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "As placed in comp",
+            "Stretch to fit",
+            "Centre"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "film_depth",
+          "label": "Pattern depth (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": -3.0,
+          "slider_min": -20.0,
+          "slider_max": 0.0,
+          "hard_min": -200.0,
+          "hard_max": 0.0
+        },
+        {
+          "id": "pattern_size",
+          "label": "Pattern size (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 28.0,
+          "slider_min": 5.0,
+          "slider_max": 80.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "line_width",
+          "label": "Line width",
+          "kind": "float",
+          "unit": "percent",
+          "default": 22.0,
+          "slider_min": 5.0,
+          "slider_max": 60.0,
+          "hard_min": 1.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "pitch",
+          "label": "Pitch (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1000.0,
+          "slider_min": 600.0,
+          "slider_max": 1600.0,
+          "hard_min": 200.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "pattern_strength",
+          "label": "Strength",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 3.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "colour",
+          "label": "Colour (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 545.0,
+          "slider_min": 450.0,
+          "slider_max": 650.0,
+          "hard_min": 380.0,
+          "hard_max": 780.0
+        },
+        {
+          "id": "reference_x",
+          "label": "Reference x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.5,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "reference_y",
+          "label": "Reference y",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.42,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "bandwidth",
+          "label": "Bandwidth (nm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 30.0,
+          "slider_min": 4.0,
+          "slider_max": 60.0,
+          "hard_min": 1.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "selectivity",
+          "label": "Selectivity",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 16.0,
+          "slider_min": 2.0,
+          "slider_max": 40.0,
+          "hard_min": 0.5,
+          "hard_max": 90.0
+        },
+        {
+          "id": "slit",
+          "label": "Slit",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 6.0,
+          "slider_min": 1.0,
+          "slider_max": 20.0,
+          "hard_min": 0.2,
+          "hard_max": 60.0
+        },
+        {
+          "id": "recording",
+          "label": "Recording",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Optical",
+            "Stereogram"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "speckle",
+          "label": "Speckle",
+          "kind": "float",
+          "unit": "percent",
+          "default": 25.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "views",
+          "label": "Views",
+          "kind": "int",
+          "unit": "raw",
+          "default": 20,
+          "slider_min": 6.0,
+          "slider_max": 64.0,
+          "hard_min": 2.0,
+          "hard_max": 256.0
+        },
+        {
+          "id": "view_blend",
+          "label": "View blend",
+          "kind": "float",
+          "unit": "percent",
+          "default": 25.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "view_zone",
+          "label": "View zone",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 30.0,
+          "slider_min": 5.0,
+          "slider_max": 60.0,
+          "hard_min": 1.0,
+          "hard_max": 170.0
+        },
+        {
+          "id": "tilt_x",
+          "label": "Tilt x",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -60.0,
+          "slider_max": 60.0,
+          "hard_min": -89.0,
+          "hard_max": 89.0
+        },
+        {
+          "id": "tilt_y",
+          "label": "Tilt y",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -60.0,
+          "slider_max": 60.0,
+          "hard_min": -89.0,
+          "hard_max": 89.0
+        },
+        {
+          "id": "spin",
+          "label": "Spin",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -180.0,
+          "slider_max": 180.0
+        },
+        {
+          "id": "auto_tilt",
+          "label": "Auto tilt",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 25.0,
+          "hard_min": 0.0,
+          "hard_max": 90.0
+        },
+        {
+          "id": "auto_tilt_speed",
+          "label": "Auto tilt speed (Hz)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.25,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 30.0
+        },
+        {
+          "id": "follow_rotation",
+          "label": "Follow layer rotation",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Off",
+            "On"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "motion_blur",
+          "label": "Motion blur",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "sheet_width",
+          "label": "Sheet width (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 90.0,
+          "slider_min": 20.0,
+          "slider_max": 1000.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "view_distance",
+          "label": "View distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.35,
+          "slider_min": 0.1,
+          "slider_max": 5.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "lighting",
+          "label": "Lighting",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Studio",
+            "Spot",
+            "Softbox",
+            "Strip",
+            "Dark",
+            "Desk",
+            "Office",
+            "Raking",
+            "Custom"
+          ],
+          "dividers_after": [
+            7
+          ]
+        },
+        {
+          "id": "rig_rotation",
+          "label": "Rig rotation",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -180.0,
+          "slider_max": 180.0
+        },
+        {
+          "id": "environment",
+          "label": "Environment",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "environment_amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "spot_a_on",
+          "label": "On",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "spot_a_x",
+          "label": "Direction x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.38,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_a_y",
+          "label": "Direction y",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.57,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_a_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 1.5,
+          "slider_min": 0.2,
+          "slider_max": 10.0,
+          "hard_min": 0.05,
+          "hard_max": 45.0
+        },
+        {
+          "id": "spot_a_intensity",
+          "label": "Intensity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 970.0,
+          "slider_min": 0.0,
+          "slider_max": 5000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "spot_a_distance",
+          "label": "Distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.3,
+          "slider_max": 3.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "spot_a_spectrum",
+          "label": "Spectrum",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Equal",
+            "Daylight",
+            "Tungsten",
+            "LED",
+            "Fluorescent"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "spot_b_on",
+          "label": "On",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "spot_b_x",
+          "label": "Direction x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.12,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_b_y",
+          "label": "Direction y",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.17,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_b_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 2.5,
+          "slider_min": 0.2,
+          "slider_max": 10.0,
+          "hard_min": 0.05,
+          "hard_max": 45.0
+        },
+        {
+          "id": "spot_b_intensity",
+          "label": "Intensity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 485.0,
+          "slider_min": 0.0,
+          "slider_max": 5000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "spot_b_distance",
+          "label": "Distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.2,
+          "slider_min": 0.3,
+          "slider_max": 3.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "spot_b_spectrum",
+          "label": "Spectrum",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Equal",
+            "Daylight",
+            "Tungsten",
+            "LED",
+            "Fluorescent"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "spot_c_on",
+          "label": "On",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "spot_c_x",
+          "label": "Direction x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.42,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_c_y",
+          "label": "Direction y",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.71,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "spot_c_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 1.0,
+          "slider_min": 0.2,
+          "slider_max": 10.0,
+          "hard_min": 0.05,
+          "hard_max": 45.0
+        },
+        {
+          "id": "spot_c_intensity",
+          "label": "Intensity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 970.0,
+          "slider_min": 0.0,
+          "slider_max": 5000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "spot_c_distance",
+          "label": "Distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.3,
+          "slider_max": 3.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "spot_c_spectrum",
+          "label": "Spectrum",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Equal",
+            "Daylight",
+            "Tungsten",
+            "LED",
+            "Fluorescent"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "panel_on",
+          "label": "On",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "panel_x",
+          "label": "Direction x",
+          "kind": "float",
+          "unit": "raw",
+          "default": -0.43,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "panel_y",
+          "label": "Direction y",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.48,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "panel_width",
+          "label": "Width",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 14.0,
+          "slider_min": 1.0,
+          "slider_max": 80.0,
+          "hard_min": 0.5,
+          "hard_max": 120.0
+        },
+        {
+          "id": "panel_length",
+          "label": "Length",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 50.0,
+          "slider_min": 1.0,
+          "slider_max": 90.0,
+          "hard_min": 0.5,
+          "hard_max": 120.0
+        },
+        {
+          "id": "panel_intensity",
+          "label": "Intensity",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.6,
+          "slider_min": 0.0,
+          "slider_max": 50.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "panel_distance",
+          "label": "Distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.9,
+          "slider_min": 0.3,
+          "slider_max": 3.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "panel_spectrum",
+          "label": "Spectrum",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Equal",
+            "Daylight",
+            "Tungsten",
+            "LED",
+            "Fluorescent"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "rims",
+          "label": "Rims",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "fill",
+          "label": "Fill",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.25,
+          "slider_min": 0.0,
+          "slider_max": 3.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "scrim",
+          "label": "Scrim",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.2,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "room",
+          "label": "Room",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.04,
+          "slider_min": 0.0,
+          "slider_max": 0.5,
+          "hard_min": 0.0
+        },
+        {
+          "id": "coat_roughness",
+          "label": "Coat roughness",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.01,
+          "slider_min": 0.01,
+          "slider_max": 0.5,
+          "hard_min": 0.005,
+          "hard_max": 1.0
+        },
+        {
+          "id": "relief_source",
+          "label": "Relief",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Scratches",
+            "Brushed",
+            "Hammered",
+            "Crinkled",
+            "Linen",
+            "Fingerprint",
+            "Sandblast",
+            "None"
+          ],
+          "dividers_after": [
+            6
+          ]
+        },
+        {
+          "id": "relief",
+          "label": "Strength",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.78,
+          "slider_min": 0.0,
+          "slider_max": 3.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "relief_scale",
+          "label": "Scale",
+          "kind": "float",
+          "unit": "raw",
+          "default": 3.5,
+          "slider_min": 1.0,
+          "slider_max": 12.0,
+          "hard_min": 0.1,
+          "hard_max": 100.0
+        },
+        {
+          "id": "relief_on",
+          "label": "Relief on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Foil",
+            "Varnish"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "relief_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "waviness",
+          "label": "Waviness",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "orange_peel",
+          "label": "Orange peel (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "lines",
+          "label": "Lines",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "None",
+            "Lines",
+            "Crosshatch"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "line_pitch",
+          "label": "Line pitch (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.17,
+          "slider_min": 0.15,
+          "slider_max": 2.0,
+          "hard_min": 0.01,
+          "hard_max": 20.0
+        },
+        {
+          "id": "line_height",
+          "label": "Line height (µm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 15.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "bow",
+          "label": "Bow (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": -20.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "bow_axis",
+          "label": "Bow axis",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Across",
+            "Along"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "wear",
+          "label": "Wear",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "height_map",
+          "label": "Height map",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "height_map_placement",
+          "label": "Placement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "As placed in comp",
+            "Stretch to fit",
+            "Centre"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "height_map_scale",
+          "label": "Repeats",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 12.0,
+          "hard_min": 1.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "height_map_wrap",
+          "label": "Wrap",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Repeat",
+            "Mirror",
+            "Clamp"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "exposure",
+          "label": "Exposure",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": -3.0,
+          "slider_max": 3.0
+        },
+        {
+          "id": "highlights",
+          "label": "Highlights",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Off",
+            "Neutral",
+            "AgX"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "quality",
+          "label": "Quality",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Draft",
+            "Normal",
+            "High"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Film",
+          "params": [
+            "hologram_type",
+            "efficiency",
+            "glare"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Subject",
+          "params": [
+            "subject_colour",
+            "subject_depth"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Depth",
+          "params": [
+            "depth_map",
+            "depth_map_placement",
+            "depth_scale",
+            "depth_invert"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Backdrop",
+          "params": [
+            "backdrop",
+            "backdrop_depth",
+            "backdrop_layer",
+            "backdrop_layer_placement",
+            "film_depth",
+            "pattern_size",
+            "line_width",
+            "pitch",
+            "pattern_strength"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Replay",
+          "params": [
+            "colour",
+            "reference_x",
+            "reference_y",
+            "bandwidth",
+            "selectivity",
+            "slit"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Recording",
+          "params": [
+            "recording",
+            "speckle"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Stereogram",
+          "params": [
+            "views",
+            "view_blend",
+            "view_zone"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "recording",
+            "values": [
+              1
+            ]
+          }
+        },
+        {
+          "label": "Tilt",
+          "params": [
+            "tilt_x",
+            "tilt_y",
+            "spin",
+            "auto_tilt",
+            "auto_tilt_speed",
+            "follow_rotation",
+            "motion_blur"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Sheet",
+          "params": [
+            "sheet_width",
+            "view_distance"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Lights",
+          "params": [
+            "lighting",
+            "rig_rotation",
+            "environment",
+            "environment_amount"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Spot A",
+          "params": [
+            "spot_a_on",
+            "spot_a_x",
+            "spot_a_y",
+            "spot_a_size",
+            "spot_a_intensity",
+            "spot_a_distance",
+            "spot_a_spectrum"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Spot B",
+          "params": [
+            "spot_b_on",
+            "spot_b_x",
+            "spot_b_y",
+            "spot_b_size",
+            "spot_b_intensity",
+            "spot_b_distance",
+            "spot_b_spectrum"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Spot C",
+          "params": [
+            "spot_c_on",
+            "spot_c_x",
+            "spot_c_y",
+            "spot_c_size",
+            "spot_c_intensity",
+            "spot_c_distance",
+            "spot_c_spectrum"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Panel",
+          "params": [
+            "panel_on",
+            "panel_x",
+            "panel_y",
+            "panel_width",
+            "panel_length",
+            "panel_intensity",
+            "panel_distance",
+            "panel_spectrum"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Surroundings",
+          "params": [
+            "rims",
+            "fill",
+            "scrim",
+            "room"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "lighting",
+            "values": [
+              8
+            ]
+          }
+        },
+        {
+          "label": "Surface",
+          "params": [
+            "coat_roughness",
+            "relief_source",
+            "relief",
+            "relief_scale",
+            "relief_on",
+            "relief_invert",
+            "waviness",
+            "orange_peel",
+            "lines",
+            "line_pitch",
+            "line_height",
+            "bow",
+            "bow_axis",
+            "wear",
+            "height_map",
+            "height_map_placement",
+            "height_map_scale",
+            "height_map_wrap"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Output",
+          "params": [
+            "exposure",
+            "highlights",
+            "quality",
+            "seed"
+          ],
+          "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "bandwidth",
+          "on": "hologram_type",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "selectivity",
+          "on": "hologram_type",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "slit",
+          "on": "hologram_type",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "depth_map_placement",
+          "on": "depth_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "depth_scale",
+          "on": "depth_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "depth_invert",
+          "on": "depth_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "backdrop_layer_placement",
+          "on": "backdrop_layer",
+          "cond": "layer_set"
+        },
+        {
+          "param": "film_depth",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "film_depth",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "film_depth",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "line_width",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "line_width",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "line_width",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "pitch",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "pitch",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "pitch",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "pattern_strength",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "pattern_strength",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "pattern_strength",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 2
+        },
+        {
+          "param": "pattern_size",
+          "on": "backdrop",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "relief_source",
+          "on": "height_map",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "relief_scale",
+          "on": "height_map",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "line_pitch",
+          "on": "lines",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "line_height",
+          "on": "lines",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "height_map_placement",
+          "on": "height_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "height_map_scale",
+          "on": "height_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "height_map_wrap",
+          "on": "height_map",
+          "cond": "layer_set"
+        },
+        {
+          "param": "environment_amount",
+          "on": "environment",
+          "cond": "layer_set"
+        }
+      ],
+      "matte": {
+        "param": "matte",
+        "meaning": "scales the replay per pixel: white keeps the image, black leaves bare film"
+      },
+      "matte_role": "own"
+    },
+    {
+      "slug": "light-rays",
+      "match_name": "light_rays",
+      "label": "Light rays",
+      "version": 1,
+      "category": "Stylise",
+      "category_slug": "stylise",
+      "params": [
+        {
+          "id": "threshold",
+          "label": "Threshold",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "use_mask",
+          "label": "Use mask",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mask_radius",
+          "label": "Mask radius",
+          "kind": "float",
+          "unit": "px",
+          "default": 200.0,
+          "slider_min": 0.0,
+          "slider_max": 2000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "mask_feather",
+          "label": "Mask feather",
+          "kind": "float",
+          "unit": "px",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "source_x",
+          "label": "Source point X",
+          "kind": "float",
+          "unit": "px",
+          "default": 960.0,
+          "slider_min": 0.0,
+          "slider_max": 3840.0
+        },
+        {
+          "id": "source_y",
+          "label": "Source point Y",
+          "kind": "float",
+          "unit": "px",
+          "default": 540.0,
+          "slider_min": 0.0,
+          "slider_max": 2160.0
+        },
+        {
+          "id": "ray_length",
+          "label": "Ray length",
+          "kind": "float",
+          "unit": "raw",
+          "default": 4.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "extend_beyond_layer",
+          "label": "Extend beyond layer",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "shimmer_amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "shimmer_detail",
+          "label": "Detail",
+          "kind": "float",
+          "unit": "raw",
+          "default": 10.0,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "shimmer_phase",
+          "label": "Phase",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "source_affects_shimmer",
+          "label": "Source point affects shimmer",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "shimmer_radius",
+          "label": "Radius",
+          "kind": "float",
+          "unit": "px",
+          "default": 100.0,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "reduce_flicker",
+          "label": "Reduce flicker",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "use_loop",
+          "label": "Use loop",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "revolutions",
+          "label": "Revolutions in loop",
+          "kind": "int",
+          "unit": "raw",
+          "default": 1,
+          "slider_min": 1.0,
+          "slider_max": 20.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "boost_light",
+          "label": "Boost light",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "colourise",
+          "label": "Colourise",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "None",
+            "One colour",
+            "3-colour gradient",
+            "5-colour gradient",
+            "Ember",
+            "Rust",
+            "Acid",
+            "Lagoon",
+            "Arc",
+            "Orchid",
+            "Plum",
+            "Dusk",
+            "Rose",
+            "Twilight",
+            "Dawn",
+            "Isotope",
+            "Thermal"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "colour",
+          "label": "Colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.8,
+            0.45,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "highlights",
+          "label": "Highlights",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.871,
+            0.672,
+            0.361,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mid_high",
+          "label": "Mid-high",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.521,
+            0.242,
+            0.242,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "midtones",
+          "label": "Midtones",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.468,
+            0.136,
+            0.001,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "mid_low",
+          "label": "Mid-low",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.038,
+            0.028,
+            0.13,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "shadows",
+          "label": "Shadows",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.06,
+            0.001,
+            0.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "based_on",
+          "label": "Based on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Lightness",
+            "Luminance",
+            "Alpha",
+            "Alpha edges",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "edge_thickness",
+          "label": "Edge thickness",
+          "kind": "float",
+          "unit": "px",
+          "default": 4.0,
+          "slider_min": 0.0,
+          "slider_max": 50.0,
+          "hard_min": 0.0,
+          "hard_max": 500.0
+        },
+        {
+          "id": "source_opacity",
+          "label": "Source opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "rays_opacity",
+          "label": "Rays opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "rays_blend",
+          "label": "Blend mode",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "None",
+            "Normal",
+            "Add",
+            "Screen",
+            "Lighten",
+            "Lighter colour",
+            "Colour dodge",
+            "Linear light",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Multiply",
+            "Difference"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Pre-process",
+          "params": [
+            "threshold",
+            "use_mask",
+            "mask_radius",
+            "mask_feather"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Shimmer",
+          "params": [
+            "shimmer_amount",
+            "shimmer_detail",
+            "shimmer_phase",
+            "source_affects_shimmer",
+            "shimmer_radius",
+            "reduce_flicker",
+            "use_loop",
+            "revolutions"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "",
+          "params": [
+            "colour"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "colourise",
+            "values": [
+              1
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "highlights"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "colourise",
+            "values": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "mid_high"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "colourise",
+            "values": [
+              3,
+              14,
+              15,
+              16
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "midtones"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "colourise",
+            "values": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "mid_low"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "colourise",
+            "values": [
+              3,
+              14,
+              15,
+              16
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "shadows"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "colourise",
+            "values": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16
+            ]
+          }
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "mask_radius",
+          "on": "use_mask",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "mask_feather",
+          "on": "use_mask",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shimmer_radius",
+          "on": "source_affects_shimmer",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "reduce_flicker",
+          "on": "source_affects_shimmer",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "revolutions",
+          "on": "use_loop",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "based_on",
+          "on": "colourise",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "edge_thickness",
+          "on": "based_on",
+          "cond": "choice_is",
+          "value": 3
+        }
+      ],
+      "matte_role": "strength"
     },
     {
       "slug": "linear-wipe",
@@ -35519,9 +42903,9 @@
           "unit": "raw",
           "default": 0,
           "options": [
-            "Transparent",
-            "Repeat",
-            "Mirror"
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
           ],
           "dividers_after": []
         },

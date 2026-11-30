@@ -103,6 +103,7 @@ import 'package:lumit_flutter/state/comp_time.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/viewer_views.dart';
+import 'package:lumit_flutter/state/key_layout.dart';
 import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/state/library.dart';
 import 'package:lumit_flutter/state/animated_mask_paths.dart';
@@ -1014,6 +1015,10 @@ class LumitUiState extends ChangeNotifier {
   /// so nothing that re-renders on a new picture (the Scopes) should stir —
   /// only the cache bar, which listens to both.
   final ValueNotifier<int> cacheChanged = ValueNotifier(0);
+
+  /// Called when the engine didn't draw a frame because it needs more memory
+  /// than Lumit may use. The shell shows the window.
+  void Function(BridgeFrameOverBudget over)? onFrameOverBudget;
 
   /// Bumped when a Camera track analysis lands a solve. Its own
   /// notifier because a solve moves neither the document's revision nor the
@@ -2696,15 +2701,26 @@ class LumitUiState extends ChangeNotifier {
 
   /// Put [name] on [layer]'s stack and pick it, as After Effects does, so its
   /// points are on the picture to drag straight away. The one road every
-  /// add from a menu takes. False when the engine refused it.
-  bool addEffect(LayerReference layer, String name) {
+  /// add from a menu takes. False when the engine refused it. [onPickedClip]
+  /// sends it to the picked Cut clip when that clip is on [layer].
+  bool addEffect(LayerReference layer, String name,
+      {bool onPickedClip = false}) {
     final before = {
       for (final fx
           in model.byId(layer.internallayerId)?.info.effects ?? const [])
         fx.id
     };
+    // Effect controls shows the picked Cut clip, so the add lands on that clip.
+    final pick = cutClip.value;
+    final onClip = onPickedClip &&
+        pick != null &&
+        pick.layer.internallayerId == layer.internallayerId;
     try {
-      asOneUndoStep(_app.project, () => layer.addEffect(name: name),
+      asOneUndoStep(
+          _app.project,
+          () => onClip
+              ? layer.addClipEffect(clip: pick.clip, name: name)
+              : layer.addEffect(name: name),
           name: l10n.histAddNamed(effectLabelOf(name)));
     } catch (_) {
       return false;
@@ -2712,6 +2728,7 @@ class LumitUiState extends ChangeNotifier {
     EffectDragData.last = name;
     usage.effect(name);
     model.refresh();
+    if (onClip) return true;
     final added = model
         .byId(layer.internallayerId)
         ?.info
@@ -3187,6 +3204,7 @@ class LumitUiState extends ChangeNotifier {
       // believed to have none is asked after on coming back to it, at most
       // once in five minutes. What was waiting on Pro follows the account.
       onResume: () {
+        unawaited(keyLayout.refresh());
         final now = DateTime.now();
         if (!account.signedIn ||
             account.pro ||
@@ -3371,6 +3389,9 @@ class LumitUiState extends ChangeNotifier {
         // the only thing left is to say why the picture blinked.
         case WorkerResponse_DeviceReset():
           state.postNotice(l10n.graphicsDeviceReset);
+        // The engine says this once per edit, so it is shown as it comes.
+        case WorkerResponse_FrameOverBudget(:final field0):
+          onFrameOverBudget?.call(field0);
       }
     }, onDone: () {
       // The engine's render worker has finished for good — it could not build
@@ -5044,6 +5065,11 @@ class LumitUiState extends ChangeNotifier {
 
   bool _cameraFlying = false;
   bool flyKeysArmed = false;
+
+  /// The Pen's claim on the keys while a path is under way, one per Viewer.
+  /// The shell asks them first, and a key one takes goes no further, so
+  /// `Ctrl+Z` takes back a point and does not also undo the document.
+  final penKeys = <bool Function(KeyEvent event)>[];
 
   /// The view drawn at half its scale while it moves, because a picture
   /// asked during this move came slower than [_slowPicture], and how long

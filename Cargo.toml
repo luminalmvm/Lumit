@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/lumit-*"]
 
 [workspace.package]
-version = "0.11.2"
+version = "0.11.3"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -50,6 +50,10 @@ opt-level = 3
 # opt-level 1 a debug app played a Denoise at one frame a second where a
 # release build plays it at about thirty.
 [profile.dev.package.lumit-flow]
+opt-level = 3
+
+# Every video frame turns from YUV into RGB in lumit-media's own loop.
+[profile.dev.package.lumit-media]
 opt-level = 3
 
 # The browser build (scripts/build-web.ps1). One codegen unit and full LTO make

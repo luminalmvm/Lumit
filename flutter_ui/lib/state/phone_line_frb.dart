@@ -411,14 +411,18 @@ class PhoneLine extends ChangeNotifier {
 
   /// Send a finished export as a preview, the way [_queue] does: exported
   /// again at preview size, since the file itself may be any format and size.
-  /// The queue keeps the composition's name and range rather than its id, so
-  /// it is found by name, and a range left to the default is the work area.
+  /// The composition is found by the id the queue kept, and a range left to
+  /// the default is the work area.
   String? _preview(BridgeExportQueueItem item) {
     if (item.state is! BridgeExportQueueState_Done) return 'failed';
     final project = app.project;
     final comp = project == null
         ? null
-        : app.comps().where((c) => c.$2 == item.compName).firstOrNull?.$1;
+        : app
+            .comps()
+            .where((c) => c.$1.internalid.toString() == item.comp.toString())
+            .firstOrNull
+            ?.$1;
     if (comp == null) return 'no_project';
     // One send at a time, and the one under way would quietly take this one's place.
     final under = reviews.sending;

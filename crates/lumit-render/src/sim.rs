@@ -260,13 +260,7 @@ fn run_steps(
     let style = then.rows.draw_style();
     let sched = lumit_core::fx::points::PointsSchedule::default();
     let frames = [[0u32; 4]];
-    let curves = {
-        let look = &packed.particle;
-        let mut c = Vec::with_capacity(look.size_curve.len() * 2);
-        c.extend_from_slice(&look.size_curve);
-        c.extend_from_slice(&look.opacity_curve);
-        c
-    };
+    let curves = packed.particle.curves();
     let surface = models.surface(src);
     let poly = if packed.emitter.shape.is_outline() {
         lumit_core::fx::points::emitter::outline_polyline(&packed.emitter)
@@ -715,7 +709,7 @@ pub(crate) fn draw(
     let Some(work) = work else {
         return input.clone();
     };
-    crate::gpufx_particulate::Particulate::with_op(p, aux, |op, sprite| {
+    crate::gpufx_particulate::Particulate::with_op(Some((fx, ctx)), p, aux, |op, sprite| {
         let op = ParticulateOp {
             sim: Some(view(&work, p)),
             ..*op

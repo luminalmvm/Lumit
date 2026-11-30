@@ -16,6 +16,7 @@ enum Panel {
   viewer,
   timeline,
   effectControls,
+  properties,
   effectsAndPresets,
   scopes,
 
@@ -114,6 +115,7 @@ enum Panel {
         Panel.viewer => l10n.panelViewer,
         Panel.timeline => l10n.panelTimeline,
         Panel.effectControls => l10n.effectControls,
+        Panel.properties => l10n.panelProperties,
         Panel.effectsAndPresets => l10n.panelEffectsAndPresets,
         Panel.scopes => l10n.panelScopes,
         Panel.grade => l10n.panelGrade,
@@ -627,6 +629,7 @@ DockSplit defaultLayout() => DockSplit(
             DockTabs(
               [
                 DockPane(Panel.effectsAndPresets),
+                DockPane(Panel.properties),
                 DockPane(Panel.text),
                 DockPane(Panel.paragraph),
                 DockPane(Panel.captions),

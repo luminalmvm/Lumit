@@ -37,6 +37,8 @@ start of the work area.
 The loop mark on the [Viewer bar](/panels/viewer/#the-strip-below) sets what happens there.
 Click it to step through the three, or right-click it to pick one.
 
+<Shot file="preview-loop-menu.webp" caption="The loop mark's right-click menu, with Loop ticked." />
+
 | Mode | Does |
 | --- | --- |
 | **Loop** | Starts again from the work area's start. |
@@ -51,8 +53,8 @@ Click it to step through the three, or right-click it to pick one.
 | `Ctrl+←`, `Page Up` | Previous frame. |
 | `Shift+Page Down`, `Shift+Page Up` | Forward or back ten frames. |
 | `Home`, `End` | The first or the last frame of the composition. |
-| `Shift+Home`, `Shift+End` | The start or the end of the work area. |
-| `I`, `O` | The selected layer's in or out point. |
+| `Shift+Home`, `Shift+End` | The first or the last frame of the work area. |
+| `I`, `O` | The selected layer's first or last frame inside the composition. |
 | `B`, `N` | Set the work area's start or end at the playhead. |
 
 The transport buttons on the Viewer bar go to the first frame, step a frame either way,
@@ -164,11 +166,17 @@ The first two are in **Edit ▸ Settings ▸ Preview and cache** and on the View
 [deck](/panels/viewer/#the-deck). **Live update** is in the picture's
 [right-click menu](/panels/viewer/#the-right-click-menu).
 
+A frame that needs more video memory than Lumit may use is not drawn, and the Viewer keeps
+the last picture. A window headed **Memory budget exceeded** gives both sizes. See
+[Troubleshooting](/reference/troubleshooting/#memory-budget-exceeded).
+
 ## Suspend updates
 
 **Suspend updates**, in the picture's right-click menu, keeps the Viewer on the picture it
 has while edits go on. A red bar along the bottom of the picture reads **Viewer updates
 suspended**. Choosing it again draws the frame at the playhead.
+
+<Shot file="preview-suspended.webp" caption="The Viewer with its updates suspended." />
 
 `Caps Lock` does the same: on, updates are suspended, and off, they resume. **Edit ▸
 Settings ▸ Preview and cache ▸ Caps Lock suspends Viewer updates** turns that off. The eye

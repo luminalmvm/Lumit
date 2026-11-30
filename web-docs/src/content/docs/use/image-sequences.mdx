@@ -5,6 +5,8 @@ sidebar:
   order: 2.6
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A folder of numbered still images can import as **one footage item**, and behaves like any other
 footage from then on.
 
@@ -44,6 +46,8 @@ Every sequence starts at **25 fps**.
 Change it in the **Frame rate** field on the row's menu, or in **Interpret footage…**, see
 [Importing](/use/importing/#interpretation). The field takes the rate on `Enter`, and a
 rate it cannot read leaves the one it had.
+
+<Shot file="image-sequences-row-menu.webp" caption="The Frame rate field on an image sequence's row menu." eager/>
 
 Where a run starts, how long it is and which files are in it are **read from the folder
 every time the project opens**. Adding frames to the folder makes the item that much longer

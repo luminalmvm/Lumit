@@ -1,3 +1,4 @@
+use lumit_core::anim::dynamic::{DynamicEase, DynamicKind, EaseDirection};
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp, TangentMode};
 use lumit_core::edits;
 use lumit_core::expression::{script::Language, script::Slot};
@@ -26,6 +27,10 @@ pub(super) fn markers_json(markers: &[Marker], rate: FrameRate, offset: Rational
                 "colour": m.colour,
                 "duration": m.duration.map(|d| rate.frame_at(CompTime(d))),
                 "chapter": matches!(m.kind, MarkerKind::Chapter),
+                "beat": match m.kind {
+                    MarkerKind::Beat { confidence } => Some(confidence),
+                    _ => None,
+                },
             })
         })
         .collect()
@@ -100,6 +105,12 @@ fn side_json(side: SideInterp) -> Value {
         SideInterp::Bezier { speed, influence } => {
             json!({ "speed": speed, "influence": influence * 100.0 })
         }
+        SideInterp::Dynamic(ease) => json!({
+            "type": ease.kind,
+            "direction": ease.direction,
+            "amplitude": ease.amplitude,
+            "period": ease.period,
+        }),
     }
 }
 
@@ -134,6 +145,7 @@ pub(super) enum Interp {
 pub(super) enum Side {
     Named(Named),
     Ease(Ease),
+    Dynamic(Dynamic),
     Eases(Vec<Ease>),
 }
 
@@ -154,6 +166,16 @@ pub(super) struct Ease {
     pub(super) influence: Option<f64>,
 }
 
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Dynamic {
+    #[serde(rename = "type")]
+    kind: DynamicKind,
+    direction: EaseDirection,
+    amplitude: Option<f64>,
+    period: Option<f64>,
+}
+
 impl Side {
     /// This side on value `axis` of a key, through the mapping importing an
     /// After Effects project uses.
@@ -167,6 +189,14 @@ impl Side {
             Side::Named(Named::Auto) => SideInterp::Linear.with_tangent_mode(TangentMode::Auto),
             Side::Named(Named::Clamped) => SideInterp::Linear.with_tangent_mode(TangentMode::Clamp),
             Side::Ease(e) => eased(Some(e)),
+            Side::Dynamic(d) => {
+                let ease = DynamicEase::new(d.kind, d.direction);
+                SideInterp::Dynamic(DynamicEase {
+                    amplitude: d.amplitude.unwrap_or(ease.amplitude),
+                    period: d.period.unwrap_or(ease.period),
+                    ..ease
+                })
+            }
             Side::Eases(list) => eased(list.get(axis).or_else(|| list.first())),
         }
     }
@@ -343,6 +373,7 @@ struct MarkerArgs {
     colour: Option<u8>,
     duration: Option<i64>,
     chapter: Option<bool>,
+    beat: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -362,7 +393,8 @@ pub(super) fn markers_set(host: &dyn Host, a: MarkersArgs) -> Result<Value, Scri
     // Times come in on the comp's clock, and a layer keeps its markers on
     // its own.
     let offset = layer.map_or(Rational::ZERO, |l| l.start_offset.0);
-    let chapters: Vec<Option<bool>> = a.markers.iter().map(|m| m.chapter).collect();
+    let chapters: Vec<(Option<bool>, Option<f32>)> =
+        a.markers.iter().map(|m| (m.chapter, m.beat)).collect();
     let edits = a
         .markers
         .into_iter()
@@ -382,13 +414,19 @@ pub(super) fn markers_set(host: &dyn Host, a: MarkersArgs) -> Result<Value, Scri
     // cannot say, such as being a beat.
     let held = layer.map_or(&comp.markers, |l| &l.markers);
     let mut markers = lumit_core::markers::merge_edits(edits, held, rate);
-    for (marker, chapter) in markers.iter_mut().zip(chapters) {
+    for (marker, (chapter, beat)) in markers.iter_mut().zip(chapters) {
         match chapter {
             Some(true) => marker.kind = MarkerKind::Chapter,
             Some(false) if matches!(marker.kind, MarkerKind::Chapter) => {
                 marker.kind = MarkerKind::User;
             }
             _ => {}
+        }
+        // A beat, as Detect beats makes them, which Beat trigger fires on.
+        if let Some(confidence) = beat {
+            marker.kind = MarkerKind::Beat {
+                confidence: confidence.clamp(0.0, 1.0),
+            };
         }
     }
     let op = match layer {

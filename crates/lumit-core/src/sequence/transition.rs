@@ -6,12 +6,12 @@
 //! The sweep is read off the same gain the dissolve reads ([`super::shown_at`]),
 //! so a transition takes its curve from the clip's fade shape as a dissolve does.
 
-use super::{with, Clip};
+use super::{with, Clip, Shown};
 use crate::anim::{Animation, Keyframe, Property, SideInterp, EASY_EASE};
 use crate::fx::params::Unit;
 use crate::fx::presets::PresetValue::{Choice, Colour, Float};
 use crate::fx::presets::{EffectPreset, PresetValue};
-use crate::model::{EffectInstance, EffectValue};
+use crate::model::{Document, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind};
 use crate::time::Rational;
 use uuid::Uuid;
 use Way::{Over, Steep, Times};
@@ -792,4 +792,62 @@ pub fn dissolve(
         std::cmp::Ordering::Equal => inc.clone(),
     };
     Some(with(clips, &[out, inc]))
+}
+
+pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Clip) -> bool {
+    let backdrop = |e: &EffectInstance| {
+        let def = crate::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
+        e.enabled && e.effect.namespace == EffectNamespace::Lfx && def.is_some_and(|d| d.backdrop())
+    };
+    let reads_others = |effects: &[EffectInstance], on: bool| {
+        let grouped;
+        let effects = if effects
+            .iter()
+            .any(crate::fx::effects::grade_group::is_reference)
+        {
+            grouped = crate::grade::groups::expanded(doc, effects, Rational::ZERO);
+            &grouped[..]
+        } else {
+            effects
+        };
+        on && (crate::fx::follow::stack_split(effects).is_some()
+            || crate::fx::temporal::stack_is_temporal(effects, true)
+            || !crate::fx::temporal::stack_flow_wants(effects, true).is_empty()
+            || effects.iter().any(backdrop))
+    };
+    incoming.drawn_transition().is_some()
+        || !(layer.is_adjustment()
+            || layer.puppet.is_some()
+            || reads_others(&layer.effects, layer.switches.fx)
+            || reads_others(&outgoing.effects, outgoing.fx)
+            || reads_others(&incoming.effects, incoming.fx))
+}
+
+#[must_use]
+pub fn stack_of(doc: &Document, layer: &Layer, clip: &Clip) -> Vec<EffectInstance> {
+    if !clip.fx {
+        return Vec::new();
+    }
+    let mut stack = clip.effects.clone();
+    crate::preset::shift_keys(&mut stack, clip.place_start);
+    crate::grade::groups::expanded(doc, &stack, layer.start_offset.0)
+}
+
+#[must_use]
+pub fn read_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
+    let mut worn = crate::grade::groups::worn_at(doc, layer, lt);
+    let (LayerKind::Sequence { clips }, false) = (&layer.kind, layer.audio_only) else {
+        return worn;
+    };
+    if let Shown::Two {
+        outgoing, incoming, ..
+    } = super::shown_at(clips, lt)
+    {
+        if incoming.drawn_transition().is_none() && drawn_apart(doc, layer, outgoing, incoming) {
+            let stacks = [outgoing, incoming].map(|c| stack_of(doc, layer, c));
+            let read = worn.get_or_insert_with(|| layer.clone());
+            read.effects = [stacks.concat(), std::mem::take(&mut read.effects)].concat();
+        }
+    }
+    worn
 }

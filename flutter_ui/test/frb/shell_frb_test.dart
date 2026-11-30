@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -573,7 +574,8 @@ void main() {
       picked = path;
       state.newProject();
       await tester.pumpAndSettle();
-      await tester.tap(question);
+      // S is Save's key.
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await settleFrb(tester, until: () => !identical(state.project, kept));
       expect(identical(state.project, kept), isFalse);
       expect(File(path).existsSync(), isTrue);
@@ -581,7 +583,8 @@ void main() {
       state.project!.newComposition(name: 'Scratch');
       tester.binding.handleRequestAppExit().then((a) => answer = a);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('unsaved-discard')));
+      // D is Discard's key.
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
       await tester.pumpAndSettle();
       expect(answer, AppExitResponse.exit);
     });
@@ -742,7 +745,7 @@ void main() {
       expect(find.text('Frame rate'), findsOneWidget);
       expect(find.text('Composition · 60'), findsOneWidget,
           reason: "the rate starts as the comp's own 60");
-      expect(find.text('Work area · 60–180'), findsOneWidget,
+      expect(find.text('Work area · 60–179'), findsOneWidget,
           reason: 'the span starts as the work area the Timeline set');
       expect(find.textContaining('120 frames'), findsOneWidget,
           reason: 'and the footer counts exactly those frames');

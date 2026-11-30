@@ -20,8 +20,7 @@ pub(super) fn opaque(clip: &Clip) -> f64 {
 /// A dissolve's gain and the opacity its mix is drawn at, with each clip's
 /// share weighed by its own opacity. Two whole clips keep the gain exactly as
 /// it was, so a frame named before clips had an opacity keeps its name.
-pub(super) fn weighed(outgoing: &Clip, incoming: &Clip, gain: f64) -> (f64, f64) {
-    let (going, coming) = (opaque(outgoing), opaque(incoming));
+pub(super) fn weighed(going: f64, coming: f64, gain: f64) -> (f64, f64) {
     if going == 1.0 && coming == 1.0 {
         return (gain, 1.0);
     }

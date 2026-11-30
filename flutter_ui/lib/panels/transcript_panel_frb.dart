@@ -247,6 +247,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     });
     HardwareKeyboard.instance.addHandler(_onKey);
     _onViews();
+    _claimKeys();
     _onActivePanel();
     _read();
   }
@@ -711,10 +712,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   void _onActivePanel() {
     if (_ui.activePanel == Panel.transcript) {
-      _claimKeys();
       _restartBlink();
     } else {
-      _releaseKeys();
       _blink?.cancel();
       _blink = null;
       if (!_caretOn) {
@@ -737,6 +736,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     });
   }
 
+  /// Chained once, at mount, as every other panel chains them. Taken with
+  /// the focus instead, a second take kept a panel mounted meanwhile as what
+  /// it passes to, and the claims beneath it were lost.
   void _claimKeys() {
     if (_claimed) return;
     _claimed = true;
@@ -1598,7 +1600,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 2, 10, 2),
             child: Row(children: [
-              Expanded(child: Text(l10n.transcriptPauseLength)),
+              Expanded(
+                  child: Text(l10n.transcriptPauseLength,
+                      style: ThemeScope.of(context).theme.bodyPrimary)),
               SizedBox(
                 width: 64,
                 child: StatefulBuilder(
@@ -1786,7 +1790,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   Offset _pageOffset(Offset local) =>
-      Offset(local.dx - _pagePad, local.dy + _scroll.offset - _pagePad);
+      Offset(local.dx - _pagePad,
+          local.dy + (_scroll.hasClients ? _scroll.offset : 0) - _pagePad);
 
   ({int token, bool after})? _hitAt(Offset local) {
     final layout = _layout;

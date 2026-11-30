@@ -34,6 +34,8 @@ The preview quality menu stays open while rows are picked. See
 [Preview and playback](/use/preview/#preview-resolution) for what each row does, and
 [Colour management](/use/colour-management/) for the colour pipeline.
 
+<Shot file="viewer-preview-quality.webp" caption="The preview quality menu, with Full and Every frame ticked." />
+
 The same commands are on the **View** menu and the keyboard.
 
 | Command | Shortcut |
@@ -145,12 +147,16 @@ a strip under it:
 | **Cache ready** | How much of the work area is cached at the size the Viewer shows, as a meter and a percentage. It shows once something is cached. |
 | **Progress** | The [progress bar](/use/preview/#the-progress-bar), at the right. |
 
+<Shot file="viewer-deck.webp" caption="The Viewer with its bars set to Deck." />
+
 A deck too narrow for its row scrolls sideways.
 
 ## Guides, grid and rulers
 
 The **Guides** menu on the bar lists the marks drawn over the picture. Its mark is lit
 while any of them is showing.
+
+<Shot file="viewer-guides-menu.webp" caption="The Guides menu, opened from its mark on the bottom strip." />
 
 | Row | Does |
 | --- | --- |
@@ -184,6 +190,8 @@ Press in a ruler and drag onto the picture to pull out a guide: a horizontal one
 top ruler, a vertical one from the left. Drag a guide to move it. Drop it back on a ruler,
 or off the picture, to remove it.
 
+<Shot file="viewer-rulers-guides.webp" caption="The rulers and title/action safe showing, with a guide pulled out of each ruler." />
+
 Guides stay when the rulers are hidden. They are kept with the project, per composition.
 Undo does not touch them, and no export draws them. A locked guide still catches a dragged
 layer.
@@ -210,6 +218,10 @@ The outline, the handles and the motion path follow the layer's parents. A keyed
 is outlined where it is at the playhead.
 
 A layer whose visibility switch is off, or that is locked, has no box and takes no click.
+
+Footage, a composition or a solid dragged from the Project panel onto the picture lands on
+top of the stack, starts at the playhead and is centred where it is dropped. Several items
+all start together. In the **Cut** workspace the Viewer takes no drop.
 
 ### Moving a layer
 
@@ -239,6 +251,8 @@ drag.
 With an effect selected, or one of a point's rows, each of its points is marked on the
 picture. Only points in pixels or per cent get a mark. **Guides ▸ Layer controls** hides
 the marks.
+
+<Shot file="viewer-effect-point.webp" caption="The mark on a Radial blur's Centre, moved away from the middle of the layer." />
 
 - Only the Selection tool drags a mark. **Shift** keeps it to one axis.
 - A point with a wire on either half does not drag, and neither does one an expression
@@ -422,12 +436,17 @@ Double-click the divider to centre it. In a wipe, where the two sides differ in 
 channel, each side is named at its foot, and a second side showing another composition
 names it.
 
+<Shot file="viewer-compare-wipe.webp" caption="A wipe against another composition, As shot, which is named at the foot of its side." />
+
 ### Footage in a view
 
-Double-click footage in the [Project panel](/panels/project/) and a view shows the file on
-its own: the **source view**, with a strip to drag through it, **In** and **Out** marks,
-and **Insert** and **Overwrite**. It has no layer controls or guides. See
+In the **Cut** workspace, double-click footage in the [Project panel](/panels/project/) and
+a view shows the file on its own: the **source view**, with a strip to drag through it,
+**In** and **Out** marks, and **Insert** and **Overwrite**. It has no layer controls or
+guides. In the other workspaces the double-click opens **New composition**. See
 [Cutting](/use/cutting/#the-source-view).
+
+<Shot file="viewer-source-view.webp" caption="The Cut workspace, with footage in the source view beside the composition." />
 
 ## 3D views
 

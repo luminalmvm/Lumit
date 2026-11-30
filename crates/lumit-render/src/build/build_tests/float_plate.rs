@@ -87,6 +87,7 @@ fn float_layer_comp(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -124,6 +125,7 @@ fn float_layer_comp(
         shutter: Vec::new(),
         source_key: 0,
         source_frame: 0,
+        blend: None,
     };
     (comp, layer.id, lp)
 }

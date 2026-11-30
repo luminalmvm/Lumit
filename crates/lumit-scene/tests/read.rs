@@ -39,6 +39,61 @@ fn a_gltf_triangle_opens() {
 }
 
 #[test]
+fn each_side_of_a_mirrored_uv_seam_keeps_its_own_tangents() {
+    let xs = [-1.0f32, 0.0, 1.0];
+    let at = || {
+        [0.0f32, 1.0]
+            .into_iter()
+            .flat_map(move |y| xs.map(|x| (x, y)))
+    };
+    let positions = at().flat_map(|(x, y)| [x, y, 0.0]);
+    let normals = at().flat_map(|_| [0.0, 0.0, 1.0]);
+    let uvs = at().flat_map(|(x, y)| [x.abs(), y]);
+    let mut bytes: Vec<u8> = positions
+        .chain(normals)
+        .chain(uvs)
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    let indices: [u16; 12] = [0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4];
+    bytes.extend(indices.into_iter().flat_map(u16::to_le_bytes));
+    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let json = format!(
+        r#"{{"asset":{{"version":"2.0"}},"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],
+        "meshes":[{{"primitives":[{{"material":0,"indices":3,
+            "attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}}}}]}}],
+        "materials":[{{"normalTexture":{{"index":0}}}}],"textures":[{{"source":0}}],
+        "images":[{{"uri":"bumps.png"}}],
+        "accessors":[
+            {{"bufferView":0,"componentType":5126,"count":6,"type":"VEC3",
+                "min":[-1,0,0],"max":[1,1,0]}},
+            {{"bufferView":1,"componentType":5126,"count":6,"type":"VEC3"}},
+            {{"bufferView":2,"componentType":5126,"count":6,"type":"VEC2"}},
+            {{"bufferView":3,"componentType":5123,"count":12,"type":"SCALAR"}}],
+        "bufferViews":[{{"buffer":0,"byteLength":72}},
+            {{"buffer":0,"byteOffset":72,"byteLength":72}},
+            {{"buffer":0,"byteOffset":144,"byteLength":48}},
+            {{"buffer":0,"byteOffset":192,"byteLength":24}}],
+        "buffers":[{{"byteLength":216,"uri":"data:application/octet-stream;base64,{data}"}}]}}"#
+    );
+    let dir = folder("seam");
+    let path = dir.join("seam.gltf");
+    std::fs::write(&path, json).unwrap();
+
+    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let p = &scene.meshes[0].primitives[0];
+    for face in p.indices.chunks_exact(3) {
+        let side: f32 = face.iter().map(|&i| p.positions[i as usize][0]).sum();
+        for &i in face {
+            let tangent = p.tangents[i as usize][0];
+            assert!((tangent - side.signum()).abs() < 1e-4, "{face:?} {tangent}");
+        }
+    }
+    let n = p.positions.len();
+    assert_eq!((n, p.normals.len(), p.uv0.len()), (8, 8, 8));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn an_obj_finds_its_mtl_by_name_and_says_what_is_missing() {
     let dir = folder("obj");
     let model = dir.join("model");

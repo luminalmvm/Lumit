@@ -43,6 +43,7 @@ import 'model_fold_rows.dart';
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
+import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar, withKeys;
 
 sealed class LayerFoldRow {
   /// How far this row is indented — 1 for a section heading, 2 for a property
@@ -71,6 +72,11 @@ final class FoldGroupRow extends LayerFoldRow {
   final bool named;
 
   final bool? waveform;
+
+  /// The rows a shut group of an effect's rows holds, so its lane can draw
+  /// their keys as a shut layer's bar does ([keysOfRows]). Empty everywhere
+  /// else.
+  final List<LayerFoldRow> inside;
   const FoldGroupRow({
     required this.path,
     required this.label,
@@ -80,6 +86,7 @@ final class FoldGroupRow extends LayerFoldRow {
     this.named = false,
     this.shown,
     this.waveform,
+    this.inside = const [],
   }) : super(depth);
 }
 
@@ -282,9 +289,11 @@ enum ShapeValue {
   gradientStartOpacity,
   gradientEndOpacity,
 
-  /// One of the stops between the ends: where it sits, and how opaque it is.
-  /// Which stop comes from the row, as a gradient can hold several.
+  /// One of the stops between the ends: where it sits, its colour, and how
+  /// opaque it is. Which stop comes from the row, as a gradient can hold
+  /// several.
   gradientStopPosition,
+  gradientStopColour,
   gradientStopOpacity,
 
   /// The **shape itself**. It has no number, so its row carries the
@@ -306,6 +315,24 @@ enum ShapeValue {
   gradientStartY,
   gradientEndX,
   gradientEndY,
+
+  /// A radial ramp's highlight: how far its centre sits off the start point,
+  /// and at what angle.
+  gradientHighlight,
+  gradientHighlightAngle,
+
+  /// The outline's ramp, one for each of the fill's above ([fillTwin]).
+  strokeGradientStartOpacity,
+  strokeGradientEndOpacity,
+  strokeGradientStopPosition,
+  strokeGradientStopColour,
+  strokeGradientStopOpacity,
+  strokeGradientStartX,
+  strokeGradientStartY,
+  strokeGradientEndX,
+  strokeGradientEndY,
+  strokeGradientHighlight,
+  strokeGradientHighlightAngle,
   smoothAmount,
   twistAngle,
   twistRotation,
@@ -344,17 +371,56 @@ enum ShapeValue {
   /// together, and the row's `stop` names one channel where a single number
   /// is meant: the graph's curves and a lane drag's writes.
   fillColour,
+  gradientColour,
   strokeColour,
+  strokeGradientColour,
   strokeWidth,
   opacity,
 }
 
-bool isColourValue(ShapeValue value) =>
-    value == ShapeValue.fillColour || value == ShapeValue.strokeColour;
+/// The fill's value an outline gradient's [value] mirrors, or null for one
+/// that is not the outline's ramp. The outline's ramp is read and written as
+/// the fill's is, through [shapeOutlineAsFill].
+ShapeValue? fillTwin(ShapeValue value) => switch (value) {
+      ShapeValue.strokeGradientColour => ShapeValue.gradientColour,
+      ShapeValue.strokeGradientStartOpacity => ShapeValue.gradientStartOpacity,
+      ShapeValue.strokeGradientEndOpacity => ShapeValue.gradientEndOpacity,
+      ShapeValue.strokeGradientStopPosition => ShapeValue.gradientStopPosition,
+      ShapeValue.strokeGradientStopColour => ShapeValue.gradientStopColour,
+      ShapeValue.strokeGradientStopOpacity => ShapeValue.gradientStopOpacity,
+      ShapeValue.strokeGradientStartX => ShapeValue.gradientStartX,
+      ShapeValue.strokeGradientStartY => ShapeValue.gradientStartY,
+      ShapeValue.strokeGradientEndX => ShapeValue.gradientEndX,
+      ShapeValue.strokeGradientEndY => ShapeValue.gradientEndY,
+      ShapeValue.strokeGradientHighlight => ShapeValue.gradientHighlight,
+      ShapeValue.strokeGradientHighlightAngle =>
+        ShapeValue.gradientHighlightAngle,
+      _ => null,
+    };
+
+bool isColourValue(ShapeValue value) => switch (value) {
+      ShapeValue.fillColour ||
+      ShapeValue.gradientColour ||
+      ShapeValue.gradientStopColour ||
+      ShapeValue.strokeColour ||
+      ShapeValue.strokeGradientColour ||
+      ShapeValue.strokeGradientStopColour =>
+        true,
+      _ => false,
+    };
+
+/// Where one channel of a colour sits in the `stop` its numbers are read and
+/// written by. A gradient stop's colour packs the stop and the channel, four
+/// to a stop; every other colour is its channel alone, and a number is its
+/// stop.
+int shapeSlot(ShapeValue value, int stop, int channel) =>
+    isColourValue(value) ? stop * 4 + channel : stop;
 
 bool isPaintValue(ShapeValue value) => switch (value) {
       ShapeValue.fillColour ||
+      ShapeValue.gradientColour ||
       ShapeValue.strokeColour ||
+      ShapeValue.strokeGradientColour ||
       ShapeValue.strokeWidth ||
       ShapeValue.opacity =>
         true,
@@ -495,9 +561,13 @@ bool isDashValue(ShapeValue value) => switch (value) {
 /// a slider dragged to its end asks for a frame that arrives.
 const double maxShapeCopies = 100;
 
-bool isGradientStopValue(ShapeValue value) =>
-    value == ShapeValue.gradientStopPosition ||
-    value == ShapeValue.gradientStopOpacity;
+bool isGradientStopValue(ShapeValue value) => switch (fillTwin(value) ?? value) {
+      ShapeValue.gradientStopPosition ||
+      ShapeValue.gradientStopColour ||
+      ShapeValue.gradientStopOpacity =>
+        true,
+      _ => false,
+    };
 
 /// Which of a shape item's numbers aim or fade its **gradient** — shown only
 /// where there is a ramp to aim.
@@ -505,7 +575,25 @@ bool isGradientValue(ShapeValue value) => switch (value) {
       ShapeValue.gradientStartOpacity ||
       ShapeValue.gradientEndOpacity ||
       ShapeValue.gradientStopPosition ||
+      ShapeValue.gradientStopColour ||
       ShapeValue.gradientStopOpacity ||
+      ShapeValue.gradientStartX ||
+      ShapeValue.gradientStartY ||
+      ShapeValue.gradientEndX ||
+      ShapeValue.gradientEndY ||
+      ShapeValue.gradientHighlight ||
+      ShapeValue.gradientHighlightAngle =>
+        true,
+      _ => false,
+    };
+
+/// Which of a gradient's numbers only a radial ramp has.
+bool isHighlightValue(ShapeValue value) =>
+    value == ShapeValue.gradientHighlight ||
+    value == ShapeValue.gradientHighlightAngle;
+
+/// Which of a gradient's numbers are its two points.
+bool isGradientPointValue(ShapeValue value) => switch (value) {
       ShapeValue.gradientStartX ||
       ShapeValue.gradientStartY ||
       ShapeValue.gradientEndX ||
@@ -513,6 +601,62 @@ bool isGradientValue(ShapeValue value) => switch (value) {
         true,
       _ => false,
     };
+
+/// An outline with no ramp yet: flat, both ends opaque, nothing aimed.
+const BridgeStrokeGradient _flatOutline = BridgeStrokeGradient(
+  kind: 0,
+  startX: BridgeScalar.static_(0),
+  startY: BridgeScalar.static_(0),
+  endX: BridgeScalar.static_(0),
+  endY: BridgeScalar.static_(0),
+  startOpacity: BridgeScalar.static_(100),
+  endOpacity: BridgeScalar.static_(100),
+  highlight: BridgeScalar.static_(0),
+  highlightAngle: BridgeScalar.static_(0),
+  stops: [],
+);
+
+/// [item] with its outline's paint where its fill's is: the stroke colour as
+/// the fill, and the outline's ramp as the fill's gradient. The fill's rows
+/// and the gradient editor then work on the outline as they are, and
+/// [shapeOutlineFrom] puts the result back.
+BridgeShapeItem shapeOutlineAsFill(BridgeShapeItem item) {
+  final g = item.strokeGradient ?? _flatOutline;
+  return shapeItemWith(
+    item,
+    fill: item.stroke,
+    gradient: g.kind,
+    gradientColour: g.colour ?? _black,
+    gradientStartX: g.startX,
+    gradientStartY: g.startY,
+    gradientEndX: g.endX,
+    gradientEndY: g.endY,
+    gradientStartOpacity: g.startOpacity,
+    gradientEndOpacity: g.endOpacity,
+    gradientHighlight: g.highlight,
+    gradientHighlightAngle: g.highlightAngle,
+    gradientStops: g.stops,
+  );
+}
+
+/// [item] with its outline's paint taken from the fill of [view], an item
+/// [shapeOutlineAsFill] made.
+BridgeShapeItem shapeOutlineFrom(BridgeShapeItem item, BridgeShapeItem view) =>
+    shapeItemWith(item, stroke: view.fill, strokeGradient: _outlineOf(view));
+
+BridgeStrokeGradient _outlineOf(BridgeShapeItem view) => BridgeStrokeGradient(
+      kind: view.gradient,
+      colour: view.gradientColour,
+      startX: view.gradientStartX,
+      startY: view.gradientStartY,
+      endX: view.gradientEndX,
+      endY: view.gradientEndY,
+      startOpacity: view.gradientStartOpacity,
+      endOpacity: view.gradientEndOpacity,
+      highlight: view.gradientHighlight,
+      highlightAngle: view.gradientHighlightAngle,
+      stops: view.gradientStops,
+    );
 
 /// Which of a repeater's numbers describe the **step** it takes: everything
 /// but the count itself, which is the row that is always there to find.
@@ -569,9 +713,9 @@ List<ShapeValue> modifierValues(BridgeShapeModifier modifier) =>
       BridgeShapeModifierKind_Smooth() => const [ShapeValue.smoothAmount],
     };
 
-/// Which of a shape item's **colours and choices** a [FoldShapePaintRow]
-/// carries. None of the three is a number, so none of them keys, which
-/// is why they are a row kind of their own rather than more [ShapeValue]s.
+/// Which of a shape item's **choices** a [FoldShapePaintRow] carries. None
+/// of them is a number, so none of them keys, which is why they are a row
+/// kind of their own rather than more [ShapeValue]s.
 enum ShapePaint {
   /// How this item joins the one before it: apart, union, subtract, intersect
   /// or exclude. First, because it decides what the rest of the rows
@@ -580,7 +724,11 @@ enum ShapePaint {
 
   gradient,
 
-  gradientColour,
+  /// The outline's: flat, linear, radial, angle or along the path.
+  strokeGradient,
+
+  /// The outline's ramp, which opens the editor for its stops.
+  strokeGradientStops,
 
   gradientStops,
 
@@ -601,8 +749,9 @@ final class FoldShapePaintRow extends LayerFoldRow {
 String shapePaintLabel(ShapePaint which) => switch (which) {
       ShapePaint.combine => l10n.shapeCombine,
       ShapePaint.gradient => l10n.shapeGradient,
-      ShapePaint.gradientColour => l10n.shapeGradientColour,
       ShapePaint.gradientStops => l10n.shapeGradientStops,
+      ShapePaint.strokeGradient => l10n.shapeStrokeGradient,
+      ShapePaint.strokeGradientStops => l10n.shapeStrokeGradientStops,
       ShapePaint.deformMode => l10n.shapeDeform,
       ShapePaint.taperScope => l10n.shapeTaperScope,
     };
@@ -625,7 +774,7 @@ final class FoldShapeValueRow extends LayerFoldRow {
 
   BridgeScalar get scalar => switch (modifier) {
         final m? => modifierScalarOf(m, value),
-        null => shapeScalarOf(item!, value, stop: stop),
+        null => shapeScalarOf(item!, value, stop: shapeSlot(value, stop, 0)),
       };
 }
 
@@ -757,32 +906,39 @@ final class FoldAnimatorValueRow extends LayerFoldRow {
   final int index;
   final BridgeTextAnimator animator;
   final TextAnimatorValue value;
+
+  /// Which of the animator's selectors a selector's number is on.
+  final int selector;
   const FoldAnimatorValueRow(this.index, this.animator, this.value,
-      {required int depth})
+      {required int depth, this.selector = 0})
       : super(depth);
 }
-
-enum AnimatorSetting { selector, target, basis, shape, invert, seed }
 
 final class FoldAnimatorSettingRow extends LayerFoldRow {
   final int index;
   final BridgeTextAnimator animator;
   final AnimatorSetting setting;
+  final int selector;
   const FoldAnimatorSettingRow(this.index, this.animator, this.setting,
-      {required int depth})
+      {required int depth, this.selector = 0})
       : super(depth);
 }
 
-List<AnimatorSetting> animatorSettingsOf(BridgeTextAnimator a) => [
-      AnimatorSetting.selector,
-      if (a.selector.kind == BridgeSelectorKind.proximity) ...[
-        AnimatorSetting.target,
-        AnimatorSetting.invert,
-      ],
-      if (a.selector.kind == BridgeSelectorKind.wiggly) AnimatorSetting.seed,
-      AnimatorSetting.basis,
-      if (a.selector.kind != BridgeSelectorKind.wiggly) AnimatorSetting.shape,
-    ];
+/// Animator [index]'s Link to, or its Link offset ([offset]), on a row of
+/// its own as in the Effect controls panel.
+final class FoldAnimatorLinkRow extends LayerFoldRow {
+  final int index;
+  final BridgeTextAnimator animator;
+  final List<String> others;
+  final bool offset;
+  const FoldAnimatorLinkRow(this.index, this.animator, this.others,
+      {required int depth, this.offset = false})
+      : super(depth);
+}
+
+/// The path segment of selector [k]'s rows under its animator: none for the
+/// first, so a file's rows keep the paths they had.
+String animatorSelectorSegment(int k) => k == 0 ? '' : 's$k/';
 
 /// One control of a footage layer's Flow group. Which control
 /// is the [kind]; all of them read and write the whole group in one op, so a
@@ -843,6 +999,15 @@ final class FoldWaveformRow extends LayerFoldRow {
   const FoldWaveformRow({required int depth}) : super(depth);
 }
 
+/// The expression on [parent], on a line of its own under a row whose keys it
+/// is written over: the lane shows the text, and pressing it opens it.
+final class FoldExpressionRow extends LayerFoldRow {
+  const FoldExpressionRow(this.parent, {required int depth}) : super(depth);
+
+  /// The row the expression is on.
+  final LayerFoldRow parent;
+}
+
 /// The channel a multi-channel effect value is read by: the first keyed one,
 /// else the first with an expression, else the first.
 BridgeScalar leadScalar(List<BridgeScalar> channels) =>
@@ -855,13 +1020,10 @@ BridgeScalar leadScalar(List<BridgeScalar> channels) =>
 /// empty for rows with nothing keyed. A multi-axis transform row has one key
 /// for each time any of its axes does ([rowKeysOf]).
 List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
-      FoldTransformRow(:final group, :final transform) =>
-        rowKeysOf([for (final axis in group.axes) read(transform, axis.prop)]),
-      FoldRetimeRow(:final scalar) => switch (scalar) {
-          BridgeScalar_Keyframed(:final field0) => field0,
-          BridgeScalar_Static() => const [],
-          BridgeScalar_Expression() => const [],
-        },
+      // Keys kept under an expression are drawn as any others.
+      FoldTransformRow(:final group, :final transform) => rowKeysOf(
+          [for (final axis in group.axes) asKeyed(read(transform, axis.prop))]),
+      FoldRetimeRow(:final scalar) => keysOfScalar(scalar) ?? const [],
       // The Volume's keys are lane diamonds like any other property's:
       // the rubber band draws them on the wave, and the
       // Volume row's own lane drags them.
@@ -882,16 +1044,15 @@ List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
           _ => const [],
         },
       FoldEffectParamRow(:final value) => switch (value) {
-          BridgeEffectValue_Float(
-            field0: BridgeScalar_Keyframed(:final field0)
-          ) =>
-            field0,
+          BridgeEffectValue_Float(:final field0) ||
+          BridgeEffectValue_Seed(:final field0) =>
+            keysOfScalar(field0) ?? const [],
           // A Colour's and a Point's channels key together, from one
           // stopwatch, so the first keyed channel's times are the row's.
           BridgeEffectValue_Colour(:final field0) =>
-            rowKeysOf([field0.r, field0.g, field0.b, field0.a]),
+            rowKeysOf([field0.r, field0.g, field0.b, field0.a].map(asKeyed)),
           BridgeEffectValue_Point(:final field0) =>
-            rowKeysOf([field0.x, field0.y]),
+            rowKeysOf([field0.x, field0.y].map(asKeyed)),
           _ => const [],
         },
       // A mask's numbers key like any other scalar; its **shape** keys as whole
@@ -915,8 +1076,8 @@ List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
           BridgeScalar_Keyframed(:final field0) => field0,
           _ => const [],
         },
-      FoldAnimatorValueRow(:final animator, :final value) => switch (
-            textAnimatorScalarOf(animator, value)) {
+      FoldAnimatorValueRow(:final animator, :final value, :final selector) =>
+        switch (textAnimatorScalarOf(animator, value, selector: selector)) {
           BridgeScalar_Keyframed(:final field0) => field0,
           _ => const [],
         },
@@ -1117,8 +1278,8 @@ BridgeScalar? foldRowScalar(LayerFoldRow row) => switch (row) {
       FoldStrokeValueRow(:final stroke, :final value) =>
         strokeScalarOf(stroke, value),
       FoldPuppetValueRow(:final pin, :final value) => puppetScalarOf(pin, value),
-      FoldAnimatorValueRow(:final animator, :final value) =>
-        textAnimatorScalarOf(animator, value),
+      FoldAnimatorValueRow(:final animator, :final value, :final selector) =>
+        textAnimatorScalarOf(animator, value, selector: selector),
       FoldShapeValueRow(:final value) =>
         value == ShapeValue.path ? null : row.scalar,
       _ => null,
@@ -1181,20 +1342,14 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
             PuppetValue.scale => 100,
             _ => null,
           }),
-      FoldAnimatorSettingRow(:final animator, :final setting) => switch (
-            setting) {
-          AnimatorSetting.selector =>
-            animator.selector.kind != BridgeSelectorKind.range,
-          AnimatorSetting.target => animator.selector.target != null,
-          AnimatorSetting.invert => animator.selector.invert,
-          AnimatorSetting.seed => animator.selector.seed != 0,
-          AnimatorSetting.basis =>
-            animator.selector.basis != BridgeSelectorBasis.characters,
-          AnimatorSetting.shape =>
-            animator.selector.shape != BridgeSelectorShape.square,
-        },
-      FoldAnimatorValueRow(:final animator, :final value) => _differs(
-          textAnimatorScalarOf(animator, value), textAnimatorDefault(value)),
+      FoldAnimatorLinkRow(:final animator, :final offset) =>
+        offset ? animator.followOffset != 0 : animator.follow != null,
+      FoldAnimatorSettingRow(:final animator, :final setting, :final selector) =>
+        selector > 0 ||
+            animatorSettingChanged(selectorAt(animator, selector), setting),
+      FoldAnimatorValueRow(:final animator, :final value, :final selector) =>
+        _differs(textAnimatorScalarOf(animator, value, selector: selector),
+            textAnimatorDefault(value)),
       FoldShapeValueRow(:final value) => value == ShapeValue.path ||
           _differs(row.scalar, shapeValueDefault(value)),
       FoldRetimeRow() ||
@@ -1207,7 +1362,7 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
       FoldShapeGroupRow() ||
       FoldShapePaintRow() =>
         true,
-      FoldWaveformRow() || FoldSettingRow() => false,
+      FoldWaveformRow() || FoldSettingRow() || FoldExpressionRow() => false,
     };
 
 /// Whether [scalar] reads other than [fresh], the value it is made with. A
@@ -1222,7 +1377,7 @@ bool _differs(BridgeScalar scalar, double? fresh) => switch (scalar) {
 /// What a shape's number is made with: an item's own, and a modifier's as the
 /// Add menu puts one down. Null where that depends on the art, a size or a
 /// centre, or where nothing is put down until somebody picks one.
-double? shapeValueDefault(ShapeValue value) => switch (value) {
+double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value) {
       ShapeValue.opacity ||
       ShapeValue.gradientStartOpacity ||
       ShapeValue.gradientEndOpacity ||
@@ -1235,6 +1390,8 @@ double? shapeValueDefault(ShapeValue value) => switch (value) {
       ShapeValue.taperStart ||
       ShapeValue.taperEnd =>
         100,
+      ShapeValue.gradientHighlight ||
+      ShapeValue.gradientHighlightAngle ||
       ShapeValue.roundness ||
       ShapeValue.shapeRotation ||
       ShapeValue.outerRoundness ||
@@ -1482,16 +1639,20 @@ List<BridgeKeyframe> layerKeys({
   required BridgeLayerEntry entry,
   BridgeFlowParams? flowParams,
   BridgeScalar? volumeDb,
-}) {
-  final seen = <double>{};
-  return [
-    for (final row in layerFoldRows(
+}) =>
+    keysOfRows(layerFoldRows(
       entry: entry,
       open: everyFoldPath,
       hasAudio: volumeDb != null,
       flowParams: flowParams,
       volumeDb: volumeDb,
-    ))
+    ));
+
+/// Every key on [rows], one for each instant, for a summary of them.
+List<BridgeKeyframe> keysOfRows(Iterable<LayerFoldRow> rows) {
+  final seen = <double>{};
+  return [
+    for (final row in rows)
       for (final key in laneKeysOf(row))
         // By seconds rather than by the rational itself: one instant can arrive
         // as 1/25 from one property and 2/50 from another, and both land on the
@@ -1544,11 +1705,14 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.outerRoundness => l10n.shapeOuterRoundness,
       ShapeValue.innerRoundness => l10n.shapeInnerRoundness,
       ShapeValue.fillColour => l10n.shapeFill,
+      ShapeValue.gradientColour => l10n.shapeGradientColour,
       ShapeValue.strokeColour => l10n.shapeStroke,
       ShapeValue.strokeWidth => l10n.shapeStrokeWidth,
       ShapeValue.opacity => l10n.shapeOpacity,
       ShapeValue.gradientStopPosition =>
         l10n.shapeGradientStopPositionRow(stop + 1),
+      ShapeValue.gradientStopColour =>
+        l10n.shapeGradientStopColourRow(stop + 1),
       ShapeValue.gradientStopOpacity =>
         l10n.shapeGradientStopOpacityRow(stop + 1),
       ShapeValue.gradientStartOpacity => l10n.shapeGradientStartOpacity,
@@ -1557,6 +1721,24 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.gradientStartY => l10n.shapeGradientStartY,
       ShapeValue.gradientEndX => l10n.shapeGradientEndX,
       ShapeValue.gradientEndY => l10n.shapeGradientEndY,
+      ShapeValue.gradientHighlight => l10n.fxHighlightLength,
+      ShapeValue.gradientHighlightAngle => l10n.fxHighlightAngle,
+      ShapeValue.strokeGradientColour => l10n.shapeStrokeGradientColour,
+      ShapeValue.strokeGradientStartOpacity =>
+        l10n.shapeStrokeGradientStartOpacity,
+      ShapeValue.strokeGradientEndOpacity => l10n.shapeStrokeGradientEndOpacity,
+      ShapeValue.strokeGradientStopPosition =>
+        l10n.shapeStrokeGradientStopPositionRow(stop + 1),
+      ShapeValue.strokeGradientStopColour =>
+        l10n.shapeStrokeGradientStopColourRow(stop + 1),
+      ShapeValue.strokeGradientStopOpacity =>
+        l10n.shapeStrokeGradientStopOpacityRow(stop + 1),
+      ShapeValue.strokeGradientStartX => l10n.shapeStrokeGradientStartX,
+      ShapeValue.strokeGradientStartY => l10n.shapeStrokeGradientStartY,
+      ShapeValue.strokeGradientEndX => l10n.shapeStrokeGradientEndX,
+      ShapeValue.strokeGradientEndY => l10n.shapeStrokeGradientEndY,
+      ShapeValue.strokeGradientHighlight => l10n.shapeStrokeHighlightLength,
+      ShapeValue.strokeGradientHighlightAngle => l10n.shapeStrokeHighlightAngle,
       ShapeValue.smoothAmount => l10n.shapeModifierAmount,
       ShapeValue.twistAngle => l10n.shapeTwistAngle,
       ShapeValue.twistRotation => l10n.shapeTwistRotation,
@@ -1594,6 +1776,53 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
 
 const BridgeScalar _none = BridgeScalar.static_(0);
 
+/// The far end of a ramp nobody has given a colour: black, which is what the
+/// engine draws.
+const _black = BridgeColour(
+    r: _none, g: _none, b: _none, a: BridgeScalar.static_(1));
+
+/// Which of [item]'s colours [value] names, every channel as it is stored,
+/// for a gradient stop's colour the stop's. Null where there is none: no fill,
+/// no outline, a gradient with no end colour yet, or a stop that has gone.
+BridgeColour? shapeColourOf(BridgeShapeItem item, ShapeValue value,
+        {int stop = 0}) =>
+    switch (value) {
+      ShapeValue.fillColour => item.fill,
+      ShapeValue.strokeColour => item.stroke,
+      ShapeValue.gradientColour => item.gradientColour,
+      ShapeValue.gradientStopColour => stop < item.gradientStops.length
+          ? item.gradientStops[stop].colour
+          : null,
+      _ => switch (fillTwin(value)) {
+          final twin? =>
+            shapeColourOf(shapeOutlineAsFill(item), twin, stop: stop),
+          null => null,
+        },
+    };
+
+/// [item] with the colour [value] names replaced by [to]. A gradient's end
+/// colour is made by the first write; a stop that has gone takes nothing.
+BridgeShapeItem shapeWithColour(
+        BridgeShapeItem item, ShapeValue value, BridgeColour to,
+        {int stop = 0}) =>
+    switch (value) {
+      ShapeValue.fillColour => shapeItemWith(item, fill: to),
+      ShapeValue.strokeColour => shapeItemWith(item, stroke: to),
+      ShapeValue.gradientColour => shapeItemWith(item, gradientColour: to),
+      ShapeValue.gradientStopColour => shapeItemWith(item, gradientStops: [
+          for (final (index, s) in item.gradientStops.indexed)
+            index != stop
+                ? s
+                : BridgeGradientStop(
+                    position: s.position, colour: to, opacity: s.opacity),
+        ]),
+      _ => switch (fillTwin(value)) {
+          final twin? => shapeOutlineFrom(item,
+              shapeWithColour(shapeOutlineAsFill(item), twin, to, stop: stop)),
+          null => item,
+        },
+    };
+
 /// The first pair of an item's dash list, or a still zero where it has none —
 /// which is what a solid outline reads as.
 BridgeScalar _dashAt(BridgeShapeItem item, int index) =>
@@ -1611,6 +1840,11 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.gradientStopOpacity => stop < item.gradientStops.length
           ? item.gradientStops[stop].opacity
           : const BridgeScalar.static_(100),
+      // A gradient's colours read as one channel each, named by the slot.
+      ShapeValue.gradientColour ||
+      ShapeValue.gradientStopColour =>
+        colourChannel(
+            shapeColourOf(item, value, stop: stop ~/ 4) ?? _black, stop % 4),
       // The shape is not a number and asks for the still zero nobody reads,
       // exactly as a mask's path row does.
       ShapeValue.path => const BridgeScalar.static_(0),
@@ -1632,6 +1866,22 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.gradientStartY => item.gradientStartY,
       ShapeValue.gradientEndX => item.gradientEndX,
       ShapeValue.gradientEndY => item.gradientEndY,
+      ShapeValue.gradientHighlight => item.gradientHighlight,
+      ShapeValue.gradientHighlightAngle => item.gradientHighlightAngle,
+      // The outline's ramp reads as the fill's does.
+      ShapeValue.strokeGradientColour ||
+      ShapeValue.strokeGradientStartOpacity ||
+      ShapeValue.strokeGradientEndOpacity ||
+      ShapeValue.strokeGradientStopPosition ||
+      ShapeValue.strokeGradientStopColour ||
+      ShapeValue.strokeGradientStopOpacity ||
+      ShapeValue.strokeGradientStartX ||
+      ShapeValue.strokeGradientStartY ||
+      ShapeValue.strokeGradientEndX ||
+      ShapeValue.strokeGradientEndY ||
+      ShapeValue.strokeGradientHighlight ||
+      ShapeValue.strokeGradientHighlightAngle =>
+        shapeScalarOf(shapeOutlineAsFill(item), fillTwin(value)!, stop: stop),
       // A modifier's number is on the modifier's own row; asked of the item
       // it reads as the still zero nobody draws, as a gone stop does.
       ShapeValue.smoothAmount ||
@@ -1697,14 +1947,17 @@ BridgeShapeItem shapeItemWith(
   BridgeScalar? to,
   BridgeColour? fill,
   BridgeColour? stroke,
+  BridgeStrokeGradient? strokeGradient,
   int? gradient,
-  BridgeColourRgba? gradientColour,
+  BridgeColour? gradientColour,
   BridgeScalar? gradientStartX,
   BridgeScalar? gradientStartY,
   BridgeScalar? gradientEndX,
   BridgeScalar? gradientEndY,
   BridgeScalar? gradientStartOpacity,
   BridgeScalar? gradientEndOpacity,
+  BridgeScalar? gradientHighlight,
+  BridgeScalar? gradientHighlightAngle,
   List<BridgeGradientStop>? gradientStops,
   int? combine,
   int stop = 0,
@@ -1743,9 +1996,21 @@ BridgeShapeItem shapeItemWith(
               final c => c,
             },
     strokeWidth: at(ShapeValue.strokeWidth, item.strokeWidth),
+    strokeGradient: strokeGradient ??
+        switch (value == null ? null : fillTwin(value)) {
+          // One of the outline's numbers, written as the fill's would be.
+          final twin? => _outlineOf(shapeItemWith(shapeOutlineAsFill(item),
+              value: twin, to: to, stop: stop)),
+          null => item.strokeGradient,
+        },
     opacity: at(ShapeValue.opacity, item.opacity),
     gradient: gradient ?? item.gradient,
-    gradientColour: gradientColour ?? item.gradientColour,
+    gradientColour: gradientColour ??
+        switch (value) {
+          ShapeValue.gradientColour => colourWithChannel(
+              item.gradientColour ?? _black, stop % 4, to!),
+          _ => item.gradientColour,
+        },
     gradientStartX:
         gradientStartX ?? at(ShapeValue.gradientStartX, item.gradientStartX),
     gradientStartY:
@@ -1758,8 +2023,24 @@ BridgeShapeItem shapeItemWith(
         at(ShapeValue.gradientStartOpacity, item.gradientStartOpacity),
     gradientEndOpacity: gradientEndOpacity ??
         at(ShapeValue.gradientEndOpacity, item.gradientEndOpacity),
+    gradientHighlight: gradientHighlight ??
+        at(ShapeValue.gradientHighlight, item.gradientHighlight),
+    gradientHighlightAngle: gradientHighlightAngle ??
+        at(ShapeValue.gradientHighlightAngle, item.gradientHighlightAngle),
     gradientStops: gradientStops ??
         switch (value) {
+          // A stop's colour names the stop and the channel together.
+          ShapeValue.gradientStopColour => [
+              for (final (index, s) in item.gradientStops.indexed)
+                if (index != stop ~/ 4)
+                  s
+                else
+                  BridgeGradientStop(
+                    position: s.position,
+                    colour: colourWithChannel(s.colour, stop % 4, to!),
+                    opacity: s.opacity,
+                  ),
+            ],
           ShapeValue.gradientStopPosition || ShapeValue.gradientStopOpacity => [
               for (final (index, s) in item.gradientStops.indexed)
                 if (index != stop)
@@ -1973,7 +2254,8 @@ List<BridgeShapeEntry> shapeEntriesWithScalar(
       null => entries.withItem(
           row.item!.id,
           (was) =>
-              shapeWithScalar(was, row.value, to, stop: row.stop)),
+              shapeWithScalar(was, row.value, to,
+                  stop: shapeSlot(row.value, row.stop, 0))),
     };
 
 /// A key's position on the comp's frame axis, computed Dart-side from its
@@ -1996,6 +2278,15 @@ BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen) {
     num: milliframes * fpsDen,
     den: 1000 * (fpsNum == 0 ? 1 : fpsNum),
   );
+}
+
+void startLayersAt(
+    CompositionReference comp, List<LayerReference> layers, int frame) {
+  if (frame <= 0 || layers.isEmpty) return;
+  comp.slideLayers(
+      layerIds: [for (final layer in layers) layer.internallayerId],
+      delta: frame,
+      nudgeTicks: 0);
 }
 
 /// Run [body] as **one undo step**, however many ops it commits.
@@ -2087,8 +2378,9 @@ bool moveLaneKeys({
       final values = <BridgeScalar>[];
       for (final axis in group.axes) {
         final scalar = read(transform, axis.prop);
-        if (scalar is! BridgeScalar_Keyframed) continue;
-        final keys = scalar.field0;
+        // Keys under an expression move, and the expression stays.
+        final keys = keysOfScalar(scalar);
+        if (keys == null) continue;
         final own = {
           for (final MapEntry(key: i, value: time) in times.entries)
             if (axisKeyIndex(rowKeys, i, keys) case final j?) j: time,
@@ -2099,7 +2391,7 @@ bool moveLaneKeys({
         // sat together.
         if (next == null) return false;
         props.add(axis.prop);
-        values.add(BridgeScalar.keyframed(next));
+        values.add(withKeys(scalar, next, 0));
       }
       if (props.isEmpty) return false;
       entry.layer.setTransforms(props: props, values: values);
@@ -2141,14 +2433,15 @@ bool moveLaneKeys({
       // its own key by time: the Graph can key one channel alone.
       final rowKeys = laneKeysOf(row);
       BridgeScalar? movedChannel(BridgeScalar s) {
-        if (s is! BridgeScalar_Keyframed) return s;
+        final keys = keysOfScalar(s);
+        if (keys == null) return s;
         final own = {
           for (final MapEntry(key: i, value: time) in times.entries)
-            if (axisKeyIndex(rowKeys, i, s.field0) case final j?) j: time,
+            if (axisKeyIndex(rowKeys, i, keys) case final j?) j: time,
         };
         if (own.isEmpty) return s;
-        final next = movedBy(own, s.field0);
-        return next == null ? null : BridgeScalar.keyframed(next);
+        final next = movedBy(own, keys);
+        return next == null ? null : withKeys(s, next, 0);
       }
 
       for (final instance in stack) {
@@ -2175,14 +2468,21 @@ bool moveLaneKeys({
           entry.layer.setEffects(effects: stack);
           return true;
         }
-        if (value is! BridgeEffectValue_Float) return false;
-        final scalar = value.field0;
-        if (scalar is! BridgeScalar_Keyframed) return false;
-        final next = moved(scalar.field0);
+        final (scalar, wrap) = switch (value) {
+          BridgeEffectValue_Float(:final field0) =>
+            (field0, BridgeEffectValue.float),
+          BridgeEffectValue_Seed(:final field0) =>
+            (field0, BridgeEffectValue.seed),
+          _ => (null, null),
+        };
+        if (scalar == null || wrap == null) return false;
+        final keys = keysOfScalar(scalar);
+        if (keys == null) return false;
+        final next = moved(keys);
         if (next == null) return false;
         instance.setValue(
           id: param.id,
-          value: BridgeEffectValue.float(BridgeScalar.keyframed(next)),
+          value: wrap(withKeys(scalar, next, 0)),
         );
         entry.layer.setEffects(effects: stack);
         return true;
@@ -2190,10 +2490,11 @@ bool moveLaneKeys({
       return false;
 
     case FoldRetimeRow(:final scalar):
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
+      final keys = keysOfScalar(scalar);
+      if (keys == null) return false;
+      final next = moved(keys);
       if (next == null) return false;
-      entry.layer.setRetimeProperty(value: BridgeScalar.keyframed(next));
+      entry.layer.setRetimeProperty(value: withKeys(scalar, next, 0));
       return true;
 
     case FoldVolumeRow(:final scalar):
@@ -2281,7 +2582,10 @@ bool moveLaneKeys({
         return true;
       }
       var written = item!;
-      for (final channel in isColourValue(value) ? const [0, 1, 2] : [stop]) {
+      final slots = isColourValue(value)
+          ? [for (final channel in const [0, 1, 2]) shapeSlot(value, stop, channel)]
+          : [stop];
+      for (final channel in slots) {
         final shapeScalar = shapeScalarOf(item, value, stop: channel);
         if (shapeScalar is! BridgeScalar_Keyframed) return false;
         final shapeNext = moved(shapeScalar.field0);
@@ -2297,8 +2601,13 @@ bool moveLaneKeys({
       );
       return true;
 
-    case FoldAnimatorValueRow(:final index, :final animator, :final value):
-      final scalar = textAnimatorScalarOf(animator, value);
+    case FoldAnimatorValueRow(
+        :final index,
+        :final animator,
+        :final value,
+        :final selector
+      ):
+      final scalar = textAnimatorScalarOf(animator, value, selector: selector);
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
@@ -2307,6 +2616,7 @@ bool moveLaneKeys({
         index: index,
         value: value,
         to: BridgeScalar.keyframed(next),
+        selector: selector,
       );
       return true;
 
@@ -2372,12 +2682,18 @@ String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldRetimeRow() => retimePath(layerId),
       FoldFlowRow(:final kind) => '${flowPath(layerId)}/${kind.name}',
       FoldWaveformRow() => waveformPath(layerId),
+      FoldExpressionRow(:final parent) =>
+        '${foldRowPath(layerId, parent)}/expression',
       FoldSettingRow(:final setting) =>
         '${transformPath(layerId)}/${setting.name}',
-      FoldAnimatorSettingRow(:final index, :final setting) =>
-        '${animatorPath(layerId, index)}/${setting.name}',
-      FoldAnimatorValueRow(:final index, :final value) =>
-        '${animatorPath(layerId, index)}/${value.name}',
+      FoldAnimatorLinkRow(:final index, :final offset) =>
+        '${animatorPath(layerId, index)}/${offset ? 'linkOffset' : 'link'}',
+      FoldAnimatorSettingRow(:final index, :final setting, :final selector) =>
+        '${animatorPath(layerId, index)}/'
+            '${animatorSelectorSegment(selector)}${setting.name}',
+      FoldAnimatorValueRow(:final index, :final value, :final selector) =>
+        '${animatorPath(layerId, index)}/'
+            '${animatorSelectorSegment(selector)}${value.name}',
       FoldMaskRow(:final mask) => '${masksPath(layerId)}/${mask.id}',
       FoldMaskValueRow(:final mask, :final value, :final vertex) =>
         '${masksPath(layerId)}/${mask.id}/${value.name}'
@@ -2468,12 +2784,13 @@ List<LayerFoldRow> groupHeaderFoldRows({
         named: fx.customName != null));
     if (fxOpen) {
       final values = {for (final v in fx.values) v.id: v.value};
-      for (final param in [
-        ...foldEffectParams(fx, values),
-      ]) {
-        rows.add(FoldEffectParamRow(fx, param, values[param.id],
-            depth: 2, group: group.id));
-      }
+      rows.addAll(effectFoldRows(fx, values,
+          path: path,
+          depth: 2,
+          open: open,
+          row: (param, depth) => FoldEffectParamRow(
+              fx, param, values[param.id],
+              depth: depth, group: group.id)));
     }
   }
   return rows;
@@ -2506,6 +2823,100 @@ List<BridgeParamInfo> foldEffectParams(
     for (final p in instanceParameters(fx))
       if (!meshRowHidden(fx, p) && !hidden.contains(p.id)) p,
   ];
+}
+
+/// The path of one of an effect's **groups** in the Timeline, under the
+/// effect's own [effect] path: a schema group by its place among the effect's
+/// groups, and `compositing` for the fold its Mix and Matte rows sit in.
+String effectGroupPath(String effect, String group) => '$effect/group:$group';
+
+/// An effect's rows as the Effect controls panel lays them out: each labelled
+/// group of the schema a heading with its rows under it, and the Mix and Matte
+/// rows nearly every effect ends with in a **Compositing** fold at the foot.
+///
+/// A group the schema folds shut starts shut and comes after the effect's
+/// loose rows, and Compositing starts shut after those, as in the panel; any
+/// other group starts open, where the schema has it. An open set only ever names what
+/// somebody opened, so a group that starts open is named by the path that
+/// shuts it instead ([effectGroupPath] with `:shut` after it), and
+/// [everyFoldPath], which answers yes to everything, still reads as open.
+///
+/// Blend, Invert and Channel are rows of their own in the fold, after the Mix
+/// and the Matte they go with, as in the panel ([compositingRowsOf]).
+List<LayerFoldRow> effectFoldRows(
+  BridgeEffectInstanceInfo fx,
+  Map<String, BridgeEffectValue> values, {
+  required String path,
+  required int depth,
+  required Set<String> open,
+  required FoldEffectParamRow Function(BridgeParamInfo param, int depth) row,
+}) {
+  final params = foldEffectParams(fx, values);
+  final groups = cachedListParameterGroups(fx.name);
+  final groupOf = <String, int>{
+    for (var i = 0; i < groups.length; i++)
+      if (groups[i].label.isNotEmpty)
+        for (final id in groups[i].params) id: i,
+  };
+  final grouped = {
+    for (final g in groups) ...g.params,
+  };
+  // The Compositing fold's rows, by the panel's own rule.
+  final inFold = {
+    for (final p in compositingRowsOf(params, grouped)) p.id,
+  };
+  final every = identical(open, everyFoldPath);
+  final rows = <LayerFoldRow>[];
+  // The groups that start shut go after the loose rows, as in the panel, so
+  // what follows one never reads as what is inside it.
+  final tucked = <LayerFoldRow>[];
+  final headed = <int, bool>{};
+  for (final p in params) {
+    if (inFold.contains(p.id)) continue;
+    final g = groupOf[p.id];
+    if (g == null) {
+      rows.add(row(p, depth));
+      continue;
+    }
+    final startsShut = groups[g].collapsed;
+    final into = startsShut ? tucked : rows;
+    final groupOpen = headed.putIfAbsent(g, () {
+      final at = effectGroupPath(path, startsShut ? '$g' : '$g:shut');
+      final isOpen =
+          every || (startsShut ? open.contains(at) : !open.contains(at));
+      into.add(FoldGroupRow(
+          path: at,
+          label: groups[g].label,
+          open: isOpen,
+          depth: depth,
+          inside: isOpen
+              ? const []
+              : [
+                  for (final q in params)
+                    if (groupOf[q.id] == g && !inFold.contains(q.id))
+                      row(q, depth + 1),
+                ]));
+      return isOpen;
+    });
+    if (groupOpen) into.add(row(p, depth + 1));
+  }
+  rows.addAll(tucked);
+  if (inFold.isNotEmpty) {
+    final at = effectGroupPath(path, 'compositing');
+    final isOpen = open.contains(at);
+    final inside = [
+      for (final p in params)
+        if (inFold.contains(p.id)) row(p, depth + 1),
+    ];
+    rows.add(FoldGroupRow(
+        path: at,
+        label: l10n.fxFoldCompositing,
+        open: isOpen,
+        depth: depth,
+        inside: isOpen ? const [] : inside));
+    if (isOpen) rows.addAll(inside);
+  }
+  return rows;
 }
 
 /// The rows a clip's twirl shows (docs/impl/audio-timeline.md §5): a heading
@@ -2543,12 +2954,13 @@ List<LayerFoldRow> clipFoldRows({
     ));
     if (fxOpen) {
       final values = {for (final v in fx.values) v.id: v.value};
-      for (final param in [
-        ...foldEffectParams(fx, values),
-      ]) {
-        rows.add(FoldEffectParamRow(fx, param, values[param.id],
-            depth: 3, clip: clip.id));
-      }
+      rows.addAll(effectFoldRows(fx, values,
+          path: path,
+          depth: 3,
+          open: open,
+          row: (param, depth) => FoldEffectParamRow(
+              fx, param, values[param.id],
+              depth: depth, clip: clip.id)));
     }
   }
   return rows;
@@ -2669,8 +3081,14 @@ List<LayerFoldRow> layerFoldRows({
     light: info.light,
     material: info.material,
   );
-  final soloed = !transformOpen &&
-      groups.any((g) => open.contains(transformGroupPath(id, g)));
+  // A pair split after it was revealed keeps the reveal: its other axis has no
+  // path of its own in [open], but its sibling's is.
+  bool picked(TransformGroup g) =>
+      open.contains(transformGroupPath(id, g)) ||
+      (g.mode == BridgeAxisMode.separated &&
+          groups.any((o) =>
+              o.pair == g.pair && open.contains(transformGroupPath(id, o))));
+  final soloed = !transformOpen && groups.any(picked);
 
   // Retime first, above everything (docs/07 §4.3): it decides *which* frame of
   // the source the rest of the fold-out then transforms. A layer that has not
@@ -2722,7 +3140,7 @@ List<LayerFoldRow> layerFoldRows({
   }
   for (final group in groups) {
     if (group.section != TransformSection.transform) continue;
-    if (transformOpen || open.contains(transformGroupPath(id, group))) {
+    if (transformOpen || picked(group)) {
       rows.add(FoldTransformRow(group, info.transform, depth: 2));
     }
   }
@@ -2756,7 +3174,7 @@ List<LayerFoldRow> layerFoldRows({
       }
     }
     for (final group in options) {
-      if (optionsOpen || open.contains(transformGroupPath(id, group))) {
+      if (optionsOpen || picked(group)) {
         rows.add(FoldTransformRow(group, info.transform, depth: 3));
       }
     }
@@ -2786,7 +3204,7 @@ List<LayerFoldRow> layerFoldRows({
       }
     }
     for (final group in material) {
-      if (materialOpen || open.contains(transformGroupPath(id, group))) {
+      if (materialOpen || picked(group)) {
         rows.add(FoldTransformRow(group, info.transform, depth: 2));
       }
     }
@@ -2895,7 +3313,7 @@ List<LayerFoldRow> layerFoldRows({
               rows.add(FoldShapePaintRow(item, ShapePaint.gradient,
                   depth: depth + 1));
               if (item.gradient != 0) {
-                rows.add(FoldShapePaintRow(item, ShapePaint.gradientColour,
+                rows.add(FoldShapeValueRow(item, ShapeValue.gradientColour,
                     depth: depth + 1));
                 rows.add(FoldShapePaintRow(item, ShapePaint.gradientStops,
                     depth: depth + 1));
@@ -2904,6 +3322,16 @@ List<LayerFoldRow> layerFoldRows({
             if (item.stroke != null) {
               rows.add(FoldShapeValueRow(item, ShapeValue.strokeColour,
                   depth: depth + 1));
+              rows.add(FoldShapePaintRow(item, ShapePaint.strokeGradient,
+                  depth: depth + 1));
+              if ((item.strokeGradient?.kind ?? 0) != 0) {
+                rows.add(FoldShapeValueRow(
+                    item, ShapeValue.strokeGradientColour,
+                    depth: depth + 1));
+                rows.add(FoldShapePaintRow(
+                    item, ShapePaint.strokeGradientStops,
+                    depth: depth + 1));
+              }
               rows.add(FoldShapeValueRow(item, ShapeValue.strokeWidth,
                   depth: depth + 1));
             }
@@ -2925,7 +3353,22 @@ List<LayerFoldRow> layerFoldRows({
               // where there is one to dash: three dead rows on a fill-only
               // shape would be three promises the item cannot keep.
               if (isDashValue(value) && item.stroke == null) continue;
+              // The outline's ramp shows under an outline that has one, as
+              // the fill's does, and along the path has no points to aim.
+              if (fillTwin(value) case final twin?) {
+                final kind = item.stroke == null
+                    ? 0
+                    : item.strokeGradient?.kind ?? 0;
+                if (kind == 0 ||
+                    (isHighlightValue(twin) && kind != 2) ||
+                    (isGradientPointValue(twin) && kind == 3)) {
+                  continue;
+                }
+              }
               if (isGradientValue(value) && item.gradient == 0) continue;
+              // The highlight moves a radial ramp's centre, so only a radial
+              // ramp shows it.
+              if (isHighlightValue(value) && item.gradient != 2) continue;
               if (isTaperValue(value) &&
                   (item.taper == null || item.stroke == null)) {
                 continue;
@@ -2934,15 +3377,29 @@ List<LayerFoldRow> layerFoldRows({
                 rows.add(FoldShapePaintRow(item, ShapePaint.taperScope,
                     depth: depth + 1));
               }
-              // A stop between the ends has two rows of its own, so these
+              // A stop between the ends has three rows of its own, so these
               // are made once for each stop rather than once for the item.
-              if (value == ShapeValue.gradientStopOpacity) continue;
-              if (value == ShapeValue.gradientStopPosition) {
-                for (var stop = 0; stop < item.gradientStops.length; stop++) {
-                  for (final each in const [
-                    ShapeValue.gradientStopPosition,
-                    ShapeValue.gradientStopOpacity,
-                  ]) {
+              if (isGradientStopValue(value)) {
+                final outline = fillTwin(value) != null;
+                if ((fillTwin(value) ?? value) !=
+                    ShapeValue.gradientStopPosition) {
+                  continue;
+                }
+                final stops = outline
+                    ? item.strokeGradient?.stops ?? const []
+                    : item.gradientStops;
+                for (var stop = 0; stop < stops.length; stop++) {
+                  for (final each in outline
+                      ? const [
+                          ShapeValue.strokeGradientStopPosition,
+                          ShapeValue.strokeGradientStopColour,
+                          ShapeValue.strokeGradientStopOpacity,
+                        ]
+                      : const [
+                          ShapeValue.gradientStopPosition,
+                          ShapeValue.gradientStopColour,
+                          ShapeValue.gradientStopOpacity,
+                        ]) {
                     rows.add(FoldShapeValueRow(item, each,
                         depth: depth + 1, stop: stop));
                   }
@@ -3005,10 +3462,68 @@ List<LayerFoldRow> layerFoldRows({
         ));
         if (!animatorOpen) continue;
         final solid = meshKindOf(info) == BridgeLayerKind.model;
-        for (final setting in animatorSettingsOf(animator)) {
-          rows.add(FoldAnimatorSettingRow(i, animator, setting, depth: 3));
+        // Each selector's rows, under a heading of its own once there are
+        // more than one, its Advanced rows under a twirl of their own.
+        // Animator amount first, over the selectors, as in the Effect
+        // controls panel.
+        rows.add(FoldAnimatorValueRow(
+            i, animator, TextAnimatorValue.animatorAmount,
+            depth: 3));
+        // Link to, and its offset once linked, under it as in the Effect
+        // controls panel.
+        final others = [
+          for (var j = 0; j < info.textAnimators.length; j++)
+            if (j != i) info.textAnimators[j].name,
+        ];
+        if (others.isNotEmpty || animator.follow != null) {
+          rows.add(FoldAnimatorLinkRow(i, animator, others, depth: 3));
+        }
+        if (animator.follow != null) {
+          rows.add(FoldAnimatorLinkRow(i, animator, others,
+              depth: 3, offset: true));
+        }
+        final many = selectorCount(animator) > 1;
+        for (var k = 0; k < selectorCount(animator); k++) {
+          final depth = many ? 4 : 3;
+          final selectorHead = '$path/${animatorSelectorSegment(k)}selector';
+          if (many) {
+            rows.add(FoldGroupRow(
+              path: selectorHead,
+              label: l10n.textAnimatorSelectorNumber(k + 1),
+              open: open.contains(selectorHead),
+              depth: 3,
+            ));
+            if (!open.contains(selectorHead)) continue;
+          }
+          final items = selectorItemsOf(selectorAt(animator, k), k);
+          void add(SelectorItem item, int depth) => rows.add(switch (item) {
+                SelectorSettingItem(:final setting) => FoldAnimatorSettingRow(
+                    i, animator, setting,
+                    depth: depth, selector: k),
+                SelectorValueItem(:final value) => FoldAnimatorValueRow(
+                    i, animator, value,
+                    depth: depth, selector: k),
+              });
+          for (final item in items) {
+            if (!item.advanced) add(item, depth);
+          }
+          if (items.any((item) => item.advanced)) {
+            final advanced = '$path/${animatorSelectorSegment(k)}advanced';
+            rows.add(FoldGroupRow(
+              path: advanced,
+              label: l10n.textAnimatorAdvanced,
+              open: open.contains(advanced),
+              depth: depth,
+            ));
+            if (open.contains(advanced)) {
+              for (final item in items) {
+                if (item.advanced) add(item, depth + 1);
+              }
+            }
+          }
         }
         for (final value in textAnimatorValuesOf(animator, solid: solid)) {
+          if (value == TextAnimatorValue.animatorAmount) continue;
           rows.add(FoldAnimatorValueRow(i, animator, value, depth: 3));
         }
       }
@@ -3164,12 +3679,13 @@ List<LayerFoldRow> layerFoldRows({
         ));
         if (effectOpen) {
           final values = {for (final v in fx.values) v.id: v.value};
-          for (final param in [
-            ...foldEffectParams(fx, values),
-          ]) {
-            rows.add(FoldEffectParamRow(fx, param, values[param.id],
-                depth: 3, driven: driven['${fx.id}/${param.id}']));
-          }
+          rows.addAll(effectFoldRows(fx, values,
+              path: path,
+              depth: 3,
+              open: open,
+              row: (param, depth) => FoldEffectParamRow(
+                  fx, param, values[param.id],
+                  depth: depth, driven: driven['${fx.id}/${param.id}'])));
         }
       }
     }
@@ -3286,7 +3802,7 @@ List<LayerFoldRow> layerFoldRows({
           }
         }
       }
-      if (!bus) {
+      if (!bus && info.kind != BridgeLayerKind.sequence) {
         // The waveform behind its own twirl, so a busy comp only pays
         // for the lanes actually being looked at.
         final waveOpen = open.contains(waveformPath(id));
@@ -3301,5 +3817,15 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  return rows;
+  // A row with keys under its expression shows the expression on a line of
+  // its own beneath it, as After Effects does: the lane above draws the
+  // keys, and this one the text, pressed to open it.
+  return [
+    for (final row in rows) ...[
+      row,
+      if (foldRowScalar(row) is BridgeScalar_Expression &&
+          laneKeysOf(row).isNotEmpty)
+        FoldExpressionRow(row, depth: row.depth + 1),
+    ],
+  ];
 }

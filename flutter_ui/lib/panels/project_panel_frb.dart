@@ -923,7 +923,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     ProjectCells cells() => _cellsFor(item, id,
         item is ItemReference_Footage && (_missing[id] ?? false));
     return switch (_sortColumn!) {
-      ProjectColumn.name => (_names[id] ?? '').toLowerCase(),
+      ProjectColumn.name => _naturalKey(_names[id] ?? ''),
       ProjectColumn.items => _childCounts[id] ?? -1,
       ProjectColumn.size => _cellNumber(cells().size),
       ProjectColumn.fps => _cellNumber(cells().fps),
@@ -932,6 +932,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       ProjectColumn.path => (cells().path ?? '').toLowerCase(),
     };
   }
+
+  static final _digits = RegExp(r'\d+');
+
+  static String _naturalKey(String name) =>
+      name.toLowerCase().replaceAllMapped(_digits, (m) {
+        final n = m[0]!.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+        return '${n.length.toString().padLeft(4, '0')}$n';
+      });
 
   /// A Size or fps cell as a number: the pixel count of `1920×1080`, and the
   /// leading figure of anything else (`25`, `48 kHz`).
@@ -1048,6 +1056,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   bool _dropHover = false;
 
+  bool _rootHover = false;
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -1065,17 +1075,20 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       // placed nowhere.
       child: DragTarget<TemplateDragData>(
         onAcceptWithDetails: (d) => _bringTemplate(d.data.path),
-        builder: (context, templates, _) => Container(
-        foregroundDecoration: !_dropHover && templates.isEmpty
-            ? null
-            : BoxDecoration(
-                border: Border.all(color: t.accent, width: 1.5),
-                color: t.accent.withValues(alpha: 0.1),
-              ),
+        builder: (context, templates, _) {
+        final lit = _dropHover || _rootHover || templates.isNotEmpty;
+        return Container(
+        // Always a decoration, only its look changing: one that appears adds
+        // a box above the list, which rebuilds it and scrolls it to the top.
+        foregroundDecoration: BoxDecoration(
+          border: lit ? Border.all(color: t.accent, width: 1.5) : null,
+          color: lit ? t.accent.withValues(alpha: 0.1) : null,
+        ),
         child: LayoutBuilder(
           builder: (context, box) => _build(context, box.maxWidth, box.maxHeight),
         ),
-      ),
+      );
+      },
       ),
     );
   }
@@ -1293,7 +1306,27 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                 child: Stack(
             children: [
               Positioned.fill(
-                child: _importOnDoubleTap(child: const SizedBox.expand()),
+                child: DragTarget<Object>(
+                  onWillAcceptWithDetails: (d) {
+                    final top = {for (final r in roots) projectItemId(r)};
+                    final out = droppedProjectItems(d.data)
+                            ?.any((i) => !top.contains(projectItemId(i))) ??
+                        false;
+                    if (out) setState(() => _rootHover = true);
+                    return out;
+                  },
+                  onLeave: (_) => setState(() => _rootHover = false),
+                  onAcceptWithDetails: (d) {
+                    setState(() => _rootHover = false);
+                    eachInOneUndo(
+                        Provider.of<LumitState>(context, listen: false),
+                        droppedProjectItems(d.data)!,
+                        (item) => item.moveToRoot());
+                    _documentChanged();
+                  },
+                  builder: (context, _, __) =>
+                      _importOnDoubleTap(child: const SizedBox.expand()),
+                ),
               ),
               if (rows.isEmpty)
                 Center(
@@ -1407,6 +1440,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         thumbnails: _thumbnails,
         thumb: _thumbnails ? _thumbs[id] : null,
         selectedFootage: () => _selectedFootage,
+        picked: () => _picked,
         onSelect: (modifier) => _select(id, modifier),
         onEndRename: () => setState(() => _renamingId = null),
         onMenu: (at) => _itemMenu(item, at),
@@ -1545,7 +1579,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       },
       onUpdateAll: switch (item) {
         ItemReference_Folder(:final field0)
-            when (_names[id] ?? _nameOf(item)) == l10n.templatesFolder =>
+            when field0.internalid ==
+                Provider.of<LumitState>(context, listen: false)
+                    .project
+                    ?.templatesFolderItem(name: l10n.templatesFolder) =>
           switch (_updatesIn(field0)) {
             final comps when comps.isNotEmpty => () => _updateTemplates(comps),
             _ => null,

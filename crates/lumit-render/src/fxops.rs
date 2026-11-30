@@ -725,8 +725,11 @@ fn spread_room(
     p: lumit_core::fx::params::Params<'_>,
     w: u32,
     h: u32,
+    moved: [u32; 2],
 ) -> [u32; 2] {
-    let [across, down] = def.spread_px(p);
+    let (left, top) = (-(moved[0] as f32), -(moved[1] as f32));
+    let picture = [left, top, left + w as f32, top + h as f32];
+    let [across, down] = def.spread_px_within(p, picture);
     let texels = |px: f32, n: u32| lumit_core::largest_picture::room(px.ceil() as u32, n);
     [texels(across, w), texels(down, h)]
 }
@@ -821,10 +824,9 @@ pub fn run_ops(
     // The caller reads the finished size off the texture; a caller that cannot
     // take a wider one crops it back through `lumit_gpu::fx::fit_centred`.
     let (mut w, mut h) = (w, h);
-    // How many texels of room the spreading ops so far have put on the left
-    // and top of the picture, and its size counting only that room. A later
-    // op's places are measured from the layer's own corner, so they are moved
-    // this far to stay on the picture where they were.
+    // How many texels the ops so far have spread or grown the picture by on
+    // the left and top, and its size counting that. A later op's places are
+    // moved this far in to stay on the picture where they were.
     let mut moved = [0u32; 2];
     let (mut spread_w, mut spread_h) = (w, h);
     // The name of each op's output, before anything runs: the input's
@@ -889,11 +891,7 @@ pub fn run_ops(
             _ => None,
         })
         .collect();
-    let held_limit = ops
-        .iter()
-        .position(|op| kept_for.contains(&op.instance))
-        .map_or(held_limit, |i| held_limit.min(i + 1));
-    let held_limit = combine::key_limit(ops, mattes, held_limit);
+    let held_limit = outer_style::held_limit(ops, mattes, &kept_for, held_limit);
     let mut late_streams: Vec<(u32, lumit_core::fx::points::PointsStream)> = Vec::new();
     if let Some((store, _)) = cache {
         let mut store = store.borrow_mut();
@@ -1132,12 +1130,18 @@ pub fn run_ops(
             if let Some(into) = timings.as_mut() {
                 into.push(0.0);
             }
-            // The room a held op spread into is in the held picture, and
-            // the ops after it are still that far in.
-            let [across, down] = spread_room(resolved.def, resolved.params, spread_w, spread_h);
-            moved = [moved[0] + across, moved[1] + down];
-            spread_w += across * 2;
-            spread_h += down * 2;
+            // What a held op spread or grew into is in its picture; later ops are that far in.
+            let [across, down] =
+                spread_room(resolved.def, resolved.params, spread_w, spread_h, moved);
+            let slid = places_moved(resolved.def.schema(), resolved.params, moved);
+            let [gw, gh] = resolved.def.grows(
+                lumit_core::fx::params::Params::new(&slid),
+                spread_w,
+                spread_h,
+            );
+            moved = [moved[0] + across + gw / 2, moved[1] + down + gh / 2];
+            spread_w += across * 2 + gw;
+            spread_h += down * 2 + gh;
             // A picture held from inside a run was made with its room.
             unroomed = asks.map(|[across, down]| {
                 unroomed.unwrap_or((
@@ -1171,7 +1175,7 @@ pub fn run_ops(
         // is grown the way Tile grows it, so the ops after it run on the wider
         // one and the composite places it by its centre. Zero for every other
         // op, and nothing happens.
-        let [across, down] = spread_room(resolved.def, resolved.params, w, h);
+        let [across, down] = spread_room(resolved.def, resolved.params, w, h, moved);
         if [across, down] != [0, 0] {
             w += across * 2;
             h += down * 2;
@@ -1255,7 +1259,8 @@ pub fn run_ops(
                 LayerInput::EffectKey(from) => run.key_of(from),
                 _ => m.texture(&tex),
             })
-            .cloned();
+            .cloned()
+            .or_else(|| outer_style::shape(&resolved, &tex, &mut spent, &mut kept));
         // The mattes and layer inputs were all rendered at the layer's own
         // raster, before the walk started. Once an op has grown it they
         // no longer line up with the picture, so they are grown into the same
@@ -1380,11 +1385,11 @@ pub fn run_ops(
                 // to have measured, and a stack with both consumers no longer
                 // gives the second one whatever the first happened to want.
                 AuxKind::FlowField => AuxData::FlowField {
-                    field: lumit_core::fx::temporal::effect_flow_neighbour(gpu.match_name())
-                        .and_then(|offset| {
+                    field: lumit_core::fx::temporal::effect_flow_field_keys(gpu.match_name())
+                        .and_then(|keys| {
                             flow_fields
                                 .iter()
-                                .find(|(o, _)| *o == offset)
+                                .find(|(o, _)| keys.contains(o))
                                 .map(|(_, t)| t)
                         }),
                     neighbours,
@@ -1409,16 +1414,17 @@ pub fn run_ops(
                 }
             }
             tex = gpu.run(fx, ctx, &tex, w, h, params, aux);
-            // A grown raster. The two passes below and every op after
-            // this one read texel by texel, so the pictures they compare against
-            // — the input the Blend row lerps from, the input the generic matte
-            // dissolves back to, the matte itself — are grown into the same
-            // margin, transparently. `fit_centred` returns its argument when the
-            // size already matches, so nothing at all happens on the ordinary
-            // path and the picture stays byte for byte what it was.
+            // A raster grown about its middle. The passes below and every op
+            // after this one read texel by texel, so what they compare against
+            // (the Blend row's input, the generic matte's input, the matte) is
+            // grown into the same margin, and the places later ops name go in by
+            // half the growth. `fit_centred` returns its argument when the size
+            // already matches, so the ordinary path is byte for byte what it was.
             if tex.width() != w || tex.height() != h {
-                w = tex.width();
-                h = tex.height();
+                let (gw, gh) = (tex.width().max(w) - w, tex.height().max(h) - h);
+                moved = [moved[0] + gw / 2, moved[1] + gh / 2];
+                (spread_w, spread_h) = (spread_w + gw, spread_h + gh);
+                (w, h) = (tex.width(), tex.height());
                 blend_input = blend_input.map(|t| lumit_gpu::fx::fit_centred(ctx, t, w, h));
                 unmatted_input = unmatted_input.map(|t| lumit_gpu::fx::fit_centred(ctx, t, w, h));
                 grown_matte = matte
@@ -1964,6 +1970,7 @@ fn op_keys(
         .collect()
 }
 
+mod outer_style;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

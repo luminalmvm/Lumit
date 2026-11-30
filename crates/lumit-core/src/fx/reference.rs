@@ -334,6 +334,8 @@ fn param(schema: &'static super::schema::ParamSchema) -> Param {
         }
         // An outline starts empty, so there is no default to print.
         ParamKind::Shape => p.kind = "shape",
+        // Stops start empty too.
+        ParamKind::Gradient { .. } => p.kind = "gradient",
         ParamKind::Action => p.kind = "action",
     }
     p

@@ -3,6 +3,9 @@ pub mod builtins;
 pub mod catalogue;
 pub mod cie;
 pub mod colour_name;
+pub mod colour_pairs;
+/// A Gradient row's stops between its two colour rows.
+pub mod colour_stops;
 pub mod denoise;
 pub mod drivers;
 pub mod effects;
@@ -31,6 +34,7 @@ pub mod reference;
 pub mod registry;
 pub mod resolved;
 pub mod schema;
+pub mod settle;
 pub mod shader;
 pub mod shape_points;
 /// The layer styles (docs/impl/layer-styles.md): nine named slots a

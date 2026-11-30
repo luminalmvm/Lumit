@@ -49,11 +49,7 @@ fn label_of<'a>(e: &EffectInstance, id: &'a str) -> &'a str {
 /// is first written. A button has nothing to store.
 fn fill(e: &mut EffectInstance, row: &ParamSchema) {
     if let Some(value) = fx::builtins::default_param_value(&row.kind) {
-        e.params.push(EffectParam {
-            id: row.id.to_owned(),
-            value,
-            extra: serde_json::Map::new(),
-        });
+        e.params.push(EffectParam::new(row.id, value));
     }
 }
 
@@ -212,12 +208,23 @@ pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
     let id = instance.id;
     let mut effects = layer.effects.clone();
     effects.push(instance);
-    commit(
-        store,
-        vec![fx::effects::particulate::set_effects(
-            comp.id, layer, effects,
-        )],
-    )?;
+    fx::settle::settle(&layer.effects, &mut effects);
+    // A points effect landing below a producer is wired to it in the same
+    // undo step, as Lumit's own Add effect does, so the stack works.
+    let mut graph = layer.graph.clone();
+    let mut ops = vec![fx::effects::particulate::rows::set_effects(
+        comp.id,
+        layer,
+        effects.clone(),
+    )];
+    if graph.wire_points_from_above(&effects, id) {
+        ops.push(lumit_core::ops::Op::SetLayerGraph {
+            comp: comp.id,
+            layer: layer.id,
+            graph: Box::new(graph),
+        });
+    }
+    commit(store, ops)?;
     let mut answer = now(store, comp.id, layer.id, id)?;
     if let Some(ae) = ae {
         answer["after_effects"] = json!(ae);
@@ -234,7 +241,7 @@ pub(super) enum Which {
     Key(String),
 }
 
-fn find_effect(layer: &Layer, which: &Which) -> Result<usize, ScriptError> {
+pub(super) fn find_effect(layer: &Layer, which: &Which) -> Result<usize, ScriptError> {
     let effects = &layer.effects;
     let found = match which {
         Which::Place(n) => (*n < effects.len()).then_some(*n),
@@ -275,7 +282,7 @@ pub(super) struct SetArgs {
     expression: Option<String>,
 }
 
-enum Change {
+pub(super) enum Change {
     Value(Value),
     Keys(Vec<KeyArgs>),
     Expression(String),
@@ -311,16 +318,17 @@ pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
         (None, None) => {}
     }
     let id = e.id;
+    fx::settle::settle(&layer.effects, &mut effects);
     commit(
         store,
-        vec![fx::effects::particulate::set_effects(
+        vec![fx::effects::particulate::rows::set_effects(
             comp.id, layer, effects,
         )],
     )?;
     now(store, comp.id, layer.id, id)
 }
 
-fn set_param(
+pub(super) fn set_param(
     comp: &Composition,
     layer: &Layer,
     e: &mut EffectInstance,
@@ -343,7 +351,9 @@ fn set_param(
     match own {
         Some(n) => {
             let what = label_of(e, &e.params[n].id).to_owned();
-            set_own(comp, layer, &mut e.params[n].value, &what, change)
+            set_own(comp, layer, &mut e.params[n].value, &what, change)?;
+            e.params[n].seed_keys = None;
+            Ok(())
         }
         None => set_after_effects(comp, layer, e, key, change),
     }
@@ -380,6 +390,24 @@ fn set_own(
         // An outline: `[[x, y], ...]` in -1..1 of its box, read as the
         // render reads it.
         EffectValue::Shape(points) => {
+            *points = match change {
+                Change::Value(v) => serde_json::from_value::<Vec<[f32; 2]>>(v).ok(),
+                _ => None,
+            }
+            .ok_or_else(|| bad(format!("{what} takes a list of [x, y] points.")))?;
+            return Ok(());
+        }
+        // Another layer of the comp, by id or name, or null for none.
+        EffectValue::Layer(picked) => {
+            *picked = match change {
+                Change::Value(Value::Null) => None,
+                Change::Value(Value::String(key)) => Some(find_layer(comp, &key)?.id),
+                _ => return Err(bad(format!("{what} takes a layer's id or name, or null."))),
+            };
+            return Ok(());
+        }
+        // A curve: `[[x, y], ...]` points in 0..1, as its editor keeps them.
+        EffectValue::Curve(points) => {
             *points = match change {
                 Change::Value(v) => serde_json::from_value::<Vec<[f32; 2]>>(v).ok(),
                 _ => None,
@@ -439,7 +467,7 @@ fn ae_side(interp: Interp, side: Option<&Side>) -> (&'static str, Value) {
             Interp::Linear => ("LINEAR", Value::Null),
         },
         Some(Side::Named(Named::Hold)) => ("HOLD", Value::Null),
-        Some(Side::Named(Named::Linear)) => ("LINEAR", Value::Null),
+        Some(Side::Named(Named::Linear) | Side::Dynamic(_)) => ("LINEAR", Value::Null),
         Some(Side::Named(_)) => ("BEZIER", Value::Null),
         Some(Side::Ease(e)) => ("BEZIER", json!([ease(e)])),
         Some(Side::Eases(list)) => ("BEZIER", list.iter().map(ease).collect()),
@@ -560,6 +588,7 @@ fn set_after_effects(
             continue;
         };
         to.value = from.value.clone();
+        to.seed_keys = None;
         let channels: Vec<&mut Property> = match &mut to.value {
             EffectValue::Float(p) => vec![p],
             EffectValue::Point(x, y) => vec![x, y],

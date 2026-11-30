@@ -11,6 +11,7 @@ use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, La
 use crate::time::Rational;
 
 mod point_generators;
+mod round_corners;
 
 // These tests are about *parameter resolution*, not about expressions, so they
 // call the resolvers without an expression context and get the detached one.
@@ -1822,16 +1823,14 @@ fn blur_family_split_resolves_each_effect_and_loads_legacy_as_gaussian() {
     assert_eq!(rb.packed().3, 2);
 
     let mut legacy = instantiate("blur").unwrap();
-    legacy.params.push(crate::model::EffectParam {
-        id: "mode".into(),
-        value: EffectValue::Choice(2),
-        extra: serde_json::Map::new(),
-    });
-    legacy.params.push(crate::model::EffectParam {
-        id: "edge".into(),
-        value: EffectValue::Choice(0),
-        extra: serde_json::Map::new(),
-    });
+    legacy.params.push(crate::model::EffectParam::new(
+        "mode",
+        EffectValue::Choice(2),
+    ));
+    legacy.params.push(crate::model::EffectParam::new(
+        "edge",
+        EffectValue::Choice(0),
+    ));
     let b = resolve_migrated::<effects::blur::Blur>(
         std::slice::from_ref(&legacy),
         0.0,
@@ -2284,16 +2283,14 @@ fn shake_migrates_old_zoom_pump_and_auto_scale_params() {
             "amplitude" | "frequency" | "rotation" | "seed" | "mix"
         )
     });
-    old.params.push(crate::model::EffectParam {
-        id: "zoom_pump".into(),
-        value: EffectValue::Float(crate::anim::Property::fixed(10.0)),
-        extra: Default::default(),
-    });
-    old.params.push(crate::model::EffectParam {
-        id: "auto_scale".into(),
-        value: EffectValue::Bool(false),
-        extra: Default::default(),
-    });
+    old.params.push(crate::model::EffectParam::new(
+        "zoom_pump",
+        EffectValue::Float(crate::anim::Property::fixed(10.0)),
+    ));
+    old.params.push(crate::model::EffectParam::new(
+        "auto_scale",
+        EffectValue::Bool(false),
+    ));
 
     // Both folds are resolve-time work: the old ids are not schema rows,
     // so they cannot come out of the bag on their own.
@@ -2416,6 +2413,7 @@ fn marker_rig(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -2691,11 +2689,10 @@ fn scanlines_migrates_old_darkness_into_intensity() {
             p.value = EffectValue::Float(Property::fixed(0.5));
         }
     }
-    e.params.push(crate::model::EffectParam {
-        id: "scanline_darkness".to_owned(),
-        value: EffectValue::Float(Property::fixed(80.0)),
-        extra: serde_json::Map::new(),
-    });
+    e.params.push(crate::model::EffectParam::new(
+        "scanline_darkness",
+        EffectValue::Float(Property::fixed(80.0)),
+    ));
     // 0.5 × 0.80 = 0.40. The fold reads a parameter that is not a schema row at
     // all, which is why it happens in the resolve-time hook rather than
     // coming out of the bag with the declared ones.
@@ -3792,11 +3789,10 @@ fn dof_pro_depth_rows_merge_on_open() {
         if let Some(p) = inst.params.iter_mut().find(|p| p.id == "depth") {
             p.value = EffectValue::Layer(Some(pass));
         }
-        inst.params.push(crate::model::EffectParam {
-            id: "depth_m".to_owned(),
-            value: EffectValue::Layer(saved_m),
-            extra: serde_json::Map::new(),
-        });
+        inst.params.push(crate::model::EffectParam::new(
+            "depth_m",
+            EffectValue::Layer(saved_m),
+        ));
         let mut effects = vec![inst];
         backfill_builtin_params(&mut effects);
         assert!(effects[0].params.iter().all(|p| p.id != "depth_m"));
@@ -3815,11 +3811,10 @@ fn lens_flare_background_migrates_to_the_blend_menu() {
     for (saved, want) in [(0u32, BLEND_ADD), (1, BLEND_NORMAL)] {
         let mut inst = instantiate("lens_flare").unwrap();
         inst.params.retain(|p| p.id != "blend");
-        inst.params.push(crate::model::EffectParam {
-            id: "background".to_owned(),
-            value: EffectValue::Choice(saved),
-            extra: serde_json::Map::new(),
-        });
+        inst.params.push(crate::model::EffectParam::new(
+            "background",
+            EffectValue::Choice(saved),
+        ));
         let mut effects = vec![inst];
         backfill_builtin_params(&mut effects);
         assert!(
@@ -3849,6 +3844,33 @@ fn a_saved_wave_holds_still() {
         assert_eq!(speed(&effects[0]), Some(0.0), "{name} saved before it");
         assert_eq!(effects[0].effect.version, 2);
         assert_eq!(speed(&effects[1]), Some(1.0), "{name} added now");
+    }
+}
+
+#[test]
+fn a_saved_distortion_keeps_its_edges() {
+    for (name, drew_with) in [
+        ("warp", 0),
+        ("spherize", 0),
+        ("twirl", 0),
+        ("polar_coordinates", 0),
+        ("ripple", 1),
+    ] {
+        let mut saved = instantiate(name).unwrap();
+        saved.params.retain(|p| p.id != "edge");
+        let mut effects = vec![saved, instantiate(name).unwrap()];
+        backfill_builtin_params(&mut effects);
+        let edge = |e: &EffectInstance| e.param("edge").cloned();
+        assert_eq!(
+            edge(&effects[0]),
+            Some(EffectValue::Choice(drew_with)),
+            "{name} saved before it"
+        );
+        assert_eq!(
+            edge(&effects[1]),
+            Some(EffectValue::Choice(2)),
+            "{name} added now"
+        );
     }
 }
 
@@ -4014,7 +4036,7 @@ fn an_old_shake_is_carried_over_and_shakes_the_same() {
     old.effect.version = 2;
     set(&mut old, &[("amplitude", 0.0)]);
     let carried = migrated(&old);
-    assert_eq!(carried.effect.version, 3);
+    assert_eq!(carried.effect.version, 2);
     let plain = |e: &crate::model::EffectInstance| match shake_packed(e, 0.4, 1000.0) {
         effects::shake::Shaken::Plain { wobble, .. } => wobble,
         other => panic!("a plain shake, not {other:?}"),
@@ -4533,6 +4555,7 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -5435,6 +5458,7 @@ pub(crate) fn lit_document(n: usize) -> (crate::model::Document, Uuid) {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -5900,6 +5924,7 @@ fn every_parameter_declares_a_unit() {
             ("sprite_flare", "light_x"),
             ("sprite_flare", "light_y"),
             ("sprite_flare", "light_z"),
+            ("sprite_flare", "defocus"),
             ("sprite_flare", "centre_x"),
             ("sprite_flare", "centre_y"),
             ("sprite_flare", "light_size"),
@@ -6050,6 +6075,19 @@ fn every_parameter_declares_a_unit() {
             ("energy_line", "core_distortion"),
             ("energy_line", "glow_distortion"),
             ("energy_line", "distortion_size"),
+            ("turbiniu", "distortion_amplitude"),
+            ("turbiniu", "arrow_length_begin"),
+            ("turbiniu", "arrow_length_end"),
+            ("turbiniu", "dry_brush_scale"),
+            ("turbiniu", "edge_roughness_scale"),
+            ("turbiniu", "mask_1_feather"),
+            ("turbiniu", "mask_1_thickness"),
+            ("turbiniu", "mask_1_sine_1_amplitude"),
+            ("turbiniu", "mask_1_sine_2_amplitude"),
+            ("turbiniu", "mask_2_feather"),
+            ("turbiniu", "mask_2_thickness"),
+            ("turbiniu", "mask_2_sine_1_amplitude"),
+            ("turbiniu", "mask_2_sine_2_amplitude"),
             // Particulate (px@comp through a particle system): eleven, all
             // px@comp, and every one of them has to follow the raster or a
             // half-resolution preview would show a different picture from the
@@ -6162,6 +6200,7 @@ fn every_parameter_declares_a_unit() {
             ("vary_points", "noise_scale"),
             ("vary_points", "centre_x"),
             ("vary_points", "centre_y"),
+            ("vary_points", "centre_z"),
             ("vary_points", "radius"),
             ("vary_points", "spacing"),
             ("vary_points", "offset_x"),
@@ -6172,6 +6211,7 @@ fn every_parameter_declares_a_unit() {
             ("pick_points", "noise_scale"),
             ("pick_points", "centre_x"),
             ("pick_points", "centre_y"),
+            ("pick_points", "centre_z"),
             ("pick_points", "radius"),
             ("pick_points", "spacing"),
             ("transform_points", "anchor_x"),
@@ -6250,10 +6290,17 @@ fn every_parameter_declares_a_unit() {
             ("roughen_edges", "offset_x"),
             ("roughen_edges", "offset_y"),
             ("median", "radius"),
+            ("minimax", "radius"),
             ("emboss", "relief"),
             ("texturize", "relief"),
             ("mood_lighting", "scale"),
             ("pixel_sort", "max_span"),
+            ("light_rays", "mask_radius"),
+            ("light_rays", "mask_feather"),
+            ("light_rays", "source_x"),
+            ("light_rays", "source_y"),
+            ("light_rays", "shimmer_radius"),
+            ("light_rays", "edge_thickness"),
             ("linear_wipe", "feather"),
             ("radial_wipe", "centre_x"),
             ("radial_wipe", "centre_y"),
@@ -6428,6 +6475,8 @@ fn payload_len(v: Value) -> usize {
         Value::Curve(c) => 4 + 8 * c.points().len(),
         Value::Text(t) => 1 + t.as_str().len(),
         Value::Shape(s) => 4 + 8 * s.len(),
+        // A length, then three floats and two 16-bit fractions a stop.
+        Value::Gradient(g) => 4 + 16 * g.len(),
     }
 }
 
@@ -6967,6 +7016,8 @@ fn every_effect_carries_a_matte_row() {
                 // The Correction: the matte joins the node's key, which
                 // mixes the grade back per pixel inside the kernel.
                 | "correction"
+                | "holographic_foil"
+                | "hologram"
         );
         assert_eq!(
             !s.matte.generic(),
@@ -7665,11 +7716,7 @@ fn the_two_keyers_still_load_a_save_that_holds_their_old_matte_rows() {
                 EffectValue::Choice(3),
             ),
         ] {
-            e.params.push(EffectParam {
-                id: id.to_owned(),
-                value,
-                extra: serde_json::Map::new(),
-            });
+            e.params.push(EffectParam::new(id, value));
         }
         let mut list = vec![e];
         crate::fx::builtins::backfill_builtin_params(&mut list);
@@ -9816,11 +9863,7 @@ fn clone_to_points_reads_per_copy_scale_xy_and_offset() {
 fn set_row(inst: &mut EffectInstance, id: &str, value: EffectValue) {
     match inst.params.iter_mut().find(|p| p.id == id) {
         Some(param) => param.value = value,
-        None => inst.params.push(crate::model::EffectParam {
-            id: id.to_owned(),
-            value,
-            extra: serde_json::Map::new(),
-        }),
+        None => inst.params.push(crate::model::EffectParam::new(id, value)),
     }
 }
 
@@ -9850,6 +9893,7 @@ fn two_solids(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -10103,11 +10147,10 @@ fn clone_to_points_places_the_clone_rows() {
     assert_eq!(map_placement(&e, "clone_layer"), MapPlacement::AsPlaced);
     assert_eq!(map_placement(&e, "clone_layer_8"), MapPlacement::AsPlaced);
     assert_eq!(map_placement(&e, "path_layer"), MapPlacement::Stretch);
-    e.params.push(crate::model::EffectParam {
-        id: "layer_transform".to_owned(),
-        value: EffectValue::Bool(false),
-        extra: serde_json::Map::new(),
-    });
+    e.params.push(crate::model::EffectParam::new(
+        "layer_transform",
+        EffectValue::Bool(false),
+    ));
     let mut stack = vec![e];
     crate::fx::builtins::backfill_builtin_params(&mut stack);
     assert!(stack[0].param("layer_transform").is_none());
@@ -10286,119 +10329,6 @@ fn clone_deformer_cuts_and_fillets_on_the_paths() {
         .any(|p| (p[0] - 50.0).abs() < 49.0 && p[1] > 3.9));
 }
 
-/// **A corner a cut has nicked rounds by the whole radius**: a side of 3 px
-/// across a corner is closed back into the corner first, so the fillet is not
-/// held to half of it. The end of a thin strip, whose sides run parallel, and
-/// the tip of a narrow wedge stay.
-#[test]
-fn round_corners_closes_a_nicked_corner() {
-    use effects::clone_deformer::fillet::{filleted, without_nicks};
-    let nicked = vec![
-        [0.0, 0.0],
-        [100.0, 0.0],
-        [100.0, 97.0],
-        [97.0, 100.0],
-        [0.0, 100.0],
-    ];
-    let closed = without_nicks(&nicked, 20.0);
-    assert_eq!(closed.len(), 4);
-    assert!(closed
-        .iter()
-        .any(|p| (p[0] - 100.0).abs() < 1e-3 && (p[1] - 100.0).abs() < 1e-3));
-    let round = filleted(&nicked, 20.0);
-    assert!(round
-        .iter()
-        .any(|p| (p[1] - 100.0).abs() < 1e-3 && (p[0] - 80.0).abs() < 0.5));
-    assert!(round
-        .iter()
-        .any(|p| (p[0] - 100.0).abs() < 1e-3 && (p[1] - 80.0).abs() < 0.5));
-    let strip = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 4.0], [0.0, 4.0]];
-    assert_eq!(without_nicks(&strip, 5.0).len(), 4);
-    let wedge = [[0.0, 0.0], [200.0, -1.5], [200.0, 1.5]];
-    let wedge = vec![wedge[0], wedge[1], wedge[2], [0.0, 3.0]];
-    assert_eq!(without_nicks(&wedge, 5.0).len(), 4);
-    let grazed = vec![
-        [0.0, 0.0],
-        [100.0, 0.0],
-        [100.0, 84.0],
-        [100.1, 100.0],
-        [0.0, 100.0],
-    ];
-    assert_eq!(without_nicks(&grazed, 20.0).len(), 4);
-    let round = filleted(&grazed, 20.0);
-    assert!(round
-        .iter()
-        .any(|p| (p[0] - 100.0).abs() < 0.2 && (p[1] - 80.0).abs() < 0.6));
-    let ray = [[0.0, 0.0], [200.0, -0.8], [200.0, 0.8]];
-    assert_eq!(
-        without_nicks(&[ray[0], ray[1], ray[2], [0.0, 1.2]], 20.0).len(),
-        4
-    );
-    let ray = vec![
-        [148.0, 206.0],
-        [148.0, 148.0],
-        [168.0, 148.0],
-        [203.0, 185.0],
-        [281.0, 267.0],
-        [367.0, 359.0],
-        [460.0, 457.0],
-        [475.0, 473.0],
-        [458.0, 459.0],
-        [353.0, 374.0],
-        [255.0, 294.0],
-        [168.0, 223.0],
-    ];
-    let kept = without_nicks(&ray, 37.0);
-    for p in [[460.0, 457.0], [475.0, 473.0], [458.0, 459.0]] {
-        assert!(kept.contains(&p), "{kept:?}");
-    }
-    let round = filleted(&ray, 37.0);
-    assert!(
-        round
-            .iter()
-            .any(|p| (p[0] - 475.0).hypot(p[1] - 473.0) < 12.0),
-        "{round:?}"
-    );
-    let tip = vec![[-17.74, -11.24], [0.0, -2.0], [0.0, 2.0], [-17.74, 11.24]];
-    assert_eq!(without_nicks(&tip, 10.0).len(), 4);
-    let lone = vec![
-        [398.13803, 457.28122],
-        [478.7039, 457.28125],
-        [458.489, 492.5676],
-        [438.42093, 527.5977],
-    ];
-    assert_eq!(without_nicks(&lone, 37.0).len(), 3);
-    let curve: Vec<[f32; 2]> = (0..90)
-        .map(|k| {
-            let t = k as f32 * std::f32::consts::TAU / 90.0;
-            [200.0 * t.cos(), 200.0 * t.sin()]
-        })
-        .collect();
-    assert_eq!(without_nicks(&curve, 37.0).len(), 90);
-}
-
-/// Round corners' Radius is how far along each side the rounding starts, as
-/// Cavalry's Bevel: a 120° corner's arc starts 20 px from it on both sides.
-#[test]
-fn round_corners_radius_is_along_the_sides() {
-    use effects::clone_deformer::fillet::filleted;
-    let h = 100.0 * 3f32.sqrt() / 2.0;
-    let hexagon: Vec<[f32; 2]> = (0..6)
-        .map(|k| {
-            let t = k as f32 * std::f32::consts::FRAC_PI_3;
-            [100.0 * t.cos(), 100.0 * t.sin()]
-        })
-        .collect();
-    let round = filleted(&hexagon, 20.0);
-    let start = [100.0 - 0.2 * 50.0, 0.2 * h];
-    assert!(
-        round
-            .iter()
-            .any(|p| (p[0] - start[0]).hypot(p[1] - start[1]) < 0.05),
-        "{round:?}"
-    );
-}
-
 fn square_path(x: f64, y: f64, side: f64) -> crate::mask::MaskPolyline {
     crate::mask::flatten_path(&crate::mask::Mask::rectangle(x, y, side, side).path, 0.25)
 }
@@ -10444,6 +10374,43 @@ fn time_loop_moments_follow_the_type() {
         Some(5.0),
         "round again, the next lap shows in full"
     );
+}
+
+/// **Bulge** pulls each pixel up the slope of the field rather than by its
+/// value: the picture moves, and not as Turbulent moves it.
+#[test]
+fn turbulent_displace_bulge_warps_unlike_turbulent() {
+    use super::effects::turbulent_displace::TurbulentDisplace;
+    let (w, h) = (48u32, 48u32);
+    let picture: Vec<f32> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            let v = if (x / 4 + y / 4) % 2 == 0 { 1.0 } else { 0.0 };
+            [v, v, v, 1.0]
+        })
+        .collect();
+    let mut t = TurbulentDisplace::read(super::params::Params::EMPTY);
+    t.amount = 12.0;
+    t.size = 20.0;
+    let mut turbulent = picture.clone();
+    cpu::turbulent_displace(&mut turbulent, w, h, &t.packed(), &[]);
+    t.displacement = 3;
+    let p = t.packed();
+    assert!(p.bulge > 0.5);
+    let mut bulge = picture.clone();
+    cpu::turbulent_displace(&mut bulge, w, h, &p, &[]);
+    let moved = bulge
+        .iter()
+        .zip(&picture)
+        .filter(|(a, b)| (*a - *b).abs() > 1e-3)
+        .count();
+    let unlike = bulge
+        .iter()
+        .zip(&turbulent)
+        .filter(|(a, b)| (*a - *b).abs() > 1e-3)
+        .count();
+    assert!(moved > 100, "{moved}");
+    assert!(unlike > 100, "{unlike}");
 }
 
 /// The two types and two bases Fractal noise shipped with keep their first

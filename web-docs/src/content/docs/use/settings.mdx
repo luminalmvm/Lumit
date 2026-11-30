@@ -13,7 +13,10 @@ is in the **Lumit** menu.
 <Shot file="settings.png" caption="The settings window, on the Appearance page." eager/>
 
 The search box at the top of the sidebar finds a setting by its name, its section or its page, and
-lists what it finds under the page names. On the Shortcuts page it searches the shortcuts instead.
+lists what it finds under the page names. On the Shortcuts page it searches the shortcuts instead,
+by command or by key as shown.
+
+<Shot file="settings-search.webp" caption="A search for sound, with what it found listed under Timeline."/>
 
 Changes apply at once. A dot beside a setting's name marks one changed from how it shipped,
 and the same dot beside a page's name says the page holds one.
@@ -22,9 +25,13 @@ Right-click a row for **Reset** and, where there is a number, path or colour, **
 puts every setting on that page back, after asking. On **Preview and cache** it leaves the
 cache budgets as they are. **Addons** and **Account** have no **Reset page**.
 
+<Shot file="settings-row-menu.webp" caption="The Autosave page with one setting changed, and that row's right-click menu."/>
+
 The window resizes from its corner and opens where it was left.
 
 ## General
+
+<Shot file="settings-general.webp" caption="The General page: Display, Workspace, Privacy and Updates."/>
 
 - **Display**: **Language**. **Same as this machine** follows the system's. The others are
   English, العربية, Deutsch, Español, Italiano, Қазақша, Polski, Português (Brasil),
@@ -38,8 +45,8 @@ The window resizes from its corner and opens where it was left.
   in** appears once that is on, and starts Lumit in the tray when you sign in to the
   computer. **New project template**, a project that every new one starts as a copy of:
   **Choose…** picks it and **Clear** goes back to an empty project. **Panel layout ▸ Reset
-  workspace** puts the panels back in the
-  [Edit arrangement](/use/workspaces/#the-shipped-workspaces).
+  workspace** puts the preset in use back to how it shipped, or the
+  [Edit arrangement](/use/workspaces/#the-shipped-workspaces) under a workspace of your own.
 - **Privacy**: **Share anonymous telemetry**, on as shipped, shares the Lumit version and
   whether it is a nightly build, the operating system and its version, the processor type,
   the system's language, some settings, such as the style and the shortcut preset, and the
@@ -69,16 +76,20 @@ The window resizes from its corner and opens where it was left.
   [edit the open project](/use/command-line/#let-another-program-edit-the-project-open-in-lumit).
   **After Effects presets** turns a folder of `.ffx` presets into
   [Lumit presets](/panels/effects-presets/#after-effects-presets). **3D app**, the Blender
-  that opens `.blend`, USD, Alembic, PLY and STL files, with its version. Lumit finds one on
-  its own; **Choose…** picks another program and **Clear** goes back to the one found.
-- **Scripts**: **Scripts folder**, the folder **File ▸ Scripts** lists. **Choose…** picks
-  another and **Clear** goes back to Lumit's own. **Export finished**, **Project opened**
-  and **Project saved** each name a script from that folder to run after the event, or
-  **None**. See [Scripts](/use/scripts/#event-scripts).
+  that opens `.blend`, USD, Alembic, PLY and STL files and reads a scene's
+  [cameras and lights](/use/importing/#cameras-and-lights-from-blender), with its version.
+  Lumit finds one on its own; **Choose…** picks another program and **Clear** goes back to
+  the one found.
 - **Control surfaces**: **Tangent panels**, which connects to Tangent Hub, a switch for each
   MIDI input under its own name, **MIDI learn**, and a row for each learned control. With no
   MIDI input, **MIDI devices** reads **None found**. See
   [Control surfaces](/use/control-surfaces/).
+- **Scripts**: **Scripts folder**, the folder **File ▸ Scripts** lists. **Choose…** picks
+  another and **Clear** goes back to Lumit's own. **Export finished**, **Project opened**
+  and **Project saved** each name a script from that folder to run after the event, or
+  **None**. See [Scripts](/use/scripts/#event-scripts).
+
+<Shot file="settings-general-connections.webp" caption="The General page further down: Connections, Control surfaces and Scripts."/>
 
 ## Appearance
 
@@ -145,6 +156,8 @@ roles, waveforms, graph curves and layer kinds. A click on a swatch opens the co
 and the interface redraws as the colour changes. Right-click a swatch for **Copy**,
 **Paste**, which takes a hex colour from the clipboard, and **Reset**.
 
+<Shot file="customise-theme-editor.png" caption="The theme editor, on Surfaces and Text."/>
+
 - **Save** on a built-in scheme asks for a name and makes a theme of your own. On one of
   your own it updates that theme.
 - **Save a copy…** writes the colours under a new name.
@@ -157,6 +170,8 @@ The Viewer's surround is not among the colours. See [Make a theme](/make/themes/
 
 Every command and its shortcut, grouped by where it works. The defaults are listed under
 [Keyboard shortcuts](/reference/shortcuts/).
+
+<Shot file="settings-shortcuts.webp" caption="The Shortcuts page: Keymap, the Keyboard, and the top of the table."/>
 
 - Click a shortcut and press the keys to rebind it. `Esc` leaves it as it was, and
   `Backspace` or `Delete` clears it. A key another command in the same group held is taken
@@ -179,9 +194,14 @@ Every command and its shortcut, grouped by where it works. The defaults are list
 - **After Effects shortcuts ▸ Import…** reads a shortcut file saved by After Effects, the
   `.txt` in its `aeks` folder. Commands Lumit has no match for are skipped, and a command
   the file leaves out takes the After Effects preset's shortcut.
-- **Keyboard** shows which keys have a shortcut. A filled key works anywhere and an outlined
-  key works in one panel. Click **Ctrl**, **Alt** or **Shift** on it to see the keys they
-  change, and point at a key to read what it does.
+- **Keyboard** shows which keys have a shortcut, drawn as the keyboard layout in use. A
+  filled key works anywhere and an outlined key works in one panel. Click **Ctrl**, **Alt**
+  or **Shift** on it to see the keys they change, and point at a key to read what it does.
+- **Layout** sets the layout the keyboard, the table, menus and tooltips name keys by:
+  **Automatic**, **English (US)**, **English (UK)**, **German**, **French**, **Spanish**,
+  **Italian**, **Swedish**, **Swiss German** or **Russian**. **Automatic** reads the layout
+  from the system and follows a change to it, on Linux from the next key pressed in Lumit.
+  In the browser it is **English (US)**. The choice stays on this computer.
 
 **Scroll wheel** sets the key held with the wheel to zoom the Timeline, scroll it sideways,
 zoom the graph editor's values, change the dropper's sample size, and dolly a 3D view:
@@ -193,6 +213,8 @@ would clash in one panel swap keys.
 **Lumit default** or **Vegas** drags for the [Cut timeline](/use/cutting/#vegas-drags).
 
 ## Timeline
+
+<Shot file="settings-timeline.webp" caption="The Timeline page, with Editing above Panels."/>
 
 - **Editing**: whether [Retime](/use/retime/) opens to the Speed lens rather than Value
   (**Retime opens to Speed**) and whether it reads in seconds rather than as a timecode
@@ -220,12 +242,16 @@ would clash in one panel swap keys.
 
 ## Viewer
 
+<Shot file="settings-viewer.webp" caption="The Viewer page."/>
+
 - **Picture**: whether the picture is smoothed when zoomed in, and whether the tone-map
   button appears on the Viewer bar. Turning the button off turns the tone map off too.
 - **Orbit**: **Invert left and right** and **Invert up and down** turn a
   [3D view](/use/camera/#3d-views) the other way as it is dragged.
 
 ## Audio
+
+<Shot file="settings-audio.webp" caption="The Audio page."/>
 
 - **Output device**: **System default**, first in the list, follows the machine. A device
   chosen by name is used while it is connected; while it is not, Lumit plays through the
@@ -249,6 +275,8 @@ would clash in one panel swap keys.
 
 What the export dialogue opens on.
 
+<Shot file="settings-export.webp" caption="The Export page."/>
+
 - **Default preset**: an export preset, or **None**.
 - **Filename template**: the name suggested for a file. `{comp}` is the composition's name,
   `{preset}` the export preset's own file name and `{date}` the date.
@@ -258,6 +286,8 @@ What the export dialogue opens on.
   ends while Lumit is not the window in front.
 
 ## Preview and cache
+
+<Shot file="settings-preview-cache.webp" caption="The Preview and cache page: Playback, then the rendered-frame cache."/>
 
 - **Playback**: **When the machine cannot keep up** is **Every frame**, or **Adaptive**,
   which lowers the resolution to keep time. See [Preview and playback](/use/preview/).
@@ -286,10 +316,14 @@ What the export dialogue opens on.
   **Third** or **Quarter**. **Reset** starts it again at full.
 - **Cache budgets** for all three tiers: rendered frames in memory, preview frames on the
   graphics card, and frames parked on disk. Each **Budget** is typed or dragged in
-  megabytes, from 64. Each tier shows what is **In use**, with **Clear**, and clearing the
-  disk tier asks first. The disk cache's location is set here too: **Where** is **With
-  Lumit**, **Beside the project** or **A folder I choose**, and **Applies to** makes the
-  choice for **Everything** or **This project**.
+  megabytes, from 64. The graphics card's budget is held to half of the **Graphics memory**
+  budget under **Resource governor**. A higher figure can be entered, and the field and the
+  status line's meter read the figure that applies. It is not held on Windows with a
+  graphics card that shares the computer's memory, or with a card that reports no memory
+  figure. Each tier shows what is **In use**, with **Clear**, and clearing the disk tier
+  asks first. The disk cache's location is set here too: **Where** is **With Lumit**,
+  **Beside the project** or **A folder I choose**, and **Applies to** makes the choice for
+  **Everything** or **This project**.
 - **Resource governor**: how much **Graphics memory** and **Ordinary memory** is in use
   against its budget, the most held at once, and how many requests it has turned away. Under
   each is **Room to spare**, **Getting tight**, **Nearly full**, which pauses cache fill, or

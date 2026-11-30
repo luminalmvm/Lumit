@@ -1389,19 +1389,18 @@ class LumitState extends ChangeNotifier {
   }) async {
     final project = this.project;
     if (project == null) return null;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
     final comp = await showNewCompositionFrb(
       context: context,
       project: project,
       footage: footage,
       endToEnd: endToEnd,
-      asSequence: Provider.of<LumitUiState>(context, listen: false)
-          .workspace
-          .interface
-          .videoAsSequenceLayer,
-      arrival:
-          Provider.of<LumitUiState>(context, listen: false).streamsArrival,
+      asSequence: ui.workspace.interface.videoAsSequenceLayer,
+      arrival: ui.streamsArrival,
+      remembered: compSettingsFromJson(ui.workspace.lastCompSettings),
     );
     if (comp == null) return null;
+    if (footage.isEmpty) _rememberCompSettings(ui, comp);
     notifyDocumentChanged();
     return comp;
   }
@@ -1423,12 +1422,17 @@ class LumitState extends ChangeNotifier {
       context: context,
       project: project,
       nodeGraph: true,
+      remembered: compSettingsFromJson(ui.workspace.lastCompSettings),
     );
     if (comp == null) return null;
+    _rememberCompSettings(ui, comp);
     ui.setSelectedComp(comp);
     notifyDocumentChanged();
     return comp;
   }
+
+  void _rememberCompSettings(LumitUiState ui, CompositionReference comp) =>
+      ui.workspace.rememberCompSettings(compSettingsJson(comp.getSettings()));
 
   void handleChange(ScopedChange event) {
     // The item tree changed shape: the cached comp list is stale.
@@ -1440,7 +1444,10 @@ class LumitState extends ChangeNotifier {
     // that dropped the cache on every switch, every keyframe, every nudge, so
     // the next build of the comp-tab strip re-read `get_settings` for all
     // forty-eight comps in the project (docs/impl/ui-performance.md §4.5).
-    if (event.items) _compsCache = null;
+    if (event.items) {
+      _compsCache = null;
+      itemsRevision++;
+    }
 
     _onChange.add(event);
 
@@ -1457,6 +1464,7 @@ class LumitState extends ChangeNotifier {
   /// so the comp tabs cost no bridge calls per rebuild. Invalidated
   /// whenever the item tree changes.
   List<(CompositionReference, String)>? _compsCache;
+  int itemsRevision = 0;
   List<(CompositionReference, String)> comps() {
     if (_compsCache != null) return _compsCache!;
     final out = <(CompositionReference, String)>[];

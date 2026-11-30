@@ -90,6 +90,8 @@ pub struct DrawPoint {
     /// How far the size is stretched across and down, in the point's own
     /// turned frame. `[1, 1]` is unstretched.
     pub stretch: [f32; 2],
+    pub age: f32,
+    pub life: f32,
 }
 
 /// How a sprite sits on its point, the twin of
@@ -107,6 +109,7 @@ pub struct SpriteFit {
     pub uv: [f32; 2],
     /// Corner radius, px on the stamp of a point whose size is 100.
     pub corner: f32,
+    pub frames: super::sprite_atlas::SpriteFrames,
 }
 
 impl Default for SpriteFit {
@@ -116,6 +119,7 @@ impl Default for SpriteFit {
             anchor: [0.5; 2],
             uv: [1.0; 2],
             corner: 0.0,
+            frames: Default::default(),
         }
     }
 }
@@ -459,6 +463,8 @@ impl FxEngine {
             let half = |v: f32| u32::from(half::f16::from_f32(v).to_bits());
             words[region(10) + i * 2] = half(pt.colour[0]) | (half(pt.colour[1]) << 16);
             words[region(10) + i * 2 + 1] = half(pt.colour[2]) | (half(pt.colour[3]) << 16);
+            words[region(6) + i] = pt.age.to_bits();
+            words[region(7) + i] = pt.life.to_bits();
             words[region(12) + i * 2] = pt.id;
             // Stored as the amount past 1, so a region nobody wrote reads as
             // unstretched. Particulate's own pass never writes it.
@@ -476,8 +482,12 @@ impl FxEngine {
         (u.probe_w, u.probe_h) = probe.unwrap_or((0, 0));
         u.target_w = w as f32;
         u.target_h = h as f32;
-        u.sprite_w = op.sprite.map_or(1.0, |s| s.width() as f32);
-        u.sprite_h = op.sprite.map_or(1.0, |s| s.height() as f32);
+        u.sprite_w = op.sprite.map_or(1.0, |s| s.width() as f32) / fit.frames.cols() as f32;
+        u.sprite_h = op.sprite.map_or(1.0, |s| s.height() as f32) / fit.frames.rows() as f32;
+        u.sprite_time = fit.frames.time;
+        u.sprite_count = fit.frames.count;
+        u.sprite_cols = fit.frames.cols();
+        u.sprite_rate = fit.frames.rate;
         u.proj0 = proj[0];
         u.proj1 = proj[1];
         u.proj2 = proj[2];

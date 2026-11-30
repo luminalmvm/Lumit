@@ -22,8 +22,7 @@ A drag is one stroke, and a click is a single dab. The ring round the pointer is
 of the mark. `Escape` abandons a stroke in progress, and `Backspace` removes the layer's
 last stroke.
 
-With no layer selected nothing is painted, and the status line reads **Select a layer to
-paint on**.
+With no layer selected nothing is painted, and the status line reads **No layer selected**.
 
 ## Tool options
 
@@ -43,7 +42,9 @@ These appear on the toolbar while a paint tool is armed, and set the next stroke
 `Alt`-click sets the point copied from, marked on the picture with a cross, and the
 status line reads **Clone source set**. The source keeps its distance from the brush
 through a stroke. With no source set, a stroke is refused and the status line reads
-**Alt-click to set the clone source first**.
+**No clone source set**.
+
+<Shot file="paint-clone-source.webp" caption="The Clone stamp armed, with a cross on the source and the ring at the pointer." />
 
 A clone copies the layer's picture as it was before any paint. Where the source falls off
 the layer, nothing is copied.

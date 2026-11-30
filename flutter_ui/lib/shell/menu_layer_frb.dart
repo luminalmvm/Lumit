@@ -438,7 +438,8 @@ Map<BridgeTransformProp, double> freshTransform(
           .boundsOf(entry,
               compSize: comp.getSize(),
               revision: ui.model.heldRevision,
-              t: ui.playheadFrame.value / ui.model.heldFps)
+              t: ui.playheadFrame.value / ui.model.heldFps,
+              frame: ui.playheadFrame.value)
           .center(Offset.zero)
       : Offset.zero;
   return {
@@ -555,7 +556,8 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                     .boundsOf(entry,
                         compSize: comp.getSize(),
                         revision: ui.model.heldRevision,
-                        t: frame / ui.model.heldFps)
+                        t: frame / ui.model.heldFps,
+                        frame: frame)
                     .center(Offset.zero);
                 final position = panBehindPosition(
                   oldAnchor: Offset(still(tf.anchorX), still(tf.anchorY)),
@@ -600,6 +602,7 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
     MenuEntry.divider(),
     ...fitRows(app, ui),
     MenuEntry.submenu(l10n.transformOrient, _orientRows(app, ui)),
+    _curvedPathRow(app, ui),
     MenuEntry.divider(),
     ...axisModeRows(app, ui),
   ];
@@ -629,6 +632,22 @@ List<MenuEntry> _orientRows(LumitState app, LumitUiState ui) {
         checked: first?.info.transform.orient == orient,
       ),
   ];
+}
+
+/// Layer ▸ Transform ▸ Curved motion path, for the selection. It reads as the
+/// first selected layer has it, and sets them all the other way.
+MenuEntry _curvedPathRow(LumitState app, LumitUiState ui) {
+  final curved =
+      selectedEntries(ui).firstOrNull?.info.transform.curvedPath ?? false;
+  return MenuEntry(
+    l10n.transformCurvedPath,
+    onSelection(app, ui, (e) {
+      if (e.info.transform.curvedPath == curved) {
+        e.layer.setCurvedPath(curved: !curved);
+      }
+    }),
+    checked: curved,
+  );
 }
 
 /// The three pairs, each offering to separate its axes or put them back

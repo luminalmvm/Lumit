@@ -61,13 +61,21 @@ impl GradeGroup {
 /// to a group's effects changes the picture and the frame's name together.
 #[must_use]
 pub fn worn_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    let worn = crate::sequence::worn_at(layer, lt);
+    let worn = crate::sequence::worn_at(doc, layer, lt);
     let drawn = worn.as_ref().unwrap_or(layer);
     if !drawn.effects.iter().any(is_reference) {
         return worn;
     }
-    let mut effects = Vec::with_capacity(drawn.effects.len());
-    for e in &drawn.effects {
+    let effects = expanded(doc, &drawn.effects, drawn.start_offset.0);
+    let mut worn = worn.unwrap_or_else(|| layer.clone());
+    worn.effects = effects;
+    Some(worn)
+}
+
+#[must_use]
+pub fn expanded(doc: &Document, stack: &[EffectInstance], start: Rational) -> Vec<EffectInstance> {
+    let mut effects = Vec::with_capacity(stack.len());
+    for e in stack {
         if !is_reference(e) {
             effects.push(e.clone());
             continue;
@@ -79,14 +87,12 @@ pub fn worn_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
             continue;
         }
         let mut list = g.part(part_of(e)).to_vec();
-        if let Ok(back) = Rational::ZERO.checked_sub(drawn.start_offset.0) {
+        if let Ok(back) = Rational::ZERO.checked_sub(start) {
             crate::preset::shift_keys(&mut list, back);
         }
         effects.extend(list);
     }
-    let mut worn = worn.unwrap_or_else(|| layer.clone());
-    worn.effects = effects;
-    Some(worn)
+    effects
 }
 
 #[must_use]

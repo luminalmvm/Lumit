@@ -73,7 +73,10 @@ pub mod split;
 pub mod walk;
 pub mod wiggle;
 
-const EVAL_BUDGET: u32 = 4096;
+mod arena_pool;
+use arena_pool::ArenaPool;
+
+const EVAL_BUDGET: u32 = 1 << 16;
 
 /// How deep the walk may recurse, so a very long chain cannot overflow the
 /// stack before the budget notices.
@@ -626,39 +629,6 @@ pub fn temporal_window(graph: &LayerGraph, lt: f64, context: Arc<ExpressionConte
     widest
 }
 
-#[derive(Default)]
-struct ArenaPool {
-    arenas: Vec<ResolvedStack>,
-    #[cfg(test)]
-    allocations: usize,
-    #[cfg(test)]
-    reuses: usize,
-    #[cfg(test)]
-    high_water: usize,
-}
-
-impl ArenaPool {
-    #[cfg(test)]
-    fn checked_out(&mut self, reused: bool) {
-        if reused {
-            self.reuses += 1;
-        } else {
-            self.allocations += 1;
-        }
-    }
-
-    #[cfg(not(test))]
-    fn checked_out(&mut self, _reused: bool) {}
-
-    #[cfg(test)]
-    fn returned(&mut self) {
-        self.high_water = self.high_water.max(self.arenas.len());
-    }
-
-    #[cfg(not(test))]
-    fn returned(&mut self) {}
-}
-
 struct Eval<'a> {
     graph: &'a LayerGraph,
     context: Arc<ExpressionContext>,
@@ -763,11 +733,7 @@ impl Eval<'_> {
         }
     }
 
-    fn output(&self, node: Uuid, port: &str, t: f64, depth: u32) -> Option<Value> {
-        if depth >= MAX_DEPTH || self.budget.get() == 0 {
-            return None;
-        }
-        self.budget.set(self.budget.get() - 1);
+    fn computed(&self, node: Uuid, port: &str, t: f64, depth: u32) -> Option<Value> {
         let inst = self.graph.node(node)?;
         // Bypass (the `B` badge, §1.4) is the ordinary `enabled` flag: a
         // bypassed driver carries nothing, and every socket it fed falls back
@@ -888,6 +854,7 @@ impl Eval<'_> {
             return None;
         }
         let def = super::catalogue::BUILTIN_DEFS.get(&inst.effect.match_name)?;
+        let wired = self.wires_into(effect, t, 0);
         self.with_arena(|bag| {
             resolve_into_arena(
                 def,
@@ -899,7 +866,7 @@ impl Eval<'_> {
                 &MarkerContext::NONE,
                 bag,
                 self.context.clone(),
-                &ResolvedDrivers::default(),
+                &wired,
             );
             let fx = bag.get(0)?;
             let cx = DriverCx {
@@ -2178,6 +2145,7 @@ mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -2474,8 +2442,8 @@ mod tests {
             point: None,
             cloud: None,
         };
-        for _ in 0..64 {
-            assert!(ev.output(remap.id, "value", 0.0, 0).is_some());
+        for i in 0..64 {
+            assert!(ev.output(remap.id, "value", f64::from(i), 0).is_some());
         }
         let _: Option<()> = ev.with_arena(|_| None);
         let pool = ev.arenas.borrow();
@@ -2671,6 +2639,7 @@ mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -2855,11 +2824,10 @@ mod tests {
             expression::add_input(&mut e);
         }
         for (id, value) in [("input_1", 2.0), ("input_3", 4.0)] {
-            e.params.push(crate::model::EffectParam {
-                id: id.to_owned(),
-                value: EffectValue::Float(crate::anim::Property::fixed(value)),
-                extra: serde_json::Map::new(),
-            });
+            e.params.push(crate::model::EffectParam::new(
+                id,
+                EffectValue::Float(crate::anim::Property::fixed(value)),
+            ));
         }
         let mut three = inst("math");
         set(&mut three, "a", 3.0);

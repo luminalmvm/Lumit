@@ -1,5 +1,6 @@
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeSelectorKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -13,6 +14,7 @@ import 'model_fold_rows.dart';
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
+import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar;
 
 /// A value drag in flight **in the layer area**, published for the graph pane to
 /// draw.
@@ -134,6 +136,15 @@ class GraphChannel {
   final int animator;
   final TextAnimatorValue? animatorValue;
 
+  /// Which of the animator's selectors a selector's number is on.
+  final int animatorSelector;
+
+  /// For a Stagger's Amount: how many seconds after the first each unit of
+  /// the words starts, so the graph editor draws every unit's copy of the
+  /// curve, faint, and the cascade's spread can be seen. Empty for any other
+  /// channel.
+  final List<double> staggerCopies;
+
   /// Set for one of a shape item's numbers: the item, which number, and
   /// which gradient stop when it is a stop's. A modifier entry's number
   /// names the modifier instead.
@@ -156,6 +167,8 @@ class GraphChannel {
   bool get isShapePath => shapeValue == ShapeValue.path;
 
   bool get isPath => isMaskPath || isShapePath;
+
+  bool get isSeed => param?.kind is BridgeParamKind_Seed;
 
   /// The row an expression on this channel sits on, so it reads its own
   /// number of a point. Null for a channel that is neither a transform
@@ -187,6 +200,8 @@ class GraphChannel {
     this.maskVertex = -1,
     this.animator = -1,
     this.animatorValue,
+    this.animatorSelector = 0,
+    this.staggerCopies = const [],
     this.shape,
     this.shapeModifier,
     this.shapeValue,
@@ -234,7 +249,9 @@ class GraphChannel {
   double drawnValueAt(List<BridgeKeyframe> keys, double t) =>
       clampToBounds(evaluateKeys(keys, t));
 
-  List<BridgeKeyframe> get keys => keysOf(scalar);
+  /// Its keys: the curve's, or those kept under its expression, which every
+  /// key command edits as it does a curve's ([keptUnderExpression]).
+  List<BridgeKeyframe> get keys => keysOfScalar(scalar) ?? const [];
   bool get isStatic => scalar is BridgeScalar_Static;
   double get staticValue => switch (scalar) {
         BridgeScalar_Static(:final field0) => field0,
@@ -315,8 +332,10 @@ List<GraphChannel> graphChannels({
         // is drawn and edited; the partner follows every write at the ratio
         // the pair holds ([withLinkedPartners]).
         final axes = group.isLinked ? group.axes.sublist(0, 1) : group.axes;
-        final rowKeys = rowKeysOf(
-            [for (final axis in group.axes) read(entry.info.transform, axis.prop)]);
+        final rowKeys = rowKeysOf([
+          for (final axis in group.axes)
+            asKeyed(read(entry.info.transform, axis.prop))
+        ]);
         for (final axis in axes) {
           out.add(GraphChannel(
             path: path,
@@ -427,7 +446,8 @@ List<GraphChannel> graphChannels({
           for (final v in fx.values) {
             if (v.id != param.id) continue;
             switch (v.value) {
-              case BridgeEffectValue_Float(:final field0):
+              case BridgeEffectValue_Float(:final field0) ||
+                    BridgeEffectValue_Seed(:final field0):
                 scalar = field0;
               case BridgeEffectValue_Colour(:final field0):
                 parts = [field0.r, field0.g, field0.b, field0.a];
@@ -450,7 +470,7 @@ List<GraphChannel> graphChannels({
                 colourIndex: out.length,
                 scalar: parts[i],
                 entry: entry,
-                rowKeys: rowKeysOf(parts),
+                rowKeys: rowKeysOf(parts.map(asKeyed)),
                 effect: fx,
                 param: param,
                 component: i,
@@ -484,23 +504,46 @@ List<GraphChannel> graphChannels({
       final slash = rest.indexOf('/');
       if (slash <= 0) continue;
       final index = int.tryParse(rest.substring(0, slash));
-      final valueName = rest.substring(slash + 1);
+      var valueName = rest.substring(slash + 1);
       if (index == null || index >= entry.info.textAnimators.length) continue;
+      // A later selector's numbers sit under `s<k>/`.
+      var selector = 0;
+      if (RegExp(r'^s(\d+)/').firstMatch(valueName) case final m?) {
+        selector = int.parse(m.group(1)!);
+        valueName = valueName.substring(m.end);
+      }
       final value = TextAnimatorValue.values
           .where((v) => v.name == valueName)
           .firstOrNull;
       if (value == null) continue;
       final animator = entry.info.textAnimators[index];
+      if (selector >= selectorCount(animator)) continue;
+      final s = selectorAt(animator, selector);
+      var copies = const <double>[];
+      if (value == TextAnimatorValue.staggerAmount &&
+          s.kind == BridgeSelectorKind.stagger) {
+        try {
+          final text = entry.layer.getText()?.text ?? '';
+          copies = staggerOffsets(s, unitCount(text, s.basis), 0)
+              .where((o) => o > 0)
+              .take(60)
+              .toList();
+        } catch (_) {
+          // The layer went away; no copies to draw.
+        }
+      }
       out.add(GraphChannel(
         path: path,
         id: path,
         label: '${entry.info.name} · ${animator.name} · '
             '${textAnimatorValueLabel(value, animator)}',
         colourIndex: out.length,
-        scalar: textAnimatorScalarOf(animator, value),
+        scalar: textAnimatorScalarOf(animator, value, selector: selector),
         entry: entry,
         animator: index,
         animatorValue: value,
+        animatorSelector: selector,
+        staggerCopies: copies,
       ));
       continue;
     }
@@ -541,13 +584,14 @@ List<GraphChannel> graphChannels({
               path: path,
               id: '$path#$channel',
               label: '${entry.info.name} · ${item.name} · '
-                  '${shapeValueLabel(value)} $letter',
+                  '${shapeValueLabel(value, stop: stop)} $letter',
               colourIndex: out.length,
-              scalar: shapeScalarOf(item, value, stop: channel),
+              scalar: shapeScalarOf(item, value,
+                  stop: shapeSlot(value, stop, channel)),
               entry: entry,
               shape: item,
               shapeValue: value,
-              shapeStop: channel,
+              shapeStop: shapeSlot(value, stop, channel),
             ));
           }
           break;

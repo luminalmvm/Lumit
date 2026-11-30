@@ -24,11 +24,13 @@
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
 use crate::source::SourceProbes;
-use lumit_core::fx::temporal::FlowWant;
+use lumit_core::fx::temporal::{flow_fields_on, FlowWant};
 use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
 use uuid::Uuid;
+pub(crate) mod comp_clips;
 mod media_source;
+pub(crate) mod puppet_reference;
 mod synthesis_key;
 
 /// While the user is actively scrubbing or dragging, footage decodes at most
@@ -193,6 +195,7 @@ pub type HeldNested<'a> = &'a dyn Fn(
     &Composition,
     f64,
     Option<&lumit_core::model::EffectInstance>,
+    &[f32],
 ) -> bool;
 
 pub struct PlanContext<'a> {
@@ -214,6 +217,9 @@ pub struct PlanContext<'a> {
     /// yes to until the frame is realised (`FxCache::pin_nested`), or a yes
     /// here becomes a nested comp realised from no pixels.
     pub held: Option<HeldNested<'a>>,
+    pub(crate) seen_through: Option<crate::build::raster_scale::Seen>,
+    pub(crate) magnified: f32,
+    pub(crate) chain: &'a [f32],
 }
 
 /// The neighbour frames a Precomp or adjustment layer's stack reads at layer
@@ -223,17 +229,17 @@ pub struct PlanContext<'a> {
 /// fetches is the footage the other draws. Empty for a stack that reads only
 /// its own frame.
 ///
-/// The second half of each entry is the flow offset a field measured against
-/// that picture is filed under and how it is wanted, `None` when nothing
-/// measures it. On the frame before a cut (`crosses`, asked per offset) Motion
-/// blur is measured a frame back and filed under its own `1`, so the next shot
-/// is never read as motion.
+/// The second half of each entry is the key each field measured against that
+/// picture is filed under and how it is wanted, empty when nothing measures
+/// it. On the frame before a cut (`crosses`, asked per offset) Motion blur is
+/// measured a frame back and filed as its own `1` turned round, so the next
+/// shot is never read as motion.
 pub(crate) fn rebuild_offsets(
     layer: &lumit_core::model::Layer,
     lt: f64,
     comp_dt: f64,
     crosses: impl Fn(i32) -> bool,
-) -> Vec<(i32, Option<(i32, FlowWant)>)> {
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
     let fx_on = layer.switches.fx;
     let flow = lumit_core::fx::temporal::stack_flow_sides_wanted(&layer.effects, fx_on, crosses);
     let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
@@ -251,10 +257,7 @@ pub(crate) fn rebuild_offsets(
     offsets.dedup();
     offsets
         .into_iter()
-        .map(|o| {
-            let measure = flow.iter().find(|&&(_, side, _)| side == o);
-            (o, measure.map(|&(f, _, want)| (f, want)))
-        })
+        .map(|o| (o, flow_fields_on(&flow, o)))
         .collect()
 }
 
@@ -283,6 +286,16 @@ fn clone_moments_of(
             .into_iter()
             .filter(|(_, at)| at.to_bits() != t.to_bits())
             .collect();
+    }
+    if e.effect.match_name == "particulate" {
+        return lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt)
+            .map_or_else(Vec::new, |plan| {
+                plan.times
+                    .into_iter()
+                    .filter(|at| at.to_bits() != t.to_bits())
+                    .map(|at| (plan.layer, at))
+                    .collect()
+            });
     }
     if e.effect.match_name != "clone_to_points" {
         return Vec::new();
@@ -357,6 +370,7 @@ pub fn collect_comp_jobs(
         quality,
         probes,
         held,
+        ..
     } = *ctx;
     // **A node graph composition** (docs/impl/node-graph-comp.md §2.1). It has
     // no layers, so the walk below would find nothing: what it has is Read
@@ -367,6 +381,13 @@ pub fn collect_comp_jobs(
         collect_graph_jobs(ctx, comp, graph, t, moments, jobs, visited, false);
         return;
     }
+    let seen = held.and(shared).map(|shared| {
+        ctx.seen_through.filter(|_| spliced).unwrap_or_else(|| {
+            crate::build::raster_scale::Seen::own(crate::track::camera_pose(shared, comp, t), comp)
+                .magnified(ctx.magnified)
+        })
+    });
+    let mut read_in: Vec<Uuid> = Vec::new();
     let in_span =
         |l: &lumit_core::model::Layer| t >= l.in_point.0.to_f64() && t < l.out_point.0.to_f64();
     // Occlusion cull (docs/06 §1.1): the layers under a full-frame
@@ -489,11 +510,10 @@ pub fn collect_comp_jobs(
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
-    let graph_moments = |l: &lumit_core::model::Layer| -> Vec<f64> {
-        clone_moments
+    let graph_moments = |idx: usize, l: &lumit_core::model::Layer| -> Vec<f64> {
+        layer_moments[idx]
             .iter()
-            .filter(|(id, _)| *id == l.id)
-            .map(|(_, tau)| lumit_core::time::layer_time(*tau, l.start_offset.0))
+            .map(|tau| lumit_core::time::layer_time(*tau, l.start_offset.0))
             .collect()
     };
     for (idx, l) in comp.layers.iter().enumerate() {
@@ -505,7 +525,7 @@ pub fn collect_comp_jobs(
             continue;
         }
         // As the build draws it, so a layer a clip's effect reads is decoded.
-        let worn = lumit_core::grade::groups::worn_at(
+        let worn = lumit_core::sequence::transition::read_at(
             doc,
             l,
             lumit_core::time::layer_time(t, l.start_offset.0),
@@ -528,6 +548,7 @@ pub fn collect_comp_jobs(
                 wanted.push(l.id);
             }
             if let Some(m) = &l.matte {
+                read_in.push(m.layer);
                 if !wanted.contains(&m.layer) {
                     wanted.push(m.layer);
                 }
@@ -539,6 +560,7 @@ pub fn collect_comp_jobs(
             for e in lumit_core::model_material::and_effects(l).filter(|e| e.enabled) {
                 for p in &e.params {
                     if let lumit_core::model::EffectValue::Layer(Some(id)) = p.value {
+                        read_in.push(id);
                         if !wanted.contains(&id) {
                             wanted.push(id);
                         }
@@ -560,7 +582,7 @@ pub fn collect_comp_jobs(
                     lumit_core::time::layer_time(t, l.start_offset.0),
                     l.start_offset.0,
                 );
-                nested_graph_jobs(ctx, e, lt, &graph_moments(l), jobs, visited);
+                nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
             }
         }
     }
@@ -578,7 +600,7 @@ pub fn collect_comp_jobs(
         }
         let lt = lumit_core::time::layer_time(t, l.start_offset.0);
         for e in l.effects.iter().filter(|e| e.enabled) {
-            nested_graph_jobs(ctx, e, lt, &graph_moments(l), jobs, visited);
+            nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
         }
     }
     // **And the same effect on a live group's header** (docs/impl/
@@ -612,7 +634,7 @@ pub fn collect_comp_jobs(
         let lt = lumit_core::time::layer_time(sample_times[idx], layer.start_offset.0);
         // As the build draws it, so a clip's temporal effect is planned its
         // neighbours.
-        let worn = lumit_core::grade::groups::worn_at(doc, layer, lt);
+        let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         let layer = worn.as_ref().unwrap_or(layer);
         match &layer.kind {
             // No footage source to decode (an adjustment layer processes
@@ -629,12 +651,13 @@ pub fn collect_comp_jobs(
             LayerKind::Sequence { clips } => {
                 let flow_neighbours =
                     lumit_core::fx::temporal::stack_flow_wants(&layer.effects, layer.switches.fx);
+                use lumit_core::retime::Interpolation;
                 use lumit_core::sequence::{Clip, ClipSource, Shown};
                 // The job for one clip at layer time `lt`, alone (a clip
-                // whose source is a comp has no job). `whole` asks for
-                // one real frame of it, the way a neighbour is picked: no
-                // blend partner and no flow.
-                let footage_job = |clip: &Clip, lt: f64, whole: bool| -> Option<CompJob> {
+                // whose source is a comp has no job). `pick` stands in for
+                // the clip's policy: Nearest is one real frame, as a neighbour
+                // is picked, and Blend the pair a shutter moment falls between.
+                let footage_job = |clip: &Clip, lt: f64, pick: Option<&Interpolation>| {
                     let ClipSource::Footage(item) = clip.source else {
                         return None;
                     };
@@ -644,22 +667,20 @@ pub fn collect_comp_jobs(
                     // them (always the original's — see `effective_media`).
                     let (media, probe) = crate::source::effective_media(doc, probes, item)?;
                     let (fps, nat_w, nat_h, src_frames) = probe.video()?;
-                    use lumit_core::retime::Interpolation;
-                    let clip = (!whole).then_some(clip);
+                    let interpolation = pick.unwrap_or(&clip.interpolation);
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
                     let comp_fps = comp.frame_rate.fps();
-                    let flow = match clip.map(|c| (&c.interpolation, c.retime.as_ref())) {
-                        Some((Interpolation::Flow(p), retime)) => {
+                    let flow = match interpolation {
+                        Interpolation::Flow(p) => {
+                            let retime = clip.retime.as_ref();
                             let speed = lumit_core::retime::property_speed_at(retime, lt);
                             p.engages(p.read_fps_at(lt, fps), comp_fps, speed)
                                 .then(|| p.clone())
                         }
                         _ => None,
                     };
-                    let blend_on =
-                        matches!(clip.map(|c| &c.interpolation), Some(Interpolation::Blend))
-                            || flow.is_some();
+                    let blend_on = matches!(interpolation, Interpolation::Blend) || flow.is_some();
                     let sample_fps = flow.as_ref().and_then(|p| p.input_fps_at(lt));
                     // Flow decodes natively, and so does a layer whose stack
                     // measures motion, as a Footage layer's does.
@@ -706,11 +727,11 @@ pub fn collect_comp_jobs(
                 // clip's job and nothing more. Inside a fade the job carries
                 // its gain, and inside a dissolve the incoming clip's job
                 // carries the gain and the outgoing clip's job under it.
-                let shown_job = |shown: Shown<'_>, lt: f64, whole: bool| -> Option<CompJob> {
+                let shown_job = |shown: Shown<'_>, lt: f64, pick: Option<&Interpolation>| {
                     match shown {
                         Shown::Nothing => None,
                         Shown::One { clip, gain } => {
-                            let mut job = footage_job(clip, lt, whole)?;
+                            let mut job = footage_job(clip, lt, pick)?;
                             if gain < 1.0 {
                                 job.cuts.push(Cut::Under(gain, None));
                             }
@@ -723,102 +744,67 @@ pub fn collect_comp_jobs(
                         Shown::Two {
                             outgoing, incoming, ..
                         } if plays_comp(outgoing) || plays_comp(incoming) => {
-                            footage_job(incoming, lt, whole)
-                                .or_else(|| footage_job(outgoing, lt, whole))
+                            footage_job(incoming, lt, pick)
+                                .or_else(|| footage_job(outgoing, lt, pick))
                         }
                         Shown::Two {
-                            outgoing,
-                            incoming,
-                            gain,
-                            ..
+                            outgoing, incoming, ..
                         } => {
-                            let under = footage_job(outgoing, lt, whole);
+                            let under = footage_job(outgoing, lt, pick);
                             // An incoming clip with no picture of its own
                             // leaves the outgoing one as it is.
-                            let Some(mut job) = footage_job(incoming, lt, whole) else {
+                            let Some(mut job) = footage_job(incoming, lt, pick) else {
                                 return under;
                             };
-                            job.cuts.push(under_incoming(incoming, whole, gain, under));
+                            let one = pick.is_some();
+                            job.cuts
+                                .push(under_incoming((doc, layer), shown, one, under));
                             Some(job)
                         }
                     }
                 };
-                let clip_job = |lt: f64, whole: bool| {
-                    shown_job(lumit_core::sequence::shown_at(clips, lt), lt, whole)
+                let clip_job = |lt: f64, pick: Option<&Interpolation>| {
+                    shown_job(lumit_core::sequence::shown_at(clips, lt), lt, pick)
                 };
+                let whole = Some(&Interpolation::Nearest);
+                let lt_of = |tau: f64| lumit_core::time::layer_time(tau, layer.start_offset.0);
+                // The other moments it is drawn at: the shutter's, picked as Blend picks,
+                // and those a temporal effect above rebuilds it at, unless Posterize-held.
+                let shutter = shutter_offsets[idx].iter().map(|&off| {
+                    let tau = sample_times[idx] + off * comp_dt;
+                    (off, tau, Some(&Interpolation::Blend))
+                });
+                let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
+                let moments: Vec<_> = shutter
+                    .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
+                    .collect();
                 let shown = lumit_core::sequence::shown_at(clips, lt);
-                let (first, second) = match shown {
-                    Shown::Nothing => (None, None),
-                    Shown::One { clip, .. } => (Some(clip), None),
+                let showing = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
+                    Shown::Nothing => [None, None],
+                    Shown::One { clip, .. } => [Some(clip), None],
                     Shown::Two {
                         outgoing, incoming, ..
-                    } => (Some(outgoing), Some(incoming)),
+                    } => [Some(outgoing), Some(incoming)],
                 };
-                for clip in first.into_iter().chain(second) {
-                    let ClipSource::Comp(nested_id) = clip.source else {
-                        continue;
-                    };
-                    // A clip that is a copy of a graphics template is planned
-                    // in the document its values make, so a picture it puts in
-                    // the template is the one fetched.
-                    let placed = shared.and_then(|shared| {
-                        lumit_core::template::placed::for_clip(
-                            shared,
-                            comp,
-                            layer,
-                            clip,
-                            lt,
-                            sample_times[idx],
-                        )
-                    });
-                    let within = placed.as_ref().map(|placed| PlanContext {
-                        doc: placed,
-                        shared: Some(placed),
-                        quality,
-                        probes,
-                        held,
-                    });
-                    let (ctx, doc) = match (&within, &placed) {
-                        (Some(within), Some(placed)) => (within, &**placed),
-                        _ => (ctx, doc),
-                    };
-                    // A multicam clip decodes its angle and no other.
-                    let Some(nested) = lumit_core::multicam::nested_for(doc, clip)
-                        .filter(|_| !visited.contains(&nested_id))
-                    else {
-                        continue;
-                    };
-                    let nested = nested.as_ref();
-                    let st = clip.nested_time(nested, lt);
-                    if sample_times[idx] == t
-                        && held
-                            .zip(placed.as_ref().or(shared))
-                            .is_some_and(|(held, read)| held(read, nested, st, None))
-                    {
-                        continue;
+                let taus: Vec<f64> = moments.iter().map(|&(_, tau, _)| tau).collect();
+                let at_moments = taus.iter().flat_map(|&tau| showing(lt_of(tau)));
+                let mut planned = Vec::new();
+                for clip in showing(lt).into_iter().chain(at_moments).flatten() {
+                    if !planned.contains(&clip.id) {
+                        planned.push(clip.id);
+                        let times = (t, sample_times[idx], comp_dt);
+                        comp_clips::plan(ctx, comp, layer, clip, times, &taus, jobs, visited);
                     }
-                    visited.push(nested_id);
-                    collect_comp_jobs(ctx, nested, st, &[], jobs, visited, false);
-                    visited.pop();
                 }
-                let live = shown_job(shown, lt, false);
-                let in_gap = matches!(shown, Shown::Nothing);
-                // A layer in a gap now may show a clip at a moment a temporal
-                // effect above builds it again at, and a job is the only
-                // thing a clip's pixels travel in. So the first such clip
-                // stands as the job, and the frame's own moment is filed as
-                // the gap it is, which is how the builder knows to draw
-                // nothing here.
+                let live = shown_job(shown, lt, None);
+                let in_gap = live.is_none();
+                // A layer with no footage now may show a clip at one of those
+                // moments, and a job is the only thing its pixels travel in. So
+                // the first such clip stands as the job, and the frame's own
+                // moment is filed as a gap, so the builder draws no footage here.
                 let stand_in = || {
-                    // A Posterize-held layer keeps what it holds.
-                    let held = sample_times[idx] != t;
-                    let mut moments = layer_moments[idx].iter().filter(|_| in_gap && !held);
-                    moments.find_map(|&tau| {
-                        clip_job(
-                            lumit_core::time::layer_time(tau, layer.start_offset.0),
-                            true,
-                        )
-                    })
+                    let mut moments = moments.iter().filter(|_| in_gap);
+                    moments.find_map(|&(_, tau, pick)| clip_job(lt_of(tau), pick))
                 };
                 let Some(mut job) = live.or_else(stand_in) else {
                     continue;
@@ -847,7 +833,7 @@ pub fn collect_comp_jobs(
                     );
                     for o in window.into_iter().filter(|&o| o != 0) {
                         let at = lumit_core::time::frames_on(lt, o, comp_dt);
-                        match clip_job(at, true) {
+                        match clip_job(at, whole) {
                             Some(n) if n.item == job.item && n.cuts.is_empty() && !other(at) => {
                                 job.temporal.push((o, n.source_frame));
                             }
@@ -857,18 +843,14 @@ pub fn collect_comp_jobs(
                     }
                     job.flow_neighbours = flow_neighbours.clone();
                 }
-                // And the layer at each moment a temporal effect above builds
-                // it again at: the clip live then, or nothing in a gap. A
-                // Posterize-held clip stays held.
-                if sample_times[idx] == t {
-                    for &tau in &layer_moments[idx] {
-                        let offset = moment_offset(tau, t, comp_dt);
-                        let at = offset.to_bits();
-                        let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == at);
-                        if offset != 0.0 && !job.cuts.iter().any(filed) {
-                            let lt = lumit_core::time::layer_time(tau, layer.start_offset.0);
-                            job.cuts.push(Cut::Moment(offset, clip_job(lt, true)));
-                        }
+                // And the layer at each of those moments: the clip live then,
+                // or nothing in a gap.
+                for &(offset, tau, pick) in &moments {
+                    let at = offset.to_bits();
+                    let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == at);
+                    if offset != 0.0 && !job.cuts.iter().any(filed) {
+                        job.cuts
+                            .push(Cut::Moment(offset, clip_job(lt_of(tau), pick)));
                     }
                 }
                 jobs.push(job);
@@ -894,9 +876,7 @@ pub fn collect_comp_jobs(
                     let within = placed.as_ref().map(|placed| PlanContext {
                         doc: placed,
                         shared: Some(placed),
-                        quality,
-                        probes,
-                        held,
+                        ..*ctx
                     });
                     let (ctx, doc, nested) = match (&within, &placed) {
                         (Some(within), Some(placed)) => {
@@ -944,6 +924,8 @@ pub fn collect_comp_jobs(
                             )
                         };
                         nested_moments.extend(layer_moments[idx].iter().map(|&tau| nested_at(tau)));
+                        let shutter = shutter_offsets[idx].iter();
+                        nested_moments.extend(shutter.map(|off| nested_at(t + off * comp_dt)));
                         if !collapsed && !layer.is_adjustment() {
                             let crosses = |o| {
                                 lumit_core::fx::temporal::cut_between(
@@ -960,12 +942,44 @@ pub fn collect_comp_jobs(
                         }
                     }
                     nested_moments.extend(pair.map(|(_, b, _)| b));
+                    let mut inner = PlanContext { ..*ctx };
+                    let mut relative = None;
+                    if let Some((seen, shared)) = seen.zip(shared) {
+                        let context =
+                            std::sync::Arc::new(lumit_core::expression::ExpressionContext {
+                                document: std::sync::Arc::clone(shared),
+                                comp: Some(comp.id),
+                                layer: Some(layer.id),
+                                comp_time: t,
+                                current_depth: 0,
+                                inputs: None,
+                            });
+                        let world = crate::placement::world_placement(comp, layer, t, context);
+                        let three_d = layer.switches.three_d;
+                        if collapsed {
+                            inner.seen_through = Some(seen.within(world, three_d));
+                        } else {
+                            let (k, gain) = seen.nested(world, three_d, nested);
+                            if (k, gain) != (1.0, ctx.magnified)
+                                && (!live || read_in.contains(&layer.id))
+                            {
+                                inner.held = None;
+                            }
+                            (relative, inner.magnified) = (Some(k), gain);
+                        }
+                    }
+                    let chain: Vec<f32> = ctx.chain.iter().copied().chain(relative).collect();
+                    let inner = PlanContext {
+                        chain: &chain,
+                        ..inner
+                    };
                     // A rebuild at another moment is made from pixels, so a
                     // held frame only saves the decodes when there is none.
                     if live
                         && !collapsed
                         && nested_moments.is_empty()
-                        && held
+                        && inner
+                            .held
                             .zip(placed.as_ref().or(shared))
                             .is_some_and(|(held, read)| {
                                 // A template's copy is named by its document
@@ -973,13 +987,21 @@ pub fn collect_comp_jobs(
                                 let inputs = layer.graph_inputs.as_ref().filter(|i| {
                                     lumit_core::fx::effects::template::comp_of(i).is_none()
                                 });
-                                held(read, nested, st, inputs)
+                                held(read, nested, st, inputs, inner.chain)
                             })
                     {
                         continue;
                     }
                     visited.push(*nested_id);
-                    collect_comp_jobs(ctx, nested, st, &nested_moments, jobs, visited, collapsed);
+                    collect_comp_jobs(
+                        &inner,
+                        nested,
+                        st,
+                        &nested_moments,
+                        jobs,
+                        visited,
+                        collapsed,
+                    );
                     visited.pop();
                 }
             }
@@ -1022,7 +1044,6 @@ pub fn collect_comp_jobs(
                 let Some((fps, nat_w, nat_h, src_frames)) = probe.video() else {
                     continue;
                 };
-                // Retime maps local time → source time before frame pick; the
                 // Retime maps local time → source time before the frame pick
                 // (the layer's own property is the only map). Its
                 // interpolation policy, which sits beside that map rather than
@@ -1033,7 +1054,7 @@ pub fn collect_comp_jobs(
                 // at 100% or faster every comp frame lands on a source frame,
                 // so there is no in-between frame to invent and the policy
                 // degrades to Nearest. `always` overrides.
-                let speed = lumit_core::retime::property_speed_at(layer.retime.as_ref(), lt);
+                let speed = layer.speed_at(lt);
                 let comp_fps = comp.frame_rate.fps();
                 let flow = match &layer.interpolation {
                     Interpolation::Flow(p) => p
@@ -1132,22 +1153,17 @@ pub fn collect_comp_jobs(
                     .collect();
                 // And the clip at each moment a temporal effect above builds
                 // it again at. A Posterize-held clip stays held.
-                if sample_times[idx] == t {
-                    push_moments(
-                        &mut shutter,
-                        &layer_moments[idx],
-                        t,
-                        comp_dt,
-                        fps,
-                        src_frames,
-                        |tau| {
-                            layer.source_time_at(lumit_core::time::layer_time(
-                                tau,
-                                layer.start_offset.0,
-                            ))
-                        },
-                    );
-                }
+                let above = (sample_times[idx] == t).then(|| &layer_moments[idx][..]);
+                puppet_reference::push_layer_moments(
+                    &mut shutter,
+                    layer,
+                    above.unwrap_or_default(),
+                    blend.is_none().then_some(source_frame),
+                    t,
+                    comp_dt,
+                    fps,
+                    src_frames,
+                );
                 let shutter_flow = match &layer.interpolation {
                     Interpolation::Flow(p) if !shutter.is_empty() => Some(p.clone()),
                     _ => None,
@@ -1218,6 +1234,7 @@ fn collect_graph_jobs(
         quality,
         probes,
         held,
+        ..
     } = *ctx;
     // Only what the Output reaches is fetched, and a Switch whose Index the box
     // alone settles, the same at every moment, is followed down the socket it
@@ -1276,14 +1293,13 @@ fn collect_graph_jobs(
                 let Some(nested) = doc.comp(*nested_id) else {
                     continue;
                 };
-                let moments: &[f64] = if nested.graph.is_some() { &[] } else { moments };
                 // A held nested frame wants no decodes: the realiser will
                 // serve the texture and never look at the pixels. A rebuild
                 // at another moment is made from pixels, as a Precomp's is.
                 if moments.is_empty()
                     && held
                         .zip(shared)
-                        .is_some_and(|(held, read)| held(read, nested, t, None))
+                        .is_some_and(|(held, read)| held(read, nested, t, None, ctx.chain))
                 {
                     continue;
                 }
@@ -1445,6 +1461,9 @@ fn planned(
         quality,
         probes,
         held,
+        seen_through: None,
+        magnified: 1.0,
+        chain: &[],
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

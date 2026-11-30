@@ -69,6 +69,15 @@ impl Headless {
         Self::with(Document::new(), None, None)
     }
 
+    /// A new, empty project that saves to `path`, a file not made yet.
+    pub fn new_at(path: &Path) -> Self {
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        library::register_fonts();
+        let host = Self::with(Document::new(), None, None);
+        host.path.replace(Some(path));
+        host
+    }
+
     pub fn from_document(doc: Document) -> Self {
         Self::with(doc, None, None)
     }
@@ -310,6 +319,7 @@ impl Headless {
             .comp(comp)
             .map(|c| lumit_render::headless::AudioJobsBuilder::new().audio_jobs(&doc, c))
             .unwrap_or_default();
+        crate::framecache::governor::publish_machine();
         lumit_render::export::start(doc, comp, audio, out, spec)
     }
 

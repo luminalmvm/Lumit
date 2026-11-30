@@ -62,6 +62,7 @@ pub enum OpError {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op_type")]
+#[allow(clippy::large_enum_variant)]
 pub enum Op {
     AddItem {
         index: usize,
@@ -345,6 +346,12 @@ pub enum Op {
         layer: Uuid,
         orient: crate::orient::Orient,
     },
+    /// How a layer's Position travels between keys ([`crate::motion_path`]).
+    SetLayerMotionPath {
+        comp: Uuid,
+        layer: Uuid,
+        path: crate::motion_path::MotionPath,
+    },
     SetLayerAudible {
         comp: Uuid,
         layer: Uuid,
@@ -492,6 +499,8 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         document: crate::model::TextDocument,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        graph: Option<crate::graph::LayerGraph>,
     },
     EditCaptions {
         comp: Uuid,
@@ -605,6 +614,11 @@ pub enum Op {
     SetCompLighting {
         comp: Uuid,
         lighting: crate::model::CompLighting,
+    },
+    /// Switch what a composition's layers mix in.
+    SetCompBlending {
+        comp: Uuid,
+        blending: crate::model::blending::CompBlending,
     },
     /// Replace whether a layer casts and accepts shadows, as one undo step.
     SetMaterialSettings {
@@ -997,6 +1011,7 @@ impl Op {
             Op::SetSequenceClips { .. } => "Edit clips",
             Op::SetLayerKind { .. } => "Change layer kind",
             Op::SetLayerOrient { .. } => "Set orient",
+            Op::SetLayerMotionPath { .. } => "Set motion path",
             Op::SetLayerAdjustment { .. } => "Adjustment switch",
             Op::SetLayerPitchFollowsSpeed { .. } => "Keep pitch",
             Op::SetLayerAudible { .. } => "Audible switch",
@@ -1073,6 +1088,7 @@ impl Op {
             Op::SetFootageInterpretation { .. } => "Interpret footage",
             Op::SetCompSettings { .. } => "Composition settings",
             Op::SetCompLighting { .. } => "Set lighting",
+            Op::SetCompBlending { .. } => "Set blending",
             Op::SetSolidDef { .. } => "Edit solid",
             Op::SetCompStart { .. } => "Composition settings",
             Op::SetCompMulticam { .. } => "Set multicam",
@@ -1091,6 +1107,7 @@ impl Op {
 pub enum AutoFolderKind {
     Solids,
     Compositions,
+    Templates,
 }
 
 #[must_use]
@@ -1650,6 +1667,9 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             orient,
         } => crate::orient::set(doc, *comp, *layer, *orient),
+        Op::SetLayerMotionPath { comp, layer, path } => {
+            crate::motion_path::set(doc, *comp, *layer, *path)
+        }
         Op::SetLayerPitchFollowsSpeed {
             comp,
             layer,
@@ -1984,6 +2004,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             document,
+            graph,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -1991,6 +2012,21 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .iter_mut()
                 .find(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
+            // The wires into the animators' numbers follow the animators, or
+            // the graph the inverse carries is put back.
+            let previous_graph = match (graph, &l.kind) {
+                (Some(g), _) => Some(std::mem::replace(&mut l.graph, g.clone())),
+                (None, crate::model::LayerKind::Text { document: current }) => {
+                    let mut g = l.graph.clone();
+                    crate::text::ports::remap_text_ports(
+                        &mut g,
+                        &current.animators,
+                        &document.animators,
+                    )
+                    .then(|| std::mem::replace(&mut l.graph, g))
+                }
+                (None, _) => None,
+            };
             let crate::model::LayerKind::Text { document: current } = &mut l.kind else {
                 return Err(OpError::UnknownLayer);
             };
@@ -2004,6 +2040,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 document: previous,
+                graph: previous_graph,
             })
         }
         Op::SetWorkArea { comp, work_area } => {
@@ -2295,6 +2332,14 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             Ok(Op::SetCompLighting {
                 comp: *comp,
                 lighting: previous,
+            })
+        }
+        Op::SetCompBlending { comp, blending } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            let previous = std::mem::replace(&mut c.blending, *blending);
+            Ok(Op::SetCompBlending {
+                comp: *comp,
+                blending: previous,
             })
         }
         Op::SetMaterialSettings {
@@ -2631,6 +2676,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             let slot = match kind {
                 AutoFolderKind::Solids => &mut doc.auto_folders.solids,
                 AutoFolderKind::Compositions => &mut doc.auto_folders.compositions,
+                AutoFolderKind::Templates => &mut doc.auto_folders.templates,
             };
             let previous = std::mem::replace(slot, *folder);
             Ok(Op::SetAutoFolder {
@@ -2727,44 +2773,6 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 name: previous,
             })
         }
-    }
-}
-
-/// `animation` with every value `v` made `gain * v + offset`, or `None` for
-/// an expression, which has no values to move. A key's speed is a slope, so
-/// it takes the gain and not the offset.
-#[must_use]
-pub fn remapped(animation: &Animation, gain: f64, offset: f64) -> Option<Animation> {
-    use crate::anim::SideInterp as S;
-    let side = |s: S| match s {
-        S::Bezier { speed, influence } => S::Bezier {
-            speed: speed * gain,
-            influence,
-        },
-        S::Auto {
-            clamped,
-            speed,
-            influence,
-        } => S::Auto {
-            clamped,
-            speed: speed * gain,
-            influence,
-        },
-        other => other,
-    };
-    match animation {
-        Animation::Static(v) => Some(Animation::Static(gain * v + offset)),
-        Animation::Keyframed(keys) => Some(Animation::Keyframed(
-            keys.iter()
-                .map(|k| crate::anim::Keyframe {
-                    value: gain * k.value + offset,
-                    interp_in: side(k.interp_in),
-                    interp_out: side(k.interp_out),
-                    ..*k
-                })
-                .collect(),
-        )),
-        Animation::Expression(_) => None,
     }
 }
 

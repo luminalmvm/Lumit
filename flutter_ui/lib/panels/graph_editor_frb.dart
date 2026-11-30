@@ -48,7 +48,8 @@ import 'graph_maths.dart';
 import 'key_block.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart';
-import 'timeline_key_lane_frb.dart' show channelKeyMenuRows, keyMenuWidth;
+import 'timeline_key_lane_frb.dart'
+    show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
 import 'timeline_snap.dart';
 import 'graph_channels.dart';
 import 'graph_clipboard.dart';
@@ -591,8 +592,17 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// frames once, by layer id, where the footage runs faster than the comp. A
   /// null entry is a layer already asked about.
   final Map<String, double?> _everyFrame = {};
+  (int?, double)? _ratesFor;
 
   void _probeRates() {
+    final key = (
+      Provider.of<LumitState?>(context, listen: false)?.itemsRevision,
+      widget.fps
+    );
+    if (key != _ratesFor) {
+      _ratesFor = key;
+      _everyFrame.clear();
+    }
     for (final channel in _channels) {
       if (!channel.retime) continue;
       final id = channel.entry.layer.internallayerId.toString();
@@ -1362,7 +1372,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final at = _secondsOfX(local.dx);
     final i = keys.lastIndexWhere((k) => rationalSeconds(k.time) <= at);
     if (i < 0 || i + 1 >= keys.length) return false;
-    if (keys[i].interpOut is BridgeSideInterp_Hold) return false;
+    if (keys[i].interpOut is BridgeSideInterp_Hold ||
+        keys[i].interpOut is BridgeSideInterp_Dynamic) {
+      return false;
+    }
     final spanPx = _xOfSeconds(rationalSeconds(keys[i + 1].time)) -
         _xOfSeconds(rationalSeconds(keys[i].time));
     if (spanPx < 1) return false;
@@ -1846,7 +1859,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       channel: channel,
       index: index,
       isOut: isOut,
-      mirrored: hasOther && !widget.breakHandles && (alt ? !joined : joined),
+      mirrored: hasOther &&
+          !spanIsDynamic(keys, index, isOut: !isOut) &&
+          !widget.breakHandles &&
+          (alt ? !joined : joined),
       speed: speed,
       influence: sideInfluence(side),
       partnerSpeed: sideSpeedAtKey(keys, index, isOut: !isOut),
@@ -3640,6 +3656,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       GraphChannel channel, List<BridgeKeyframe> keys, int index, bool isOut) {
     final nb = _neighbour(keys, index, isOut);
     if (nb == null) return null;
+    if (spanIsDynamic(keys, index, isOut: isOut)) return null;
     final key = keys[index];
     final side = isOut ? key.interpOut : key.interpIn;
     if (widget.lens == GraphLens.value) {
@@ -3880,6 +3897,26 @@ class _GraphPainter extends CustomPainter {
         }
       }
       canvas.drawPath(path, paint);
+
+      // A Stagger's Amount: every unit's own copy of the curve, a delay
+      // later, faint, so the spread of the cascade can be seen.
+      if (chLens == GraphLens.value && channel.staggerCopies.isNotEmpty) {
+        final faint = Paint()
+          ..color = paint.color.withValues(alpha: 0.18)
+          ..strokeWidth = 1
+          ..style = PaintingStyle.stroke;
+        for (final later in channel.staggerCopies) {
+          final copy = Path();
+          var start = true;
+          for (var x = 0.0; x <= size.width; x += step) {
+            final seconds = axis.frameAtExact(x) / f - later;
+            final y = _yOf(channel.drawnValueAt(keys, seconds), range, size);
+            start ? copy.moveTo(x, y) : copy.lineTo(x, y);
+            start = false;
+          }
+          canvas.drawPath(copy, faint);
+        }
+      }
 
       // Speed and acceleration lenses: the vertical join at each key, where
       // the in and out sides step — drawn faint so a discontinuity reads as

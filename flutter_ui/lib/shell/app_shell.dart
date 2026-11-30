@@ -42,6 +42,7 @@ import 'package:lumit_flutter/panels/caption_layers.dart'
 import 'package:lumit_flutter/shell/menu_animation_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/menu_layer_frb.dart';
+import 'package:lumit_flutter/shell/over_budget_window.dart';
 import 'package:lumit_flutter/shell/project_history_window.dart'
     show saveVersionFrb;
 import 'package:lumit_flutter/shell/project_settings_frb.dart';
@@ -454,6 +455,11 @@ class _LumitAppViewState extends State<LumitAppView> {
           action: l10n.friendInviteOpen,
           onTap: () => showShareFrb(context, app));
     };
+    context.read<LumitUiState>().onFrameOverBudget = (over) {
+      if (mounted) {
+        showFrameOverBudget(context, context.read<LumitState>(), over);
+      }
+    };
   }
 
   /// A project, an extension package, a style, a preset, a theme or a
@@ -771,6 +777,9 @@ class _LumitAppViewState extends State<LumitAppView> {
       return KeyEventResult.ignored;
     }
 
+    // A path under way with the Pen keeps undo, redo, Backspace and Enter.
+    if (ui.penKeys.any((takes) => takes(event))) return KeyEventResult.handled;
+
     if (ui.activePanel == Panel.transcript && transcriptKeyOf(event) != null) {
       return KeyEventResult.ignored;
     }
@@ -936,12 +945,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         } else {
           final work = comp.getWorkArea();
           final start = action.endsWith('start');
+          final last = comp.durationFrames() - 1;
           if (work == null) {
-            final last = comp.durationFrames() - 1;
             ui.scrubTo(start ? 0 : (last < 0 ? 0 : last));
           } else {
-            ui.scrubTo(
-                comp.frameAtTime(time: start ? work.inPoint : work.outPoint));
+            ui.scrubTo(_endFrame(comp.frameAtTime(time: work.inPoint),
+                comp.frameAtTime(time: work.outPoint), last,
+                start: start));
           }
         }
       // The ends of the selected layer's bar (`I` and `O`). From the read
@@ -957,9 +967,9 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (entry == null) {
           handled = false;
         } else {
-          ui.scrubTo(action == 'playback.layer.in'
-              ? entry.info.inFrame
-              : entry.info.outFrame);
+          ui.scrubTo(_endFrame(entry.info.inFrame, entry.info.outFrame,
+              (comp?.durationFrames() ?? 1) - 1,
+              start: action == 'playback.layer.in'));
         }
       case 'layer.retime.hold':
         holdHere(context, ui);
@@ -1573,6 +1583,11 @@ class _LumitAppViewState extends State<LumitAppView> {
   }
 }
 
+int _endFrame(int inFrame, int outFrame, int last, {required bool start}) {
+  final frame = start || outFrame - 1 < inFrame ? inFrame : outFrame - 1;
+  return frame.clamp(0, last < 0 ? 0 : last);
+}
+
 /// One end of the work area set to the playhead. The work area is the span
 /// the Viewer previews and the export writes, so this is a one-key job; a
 /// comp that has never had one set reads as the whole comp, so there is
@@ -1585,7 +1600,7 @@ bool _setWorkAreaEnd(LumitState state, LumitUiState ui,
     span: workAreaWith(
       comp: comp,
       current: comp.getWorkArea(),
-      wanted: ui.playheadFrame.value,
+      wanted: ui.playheadFrame.value + (isStart ? 0 : 1),
       isStart: isStart,
     ),
   );

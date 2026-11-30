@@ -11,6 +11,7 @@ import 'audio.dart';
 import 'captions.dart';
 import 'composition.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_groups.dart';
@@ -37,14 +38,15 @@ import 'state.dart';
 import 'streams.dart';
 import 'template.dart';
 import 'template/copy.dart';
+import 'text_keys.dart';
 import 'track.dart';
 import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_clip`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_ops`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `clips_and_index`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_at`, `read_layer_info`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `same_shape`, `seed_extract_channels`, `sent_path`, `sequenced`, `shape_ops`, `source_length`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_item_over`, `write_item`, `write_layer`, `write_over`, `write`, `write`, `write`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_clip`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_ops`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `clips_and_index`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer_info`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `seed_extract_channels`, `sequenced`, `shape_ops`, `source_length`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
 
 /// Where a fixed view looks from, for a comp of this size
@@ -778,32 +780,6 @@ enum BridgeFadeShape {
   /// where it was and then falls away.
   exponential,
   ;
-}
-
-/// A colour part way along a shape's gradient: where it sits as a per cent of
-/// the ramp, and how opaque it is, 0..100. Both animate.
-class BridgeGradientStop {
-  final BridgeScalar position;
-  final BridgeColourRgba colour;
-  final BridgeScalar opacity;
-
-  const BridgeGradientStop({
-    required this.position,
-    required this.colour,
-    required this.opacity,
-  });
-
-  @override
-  int get hashCode => position.hashCode ^ colour.hashCode ^ opacity.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeGradientStop &&
-          runtimeType == other.runtimeType &&
-          position == other.position &&
-          colour == other.colour &&
-          opacity == other.opacity;
 }
 
 /// Everything the Timeline outline, its bars, and the Hierarchy draw for one
@@ -2229,6 +2205,9 @@ class BridgeShapeItem {
   final BridgeColour? stroke;
   final BridgeScalar strokeWidth;
 
+  /// **A gradient outline**, or `None` for the flat stroke colour.
+  final BridgeStrokeGradient? strokeGradient;
+
   /// 0..100.
   final BridgeScalar opacity;
 
@@ -2240,19 +2219,26 @@ class BridgeShapeItem {
   final BridgeScalar dashOffset;
 
   /// **A gradient fill**: 0 is the flat [`fill`](Self::fill), 1 ramps
-  /// from it linearly to `gradient_colour` and 2 ramps radially, the end
-  /// point sitting on the outer edge. The two points are in layer pixels —
-  /// the art's own coordinates — and animate; what a ramp *is* does not.
-  /// Each end has an opacity of its own, 0..100, and the ramp fades evenly
-  /// from `gradient_start_opacity` to `gradient_end_opacity`.
+  /// from it linearly to `gradient_colour`, 2 radially with the end point on
+  /// the outer edge, 4 round the start point. The two points are in layer
+  /// pixels, the art's own coordinates, and animate, as do the colours;
+  /// what a ramp *is* does not. Each end has an opacity of its own, 0..100,
+  /// and the ramp fades evenly from `gradient_start_opacity` to
+  /// `gradient_end_opacity`.
   final int gradient;
-  final BridgeColourRgba? gradientColour;
+  final BridgeColour? gradientColour;
   final BridgeScalar gradientStartX;
   final BridgeScalar gradientStartY;
   final BridgeScalar gradientEndX;
   final BridgeScalar gradientEndY;
   final BridgeScalar gradientStartOpacity;
   final BridgeScalar gradientEndOpacity;
+
+  /// A radial ramp's **highlight**: how far its centre sits off the start
+  /// point, per cent of the radius, and its angle from the line to the end
+  /// point in degrees. At 0 the ramp is centred.
+  final BridgeScalar gradientHighlight;
+  final BridgeScalar gradientHighlightAngle;
 
   /// The colours the ramp passes through between its two ends, in the order
   /// they were made. Empty is the plain two-colour ramp.
@@ -2297,6 +2283,7 @@ class BridgeShapeItem {
     this.fill,
     this.stroke,
     required this.strokeWidth,
+    this.strokeGradient,
     required this.opacity,
     required this.dashes,
     required this.dashOffset,
@@ -2308,6 +2295,8 @@ class BridgeShapeItem {
     required this.gradientEndY,
     required this.gradientStartOpacity,
     required this.gradientEndOpacity,
+    required this.gradientHighlight,
+    required this.gradientHighlightAngle,
     required this.gradientStops,
     required this.combine,
     required this.hidden,
@@ -2327,6 +2316,7 @@ class BridgeShapeItem {
       fill.hashCode ^
       stroke.hashCode ^
       strokeWidth.hashCode ^
+      strokeGradient.hashCode ^
       opacity.hashCode ^
       dashes.hashCode ^
       dashOffset.hashCode ^
@@ -2338,6 +2328,8 @@ class BridgeShapeItem {
       gradientEndY.hashCode ^
       gradientStartOpacity.hashCode ^
       gradientEndOpacity.hashCode ^
+      gradientHighlight.hashCode ^
+      gradientHighlightAngle.hashCode ^
       gradientStops.hashCode ^
       combine.hashCode ^
       hidden.hashCode ^
@@ -2359,6 +2351,7 @@ class BridgeShapeItem {
           fill == other.fill &&
           stroke == other.stroke &&
           strokeWidth == other.strokeWidth &&
+          strokeGradient == other.strokeGradient &&
           opacity == other.opacity &&
           dashes == other.dashes &&
           dashOffset == other.dashOffset &&
@@ -2370,6 +2363,8 @@ class BridgeShapeItem {
           gradientEndY == other.gradientEndY &&
           gradientStartOpacity == other.gradientStartOpacity &&
           gradientEndOpacity == other.gradientEndOpacity &&
+          gradientHighlight == other.gradientHighlight &&
+          gradientHighlightAngle == other.gradientHighlightAngle &&
           gradientStops == other.gradientStops &&
           combine == other.combine &&
           hidden == other.hidden &&
@@ -2695,6 +2690,9 @@ class BridgeTransform {
   final BridgeScalar scaleY;
   final BridgeOrient orient;
 
+  /// Position runs along a smooth path through its keys.
+  final bool curvedPath;
+
   /// Degrees, about z — the 2D rotation.
   final BridgeScalar rotation;
   final BridgeScalar rotationX;
@@ -2728,6 +2726,7 @@ class BridgeTransform {
     required this.scaleX,
     required this.scaleY,
     required this.orient,
+    this.curvedPath = false,
     required this.rotation,
     required this.rotationX,
     required this.rotationY,
@@ -2748,6 +2747,7 @@ class BridgeTransform {
       scaleX.hashCode ^
       scaleY.hashCode ^
       orient.hashCode ^
+      curvedPath.hashCode ^
       rotation.hashCode ^
       rotationX.hashCode ^
       rotationY.hashCode ^
@@ -2770,6 +2770,7 @@ class BridgeTransform {
           scaleX == other.scaleX &&
           scaleY == other.scaleY &&
           orient == other.orient &&
+          curvedPath == other.curvedPath &&
           rotation == other.rotation &&
           rotationX == other.rotationX &&
           rotationY == other.rotationY &&
@@ -4692,6 +4693,13 @@ class LayerReference {
         that: this,
       );
 
+  /// The rows a new `name` on this layer starts somewhere other than its
+  /// schema says: the points it centres on the picture its stack runs on,
+  /// as a Transform's anchor and position. Reset puts them back there.
+  List<BridgeParamValue> seededDefaults({required String name}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceSeededDefaults(that: this, name: name);
+
   /// The adjustment switch: set this layer's own picture aside and
   /// run its effect stack on the composite beneath it, or give it back.
   ///
@@ -4931,6 +4939,11 @@ class LayerReference {
   void setCueText({required int cue, required String text}) => BridgeLib
       .instance.api
       .crateApiLayerLayerReferenceSetCueText(that: this, cue: cue, text: text);
+
+  /// Run Position along a smooth path through its keys, or straight from
+  /// key to key.
+  void setCurvedPath({required bool curved}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceSetCurvedPath(that: this, curved: curved);
 
   /// Lower this layer behind another layer or a bus, or stop, as one
   /// undoable step. Refused, with nothing changed, when the sound would go
@@ -5242,6 +5255,16 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetShapePathKeys(
           that: this, id: id, keys: keys);
 
+  /// Change this solid layer's colour and size. With `all_layers`, or when
+  /// no other layer uses the solid, the solid itself is edited. Otherwise
+  /// the layer gets a solid of its own with the new settings and the others
+  /// keep theirs. On a shared solid the name stays the layer's own and never
+  /// renames it. One undo step.
+  void setSolidSettings(
+          {required BridgeSolidDef definition, required bool allLayers}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetSolidSettings(
+          that: this, definition: definition, allLayers: allLayers);
+
   /// A solo safe layer keeps sounding while another layer is soloed.
   void setSoloSafe({required bool enabled}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSetSoloSafe(that: this, enabled: enabled);
@@ -5296,6 +5319,12 @@ class LayerReference {
   /// that is tracked out grows both ways.
   void setText({required BridgeTextDocument document}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSetText(that: this, document: document);
+
+  /// Type `text` at comp frame `frame`: a held key there when the words are
+  /// keyed, otherwise the words themselves. One undo step.
+  void setTextKeyAt({required int frame, required String text}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetTextKeyAt(
+          that: this, frame: frame, text: text);
 
   /// Replace a text layer's document **and its anchor and position
   /// together**, as one op.
@@ -5369,6 +5398,9 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceShareGradeNode(
           that: this, clip: clip, node: node, shots: shots);
 
+  BridgeShownText shownTextAt({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceShownTextAt(that: this, frame: frame);
+
   /// Slide a clip along the row so it starts at `to_frame` (docs/04 §8.2).
   ///
   /// Its length, its trim and its map are untouched — the same frames play,
@@ -5393,6 +5425,14 @@ class LayerReference {
           toFrame: toFrame,
           overlap: overlap,
           nudgeTicks: nudgeTicks);
+
+  /// How many layers draw this layer's solid, this one included. Zero for a
+  /// layer that is not a solid. A duplicated layer shares its original's
+  /// solid, as a solid dragged in from the Project panel does.
+  int solidLayerCount() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSolidLayerCount(
+        that: this,
+      );
 
   /// Razor: split this layer in two at `frame` (docs/07 §4.4).
   ///
@@ -5445,6 +5485,13 @@ class LayerReference {
   void splitCueAt({required BridgeRational at}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSplitCueAt(that: this, at: at);
 
+  /// The stopwatch on: the words held from comp frame `frame`.
+  void startTextKeys({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceStartTextKeys(that: this, frame: frame);
+
+  void startTextNumber({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceStartTextNumber(that: this, frame: frame);
+
   /// This shot's stack with the still at `path` graded on it in place of
   /// its own grade, to preview and never to write: the old grade stays in
   /// the list switched off, and the still's comes right after it. The list
@@ -5454,6 +5501,15 @@ class LayerReference {
           {UuidValue? clip, required String path}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceStillGradePreview(
           that: this, clip: clip, path: path);
+
+  /// The stopwatch off: the words shown at comp frame `frame` are kept.
+  void stopTextKeys({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceStopTextKeys(that: this, frame: frame);
+
+  void stopTextNumber() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceStopTextNumber(
+        that: this,
+      );
 
   /// **Stretch** the layer (docs/04 §11.2): play it at `speed_percent` of the
   /// rate it plays at now, and give it the length that implies — 50% is half
@@ -5510,6 +5566,11 @@ class LayerReference {
   void switchGradeVersion({UuidValue? clip, required UuidValue version}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSwitchGradeVersion(
           that: this, clip: clip, version: version);
+
+  /// The words typed, keyed or counted at comp frame `frame`. During a fade,
+  /// the word with more of the weight.
+  String textAt({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceTextAt(that: this, frame: frame);
 
   /// Key this mask's **shape** at `time`, or take the key already there away —
   /// the ◆ on the mask's Path row.

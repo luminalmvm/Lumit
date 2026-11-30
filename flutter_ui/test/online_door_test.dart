@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/account.dart';
 import 'package:lumit_flutter/state/online_door.dart';
@@ -177,6 +178,9 @@ class _Server {
 
   Duration slowBlobs = Duration.zero;
 
+  Uint8List? raw;
+  Socket? rawLine;
+
   /// How many bytes of a snapshot or a blob go out before the line is cut,
   /// for each of the next fetches, and what happens at the server just
   /// after a cut. Then where each fetch asked to start from.
@@ -236,6 +240,7 @@ class _Server {
       if (project == null || access != project.access) {
         return reply(404, json: {'error': 'not_found'});
       }
+      if (raw != null) return _raw(request, raw!);
       return _live(project, await WebSocketTransformer.upgrade(request),
           int.parse(query['after']!));
     }
@@ -285,6 +290,22 @@ class _Server {
       return _bytes(request, project.blobs[at[4]]!);
     }
     return reply(404, json: {'error': 'not_found'});
+  }
+
+  Future<void> _raw(HttpRequest request, Uint8List sent) async {
+    final key = request.headers.value('sec-websocket-key')!;
+    final accept = sha1.convert(
+        ascii.encode('${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11'));
+    request.response.statusCode = HttpStatus.switchingProtocols;
+    request.response.headers
+      ..set('connection', 'Upgrade')
+      ..set('upgrade', 'websocket')
+      ..set('sec-websocket-accept', base64.encode(accept.bytes));
+    final socket = await request.response.detachSocket();
+    socket.listen((_) {}, onError: (_) {}, onDone: socket.destroy);
+    socket.done.ignore();
+    socket.add(sent);
+    rawLine = socket;
   }
 
   void _live(_Project project, WebSocket socket, int after) {
@@ -553,6 +574,37 @@ void main() {
     expect(error(await nobody.take(failed)), 'not_found');
     nobody.send(meta);
     expect(error(await nobody.take(failed)), 'not_found');
+  });
+
+  test('a server message over its cap is refused before it is here, whole or '
+      'in pieces', () async {
+    const cap = 512 << 10;
+    Uint8List head(int first, int length) => bytes([
+          [first, 127],
+          (ByteData(8)..setUint64(0, length)).buffer.asUint8List()
+        ]);
+    final one = door(signedIn: 'mack');
+    final host = await _Engine.dial(one, line(a));
+    host.send(create, asked);
+    await host.take(ok);
+
+    final most = bytes([
+      head(0x02, cap - 1),
+      Uint8List(cap - 1)..[0] = hello,
+      [0x80, 1, 0]
+    ]);
+
+    server.raw = most;
+    final whole = await _Engine.dial(one, line(a));
+    whole.send(live, u64(0));
+    expect((await whole.take(hello)).length, cap - 1);
+    server.rawLine!.add(head(0x82, 1 << 40));
+    expect(await whole.take(lost), [0xea, 0x03]);
+
+    server.raw = bytes([head(0x02, cap), Uint8List(cap), [0x80, 1]]);
+    final pieces = await _Engine.dial(one, line(a));
+    pieces.send(live, u64(0));
+    expect(await pieces.take(lost), [0xea, 0x03]);
   });
 
   test('two projects through one door do not cross', () async {

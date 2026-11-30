@@ -19,11 +19,7 @@ const H: u32 = 360;
 fn set(fx: &mut EffectInstance, id: &str, value: EffectValue) {
     match fx.params.iter_mut().find(|p| p.id == id) {
         Some(p) => p.value = value,
-        None => fx.params.push(EffectParam {
-            id: id.to_owned(),
-            value,
-            extra: serde_json::Map::new(),
-        }),
+        None => fx.params.push(EffectParam::new(id, value)),
     }
 }
 
@@ -83,6 +79,7 @@ fn scene(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,

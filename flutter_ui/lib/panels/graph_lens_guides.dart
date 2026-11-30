@@ -51,7 +51,10 @@ List<double> turningPointsOf(List<BridgeKeyframe> keys, GraphLens lens,
     if (t1 - t0 <= 1e-9 || t1 - t0 < shortest) continue;
     if (t1 < from || t0 > to) continue;
     // A hold or a straight span has no turning point inside it.
-    if (keys[k].interpOut is BridgeSideInterp_Hold) continue;
+    if (keys[k].interpOut is BridgeSideInterp_Hold ||
+        keys[k].interpOut is BridgeSideInterp_Dynamic) {
+      continue;
+    }
     double at(double t) => lens == GraphLens.acceleration
         ? accelerationInSpan(keys, k, t)
         : speedInSpan(keys, k, t);
@@ -302,7 +305,13 @@ class GraphLensSwitch extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(t.kickerCase(_word(lens)), style: t.kickerOn),
+                      Flexible(
+                        child: Text(t.kickerCase(_word(lens)),
+                            style: t.kickerOn,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis),
+                      ),
                       const SizedBox(width: 6),
                       Caret(colour: t.textMuted),
                     ],

@@ -740,12 +740,14 @@ class SubmenuRow extends StatefulWidget {
   /// Builds the submenu's surface. `dismiss` closes the submenu *and* the
   /// parent, which is what picking an item means.
   final Widget Function(VoidCallback dismiss) submenu;
+  final bool selected;
 
   const SubmenuRow({
     super.key,
     required this.child,
     required this.closeParent,
     required this.submenu,
+    this.selected = false,
   });
 
   @override
@@ -780,6 +782,7 @@ class _SubmenuRowState extends State<SubmenuRow> {
     }
     return MenuRow(
       hoverId: this,
+      selected: widget.selected,
       onPressed: _open,
       child: Row(
         children: [
@@ -829,6 +832,8 @@ class _SubmenuRowState extends State<SubmenuRow> {
     showLumitPopup<void>(
       context: context,
       position: at,
+      // A click on this row, while its flyout is out, keeps both open.
+      keepOpenOn: box.localToGlobal(Offset.zero) & box.size,
       // So the menu underneath still feels the pointer: moving to another row
       // is what takes this flyout back.
       hoverThrough: true,

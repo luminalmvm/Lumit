@@ -41,6 +41,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use uuid::Uuid;
 
+mod budget;
+mod copies;
+mod crop;
+mod faults;
 mod routes;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -1340,7 +1344,8 @@ impl HeadlessRenderer {
             let held = |read: &Arc<Document>,
                         nested: &Composition,
                         lt: f64,
-                        inputs: Option<&lumit_core::model::EffectInstance>|
+                        inputs: Option<&lumit_core::model::EffectInstance>,
+                        chain: &[f32]|
              -> bool {
                 let Some(parts) = self.parts.as_ref() else {
                     return false;
@@ -1352,7 +1357,7 @@ impl HeadlessRenderer {
                 else {
                     return false;
                 };
-                let scale = composite_scale(quality);
+                let scale = chain.iter().fold(composite_scale(quality), |s, k| s * k);
                 let samples = self.gpu.sample_count(doc.anti_aliasing.samples_for(cw, ch));
                 parts
                     .fx_cache
@@ -1495,6 +1500,7 @@ impl HeadlessRenderer {
             // everything downstream sees one shape.
             let roi = self.region_px(cw, ch);
             let _ = crate::cancel::drawn_short();
+            let over_before = self.gpu.frames_over_budget();
             let linear = realiser.realise_region(
                 Some(crate::track::camera_pose(doc, comp, t)),
                 cw,
@@ -1504,6 +1510,9 @@ impl HeadlessRenderer {
                 roi,
                 self.ground,
             );
+            if let Some(over) = self.skipped_over_budget(over_before) {
+                break 'frame Err(over.to_string());
+            }
             // A trail that stopped short is never shown. Any other picture is
             // whole, even when a newer one is waiting. Dropping it left its
             // work queued on the card under the next frame's.
@@ -1515,7 +1524,7 @@ impl HeadlessRenderer {
             }
             let linear = match roi {
                 Some(r) if linear.width() != r.target_size(realiser.render_scale).0 => {
-                    crop_texture(&self.gpu, &linear, r, realiser.render_scale, (cw, ch))
+                    crop::crop_texture(&self.gpu, &linear, r, realiser.render_scale, (cw, ch))
                 }
                 _ => linear,
             };
@@ -1812,15 +1821,9 @@ impl HeadlessRenderer {
         // is wanted beside it. That is also what keeps the outgoing clip's
         // stream open across the overlap, and what opens the incoming one
         // ahead of it ([`Self::cut_wants`]).
-        fn under(job: &CompJob) -> Option<&CompJob> {
-            job.cuts.iter().find_map(|cut| match cut {
-                crate::decode::Cut::Under(_, under) => under.as_ref(),
-                _ => None,
-            })
-        }
         for job in jobs
             .iter()
-            .flat_map(|job| std::iter::once(job).chain(under(job)))
+            .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
         {
             if job.slate {
                 continue;
@@ -1934,47 +1937,6 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn decode_memory(&self) -> (usize, usize) {
         self.pool.memory()
-    }
-
-    /// What the resource governor is holding, across both tiers
-    /// (docs/13 §3) — every store on this renderer that has registered with it,
-    /// plus whatever frame is in flight.
-    ///
-    /// The readout the degradation ladder owes the user: "silent degradation is
-    /// a bug" (docs/13 §4), and a ladder nobody can see stepping is exactly
-    /// that. Read in one go so the numbers shown together were true together.
-    #[must_use]
-    pub fn governor(&self) -> lumit_budget::Snapshot {
-        self.gpu.ledger().snapshot()
-    }
-
-    /// Set the governor's two ceilings (docs/13 §3), from the figures the
-    /// frontend read off the machine.
-    ///
-    /// The renderer sized the card's tier from its own adapter as it opened,
-    /// which is all a graphics context can honestly answer for. This is where
-    /// the rest arrives: what the machine has in ordinary memory, and — on a
-    /// card that draws from that same memory — the share of it the card may
-    /// have, which needed both figures to work out and so could not be decided
-    /// either side alone.
-    ///
-    /// Changing a ceiling frees nothing and takes nothing away: the
-    /// reservations that exist are memory that exists. What it changes is what
-    /// is granted from here on, and where the degradation ladder starts
-    /// stepping.
-    pub fn set_memory_budgets(&self, vram: u64, ram: u64) {
-        self.gpu.ledger().set_budget(lumit_budget::Tier::Vram, vram);
-        self.gpu.ledger().set_budget(lumit_budget::Tier::Ram, ram);
-    }
-
-    /// Bytes the last frame drawn asked the card for and did not get — see
-    /// [`lumit_gpu::GpuContext::last_frame_overdrawn`]. Nought on every
-    /// ordinary frame; anything else is a frame that outgrew what was reserved
-    /// for it. The *latched* figure, because this is read between frames,
-    /// where the live one has always just been reset.
-    #[must_use]
-    pub fn vram_overdrawn(&self) -> u64 {
-        self.gpu.last_frame_overdrawn()
     }
 
     #[must_use]
@@ -2971,7 +2933,7 @@ pub struct AudioJobsBuilder {
     fold: bool,
 }
 
-static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, u32>>> =
+static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (PathBuf, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The layer's *Duck under* wire, if its graph lands one on the Layer out's
@@ -3326,34 +3288,17 @@ impl AudioJobsBuilder {
                 let Some(nested) = doc.comp(*nested_id) else {
                     return;
                 };
-                let first = layer.in_point.0.to_f64();
-                let placed = lumit_core::template::placed::for_layer(
+                let (made, retime) = copies::of_layer(
                     doc,
                     comp,
                     layer,
-                    lumit_core::time::layer_time(first, layer.start_offset.0),
-                    first,
-                    None,
+                    *nested_id,
+                    retime,
+                    offset_s,
+                    (in_s, out_s),
                 );
-                let doc = placed.as_ref().unwrap_or(doc);
+                let doc = made.as_ref().unwrap_or(doc);
                 let nested = doc.comp(*nested_id).unwrap_or(nested);
-                // A template with an intro or an outro is heard through the
-                // clock its picture is seen through.
-                let retime = retime.or_else(|| {
-                    let timing = nested.template_timing()?;
-                    let ends = layer.graph_inputs.as_ref().map_or(
-                        lumit_core::template::time::Ends::BOTH,
-                        lumit_core::fx::effects::template::ends,
-                    );
-                    let start = first - layer.start_offset.0.to_f64();
-                    let length = layer.out_point.0.to_f64() - first;
-                    Some(crate::mix::jobs::Retimed {
-                        map: lumit_core::template::time::copy_map(timing, ends, start, length)?,
-                        origin_s: offset_s,
-                        held: None,
-                        pitch_follows_speed: layer.pitch_follows_speed,
-                    })
-                });
                 // Retimed, the comp is heard over the stretch of its own time
                 // the map reaches, and the sum read through the map.
                 let retime = retime.map(|retime| {
@@ -3607,49 +3552,23 @@ impl AudioJobsBuilder {
                 let lumit_core::sequence::ClipSource::Comp(nested_id) = clip.source else {
                     continue;
                 };
-                // A clip that is a copy of a graphics template is heard as
-                // the document its own values make, read at its first moment
-                // as a Precomp layer's copy is.
-                let first = clip.place_start.to_f64();
-                let placed = lumit_core::template::placed::for_clip(
+                let (made, retime, nested_s) = copies::of_clip(
                     doc,
                     comp,
                     layer,
                     clip,
-                    first,
-                    first + layer.start_offset.0.to_f64(),
+                    nested_id,
+                    retime,
+                    start_s,
+                    (clip_in, clip_out),
                 );
-                let doc = placed.as_ref().unwrap_or(doc);
+                let doc = made.as_ref().unwrap_or(doc);
                 let Some(nested) = lumit_core::multicam::nested_for(doc, clip)
                     .filter(|_| !visited.contains(&nested_id))
                 else {
                     continue;
                 };
                 let nested = nested.as_ref();
-                // A template with an intro or an outro is heard through the
-                // clock its picture is seen through, which starts at the
-                // clip's start whatever its trim.
-                let responsive = retime.is_none().then(|| nested.template_timing()).flatten();
-                let retime = retime.or_else(|| {
-                    let ends = clip.inputs.as_ref().map_or(
-                        lumit_core::template::time::Ends::BOTH,
-                        lumit_core::fx::effects::template::ends,
-                    );
-                    let length = clip.place_duration.to_f64();
-                    Some(crate::mix::jobs::Retimed {
-                        map: lumit_core::template::time::copy_map(responsive?, ends, 0.0, length)?,
-                        origin_s: offset_s + first,
-                        held: None,
-                        pitch_follows_speed: layer.pitch_follows_speed,
-                    })
-                });
-                // The comp's own time 0 sits where the clip's source time 0
-                // does: the clip's start, less how far it is trimmed in.
-                let nested_s = if responsive.is_some() {
-                    start_s
-                } else {
-                    start_s - clip.source_in.to_f64()
-                };
                 // Retimed, the comp is heard over the stretch of its own time
                 // the map reaches, and the sum read through the map.
                 let retime = retime.map(|retime| {
@@ -3878,8 +3797,8 @@ impl AudioJobsBuilder {
     /// this comment made rather than a thing that happened.
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
         if let Ok(memo) = AUDIO_STREAMS.lock() {
-            if let Some(&count) = memo.get(&item) {
-                return count;
+            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| at == path) {
+                return *count;
             }
         }
         // A missing file isn't remembered, so a relinked clip is heard.
@@ -3893,7 +3812,7 @@ impl AudioJobsBuilder {
             .map(|p| p.audio_streams().count() as u32)
             .unwrap_or(0);
         if let Ok(mut memo) = AUDIO_STREAMS.lock() {
-            memo.insert(item, count);
+            memo.insert(item, (path.to_path_buf(), count));
         }
         count
     }
@@ -3956,7 +3875,7 @@ fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {
     lumit_media::sequence::MediaSource {
         path: footage_path(f),
         sequence_fps: f.sequence_fps(),
-        source_layer: f.source_layer,
+        source_layer: f.file_layer(),
         render_pass: f.interpretation.render_pass.clone(),
         interpret: crate::source::interpretation(f),
         stamp: None,
@@ -4272,68 +4191,6 @@ fn seen(probe: Option<&Probe>) -> SourceProbe {
     }
 }
 
-/// Copy a sub-rectangle out of a finished composite, so a region of
-/// interest returns a region-sized texture even on the frames where the
-/// realiser had to composite the whole thing.
-///
-/// A straight texel copy, not a resample: the crop cannot change a single
-/// pixel of what it keeps, which is what makes "with a region" and "without
-/// one, then cropped" the same picture rather than nearly the same one.
-fn crop_texture(
-    ctx: &lumit_gpu::GpuContext,
-    src: &wgpu::Texture,
-    region: lumit_gpu::composite::Region,
-    scale: f32,
-    comp: (u32, u32),
-) -> wgpu::Texture {
-    let (mut tw, mut th) = region.target_size(scale);
-    tw = tw.min(src.width());
-    th = th.min(src.height());
-    // Where the window starts on the raster actually rendered. The ratio is
-    // taken from that raster rather than from the render scale, so however
-    // `scaled_size` rounded, the copy stays inside the source.
-    let sx = (region.x * src.width() as f32 / comp.0.max(1) as f32).round() as u32;
-    let sy = (region.y * src.height() as f32 / comp.1.max(1) as f32).round() as u32;
-    let sx = sx.min(src.width().saturating_sub(tw));
-    let sy = sy.min(src.height().saturating_sub(th));
-    let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("comp-frame-cropped"),
-        size: wgpu::Extent3d {
-            width: tw,
-            height: th,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: src.format(),
-        usage: src.usage(),
-        view_formats: &[],
-    });
-    let mut enc = ctx.encoder("roi-crop");
-    enc.copy_texture_to_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: src,
-            mip_level: 0,
-            origin: wgpu::Origin3d { x: sx, y: sy, z: 0 },
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyTextureInfo {
-            texture: &out,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::Extent3d {
-            width: tw,
-            height: th,
-            depth_or_array_layers: 1,
-        },
-    );
-    drop(enc);
-    out
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 pub(crate) mod tests {
@@ -4449,6 +4306,7 @@ pub(crate) mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -4496,8 +4354,13 @@ pub(crate) mod tests {
     /// Tell the has-audio memo that `item` carries sound, so a test can place a
     /// song without a file on disk. Ids are fresh per test, so seeding one says
     /// nothing about anybody else's.
-    pub(crate) fn seed_has_audio(item: Uuid) {
-        AUDIO_STREAMS.lock().unwrap().insert(item, 1);
+    pub(crate) fn seed_has_audio(doc: &Document, item: Uuid) {
+        if let Some(ProjectItem::Footage(f)) = doc.item(item) {
+            AUDIO_STREAMS
+                .lock()
+                .unwrap()
+                .insert(item, (footage_path(f), 1));
+        }
     }
 
     pub(crate) fn push_layer(doc: &mut Document, comp: Uuid, kind: LayerKind) {
@@ -4552,6 +4415,7 @@ pub(crate) mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -4662,6 +4526,7 @@ pub(crate) mod tests {
                 master_automation: Default::default(),
                 loudness_target: None,
                 lighting: Default::default(),
+                blending: Default::default(),
                 sound_mix: false,
                 groups: Vec::new(),
                 beat_grid: None,
@@ -5367,7 +5232,7 @@ pub(crate) mod tests {
         }
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(song);
+        seed_has_audio(&doc, song);
         let c = doc.comp(comp).expect("comp").clone();
         let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &c);
         assert_eq!(jobs.len(), 1);
@@ -5416,7 +5281,7 @@ pub(crate) mod tests {
         }
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(song);
+        seed_has_audio(&doc, song);
         let comp = doc.comp(outer).unwrap().clone();
         let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &comp);
 
@@ -5477,7 +5342,7 @@ pub(crate) mod tests {
         );
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(shot);
+        seed_has_audio(&doc, shot);
         let c = doc.comp(comp).expect("comp").clone();
         assert!(
             builder.layer_has_audio(&doc, &c.layers[0]),
@@ -5540,7 +5405,7 @@ pub(crate) mod tests {
         push_layer(&mut doc, outer, LayerKind::Sequence { clips: vec![clip] });
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(song);
+        seed_has_audio(&doc, song);
         let comp = doc.comp(outer).expect("comp").clone();
         assert!(
             builder.layer_has_audio(&doc, &comp.layers[0]),
@@ -5597,7 +5462,7 @@ pub(crate) mod tests {
         }
 
         let mut builder = AudioJobsBuilder::new();
-        seed_has_audio(shot);
+        seed_has_audio(&doc, shot);
         let chains = |doc: &Document, builder: &mut AudioJobsBuilder| {
             let c = doc.comp(comp).expect("comp").clone();
             let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &c);
@@ -5711,8 +5576,8 @@ pub(crate) mod tests {
         let song = push_footage_item(&mut doc, "song.wav");
         let spare = push_footage_item(&mut doc, "unused.wav");
         let graph = push_read_graph_comp(&mut doc, song, Some(spare));
-        seed_has_audio(song);
-        seed_has_audio(spare);
+        seed_has_audio(&doc, song);
+        seed_has_audio(&doc, spare);
 
         let mut builder = AudioJobsBuilder::new();
         let g = doc.comp(graph).unwrap().clone();
@@ -7843,6 +7708,7 @@ pub(crate) mod tests {
                 master_automation: Default::default(),
                 loudness_target: None,
                 lighting: Default::default(),
+                blending: Default::default(),
                 sound_mix: false,
                 groups: Vec::new(),
                 beat_grid: None,
@@ -7988,6 +7854,7 @@ pub(crate) mod tests {
                 master_automation: Default::default(),
                 loudness_target: None,
                 lighting: Default::default(),
+                blending: Default::default(),
                 sound_mix: false,
                 groups: Vec::new(),
                 beat_grid: None,
@@ -8287,6 +8154,7 @@ pub(crate) mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -8314,6 +8182,7 @@ pub(crate) mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -8457,11 +8326,10 @@ pub(crate) mod tests {
         if let Some(graph) = comp.graph.as_ref() {
             lumit_core::fx::effects::node_graph::bind(&mut inst, comp.id, graph);
         }
-        inst.params.push(lumit_core::model::EffectParam {
-            id: "amount".into(),
-            value: lumit_core::model::EffectValue::Float(Property::fixed(1.5)),
-            extra: serde_json::Map::new(),
-        });
+        inst.params.push(lumit_core::model::EffectParam::new(
+            "amount",
+            lumit_core::model::EffectValue::Float(Property::fixed(1.5)),
+        ));
         let id = comp.id;
         doc.items.push(ProjectItem::Composition(comp));
         (id, inst)
@@ -9693,6 +9561,7 @@ pub(crate) mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,

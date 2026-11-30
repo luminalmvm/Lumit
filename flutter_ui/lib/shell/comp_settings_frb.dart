@@ -130,6 +130,7 @@ Future<bool> showCompSettingsFrb({
 }) async {
   final project = Provider.of<LumitState>(context, listen: false).project;
   final was = comp.lightingLikeAfterEffects();
+  final wasDisplay = comp.blendsInDisplay();
   BridgeRational? start;
   final applied = await showLumitModal<bool>(
     context: context,
@@ -139,9 +140,10 @@ Future<bool> showCompSettingsFrb({
       confirm: l10n.save,
       initial: comp.getSettings(),
       lightsLikeAfterEffects: was,
+      blendsInDisplay: wasDisplay,
       initialStart: comp.getStartTimecode(),
       onStart: (s) => start = s,
-      onConfirm: (settings, likeAfterEffects) {
+      onConfirm: (settings, likeAfterEffects, display) {
         // **The playhead keeps its moment, not its number.** A frame count
         // means nothing without the rate it was counted at, so the time under
         // the playhead is read *before* the rate is written and the nearest
@@ -160,6 +162,9 @@ Future<bool> showCompSettingsFrb({
           if (likeAfterEffects != was) {
             comp.setLightingLikeAfterEffects(on_: likeAfterEffects ?? false);
           }
+          if (display != wasDisplay) {
+            comp.setBlendsInDisplay(on_: display ?? false);
+          }
           comp.setSettings(settings: settings);
           if (start case final s?) comp.setStartTimecode(start: s);
         });
@@ -172,6 +177,48 @@ Future<bool> showCompSettingsFrb({
     ),
   );
   return applied ?? false;
+}
+
+Map<String, dynamic> compSettingsJson(BridgeCompSettings s) => {
+      'width': s.width,
+      'height': s.height,
+      'fps': [s.fpsNum, s.fpsDen],
+      'duration': [s.duration.num, s.duration.den],
+      'background': [...s.background],
+      'shutter_angle': s.shutterAngle,
+      'samples': [s.motionBlurSamples, s.motionBlurLimit],
+    };
+
+BridgeCompSettings? compSettingsFromJson(Object? j) {
+  try {
+    if (j is! Map) return null;
+    final fps = (j['fps'] as List).cast<num>();
+    final duration = (j['duration'] as List).cast<num>();
+    final background = (j['background'] as List).cast<num>();
+    final samples = (j['samples'] as List).cast<num>();
+    final s = BridgeCompSettings(
+      name: '',
+      width: (j['width'] as num).toInt().clamp(16, 16384),
+      height: (j['height'] as num).toInt().clamp(16, 16384),
+      fpsNum: fps[0].toInt(),
+      fpsDen: fps[1].toInt(),
+      duration: BridgeRational(
+          num: duration[0].toInt(), den: duration[1].toInt()),
+      background: F32Array4(Float32List.fromList(
+          [for (final c in background) c.toDouble()])),
+      shutterAngle: (j['shutter_angle'] as num).toDouble().clamp(0.0, 720.0),
+      motionBlurSamples: samples[0].toInt().clamp(1, 256),
+      motionBlurLimit: samples[1].toInt().clamp(1, 256),
+    );
+    final valid = s.fpsNum > 0 &&
+        s.fpsDen > 0 &&
+        s.duration.num > 0 &&
+        s.duration.den > 0 &&
+        background.length == 4;
+    return valid ? s : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 /// Make a comp, asking first. Returns the new comp, or null when cancelled.
@@ -201,11 +248,12 @@ Future<CompositionReference?> showNewCompositionFrb({
   /// a node graph is sized and timed like any comp, and only the door it goes
   /// through differs, because a comp is born one or the other.
   bool nodeGraph = false,
+  BridgeCompSettings? remembered,
 }) async {
   // Probed before the dialog opens rather than inside it: `mediaInfo` reads the
   // container with FFmpeg, and a dialog that popped up and then rearranged itself
   // is worse than one that appears already right.
-  var initial = BridgeCompSettings.defaults();
+  var initial = remembered ?? BridgeCompSettings.defaults();
   var timed = false;
   for (final item in footage) {
     final info = await item.mediaInfo();
@@ -264,7 +312,8 @@ Future<CompositionReference?> showNewCompositionFrb({
       initialStart: const BridgeRational(num: 0, den: 1),
       onStart: (s) => start = s,
       lightsLikeAfterEffects: nodeGraph ? null : false,
-      onConfirm: (settings, likeAfterEffects) {
+      blendsInDisplay: nodeGraph ? null : false,
+      onConfirm: (settings, likeAfterEffects, display) {
         late CompositionReference comp;
         asOneUndoStep(project, () {
           comp = nodeGraph
@@ -274,6 +323,7 @@ Future<CompositionReference?> showNewCompositionFrb({
           if (likeAfterEffects ?? false) {
             comp.setLightingLikeAfterEffects(on_: true);
           }
+          if (display ?? false) comp.setBlendsInDisplay(on_: true);
           if (start case final s? when s.num != 0) {
             comp.setStartTimecode(start: s);
           }
@@ -314,7 +364,7 @@ class _CompSettingsBody extends StatefulWidget {
   final String title;
   final String confirm;
   final BridgeCompSettings initial;
-  final void Function(BridgeCompSettings, bool?) onConfirm;
+  final void Function(BridgeCompSettings, bool?, bool?) onConfirm;
   final VoidCallback onCancel;
 
   /// The comp's Start timecode, and where the one typed goes before
@@ -324,6 +374,10 @@ class _CompSettingsBody extends StatefulWidget {
 
   final bool? lightsLikeAfterEffects;
 
+  /// Whether the comp's layers mix in display colours. Null hides the row,
+  /// for a node graph.
+  final bool? blendsInDisplay;
+
   const _CompSettingsBody({
     required this.title,
     required this.confirm,
@@ -331,6 +385,7 @@ class _CompSettingsBody extends StatefulWidget {
     required this.onConfirm,
     required this.onCancel,
     this.lightsLikeAfterEffects,
+    this.blendsInDisplay,
     this.initialStart,
     this.onStart,
   });
@@ -351,6 +406,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   late int _samples;
   late int _limit;
   late bool? _likeAfterEffects = widget.lightsLikeAfterEffects;
+  late bool? _display = widget.blendsInDisplay;
 
   /// Keep the shape when one side is edited. On by default, because resizing a
   /// comp to a shape it was never meant to be is nearly always a slip.
@@ -443,7 +499,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       shutterAngle: _shutterAngle,
       motionBlurSamples: _samples,
       motionBlurLimit: _limit,
-    ), _likeAfterEffects);
+    ), _likeAfterEffects, _display);
   }
 
   void _setSize({int? width, int? height}) {
@@ -514,13 +570,29 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
           dialogSection(t, l10n.compGroupLights, [
             _row(
                 t,
-                l10n.compLightsLikeAfterEffects,
+                '',
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: HouseCheckbox(
                     key: const ValueKey('comp-lights-ae'),
                     value: on,
+                    label: l10n.compLightsLikeAfterEffects,
                     onChanged: (v) => setState(() => _likeAfterEffects = v),
+                  ),
+                )),
+          ]),
+        if (_display case final on?)
+          dialogSection(t, l10n.compGroupBlending, [
+            _row(
+                t,
+                '',
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: HouseCheckbox(
+                    key: const ValueKey('comp-blend-display'),
+                    value: on,
+                    label: l10n.compBlendInDisplay,
+                    onChanged: (v) => setState(() => _display = v),
                   ),
                 )),
           ]),

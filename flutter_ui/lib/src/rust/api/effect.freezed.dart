@@ -68,6 +68,7 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     TResult Function(BridgeEffectValue_MaskPath value)? maskPath,
     TResult Function(BridgeEffectValue_Curve value)? curve,
     TResult Function(BridgeEffectValue_Shape value)? shape,
+    TResult Function(BridgeEffectValue_Gradient value)? gradient,
     TResult Function(BridgeEffectValue_Text value)? text,
     required TResult orElse(),
   }) {
@@ -97,6 +98,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
         return curve(_that);
       case BridgeEffectValue_Shape() when shape != null:
         return shape(_that);
+      case BridgeEffectValue_Gradient() when gradient != null:
+        return gradient(_that);
       case BridgeEffectValue_Text() when text != null:
         return text(_that);
       case _:
@@ -131,6 +134,7 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     required TResult Function(BridgeEffectValue_MaskPath value) maskPath,
     required TResult Function(BridgeEffectValue_Curve value) curve,
     required TResult Function(BridgeEffectValue_Shape value) shape,
+    required TResult Function(BridgeEffectValue_Gradient value) gradient,
     required TResult Function(BridgeEffectValue_Text value) text,
   }) {
     final _that = this;
@@ -159,6 +163,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
         return curve(_that);
       case BridgeEffectValue_Shape():
         return shape(_that);
+      case BridgeEffectValue_Gradient():
+        return gradient(_that);
       case BridgeEffectValue_Text():
         return text(_that);
     }
@@ -190,6 +196,7 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     TResult? Function(BridgeEffectValue_MaskPath value)? maskPath,
     TResult? Function(BridgeEffectValue_Curve value)? curve,
     TResult? Function(BridgeEffectValue_Shape value)? shape,
+    TResult? Function(BridgeEffectValue_Gradient value)? gradient,
     TResult? Function(BridgeEffectValue_Text value)? text,
   }) {
     final _that = this;
@@ -218,6 +225,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
         return curve(_that);
       case BridgeEffectValue_Shape() when shape != null:
         return shape(_that);
+      case BridgeEffectValue_Gradient() when gradient != null:
+        return gradient(_that);
       case BridgeEffectValue_Text() when text != null:
         return text(_that);
       case _:
@@ -244,13 +253,14 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     TResult Function(BridgeColour field0)? colour,
     TResult Function(bool field0)? bool,
     TResult Function(int field0)? choice,
-    TResult Function(int field0)? seed,
+    TResult Function(BridgeScalar field0)? seed,
     TResult Function(BridgeFileParam field0)? file,
     TResult Function(UuidValue? field0)? layer,
     TResult Function(UuidValue? field0)? clip,
     TResult Function(UuidValue? field0)? maskPath,
     TResult Function(List<Float32List> field0)? curve,
     TResult Function(List<Float32List> field0)? shape,
+    TResult Function(List<BridgeGradientStop> field0)? gradient,
     TResult Function(String field0)? text,
     required TResult orElse(),
   }) {
@@ -280,6 +290,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
         return curve(_that.field0);
       case BridgeEffectValue_Shape() when shape != null:
         return shape(_that.field0);
+      case BridgeEffectValue_Gradient() when gradient != null:
+        return gradient(_that.field0);
       case BridgeEffectValue_Text() when text != null:
         return text(_that.field0);
       case _:
@@ -307,13 +319,14 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     required TResult Function(BridgeColour field0) colour,
     required TResult Function(bool field0) bool,
     required TResult Function(int field0) choice,
-    required TResult Function(int field0) seed,
+    required TResult Function(BridgeScalar field0) seed,
     required TResult Function(BridgeFileParam field0) file,
     required TResult Function(UuidValue? field0) layer,
     required TResult Function(UuidValue? field0) clip,
     required TResult Function(UuidValue? field0) maskPath,
     required TResult Function(List<Float32List> field0) curve,
     required TResult Function(List<Float32List> field0) shape,
+    required TResult Function(List<BridgeGradientStop> field0) gradient,
     required TResult Function(String field0) text,
   }) {
     final _that = this;
@@ -342,6 +355,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
         return curve(_that.field0);
       case BridgeEffectValue_Shape():
         return shape(_that.field0);
+      case BridgeEffectValue_Gradient():
+        return gradient(_that.field0);
       case BridgeEffectValue_Text():
         return text(_that.field0);
     }
@@ -366,13 +381,14 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     TResult? Function(BridgeColour field0)? colour,
     TResult? Function(bool field0)? bool,
     TResult? Function(int field0)? choice,
-    TResult? Function(int field0)? seed,
+    TResult? Function(BridgeScalar field0)? seed,
     TResult? Function(BridgeFileParam field0)? file,
     TResult? Function(UuidValue? field0)? layer,
     TResult? Function(UuidValue? field0)? clip,
     TResult? Function(UuidValue? field0)? maskPath,
     TResult? Function(List<Float32List> field0)? curve,
     TResult? Function(List<Float32List> field0)? shape,
+    TResult? Function(List<BridgeGradientStop> field0)? gradient,
     TResult? Function(String field0)? text,
   }) {
     final _that = this;
@@ -401,6 +417,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
         return curve(_that.field0);
       case BridgeEffectValue_Shape() when shape != null:
         return shape(_that.field0);
+      case BridgeEffectValue_Gradient() when gradient != null:
+        return gradient(_that.field0);
       case BridgeEffectValue_Text() when text != null:
         return text(_that.field0);
       case _:
@@ -757,7 +775,7 @@ class BridgeEffectValue_Seed extends BridgeEffectValue {
   const BridgeEffectValue_Seed(this.field0) : super._();
 
   @override
-  final int field0;
+  final BridgeScalar field0;
 
   /// Create a copy of BridgeEffectValue
   /// with the given fields replaced by the non-null parameter values.
@@ -791,7 +809,9 @@ abstract mixin class $BridgeEffectValue_SeedCopyWith<$Res>
           $Res Function(BridgeEffectValue_Seed) _then) =
       _$BridgeEffectValue_SeedCopyWithImpl;
   @useResult
-  $Res call({int field0});
+  $Res call({BridgeScalar field0});
+
+  $BridgeScalarCopyWith<$Res> get field0;
 }
 
 /// @nodoc
@@ -812,8 +832,18 @@ class _$BridgeEffectValue_SeedCopyWithImpl<$Res>
       null == field0
           ? _self.field0
           : field0 // ignore: cast_nullable_to_non_nullable
-              as int,
+              as BridgeScalar,
     ));
+  }
+
+  /// Create a copy of BridgeEffectValue
+  /// with the given fields replaced by the non-null parameter values.
+  @override
+  @pragma('vm:prefer-inline')
+  $BridgeScalarCopyWith<$Res> get field0 {
+    return $BridgeScalarCopyWith<$Res>(_self.field0, (value) {
+      return _then(_self.copyWith(field0: value));
+    });
   }
 }
 
@@ -1226,6 +1256,81 @@ class _$BridgeEffectValue_ShapeCopyWithImpl<$Res>
           ? _self._field0
           : field0 // ignore: cast_nullable_to_non_nullable
               as List<Float32List>,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeEffectValue_Gradient extends BridgeEffectValue {
+  const BridgeEffectValue_Gradient(final List<BridgeGradientStop> field0)
+      : _field0 = field0,
+        super._();
+
+  final List<BridgeGradientStop> _field0;
+  @override
+  List<BridgeGradientStop> get field0 {
+    if (_field0 is EqualUnmodifiableListView) return _field0;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(_field0);
+  }
+
+  /// Create a copy of BridgeEffectValue
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeEffectValue_GradientCopyWith<BridgeEffectValue_Gradient>
+      get copyWith =>
+          _$BridgeEffectValue_GradientCopyWithImpl<BridgeEffectValue_Gradient>(
+              this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeEffectValue_Gradient &&
+            const DeepCollectionEquality().equals(other._field0, _field0));
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(runtimeType, const DeepCollectionEquality().hash(_field0));
+
+  @override
+  String toString() {
+    return 'BridgeEffectValue.gradient(field0: $field0)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeEffectValue_GradientCopyWith<$Res>
+    implements $BridgeEffectValueCopyWith<$Res> {
+  factory $BridgeEffectValue_GradientCopyWith(BridgeEffectValue_Gradient value,
+          $Res Function(BridgeEffectValue_Gradient) _then) =
+      _$BridgeEffectValue_GradientCopyWithImpl;
+  @useResult
+  $Res call({List<BridgeGradientStop> field0});
+}
+
+/// @nodoc
+class _$BridgeEffectValue_GradientCopyWithImpl<$Res>
+    implements $BridgeEffectValue_GradientCopyWith<$Res> {
+  _$BridgeEffectValue_GradientCopyWithImpl(this._self, this._then);
+
+  final BridgeEffectValue_Gradient _self;
+  final $Res Function(BridgeEffectValue_Gradient) _then;
+
+  /// Create a copy of BridgeEffectValue
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? field0 = null,
+  }) {
+    return _then(BridgeEffectValue_Gradient(
+      null == field0
+          ? _self._field0
+          : field0 // ignore: cast_nullable_to_non_nullable
+              as List<BridgeGradientStop>,
     ));
   }
 }
@@ -2311,6 +2416,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult Function(BridgeParamKind_MaskPath value)? maskPath,
     TResult Function(BridgeParamKind_Curve value)? curve,
     TResult Function(BridgeParamKind_Shape value)? shape,
+    TResult Function(BridgeParamKind_Gradient value)? gradient,
     TResult Function(BridgeParamKind_Slider value)? slider,
     TResult Function(BridgeParamKind_Action value)? action,
     required TResult orElse(),
@@ -2347,6 +2453,8 @@ extension BridgeParamKindPatterns on BridgeParamKind {
         return curve(_that);
       case BridgeParamKind_Shape() when shape != null:
         return shape(_that);
+      case BridgeParamKind_Gradient() when gradient != null:
+        return gradient(_that);
       case BridgeParamKind_Slider() when slider != null:
         return slider(_that);
       case BridgeParamKind_Action() when action != null:
@@ -2386,6 +2494,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     required TResult Function(BridgeParamKind_MaskPath value) maskPath,
     required TResult Function(BridgeParamKind_Curve value) curve,
     required TResult Function(BridgeParamKind_Shape value) shape,
+    required TResult Function(BridgeParamKind_Gradient value) gradient,
     required TResult Function(BridgeParamKind_Slider value) slider,
     required TResult Function(BridgeParamKind_Action value) action,
   }) {
@@ -2421,6 +2530,8 @@ extension BridgeParamKindPatterns on BridgeParamKind {
         return curve(_that);
       case BridgeParamKind_Shape():
         return shape(_that);
+      case BridgeParamKind_Gradient():
+        return gradient(_that);
       case BridgeParamKind_Slider():
         return slider(_that);
       case BridgeParamKind_Action():
@@ -2457,6 +2568,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult? Function(BridgeParamKind_MaskPath value)? maskPath,
     TResult? Function(BridgeParamKind_Curve value)? curve,
     TResult? Function(BridgeParamKind_Shape value)? shape,
+    TResult? Function(BridgeParamKind_Gradient value)? gradient,
     TResult? Function(BridgeParamKind_Slider value)? slider,
     TResult? Function(BridgeParamKind_Action value)? action,
   }) {
@@ -2492,6 +2604,8 @@ extension BridgeParamKindPatterns on BridgeParamKind {
         return curve(_that);
       case BridgeParamKind_Shape() when shape != null:
         return shape(_that);
+      case BridgeParamKind_Gradient() when gradient != null:
+        return gradient(_that);
       case BridgeParamKind_Slider() when slider != null:
         return slider(_that);
       case BridgeParamKind_Action() when action != null:
@@ -2533,9 +2647,10 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult Function(String default_)? text,
     TResult Function()? layer,
     TResult Function()? clip,
-    TResult Function()? maskPath,
+    TResult Function(BridgeUnsetMask unset)? maskPath,
     TResult Function(List<Float32List> default_)? curve,
     TResult Function()? shape,
+    TResult Function(String from, String to)? gradient,
     TResult Function(double default_, double min, double max, bool log)? slider,
     TResult Function()? action,
     required TResult orElse(),
@@ -2569,11 +2684,13 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip() when clip != null:
         return clip();
       case BridgeParamKind_MaskPath() when maskPath != null:
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve() when curve != null:
         return curve(_that.default_);
       case BridgeParamKind_Shape() when shape != null:
         return shape();
+      case BridgeParamKind_Gradient() when gradient != null:
+        return gradient(_that.from, _that.to);
       case BridgeParamKind_Slider() when slider != null:
         return slider(_that.default_, _that.min, _that.max, _that.log);
       case BridgeParamKind_Action() when action != null:
@@ -2617,9 +2734,10 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     required TResult Function(String default_) text,
     required TResult Function() layer,
     required TResult Function() clip,
-    required TResult Function() maskPath,
+    required TResult Function(BridgeUnsetMask unset) maskPath,
     required TResult Function(List<Float32List> default_) curve,
     required TResult Function() shape,
+    required TResult Function(String from, String to) gradient,
     required TResult Function(double default_, double min, double max, bool log)
         slider,
     required TResult Function() action,
@@ -2653,11 +2771,13 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip():
         return clip();
       case BridgeParamKind_MaskPath():
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve():
         return curve(_that.default_);
       case BridgeParamKind_Shape():
         return shape();
+      case BridgeParamKind_Gradient():
+        return gradient(_that.from, _that.to);
       case BridgeParamKind_Slider():
         return slider(_that.default_, _that.min, _that.max, _that.log);
       case BridgeParamKind_Action():
@@ -2697,9 +2817,10 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult? Function(String default_)? text,
     TResult? Function()? layer,
     TResult? Function()? clip,
-    TResult? Function()? maskPath,
+    TResult? Function(BridgeUnsetMask unset)? maskPath,
     TResult? Function(List<Float32List> default_)? curve,
     TResult? Function()? shape,
+    TResult? Function(String from, String to)? gradient,
     TResult? Function(double default_, double min, double max, bool log)?
         slider,
     TResult? Function()? action,
@@ -2733,11 +2854,13 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip() when clip != null:
         return clip();
       case BridgeParamKind_MaskPath() when maskPath != null:
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve() when curve != null:
         return curve(_that.default_);
       case BridgeParamKind_Shape() when shape != null:
         return shape();
+      case BridgeParamKind_Gradient() when gradient != null:
+        return gradient(_that.from, _that.to);
       case BridgeParamKind_Slider() when slider != null:
         return slider(_that.default_, _that.min, _that.max, _that.log);
       case BridgeParamKind_Action() when action != null:
@@ -3575,20 +3698,65 @@ class BridgeParamKind_Clip extends BridgeParamKind {
 /// @nodoc
 
 class BridgeParamKind_MaskPath extends BridgeParamKind {
-  const BridgeParamKind_MaskPath() : super._();
+  const BridgeParamKind_MaskPath({required this.unset}) : super._();
+
+  final BridgeUnsetMask unset;
+
+  /// Create a copy of BridgeParamKind
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeParamKind_MaskPathCopyWith<BridgeParamKind_MaskPath> get copyWith =>
+      _$BridgeParamKind_MaskPathCopyWithImpl<BridgeParamKind_MaskPath>(
+          this, _$identity);
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        (other.runtimeType == runtimeType && other is BridgeParamKind_MaskPath);
+        (other.runtimeType == runtimeType &&
+            other is BridgeParamKind_MaskPath &&
+            (identical(other.unset, unset) || other.unset == unset));
   }
 
   @override
-  int get hashCode => runtimeType.hashCode;
+  int get hashCode => Object.hash(runtimeType, unset);
 
   @override
   String toString() {
-    return 'BridgeParamKind.maskPath()';
+    return 'BridgeParamKind.maskPath(unset: $unset)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeParamKind_MaskPathCopyWith<$Res>
+    implements $BridgeParamKindCopyWith<$Res> {
+  factory $BridgeParamKind_MaskPathCopyWith(BridgeParamKind_MaskPath value,
+          $Res Function(BridgeParamKind_MaskPath) _then) =
+      _$BridgeParamKind_MaskPathCopyWithImpl;
+  @useResult
+  $Res call({BridgeUnsetMask unset});
+}
+
+/// @nodoc
+class _$BridgeParamKind_MaskPathCopyWithImpl<$Res>
+    implements $BridgeParamKind_MaskPathCopyWith<$Res> {
+  _$BridgeParamKind_MaskPathCopyWithImpl(this._self, this._then);
+
+  final BridgeParamKind_MaskPath _self;
+  final $Res Function(BridgeParamKind_MaskPath) _then;
+
+  /// Create a copy of BridgeParamKind
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? unset = null,
+  }) {
+    return _then(BridgeParamKind_MaskPath(
+      unset: null == unset
+          ? _self.unset
+          : unset // ignore: cast_nullable_to_non_nullable
+              as BridgeUnsetMask,
+    ));
   }
 }
 
@@ -3682,6 +3850,79 @@ class BridgeParamKind_Shape extends BridgeParamKind {
   @override
   String toString() {
     return 'BridgeParamKind.shape()';
+  }
+}
+
+/// @nodoc
+
+class BridgeParamKind_Gradient extends BridgeParamKind {
+  const BridgeParamKind_Gradient({required this.from, required this.to})
+      : super._();
+
+  final String from;
+  final String to;
+
+  /// Create a copy of BridgeParamKind
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeParamKind_GradientCopyWith<BridgeParamKind_Gradient> get copyWith =>
+      _$BridgeParamKind_GradientCopyWithImpl<BridgeParamKind_Gradient>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeParamKind_Gradient &&
+            (identical(other.from, from) || other.from == from) &&
+            (identical(other.to, to) || other.to == to));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, from, to);
+
+  @override
+  String toString() {
+    return 'BridgeParamKind.gradient(from: $from, to: $to)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeParamKind_GradientCopyWith<$Res>
+    implements $BridgeParamKindCopyWith<$Res> {
+  factory $BridgeParamKind_GradientCopyWith(BridgeParamKind_Gradient value,
+          $Res Function(BridgeParamKind_Gradient) _then) =
+      _$BridgeParamKind_GradientCopyWithImpl;
+  @useResult
+  $Res call({String from, String to});
+}
+
+/// @nodoc
+class _$BridgeParamKind_GradientCopyWithImpl<$Res>
+    implements $BridgeParamKind_GradientCopyWith<$Res> {
+  _$BridgeParamKind_GradientCopyWithImpl(this._self, this._then);
+
+  final BridgeParamKind_Gradient _self;
+  final $Res Function(BridgeParamKind_Gradient) _then;
+
+  /// Create a copy of BridgeParamKind
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? from = null,
+    Object? to = null,
+  }) {
+    return _then(BridgeParamKind_Gradient(
+      from: null == from
+          ? _self.from
+          : from // ignore: cast_nullable_to_non_nullable
+              as String,
+      to: null == to
+          ? _self.to
+          : to // ignore: cast_nullable_to_non_nullable
+              as String,
+    ));
   }
 }
 
@@ -3940,7 +4181,8 @@ extension BridgeScalarPatterns on BridgeScalar {
   TResult maybeWhen<TResult extends Object?>({
     TResult Function(double field0)? static_,
     TResult Function(List<BridgeKeyframe> field0)? keyframed,
-    TResult Function(String field0, BridgeExpressionLanguage field1)?
+    TResult Function(String field0, BridgeExpressionLanguage field1,
+            List<BridgeKeyframe>? field2)?
         expression,
     required TResult orElse(),
   }) {
@@ -3951,7 +4193,7 @@ extension BridgeScalarPatterns on BridgeScalar {
       case BridgeScalar_Keyframed() when keyframed != null:
         return keyframed(_that.field0);
       case BridgeScalar_Expression() when expression != null:
-        return expression(_that.field0, _that.field1);
+        return expression(_that.field0, _that.field1, _that.field2);
       case _:
         return orElse();
     }
@@ -3974,7 +4216,8 @@ extension BridgeScalarPatterns on BridgeScalar {
   TResult when<TResult extends Object?>({
     required TResult Function(double field0) static_,
     required TResult Function(List<BridgeKeyframe> field0) keyframed,
-    required TResult Function(String field0, BridgeExpressionLanguage field1)
+    required TResult Function(String field0, BridgeExpressionLanguage field1,
+            List<BridgeKeyframe>? field2)
         expression,
   }) {
     final _that = this;
@@ -3984,7 +4227,7 @@ extension BridgeScalarPatterns on BridgeScalar {
       case BridgeScalar_Keyframed():
         return keyframed(_that.field0);
       case BridgeScalar_Expression():
-        return expression(_that.field0, _that.field1);
+        return expression(_that.field0, _that.field1, _that.field2);
     }
   }
 
@@ -4004,7 +4247,8 @@ extension BridgeScalarPatterns on BridgeScalar {
   TResult? whenOrNull<TResult extends Object?>({
     TResult? Function(double field0)? static_,
     TResult? Function(List<BridgeKeyframe> field0)? keyframed,
-    TResult? Function(String field0, BridgeExpressionLanguage field1)?
+    TResult? Function(String field0, BridgeExpressionLanguage field1,
+            List<BridgeKeyframe>? field2)?
         expression,
   }) {
     final _that = this;
@@ -4014,7 +4258,7 @@ extension BridgeScalarPatterns on BridgeScalar {
       case BridgeScalar_Keyframed() when keyframed != null:
         return keyframed(_that.field0);
       case BridgeScalar_Expression() when expression != null:
-        return expression(_that.field0, _that.field1);
+        return expression(_that.field0, _that.field1, _that.field2);
       case _:
         return null;
     }
@@ -4163,11 +4407,22 @@ class _$BridgeScalar_KeyframedCopyWithImpl<$Res>
 /// @nodoc
 
 class BridgeScalar_Expression extends BridgeScalar {
-  const BridgeScalar_Expression(this.field0, this.field1) : super._();
+  const BridgeScalar_Expression(this.field0, this.field1,
+      [final List<BridgeKeyframe>? field2])
+      : _field2 = field2,
+        super._();
 
   @override
   final String field0;
   final BridgeExpressionLanguage field1;
+  final List<BridgeKeyframe>? _field2;
+  List<BridgeKeyframe>? get field2 {
+    final value = _field2;
+    if (value == null) return null;
+    if (_field2 is EqualUnmodifiableListView) return _field2;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(value);
+  }
 
   /// Create a copy of BridgeScalar
   /// with the given fields replaced by the non-null parameter values.
@@ -4183,15 +4438,17 @@ class BridgeScalar_Expression extends BridgeScalar {
         (other.runtimeType == runtimeType &&
             other is BridgeScalar_Expression &&
             (identical(other.field0, field0) || other.field0 == field0) &&
-            (identical(other.field1, field1) || other.field1 == field1));
+            (identical(other.field1, field1) || other.field1 == field1) &&
+            const DeepCollectionEquality().equals(other._field2, _field2));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType, field0, field1);
+  int get hashCode => Object.hash(runtimeType, field0, field1,
+      const DeepCollectionEquality().hash(_field2));
 
   @override
   String toString() {
-    return 'BridgeScalar.expression(field0: $field0, field1: $field1)';
+    return 'BridgeScalar.expression(field0: $field0, field1: $field1, field2: $field2)';
   }
 }
 
@@ -4202,7 +4459,10 @@ abstract mixin class $BridgeScalar_ExpressionCopyWith<$Res>
           $Res Function(BridgeScalar_Expression) _then) =
       _$BridgeScalar_ExpressionCopyWithImpl;
   @useResult
-  $Res call({String field0, BridgeExpressionLanguage field1});
+  $Res call(
+      {String field0,
+      BridgeExpressionLanguage field1,
+      List<BridgeKeyframe>? field2});
 }
 
 /// @nodoc
@@ -4219,6 +4479,7 @@ class _$BridgeScalar_ExpressionCopyWithImpl<$Res>
   $Res call({
     Object? field0 = null,
     Object? field1 = null,
+    Object? field2 = freezed,
   }) {
     return _then(BridgeScalar_Expression(
       null == field0
@@ -4229,6 +4490,10 @@ class _$BridgeScalar_ExpressionCopyWithImpl<$Res>
           ? _self.field1
           : field1 // ignore: cast_nullable_to_non_nullable
               as BridgeExpressionLanguage,
+      freezed == field2
+          ? _self._field2
+          : field2 // ignore: cast_nullable_to_non_nullable
+              as List<BridgeKeyframe>?,
     ));
   }
 }
@@ -4276,6 +4541,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     TResult Function(BridgeSideInterp_Linear value)? linear,
     TResult Function(BridgeSideInterp_Bezier value)? bezier,
     TResult Function(BridgeSideInterp_Auto value)? auto,
+    TResult Function(BridgeSideInterp_Dynamic value)? dynamic_,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -4288,6 +4554,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that);
       case BridgeSideInterp_Auto() when auto != null:
         return auto(_that);
+      case BridgeSideInterp_Dynamic() when dynamic_ != null:
+        return dynamic_(_that);
       case _:
         return orElse();
     }
@@ -4312,6 +4580,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     required TResult Function(BridgeSideInterp_Linear value) linear,
     required TResult Function(BridgeSideInterp_Bezier value) bezier,
     required TResult Function(BridgeSideInterp_Auto value) auto,
+    required TResult Function(BridgeSideInterp_Dynamic value) dynamic_,
   }) {
     final _that = this;
     switch (_that) {
@@ -4323,6 +4592,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that);
       case BridgeSideInterp_Auto():
         return auto(_that);
+      case BridgeSideInterp_Dynamic():
+        return dynamic_(_that);
     }
   }
 
@@ -4344,6 +4615,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     TResult? Function(BridgeSideInterp_Linear value)? linear,
     TResult? Function(BridgeSideInterp_Bezier value)? bezier,
     TResult? Function(BridgeSideInterp_Auto value)? auto,
+    TResult? Function(BridgeSideInterp_Dynamic value)? dynamic_,
   }) {
     final _that = this;
     switch (_that) {
@@ -4355,6 +4627,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that);
       case BridgeSideInterp_Auto() when auto != null:
         return auto(_that);
+      case BridgeSideInterp_Dynamic() when dynamic_ != null:
+        return dynamic_(_that);
       case _:
         return null;
     }
@@ -4378,6 +4652,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     TResult Function()? linear,
     TResult Function(BridgeBezierSide field0)? bezier,
     TResult Function(BridgeAutoSide field0)? auto,
+    TResult Function(BridgeDynamicSide field0)? dynamic_,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -4390,6 +4665,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that.field0);
       case BridgeSideInterp_Auto() when auto != null:
         return auto(_that.field0);
+      case BridgeSideInterp_Dynamic() when dynamic_ != null:
+        return dynamic_(_that.field0);
       case _:
         return orElse();
     }
@@ -4414,6 +4691,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     required TResult Function() linear,
     required TResult Function(BridgeBezierSide field0) bezier,
     required TResult Function(BridgeAutoSide field0) auto,
+    required TResult Function(BridgeDynamicSide field0) dynamic_,
   }) {
     final _that = this;
     switch (_that) {
@@ -4425,6 +4703,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that.field0);
       case BridgeSideInterp_Auto():
         return auto(_that.field0);
+      case BridgeSideInterp_Dynamic():
+        return dynamic_(_that.field0);
     }
   }
 
@@ -4446,6 +4726,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     TResult? Function()? linear,
     TResult? Function(BridgeBezierSide field0)? bezier,
     TResult? Function(BridgeAutoSide field0)? auto,
+    TResult? Function(BridgeDynamicSide field0)? dynamic_,
   }) {
     final _that = this;
     switch (_that) {
@@ -4457,6 +4738,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that.field0);
       case BridgeSideInterp_Auto() when auto != null:
         return auto(_that.field0);
+      case BridgeSideInterp_Dynamic() when dynamic_ != null:
+        return dynamic_(_that.field0);
       case _:
         return null;
     }
@@ -4629,6 +4912,71 @@ class _$BridgeSideInterp_AutoCopyWithImpl<$Res>
           ? _self.field0
           : field0 // ignore: cast_nullable_to_non_nullable
               as BridgeAutoSide,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeSideInterp_Dynamic extends BridgeSideInterp {
+  const BridgeSideInterp_Dynamic(this.field0) : super._();
+
+  final BridgeDynamicSide field0;
+
+  /// Create a copy of BridgeSideInterp
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeSideInterp_DynamicCopyWith<BridgeSideInterp_Dynamic> get copyWith =>
+      _$BridgeSideInterp_DynamicCopyWithImpl<BridgeSideInterp_Dynamic>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeSideInterp_Dynamic &&
+            (identical(other.field0, field0) || other.field0 == field0));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, field0);
+
+  @override
+  String toString() {
+    return 'BridgeSideInterp.dynamic_(field0: $field0)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeSideInterp_DynamicCopyWith<$Res>
+    implements $BridgeSideInterpCopyWith<$Res> {
+  factory $BridgeSideInterp_DynamicCopyWith(BridgeSideInterp_Dynamic value,
+          $Res Function(BridgeSideInterp_Dynamic) _then) =
+      _$BridgeSideInterp_DynamicCopyWithImpl;
+  @useResult
+  $Res call({BridgeDynamicSide field0});
+}
+
+/// @nodoc
+class _$BridgeSideInterp_DynamicCopyWithImpl<$Res>
+    implements $BridgeSideInterp_DynamicCopyWith<$Res> {
+  _$BridgeSideInterp_DynamicCopyWithImpl(this._self, this._then);
+
+  final BridgeSideInterp_Dynamic _self;
+  final $Res Function(BridgeSideInterp_Dynamic) _then;
+
+  /// Create a copy of BridgeSideInterp
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? field0 = null,
+  }) {
+    return _then(BridgeSideInterp_Dynamic(
+      null == field0
+          ? _self.field0
+          : field0 // ignore: cast_nullable_to_non_nullable
+              as BridgeDynamicSide,
     ));
   }
 }

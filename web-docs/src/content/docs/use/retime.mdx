@@ -51,6 +51,8 @@ The **Retime** panel works on the selected layers, or on the clips picked in the
 - **Reset speed** sets the Retime back to 100%.
 - **In-between frames** picks **Nearest**, **Blend** or **Flow**. Footage layers only.
 
+<Shot file="retime-panel.webp" caption="The Retime panel on a layer ramped down to 20%." eager/>
+
 The Retime row's name and the panel have the same right-click menu: **Stretch…**, **Freeze
 frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer,
 and **Enable Retime** or **Disable Retime**. With clips picked, the panel's menu is **Freeze
@@ -125,8 +127,17 @@ in and out points. Nothing changes until a key moves. The row reads the moment o
 showing, as timecode at the footage's own frame rate. **Settings ▸ Timeline ▸ Editing ▸
 Retime values in seconds** shows seconds instead.
 
+<Shot file="retime-row.webp" caption="The Retime row above Transform, with its keyframes and the source's timecode." />
+
 **Disable Retime** removes the map, and so does turning off the row's stopwatch. The layer
 keeps the frame it showed at its in point and plays on from there at normal speed.
+
+The Retime row takes an [expression](/use/expressions/): `Alt`+click its stopwatch, or
+choose **Add expression** on its right-click menu. The expression gives the moment of the
+source in seconds. `time` is the composition's time, and a JavaScript expression reads the
+[keyframes under it](/use/expressions/#keyframes-under-an-expression):
+`loopOut("cycle")` repeats the map after its last keyframe. A Retime expression cannot read
+the composition or a layer.
 
 A [node graph](/use/node-graphs/) placed as a Precomp layer retimes the same way. Inside a
 graph, a **Time offset** box shifts one branch.
@@ -167,6 +178,8 @@ In the speed envelope:
 - Hold `Ctrl` while dragging to change the speed a tenth as fast.
 - The first point stays where it is. Moving a later point moves the frames after it.
 
+<Shot file="retime-point-menu.webp" caption="A point's right-click menu in the speed envelope." />
+
 <Shot file="speed-ramp.png" caption="A speed ramp in the graph editor, seen through the Speed lens."/>
 
 **Every frame** is a dashed line at the speed where footage with a higher frame rate than the
@@ -183,6 +196,8 @@ clip.
 
 The dialogue takes a **Speed**, from 1% to 10000%, or a **Duration** as a timecode.
 Editing either moves the other. The layer's in point holds and its end moves.
+
+<Shot file="retime-stretch.webp" caption="The Stretch dialogue on a layer at 100%." />
 
 Stretch turns Retime on if it was off, and scales an existing Retime about the in point. With
 several layers selected each gets the same speed. A Sequence layer cannot be stretched; its
@@ -290,6 +305,7 @@ Stretching a clip by dragging its edge inside a Sequence layer in the Timeline.
 
 - [Making a speed ramp](/tutorials/speed-ramp/)
 - [Speed ramps, coming from Vegas](/tutorials/speed-ramps-from-vegas/)
+- [Looping keyframes](/tutorials/looping-keyframes/#loop-a-layers-retime)
 - [The graph editor](/use/graph-editor/)
 - [Sequence layers](/use/sequence-layers/)
 - [Node graph compositions](/use/node-graphs/)

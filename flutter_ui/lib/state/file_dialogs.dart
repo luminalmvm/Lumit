@@ -439,6 +439,13 @@ Future<String?> pickAeProject() async {
   return file?.path;
 }
 
+Future<String?> pickBlenderScene() async =>
+    (await openFile(acceptedTypeGroups: [
+      XTypeGroup(
+          label: l10n.fileTypeBlender, extensions: const ['blend', 'jsx']),
+    ]))
+        ?.path;
+
 /// Pick a Lumit Bridge bundle **folder** (docs/11 §2.1), because a folder is
 /// what the Bridge's script writes: ExtendScript has no zip. The quieter of the
 /// two import routes — a zipped bundle goes through [pickAeProject]. Null when

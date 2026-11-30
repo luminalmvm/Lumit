@@ -23,6 +23,7 @@ fn bare() -> (Arc<Document>, lumit_core::model::Composition) {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -448,11 +449,10 @@ fn insert_instance(name: &str, value: Property) -> lumit_core::model::EffectInst
         },
         roto: None,
         enabled: true,
-        params: vec![lumit_core::model::EffectParam {
-            id: "p1".into(),
-            value: lumit_core::model::EffectValue::Float(value),
-            extra: serde_json::Map::new(),
-        }],
+        params: vec![lumit_core::model::EffectParam::new(
+            "p1",
+            lumit_core::model::EffectValue::Float(value),
+        )],
         sample_temporally: true,
         custom_name: None,
         linked_pairs: Vec::new(),

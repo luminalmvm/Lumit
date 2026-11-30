@@ -289,6 +289,7 @@ fn layer_ops(comp: Uuid, settings: &[Setting], before: &Layer, after: &Layer, ma
                 comp,
                 layer,
                 document: document.clone(),
+                graph: None,
             },
             LayerKind::Shape { contents } => Op::SetShapeContents {
                 comp,
@@ -394,4 +395,12 @@ pub fn library_folder(doc: &Document, name: &str) -> Option<Uuid> {
         ProjectItem::Folder(folder) if folder.name == name => Some(folder.id),
         _ => None,
     })
+}
+
+#[must_use]
+pub fn templates_folder(doc: &Document, name: &str) -> Option<Uuid> {
+    doc.auto_folders
+        .templates
+        .filter(|id| doc.folder(*id).is_some())
+        .or_else(|| library_folder(doc, name))
 }

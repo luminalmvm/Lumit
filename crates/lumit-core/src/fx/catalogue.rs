@@ -126,6 +126,7 @@ use super::effects::{
     film::{Film, FilmDef},
     find_edges::{FindEdges, FindEdgesDef},
     flash::{Flash, FlashDef},
+    flicker::{Flicker, FlickerDef},
     flow_points::{FlowPoints, FlowPointsDef},
     fractal_noise::{FractalNoise, FractalNoiseDef},
     gamma::{Gamma, GammaDef},
@@ -133,6 +134,8 @@ use super::effects::{
     grade_group::{GradeGroup, GradeGroupDef},
     gradient::{Gradient, GradientDef},
     grid::{Grid, GridDef},
+    hologram::{Hologram, HologramDef},
+    holographic_foil::{HolographicFoil, HolographicFoilDef},
     hue_saturation::{HueSaturation, HueSaturationDef},
     hue_shift::{HueShift, HueShiftDef},
     intersection_points::{IntersectionPoints, IntersectionPointsDef},
@@ -145,6 +148,7 @@ use super::effects::{
     lens_flare::{LensFlare, LensFlareDef},
     levels::{Levels, LevelsDef},
     light_leak::{LightLeak, LightLeakDef},
+    light_rays::{LightRays, LightRaysDef},
     light_wrap::{LightWrap, LightWrapDef},
     lightning::{Lightning, LightningDef},
     linear_wipe::{LinearWipe, LinearWipeDef},
@@ -156,6 +160,7 @@ use super::effects::{
     merge::{Merge, MergeDef},
     merge_points::{MergePoints, MergePointsDef},
     mesh_warp::{MeshWarp, MeshWarpDef},
+    minimax::{Minimax, MinimaxDef},
     mirror::{Mirror, MirrorDef},
     mood_lighting::{MoodLighting, MoodLightingDef},
     mosaic::{Mosaic, MosaicDef},
@@ -226,6 +231,7 @@ use super::effects::{
     transform::{Transform, TransformDef},
     transform_points::{TransformPoints, TransformPointsDef},
     tritone::{Tritone, TritoneDef},
+    turbiniu::{Turbiniu, TurbiniuDef},
     turbulent_displace::{TurbulentDisplace, TurbulentDisplaceDef},
     twirl::{Twirl, TwirlDef},
     type_fill::{TypeFill, TypeFillDef},
@@ -275,6 +281,7 @@ crate::catalogue![
     CropDef => Crop,
     GlowDef => Glow,
     LightLeakDef => LightLeak,
+    FlickerDef => Flicker,
     ShakeDef => Shake,
     JoltDef => Jolt,
     BlockGlitchDef => BlockGlitch,
@@ -318,6 +325,7 @@ crate::catalogue![
     StrokeDef => Stroke,
     AudioSpectrumDef => AudioSpectrum,
     EnergyLineDef => EnergyLine,
+    TurbiniuDef => Turbiniu,
     // Particulate, at the Generate family's end: it makes its own pixels
     // rather than changing the ones that arrived, which is what the Generate
     // family is for, and it is the first entry to declare a data output
@@ -422,6 +430,7 @@ crate::catalogue![
     // each does to a frame is change how it *looks*, not what colour a pixel
     // is — which is what puts them here and Stylise I in Colour.
     MedianDef => Median,
+    MinimaxDef => Minimax,
     MosaicDef => Mosaic,
     FindEdgesDef => FindEdges,
     EmbossDef => Emboss,
@@ -434,6 +443,12 @@ crate::catalogue![
     // rearranges the pixels that are already there rather than changing the
     // colour of any of them, which is as squarely Stylise as an effect gets.
     PixelSortDef => PixelSort,
+    // Holographic foil, at the Stylise family's end: a surface the picture is
+    // printed on, lit, rather than a colour moved.
+    HolographicFoilDef => HolographicFoil,
+    // Hologram beside it: the same film, replaying a picture with depth.
+    HologramDef => Hologram,
+    LightRaysDef => LightRays,
     LinearWipeDef => LinearWipe,
     RadialWipeDef => RadialWipe,
     VenetianBlindsDef => VenetianBlinds,

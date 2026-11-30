@@ -114,7 +114,7 @@ pub(crate) fn text_art(
     document: &TextDocument,
     comp_time: f64,
     t: f64,
-) -> Result<Vec<ShapeEntry>, BridgeError> {
+) -> Result<(Vec<ShapeEntry>, (f64, f64)), BridgeError> {
     // The words at this moment, through the one resolver the rasteriser and
     // the frame key read, so a converted caption says what it was saying.
     let doc = {
@@ -139,11 +139,15 @@ pub(crate) fn text_art(
         .path
         .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, t))
         .filter(|p| !p.is_empty());
-    Ok(lumit_text::shape_items(
+    let items = lumit_text::shape_items(
         &lumit_text::TextBlock::of(document, &words),
         spine.as_ref(),
         document.path_offset.value_at(t) as f32,
-    ))
+    );
+    // Words an expression gives sit where the typed words' side was, so the art's
+    // corner is that far from the layer's own.
+    let [dx, dy] = lumit_core::captions::show::typed_side(document, &words);
+    Ok((items, (-dx, -dy)))
 }
 
 #[cfg(feature = "media")]
@@ -161,7 +165,7 @@ pub(crate) fn vector_source(
         return None;
     };
     let path = crate::api::footage::FootageReference::resolve_path(&state, footage)?;
-    lumit_media::ai::is_ai(&path).then_some((path, footage.source_layer))
+    lumit_media::ai::is_ai(&path).then_some((path, footage.source_layer.map(|l| l.place)))
 }
 
 /// An Illustrator layer's paths as shape art, a group for each path, in
@@ -179,10 +183,27 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
             f32::from(c[3]) / 255.0,
         ])
     };
+    let turn = |c: &lumit_media::ai::paths::AiContour| {
+        let p = &c.points;
+        let twice_area: f64 = (0..p.len())
+            .map(|i| {
+                let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum();
+        twice_area >= 0.0
+    };
     let mut groups = Vec::new();
     for path in paths {
         let mut items = Vec::new();
+        let first_turn = path.contours.first().map(turn);
         for (i, contour) in path.contours.into_iter().enumerate() {
+            let combine = match (path.fill, i, path.even_odd) {
+                (None, ..) | (_, 0, _) => 0,
+                (_, _, true) => 4,
+                _ if Some(turn(&contour)) == first_turn => 1,
+                _ => 2,
+            };
             let vertices = contour.points.iter().map(|p| Vertex {
                 pos: (p[0], p[1]),
                 tan_in: (p[2], p[3]),
@@ -198,7 +219,7 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
                 item.stroke = Some(colour::still(linear(c)));
                 item.stroke_width = lumit_core::anim::Property::fixed(path.stroke_width);
             }
-            item.combine = u32::from(path.fill.is_some() && i > 0) * 4;
+            item.combine = combine;
             items.push(ShapeEntry::Item(item));
         }
         if !items.is_empty() {

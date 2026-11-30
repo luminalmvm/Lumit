@@ -33,6 +33,7 @@ mod energy_line;
 pub mod lfx;
 pub mod ofx;
 mod stabilise;
+mod turbiniu;
 
 type Tex = wgpu::Texture;
 
@@ -402,6 +403,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Warp,
     &RoughenEdges,
     &Median,
+    &crate::gpufx_minimax::MinimaxFx,
     &Mosaic,
     &FindEdges,
     &MoodLighting,
@@ -443,6 +445,10 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &crate::gpufx_luma_fade::LumaFadeFx,
     &crate::gpufx_move::MoveFx,
     &crate::gpufx_light_leak::LightLeakFx,
+    &crate::gpufx_light_rays::LightRaysFx,
+    &crate::gpufx_flicker::FlickerFx,
+    &crate::gpufx_holographic_foil::HolographicFoilFx,
+    &crate::gpufx_hologram::HologramFx,
     &crate::gpufx_slices::SlicesFx,
     &crate::gpufx_srgb_curve::SrgbCurveFx,
     &crate::gpufx_timewarp::TimewarpFx,
@@ -459,6 +465,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Scribble,
     &Stroke,
     &energy_line::EnergyLine,
+    &turbiniu::Turbiniu,
     &stabilise::Stabilise,
     &audio_spectrum::AudioSpectrum,
     &crate::gpufx_particulate::Particulate,
@@ -832,6 +839,8 @@ impl GpuEffect for SpriteFlare {
                 lights: &lights,
                 centre: frame.centre,
                 edge_fade: frame.edge_fade * frame.px_scale,
+                burn: frame.burn,
+                defocus: frame.defocus,
                 spots: spots.map(|s| sf::SpotsOp {
                     threshold: s.threshold,
                     softness: s.softness,
@@ -1485,27 +1494,33 @@ impl GpuEffect for Gradient {
         _aux: AuxSlot<'_>,
     ) -> Tex {
         let g = effects::gradient::Gradient::read(p).packed();
-        fx.gradient(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::generate::GradientOp {
-                radial: g.radial,
-                start: g.start,
-                axis: g.axis,
-                inv_len2: g.inv_len2,
-                inv_len: g.inv_len,
-                c0: g.c0,
-                c1: g.c1,
-                scatter: g.scatter,
-                seed: g.seed,
-                mix: g.mix,
-                clip_to_alpha: g.clip_to_alpha,
-                mids: g.mids,
-                mid: g.mid,
-            },
-        )
+        let g = g.in_display(effects::gradient::in_display(p));
+        fx.gradient(ctx, tex, w, h, &gradient_op(&g))
+    }
+}
+
+/// The Gradient kernel's numbers as the GPU op takes them, field for field.
+fn gradient_op(
+    p: &lumit_core::fx::cpu::gradient::GradientParams,
+) -> lumit_gpu::fx::generate::GradientOp {
+    lumit_gpu::fx::generate::GradientOp {
+        shape: p.shape,
+        start: p.start,
+        axis: p.axis,
+        inv_len2: p.inv_len2,
+        inv_len: p.inv_len,
+        turn: p.turn,
+        focal: p.focal,
+        c0: p.c0,
+        c1: p.c1,
+        scatter: p.scatter,
+        seed: p.seed,
+        mix: p.mix,
+        clip_to_alpha: p.clip_to_alpha,
+        mids: p.mids,
+        mid: p.mid,
+        mid_alpha: p.mid_alpha,
+        display: p.display,
     }
 }
 
@@ -1629,6 +1644,7 @@ impl GpuEffect for TurbulentDisplace {
                 pin: t.pin,
                 inv_pin_band: t.inv_pin_band,
                 mix: t.mix,
+                bulge: t.bulge,
             },
         )
     }
@@ -1835,7 +1851,7 @@ impl GpuEffect for PolarCoordinates {
         _aux: AuxSlot<'_>,
     ) -> Tex {
         let pc = effects::polar_coordinates::PolarCoordinates::read(p).packed();
-        fx.polar_coordinates(ctx, tex, w, h, pc.to_polar, pc.interp, pc.mix)
+        fx.polar_coordinates(ctx, tex, w, h, pc.to_polar, pc.interp, pc.mix, pc.edge)
     }
 }
 
@@ -1866,6 +1882,7 @@ impl GpuEffect for Twirl {
                 radius: t.radius,
                 inv_radius: t.inv_radius,
                 angle: t.angle,
+                edge: t.edge,
                 mix: t.mix,
             },
         )
@@ -1899,6 +1916,7 @@ impl GpuEffect for Spherize {
                 radius: s.radius,
                 inv_radius: s.inv_radius,
                 bulge: s.bulge,
+                edge: s.edge,
                 mix: s.mix,
             },
         )
@@ -1936,6 +1954,7 @@ impl GpuEffect for Ripple {
                 inv_width: r.inv_width,
                 turns: r.turns,
                 asymmetric: r.asymmetric,
+                edge: r.edge,
                 mix: r.mix,
             },
         )
@@ -2002,7 +2021,7 @@ impl GpuEffect for BezierWarp {
             w,
             h,
             aux.matte(),
-            &lumit_gpu::fx::distort::BezierWarpOp {
+            &lumit_gpu::fx::patch_warp::BezierWarpOp {
                 pts: b.pts,
                 steps: b.steps,
                 mix: b.mix,
@@ -2037,7 +2056,7 @@ impl GpuEffect for MeshWarp {
             w,
             h,
             aux.matte(),
-            &lumit_gpu::fx::distort::MeshWarpOp {
+            &lumit_gpu::fx::patch_warp::MeshWarpOp {
                 rows: m.rows,
                 columns: m.columns,
                 pts: m.pts,
@@ -2078,6 +2097,7 @@ impl GpuEffect for Warp {
                 bend: a.bend,
                 h_distort: a.h_distort,
                 v_distort: a.v_distort,
+                edge: a.edge,
                 mix: a.mix,
             },
         )
@@ -2954,12 +2974,12 @@ impl GpuEffect for StyleDropShadow {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let d = lumit_core::fx::styles::defs::DropShadowStyle::read(p).packed();
-        fx.drop_shadow(
+        fx.style_shadow(
             ctx,
             tex,
+            aux.matte(),
             w,
             h,
-            aux.matte(),
             &lumit_gpu::fx::blur::DropShadowOp {
                 colour: d.colour,
                 opacity: d.opacity,
@@ -3002,12 +3022,12 @@ macro_rules! drop_shadow_core_style {
                 aux: AuxSlot<'_>,
             ) -> Tex {
                 let d = lumit_core::fx::styles::defs::$ty::read(p).packed();
-                fx.drop_shadow(
+                fx.style_shadow(
                     ctx,
                     tex,
+                    aux.matte(),
                     w,
                     h,
-                    aux.matte(),
                     &lumit_gpu::fx::blur::DropShadowOp {
                         colour: d.colour,
                         opacity: d.opacity,
@@ -3058,27 +3078,8 @@ impl GpuEffect for StyleGradientOverlay {
         _aux: AuxSlot<'_>,
     ) -> Tex {
         let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed(w, h);
-        fx.gradient(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::generate::GradientOp {
-                radial: d.radial,
-                start: d.start,
-                axis: d.axis,
-                inv_len2: d.inv_len2,
-                inv_len: d.inv_len,
-                c0: d.c0,
-                c1: d.c1,
-                scatter: d.scatter,
-                seed: d.seed,
-                mix: d.mix,
-                clip_to_alpha: d.clip_to_alpha,
-                mids: d.mids,
-                mid: d.mid,
-            },
-        )
+        let d = d.in_display(effects::gradient::in_display(p));
+        fx.gradient(ctx, tex, w, h, &gradient_op(&d))
     }
 }
 
@@ -4780,7 +4781,7 @@ fn draw_points_tailed(
                 // The stream's `id` is the generator's own index, and it fits a
                 // word: a lattice and a candidate set are both bounded by the
                 // cap.
-                id: u32::try_from(s.id.get(i).copied().unwrap_or(0)).unwrap_or(u32::MAX),
+                id: s.id.get(i).map_or(0, |id| (id ^ (id >> 32)) as u32),
                 tail: tails.get(i).copied().unwrap_or(position),
                 // A capsule keeps its round ends, so only a dot is stretched.
                 stretch: if tails.get(i).is_some_and(|t| *t != position) {
@@ -4788,6 +4789,8 @@ fn draw_points_tailed(
                 } else {
                     s.stretch_of(i)
                 },
+                age: s.age.get(i).copied().unwrap_or(0.0),
+                life: s.life.get(i).copied().unwrap_or(0.0),
             }
         })
         .collect()
@@ -5369,6 +5372,7 @@ impl GpuEffect for CloneToPoints {
                         anchor: fit.anchor,
                         uv: fit.uv,
                         corner: fit.corner,
+                        ..Default::default()
                     },
                 ));
             }
@@ -5856,6 +5860,8 @@ fn stamp_box(
         id: 0,
         tail: centre,
         stretch: [1.0; 2],
+        age: 0.0,
+        life: 0.0,
     }];
     fx.points_draw_runs(
         ctx,
@@ -6496,9 +6502,7 @@ mod tests {
             .projected(carriage.projection.unwrap_or_default());
         let style = inst.draw_style();
         let frames = particulate_frames(carriage);
-        let mut curves = Vec::new();
-        curves.extend_from_slice(&packed.particle.size_curve);
-        curves.extend_from_slice(&packed.particle.opacity_curve);
+        let curves = packed.particle.curves();
         (packed, style, frames, curves)
     }
 
@@ -6700,6 +6704,20 @@ mod tests {
             inst.edge_margin = 0.0;
             inst.opacity_by = 2;
             inst.colour_by = 1;
+            // Through Colour over life, one stop faded, so the card reads the
+            // ramp the CPU bakes.
+            let stop = |at: f64, c: [f32; 4], opacity: f64| lumit_core::shape::GradientStop {
+                position: lumit_core::anim::Property::fixed(at),
+                colour: lumit_core::shape::colour::still(lumit_core::model::LinearColour(c)),
+                opacity: lumit_core::anim::Property::fixed(opacity),
+            };
+            inst.colour_over_life = lumit_core::fx::colour_stops::ColourStops::sanitised(
+                &[
+                    stop(35.0, [0.1, 0.9, 0.2, 1.0], 100.0),
+                    stop(70.0, [1.0; 4], 30.0),
+                ],
+                0.0,
+            );
             let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
             let packed = packed.framed(w as f32, h as f32);
             let (cpu_stream, tails) = lumit_core::fx::points::evaluate_with_tail(
@@ -7254,6 +7272,7 @@ mod tests {
                 anchor: fit.anchor,
                 uv: fit.uv,
                 corner: fit.corner,
+                ..Default::default()
             },
         )];
         let out = fx.points_draw_runs(&ctx, &tex, w, h, &runs);

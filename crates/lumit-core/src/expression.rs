@@ -30,6 +30,7 @@ use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
 
+pub mod channel;
 mod comp;
 mod layer;
 mod math;
@@ -311,6 +312,54 @@ fn javascript_number(expression: &str, context: Option<&ExpressionContext>, slot
 /// came off: the panels, which sample a row to show its number and its curve.
 /// A point's two rows carry the same text, and the first is the one found.
 pub fn slot_on_layer(context: &ExpressionContext, expression: &str) -> Slot {
+    carrier(context, expression)
+        .map_or_else(Slot::default, |(_, property)| Slot::read(&property.extra))
+}
+
+/// The keys kept under the expression `expression` on the context's layer,
+/// with how far comp time is ahead of their timebase: what the panels'
+/// samples hand [`script::with_own_keys`], as the render does.
+fn own_on_layer(context: &ExpressionContext, expression: &str) -> Option<script::OwnKeys> {
+    let (layer, property) = carrier(context, expression)?;
+    Some(script::OwnKeys {
+        keys: crate::anim::keys_kept_in(&property.extra)?,
+        offset: layer.start_offset.0.to_f64(),
+    })
+}
+
+/// [`own_on_layer`] for the row `row`, found by the row and not its text: a
+/// linked point's rows can carry the same text over different keys.
+fn own_of_row(context: &ExpressionContext, row: Row<'_>) -> Option<script::OwnKeys> {
+    let comp = context.document.comp(context.comp?)?;
+    let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
+    let (props, axis) = point_row::point_of_row(comp, layer, row)?;
+    Some(script::OwnKeys {
+        keys: crate::anim::keys_kept_in(&props.get(axis)?.extra)?,
+        offset: layer.start_offset.0.to_f64(),
+    })
+}
+
+/// A JavaScript expression's number with the keys under it in reach, and its
+/// `value` read off them at the context's time.
+fn javascript_owned(
+    expression: &str,
+    context: Option<&ExpressionContext>,
+    slot: Slot,
+    own: Option<script::OwnKeys>,
+) -> f64 {
+    let slot = match (&own, context) {
+        (Some(own), Some(c)) => crate::anim::evaluate(&own.keys, c.comp_time - own.offset)
+            .map_or(slot, |v| slot.with_own(v)),
+        _ => slot,
+    };
+    script::with_own_keys(own, || javascript_number(expression, context, slot))
+}
+
+/// The layer of the context and the property on it that carries `expression`.
+fn carrier<'c>(
+    context: &'c ExpressionContext,
+    expression: &str,
+) -> Option<(&'c crate::model::Layer, &'c crate::anim::Property)> {
     use crate::anim::{Animation, Property};
     use crate::model::EffectValue;
 
@@ -322,9 +371,7 @@ pub fn slot_on_layer(context: &ExpressionContext, expression: &str) -> Slot {
         let comp = context.document.comp(comp)?;
         comp.layers.iter().find(|l| l.id == layer)
     });
-    let Some(layer) = layer else {
-        return Slot::default();
-    };
+    let layer = layer?;
     let tr = &layer.transform;
     let camera = match &layer.kind {
         crate::model::LayerKind::Camera { zoom, options, .. } => {
@@ -347,7 +394,9 @@ pub fn slot_on_layer(context: &ExpressionContext, expression: &str) -> Slot {
         &tr.opacity,
     ]
     .into_iter()
-    .chain(camera);
+    .chain(camera)
+    // The Retime row is a property an expression can sit on too.
+    .chain(layer.retime.iter());
     let params = layer.effects.iter().flat_map(|effect| {
         effect.params.iter().flat_map(|param| {
             let parts: Vec<&Property> = match &param.value {
@@ -362,16 +411,23 @@ pub fn slot_on_layer(context: &ExpressionContext, expression: &str) -> Slot {
     transform
         .chain(params)
         .find(|property| carries(property))
-        .map_or_else(Slot::default, |property| Slot::read(&property.extra))
+        .map(|property| (layer, property))
 }
 
 /// A row an expression can sit on: a transform property, or an effect
 /// parameter by the effect's id and its own. An effect's point is the pair
-/// of rows its schema names `<stem>_x` and `<stem>_y`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row<'a> {
     Transform(crate::model::TransformProp),
-    Effect { effect: Uuid, param: &'a str },
+    Effect {
+        effect: Uuid,
+        param: &'a str,
+    },
+    Channel {
+        effect: Uuid,
+        param: &'a str,
+        channel: usize,
+    },
 }
 
 /// What `value` reads on a property: the number under its expression, or
@@ -422,6 +478,9 @@ pub fn note_transform_point(
 
 pub fn note_effect_point(inst: &mut crate::model::EffectInstance, param: &str) {
     use crate::model::EffectValue;
+    if channel::note_colour(inst, param) {
+        return;
+    }
     let Some(pair) = crate::fx::builtins::schema(&inst.effect.match_name)
         .and_then(|schema| schema.pairs().find(|p| p.x == param || p.y == param))
     else {
@@ -452,12 +511,12 @@ pub fn note_effect_point(inst: &mut crate::model::EffectInstance, param: &str) {
 pub fn slot_of_row(context: &ExpressionContext, row: Row<'_>, own: Option<f64>) -> Slot {
     let layer = context.comp.zip(context.layer).and_then(|(comp, layer)| {
         let comp = context.document.comp(comp)?;
-        comp.layers.iter().find(|l| l.id == layer)
+        Some((comp, comp.layers.iter().find(|l| l.id == layer)?))
     });
-    let Some(layer) = layer else {
+    let Some((comp, layer)) = layer else {
         return Slot::default();
     };
-    let Some((props, axis)) = point_row::point_of_row(layer, row) else {
+    let Some((props, axis)) = point_row::point_of_row(comp, layer, row) else {
         return Slot::default();
     };
     let Some(this) = props.get(axis) else {
@@ -530,7 +589,7 @@ pub fn within_steps<T>(steps: u32, work: impl FnOnce() -> T) -> T {
 /// Run a Rhai expression for the one number a property wants. `-1` when it
 /// fails.
 pub fn evaluate(expression: &str, context: Option<Arc<ExpressionContext>>) -> f64 {
-    convert_result(eval_dynamic(expression, context, &[]))
+    convert_result(eval_dynamic(expression, context, &[]), Slot::default())
 }
 
 pub fn evaluate_in(
@@ -544,7 +603,8 @@ pub fn evaluate_in(
             let slot = context
                 .as_deref()
                 .map_or_else(Slot::default, |context| slot_on_layer(context, expression));
-            javascript_number(expression, context.as_deref(), slot)
+            let own = context.as_deref().and_then(|c| own_on_layer(c, expression));
+            javascript_owned(expression, context.as_deref(), slot, own)
         }
     }
 }
@@ -558,9 +618,31 @@ pub fn evaluate_with(
     slot: Slot,
 ) -> f64 {
     match language {
-        Language::Rhai => evaluate(expression, context),
+        Language::Rhai => convert_result(eval_dynamic(expression, context, &[]), slot),
         Language::JavaScript => javascript_number(expression, context.as_deref(), slot),
     }
+}
+
+/// [`evaluate_with`] for an expression with keys under it, given rather than
+/// looked up: `value` reads them at `t` and `loopOut` repeats them. `t` and
+/// the keys share a timebase; the context's `comp_time` is `time`. What the
+/// panels sample a row with, when the row carries its keys.
+pub fn evaluate_with_keys(
+    language: Language,
+    expression: &str,
+    context: Option<Arc<ExpressionContext>>,
+    slot: Slot,
+    keys: Vec<crate::anim::Keyframe>,
+    t: f64,
+) -> f64 {
+    if language != Language::JavaScript || keys.is_empty() {
+        return evaluate_with(language, expression, context, slot);
+    }
+    let slot = crate::anim::evaluate(&keys, t).map_or(slot, |v| slot.with_own(v));
+    let offset = context.as_deref().map_or(0.0, |c| c.comp_time - t);
+    script::with_own_keys(Some(script::OwnKeys { keys, offset }), || {
+        javascript_number(expression, context.as_deref(), slot)
+    })
 }
 
 pub fn evaluate_property(
@@ -568,8 +650,35 @@ pub fn evaluate_property(
     context: Option<Arc<ExpressionContext>>,
     extra: &serde_json::Map<String, serde_json::Value>,
 ) -> f64 {
+    let t = context.as_deref().map_or(0.0, |c| c.comp_time);
+    evaluate_property_at(expression, context, extra, t)
+}
+
+/// [`evaluate_property`] for the property at `t` in its own timebase (layer
+/// time, for a layer's property). Keys kept under the expression
+/// ([`crate::anim::Property::keys_under_expression`]) are what `value` reads at `t`, and
+/// what `loopOut`, `valueAtTime` and `key()` see.
+pub fn evaluate_property_at(
+    expression: &str,
+    context: Option<Arc<ExpressionContext>>,
+    extra: &serde_json::Map<String, serde_json::Value>,
+    t: f64,
+) -> f64 {
+    if Language::of(extra) == Language::JavaScript {
+        let mut slot = Slot::read(extra);
+        let own = crate::anim::keys_kept_in(extra).map(|keys| {
+            if let Some(v) = crate::anim::evaluate(&keys, t) {
+                slot = slot.with_own(v);
+            }
+            let offset = context.as_deref().map_or(0.0, |c| c.comp_time - t);
+            script::OwnKeys { keys, offset }
+        });
+        return script::with_own_keys(own, || {
+            javascript_number(expression, context.as_deref(), slot)
+        });
+    }
     match Language::of(extra) {
-        Language::Rhai => evaluate(expression, context),
+        Language::Rhai => convert_result(eval_dynamic(expression, context, &[]), Slot::read(extra)),
         Language::JavaScript => {
             javascript_number(expression, context.as_deref(), Slot::read(extra))
         }
@@ -583,14 +692,16 @@ pub fn evaluate_property(
 /// itself. The point of the feature is putting a value on screen, and refusing
 /// a type would only mean the user has to wrap it in a conversion.
 ///
-/// A broken expression prints nothing rather than failing the frame — these are
-/// typed against a live preview, where a half-written expression is invalid for
-/// most of the time it takes to write it.
-pub fn evaluate_text(expression: &str, context: Option<Arc<ExpressionContext>>) -> String {
-    match eval_dynamic(expression, context, &[]) {
-        Ok(val) => val.to_string(),
-        Err(_) => String::new(),
-    }
+/// A broken expression answers why, for the Source rows to show, rather than
+/// failing the frame. The layer then draws its own words, as a number row
+/// falls back to its own value ([`crate::model::TextDocument::resolved_text`]).
+pub fn evaluate_text(
+    expression: &str,
+    context: Option<Arc<ExpressionContext>>,
+) -> Result<String, String> {
+    eval_dynamic(expression, context, &[])
+        .map(|val| val.to_string())
+        .map_err(|e| e.to_string())
 }
 
 /// Sample an expression across a span of time — what the graph editor draws as
@@ -603,8 +714,9 @@ pub fn evaluate_text(expression: &str, context: Option<Arc<ExpressionContext>>) 
 /// of zeroes: the graph has nothing truthful to draw for a line that is still
 /// being typed, and a flat curve at zero would read as a real answer.
 ///
-/// `slot` is what the row the curve is drawn for knows about its property
-/// ([`slot_of_row`]), and the one carrying the text is found when it is left out.
+/// `row` is the row the curve is drawn for, whose slot ([`slot_of_row`]) and
+/// keys the expression reads. The one carrying the text is found when it is
+/// left out.
 pub fn evaluate_range(
     language: Language,
     expression: &str,
@@ -612,24 +724,29 @@ pub fn evaluate_range(
     start: f64,
     end: f64,
     samples: i64,
-    slot: Option<Slot>,
+    row: Option<Row<'_>>,
 ) -> Vec<f64> {
     // A curve is a few hundred samples. More than a screen is wide draws
     // nothing new, and the number comes from outside.
     let samples = samples.clamp(0, 8192);
+    let slot = context.map_or_else(Slot::default, |c| match row {
+        Some(row) => slot_of_row(c, row, None),
+        None => slot_on_layer(c, expression),
+    });
     if language == Language::JavaScript {
         if program_for(expression).is_err() {
             return Vec::new();
         }
-        let slot = slot.unwrap_or_else(|| {
-            context.map_or_else(Slot::default, |context| slot_on_layer(context, expression))
+        let own = context.and_then(|c| match row {
+            Some(row) => own_of_row(c, row),
+            None => own_on_layer(c, expression),
         });
         let delta = (end - start) / (samples as f64);
         return (0..samples)
             .map(|i| {
                 let mut at = context.cloned().unwrap_or_else(ExpressionContext::detached);
                 at.comp_time = start + (delta * (i as f64));
-                javascript_number(expression, Some(&at), slot)
+                javascript_owned(expression, Some(&at), slot, own.clone())
             })
             .collect();
     }
@@ -656,7 +773,10 @@ pub fn evaluate_range(
                     None => Dynamic::UNIT,
                 });
 
-                convert_result(engine.eval_ast_with_scope::<Dynamic>(&mut scope, &ast))
+                convert_result(
+                    engine.eval_ast_with_scope::<Dynamic>(&mut scope, &ast),
+                    slot,
+                )
             })
             .collect()
     })
@@ -761,7 +881,7 @@ pub fn fault_in(
         Ok(ExprValue::Number(n)) if !n.is_finite() => Some("not a finite number".into()),
         Ok(ExprValue::Number(_)) => None,
         // JavaScript gives a property the number that is its own of a list.
-        Ok(_) if language == Language::JavaScript => None,
+        Ok(_) if language == Language::JavaScript || slot.values().len() > 1 => None,
         Ok(_) => Some("an array - a property takes one number".into()),
     }
 }
@@ -779,8 +899,15 @@ fn list_value(numbers: &[f64]) -> Result<ExprValue, String> {
     }
 }
 
-fn convert_result(result: Result<Dynamic, Box<rhai::EvalAltResult>>) -> f64 {
+fn convert_result(result: Result<Dynamic, Box<rhai::EvalAltResult>>, slot: Slot) -> f64 {
     let Ok(val) = result else { return -1.0 };
+    if slot.values().len() > 1 && val.is_array() {
+        return val
+            .try_cast::<rhai::Array>()
+            .and_then(|items| items.into_iter().nth(usize::from(slot.axis)))
+            .and_then(as_f64)
+            .unwrap_or(-1.0);
+    }
     as_f64(val).unwrap_or(-1.0)
 }
 

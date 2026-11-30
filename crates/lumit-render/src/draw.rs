@@ -83,6 +83,8 @@ pub struct MatteDraw {
     /// referenced layer's. Empty unless its stack is folded in and applies a
     /// graph.
     pub graph_fx: Vec<GraphDraw>,
+    pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
+    pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
 }
 
 /// One Roto brush's matte for one frame, as the draw carries it: the
@@ -188,6 +190,7 @@ pub struct DofInputDraw {
     /// so a Particulate in a stack drawn at another moment, or for another
     /// layer, draws its particles. Empty unless its stack is folded in.
     pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
+    pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
 }
 
 /// A layer picture read as a map, set down on the consuming layer rather than
@@ -490,6 +493,7 @@ pub enum DrawSource {
         /// A Precomp on Flow between two frames: the frame after. `draws`
         /// is then the frame before. `None` on every other.
         flow: Option<Box<NestedFlow>>,
+        scale: f32,
     },
     /// An adjustment layer's staging point (docs/06 §1.5): no pixels of its
     /// own — the draw's `fx` runs on the composite of every draw before it,
@@ -583,6 +587,10 @@ pub struct CompLayerDraw {
     pub ends_run: bool,
     pub matte: Option<MatteDraw>,
     pub blend: lumit_gpu::composite::Blend,
+    /// The comp this draw is composited in blends in display values. Carried
+    /// for the reason `colour_space` is: a collapsed Precomp's draws land in
+    /// their parent's list, and mix as the parent does.
+    pub display_blend: bool,
     /// Layer-space mask coverage (white RGBA, alpha = coverage) for
     /// GPU-sourced layers — Precomps, whose pixels never exist CPU-side.
     pub mask_cov: Option<(Vec<u8>, u32, u32)>,
@@ -795,11 +803,11 @@ pub struct CompLayerDraw {
     /// The same pictures are the neighbour frames of any other temporal effect
     /// on these two kinds (Echo, a plugin that reads the frames either side),
     /// so the list covers the stack's whole window. The last field is the
-    /// flow offset the field measured against that picture is filed under,
-    /// and how it is wanted: only those are measured (Denoise with Follow
-    /// motion off is handed one of no motion instead), and an Echo pays for
-    /// the render and nothing else. It is the picture's own offset, or on the
-    /// frame before a cut the other side's, with the field turned round
+    /// key each field measured against that picture is filed under, and how
+    /// it is wanted: only those are measured (Denoise with Follow motion off
+    /// is handed one of no motion instead), and an Echo pays for the render
+    /// and nothing else. A key is the picture's own offset, or on the frame
+    /// before a cut the other side's turned round
     /// (`rebuild_offsets`).
     ///
     /// Empty on every layer whose motion the decode worker can measure and on
@@ -809,7 +817,7 @@ pub struct CompLayerDraw {
         i32,
         Vec<CompLayerDraw>,
         Option<lumit_core::model::CameraPose>,
-        Option<(i32, lumit_core::fx::temporal::FlowWant)>,
+        Vec<(i32, lumit_core::fx::temporal::FlowWant)>,
     )>,
     /// What a Particulate in the scene takes from the comp beyond its rows.
     /// `None` on every other layer.
@@ -836,6 +844,7 @@ impl CompLayerDraw {
             three_d: false,
             ends_run: false,
             matte: None,
+            display_blend: false,
             blend: lumit_gpu::composite::Blend::Normal,
             mask_cov: None,
             pre: None,
@@ -870,6 +879,14 @@ impl CompLayerDraw {
     /// source's own pixels, which come with theirs apart.
     pub(crate) fn premultiplied(&self) -> bool {
         !matches!(self.source, DrawSource::Pixels { .. })
+    }
+
+    pub(crate) fn picture_premultiplied(&self, in_space: bool) -> bool {
+        self.premultiplied()
+            || !self.fx.is_empty()
+            || !self.lights.is_empty()
+            || self.material.casts_shadows != lumit_gpu::fx::lighting::LightingShadows::Off
+            || (self.three_d && in_space)
     }
 
     /// Whether this draw reads the comp's picture away from its own pixels,

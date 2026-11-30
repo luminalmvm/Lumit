@@ -130,9 +130,20 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
           '${c.id}#${keysOf(c.retime).length}'
       ].join(',');
 
+  (int?, double)? _ratesFor;
+
   void _probeRates() {
     final comp = widget.comp;
     if (comp == null) return;
+    final key = (
+      Provider.of<LumitState?>(context, listen: false)?.itemsRevision,
+      widget.fps
+    );
+    if (key != _ratesFor) {
+      _ratesFor = key;
+      _everyFrame.clear();
+      _probes.clear();
+    }
     for (final clip in _clips) {
       final id = clip.id.toString();
       if (clip.sourceIsComp || clip.sourceIsSolid) continue;

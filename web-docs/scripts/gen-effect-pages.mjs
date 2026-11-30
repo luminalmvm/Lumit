@@ -75,6 +75,7 @@ const CONTROL = {
   mask_path: "Masks",
   curve: "Curve",
   shape: "Points",
+  gradient: "Gradient",
 };
 
 /** What a colour-name row lists, by the config list it draws from. */
@@ -146,6 +147,8 @@ function rangeCell(p) {
       return "2 to 32 points in the unit square";
     case "shape":
       return "Up to 32 points";
+    case "gradient":
+      return "Up to 16 stops";
     default:
       return "-";
   }
@@ -177,6 +180,8 @@ function defaultCell(p) {
     case "layer":
       return p.self_default ? "This layer" : "None";
     case "mask_path":
+      // Turbiniu's second guide follows its first when unset.
+      if (p.id === "mask_2") return "First path";
       return p.self_default ? "First mask" : "None";
     case "curve":
       // A hue curve rests as a flat line across the middle, a tone curve as
@@ -185,6 +190,7 @@ function defaultCell(p) {
         ? "A flat line across the middle"
         : "The identity diagonal";
     case "shape":
+    case "gradient":
       return "None";
     default:
       return "-";

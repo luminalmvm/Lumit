@@ -21,6 +21,8 @@ use grow::{grow_offset, grow_size};
 use order::{draw_order, runs_of};
 use shadows::{casts_shadows, shadow_only};
 
+mod bounds;
+mod frame;
 mod grow;
 mod lighting;
 mod neighbour_textures;
@@ -51,117 +53,6 @@ struct Bounds {
     y: i32,
     w: u32,
     h: u32,
-}
-
-impl Bounds {
-    fn frame(w: u32, h: u32) -> Self {
-        Self { x: 0, y: 0, w, h }
-    }
-
-    /// `[left, top, right, bottom]`, as [`lumit_core::fx::registry::EffectDef::bounds`]
-    /// takes it.
-    fn rect(self) -> [f32; 4] {
-        [
-            self.x as f32,
-            self.y as f32,
-            self.x as f32 + self.w as f32,
-            self.y as f32 + self.h as f32,
-        ]
-    }
-
-    /// How far past an `n`-pixel edge a box may keep: `frames` frames (0 for
-    /// no limit of its own), and never past the largest picture. Whether it is
-    /// the largest picture that stops it.
-    fn room(n: u32, frames: u32) -> (f32, bool) {
-        let frames = if frames == 0 { u32::MAX } else { frames };
-        let (asked, most) = (
-            n.saturating_mul(frames),
-            lumit_core::largest_picture::side().saturating_sub(n) / 2,
-        );
-        (asked.min(most) as f32, most < asked)
-    }
-
-    /// The whole pixels that cover `rect` and the `w × h` frame, keeping at
-    /// most `frames` frames past each edge (0 for no limit of its own) and
-    /// never more than the largest picture.
-    fn covering(rect: [f32; 4], w: u32, h: u32, frames: u32) -> Self {
-        let ((rx, cap_x), (ry, cap_y)) = (Self::room(w, frames), Self::room(h, frames));
-        // Cut by the largest picture rather than by the overscan asked for.
-        if (cap_x && (rect[0] < -rx || rect[2] > w as f32 + rx))
-            || (cap_y && (rect[1] < -ry || rect[3] > h as f32 + ry))
-        {
-            lumit_core::largest_picture::note_cut();
-        }
-        // Nothing sensible to cover reads as the frame's own edge.
-        let low = |v: f32, room: f32| {
-            if v.is_nan() {
-                0.0
-            } else {
-                v.floor().clamp(-room, 0.0)
-            }
-        };
-        let high = |v: f32, n: u32, room: f32| {
-            if v.is_nan() {
-                n as f32
-            } else {
-                v.ceil().clamp(n as f32, n as f32 + room)
-            }
-        };
-        let (x0, y0) = (low(rect[0], rx), low(rect[1], ry));
-        let (x1, y1) = (high(rect[2], w, rx), high(rect[3], h, ry));
-        Self {
-            x: x0 as i32,
-            y: y0 as i32,
-            w: (x1 - x0) as u32,
-            h: (y1 - y0) as u32,
-        }
-    }
-
-    fn limit(w: u32, h: u32, frames: u32) -> Self {
-        let (rx, ry) = (
-            Self::room(w, frames).0 as u32,
-            Self::room(h, frames).0 as u32,
-        );
-        Self {
-            x: -(rx as i32),
-            y: -(ry as i32),
-            w: w + rx * 2,
-            h: h + ry * 2,
-        }
-    }
-
-    /// Whether this reaches the limit on any side the limit is past the
-    /// frame.
-    fn at_limit(self, w: u32, h: u32, frames: u32) -> bool {
-        let limit = Self::limit(w, h, frames);
-        let [x0, y0, x1, y1] = self.rect();
-        let [lx0, ly0, lx1, ly1] = limit.rect();
-        (lx0 < 0.0 && x0 <= lx0)
-            || (ly0 < 0.0 && y0 <= ly0)
-            || (lx1 > w as f32 && x1 >= lx1)
-            || (ly1 > h as f32 && y1 >= ly1)
-    }
-
-    fn union(self, other: Self) -> Self {
-        let (x0, y0) = (self.x.min(other.x), self.y.min(other.y));
-        let x1 = (self.x + self.w as i32).max(other.x + other.w as i32);
-        let y1 = (self.y + self.h as i32).max(other.y + other.h as i32);
-        Self {
-            x: x0,
-            y: y0,
-            w: (x1 - x0) as u32,
-            h: (y1 - y0) as u32,
-        }
-    }
-
-    fn region(self) -> lumit_gpu::composite::Region {
-        lumit_gpu::composite::Region {
-            x: self.x as f32,
-            y: self.y as f32,
-            w: self.w as f32,
-            h: self.h as f32,
-        }
-    }
 }
 
 /// What a 3D viewport's ground is drawn with: a linear colour with straight
@@ -672,7 +563,7 @@ impl Realiser<'_> {
                         w,
                         h,
                         linear,
-                        d.nested.is_some(),
+                        d.nested.is_some() || !d.fx.is_empty(),
                         d.natural,
                         place,
                         of,
@@ -683,7 +574,7 @@ impl Realiser<'_> {
                         w,
                         h,
                         linear,
-                        d.nested.is_some(),
+                        d.nested.is_some() || !d.fx.is_empty(),
                         d.tex_w as f32,
                         d.tex_h as f32,
                     ),
@@ -716,6 +607,11 @@ impl Realiser<'_> {
                 let linear = if d.fx.is_empty() {
                     linear
                 } else {
+                    let linear = if d.nested.is_some() {
+                        linear
+                    } else {
+                        self.fx.premultiply(&self.ctx, &linear)
+                    };
                     let tables = self.load_tables(&d.colour_tables);
                     // The referenced layer's **own** baked pictures. Without
                     // these its stack ran with every carriage empty, so a Roto
@@ -777,7 +673,7 @@ impl Realiser<'_> {
                         &[],
                         &self.load_flare_lens(&d.flare_lens_files),
                         &[],
-                        &[],
+                        &d.mask_paths,
                         // Its own birth schedules, so a Particulate in the
                         // referenced layer's stack draws its particles.
                         &d.points_schedules,
@@ -813,6 +709,23 @@ impl Realiser<'_> {
         layers: &[CompLayerDraw],
     ) -> wgpu::Texture {
         self.realise_region(camera, width, height, background, layers, None, None)
+    }
+
+    fn magnified(&self, k: f32) -> Realiser<'_> {
+        Realiser {
+            ctx: self.ctx.clone_handle(),
+            render_scale: self.render_scale * k,
+            ..*self
+        }
+    }
+
+    fn within_limit(&self, width: u32, height: u32) -> Option<Realiser<'_>> {
+        let most = crate::build::raster_scale::most(width, height) as f32;
+        (self.render_scale > most).then(|| Realiser {
+            ctx: self.ctx.clone_handle(),
+            render_scale: most,
+            ..*self
+        })
     }
 
     /// A nested comp's picture: the texture held under its frame key
@@ -1354,6 +1267,10 @@ impl Realiser<'_> {
         region: Option<lumit_gpu::composite::Region>,
         ground: Option<ViewGround>,
     ) -> wgpu::Texture {
+        if let Some(fitted) = self.within_limit(width, height) {
+            return fitted
+                .realise_region(camera, width, height, background, layers, region, ground);
+        }
         let region = region.filter(|_| region_is_safe(layers));
         // Depth is what tells the profiler which layers are rows of the
         // composition being rendered and which are inside a Precomp (see
@@ -1372,76 +1289,18 @@ impl Realiser<'_> {
         // (docs/13 §3): a texture cannot be denied half way through a pass, so
         // the whole frame is reserved for before a single one of them records.
         let (tw, th) = lumit_gpu::composite::scaled_size(width, height, self.render_scale);
-        self.open_frame(tw, th, layers);
-        let out = self.realise_at_depth(camera, width, height, background, layers, region, ground);
+        // A frame that can never fit is not drawn: the caller hears of it
+        // from the context and shows nothing of this.
+        let out = if self.open_frame(tw, th, layers) {
+            self.realise_at_depth(camera, width, height, background, layers, region, ground)
+        } else {
+            self.transparent(1, 1)
+        };
         self.ctx.end_frame();
         if let Some(p) = self.profiler {
             p.leave_comp();
         }
         out
-    }
-
-    /// Reserve this frame's video memory and open its command batch, stepping
-    /// down the degradation ladder (docs/13 §4) if the governor says no.
-    ///
-    /// # In plain terms
-    ///
-    /// The two rungs the renderer owns are here, in order and cheapest first:
-    /// stop filling the intermediate cache, then give the cold half of it back.
-    /// Both are invisible — the picture that comes out is identical, only made
-    /// again rather than read back — which is exactly why they are the rungs
-    /// that may be taken on a memory reading. The rungs that *are* visible (the
-    /// preview resolution tier, tiling, the flow swap, the calm banner) change
-    /// what is drawn, so they belong to the caller, which reads the denial
-    /// count and steps down deliberately; export never takes them at all.
-    ///
-    /// A frame that is still refused after both is **rendered anyway**. There
-    /// is nothing honest to return instead — a texture cannot be refused half
-    /// way through a pass, and a black frame is a worse answer than a slow one
-    /// — so what the refusal buys is a truthful readout and a governor that
-    /// says no earlier next time, not an abort. Nested frames take this path
-    /// too and reserve nothing: they are already inside their parent's
-    /// reservation, and counting them again would refuse a frame that fits.
-    fn open_frame(&self, tw: u32, th: u32, layers: &[CompLayerDraw]) {
-        let estimate = self.frame_estimate(tw, th, layers);
-        if self.ctx.try_begin_frame(estimate).is_ok() {
-            return;
-        }
-        // Rung one is already taken and takes itself back: the effect walk
-        // reads the same pressure and stops filing while it lasts
-        // ([`crate::fxops::run_ops`]), so there is no flag here to set and
-        // later remember to clear. Rung two is this.
-        self.fx_cache.borrow_mut().trim_under_pressure();
-        self.let_go_of_kept();
-        if self.ctx.try_begin_frame(estimate).is_err() {
-            self.ctx.begin_frame();
-        }
-    }
-
-    /// What this frame is expected to hold on the card at its **peak** — not
-    /// its total, which is a far larger and far less useful number.
-    ///
-    /// Layers are composited one at a time into one accumulator and the effect
-    /// walk ping-pongs through the frame's texture pool, so a hundred-layer
-    /// comp peaks at a handful of pictures rather than a hundred. What does
-    /// grow with the project is the layers that stage through a comp-sized
-    /// intermediate of their own — an adjustment layer, which needs everything
-    /// below it composited first, and a motion-blurred one, which holds an
-    /// accumulator across its shutter. They are the same two the region
-    /// window steps aside for ([`region_is_safe`]), and for the same reason.
-    fn frame_estimate(&self, tw: u32, th: u32, layers: &[CompLayerDraw]) -> u64 {
-        /// The accumulator, the layer being drawn, the two the effect walk
-        /// passes between, and headroom for the matte or plate an effect reads
-        /// beside them.
-        const FRAME_PEAK_TEXTURES: u64 = 6;
-        let staged = layers
-            .iter()
-            .filter(|l| {
-                matches!(l.source, DrawSource::Adjust | DrawSource::Haze(_)) || !l.mb.is_empty()
-            })
-            .count() as u64;
-        lumit_gpu::texture_bytes(self.ctx.working(), tw, th)
-            .saturating_mul(FRAME_PEAK_TEXTURES.saturating_add(staged))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1605,6 +1464,43 @@ impl Realiser<'_> {
             // A Tile above 100 % output on an adjustment layer therefore reads
             // as the plain clipped tiling it always did.
             let processed = lumit_gpu::fx::fit_centred(&self.ctx, processed, tw, th);
+            let processed = if l.blend == lumit_gpu::composite::Blend::Normal {
+                processed
+            } else {
+                let over = lumit_gpu::composite::CompositeLayer {
+                    texture: &processed,
+                    size: (width as f32, height as f32),
+                    position: (0.0, 0.0),
+                    anchor: (0.0, 0.0),
+                    scale: (100.0, 100.0),
+                    rotation_deg: 0.0,
+                    opacity: 100.0,
+                    matte: None,
+                    blend: l.blend,
+                    z: 0.0,
+                    rotation_x_deg: 0.0,
+                    rotation_y_deg: 0.0,
+                    three_d: false,
+                    layer_mask: None,
+                    pre: None,
+                    premultiplied: true,
+                };
+                self.compositor.composite_joined(
+                    &self.ctx,
+                    width,
+                    height,
+                    [0.0; 4],
+                    &[over],
+                    None,
+                    Some(&below),
+                    self.render_scale,
+                    1,
+                    None,
+                    &[],
+                    &[],
+                    l.display_blend,
+                )
+            };
             let coverage = self.coverage_texture(camera, width, height, l);
             acc = Some(self.fx.adjust_blend(
                 &self.ctx,
@@ -1616,6 +1512,11 @@ impl Realiser<'_> {
                 (l.opacity / 100.0).clamp(0.0, 1.0),
             ));
             self.layer_done(l, started, fx_ms);
+            // Handed to the card now, and the card kept close behind. Recorded
+            // as one batch, every adjustment layer's pictures stay alive until
+            // the frame is submitted, so a stack of them outgrows the card
+            // long before the governor's count says it is full.
+            self.ctx.flush_paced();
             start = i + 1;
         }
         self.realise_segment(
@@ -1802,7 +1703,7 @@ impl Realiser<'_> {
             // Only an offset a flow consumer asked for is measured. An Echo
             // or a plugin reads the neighbour picture and nothing more. A
             // field measured on the other side of the frame is turned round.
-            if let Some((under, want)) = *measure {
+            for &(under, want) in measure {
                 if let Some(field) = self.field_to(now, &then, under != *offset, want) {
                     fields.push((under, field));
                 }
@@ -1890,6 +1791,11 @@ impl Realiser<'_> {
         let linear = if m.fx.is_empty() {
             linear
         } else {
+            let linear = if m.nested.is_some() {
+                linear
+            } else {
+                self.fx.premultiply(&self.ctx, &linear)
+            };
             let tables = self.load_tables(&m.colour_tables);
             // The matte source's **own** baked pictures, uploaded exactly as
             // the layer-input path uploads a referenced layer's. Without them
@@ -1944,8 +1850,8 @@ impl Realiser<'_> {
                 &[],
                 &self.load_flare_lens(&m.flare_lens_files),
                 &[],
-                &[],
-                &[],
+                &m.mask_paths,
+                &m.points_schedules,
                 &side,
                 &graphs,
                 // A matte's own stack is part of the layer it
@@ -1980,7 +1886,7 @@ impl Realiser<'_> {
                 three_d: m.three_d,
                 layer_mask: None,
                 pre: m.pre,
-                premultiplied: m.nested.is_some(),
+                premultiplied: m.nested.is_some() || !m.fx.is_empty(),
             }],
             cam_mat,
             None,
@@ -2080,6 +1986,8 @@ impl Realiser<'_> {
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
     ) -> wgpu::Texture {
         let (haze, layers) = crate::haze::peel(layers);
+        let in_space =
+            camera.is_some_and(|c| c.dof.is_some()) || capture.is_some() || environment.is_some();
         let mut linear_textures: Vec<wgpu::Texture> = Vec::with_capacity(layers.len());
         // A layer's picture before the camera blurred it, for the depth pass,
         // where a small solid far off focus would otherwise fade out of it.
@@ -2140,6 +2048,9 @@ impl Realiser<'_> {
                 }
             };
             drop(entered);
+            if !l.premultiplied() && l.fx.is_empty() && l.picture_premultiplied(in_space) {
+                tex = self.fx.premultiply(&self.ctx, &tex);
+            }
             if let Some(depth) = model_depth {
                 let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
                 model_depths.push((linear_textures.len(), depth, holdout));
@@ -2263,7 +2174,7 @@ impl Realiser<'_> {
                         width,
                         height,
                         tex,
-                        l.premultiplied(),
+                        l.picture_premultiplied(in_space),
                         grow_size(l.natural_size, *g),
                         if mb.is_empty() { &l.mb } else { &mb },
                         l.three_d,
@@ -2374,7 +2285,7 @@ impl Realiser<'_> {
                         blend: l.blend,
                         layer_mask: mask_tex.as_ref(),
                         pre: l.pre,
-                        premultiplied: l.premultiplied(),
+                        premultiplied: l.picture_premultiplied(in_space),
                     },
                 }
             })
@@ -2525,6 +2436,7 @@ impl Realiser<'_> {
                 .map_or(0, |i| i + 1),
             None => comp_layers.len(),
         };
+        let display = layers.iter().any(|l| l.display_blend);
         let below = self.compositor.composite_joined(
             &self.ctx,
             width,
@@ -2538,6 +2450,7 @@ impl Realiser<'_> {
             region,
             &cuts[..split],
             &models,
+            display,
         );
         let below = self.haze_over(
             below,
@@ -2576,6 +2489,7 @@ impl Realiser<'_> {
             region,
             &cuts[split..],
             &models,
+            display,
         )
     }
 
@@ -2638,7 +2552,7 @@ pub(crate) fn placed_in_3d<'a>(
         blend: l.blend,
         layer_mask: None,
         pre: l.pre,
-        premultiplied: l.premultiplied(),
+        premultiplied: l.picture_premultiplied(false),
     }
 }
 

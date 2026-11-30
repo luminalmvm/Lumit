@@ -123,9 +123,9 @@ pub const ENERGY_LINE_GROUPS: &[ParamGroup] = &[
     cost = Moderate,
     // The glow is read far out of the picture's own pixels.
     roi = FullFrame,
-    // Straight alpha in and out, which is how the compositor reads a layer's
+    // Premultiplied in and out, which is how the compositor reads a stack's
     // picture (draw::combine).
-    premultiplied = false,
+    premultiplied = true,
     groups = ENERGY_LINE_GROUPS,
 )]
 pub struct EnergyLine {
@@ -748,10 +748,7 @@ impl EffectDef for EnergyLineDef {
             e.float_at_with_context(id, cx.lt, cx.context.clone())
                 .unwrap_or(or)
         };
-        let seed = match e.param("seed") {
-            Some(EffectValue::Seed(s)) => *s,
-            _ => 0,
-        };
+        let seed = e.seed_at("seed", cx.lt).unwrap_or(0);
         push(EnergyLine::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         // A smooth wander between 0 and 1, so the light dips and recovers
         // rather than blinking.

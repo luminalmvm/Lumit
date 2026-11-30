@@ -5,6 +5,8 @@ sidebar:
   order: 12
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 The **Debug** panel shows how fast the interface is drawing. It is off until **Help ▸
 Enable debug panel** is ticked, and the same row takes it away. While it is on, **Window ▸
 Panels** lists it too.
@@ -19,6 +21,8 @@ Panels** lists it too.
 
 A frame slower than 17 milliseconds is drawn in the warning colour, and one slower than 30
 in the error colour. The readings stand still while nothing on screen is moving.
+
+<Shot file="debug-view-panel.webp" caption="The Debug panel, with the slower frames in the warning colour." eager/>
 
 This is the rate of the interface, not of playback.
 

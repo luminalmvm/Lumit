@@ -5,6 +5,8 @@ fn document(expression: Option<&str>) -> TextDocument {
     TextDocument {
         text: "typed".into(),
         expression: expression.map(str::to_owned),
+        keys: None,
+        number: None,
         size: 48.0,
         fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
         path: None,
@@ -25,9 +27,12 @@ fn at(time: f64) -> Arc<ExpressionContext> {
 
 #[test]
 fn a_number_prints_as_words() {
-    assert_eq!(evaluate_text("1 + 1", Some(at(0.0))), "2");
-    assert_eq!(evaluate_text("time", Some(at(3.0))), "3.0");
-    assert_eq!(evaluate_text("\"frame \" + 7", Some(at(0.0))), "frame 7");
+    assert_eq!(evaluate_text("1 + 1", Some(at(0.0))).unwrap(), "2");
+    assert_eq!(evaluate_text("time", Some(at(3.0))).unwrap(), "3.0");
+    assert_eq!(
+        evaluate_text("\"frame \" + 7", Some(at(0.0))).unwrap(),
+        "frame 7"
+    );
 }
 
 #[test]
@@ -46,7 +51,7 @@ fn the_field_is_optional_on_disk() {
 #[test]
 fn a_pooled_engine_does_not_leak_its_context() {
     assert_eq!(evaluate("time", Some(at(7.0))), 7.0);
-    assert_eq!(evaluate_text("time", None), "");
+    assert!(evaluate_text("time", None).is_err());
 }
 
 fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
@@ -60,6 +65,7 @@ fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -267,7 +273,7 @@ fn an_expression_cannot_build_something_enormous() {
     assert_eq!(evaluate("1 + 2 * 3", None), 7.0);
     assert_eq!(evaluate("if 2 > 1 { 9 } else { 0 }", None), 9.0);
     assert_eq!(evaluate("[1, 2].len()", None), 2.0);
-    assert_eq!(evaluate_text("\"frame \" + 7", None), "frame 7");
+    assert_eq!(evaluate_text("\"frame \" + 7", None).unwrap(), "frame 7");
 
     assert_eq!(evaluate("blob(50_000_000).len()", None), -1.0);
     assert_eq!(evaluate("[0].pad(5_000_000, 0).len()", None), -1.0);
@@ -330,6 +336,7 @@ fn rigged() -> (Arc<Document>, Uuid, Uuid) {
     let named = |id: &str, name: &str, property: Property| EffectParam {
         id: id.into(),
         value: EffectValue::Float(property),
+        seed_keys: None,
         extra: [("name".to_owned(), serde_json::json!(name))]
             .into_iter()
             .collect(),
@@ -806,3 +813,8 @@ fn a_point_crosses_a_layers_spaces_and_back_in_both_languages() {
     assert_eq!(rhai("comp().active_camera.point_of_interest[1]"), 540.0);
     assert_eq!(rhai("layer(\"Card\").zoom"), -1.0, "a card has no zoom");
 }
+
+/// Keys under an expression: a keyed property keeps its keys when an
+/// expression goes on, `value` reads them at the expression's time,
+/// `loopOut` repeats them, and Remove expression writes them back as keys.
+mod keys_under_expression;

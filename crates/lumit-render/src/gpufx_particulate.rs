@@ -1,5 +1,7 @@
+use lumit_core::fx::effects::particulate::sprite_shape::{self, SpriteShape};
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
+use lumit_gpu::fx::sprite_atlas::SpriteFrames;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -90,6 +92,44 @@ pub(crate) fn particulate_op<'a>(
         density,
         blend,
         sim: None,
+        sprite_frames: Default::default(),
+    }
+}
+
+pub(crate) fn sprite_pictures(aux: AuxSlot<'_>) -> Vec<&Tex> {
+    use lumit_core::fx::effects::particulate::Particulate as P;
+    let schema = &<P as EffectMetadata>::SCHEMA;
+    let at = schema.layer_inputs().position(|row| row == "sprite_layer");
+    let list = aux.layer_inputs();
+    at.and_then(|at| list.get(at))
+        .into_iter()
+        .chain(
+            list.get(schema.layer_inputs().count()..)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(|l| l.as_ref().map(|l| &l.tex))
+        .collect()
+}
+
+pub(crate) fn sprite_atlas(
+    fx: &FxEngine,
+    ctx: &GpuContext,
+    pictures: &[&Tex],
+    p: Params<'_>,
+) -> (Option<Tex>, SpriteFrames) {
+    use lumit_core::fx::effects::particulate::Particulate as P;
+    match fx.sprite_atlas(ctx, pictures) {
+        Some((atlas, cols)) => (
+            Some(atlas),
+            SpriteFrames {
+                time: P::read(p).sprite_time,
+                count: pictures.len() as u32,
+                cols,
+                rate: P::sprite_rate_of(p),
+            },
+        ),
+        None => (None, SpriteFrames::default()),
     }
 }
 
@@ -132,8 +172,71 @@ pub(crate) fn particulate_frames(sched: &lumit_core::fx::points::PointsSchedule)
 /// rung is never on the export path — there is nothing on this path that could
 /// turn it on.
 pub(crate) struct Particulate;
+
+/// The ready-made Sprite shapes uploaded on one device, by shape and Star
+/// points. Kept with that device's effect engine, so a lost device takes them
+/// with it. At most nine (four shapes and five stars), half a megabyte each.
+#[derive(Default)]
+struct SpriteShapes(Vec<((SpriteShape, u32), Tex)>);
+
+/// `rgba`, `side` px square, as a half-float texture to sample. Not a working
+/// texture: a sprite is only read, so it keeps one format at every colour depth.
+fn upload_sprite(ctx: &GpuContext, rgba: &[f32], side: u32) -> Tex {
+    use wgpu::util::DeviceExt;
+    let halfs: Vec<u8> = rgba
+        .iter()
+        .flat_map(|v| lumit_gpu::fx::common::f16_bits(*v).to_le_bytes())
+        .collect();
+    ctx.device.create_texture_with_data(
+        &ctx.queue,
+        &wgpu::TextureDescriptor {
+            label: Some("particulate-sprite-shape"),
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        &halfs,
+    )
+}
+
 impl Particulate {
+    /// The ready-made Sprite shape this Particulate stamps, uploaded the first
+    /// time this device draws it and kept, and whether it stamps one at all
+    /// (then the Sprite layer is unread).
+    pub(crate) fn preset_sprite(
+        fx: &FxEngine,
+        ctx: &GpuContext,
+        p: Params<'_>,
+    ) -> (Option<Tex>, bool) {
+        let Some(key) =
+            lumit_core::fx::effects::particulate::Particulate::read(p).sprite_shape_key()
+        else {
+            return (None, false);
+        };
+        let mut kept = fx.take_kept::<SpriteShapes>().unwrap_or_default();
+        let tex = match kept.0.iter().find(|(k, _)| *k == key) {
+            Some((_, tex)) => tex.clone(),
+            None => {
+                let tex = upload_sprite(ctx, &sprite_shape::picture(key), sprite_shape::SIZE);
+                kept.0.push((key, tex.clone()));
+                tex
+            }
+        };
+        fx.keep(kept);
+        (Some(tex), true)
+    }
+
     pub(crate) fn with_op<R>(
+        gpu: Option<(&FxEngine, &GpuContext)>,
         p: Params<'_>,
         aux: AuxSlot<'_>,
         f: impl FnOnce(&lumit_gpu::fx::particulate::ParticulateOp<'_>, Option<&Tex>) -> R,
@@ -151,7 +254,27 @@ impl Particulate {
                 .position(|row| row == id)?;
             aux.layer_inputs().get(at)?.as_ref().map(|l| &l.tex)
         };
-        let sprite = picture("sprite_layer");
+        // A ready-made Sprite shape is stamped as the layer's picture would be;
+        // with one chosen the Sprite layer is unread. Without a device to keep
+        // it on (the stream read back), none is drawn.
+        let (preset, ready_made) = gpu
+            .map_or((None, inst.sprite_shape_key().is_some()), |(fx, ctx)| {
+                Self::preset_sprite(fx, ctx, p)
+            });
+        let pictures = if ready_made {
+            Vec::new()
+        } else {
+            sprite_pictures(aux)
+        };
+        let (atlas, sprite_frames) = match gpu {
+            Some((fx, ctx)) => sprite_atlas(fx, ctx, &pictures, p),
+            None => (None, SpriteFrames::default()),
+        };
+        let sprite = if ready_made {
+            preset.as_ref()
+        } else {
+            atlas.as_ref().or(pictures.first().copied())
+        };
         let mode = match style.mode {
             RenderMode::Disc => 0,
             // Unset draws discs — the documented deviation from
@@ -163,9 +286,7 @@ impl Particulate {
         let default_schedule = lumit_core::fx::points::PointsSchedule::default();
         let sched = aux.schedule().unwrap_or(&default_schedule);
         let frames = particulate_frames(sched);
-        let mut curves = Vec::with_capacity(packed.particle.size_curve.len() * 2);
-        curves.extend_from_slice(&packed.particle.size_curve);
-        curves.extend_from_slice(&packed.particle.opacity_curve);
+        let curves = packed.particle.curves();
         // The camera, in the raster this frame is drawn at: the projection
         // was built in px@comp, like the mask path beside it.
         let projection = sched
@@ -199,7 +320,15 @@ impl Particulate {
             density,
             inst.particle_blend,
         );
-        f(&op, sprite.filter(|_| mode == 1))
+        let op = lumit_gpu::fx::particulate::ParticulateOp {
+            sprite_frames,
+            ..op
+        };
+        let out = f(&op, sprite.filter(|_| mode == 1));
+        if let (Some((_, ctx)), Some(atlas)) = (gpu, atlas) {
+            ctx.recycle(atlas);
+        }
+        out
     }
 
     /// The particles a collider walk got to, drawn through the shared points
@@ -218,34 +347,50 @@ impl Particulate {
         use lumit_core::fx::effects::particulate::Particulate as P;
         let inst = P::read(p);
         let style = inst.draw_style();
+        let (preset, ready_made) = Self::preset_sprite(fx, ctx, p);
         let px_scale = P::px_scale_of(p);
         let points = stream_points(&stream.rescaled(px_scale), style.streak_seconds);
-        let sprite = <P as EffectMetadata>::SCHEMA
-            .layer_inputs()
-            .position(|row| row == "sprite_layer")
-            .and_then(|at| aux.layer_inputs().get(at)?.as_ref().map(|l| &l.tex))
-            .filter(|_| style.mode == lumit_core::fx::points::RenderMode::Sprite);
+        let pictures = if ready_made || style.mode != lumit_core::fx::points::RenderMode::Sprite {
+            Vec::new()
+        } else {
+            sprite_pictures(aux)
+        };
+        let (atlas, frames) = sprite_atlas(fx, ctx, &pictures, p);
+        let sprite = if ready_made {
+            preset.as_ref()
+        } else {
+            atlas.as_ref().or(pictures.first().copied())
+        };
         let projection = aux
             .schedule()
             .and_then(|sched| sched.projection)
             .map(|proj| proj.rescaled(px_scale).m);
-        fx.points_draw(
+        let out = fx.points_draw_runs(
             ctx,
             tex,
             w,
             h,
-            None,
-            &lumit_gpu::fx::points_draw::PointsDrawOp {
-                points: &points,
-                feather: style.feather,
-                mix: style.mix,
-                projection,
-                field: lumit_gpu::fx::points_draw::FieldTest::None,
-                seed: inst.seed,
-                mode: u32::from(sprite.is_some()),
-                sprite,
-            },
-        )
+            &[(
+                lumit_gpu::fx::points_draw::PointsDrawOp {
+                    points: &points,
+                    feather: style.feather,
+                    mix: style.mix,
+                    projection,
+                    field: lumit_gpu::fx::points_draw::FieldTest::None,
+                    seed: inst.seed,
+                    mode: u32::from(sprite.is_some()),
+                    sprite,
+                },
+                lumit_gpu::fx::points_draw::SpriteFit {
+                    frames,
+                    ..Default::default()
+                },
+            )],
+        );
+        if let Some(atlas) = atlas {
+            ctx.recycle(atlas);
+        }
+        out
     }
 }
 
@@ -280,7 +425,7 @@ impl GpuEffect for Particulate {
         if let Some(stream) = aux.schedule().and_then(|s| s.stepped.as_ref()) {
             return Particulate::stepped(fx, ctx, tex, w, h, p, aux, stream);
         }
-        Particulate::with_op(p, aux, |op, sprite| {
+        Particulate::with_op(Some((fx, ctx)), p, aux, |op, sprite| {
             crate::realise::scene::draw(fx, ctx, tex, (w, h), sprite, op, p)
                 .unwrap_or_else(|| fx.particulate(ctx, tex, w, h, sprite, op))
         })
@@ -310,7 +455,7 @@ impl GpuEffect for Particulate {
             return None;
         }
         let px_scale = P::px_scale_of(p);
-        let (count, words, projection) = Particulate::with_op(p, aux, |op, _| {
+        let (count, words, projection) = Particulate::with_op(None, p, aux, |op, _| {
             let sim = walked.as_ref().map(|w| crate::sim::view(w, p));
             let op = &lumit_gpu::fx::particulate::ParticulateOp { sim, ..*op };
             sim.is_some().then_some(()).or(op.density.map(|_| ()))?;

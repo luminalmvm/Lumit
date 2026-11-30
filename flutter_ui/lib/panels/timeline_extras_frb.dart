@@ -1002,23 +1002,6 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   }
 }
 
-/// A row picker showing its default value, at rest: its word alone in the
-/// muted colour, with no box and no caret.
-///
-/// [picker] is still underneath, laid out and taking the click, so the cell's
-/// width and its target are what they always were. It only stops being
-/// painted. The word stands exactly where the picker's own label does (the
-/// same inset, the same type, and the caret's room kept beside it), so
-/// nothing moves when the box comes back. The tree is the same shape either
-/// way, so a picker keeps its focus as it comes and goes.
-///
-/// [trailing] is room at the cell's end that is not the picker's face: the
-/// matte cell's two toggles.
-Widget restingPicker({required bool resting, required Widget picker}) =>
-    // Still laid out and still clickable, so the cell keeps its width and a
-    // click on the empty cell opens the picker.
-    Opacity(opacity: resting ? 0 : 1, child: picker);
-
 /// The parent picker: every *other* layer in the comp, plus None.
 ///
 /// A layer cannot parent to itself, so it is not in its own list — the engine
@@ -1037,8 +1020,6 @@ class ParentPickerFrb extends StatelessWidget {
   final double width;
   final VoidCallback onChanged;
 
-  final bool resting;
-
   const ParentPickerFrb({
     super.key,
     required this.layer,
@@ -1046,12 +1027,11 @@ class ParentPickerFrb extends StatelessWidget {
     required this.all,
     required this.onChanged,
     this.width = parentCellWidth,
-    this.resting = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final picker = SizedBox(
+    return SizedBox(
       width: width,
       child: LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
@@ -1078,8 +1058,6 @@ class ParentPickerFrb extends StatelessWidget {
         },
       ),
     );
-    return restingPicker(
-        resting: resting && info.parent == null, picker: picker);
   }
 }
 
@@ -1101,8 +1079,6 @@ class MattePickerFrb extends StatelessWidget {
   final bool toggleRoom;
   final VoidCallback onChanged;
 
-  final bool resting;
-
   const MattePickerFrb({
     super.key,
     required this.layer,
@@ -1111,7 +1087,6 @@ class MattePickerFrb extends StatelessWidget {
     required this.onChanged,
     required this.toggleRoom,
     this.width = matteFaceWidth,
-    this.resting = false,
   });
 
   void _set(BridgeMatte? matte) {
@@ -1130,7 +1105,7 @@ class MattePickerFrb extends StatelessWidget {
     final faceWidth =
         toggleRoom ? (width - matteToggleWidth).clamp(40.0, width) : width;
 
-    final cell = SizedBox(
+    return SizedBox(
       width: width,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1194,7 +1169,6 @@ class MattePickerFrb extends StatelessWidget {
         ],
       ),
     );
-    return restingPicker(resting: resting && matte == null, picker: cell);
   }
 
   Widget _toggle(
@@ -3169,6 +3143,123 @@ class _MarkerFlagState extends State<MarkerFlag> {
   }
 }
 
+/// The **comp marker bin**: the flag in the corner above the lanes' scrollbar,
+/// where After Effects keeps its own. A click drops a composition marker at
+/// the playhead.
+///
+/// It makes the marker through [addMarkerFrb], the same call `Shift+M` and the
+/// Composition menu make, so the bin cannot drift into its own idea of what
+/// dropping a marker means (the one-per-frame rule included).
+class CompMarkerBin extends StatefulWidget {
+  final CompositionReference comp;
+
+  /// Where the playhead stands, read at the moment of the click rather than
+  /// when the bin was built.
+  final ValueListenable<int> playhead;
+
+  /// The marker has been written; the panel redraws its ruler and lanes.
+  final VoidCallback onAdded;
+
+  /// The tag's size. It stands on the ruler's floor, level with the markers it
+  /// makes, and takes nearly the corner's whole width.
+  static const double width = 10;
+  static const double height = 13;
+
+  const CompMarkerBin({
+    super.key,
+    required this.comp,
+    required this.playhead,
+    required this.onAdded,
+  });
+
+  @override
+  State<CompMarkerBin> createState() => _CompMarkerBinState();
+}
+
+class _CompMarkerBinState extends State<CompMarkerBin> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    // A solid tag, as After Effects draws its bin: grey at rest, bright under
+    // the pointer, dimmer while pressed, the way the panel's other buttons
+    // answer. The corner is too narrow for a frame round it.
+    final mark = _down
+        ? t.textMuted
+        : _hover
+            ? t.textPrimary
+            : t.textSecondary;
+    return LumitTooltip(
+      message: l10n.menuAddMarkerAtPlayhead,
+      action: 'marker.add',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() {
+          _hover = false;
+          _down = false;
+        }),
+        child: GestureDetector(
+          key: const ValueKey('tl-marker-bin'),
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _down = true),
+          onTapCancel: () => setState(() => _down = false),
+          onTap: () {
+            setState(() => _down = false);
+            addMarkerFrb(widget.comp, frame: widget.playhead.value);
+            widget.onAdded();
+          },
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: SizedBox(
+                width: CompMarkerBin.width,
+                height: CompMarkerBin.height,
+                child: CustomPaint(painter: _MarkerBinPainter(fill: mark)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The bin's tag: After Effects' marker shape, square-shouldered and pointing
+/// down at the time it would mark, filling the box it is given.
+class _MarkerBinPainter extends CustomPainter {
+  final Color fill;
+
+  const _MarkerBinPainter({required this.fill});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    // The sides run straight for most of the height, then turn in to the
+    // point, so it reads as a tag rather than an arrow.
+    final shoulder = h * 0.62;
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, 0)
+        ..lineTo(w, 0)
+        ..lineTo(w, shoulder)
+        ..lineTo(w / 2, h)
+        ..lineTo(0, shoulder)
+        ..close(),
+      Paint()
+        ..color = fill
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MarkerBinPainter old) => old.fill != fill;
+}
+
 class _MarkerFlagPainter extends CustomPainter {
   final Color fill;
   final bool dot;
@@ -3336,8 +3427,8 @@ Future<MarkerSettings?> showMarkerSettingsFrb({
 }) =>
     showLumitModal<MarkerSettings>(
       context: context,
-      initialSize: Size(320, spans ? 184 : 150),
-      minSize: Size(280, spans ? 176 : 142),
+      initialSize: Size(340, spans ? 184 : 150),
+      minSize: Size(324, spans ? 176 : 142),
       builder: (close) =>
           _MarkerSettingsDialog(marker: marker, spans: spans, onDone: close),
     );
@@ -3608,7 +3699,7 @@ Future<void> showRulerMenu(
         setWork?.call(workAreaWith(
           comp: comp,
           current: comp.getWorkArea(),
-          wanted: frame,
+          wanted: picked == 'work-in' ? frame : frame + 1,
           isStart: picked == 'work-in',
         ));
       } catch (_) {}

@@ -443,6 +443,13 @@ pub enum ParamKind {
     /// [`ShapePoints::sanitised`](super::shape_points::ShapePoints::sanitised).
     /// Static, as a curve is: the box animates, the points do not.
     Shape,
+    /// The **stops** of a ramp from colour row `from` to colour row `to`, an
+    /// [`EffectValue::Gradient`](crate::model::EffectValue::Gradient). None is
+    /// the plain blend between the two. Static: the ends animate, the stops do not.
+    Gradient {
+        from: &'static str,
+        to: &'static str,
+    },
     /// A **button**, not a value: a row the panel draws as a push
     /// button, which asks the engine to *do* something rather than describing
     /// what a picture should look like.
@@ -500,6 +507,7 @@ impl ParamKind {
             | ParamKind::MaskPath { .. }
             | ParamKind::Curve { .. }
             | ParamKind::Shape
+            | ParamKind::Gradient { .. }
             | ParamKind::ColourName { .. }
             | ParamKind::Text { .. }
             | ParamKind::Action => None,
@@ -510,8 +518,8 @@ impl ParamKind {
 /// How a transform- or displacement-domain effect treats the border pixels
 /// its warp reveals (P3): the one reusable Edges control, shared by
 /// the blur family (docs/08 §3.8) and Shake (§3.4). The `u32` codes are the
-/// wire form the resolved ops and every WGSL kernel read — 0 Transparent,
-/// 1 Repeat, 2 Mirror — so the enum only names those numbers, it never
+/// wire form the resolved ops and every WGSL kernel read — 0 None,
+/// 1 Edge repeat, 2 Mirror repeat — so the enum only names those numbers, it never
 /// changes them. Any effect whose resample can pull in area outside the
 /// frame reuses this rather than re-deciding what an edge means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,7 +537,7 @@ impl EdgesMode {
     /// parameter declares `options: EdgesMode::OPTIONS` (aliased as the shared
     /// [`EDGE_OPTIONS`](crate::fx::builtins::EDGE_OPTIONS) const the blur family already
     /// uses).
-    pub const OPTIONS: &'static [&'static str] = &["Transparent", "Repeat", "Mirror"];
+    pub const OPTIONS: &'static [&'static str] = &["None", "Edge repeat", "Mirror repeat"];
 
     pub const fn code(self) -> u32 {
         match self {
@@ -540,7 +548,7 @@ impl EdgesMode {
     }
 
     /// The mode for a stored Choice index, or `None` for an unknown code (a
-    /// caller supplies its own default). 0 Transparent, 1 Repeat, 2 Mirror.
+    /// caller supplies its own default). 0 None, 1 Edge repeat, 2 Mirror repeat.
     pub const fn from_code(code: u32) -> Option<Self> {
         match code {
             0 => Some(EdgesMode::Transparent),

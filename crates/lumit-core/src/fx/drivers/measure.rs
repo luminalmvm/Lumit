@@ -183,6 +183,17 @@ pub fn footage_frame(item: uuid::Uuid) -> Option<(u32, u32)> {
     FOOTAGE.read().ok().and_then(|s| s.get(&item).copied())
 }
 
+#[must_use]
+pub fn source_frame(doc: &Document, comp: &Composition, layer: &Layer) -> (u32, u32) {
+    match &layer.kind {
+        LayerKind::Footage { item } => footage_frame(*item),
+        LayerKind::Solid { def } => doc.solid(*def).map(|s| (s.width, s.height)),
+        LayerKind::Precomp { comp: inner } => doc.comp(*inner).map(|c| (c.width, c.height)),
+        _ => None,
+    }
+    .unwrap_or((comp.width, comp.height))
+}
+
 /// What `layer` shows at comp time `t`, as left, top, right and bottom in its
 /// own pixels, or `None` where it shows nothing. The one measuring both this
 /// driver and an expression's `sourceRectAtTime` read.
@@ -224,7 +235,11 @@ pub fn layer_rect(
                 comp_time: t,
                 ..context.increase_depth()
             }));
+            // Centred or right-aligned words an expression gives sit where the
+            // typed words' side was, as the picture draws them.
+            let [dx, dy] = crate::captions::show::typed_side(document, &words);
             crate::text::words_box(document, &words)
+                .map(|b| [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy])
         }
         // The picture's corner is the corner of the art's box.
         LayerKind::Shape { contents } => crate::shape::contents_bounds(contents, lt)

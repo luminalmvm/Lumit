@@ -432,6 +432,12 @@ lumit = "roughen_edges"
 conversion = "roughen_edges"
 
 [[effect]]
+ae = "ADBE Minimax"
+name = "Minimax"
+lumit = "minimax"
+conversion = "minimax"
+
+[[effect]]
 ae = "ADBE Median"
 name = "Median (Legacy)"
 lumit = "median"
@@ -599,6 +605,7 @@ pending_audit = true
 [[effect]]
 ae = "S_Flicker"
 name = "S_Flicker"
+suggest = "Flicker does the same job"
 ofx = ["com.genarts.sapphire.Time.S_Flicker", "com.borisfx.sapphire.Time.S_Flicker"]
 pending_audit = true
 

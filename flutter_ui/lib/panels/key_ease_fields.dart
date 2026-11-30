@@ -12,6 +12,7 @@
 // that was automatic stays automatic, a straight one stays straight.
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
@@ -251,6 +252,89 @@ class _KeyEaseFieldsState extends State<KeyEaseFields> {
               ],
             ),
           ),
+      ],
+    );
+  }
+}
+
+class DynamicSideWells extends StatefulWidget {
+  final BridgeDynamicSide side;
+  final String keyPrefix;
+  final ValueChanged<BridgeDynamicSide> onChanged;
+  final bool hideIdle;
+
+  const DynamicSideWells({
+    super.key,
+    required this.side,
+    required this.keyPrefix,
+    required this.onChanged,
+    this.hideIdle = false,
+  });
+
+  @override
+  State<DynamicSideWells> createState() => _DynamicSideWellsState();
+}
+
+class _DynamicSideWellsState extends State<DynamicSideWells> {
+  late BridgeDynamicSide _shown = widget.side;
+
+  @override
+  void didUpdateWidget(DynamicSideWells old) {
+    super.didUpdateWidget(old);
+    if (old.side != widget.side) _shown = widget.side;
+  }
+
+  BridgeDynamicSide _with({double? amplitude, double? period}) =>
+      BridgeDynamicSide(
+          kind: _shown.kind,
+          direction: _shown.direction,
+          amplitude: amplitude ?? _shown.amplitude,
+          period: period ?? _shown.period);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final elastic = _shown.kind == BridgeDynamicKind.elastic;
+    Widget well(String label, String name, double value, num min, num max,
+            bool on, BridgeDynamicSide Function(double v) next) =>
+        !on && widget.hideIdle
+            ? const SizedBox.shrink()
+            : IgnorePointer(
+                ignoring: !on,
+                child: Opacity(
+                  opacity: on ? 1 : 0.5,
+                  child: keyFieldRow(
+                    t,
+                    label,
+                    '${widget.keyPrefix}-$name',
+                    value * 100,
+                    min: min,
+                    max: max,
+                    decimals: 0,
+                    suffix: l10n.unitSymbolPercent,
+                    labelWidth: _labelWidth,
+                    live: (v) => setState(() => _shown = next(v / 100)),
+                    set: (v) {
+                      setState(() => _shown = next(v / 100));
+                      widget.onChanged(_shown);
+                    },
+                  ),
+                ),
+              );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        well(
+            l10n.easingAmplitude,
+            'amplitude',
+            _shown.amplitude,
+            elastic ? 100 : 0,
+            1000,
+            _shown.kind != BridgeDynamicKind.bounce,
+            (v) => _with(amplitude: v)),
+        well(l10n.easingPeriod, 'period', _shown.period, 2, 200, elastic,
+            (v) => _with(period: v)),
       ],
     );
   }

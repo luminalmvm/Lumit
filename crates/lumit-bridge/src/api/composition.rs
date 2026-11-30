@@ -20,6 +20,7 @@ use crate::api::{
 };
 
 mod groups;
+mod switches;
 
 /// One timeline marker (docs/03 §11): a cue on the comp's timebase, and — when
 /// it spans — how long it runs for.
@@ -393,12 +394,17 @@ pub enum BridgePlaybackMode {
 /// One animated mask's shape at a moment: which mask, on which layer,
 /// and the path it is showing there. A keyed shape item comes the same way,
 /// its id in `mask`.
+///
+/// `art_shift` is how far a shape layer's picture has moved from where it is
+/// at the head of the layer, px, which the points are drawn with. Nought for a
+/// mask.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeAnimatedMaskPath {
     pub layer: Uuid,
     pub mask: Uuid,
     pub vertices: Vec<crate::api::layer::BridgeVertex>,
+    pub art_shift: (f64, f64),
 }
 
 /// The Viewer's chosen OCIO display and view, out of the two-name list the
@@ -543,6 +549,28 @@ impl CompositionReference {
                 CompLighting::AfterEffects { linear: false }
             } else {
                 CompLighting::Adds
+            },
+        })
+    }
+
+    /// Whether the comp's layers mix in display values, as a browser mixes
+    /// them, rather than in linear light.
+    #[frb(sync)]
+    pub fn blends_in_display(&self) -> Result<bool, BridgeError> {
+        use lumit_core::model::blending::CompBlending;
+        Ok(self.composition()?.blending == CompBlending::Display)
+    }
+
+    /// Switch it, as one undo step.
+    #[frb(sync)]
+    pub fn set_blends_in_display(&self, on: bool) -> Result<(), BridgeError> {
+        use lumit_core::model::blending::CompBlending;
+        self.commit(lumit_core::ops::Op::SetCompBlending {
+            comp: self.id,
+            blending: if on {
+                CompBlending::Display
+            } else {
+                CompBlending::Linear
             },
         })
     }
@@ -963,6 +991,7 @@ impl CompositionReference {
                     master_automation: Default::default(),
                     loudness_target: None,
                     lighting: Default::default(),
+                    blending: Default::default(),
                     sound_mix: false,
                     groups: Vec::new(),
                     beat_grid: None,
@@ -1199,23 +1228,31 @@ impl CompositionReference {
 
     /// Place another composition into this one as a Precomp layer.
     ///
-    /// Refuses to nest a comp inside itself. A deeper cycle — A inside B inside
-    /// A — is not checked here, because doing it properly means walking the
-    /// whole tree on every insertion; the render guards defensively against one
-    /// and the Hierarchy panel bounds its own recursion. The one-step case is
-    /// checked because it is the one a user reaches by accident.
+    /// Refuses to nest a comp inside itself, or inside any comp it holds
+    /// however deep, so A inside B inside A is refused as well. The walk
+    /// visits each comp once, so it costs one pass over the comps below.
+    /// The render still guards against a loop a hand-edited file brings,
+    /// and the Hierarchy panel bounds its own recursion.
     #[frb(sync)]
     pub fn add_precomp_layer(
         &self,
         comp: &CompositionReference,
         row: Option<u32>,
     ) -> Result<LayerReference, BridgeError> {
-        if comp.id == self.id {
-            return Err(BridgeError::InvalidComp);
-        }
         let inner = comp.composition()?;
         let outer = self.composition()?;
         let doc = self.document()?;
+        let mut below = vec![inner.id];
+        let mut seen = Vec::new();
+        while let Some(id) = below.pop() {
+            if id == self.id {
+                return Err(BridgeError::InvalidComp);
+            }
+            if let Some(c) = doc.comp(id).filter(|_| !seen.contains(&id)) {
+                seen.push(id);
+                below.extend(crate::edits::nested_comps(&doc, c));
+            }
+        }
         let layer = crate::edits::precomp_layer(&doc, &outer, &inner);
         self.add_at(layer, row)
     }
@@ -1329,6 +1366,8 @@ impl CompositionReference {
         let document = TextDocument {
             text: "Text".into(),
             expression: None,
+            keys: None,
+            number: None,
             size: 72.0,
             fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
             path: None,
@@ -2276,7 +2315,7 @@ impl CompositionReference {
         for layer in &comp.layers {
             // A mask lives on its layer's clock, as every other property does.
             let local = time.0.checked_sub(layer.start_offset.0).unwrap_or(time.0);
-            let mut push = |id: Uuid, path: &lumit_core::mask::BezierPath| {
+            let mut push = |id: Uuid, path: &lumit_core::mask::BezierPath, art_shift| {
                 out.push(BridgeAnimatedMaskPath {
                     layer: layer.id,
                     mask: id,
@@ -2292,17 +2331,22 @@ impl CompositionReference {
                             tan_out_y: v.tan_out.1,
                         })
                         .collect(),
+                    art_shift,
                 });
             };
             for mask in &layer.masks {
                 if !mask.path_keys.is_empty() {
-                    push(mask.id, &mask.path_at(local.to_f64()));
+                    push(mask.id, &mask.path_at(local.to_f64()), (0.0, 0.0));
                 }
             }
             if let lumit_core::model::LayerKind::Shape { contents } = &layer.kind {
+                let mut shift = None;
                 for item in lumit_core::shape::modifier::items(contents) {
                     if item.path_is_animated() {
-                        push(item.id, &item.path_at(local.to_f64()));
+                        let shift = *shift.get_or_insert_with(|| {
+                            lumit_core::model::art_shift(layer, local.to_f64())
+                        });
+                        push(item.id, &item.path_at(local.to_f64()), shift);
                     }
                 }
             }
@@ -2613,6 +2657,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: None,
         }))
     }
@@ -2649,6 +2694,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: None,
         }))
     }
@@ -2686,6 +2732,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: None,
         }))
     }
@@ -2722,6 +2769,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: Some((clip, retime)),
             clip_span: None,
+            solid: None,
             retime: None,
         }))
     }
@@ -2755,6 +2803,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: Some((clip, start_frame, end_frame)),
+            solid: None,
             retime: None,
         }))
     }
@@ -2794,6 +2843,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: Some(retime),
         }))
     }
@@ -3063,6 +3113,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: None,
         }))
     }
@@ -3097,6 +3148,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: None,
         }))
     }
@@ -3134,6 +3186,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: None,
         }))
     }
@@ -3169,6 +3222,7 @@ impl CompositionReference {
             masks: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: None,
         }))
     }
@@ -3197,6 +3251,7 @@ impl CompositionReference {
             contents: None,
             clip_retime: None,
             clip_span: None,
+            solid: None,
             retime: None,
             masks: Some(masks),
         }))
@@ -3442,7 +3497,7 @@ impl CompositionReference {
                 _ => None,
             })
             .collect();
-        crate::api::track::settle(&before, &mut nodes);
+        lumit_core::fx::settle::settle(&before, &mut nodes);
         let mut graph = crate::api::comp_graph::wiring_into(wiring, nodes);
         graph.keep_canvas(self.graph_of(&doc)?);
         self.commit(lumit_core::ops::Op::SetCompGraph {
@@ -3676,7 +3731,7 @@ impl CompositionReference {
             .layers
             .iter()
             .filter(|l| members.contains(&l.id))
-            .filter_map(|l| layer_switch_op(self.id, l, switch, on))
+            .filter_map(|l| switches::layer_switch_op(self.id, l, switch, on))
             .collect();
         if ops.is_empty() {
             return Ok(());
@@ -3738,7 +3793,7 @@ impl CompositionReference {
                     continue;
                 }
             }
-            if let Some(op) = layer_switch_op(self.id, l, switch, on) {
+            if let Some(op) = switches::layer_switch_op(self.id, l, switch, on) {
                 ops.push(op);
             }
         }
@@ -4016,106 +4071,6 @@ impl CompositionReference {
             .map_err(BridgeError::OpError)?;
         Ok(())
     }
-}
-
-/// One layer's op for `switch`, or `None` when the layer already stands at
-/// `on` — the one filter-and-build step behind the group broadcast
-/// ([`CompositionReference::set_group_switch`]) and the selection batch
-/// ([`CompositionReference::set_switch_on_layers`]), so the two cannot come to
-/// different ops for the same click.
-///
-/// The one write it does not build is the adjustment switch coming **off a
-/// layer born an adjustment**: that layer needs a picture back, which
-/// is a batch of its own, and the selection call assembles it beside this. For
-/// every other layer the adjustment switch is the plain flag op, exactly as
-/// [`LayerReference::set_adjustment`] writes it.
-fn layer_switch_op(
-    comp: Uuid,
-    l: &lumit_core::model::Layer,
-    switch: BridgeLayerSwitch,
-    on: bool,
-) -> Option<lumit_core::ops::Op> {
-    use lumit_core::ops::Op;
-    let layer = l.id;
-    let current = match switch {
-        BridgeLayerSwitch::Visible => l.switches.visible,
-        BridgeLayerSwitch::Audible => l.switches.audible,
-        BridgeLayerSwitch::Locked => l.switches.locked,
-        BridgeLayerSwitch::Solo => l.switches.solo,
-        BridgeLayerSwitch::ThreeD => l.switches.three_d,
-        BridgeLayerSwitch::Fx => l.switches.fx,
-        BridgeLayerSwitch::MotionBlur => l.switches.motion_blur,
-        BridgeLayerSwitch::Collapse => l.switches.collapse,
-        BridgeLayerSwitch::Shy => l.switches.shy,
-        BridgeLayerSwitch::AcceptsLights => l.switches.accepts_lights,
-        BridgeLayerSwitch::Guide => l.switches.guide,
-        BridgeLayerSwitch::Adjustment => l.is_adjustment(),
-    };
-    if current == on {
-        return None;
-    }
-    Some(match switch {
-        BridgeLayerSwitch::Visible => Op::SetLayerVisible {
-            comp,
-            layer,
-            visible: on,
-        },
-        BridgeLayerSwitch::Audible => Op::SetLayerAudible {
-            comp,
-            layer,
-            audible: on,
-        },
-        BridgeLayerSwitch::Locked => Op::SetLayerLocked {
-            comp,
-            layer,
-            locked: on,
-        },
-        BridgeLayerSwitch::Solo => Op::SetLayerSolo {
-            comp,
-            layer,
-            solo: on,
-        },
-        BridgeLayerSwitch::ThreeD => Op::SetLayerThreeD {
-            comp,
-            layer,
-            three_d: on,
-        },
-        BridgeLayerSwitch::Fx => Op::SetLayerFx {
-            comp,
-            layer,
-            fx: on,
-        },
-        BridgeLayerSwitch::MotionBlur => Op::SetLayerMotionBlur {
-            comp,
-            layer,
-            motion_blur: on,
-        },
-        BridgeLayerSwitch::Collapse => Op::SetLayerCollapse {
-            comp,
-            layer,
-            collapse: on,
-        },
-        BridgeLayerSwitch::Shy => Op::SetLayerShy {
-            comp,
-            layer,
-            shy: on,
-        },
-        BridgeLayerSwitch::AcceptsLights => Op::SetLayerAcceptsLights {
-            comp,
-            layer,
-            accepts_lights: on,
-        },
-        BridgeLayerSwitch::Guide => Op::SetLayerGuide {
-            comp,
-            layer,
-            guide: on,
-        },
-        BridgeLayerSwitch::Adjustment => Op::SetLayerAdjustment {
-            comp,
-            layer,
-            adjustment: on,
-        },
-    })
 }
 
 /// The layer-group half of this surface, and the selection twins that share its

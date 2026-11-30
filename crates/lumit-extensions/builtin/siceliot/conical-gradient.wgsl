@@ -12,7 +12,7 @@ struct Params {
     end_centre: vec2<f32>,
     /// @slider(0, 4000) @default(800) @unit(px) End radius
     end_radius: f32,
-    /// @choice("Pad", "Repeat", "Mirror") @default("Pad") Spread
+    /// @choice("Edge repeat", "Repeat", "Mirror repeat") @default("Edge repeat") Spread
     spread: u32,
     /// @choice("Inside layer", "Whole frame") @default("Inside layer") Paint
     paint: u32,

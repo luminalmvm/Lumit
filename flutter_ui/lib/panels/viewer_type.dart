@@ -920,17 +920,30 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       }
     }();
     if (document == null) return;
-    final text = document.text;
+    if (document.number != null) {
+      widget.uiState.setSelection([layer]);
+      return;
+    }
+    // Keyed words are typed at the playhead: the edit opens on the word shown
+    // there, and the preview and the write treat it as the layer's own words.
+    final keyed = document.keys != null;
+    final text = keyed
+        ? layer.textAt(frame: widget.uiState.playheadFrame.value)
+        : document.text;
     final caret = box != null && at != null
         ? utf16OffsetOf(
             text,
-            caretNearest(measuredText(document), box.map.layerOf(at)),
+            caretNearest(
+                measuredText(keyed
+                    ? document.copyWith(text: text, clearKeys: true)
+                    : document),
+                box.map.layerOf(at)),
           )
         : text.length;
     setState(() {
       _editing = layer;
       _created = created;
-      _held = document;
+      _held = keyed ? document.copyWith(text: text, clearKeys: true) : document;
       _typed = text;
       _controller.value = TextEditingValue(
         text: text,
@@ -946,11 +959,13 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   void _publishLive(LayerReference layer) {
     final document = _document;
     if (document == null) return;
-    final typed = document.copyWith(text: _controller.text);
+    final typed = document.copyWith(text: _controller.text, clearKeys: true);
     widget.uiState.liveText.value = {layer.internallayerId: typed};
     // Centred or right-aligned point text grows from that side, so the
     // preview moves its anchor, and the box and caret move with it.
-    final shift = typedAnchorShift(document, typed);
+    // Keyed words are written as a key, which moves no anchor.
+    final shift =
+        document.keys != null ? Offset.zero : typedAnchorShift(document, typed);
     BridgeTransform? tf;
     if (shift != Offset.zero) {
       try {
@@ -958,14 +973,13 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       } catch (_) {
       }
     }
-    final x = tf == null ? null : staticValueOf(tf.anchorX);
-    final y = tf == null ? null : staticValueOf(tf.anchorY);
+    final x = tf == null ? null : _shifted(tf.anchorX, shift.dx);
+    final y = tf == null ? null : _shifted(tf.anchorY, shift.dy);
     if (tf != null && x != null && y != null) {
-      final moved = writeScalar(
-          tf, BridgeTransformProp.anchorX, BridgeScalar.static_(x + shift.dx));
+      final moved = writeScalar(tf, BridgeTransformProp.anchorX, x);
       widget.uiState.liveTransforms.value = {
-        layer.internallayerId: writeScalar(moved, BridgeTransformProp.anchorY,
-            BridgeScalar.static_(y + shift.dy)),
+        layer.internallayerId:
+            writeScalar(moved, BridgeTransformProp.anchorY, y),
       };
       _movedLive = true;
     } else {
@@ -1067,7 +1081,11 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   void _write(LayerReference layer, BridgeTextDocument document) {
     final words = document.text.trim().split(RegExp(r'[\r\n]')).first.trim();
     asOneUndoStep(widget.state.project, () {
-      if (!_created) {
+      if (!_created && layer.getText()?.keys != null) {
+        // A key at the playhead, so the other keys keep their words.
+        layer.setTextKeyAt(
+            frame: widget.uiState.playheadFrame.value, text: document.text);
+      } else if (!_created) {
         layer.setText(document: document);
       } else {
         final placed = _recentredAnchor(layer, document);
@@ -1090,7 +1108,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// round a curve must not straighten it, or throw away its animators or its
   /// style. An expression is the one thing typing replaces, as it always has.
   BridgeTextDocument? _typedDocument(String text) =>
-      _document?.copyWith(text: text, expression: '');
+      _document?.copyWith(text: text, expression: '', clearKeys: true);
 
   /// Where a new layer's anchor and position want to be once the line is known:
   /// the pivot in the middle of the text, **without the line moving** — the
@@ -1123,6 +1141,21 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     );
   }
 }
+
+/// [scalar] moved by [by], every key of a keyed one, as the engine moves the
+/// anchor when the words are written. Null for one an expression drives.
+BridgeScalar? _shifted(BridgeScalar scalar, double by) => switch (scalar) {
+      BridgeScalar_Static(:final field0) => BridgeScalar.static_(field0 + by),
+      BridgeScalar_Keyframed(:final field0) => BridgeScalar.keyframed([
+          for (final k in field0)
+            BridgeKeyframe(
+                time: k.time,
+                value: k.value + by,
+                interpIn: k.interpIn,
+                interpOut: k.interpOut),
+        ]),
+      _ => null,
+    };
 
 /// A transform channel's plain value, or null when it is keyframed and so has
 /// no one value to read.

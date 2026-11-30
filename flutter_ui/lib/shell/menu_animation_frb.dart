@@ -22,13 +22,20 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 
 import '../l10n/strings.dart';
+import '../panels/dynamic_ease.dart' show defaultDynamicSide;
 import '../panels/expression_editor.dart';
 import '../panels/graph_channels.dart';
 import '../panels/graph_edits.dart';
 import '../panels/graph_maths.dart';
 import '../panels/preset_save.dart';
 import '../panels/layer_fold_frb.dart'
-    show asOneUndoStep, transformGroupPath;
+    show
+        asOneUndoStep,
+        everyFoldPath,
+        foldRowPath,
+        laneKeysOf,
+        layerFoldRows,
+        transformGroupPath;
 import '../panels/text_animation_presets.dart' show textPresetRows;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, transformGroups;
@@ -103,11 +110,15 @@ bool editKeysAtPlayhead(
   return true;
 }
 
-KeyframeInterp interpOf(BridgeSideInterp side) => switch (side) {
+KeyframeInterp interpOf(BridgeSideInterp side, {bool isOut = false}) =>
+    switch (side) {
       BridgeSideInterp_Hold() => KeyframeInterp.hold,
-      BridgeSideInterp_Linear() => KeyframeInterp.linear,
       BridgeSideInterp_Auto() => KeyframeInterp.auto,
       BridgeSideInterp_Bezier() => KeyframeInterp.bezier,
+      BridgeSideInterp_Dynamic(:final field0) when isOut =>
+        KeyframeInterp.values.firstWhere((v) =>
+            v.kind == field0.kind && v.direction == field0.direction),
+      _ => KeyframeInterp.linear,
     };
 
 /// The side [want] names, for the key at [index].
@@ -124,14 +135,19 @@ BridgeSideInterp sideFor(
   required bool isOut,
 }) {
   final was = isOut ? keys[index].interpOut : keys[index].interpIn;
+  if (want case KeyframeInterp(:final kind?, :final direction?)) {
+    return interpOf(was, isOut: true) == want
+        ? was
+        : BridgeSideInterp.dynamic_(defaultDynamicSide(kind, direction));
+  }
   final curved = was is BridgeSideInterp_Bezier || was is BridgeSideInterp_Auto
       ? was
       : sideWithInfluence(keys, index, isOut, 100 / 3);
   return switch (want) {
     KeyframeInterp.hold => const BridgeSideInterp.hold(),
-    KeyframeInterp.linear => const BridgeSideInterp.linear(),
     KeyframeInterp.bezier => withTangentMode(curved, TangentMode.free),
     KeyframeInterp.auto => withTangentMode(curved, TangentMode.auto),
+    _ => const BridgeSideInterp.linear(),
   };
 }
 
@@ -217,10 +233,11 @@ bool toggleKeysAtPlayhead(
   return true;
 }
 
-/// Animation ▸ Set keyframe: a key at the playhead on every picked row, or the
-/// ones already there taken away, which is when the row says so.
+/// Animation ▸ Set keyframe: a key at the playhead on every picked row, else on
+/// the selected layers' keyed rows, or the ones there taken away.
 MenuEntry setKeyframeRow(LumitState app, LumitUiState ui) {
-  final channels = _keyable(selectedChannels(ui));
+  final picked = selectedChannels(ui);
+  final channels = _keyable(picked.isNotEmpty ? picked : _keyedRows(ui));
   return MenuEntry(
     _allKeyedAtPlayhead(ui, channels)
         ? l10n.tipRemoveKeyframe
@@ -228,6 +245,22 @@ MenuEntry setKeyframeRow(LumitState app, LumitUiState ui) {
     channels.isEmpty ? null : () => toggleKeysAtPlayhead(app, ui, channels),
     action: 'keyframe.toggle',
   );
+}
+
+List<GraphChannel> _keyedRows(LumitUiState ui) {
+  final ids = ui.selectedLayerIds;
+  return graphChannels(layers: ui.model.layers, selected: [
+    for (final entry in ui.model.layers)
+      if (ids.contains(entry.layer.internallayerId))
+        for (final row in layerFoldRows(
+          entry: entry,
+          open: everyFoldPath,
+          hasAudio: true,
+          volumeDb: entry.info.volumeDb,
+        ))
+          if (laneKeysOf(row).isNotEmpty)
+            foldRowPath('${entry.layer.internallayerId}', row),
+  ]);
 }
 
 /// The keyframe command for one Transform property of the selected layers:
@@ -303,7 +336,7 @@ MenuEntry keyframeInterpolationRow(
             final asked = await showKeyframeInterpolationFrb(
               context: context,
               inSide: interpOf(key.interpIn),
-              outSide: interpOf(key.interpOut),
+              outSide: interpOf(key.interpOut, isOut: true),
             );
             if (asked == null) return;
             if (editKeysAtPlayhead(
@@ -400,9 +433,11 @@ MenuEntry addExpressionRow(
               onCommit: (next) {
                 // An expression goes on every picked row. Taking one off
                 // leaves a number, which is only the first row's to hold.
-                commitChannelEdits(next is BridgeScalar_Expression
-                    ? {for (final channel in channels) channel: next}
-                    : {first: next});
+                commitChannelEdits(
+                    next is BridgeScalar_Expression
+                        ? {for (final channel in channels) channel: next}
+                        : {first: next},
+                    replace: true);
                 app.notifyDocumentChanged();
               },
             );

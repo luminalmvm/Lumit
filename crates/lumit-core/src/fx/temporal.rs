@@ -708,27 +708,46 @@ pub fn stack_flow_sides_wanted(
 /// is kept). A held frame, a still or slower footage shows the same picture
 /// again, and the same noise twice is not two measurements of it. `offsets`
 /// is what a rebuilt layer's neighbours are measured by: the picture's offset
-/// and, when measured, the offset its field is filed under and how.
+/// and the offset each of its fields is filed under and how.
 pub fn leave_out_repeats(
-    offsets: &mut [(i32, Option<(i32, FlowWant)>)],
+    offsets: &mut [(i32, Vec<(i32, FlowWant)>)],
     name: impl Fn(i32) -> Option<u128>,
 ) {
     let mut order: Vec<usize> = (0..offsets.len()).collect();
     order.sort_by_key(|&i| offsets.get(i).map(|(o, _)| (o.abs(), *o)));
     let mut seen: Vec<u128> = name(0).into_iter().collect();
     for i in order {
-        let Some((o, measure)) = offsets.get_mut(i) else {
+        let Some((o, measures)) = offsets.get_mut(i) else {
             continue;
         };
         let Some(n) = name(*o) else { continue };
         if seen.contains(&n) {
-            if matches!(measure, Some((_, w)) if *w != FlowWant::Full) {
-                *measure = None;
-            }
+            measures.retain(|(_, w)| *w == FlowWant::Full);
         } else {
             seen.push(n);
         }
     }
+}
+
+fn flow_field_key(asked: i32, side: i32) -> i32 {
+    match asked == side {
+        true => asked,
+        false => asked.saturating_mul(256),
+    }
+}
+
+#[must_use]
+pub fn flow_fields_on(sides: &[(i32, i32, FlowWant)], on: i32) -> Vec<(i32, FlowWant)> {
+    sides
+        .iter()
+        .filter(|&&(_, side, _)| side == on)
+        .map(|&(asked, side, want)| (flow_field_key(asked, side), want))
+        .collect()
+}
+
+#[must_use]
+pub fn effect_flow_field_keys(match_name: &str) -> Option<[i32; 2]> {
+    effect_flow_neighbour(match_name).map(|o| [flow_field_key(o, o), flow_field_key(o, -o)])
 }
 
 /// Whether `layers` show another shot at comp time `b` than at `a`: a layer
@@ -779,11 +798,10 @@ mod extracted_channel_tests {
         let mut inst = crate::fx::builtins::instantiate("extract_channels").unwrap();
         inst.extra
             .insert(ec::EXTRA_KEY.to_owned(), ec::channels_extra(&names));
-        inst.params.push(crate::model::EffectParam {
-            id: ec::SLOT_IDS[slot].to_owned(),
-            value: crate::model::EffectValue::Choice(option),
-            extra: serde_json::Map::new(),
-        });
+        inst.params.push(crate::model::EffectParam::new(
+            ec::SLOT_IDS[slot],
+            crate::model::EffectValue::Choice(option),
+        ));
         inst
     }
 

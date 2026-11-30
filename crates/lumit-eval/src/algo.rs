@@ -66,4 +66,9 @@
 ///   Scale, Crop and Blend fade out as Amplitude reaches 0.
 /// * 37: a comp shown at two times in one frame draws its footage at both, where
 ///   both drew one and the wrong picture could be banked under the other's name.
-pub const ALGO_VERSION: u32 = 37;
+/// * 39: an adjustment layer's blend mode is used, where it drew as Normal.
+/// * 40: Depth of field pro keeps an opaque picture opaque under its highlights.
+/// * 41: a Precomp layer shown larger than its comp draws the comp that large.
+/// * 42: a lit or depth blurred layer with no effects is multiplied by its alpha once.
+/// * 46: clips take Accumulation motion blur, temporal effects and fades as layers do.
+pub const ALGO_VERSION: u32 = 46;

@@ -80,6 +80,7 @@ use uuid::Uuid;
 
 use crate::sidecar;
 
+mod analysis_settings;
 mod rescale;
 use rescale::{rescale, rescale_planar};
 
@@ -108,58 +109,6 @@ impl Default for AnalysisSettings {
             use_masks: true,
             follow: lumit_core::fx::effects::planar_track::FOLLOW_DEFAULT,
             focal_bits: 0,
-        }
-    }
-}
-
-impl AnalysisSettings {
-    /// The lens the Focal length row gives, in millimetres. `None` to solve it.
-    #[must_use]
-    pub fn focal(&self) -> Option<f64> {
-        Some(f64::from_bits(self.focal_bits)).filter(|f| f.is_finite() && *f > 0.0)
-    }
-
-    /// Read the settings off one Camera track instance. A parameter the
-    /// instance does not carry — an older project, a hand-edited file — reads
-    /// as the effect's own default rather than failing (docs/14 §4).
-    #[must_use]
-    pub fn of(fx: &EffectInstance) -> Self {
-        let d = Self::default();
-        AnalysisSettings {
-            density: match fx.param("density") {
-                Some(EffectValue::Choice(v)) => *v,
-                _ => d.density,
-            },
-            use_masks: match fx.param("use_masks") {
-                Some(EffectValue::Bool(v)) => *v,
-                _ => d.use_masks,
-            },
-            follow: match fx.param(lumit_core::track::FOLLOW_PARAM) {
-                Some(EffectValue::Choice(v)) => *v,
-                _ => d.follow,
-            },
-            focal_bits: match fx.param("focal_length") {
-                Some(EffectValue::Float(p)) => p.value_at(0.0).to_bits(),
-                _ => d.focal_bits,
-            },
-        }
-    }
-
-    fn points(self) -> bool {
-        self.follow != lumit_core::fx::effects::planar_track::FOLLOW_DEFAULT
-    }
-
-    fn tracker(self) -> TrackSettings {
-        let (across, down, per_bucket) =
-            lumit_core::fx::effects::camera_track::density(self.density);
-        TrackSettings {
-            grid: (across, down),
-            per_bucket: if self.points() {
-                per_bucket.max(32)
-            } else {
-                per_bucket
-            },
-            ..TrackSettings::default()
         }
     }
 }
@@ -343,6 +292,11 @@ fn feed_side(h: &mut blake3::Hasher, side: lumit_core::anim::SideInterp) {
             speed,
             influence,
         } => (if clamped { 3 } else { 4 }, speed, influence),
+        SideInterp::Dynamic(ease) => (
+            5 + 3 * ease.kind as u8 + ease.direction as u8,
+            ease.amplitude,
+            ease.period,
+        ),
     };
     h.update(&[tag]);
     h.update(&speed.to_le_bytes());
@@ -2777,6 +2731,7 @@ mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -3382,6 +3337,7 @@ mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,
@@ -3653,6 +3609,7 @@ mod tests {
             master_automation: Default::default(),
             loudness_target: None,
             lighting: Default::default(),
+            blending: Default::default(),
             sound_mix: false,
             groups: Vec::new(),
             beat_grid: None,

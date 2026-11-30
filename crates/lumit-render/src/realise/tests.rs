@@ -37,6 +37,7 @@ fn draw(rgba: &std::sync::Arc<Vec<u8>>) -> CompLayerDraw {
         three_d: false,
         ends_run: false,
         matte: None,
+        display_blend: false,
         blend: lumit_gpu::composite::Blend::Normal,
         mask_cov: None,
         pre: None,
@@ -271,6 +272,75 @@ fn a_float_plates_neighbours_are_read_as_floats() {
             (px[centre + c] - want).abs() < want * 0.01,
             "channel {c}: {} where the trail should make {want}",
             px[centre + c]
+        );
+    }
+}
+
+#[test]
+fn a_stack_on_a_layers_own_pixels_is_multiplied_out_once() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let fill = {
+        let inst = lumit_core::fx::builtins::instantiate("fill").expect("a built-in");
+        lumit_core::fx::resolved::resolve_stack(
+            &[inst],
+            0.0,
+            1000.0,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        )
+    };
+    let centre = |alpha: u8| {
+        let rgba = std::sync::Arc::new([255u8, 255, 255, alpha].repeat((W * H) as usize));
+        let mut l = draw(&rgba);
+        l.fx = fill.clone();
+        let (px, _) = made(&ctx, || {
+            realiser.realise(None, W, H, [0.0; 4], std::slice::from_ref(&l))
+        });
+        let i = (((H / 2) * W + W / 2) * 4) as usize;
+        [px[i], px[i + 1], px[i + 2], px[i + 3]]
+    };
+    let full = centre(255);
+    let half = centre(128);
+    let a = 128.0 / 255.0;
+    assert!(
+        full[0] + full[1] + full[2] > 0.1,
+        "the fill draws: {full:?}"
+    );
+    for c in 0..3 {
+        assert!(
+            (half[c] - full[c] * a).abs() < 4e-3,
+            "a half-clear pixel carries half the light, channel {c}: {half:?} of {full:?}"
+        );
+    }
+    assert!((half[3] - a).abs() < 4e-3, "and half the cover: {half:?}");
+    let white = std::sync::Arc::new([255u8; 4].repeat((W * H) as usize));
+    let mut soft = draw(&white);
+    soft.three_d = true;
+    soft.scale = (50.0, 50.0);
+    let mut camera = lumit_core::camera::default_pose(f64::from(W), f64::from(H));
+    camera.dof = Some(lumit_core::model::CameraDof {
+        focus_distance: camera.zoom * 4.0,
+        aperture: 20.0,
+        blur_level: 100.0,
+    });
+    let (px, _) = made(&ctx, || {
+        realiser.realise(Some(camera), W, H, [0.0; 4], std::slice::from_ref(&soft))
+    });
+    assert!(
+        px.chunks_exact(4).any(|p| p[3] > 0.2 && p[3] < 0.8),
+        "the camera blurs the edge"
+    );
+    for p in px.chunks_exact(4) {
+        assert!(
+            (p[0] - p[3]).abs() < 4e-3,
+            "a blurred edge is multiplied by its alpha once: {p:?}"
         );
     }
 }

@@ -48,6 +48,7 @@ fn comp(name: &str, layers: Vec<Layer>) -> Composition {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -98,6 +99,8 @@ fn caption_layer(captions: Captions) -> Layer {
             document: TextDocument {
                 text: String::new(),
                 expression: None,
+                keys: None,
+                number: None,
                 size: 60.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,
@@ -203,6 +206,8 @@ fn edit(item: Uuid) -> (Arc<Document>, Uuid, Uuid) {
             document: TextDocument {
                 text: String::new(),
                 expression: None,
+                keys: None,
+                number: None,
                 size: 60.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,
@@ -223,6 +228,7 @@ fn edit(item: Uuid) -> (Arc<Document>, Uuid, Uuid) {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,

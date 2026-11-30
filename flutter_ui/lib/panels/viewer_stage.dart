@@ -15,6 +15,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/orient.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart'
+    show ItemReference_Footage;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/wireframes.dart';
 import 'package:provider/provider.dart';
@@ -67,6 +69,7 @@ import 'viewer_overlays.dart';
 import 'viewer_paint.dart';
 import 'viewer_prefix_chip.dart';
 import 'viewer_puppet.dart';
+import 'viewer_range_handles.dart';
 import 'viewer_region.dart';
 import 'viewer_rotate.dart';
 import 'viewer_roto.dart';
@@ -413,14 +416,23 @@ class ViewerStage extends StatelessWidget {
               entry.layer.internallayerId.toString(),
               uiState.playheadFrame.value)
           : null;
-      final map = raised == null
+      final live = uiState.liveText.value[entry.layer.internallayerId];
+      final id = entry.layer.internallayerId;
+      final stored = entry.info.kind == BridgeLayerKind.text && live == null
+          ? uiState.layerBounds.boundsOf(entry,
+              compSize: compSize,
+              revision: revision,
+              t: playheadSeconds,
+              frame: uiState.playheadFrame.value)
+          : null;
+      final moved = raised ??
+          (stored == null ? Offset.zero : uiState.layerBounds.textShiftOf(id));
+      final map = moved == Offset.zero
           ? placed
-          : placed.pivotedAt(placed.ax - raised.dx, placed.ay - raised.dy,
+          : placed.pivotedAt(placed.ax - moved.dx, placed.ay - moved.dy,
               position: Offset(placed.px, placed.py));
       final rotation =
           read(tf.rotation, entry.layer, BridgeTransformProp.rotation);
-      final live = uiState.liveText.value[entry.layer.internallayerId];
-      final id = entry.layer.internallayerId;
       final art = [
         for (final e in entry.info.shapeContents)
           switch (e.kind) {
@@ -449,13 +461,17 @@ class ViewerStage extends StatelessWidget {
             : (entry.info.shapeContents.items.any(shapeMoves)
                     ? shapeContentsBounds(art, t: playheadSeconds)
                     : null) ??
+                stored ??
                 uiState.layerBounds.boundsOf(entry,
-                    compSize: compSize, revision: revision, t: playheadSeconds),
+                    compSize: compSize,
+                    revision: revision,
+                    t: playheadSeconds,
+                    frame: uiState.playheadFrame.value),
         // A keyed position is dragged by its body from wherever it is
         // grabbed, as in After Effects, and takes a key at the playhead; its
         // keys can still be dragged on the motion path. Only an expression
-        // leaves it no value for a drag to set. Keyed scale or rotation
-        // grows no handles.
+        // leaves it no value for a drag to set, and the same holds for scale
+        // and rotation.
         draggable: positionStill ||
             (tf.positionX is! BridgeScalar_Expression &&
                 tf.positionY is! BridgeScalar_Expression),
@@ -463,9 +479,9 @@ class ViewerStage extends StatelessWidget {
         // and a model's box has no flat side for the handles.
         scalable: !light &&
             cube == null &&
-            isStill(tf.scaleX) &&
-            isStill(tf.scaleY) &&
-            isStill(tf.rotation),
+            tf.scaleX is! BridgeScalar_Expression &&
+            tf.scaleY is! BridgeScalar_Expression &&
+            tf.rotation is! BridgeScalar_Expression,
         rotationDegrees: rotation,
         orientDegrees: turnOf(entry)?.degrees ?? 0,
         marker: light,
@@ -494,9 +510,18 @@ class ViewerStage extends StatelessWidget {
         shapeContents: art,
         pickedItem: pickedShapeItem(uiState.selectedProperties.value, id),
         // Where the art's box starts, which is where the layer's pixels do.
-        // Without it every drawn point sat a box away from its art.
-        artOrigin:
-            shapeContentsRect(art, t: playheadSeconds)?.topLeft ?? Offset.zero,
+        // Without it every drawn point sat a box away from its art. A keyed
+        // path's picture is set down further on by the art's shift, which
+        // the engine adds to the layer's anchor, so the origin is read that
+        // much less.
+        artOrigin: switch ((
+          shapeContentsRect(art, t: playheadSeconds)?.topLeft,
+          uiState.animatedMaskPaths.shiftOf(id),
+        )) {
+          (final corner?, (final dx, final dy)) =>
+            Offset(corner.dx - dx, corner.dy - dy),
+          _ => Offset.zero,
+        },
         puppet: entry.info.puppet,
       ));
     }
@@ -1010,6 +1035,16 @@ class ViewerStage extends StatelessWidget {
                         accent: t.accent,
                         onChanged: onChanged,
                         viewId: viewId,
+                      ),
+                      // A selected Text layer's Range selectors: Start, End
+                      // and Offset as handles under its words.
+                      ViewerRangeHandles(
+                        active: uiState.tools.tool.group == ToolGroup.select,
+                        comp: comp,
+                        uiState: uiState,
+                        boxes: boxes,
+                        accent: t.accent,
+                        onChanged: onChanged,
                       ),
                       ViewerPaintLayer(
                         active: uiState.tools.tool.group == ToolGroup.paint,
@@ -1687,12 +1722,14 @@ Matrix4? parentMatrix(
 final Map<UuidValue, bool> _pictured = {};
 
 /// Whether [entry] puts anything on the picture. Only footage has to be asked,
-/// and only once a layer: the engine answers from the probe it made at import,
-/// so the first ask is the one crossing and the rest are a lookup.
+/// and only once per footage item: the engine answers from the probe it made at
+/// import, so the first ask is the one crossing and the rest are a lookup.
 bool _drawsPicture(BridgeLayerEntry entry) => switch (entry.info.kind) {
       BridgeLayerKind.audio || BridgeLayerKind.bus => false,
-      BridgeLayerKind.footage =>
-        _pictured[entry.layer.internallayerId] ??= () {
+      BridgeLayerKind.footage => _pictured[switch (entry.info.source) {
+          ItemReference_Footage(:final field0) => field0.internalid,
+          _ => entry.layer.internallayerId,
+        }] ??= () {
           try {
             return entry.layer.hasPicture();
           } catch (_) {
@@ -1821,7 +1858,10 @@ class _MissingBadgeState extends State<_MissingBadge> {
     _changes = Provider.of<LumitState>(context, listen: false)
         .onChange
         .listen((event) {
-      if (event.items) _probe();
+      if (event.items) {
+        _pictured.clear();
+        _probe();
+      }
     });
   }
 

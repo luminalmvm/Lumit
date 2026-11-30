@@ -22,6 +22,7 @@ import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'fx_section.dart' show fxKeyColumnWidth, fxTwoColumnRow;
 import 'text_animation_presets.dart' show textPresetRows;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
@@ -279,7 +280,41 @@ Widget textPanelMenu(
       child: child,
     );
 
-Widget textCell(LumitTheme t, String label, Widget control) => SizedBox(
+class TextRows extends InheritedWidget {
+  const TextRows({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(TextRows oldWidget) => false;
+}
+
+List<Widget> textRows(bool flat, List<Widget> cells) =>
+    flat ? cells : [textGrid(cells)];
+
+double textInset(bool flat) => flat ? fxKeyColumnWidth + 4 : 10;
+
+Widget textBody(LumitTheme t, Widget Function(List<Widget> rows)? section,
+        {required String? heading, required List<Widget> children}) =>
+    section == null
+        ? Container(
+            color: t.surface0,
+            child: ListView(
+                children: [textTargetHeading(t, heading), ...children]))
+        : TextRows(child: section(children));
+
+Widget textCell(LumitTheme t, String label, Widget control) => Builder(
+      builder: (context) =>
+          context.getInheritedWidgetOfExactType<TextRows>() == null
+              ? _textCell(t, label, control)
+              : fxTwoColumnRow(
+                  context: context,
+                  name: Text(t.propertyCase(label),
+                      style: t.body,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                  control: control),
+    );
+
+Widget _textCell(LumitTheme t, String label, Widget control) => SizedBox(
       height: t.density.propertyRow,
       child: Row(
         children: [

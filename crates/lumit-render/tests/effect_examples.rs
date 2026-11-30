@@ -49,6 +49,7 @@ mod example_cube;
 mod oval_mask;
 
 mod skipped;
+mod still_values;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -64,6 +65,7 @@ use lumit_core::retime::Interpolation;
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 use lumit_render::headless::HeadlessRenderer;
 use oval_mask::oval_mask;
+use still_values::{choice, colour, f, on, pt};
 use uuid::Uuid;
 
 /// The example frame's size: the source plate's own, and close enough to 1080p
@@ -156,6 +158,7 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("intensity", f(7.0)),
         ],
         "median" => vec![("radius", f(3.0))],
+        "minimax" => vec![("radius", f(8.0)), ("directional", f(0.0))],
         // Down columns, with a much shorter span than the default and a Min
         // that leaves the darkest quarter of the street alone. Min does not go
         // much higher than this on a photograph, since the noise starts
@@ -372,17 +375,11 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("height", f(500.0)),
             ("initial_speed", f(220.0)),
         ],
-        // The physical flare, driven hard and pointed at a bright part of the
-        // plate: the ghost train only reads at figure size if the light is
-        // strong and off to one side, and an area source gives the ghosts a
-        // shape rather than a row of dots.
         "lens_flare" => vec![
             ("source_type", choice(0)),
             ("light_x", f(1420.0)),
             ("light_y", f(240.0)),
             ("intensity", f(3.5)),
-            ("source_width", f(120.0)),
-            ("source_height", f(120.0)),
         ],
         // The light on its own would leave the plate behind, so the plate
         // stays under it, and the line runs across the frame on a slant.
@@ -400,31 +397,32 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("end_x", f(1660.0)),
             ("end_y", f(200.0)),
         ],
+        // The Pressed logo look: the oval pressed into bare rainbow foil.
+        "holographic_foil" => vec![
+            ("print", choice(1)),
+            ("relief_source", choice(8)),
+            ("bevel_height", f(180.0)),
+        ],
+        // A full scene is a dim subject: the plate tinted by the replay and
+        // brightened, a little depth from the Aux gradient with the film
+        // turned to show it, and a seal on the film.
+        "hologram" => vec![
+            ("subject_colour", choice(1)),
+            ("exposure", f(2.5)),
+            ("depth_scale", f(5.0)),
+            ("tilt_y", f(6.0)),
+            ("backdrop", choice(3)),
+        ],
+        "light_rays" => vec![
+            ("threshold", f(50.0)),
+            ("boost_light", f(3.0)),
+            ("colourise", choice(4)),
+            ("source_x", f(1120.0)),
+            ("source_y", f(-150.0)),
+        ],
 
         _ => Vec::new(),
     }
-}
-
-fn f(v: f64) -> EffectValue {
-    EffectValue::Float(Property::fixed(v))
-}
-
-/// A still point parameter, in pixels at composition size.
-fn pt(x: f64, y: f64) -> EffectValue {
-    EffectValue::Point(Property::fixed(x), Property::fixed(y))
-}
-
-/// A still colour parameter, scene-linear RGBA.
-fn colour(rgba: [f64; 4]) -> EffectValue {
-    EffectValue::Colour(rgba.map(Property::fixed))
-}
-
-fn choice(i: u32) -> EffectValue {
-    EffectValue::Choice(i)
-}
-
-fn on(b: bool) -> EffectValue {
-    EffectValue::Bool(b)
 }
 
 /// A stable id hashed from a name, so two runs of the same picture are filed
@@ -489,13 +487,14 @@ fn layer(name: &str, kind: LayerKind, span: Rational) -> Layer {
 /// from an outline, a light wrap hugs one, and roughening the edges of a frame
 /// that reaches every border roughens nothing. Fill is here for a different
 /// reason: it keeps a layer's shape and replaces its colour, so on a full-frame
-/// plate it produces one flat rectangle and teaches nobody anything. These get
+/// plate it produces one flat rectangle and teaches nobody anything. The
+/// holographic effects take the layer's alpha as the sheet's outline. These get
 /// the oval as a real, gating mask; everything else that wants the oval wants
 /// its geometry only.
 fn wants_alpha_edge(match_name: &str) -> bool {
     matches!(
         match_name,
-        "light_wrap" | "drop_shadow" | "roughen_edges" | "fill"
+        "light_wrap" | "drop_shadow" | "roughen_edges" | "fill" | "holographic_foil" | "hologram"
     )
 }
 
@@ -811,6 +810,8 @@ fn example_doc(
                     document: TextDocument {
                         text: if labels { "{index}" } else { "Lumit" }.into(),
                         expression: None,
+                        keys: None,
+                        number: None,
                         size: if labels { 44.0 } else { 300.0 },
                         fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                         path: None,
@@ -892,6 +893,7 @@ fn example_doc(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -917,8 +919,8 @@ fn example_doc(
 
 /// Point an effect's auxiliary layer reference at the Aux layer, where it has
 /// one. Depth of field reads its `depth` row, Light wrap its `background`,
-/// Texturize its `texture`; each is unset by default and each renders as a
-/// labelled no-op until something is named.
+/// Texturize its `texture`, Hologram its `depth_map`; each is unset by default
+/// and each renders as a labelled no-op until something is named.
 fn wire_aux(inst: &mut EffectInstance) {
     let aux = id("Aux");
     // Displacement map and Set matte take their second picture from the Matte
@@ -929,7 +931,7 @@ fn wire_aux(inst: &mut EffectInstance) {
     ) {
         &["depth", "background", "texture", "matte"]
     } else {
-        &["depth", "background", "texture"]
+        &["depth", "background", "texture", "depth_map"]
     };
     for row in rows.iter().copied() {
         if let Some(p) = inst.params.iter_mut().find(|p| p.id == row) {

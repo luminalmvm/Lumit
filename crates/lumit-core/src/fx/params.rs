@@ -194,6 +194,8 @@ pub enum Value {
     Text(ShortText),
     /// A Shape row's points, inline for the reason a curve's are.
     Shape(ShapePoints),
+    /// A Gradient row's stops, inline for the reason a curve's are.
+    Gradient(ColourStops),
 }
 
 /// The most bytes of UTF-8 a [`ParamKind::Text`](crate::fx::schema::ParamKind::Text)
@@ -381,7 +383,7 @@ impl Value {
             // A shape is not a number; its first point's output is the least
             // misleading scalar to give a caller that asked anyway.
             Value::Curve(c) => c.xy[0][1],
-            Value::Text(_) | Value::Shape(_) => 0.0,
+            Value::Text(_) | Value::Shape(_) | Value::Gradient(_) => 0.0,
         }
     }
 
@@ -401,6 +403,7 @@ impl Value {
             Value::Curve(_) => 9,
             Value::Text(_) => 10,
             Value::Shape(_) => 11,
+            Value::Gradient(_) => 12,
         }
     }
 }
@@ -520,6 +523,14 @@ impl<'a> Params<'a> {
         match self.get(id) {
             Some(Value::Shape(s)) => s,
             _ => ShapePoints::EMPTY,
+        }
+    }
+
+    /// The Gradient row `id`, or no stops when absent or of another kind.
+    pub fn gradient(&self, id: ParamId) -> ColourStops {
+        match self.get(id) {
+            Some(Value::Gradient(g)) => g,
+            _ => ColourStops::EMPTY,
         }
     }
 
@@ -654,6 +665,28 @@ impl ResolvedStack {
         if let Some(op) = self.ops.pop() {
             self.entries.truncate(op.span.start as usize);
         }
+    }
+
+    /// Hand every op of the effect named `name` one more value, after its own
+    /// rows: something its layer's comp decides and its stack cannot know.
+    pub fn tell(&mut self, name: &str, id: ParamId, value: Value) {
+        if !self.ops.iter().any(|op| op.def.schema().match_name == name) {
+            return;
+        }
+        let mut entries = Vec::with_capacity(self.entries.len() + self.ops.len());
+        for op in &mut self.ops {
+            let start = entries.len() as u32;
+            let own = self
+                .entries
+                .get(op.span.start as usize..op.span.end as usize)
+                .unwrap_or(&[]);
+            entries.extend_from_slice(own);
+            if op.def.schema().match_name == name && own.iter().all(|(k, _)| *k != id) {
+                entries.push((id, value));
+            }
+            op.span = start..entries.len() as u32;
+        }
+        self.entries = entries;
     }
 
     /// Append another resolved stack's ops after this one's, in order.
@@ -864,11 +897,13 @@ impl ResolvedFx<'_> {
                         feed(&p[1].to_le_bytes());
                     }
                 }
+                Value::Gradient(g) => g.feed_hash(feed),
             }
         }
     }
 }
 
+use super::colour_stops::ColourStops;
 use super::registry::EffectDef;
 use super::schema::ParamSchema;
 use super::shape_points::ShapePoints;

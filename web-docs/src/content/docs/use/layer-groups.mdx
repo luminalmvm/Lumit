@@ -5,6 +5,8 @@ sidebar:
   order: 3.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A **layer group** is a header row in the Timeline over a run of layers. It folds them away
 and switches them together. It does not change the picture unless effects are put on it.
 
@@ -19,10 +21,12 @@ a layer that is already in a group.
 
 ## The header row
 
+<Shot file="layer-groups-header.webp" caption="A group of three layers under its header, with the group's bar in the lanes." eager/>
+
 | Part | Does |
 | --- | --- |
 | **Twirl** | Folds the group, hiding its layers' rows, and unfolds it. |
-| **Colour** | Opens the nine-colour picker a layer's label opens. |
+| **Colour** | Opens the twelve-colour picker a layer's label opens. |
 | **Name** | Double-click it to rename the group. `Enter` renames the selected group. |
 | **Count** | How many layers the group holds. |
 | **Visible**, **Audible**, **Solo**, **Lock** | Sets that switch on every layer in the group, as one undo step. A switch reads on only when it is on for every layer. |
@@ -58,6 +62,8 @@ that one picture. A [driver](/effects/#drivers) is **refused**.
 
 The header carries an **fx** mark while the group has effects. Press it to open the
 effects' rows and keyframes under the header.
+
+<Shot file="layer-groups-folded.webp" caption="A folded group with its fx mark pressed, and its Glow under the header." />
 
 ## Related
 

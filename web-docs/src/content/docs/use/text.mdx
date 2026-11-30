@@ -52,6 +52,8 @@ first one's name. With no text layer selected it sets what the Type tool makes n
 several selected it shows the first layer's values, and a change is written to all of them
 as one undo step. `Ctrl+6` shows or hides the panel.
 
+<Shot file="text-panel.webp" caption="The Text panel for a layer named Title, with More open." />
+
 | Control | What it does |
 | --- | --- |
 | **Font** | The font family, from the fonts installed on this computer and the fonts in the [library](/use/library/), each listed in its own face. A library font is used in place of an installed one of the same name. **Inter (built in)** is the one Lumit carries. **Inter** lists its Regular, Bold and Black, which Lumit also carries. The list has a search box. |
@@ -104,8 +106,10 @@ A project opened on a computer without the layer's font draws that layer in Inte
 
 A text layer is a layer, so it also takes [effects](/use/effects/),
 [layer styles](/use/layer-styles/), [masks](/use/masks/), and a
-[transform](/use/transform/) like any other. Scaled up, by its own transform or a
-parent's, it is drawn at that size and stays sharp.
+[transform](/use/transform/) like any other. Scaled up, by its own transform, a parent's or
+a [collapsed](/use/layers/#collapse-transformations) precomp's, it is drawn at that size
+and stays sharp. A 3D text layer the camera magnifies is drawn at the size the camera shows
+it. Past about 4096 × 4096 pixels it is drawn at that size and scaled.
 
 :::note[Limitation]
 A text layer has one style. Mixed styling within a single layer is planned.
@@ -117,6 +121,8 @@ wrongly. A character the font lacks draws as an empty box.
 
 The **Paragraph** panel sets how the lines sit against each other. `Ctrl+7` shows or hides
 it.
+
+<Shot file="text-paragraph-panel.webp" caption="The Paragraph panel for a left-aligned layer in a box 900 px wide." />
 
 | Control | What it does |
 | --- | --- |
@@ -143,12 +149,15 @@ doesn't wrap. A right-to-left paragraph doesn't wrap. Vertical type is not built
 
 ## The Source rows
 
-The **Source** section of [Effect controls](/panels/effect-controls/) carries a text
-layer's own rows.
+The **Source** section of the [Properties](/panels/properties/) panel carries a text
+layer's own rows. [Effect controls](/panels/effect-controls/) shows it too while
+**Settings ▸ Timeline ▸ Transform in Effect controls** is on.
 
 | Row | What it does |
 | --- | --- |
-| **Text** | The words. |
+| **Content** | **Text** shows the words. **Number** shows [a number](#a-number) in their place. |
+| **Text** | The words. Has a stopwatch and keyframe arrows once the words are [keyed](#keyed-words). Shown on **Text**. |
+| **Value**, **Decimal places**, **Prefix**, **Suffix**, **Thousands separator** | The number and how it is printed. Shown on **Number**. |
 | **Expression** | An expression that gives the words. |
 | **Size**, **Fill** | The size and colour the Text panel sets. |
 | **Path** | The mask the words run along. |
@@ -158,9 +167,87 @@ layer's own rows.
 
 With an expression on the **Expression** row, the layer shows what the expression returns
 at each frame in place of its words: a number as a number, a string as itself. The words
-in **Text** are kept, and come back when the row is emptied. An expression that fails
-shows nothing. The expression is written in Rhai. See [Expressions](/use/expressions/)
+in **Text** are kept, and come back when the row is emptied. Centred or right-aligned text
+with no box keeps that side where the typed words put it. An expression wins over keyed
+words and over a number. An expression that fails shows the words in **Text**, and a mark on the row says why. The
+expression is written in Rhai. See
+[Expressions](/use/expressions/)
 and the [expression reference](/reference/expressions/).
+
+## Keyed words
+
+The words can change over time. Click the stopwatch on the **Text** row, in the **Source**
+section, to key them. A key holds the words typed at the playhead.
+
+With the stopwatch on, typing in the **Text** row or in the Viewer at another time adds a
+key there, and the other keys keep their words. The row shows the words at the playhead.
+The arrows beside the stopwatch go to the previous and next key, and the middle one adds
+or removes a key at the playhead. Turning the stopwatch off removes the keys and keeps the
+words shown at the playhead.
+
+A key made by typing is a **Hold** key: the words switch at the key and stay until the
+next one. Right-click a key and choose **Linear** or **Easy ease** to fade the words into
+the next key's words instead. The two words are set and drawn separately, each with the
+layer's box, **Shrink to fit**, path and [animators](#animators), and are mixed by their
+opacity across the span. The key's curve sets the timing of the fade. Each span has its own
+choice, so one layer can switch between two words and fade into a third.
+
+Everything that reads a layer's words reads the words shown at that moment. During a fade
+that is the word with more than half of the opacity. Convert to shapes, Measure and Text to
+points use it, and so does an export to Lottie or SVG.
+
+A text layer with keyed words has no row in a graphics template. Captions ignore keys. A
+project saved with keyed words opens in an older Lumit with the words that were typed
+before they were keyed.
+
+An After Effects project brought in by script keeps its **Source Text** keys as Hold keys.
+
+:::note[Not built yet]
+Typewriter and character-by-character changes between keys are not built. The keys have no
+row in the Timeline or the graph editor.
+:::
+
+See [Changing the words over time](/tutorials/keyed-text/).
+
+## A number
+
+A text layer can show a number in place of its words. Set **Content** to **Number**, in the
+**Source** section. The number starts as the words shown at the playhead
+when they read as a number, and as 0 otherwise.
+
+| Row | What it does |
+| --- | --- |
+| **Value** | The number. Has a stopwatch, keyframe arrows and a lane. |
+| **Decimal places** | The digits after the point, 0 to 10. The value is rounded to them. |
+| **Prefix**, **Suffix** | Words printed before and after the number. |
+| **Thousands separator** | Puts a comma between every three digits of the whole part. |
+
+With keys on **Value** the layer counts: it shows the value at each frame, between the keys
+as well as on them. Right-click a key in the lane for **Hold**, **Linear** and **Easy
+ease**.
+
+A minus sign comes after the prefix. A value that rounds to 0 has no minus sign. Centred
+or right-aligned text with no box keeps that side where the typed words put it as the
+number changes width.
+
+The words in **Text** and their keys are kept, and come back when **Content** is set to
+**Text**. An expression wins over the number, and captions ignore it. A click on the layer
+with the Type tool selects it and opens no edit.
+
+Everything that reads a layer's words reads the number shown at that moment. Convert to
+shapes, Measure and Text to points use it, and so does an export to Lottie or SVG, which
+writes the number of each frame. A Lottie holds up to 120 different texts for one layer.
+Past that the first is held for the whole layer, and the check says so.
+
+A text layer showing a number has no row in a graphics template. A project saved with a
+number opens in an older Lumit with the words in **Text**.
+
+:::note[Not built yet]
+The separator is always a comma and the decimal mark a point. **Value** has no row in the
+Timeline or the graph editor. Nothing in an After Effects project comes in as a number.
+:::
+
+See [Counting a number up](/tutorials/counting-number/).
 
 ## Run it along a path
 
@@ -192,6 +279,8 @@ it reaches.
 - **Animation ▸ Animate text**, a text layer's right-click menu in the Timeline and the
   Text panel's right-click menu add the same to every selected text layer.
 
+<Shot file="text-animate-menu.webp" caption="Animation ▸ Animate text: the blank animator, the properties, then the animations." />
+
 Each animation is an animator with a second of keys from the playhead.
 
 | Animation | What the letters do |
@@ -202,6 +291,8 @@ Each animation is an animator with a second of keys from the playhead.
 | **Fall in by word** | Fade in while falling 60 pixels, a word at a time. |
 | **Scale in by letter** | Fade in while growing from nothing. |
 | **Tracking in** | Start spread apart and close up while fading in. It adds two animators. |
+
+<Shot file="text-animators-panel.webp" caption="Rise in by letter part way through, with its animator open in Effect controls." />
 
 On an animator's heading in Effect controls, **Remove** takes it off. **Reverse**, there
 once the animator has keys, plays its keys the other way round. **Add ▸ Property** lists
@@ -232,6 +323,9 @@ A layer's animators move at most 8 font axes.
 
 A letter half inside the range gets half the offset. A letter turns about its own middle
 on the baseline, and everything an animator does happens inside the letter's own frame.
+A letter moved, turned or scaled well past the words is drawn in full, until the layer's
+picture holds as much as 4,096 by 4,096 pixels or is 16,384 on a side. A letter thrown
+further is clipped, as is one on a path that leaves its layer.
 
 Several animators on one layer **compose**: pushes, turns and tints add, scales and
 opacities multiply, and boxes lie one over the other. On a font axis each animator moves a
@@ -264,6 +358,8 @@ An animator has one selector. Random order is not built.
 outline a solid in the comp's 3D space. A row above nought turns the layer's **3D** switch on,
 has it cast shadows and, in a comp with no lights, adds an Ambient light and a Key light, in one
 undo step.
+
+<Shot file="text-depth.webp" caption="A title with an Extrusion depth of 140 and a Bevel depth of 10, turned in 3D." />
 
 - **Extrusion depth**: how far back the outline reaches, in pixels. The front stays on the
   layer's plane.

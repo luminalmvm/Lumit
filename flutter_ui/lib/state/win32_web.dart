@@ -7,6 +7,12 @@ bool altPhysicallyDown() => false;
 
 bool lumitInFront() => true;
 
+int winKeyboardLayout() => 0;
+
+int winScancode(int virtualKey, int layout) => 0;
+
+String? winKeyLayout(int layout, List<int> scancodes) => null;
+
 bool winWrite(String name, String secret) => false;
 
 String? winRead(String name) => null;

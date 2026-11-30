@@ -210,6 +210,8 @@ void main() {
           gradientEndY: still,
           gradientStartOpacity: full,
           gradientEndOpacity: full,
+          gradientHighlight: still,
+          gradientHighlightAngle: still,
           gradientStops: const [],
           combine: 0,
           hidden: false,

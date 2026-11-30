@@ -1534,7 +1534,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     // widgets per playhead move on a three-layer project, which is what made
     // the playhead lag the pointer. The frame below is therefore a *snapshot*
     // for the few rows that cannot listen for themselves, and those are wrapped
-    // in [_AtPlayhead] where they are built.
+    // in [AtPlayhead] where they are built.
     //
     // Which effects are picked is the shell's — the Timeline picks them
     // too — so the headings redraw when that changes, wherever the click
@@ -1650,11 +1650,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                             'src-card-${layer.internallayerId}'),
                         layer: layer,
                         onChanged: ui.model.refresh,
+                        comp: comp,
                         open: _isOpen('source'),
                         onToggle: () => _toggle('source'),
                       ),
                       if (_filter.needle.isEmpty)
-                      _AtPlayhead(
+                      AtPlayhead(
                         builder: (context, at) => FlowRowsFrb(
                           key: ValueKey<String>(
                               'flow-card-${layer.internallayerId}'),
@@ -1667,7 +1668,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           onToggle: () => _toggle('flow'),
                         ),
                       ),
-                      _TransformSection(
+                      TransformCard(
                         key: ValueKey<String>(
                             'tf-card-${layer.internallayerId}'),
                         layer: layer,
@@ -2335,8 +2336,8 @@ bool _sameReading(List<Object?> a, List<Object?> b) {
 /// something new from `didUpdateWidget`, which only runs when the frame arrives
 /// as a *property*. Those are built through this, so they keep following a
 /// scrub without the panel above them following it too.
-class _AtPlayhead extends StatelessWidget {
-  const _AtPlayhead({required this.builder});
+class AtPlayhead extends StatelessWidget {
+  const AtPlayhead({super.key, required this.builder});
 
   final Widget Function(BuildContext context, int frame) builder;
 
@@ -2831,35 +2832,17 @@ class _EffectSection extends StatelessWidget {
 
   List<BridgeParamInfo> get _rows => _commands.rows;
 
-  /// Whether an effect dragged from [from] lands **below** this heading, which
-  /// it does when it is travelling down the stack. Read as the pointer arrives
-  /// over this heading, as a card is not rebuilt when a neighbour goes.
-  bool _landsBelow(String from) {
-    final stack = _instances();
-    final it = stack.indexWhere((e) => '${e.id()}' == from);
-    final me = stack.indexWhere((e) => e.id() == info.id);
-    return it >= 0 && me >= 0 && it < me;
-  }
-
-  /// The Mix and Matte rows nearly every effect ends with: what the Compositing
-  /// fold holds. One the schema keeps in a group of its own (the Lens flare's
-  /// source matte) stays where it is, and so do a gradient's Mix and Matte,
-  /// each listed on rows of its own with Blend, Invert and Channel
-  /// ([blendInView]).
+  /// What the Compositing fold holds: the Mix and Matte rows nearly every
+  /// effect ends with, and the Blend, Invert and Channel that go with them,
+  /// each a row of its own ([compositingRowsOf]).
   List<BridgeParamInfo> get _compositingRows {
-    final grouped = {
-      for (final g in cachedListParameterGroups(info.name)) ...g.params,
-      if (blendInView(info.name)) ...['mix', 'matte'],
-    };
     final hidden = info.hiddenRows.toSet();
-    return [
+    return compositingRowsOf([
       for (final p in _rows)
-        if (!hidden.contains(p.id) &&
-            !grouped.contains(p.id) &&
-            ((p.id == 'mix' && p.kind is BridgeParamKind_Float) ||
-                (p.id == 'matte' && p.kind is BridgeParamKind_Layer)))
-          p,
-    ];
+        if (!hidden.contains(p.id)) p,
+    ], {
+      for (final g in cachedListParameterGroups(info.name)) ...g.params,
+    });
   }
 
   String get _compositingPath => 'fx-compositing-${info.id}';
@@ -2896,6 +2879,20 @@ class _EffectSection extends StatelessWidget {
         layer.setEffects(effects: stack);
       } catch (_) {
         // The stack changed under us; re-reading is the recovery.
+      }
+      break;
+    }
+    onStackChanged();
+  }
+
+  void _swapColours(String first) {
+    final stack = _instances();
+    for (final instance in stack) {
+      if (instance.id() != info.id) continue;
+      try {
+        instance.swapColours(id: first);
+        layer.setEffects(effects: stack);
+      } catch (_) {
       }
       break;
     }
@@ -2967,8 +2964,11 @@ class _EffectSection extends StatelessWidget {
       enabled: info.enabled,
       summaryKeys: [
         for (final v in info.values)
-          if (v.value case BridgeEffectValue_Float(
-              field0: BridgeScalar_Keyframed(:final field0)))
+          if (v.value
+              case BridgeEffectValue_Float(
+                    field0: BridgeScalar_Keyframed(:final field0)) ||
+                  BridgeEffectValue_Seed(
+                    field0: BridgeScalar_Keyframed(:final field0)))
             ...field0,
       ],
       // **A target you can hit** (owner, desk test). The checkbox's own 14px
@@ -3029,17 +3029,8 @@ class _EffectSection extends StatelessWidget {
       // A style is not draggable: its place in the list is Photoshop's, not
       // the user's (docs/impl/layer-styles.md §2).
       dragKey: style || inputs ? null : '$id',
-      landsBelow: _landsBelow,
-      onDropped: (from) {
-        final stack = _instances();
-        final it = stack.indexWhere((e) => '${e.id()}' == from);
-        final to = stack.indexWhere((e) => e.id() == id);
-        if (it < 0 || to < 0) return;
-        try {
-          layer.reorderEffect(effect: stack[it], newIndex: to);
-        } catch (_) {
-          // The stack changed under the drag; re-reading is the recovery.
-        }
+      onDropped: (from, after) {
+        fxMoveEffect(layer, _instances(), from, '$id', after);
         onStackChanged();
       },
       onContextMenu: (at) => _commands.showMenu(
@@ -3071,7 +3062,7 @@ class _EffectSection extends StatelessWidget {
             case final badge?)
           badge,
         if (displayAt(playheadFrame) != null)
-          _AtPlayhead(builder: (context, at) => displayAt(at)!),
+          AtPlayhead(builder: (context, at) => displayAt(at)!),
         if (onOpenShaderGraph case final open?)
           fxTwoColumnRow(
             context: context,
@@ -3247,12 +3238,12 @@ class _EffectSection extends StatelessWidget {
     };
     final whyDisabled = disabledReasons(info.name, shown);
 
-    // The uniform Matte row and the Mix row: a Layer picker carries its Channel
-    // and Invert beside it, a Mix slider its Blend, and no rider gets a row of
-    // its own. [paramRidersFor] holds the rule, so the box on the node graph
-    // canvas folds by the same one.
+    // A Layer picker carries its Channel and Invert beside it, and no rider
+    // gets a row of its own. The Mix and the Matte carry nothing: their rows
+    // are in the Compositing fold. [paramRidersFor] holds the rule, so the box
+    // on the node graph canvas folds by the same one.
     List<BridgeParamInfo> ridersFor(BridgeParamInfo p) =>
-        paramRidersFor(params, p, effect: info.name);
+        paramRidersFor(params, p);
 
     final compositing = _compositingRows;
 
@@ -3274,6 +3265,19 @@ class _EffectSection extends StatelessWidget {
             .firstOrNull
             ?.info
             .copy;
+
+    VoidCallback? swapFor(
+        BridgeParamInfo param, BridgeParamInfo? next) {
+      if (next == null ||
+          folded.contains(next.id) ||
+          driven['$id/${param.id}'] != null ||
+          driven['$id/${next.id}'] != null ||
+          !cachedListColourPairs(info.name)
+              .any((p) => p.first == param.id && p.second == next.id)) {
+        return null;
+      }
+      return () => _swapColours(param.id);
+    }
 
     Widget rowFor(BridgeParamInfo param) {
       return marked(
@@ -3329,7 +3333,7 @@ class _EffectSection extends StatelessWidget {
     Widget curveEditor(List<BridgeParamInfo> run) => dimmedIf(
         run.every((p) => disabled.contains(p.id)),
         CurveChannelEditor(
-          key: ValueKey<String>('fx-curves-$id'),
+          key: ValueKey<String>('fx-curves-$id-${run.first.id}'),
           keyPrefix: 'fx-curves-$id',
           labels: [for (final p in run) engineLabel(p.label)],
           channelColours: themedGraphs
@@ -3362,7 +3366,7 @@ class _EffectSection extends StatelessWidget {
     // two over-life curves sit under the Particle kicker, and before this they
     // came out as two stacked plots, which is the shape the curve fold
     // exists to prevent.
-    List<Widget> foldRows(List<BridgeParamInfo> run) {
+    List<Widget> foldRows(List<BridgeParamInfo> run, {bool lined = true}) {
       final out = <Widget>[];
       var i = 0;
       while (i < run.length) {
@@ -3427,6 +3431,15 @@ class _EffectSection extends StatelessWidget {
             canSetExpression: true,
           )));
           i += 2;
+        } else if (swapFor(param, next) case final swap?) {
+          out.add(_SwapPair(
+            first: rowFor(param),
+            second: rowFor(next!),
+            swapKey: 'fx-swap-${param.id}',
+            swap: swap,
+            lined: lined,
+          ));
+          i += 2;
         } else {
           out.add(rowFor(param));
           i += 1;
@@ -3471,7 +3484,7 @@ class _EffectSection extends StatelessWidget {
             open: filter.isNotEmpty || isGroupOpen(path, group.collapsed),
             onToggle: () => onToggleGroup(path, group.collapsed),
             onReset: _resetRows(id, run),
-            rows: foldRows(run),
+            rows: foldRows(run, lined: false),
           ));
         }
       } else if (memberOf.containsKey(param.id)) {
@@ -3487,7 +3500,7 @@ class _EffectSection extends StatelessWidget {
             !byFirstMember.containsKey(params[i].id) &&
             !memberOf.containsKey(params[i].id) &&
             flat.length < 2 &&
-            param.id.endsWith('_x')) {
+            (param.id.endsWith('_x') || swapFor(param, params[i]) != null)) {
           flat.add(params[i]);
           i += 1;
         }
@@ -3498,13 +3511,13 @@ class _EffectSection extends StatelessWidget {
     if (compositing.isNotEmpty) {
       final path = _compositingPath;
       final open = isGroupOpen(path, true);
-      // Shut, what is off its default still shows, so a mix or a matte is never
-      // hidden. At its defaults, shut, the fold takes no room at all: the
-      // heading's menu opens it.
+      // Always there, shut or open, as the Timeline and a node box list it:
+      // an effect's Mix and Matte are found in the same place in all three.
+      // Shut, what is off its default is said beside the heading, so a mix or
+      // a matte is never hidden.
       final summary =
           open ? null : _compositingSummary(compositing, ridersFor, shown);
-      if (open || summary != null) {
-        rows.add(_ParamGroupSection(
+      rows.add(_ParamGroupSection(
           headerKey: ValueKey<String>(path),
           label: l10n.fxFoldCompositing,
           open: open,
@@ -3514,8 +3527,7 @@ class _EffectSection extends StatelessWidget {
           ]),
           summary: summary,
           rows: [for (final p in compositing) rowFor(p)],
-        ));
-      }
+      ));
     }
     return rows;
   }
@@ -3550,15 +3562,13 @@ class _EffectSection extends StatelessWidget {
           default:
         }
       }
-      if (host.id != 'mix') continue;
-      for (final rider in ridersFor(host)) {
-        if ((rider.kind, shown[rider.id])
-            case (
-              BridgeParamKind_Choice(:final options, :final default_),
-              BridgeEffectValue_Choice(:final field0)
-            ) when field0 != default_ && field0 < options.length) {
-          parts.add(engineLabel(options[field0]));
-        }
+      if (host.id != 'blend') continue;
+      if ((host.kind, shown[host.id])
+          case (
+            BridgeParamKind_Choice(:final options, :final default_),
+            BridgeEffectValue_Choice(:final field0)
+          ) when field0 != default_ && field0 < options.length) {
+        parts.add(engineLabel(options[field0]));
       }
     }
     return parts.isEmpty ? null : parts.join(' · ');
@@ -3657,7 +3667,99 @@ class _ParamGroupSection extends StatelessWidget {
       );
 }
 
-class _TransformSection extends StatelessWidget {
+class _SwapPair extends StatefulWidget {
+  final Widget first;
+  final Widget second;
+  final String swapKey;
+  final VoidCallback swap;
+  final bool lined;
+
+  const _SwapPair({
+    required this.first,
+    required this.second,
+    required this.swapKey,
+    required this.swap,
+    required this.lined,
+  });
+
+  @override
+  State<_SwapPair> createState() => _SwapPairState();
+}
+
+class _SwapPairState extends State<_SwapPair> {
+  final link = LayerLink();
+
+  @override
+  Widget build(BuildContext context) {
+    final _SwapPair(:first, :second, :swapKey, :swap, :lined) = widget;
+    final t = ThemeScope.of(context).theme;
+    final strip = FxKeyStripScope.widthOf(context);
+    return LayoutBuilder(builder: (context, c) {
+      final at = fxKeyColumnWidth +
+          4 +
+          fxLabelWidthFor(c.maxWidth - strip) +
+          6 +
+          colourSwatchWidth +
+          colourSwatchGap +
+          dropperWidth +
+          4;
+      Widget line() => SizedBox(
+          height: 1, child: lined ? ColoredBox(color: t.hairline) : null);
+      final between = SizedBox(
+        height: lined ? 5 : 0,
+        child: OverflowBox(
+          maxWidth: c.maxWidth + 20,
+          minWidth: c.maxWidth + 20,
+          child: Row(children: [
+            SizedBox(width: 10 + at, child: line()),
+            CompositedTransformTarget(
+                link: link, child: const SizedBox(width: 18, height: 1)),
+            Expanded(child: line()),
+          ]),
+        ),
+      );
+      return Stack(children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [first, between, second],
+        ),
+        Positioned(
+          left: 0,
+          top: 0,
+          child: CompositedTransformFollower(
+            link: link,
+            targetAnchor: Alignment.center,
+            followerAnchor: Alignment.center,
+            child: LumitTooltip(
+              message: l10n.tipSwapColours,
+              child: HoverMark(
+                swells: true,
+                builder: (context, lit) => GestureDetector(
+                  key: ValueKey<String>(swapKey),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: swap,
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: Center(
+                      child: glyph.LumitIcon(
+                        LumitIcons.swap,
+                        size: iconSize,
+                        colour: Color.lerp(t.textSecondary, t.textPrimary, lit),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]);
+    });
+  }
+}
+
+class TransformCard extends StatelessWidget {
   final LayerReference layer;
   final CompositionReference comp;
   final BridgeTransform transform;
@@ -3684,7 +3786,7 @@ class _TransformSection extends StatelessWidget {
   final bool open;
   final VoidCallback onToggle;
 
-  const _TransformSection({
+  const TransformCard({
     super.key,
     required this.layer,
     required this.comp,
@@ -3753,7 +3855,7 @@ class _TransformSection extends StatelessWidget {
             Expanded(
               // Its own listener: the badge reads the solve under the playhead,
               // and the card around it no longer redraws on a scrub.
-              child: _AtPlayhead(
+              child: AtPlayhead(
                 builder: (context, at) => CameraLinkBadge(
                   key: ValueKey<String>('tf-link-${layer.internallayerId}'),
                   camera: layer,

@@ -5,6 +5,8 @@ sidebar:
   order: 16.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A **script** is a JavaScript file that edits the open project. After Effects scripts
 (`.jsx`) run as they are. A script also runs Lumit's own commands, listed in the
 [Scripting reference](/reference/scripting/).
@@ -20,6 +22,8 @@ While it runs, a card covers the window with the script's name and **Stop**. A f
 script asks for opens the system file dialogue, and a message it shows appears in the
 status line. One script runs at a time. A script file is at most 16 MB.
 
+<Shot file="scripts-running.webp" caption="The card over the window while Wait for frames runs." eager/>
+
 The whole run is one undo step, named after the first name the script gives
 `app.beginUndoGroup()`, or after the file. A script that fails or is stopped leaves the
 project as it was.
@@ -31,12 +35,16 @@ When a script prints with `print()`, `console.log()` or `$.writeln()`, or shows 
 the printed lines. A right-click on a line has **Copy line**. The log keeps 10,000 lines and
 1 MB, and a line is cut at 4 KB.
 
+<Shot file="scripts-log.webp" caption="The log after Stripes ran."/>
+
 ## The Scripts folder
 
 **File ▸ Scripts** lists the `.js` and `.jsx` files in the Scripts folder, with a submenu
 for each folder inside it, four folders deep and 500 scripts at most. A file or folder whose
 name starts with a dot is left out. **Open scripts folder** shows the folder in the file
 manager.
+
+<Shot file="scripts-menu.webp" caption="File ▸ Scripts, with three scripts and a folder named Layout."/>
 
 | | |
 |---|---|
@@ -116,6 +124,8 @@ exports go where it says.
 
 Anything else stops the script with a message naming it.
 
+<Shot file="scripts-script-window.webp" caption="A window from an After Effects script, drawn with Lumit's controls."/>
+
 ### Where Lumit differs
 
 - A Bezier key with no ease of its own is automatic. Spatial tangents are not carried, so
@@ -146,7 +156,7 @@ Anything else stops the script with a message naming it.
 - A marker keeps its comment, duration, label colour and whether it is a chapter. Chapter
   text, URLs and cue points are not kept. A marker set on a frame that has one replaces it.
 - `importFile()` imports as footage only. A file Lumit cannot read stops the script.
-- A numbered still always imports as the whole sequence. `mainSource.isStill` is always false.
+- A numbered still always imports as the whole sequence.
 - A comp's or solid's pixel aspect is not kept.
 - `#target` lines are skipped. `#include`, `//@include` and `#includepath` read in files from
   the script's own folder and the folders inside it, each once, 16 deep and 16 MB at most.

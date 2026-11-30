@@ -14,6 +14,7 @@ import 'cut.dart';
 import 'cut/multicam.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'export.dart';
 import 'folder.dart';
 import 'footage.dart';
@@ -49,11 +50,12 @@ import 'template/copy.dart';
 import 'template/data.dart';
 import 'template/library.dart';
 import 'template/rows.dart';
+import 'text_keys.dart';
 import 'vector.dart';
 import 'wire_tie.dart';
 import 'wireframes.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `insert_row`, `layer_switch_op`, `place_footage`, `project`, `runs_as_video`, `to_engine`
+// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `insert_row`, `place_footage`, `project`, `runs_as_video`, `to_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -69,19 +71,26 @@ List<String> listBlendModes() =>
 /// One animated mask's shape at a moment: which mask, on which layer,
 /// and the path it is showing there. A keyed shape item comes the same way,
 /// its id in `mask`.
+///
+/// `art_shift` is how far a shape layer's picture has moved from where it is
+/// at the head of the layer, px, which the points are drawn with. Nought for a
+/// mask.
 class BridgeAnimatedMaskPath {
   final UuidValue layer;
   final UuidValue mask;
   final List<BridgeVertex> vertices;
+  final (double, double) artShift;
 
   const BridgeAnimatedMaskPath({
     required this.layer,
     required this.mask,
     required this.vertices,
+    required this.artShift,
   });
 
   @override
-  int get hashCode => layer.hashCode ^ mask.hashCode ^ vertices.hashCode;
+  int get hashCode =>
+      layer.hashCode ^ mask.hashCode ^ vertices.hashCode ^ artShift.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -90,7 +99,8 @@ class BridgeAnimatedMaskPath {
           runtimeType == other.runtimeType &&
           layer == other.layer &&
           mask == other.mask &&
-          vertices == other.vertices;
+          vertices == other.vertices &&
+          artShift == other.artShift;
 }
 
 /// What the flowchart draws round one composition: the comps that place it
@@ -684,10 +694,13 @@ class CompositionReference {
   /// Place `footage` in this composition as new layers, the first given on
   /// top, as one undo step.
   ///
-  /// `end_to_end` lays them one after another, each starting where the one
-  /// before it ends, as Premiere and Vegas lay a multi-item drop. The
-  /// composition grows to the last one's end if it runs past it, as a cut
-  /// does. Without it they all start together, as After Effects stacks them.
+  /// They start at frame `start_frame`, the drop's time or the playhead, held
+  /// inside the comp; `None` is frame 0. `end_to_end` lays them one after
+  /// another from there, each starting where the one before it ends, as
+  /// Premiere and Vegas lay a multi-item drop. The composition grows to the
+  /// last one's end if it runs past it, as a cut does. Without it they all
+  /// start together, as After Effects stacks them. A still outside such a
+  /// run ends with the comp.
   ///
   /// Each layer is what [`Self::add_footage_layer`] makes of its item, with
   /// `as_sequence` and `arrival` as there. The first 3D model in a comp with
@@ -700,7 +713,8 @@ class CompositionReference {
           int? row,
           BridgeStreamsArrival? arrival,
           required bool endToEnd,
-          List<String>? lightNames}) =>
+          List<String>? lightNames,
+          int? startFrame}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAddFootageLayers(
               that: this,
@@ -709,7 +723,8 @@ class CompositionReference {
               row: row,
               arrival: arrival,
               endToEnd: endToEnd,
-              lightNames: lightNames);
+              lightNames: lightNames,
+              startFrame: startFrame);
 
   /// Append the built-in effect named `name` to a group header's stack — the
   /// group arm of `LayerReference::add_effect`, and the same road every
@@ -776,11 +791,11 @@ class CompositionReference {
 
   /// Place another composition into this one as a Precomp layer.
   ///
-  /// Refuses to nest a comp inside itself. A deeper cycle — A inside B inside
-  /// A — is not checked here, because doing it properly means walking the
-  /// whole tree on every insertion; the render guards defensively against one
-  /// and the Hierarchy panel bounds its own recursion. The one-step case is
-  /// checked because it is the one a user reaches by accident.
+  /// Refuses to nest a comp inside itself, or inside any comp it holds
+  /// however deep, so A inside B inside A is refused as well. The walk
+  /// visits each comp once, so it costs one pass over the comps below.
+  /// The render still guards against a loop a hand-edited file brings,
+  /// and the Hierarchy panel bounds its own recursion.
   LayerReference addPrecompLayer(
           {required CompositionReference comp, int? row}) =>
       BridgeLib.instance.api
@@ -992,6 +1007,13 @@ class CompositionReference {
   /// grid, which only decides whether that backdrop is *drawn*.
   F32Array4 background() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceBackground(
+        that: this,
+      );
+
+  /// Whether the comp's layers mix in display values, as a browser mixes
+  /// them, rather than in linear light.
+  bool blendsInDisplay() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceBlendsInDisplay(
         that: this,
       );
 
@@ -3204,6 +3226,21 @@ class CompositionReference {
               contents: contents,
               transform: transform);
 
+  void renderFrameWithSolidPreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required BridgeColourRgba colour,
+          required bool allLayers}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithSolidPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              colour: colour,
+              allLayers: allLayers);
+
   /// Ask for `frame` with `layer`'s text document replaced by `document` —
   /// the same live path as the two above, for the Type tool.
   ///
@@ -3366,6 +3403,11 @@ class CompositionReference {
   void setBeatGrid({BridgeBeatGrid? grid}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetBeatGrid(
           that: this, grid: grid);
+
+  /// Switch it, as one undo step.
+  void setBlendsInDisplay({required bool on_}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceSetBlendsInDisplay(
+          that: this, on_: on_);
 
   /// Look at this comp in Viewer view `view` through `pose` rather than its
   /// active camera, or through the active camera again with `None`, and

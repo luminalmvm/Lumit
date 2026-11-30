@@ -118,6 +118,7 @@ class BackupVersion {
 
 class BackupProject {
   final String id, name;
+  final String? file;
   final DateTime updated;
 
   final int versions, bytes;
@@ -128,6 +129,7 @@ class BackupProject {
     required this.id,
     required this.name,
     required this.updated,
+    this.file,
     this.versions = 0,
     this.bytes = 0,
     this.head,
@@ -137,6 +139,9 @@ class BackupProject {
       ? BackupProject(
           id: j['id'] as String,
           name: '${j['name'] ?? ''}',
+          file: j['file'] is String && j['file'] != ''
+              ? j['file'] as String
+              : null,
           updated: _at(j['updated']),
           versions: j['versions'] is int ? j['versions'] as int : 0,
           bytes: j['bytes'] is int ? j['bytes'] as int : 0,
@@ -149,7 +154,7 @@ enum BackupStatus { off, backedUp, sending, waiting, failed, tooLarge }
 
 class _Save {
   final String id, path, named, doc;
-  final ProjectReference project;
+  final ProjectReference? project;
 
   /// The version whose bytes the file is, when it was written from one and
   /// not saved from the open project.
@@ -278,6 +283,7 @@ class BackupState extends ChangeNotifier {
     account.addListener(_follow);
     app.addListener(_opened);
     _opened();
+    _resume();
   }
 
   /// A picture of [comp] at [frame] as a PNG, 960 on its long edge: the
@@ -314,7 +320,7 @@ class BackupState extends ChangeNotifier {
   /// Whether backup is on, the folder a fetched project was last put in, and
   /// for each backup id: the path it was last seen at here, the newest
   /// version number this machine has seen, the hash of what it last sent,
-  /// and whether the project is kept out.
+  /// whether a save is owed, and whether the project is kept out.
   Map<String, dynamic> _facts = {};
 
   File get _file => File('${Workspace.storeFile().parent.path}'
@@ -401,6 +407,28 @@ class BackupState extends ChangeNotifier {
     _keep();
   }
 
+  static bool _copy(Map fact, BackupProject there, String named) =>
+      fact['seen'] is! int &&
+      there.file != null &&
+      there.file!.toLowerCase() != named.trim().toLowerCase();
+
+  String _part(String from, String path) {
+    final held = _idAt(path);
+    if (held != null && held != from) return held;
+    final to = _mint();
+    final kept = _known[from];
+    if (kept is Map && kept['out'] == true) _fact(to)['out'] = true;
+    _note(to, path);
+    if (id == from) id = to;
+    if (_stamped == from) _stamped = to;
+    if (_waiting[from] case final waiting? when _samePath(waiting.path, path)) {
+      _waiting.remove(from);
+    }
+    _watch();
+    notifyListeners();
+    return to;
+  }
+
   String? localPath(String id) {
     final known = _known[id];
     final path = known is Map ? known['path'] : null;
@@ -483,6 +511,18 @@ class BackupState extends ChangeNotifier {
     _stills.clear();
     if (pro) unawaited(refresh());
     _look();
+    _resume();
+  }
+
+  void _resume() {
+    if (!account.pro || !on) return;
+    for (final MapEntry(:key, :value) in _known.entries) {
+      final path = value is Map ? value['path'] : null;
+      if (key == id || path is! String || value['owed'] != true) continue;
+      if (value['out'] == true) continue;
+      _waiting.putIfAbsent(key, () => _Save(key, path, _named(path), '', null));
+    }
+    if (_waiting.isNotEmpty) unawaited(_pump());
   }
 
   ProjectReference? _project;
@@ -581,10 +621,10 @@ class BackupState extends ChangeNotifier {
     final facts = _facts;
     try {
       final (_, hash) = await _measure(path);
-      BackupVersion? head;
+      BackupProject? there;
       var reached = true;
       try {
-        head = (await history(to)).$1.head;
+        there = (await history(to)).$1;
       } on CloudError catch (e) {
         // Not there is an answer. Anything else is no answer at all.
         reached = e.status == 404;
@@ -593,6 +633,12 @@ class BackupState extends ChangeNotifier {
         return;
       }
       final fact = _fact(to);
+      if (there != null && _copy(fact, there, _named(path))) {
+        _part(to, path);
+        _queue(path);
+        return;
+      }
+      final head = there?.head;
       final seen = fact['seen'] is int ? fact['seen'] as int : 0;
       if (reached && head != null && head.hash == hash) {
         fact
@@ -828,6 +874,21 @@ class BackupState extends ChangeNotifier {
     final fact = _fact(save.id);
     final about = '/v1/projects/${save.id}/versions';
     try {
+      if (fact['seen'] is! int) {
+        BackupProject? there;
+        try {
+          there = (await history(save.id)).$1;
+        } on CloudError catch (e) {
+          if (e.status != 404) rethrow;
+        }
+        if (_gone || !identical(facts, _facts)) return false;
+        if (there != null && _copy(fact, there, save.named)) {
+          if (save.auto) return false;
+          return await _send(_Save(_part(save.id, save.path), save.path,
+              save.named, save.doc, save.project,
+              pictured: save.pictured, sure: save.sure));
+        }
+      }
       if (await File(save.path).length() > backupLargest) {
         throw const CloudError('too_large', 413);
       }
@@ -837,6 +898,7 @@ class BackupState extends ChangeNotifier {
         // again. Neither holds anything new.
         if (fact['auto'] == hash || fact['sent'] == hash) return false;
       } else if (!save.sure && fact['sent'] == hash) {
+        if (fact.remove('owed') != null) _keep();
         _say(save.id, BackupStatus.backedUp);
         return true;
       }
@@ -892,6 +954,7 @@ class BackupState extends ChangeNotifier {
       } else {
         fact
           ..['sent'] = hash
+          ..remove('owed')
           ..remove('large');
       }
       _keep();
@@ -922,6 +985,8 @@ class BackupState extends ChangeNotifier {
         _say(save.id, BackupStatus.tooLarge);
       } else {
         _waiting.putIfAbsent(save.id, () => save);
+        fact['owed'] = true;
+        _keep();
         _say(save.id,
             e.offline ? BackupStatus.waiting : BackupStatus.failed,
             why: e);
@@ -949,7 +1014,9 @@ class BackupState extends ChangeNotifier {
   /// earlier version takes that version's picture, and what that one says.
   Future<Uint8List?> _picture(_Save save) async {
     if (save.pictured case final n?) return still(save.id, n);
-    if (!identical(save.project, _project)) return null;
+    if (save.project == null || !identical(save.project, _project)) {
+      return null;
+    }
     try {
       final (comp, frame) = looking();
       if (comp == null) return null;
@@ -1060,6 +1127,7 @@ class BackupState extends ChangeNotifier {
       BackupProject(
           id: said.id,
           name: said.name,
+          file: said.file,
           updated: said.updated,
           versions: said.versions,
           bytes: said.bytes,

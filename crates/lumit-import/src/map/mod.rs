@@ -43,6 +43,7 @@ mod fx_energy;
 mod fx_grid;
 mod fx_jolt;
 mod fx_luma_fade;
+mod fx_minimax;
 mod fx_stabilise;
 mod fx_timewarp;
 mod layers;
@@ -658,6 +659,7 @@ fn empty_comp(id: Uuid, name: &str, ae_id: i64) -> Composition {
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -798,6 +800,7 @@ fn composition(
         master_automation: Default::default(),
         loudness_target: None,
         lighting,
+        blending: Default::default(),
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,

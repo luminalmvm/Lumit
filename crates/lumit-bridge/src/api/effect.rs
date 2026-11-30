@@ -35,6 +35,7 @@ use crate::api::{
     state::PROJECTS,
     BridgeError,
 };
+use crate::effect_seed;
 use crate::frb_generated::StreamSink;
 
 /// One built-in effect as the Add-effect menu needs it: the stable `name` to
@@ -905,6 +906,21 @@ fn seconds_of(time: BridgeRational) -> f64 {
     }
 }
 
+/// The keys an expression carries, on the comp's clock as they crossed, or
+/// `None` for none.
+fn keys_of(keys: Option<&[BridgeKeyframe]>) -> Option<Vec<Keyframe>> {
+    let keys: Vec<Keyframe> = keys?
+        .iter()
+        .map(|k| Keyframe {
+            time: Rational::new(k.time.num, k.time.den).unwrap_or(Rational::ZERO),
+            value: k.value,
+            interp_in: k.interp_in.write(),
+            interp_out: k.interp_out.write(),
+        })
+        .collect();
+    (!keys.is_empty()).then_some(keys)
+}
+
 /// The shared body of the two samplers above: what one scalar reads at
 /// `seconds`, with no expression context.
 fn sample_at(scalar: BridgeScalar, seconds: f64) -> f64 {
@@ -922,7 +938,28 @@ fn sample_at(scalar: BridgeScalar, seconds: f64) -> f64 {
                 .collect();
             lumit_core::anim::evaluate(&keys, seconds).unwrap_or(0.0)
         }
-        BridgeScalar::Expression(expr, language) => {
+        BridgeScalar::Expression(expr, language, keys) => {
+            // With its keys in hand it reads them as a render does, at this
+            // time: a looped Retime shows the moment it is showing.
+            if let Some(keys) = keys_of(keys.as_deref()) {
+                let mut at = ExpressionContext::detached();
+                at.comp_time = seconds;
+                let slot =
+                    lumit_core::expression::script::Slot::default().in_language(language.read());
+                return lumit_core::expression::within_steps(
+                    lumit_core::expression::INTERFACE_STEPS,
+                    || {
+                        lumit_core::expression::evaluate_with_keys(
+                            language.read(),
+                            &expr,
+                            Some(Arc::new(at)),
+                            slot,
+                            keys,
+                            seconds,
+                        )
+                    },
+                );
+            }
             lumit_core::expression::within_steps(lumit_core::expression::INTERFACE_STEPS, || {
                 lumit_core::expression::evaluate_in(language.read(), &expr, None)
             })
@@ -1023,7 +1060,7 @@ pub fn sample_scalar_with_context(
                 .collect();
             lumit_core::anim::evaluate(&keys, seconds).unwrap_or(0.0)
         }
-        BridgeScalar::Expression(expr, language) => {
+        BridgeScalar::Expression(expr, language, keys) => {
             let Some(doc) = document_for(&layer) else {
                 return 0.0;
             };
@@ -1041,7 +1078,22 @@ pub fn sample_scalar_with_context(
             let slot = own_slot(&context, &expr, held, seconds, row.as_ref());
             // This runs on the interface's thread, for every row on screen.
             lumit_core::expression::within_steps(lumit_core::expression::INTERFACE_STEPS, || {
-                lumit_core::expression::evaluate_with(language.read(), &expr, Some(context), slot)
+                match keys_of(keys.as_deref()) {
+                    Some(keys) => lumit_core::expression::evaluate_with_keys(
+                        language.read(),
+                        &expr,
+                        Some(context),
+                        slot,
+                        keys,
+                        seconds,
+                    ),
+                    None => lumit_core::expression::evaluate_with(
+                        language.read(),
+                        &expr,
+                        Some(context),
+                        slot,
+                    ),
+                }
             })
         }
     }
@@ -1098,7 +1150,7 @@ fn own_slot(
     }
     match (held, own) {
         (_, Some(own)) => Slot::new(&[own], 0, 0),
-        (Some(BridgeScalar::Expression(text, _)), None) => slot_on_layer(context, &text),
+        (Some(BridgeScalar::Expression(text, _, _)), None) => slot_on_layer(context, &text),
         _ => slot_on_layer(context, expression),
     }
 }
@@ -1128,7 +1180,7 @@ pub fn sample_scalar_range_with_context(
     row: Option<BridgeExpressionRow>,
 ) -> Vec<f64> {
     match scalar {
-        BridgeScalar::Expression(expr, language) => {
+        BridgeScalar::Expression(expr, language, _) => {
             let Some(doc) = document_for(&layer) else {
                 return Vec::new();
             };
@@ -1149,9 +1201,6 @@ pub fn sample_scalar_range_with_context(
                 current_depth: 0,
                 inputs: None,
             };
-            let slot = row
-                .as_ref()
-                .map(|row| lumit_core::expression::slot_of_row(&context, row.core(), None));
             // The whole curve shares what one frame of a render may spend, so
             // a loop that never ends costs one repaint a fixed amount.
             lumit_core::expression::within_steps(
@@ -1164,7 +1213,7 @@ pub fn sample_scalar_range_with_context(
                         start,
                         end,
                         samples,
-                        slot,
+                        row.as_ref().map(BridgeExpressionRow::core),
                     )
                 },
             )
@@ -1205,6 +1254,13 @@ pub struct BridgeParamInfo {
     /// the one row that sits between them, the Sync affordance
     /// (docs/impl/custom-shader.md §1.5).
     pub derived: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeUnsetMask {
+    FirstMask,
+    FirstPath,
+    Nothing,
 }
 
 /// What kind of control a parameter wants, and the numbers that control needs.
@@ -1293,9 +1349,11 @@ pub enum BridgeParamKind {
     Clip,
     /// One of the **owning layer's masks**, whose geometry the effect walks
     /// (docs/08 §1.2). The panel draws the layer's masks by name, with
-    /// "First mask" as the unset entry; the mask names come from the read model
+    /// `unset` naming the unset entry; the mask names come from the read model
     /// the panel already holds, so the row costs no call of its own.
-    MaskPath,
+    MaskPath {
+        unset: BridgeUnsetMask,
+    },
     /// A tone curve, drawn as a curve editor. The panel edits the
     /// point list itself; there is no range to declare, because the points
     /// live in the unit square by definition. `default` is the shape Reset
@@ -1307,6 +1365,12 @@ pub enum BridgeParamKind {
     /// An outline inside a box, as up to 32 points in `-1..1` of it. The
     /// row shows how many there are; the Viewer draws them.
     Shape,
+    /// A ramp's stops, drawn as the ramp. Its two ends are the colour rows
+    /// `from` and `to`.
+    Gradient {
+        from: String,
+        to: String,
+    },
     /// A closed range, drawn as a track and thumb with the value
     /// beside it. `min`/`max` are the travel *and* the hard bound — that is
     /// what closed means — so the row refuses a typed value outside them.
@@ -1463,16 +1527,24 @@ pub(crate) fn bridge_param(param: &lumit_core::fx::schema::ParamSchema) -> Bridg
         // Nothing to send: the list a clip row offers is the chosen layer's
         // clips, which the read model already carries.
         ParamKind::Clip => BridgeParamKind::Clip,
-        // `self_default` is an engine-side resolution detail here too:
-        // the panel always offers "First mask" as its unset
-        // entry, and what an unset row comes to is the render's answer,
-        // not a control the panel draws differently.
-        ParamKind::MaskPath { .. } => BridgeParamKind::MaskPath,
+        // Turbiniu's second guide follows its first when unset, as the draw
+        // builder has it, so it is named for that.
+        ParamKind::MaskPath { self_default } => BridgeParamKind::MaskPath {
+            unset: match (self_default, param.id) {
+                (true, _) => BridgeUnsetMask::FirstMask,
+                (false, "mask_2") => BridgeUnsetMask::FirstPath,
+                (false, _) => BridgeUnsetMask::Nothing,
+            },
+        },
         // The declared shape, which is what Reset goes back to.
         ParamKind::Curve { default } => BridgeParamKind::Curve {
             default: default.iter().map(|xy| xy.to_vec()).collect(),
         },
         ParamKind::Shape => BridgeParamKind::Shape,
+        ParamKind::Gradient { from, to } => BridgeParamKind::Gradient {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        },
         // A button. The row crosses so the panel can draw one;
         // the *value* never does, because there is none — the press
         // goes back as an event on the owning layer
@@ -1802,6 +1874,7 @@ pub enum BridgeSideInterp {
     Linear,
     Bezier(BridgeBezierSide),
     Auto(BridgeAutoSide),
+    Dynamic(dynamic_side::BridgeDynamicSide),
 }
 
 impl BridgeSideInterp {
@@ -1822,6 +1895,9 @@ impl BridgeSideInterp {
                 speed,
                 influence,
             }),
+            SideInterp::Dynamic(ease) => {
+                BridgeSideInterp::Dynamic(dynamic_side::BridgeDynamicSide::read(ease))
+            }
         }
     }
 
@@ -1839,6 +1915,7 @@ impl BridgeSideInterp {
                 speed: side.speed,
                 influence: side.influence,
             },
+            BridgeSideInterp::Dynamic(side) => SideInterp::Dynamic(side.write()),
         }
     }
 }
@@ -1938,8 +2015,16 @@ pub enum BridgeScalar {
     /// At least one key, strictly ascending in time — the invariant the
     /// engine's keyframe ops maintain, enforced here on the way in.
     Keyframed(Vec<BridgeKeyframe>),
-    /// The text, and the language it is written in.
-    Expression(String, BridgeExpressionLanguage),
+    /// The text, the language it is written in, and the keys kept under it
+    /// (`value` reads them, `loopOut` repeats them). Read, `None` is no keys.
+    /// Written, `None` leaves whatever keys the property
+    /// has, so a caller that only changes the text need not carry them, and a
+    /// list replaces them.
+    Expression(
+        String,
+        BridgeExpressionLanguage,
+        Option<Vec<BridgeKeyframe>>,
+    ),
 }
 
 impl BridgeScalar {
@@ -1967,6 +2052,11 @@ impl BridgeScalar {
             Animation::Expression(expr) => BridgeScalar::Expression(
                 expr.clone(),
                 BridgeExpressionLanguage::of(property.expression_language()),
+                property.keys_under_expression().map(|keys| {
+                    keys.iter()
+                        .map(|k| BridgeKeyframe::read_at(k, offset))
+                        .collect()
+                }),
             ),
         }
     }
@@ -1988,7 +2078,29 @@ impl BridgeScalar {
                     .collect::<Result<Vec<_>, _>>()?;
                 lumit_core::edits::keyframed(keys).ok_or(BridgeError::InvalidKeyframes)
             }
-            BridgeScalar::Expression(expr, _) => Ok(Animation::Expression(expr.clone())),
+            BridgeScalar::Expression(expr, ..) => Ok(Animation::Expression(expr.clone())),
+        }
+    }
+
+    /// The keys this expression carries, on the layer's clock, when it carries
+    /// a list and the list is a curve the engine can evaluate (an empty list
+    /// is no keys). `None` for anything else, which leaves a property's keys.
+    #[frb(ignore)]
+    pub(crate) fn keys_under_at(&self, offset: Rational) -> Option<Vec<Keyframe>> {
+        let BridgeScalar::Expression(_, _, Some(keys)) = self else {
+            return None;
+        };
+        let keys: Vec<Keyframe> = keys
+            .iter()
+            .map(|k| k.write_at(offset))
+            .collect::<Result<_, _>>()
+            .ok()?;
+        if keys.is_empty() {
+            return Some(keys);
+        }
+        match lumit_core::edits::keyframed(keys) {
+            Some(Animation::Keyframed(keys)) => Some(keys),
+            _ => None,
         }
     }
 
@@ -1999,11 +2111,20 @@ impl BridgeScalar {
     /// because an expression is two things: its text, which is the animation,
     /// and its language, which is written beside it. A caller that assigned
     /// the animation alone would hand a JavaScript expression to Rhai.
+    ///
+    /// The keys an expression carries go under it when it was already an
+    /// expression: a new one keeps the keys the property had, which
+    /// [`Property::set_animation`] puts there itself. Keys that are not a curve
+    /// the engine can evaluate are left as they were.
     #[frb(ignore)]
-    pub(crate) fn put(&self, property: &mut Property, animation: Animation) {
+    pub(crate) fn put(&self, property: &mut Property, animation: Animation, offset: Rational) {
+        let was_expression = matches!(property.animation, Animation::Expression(_));
         property.set_animation(animation);
-        if let BridgeScalar::Expression(_, language) = self {
+        if let BridgeScalar::Expression(_, language, _) = self {
             property.set_expression_language(language.read());
+            if let (true, Some(keys)) = (was_expression, self.keys_under_at(offset)) {
+                property.set_keys_under_expression(&keys);
+            }
         }
     }
 }
@@ -2056,7 +2177,7 @@ pub enum BridgeEffectValue {
     Colour(BridgeColour),
     Bool(bool),
     Choice(u32),
-    Seed(u32),
+    Seed(BridgeScalar),
     File(BridgeFileParam),
     Layer(Option<Uuid>),
     /// Which clip on the referenced layer a node listens to, or `None` for
@@ -2076,6 +2197,8 @@ pub enum BridgeEffectValue {
     /// An outline's points, `[x, y]` in `-1..1` of its box, in order. Crosses
     /// as written; the engine straightens what it reads.
     Shape(Vec<Vec<f32>>),
+    /// A ramp's stops between its two colour rows, as a shape gradient's.
+    Gradient(Vec<crate::api::shape::BridgeGradientStop>),
     /// A name from the OCIO config, as the config spells it; empty is unset.
     /// Also what a [`BridgeParamKind::Text`] row holds: the text as typed.
     Text(String),
@@ -2085,8 +2208,8 @@ impl BridgeEffectValue {
     /// `offset` is the owning layer's `start_offset`, carrying every key onto
     /// the composition's clock.
     #[frb(ignore)]
-    fn read_at(value: &EffectValue, offset: Rational) -> BridgeEffectValue {
-        match value {
+    fn read_at(param: &EffectParam, offset: Rational) -> BridgeEffectValue {
+        match &param.value {
             EffectValue::Float(property) => {
                 BridgeEffectValue::Float(BridgeScalar::read_at(property, offset))
             }
@@ -2102,7 +2225,7 @@ impl BridgeEffectValue {
             }),
             EffectValue::Bool(value) => BridgeEffectValue::Bool(*value),
             EffectValue::Choice(index) => BridgeEffectValue::Choice(*index),
-            EffectValue::Seed(seed) => BridgeEffectValue::Seed(*seed),
+            EffectValue::Seed(seed) => effect_seed::read(param, *seed, offset),
             EffectValue::File(file) => BridgeEffectValue::File(BridgeFileParam {
                 paths: file.paths.clone(),
                 index: BridgeScalar::read_at(&file.index, offset),
@@ -2117,6 +2240,16 @@ impl BridgeEffectValue {
                 BridgeEffectValue::Shape(points.iter().map(|xy| xy.to_vec()).collect())
             }
             EffectValue::Text(name) => BridgeEffectValue::Text(name.clone()),
+            EffectValue::Gradient(stops) => BridgeEffectValue::Gradient(
+                stops
+                    .iter()
+                    .map(|s| crate::api::shape::BridgeGradientStop {
+                        position: BridgeScalar::read_at(&s.position, offset),
+                        colour: crate::shape_paint::read(&s.colour, offset),
+                        opacity: BridgeScalar::read_at(&s.opacity, offset),
+                    })
+                    .collect(),
+            ),
         }
     }
 
@@ -2133,20 +2266,20 @@ impl BridgeEffectValue {
     #[frb(ignore)]
     fn write_at(
         self,
-        target: &mut EffectValue,
+        param: &mut EffectParam,
         offset: Rational,
         bounds: (Option<f64>, Option<f64>),
     ) -> Result<(), BridgeError> {
-        match (self, target) {
+        match (self, &mut param.value) {
             (BridgeEffectValue::Float(scalar), EffectValue::Float(property)) => {
                 let animation = clamp_animation(scalar.animation_at(offset)?, bounds);
-                scalar.put(property, animation);
+                scalar.put(property, animation, offset);
                 Ok(())
             }
             (BridgeEffectValue::Point(point), EffectValue::Point(x, y)) => {
                 let (ax, ay) = (point.x.animation_at(offset)?, point.y.animation_at(offset)?);
-                point.x.put(x, clamp_animation(ax, bounds));
-                point.y.put(y, clamp_animation(ay, bounds));
+                point.x.put(x, clamp_animation(ax, bounds), offset);
+                point.y.put(y, clamp_animation(ay, bounds), offset);
                 Ok(())
             }
             (BridgeEffectValue::Colour(colour), EffectValue::Colour(channels)) => {
@@ -2160,7 +2293,7 @@ impl BridgeEffectValue {
                 for ((property, animation), scalar) in
                     channels.iter_mut().zip(animations).zip(scalars)
                 {
-                    scalar.put(property, clamp_animation(animation, bounds));
+                    scalar.put(property, clamp_animation(animation, bounds), offset);
                 }
                 Ok(())
             }
@@ -2172,10 +2305,7 @@ impl BridgeEffectValue {
                 *target = index;
                 Ok(())
             }
-            (BridgeEffectValue::Seed(seed), EffectValue::Seed(target)) => {
-                *target = seed;
-                Ok(())
-            }
+            (BridgeEffectValue::Seed(seed), _) => effect_seed::write(param, seed, offset),
             (BridgeEffectValue::File(file), EffectValue::File(target)) => {
                 let animation = file.index.animation_at(offset)?;
                 *target = FileParam {
@@ -2224,6 +2354,22 @@ impl BridgeEffectValue {
                     .filter(|xy| xy.len() >= 2)
                     .map(|xy| [xy[0], xy[1]])
                     .collect();
+                Ok(())
+            }
+            // As a shape gradient's stops, held to its cap and its ranges.
+            (BridgeEffectValue::Gradient(stops), EffectValue::Gradient(target)) => {
+                use crate::api::layer::clamped_property;
+                *target = stops
+                    .iter()
+                    .take(lumit_core::shape::MAX_GRADIENT_STOPS)
+                    .map(|s| {
+                        Ok(lumit_core::shape::GradientStop {
+                            position: clamped_property(&s.position, offset, 0.0, 100.0)?,
+                            colour: crate::shape_paint::write(&s.colour, offset)?,
+                            opacity: clamped_property(&s.opacity, offset, 0.0, 100.0)?,
+                        })
+                    })
+                    .collect::<Result<_, BridgeError>>()?;
                 Ok(())
             }
             _ => Err(BridgeError::ParamKindMismatch),
@@ -2831,11 +2977,7 @@ fn fill_derived(effect: &mut EffectInstance) -> Vec<String> {
             continue; // a button has nothing to fill
         };
         if !held.contains(param.id) {
-            effect.params.push(EffectParam {
-                id: param.id.to_owned(),
-                value,
-                extra: serde_json::Map::new(),
-            });
+            effect.params.push(EffectParam::new(param.id, value));
             added.push(param.id.to_owned());
         }
     }
@@ -2859,14 +3001,14 @@ fn derived_params_of(effect: &EffectInstance) -> Vec<BridgeParamInfo> {
 /// is driven by an expression — the two things removing the row would take
 /// with it.
 #[frb(ignore)]
-fn animation_of(value: &lumit_core::model::EffectValue) -> (bool, bool) {
+fn animation_of(param: &EffectParam) -> (bool, bool) {
     use lumit_core::anim::Animation;
     use lumit_core::model::EffectValue;
-    let channels: Vec<&lumit_core::anim::Property> = match value {
+    let channels: Vec<&lumit_core::anim::Property> = match &param.value {
         EffectValue::Float(p) => vec![p],
         EffectValue::Point(x, y) => vec![x, y],
         EffectValue::Colour(c) => c.iter().collect(),
-        _ => Vec::new(),
+        _ => param.keyed_seed().into_iter().collect(),
     };
     let keyframed = channels.iter().any(|p| p.is_animated());
     let expression = channels
@@ -2933,7 +3075,7 @@ pub(crate) fn read_instance_info(
             .iter()
             .map(|p| BridgeParamValue {
                 id: p.id.to_string(),
-                value: BridgeEffectValue::read_at(&p.value, offset),
+                value: BridgeEffectValue::read_at(p, offset),
             })
             .collect(),
         linked_pairs: effect.linked_pairs.clone(),
@@ -3159,7 +3301,7 @@ impl BridgeEffectInstance {
                 .iter()
                 .filter(|p| stored(&p.id) && !names(&p.id))
                 .map(|p| {
-                    let (keyframed, expression) = animation_of(&p.value);
+                    let (keyframed, expression) = animation_of(p);
                     BridgeUnusedParam {
                         id: p.id.clone(),
                         keyframed,
@@ -3500,10 +3642,7 @@ impl BridgeEffectInstance {
     /// no "cannot represent this one" answer any more.
     #[frb(sync)]
     pub fn get_value(&self, id: String) -> Result<BridgeEffectValue, BridgeError> {
-        Ok(BridgeEffectValue::read_at(
-            &self.param(&id)?.value,
-            self.offset,
-        ))
+        Ok(BridgeEffectValue::read_at(self.param(&id)?, self.offset))
     }
 
     /// Overwrite a parameter on this staged copy. Nothing is committed — see the
@@ -3541,9 +3680,15 @@ impl BridgeEffectInstance {
             .iter_mut()
             .find(|p| p.id == id)
             .ok_or(BridgeError::InvalidParam)?;
-        let fresh = !matches!(&param.value, EffectValue::Float(p) if p.extra.contains_key(lumit_core::expression::script::SLOT_KEY));
+        use lumit_core::expression::script::SLOT_KEY;
+        let noted = |p: &lumit_core::anim::Property| p.extra.contains_key(SLOT_KEY);
+        let fresh = match &param.value {
+            EffectValue::Float(p) => !noted(p),
+            EffectValue::Colour(channels) => !channels.iter().any(noted),
+            _ => true,
+        };
 
-        value.write_at(&mut param.value, offset, bounds)?;
+        value.write_at(param, offset, bounds)?;
         // A typed text is held to its cap here, as a number is to its range.
         if let (Some(lumit_core::fx::schema::ParamKind::Text { .. }), EffectValue::Text(text)) =
             (kind, &mut param.value)
@@ -3569,6 +3714,8 @@ impl BridgeEffectInstance {
             .ok_or(BridgeError::InvalidParam)
     }
 }
+
+pub mod dynamic_side;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

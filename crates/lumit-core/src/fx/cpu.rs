@@ -2,6 +2,7 @@ use super::maths::lattice_hash;
 use super::noise::{fractal, fractal_typed, hash01, perlin3, value3, FractalField};
 use super::{maths::MAX_BLADES, resolved::MatteKeyParams, resolved::MbQuality, resolved::MbView};
 
+pub mod gradient;
 mod path_draw;
 
 /// Apply a whole resolved stack to an RGBA f32 image (premultiplied, linear
@@ -2187,102 +2188,6 @@ pub fn fill(rgba: &mut [f32], colour: [f32; 3], mix: f32) {
     }
 }
 
-/// One resolved Gradient (docs/08 §3.35), reduced to what both paths read.
-/// Every reciprocal is computed host-side (`Gradient::packed`) and floored
-/// there, so a zero-length axis collapses the ramp to one flat colour instead of
-/// dividing by zero (docs/14 §4) and neither path divides per pixel.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GradientParams {
-    pub radial: bool,
-    /// The start point in raster pixels (the §2.3 preview factor already applied).
-    pub start: [f32; 2],
-    /// `end − start`, raster pixels.
-    pub axis: [f32; 2],
-    /// `1 ÷ |axis|²` for the linear projection, floored.
-    pub inv_len2: f32,
-    /// `1 ÷ |axis|` for the radial distance, floored.
-    pub inv_len: f32,
-    /// Scene-linear start colour (alpha ignored: the ramp is opaque).
-    pub c0: [f32; 3],
-    /// Scene-linear end colour.
-    pub c1: [f32; 3],
-    /// Dither of `t`, 0..1 (Scatter ÷ 100).
-    pub scatter: f32,
-    pub seed: u32,
-    /// 0..1, blended against the unprocessed input.
-    pub mix: f32,
-    /// **Paint the ramp only where the layer already is**: the Gradient
-    /// *effect* is a generator and floods the frame opaque, while the Gradient
-    /// overlay *style* dresses the layer's own coverage. One multiply by the
-    /// alpha, and the alpha itself left alone — which is the whole difference
-    /// between the two, and why there is one kernel rather than two.
-    pub clip_to_alpha: bool,
-    /// How many of `mid` are in use, 0..=3: colours between `c0` and `c1`,
-    /// scene-linear rgb with the place along the ramp (0..1, ascending) in
-    /// the last lane.
-    pub mids: u32,
-    pub mid: [[f32; 4]; 3],
-}
-
-/// The ramp's colour at `t` (0..1): `c0`, the colours in use from `mid`,
-/// then `c1`, each mixed with the next by how far between them `t` is.
-#[must_use]
-pub fn gradient_ramp(p: &GradientParams, t: f32) -> [f32; 3] {
-    let (mut at, mut from) = (0.0f32, p.c0);
-    for m in p.mid.iter().take(p.mids.min(3) as usize) {
-        let to = [m[0], m[1], m[2]];
-        if t <= m[3] {
-            let k = if m[3] > at {
-                (t - at) / (m[3] - at)
-            } else {
-                1.0
-            };
-            return std::array::from_fn(|c| from[c] + (to[c] - from[c]) * k);
-        }
-        (at, from) = (m[3], to);
-    }
-    let k = if at < 1.0 { (t - at) / (1.0 - at) } else { 1.0 };
-    std::array::from_fn(|c| from[c] + (p.c1[c] - from[c]) * k)
-}
-
-/// Gradient (docs/08 §3.35): a linear or radial ramp with optional
-/// scatter — a **generator**, so it replaces the frame edge to edge and writes
-/// opaque alpha. Interpolation is in the working space (scene-linear, §2.1), so
-/// the ramp is photometrically even and can drive another effect's matte. Mix 0
-/// is the bit-exact identity (the WGSL twin matches).
-pub fn gradient(rgba: &mut [f32], w: u32, h: u32, p: &GradientParams) {
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            let dx = x as f32 + 0.5 - p.start[0];
-            let dy = y as f32 + 0.5 - p.start[1];
-            let mut t = if p.radial {
-                (dx * dx + dy * dy).sqrt() * p.inv_len
-            } else {
-                (dx * p.axis[0] + dy * p.axis[1]) * p.inv_len2
-            };
-            if p.scatter > 0.0 {
-                t += (hash01(p.seed, 0, x as i32, y as i32, 0) - 0.5) * p.scatter;
-            }
-            let t = t.clamp(0.0, 1.0);
-            // Clipped to alpha: `ramp · a` is the premultiplied form of
-            // "this ramp at this coverage", so the overlay works on
-            // premultiplied values with no round trip, exactly as `fill` does.
-            let cover = if p.clip_to_alpha { rgba[i + 3] } else { 1.0 };
-            let ramp = gradient_ramp(p, t);
-            for c in 0..3 {
-                let g = ramp[c] * cover;
-                rgba[i + c] = rgba[i + c] * (1.0 - p.mix) + g * p.mix;
-            }
-            if !p.clip_to_alpha {
-                // The generator writes opaque; the overlay leaves the layer's
-                // own coverage exactly as it found it.
-                rgba[i + 3] = rgba[i + 3] * (1.0 - p.mix) + p.mix;
-            }
-        }
-    }
-}
-
 /// Noise (docs/08 §3.36): per-pixel uniform or gaussian grain, mono or per
 /// channel, on unpremultiplied colour (§2.2) and re-premultiplied on the way
 /// out — a **modifier**, not a generator, so alpha is untouched.
@@ -2458,7 +2363,7 @@ fn matte_toward(value: f32, neutral: f32, k: f32) -> f32 {
 /// One resolved Turbulent displace (docs/08 §3.38), reduced to what both paths
 /// read. The size and the pin band arrive as reciprocals and the Displacement
 /// choice as a pair of axis multipliers, so the kernel runs no division and no
-/// branch on the mode (§1.6).
+/// branch on the mode (§1.6) but one: Bulge, which reads a slope instead.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TurbulentDisplaceParams {
     /// The x field's shape (§3.37's core), seed included.
@@ -2482,6 +2387,9 @@ pub struct TurbulentDisplaceParams {
     pub inv_pin_band: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    /// 1 for Bulge: the vector is the slope of the x field rather than the
+    /// two fields' values, so pixels are drawn toward its peaks.
+    pub bulge: f32,
 }
 
 /// Turbulent displace (docs/08 §3.38): the fractal-driven warp — each pixel is
@@ -2516,8 +2424,14 @@ pub fn turbulent_displace(
             let py = y as f32 + 0.5;
             let qx = (px - p.offset[0]) * p.inv_size;
             let qy = (py - p.offset[1]) * p.inv_size;
-            let nx = fractal(&p.field, qx, qy, p.z);
-            let ny = fractal(&field_y, qx, qy, p.z);
+            let (nx, ny) = if p.bulge > 0.5 {
+                turbulent_bulge(&p.field, qx, qy, p.z)
+            } else {
+                (
+                    fractal(&p.field, qx, qy, p.z),
+                    fractal(&field_y, qx, qy, p.z),
+                )
+            };
             // Pinning ramps the WHOLE vector to zero across the last |Amount|
             // pixels before a pinned edge, so a pinned corner cannot be reached
             // from outside the frame. Distance is measured to the OUTERMOST
@@ -2543,6 +2457,30 @@ pub fn turbulent_displace(
         }
     }
 }
+
+/// Bulge's vector: the slope of the field at `(qx, qy)`, by central
+/// differences [`TURBULENT_BULGE_STEP`] of a cell apart, times
+/// [`TURBULENT_BULGE_GAIN`] so an Amount pulls about as far as Turbulent's.
+/// Sampling up the slope draws each pixel from nearer a peak, which magnifies
+/// the picture there: the lenses After Effects' Bulge makes.
+fn turbulent_bulge(field: &FractalField, qx: f32, qy: f32, z: f32) -> (f32, f32) {
+    // The plain sum, not the folded one: a fold has a crease where the slope
+    // flips, which would tear the picture rather than swell it.
+    let field = &FractalField {
+        turbulent: false,
+        ..*field
+    };
+    let e = TURBULENT_BULGE_STEP;
+    let k = TURBULENT_BULGE_GAIN / (2.0 * e);
+    let gx = fractal(field, qx + e, qy, z) - fractal(field, qx - e, qy, z);
+    let gy = fractal(field, qx, qy + e, z) - fractal(field, qx, qy - e, z);
+    (gx * k, gy * k)
+}
+
+/// How far apart, in cells, Bulge's slope is measured.
+pub const TURBULENT_BULGE_STEP: f32 = 0.05;
+/// Bulge's slope scaled to a pull of the same order as Turbulent's.
+pub const TURBULENT_BULGE_GAIN: f32 = 0.25;
 
 /// One resolved Tile (docs/08 §3.39). The four per cents stay *fractions of the
 /// raster* rather than lengths: the kernel already knows the raster, and a
@@ -3215,6 +3153,7 @@ pub struct PolarParams {
     /// Interpolation ÷ 100: how far along its own path into the other space each
     /// pixel is drawn from. 0 is the bit-exact identity.
     pub interp: f32,
+    pub edge: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -3257,7 +3196,7 @@ pub fn polar_coordinates(rgba: &mut [f32], w: u32, h: u32, p: &PolarParams) {
                 h,
                 px + (qx - px) * p.interp,
                 py + (qy - py) * p.interp,
-                0,
+                p.edge,
             );
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
@@ -3279,6 +3218,7 @@ pub struct TwirlParams {
     pub inv_radius: f32,
     /// Angle in radians; positive turns the picture clockwise on screen.
     pub angle: f32,
+    pub edge: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -3289,7 +3229,7 @@ pub struct TwirlParams {
 ///
 /// A rotation about the centre preserves the radius, so a twirl never samples
 /// outside its own circle; the only samples that leave the frame are the ones
-/// whose circle already hung over the edge, and those read transparent.
+/// whose circle already hung over the edge.
 ///
 /// Mix 0, Angle 0 and Radius 0 are all the bit-exact identity.
 pub fn twirl(rgba: &mut [f32], w: u32, h: u32, p: &TwirlParams) {
@@ -3322,7 +3262,7 @@ pub fn twirl_matted(rgba: &mut [f32], w: u32, h: u32, p: &TwirlParams, matte: &[
                     p.centre[1] - dx * sin + dy * cos,
                 )
             };
-            let v = bilinear_edge(&original, w, h, sx, sy, 0);
+            let v = bilinear_edge(&original, w, h, sx, sy, p.edge);
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -3341,6 +3281,7 @@ pub struct SpherizeParams {
     /// Bulge ÷ 100, −1..1. The sign chooses the map, the magnitude blends
     /// toward it; 0 is the exact identity.
     pub bulge: f32,
+    pub edge: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -3391,7 +3332,7 @@ pub fn spherize_matted(rgba: &mut [f32], w: u32, h: u32, p: &SpherizeParams, mat
                 let scale = (rho + (target - rho) * bulge.abs()) / rho;
                 (p.centre[0] + dx * scale, p.centre[1] + dy * scale)
             };
-            let v = bilinear_edge(&original, w, h, sx, sy, 0);
+            let v = bilinear_edge(&original, w, h, sx, sy, p.edge);
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -3420,6 +3361,7 @@ pub struct RippleParams {
     /// Asymmetric adds the tangential half of the wave, a quarter-turn out of
     /// phase, so a pixel walks a small circle instead of sliding.
     pub asymmetric: bool,
+    pub edge: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -3473,10 +3415,7 @@ pub fn ripple_matted(rgba: &mut [f32], w: u32, h: u32, p: &RippleParams, matte: 
                     (px + nx * sin * env, py + ny * sin * env)
                 }
             };
-            // Repeat edges, as §3.54's and §3.38's warps use: a ring wider than
-            // the frame's own half-height reaches outside it, and a transparent
-            // edge would punch a bite out of the picture where the crest was.
-            let v = bilinear_edge(&original, w, h, sx, sy, 1);
+            let v = bilinear_edge(&original, w, h, sx, sy, p.edge);
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -3787,6 +3726,7 @@ pub struct WarpParams {
     pub h_distort: f32,
     /// Vertical distortion ÷ 100; see [`h_distort`](Self::h_distort).
     pub v_distort: f32,
+    pub edge: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -3877,7 +3817,7 @@ pub fn warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &WarpParams, matte: &[f3
             let dv = m[1] / (1.0 + p.h_distort * k * m[0]);
             let sx = px + (du - u) * half_w;
             let sy = py + (dv - v) * half_h;
-            let val = bilinear_edge(&original, w, h, sx, sy, 0);
+            let val = bilinear_edge(&original, w, h, sx, sy, p.edge);
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + val[c] * p.mix;
             }

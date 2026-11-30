@@ -60,6 +60,7 @@ A particle system.
 | **Opacity over life** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
 | **Colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **End colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Colour over life** | Gradient | Up to 16 stops | None | - |
 | **Rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Rotation jitter** | Slider | 0 to 360 | 360 | Degrees |
 | **Spin** | Slider | -720 to 720; any value by typing | 0 | Degrees |
@@ -109,7 +110,11 @@ A particle system.
 | **Turn** | Slider | -360 to 360; any value by typing | 0 | Degrees |
 | **Mode** | Dropdown | Disc · Sprite · Streak | Disc | - |
 | **Feather** | Slider | 0 to 100 | 100 | Per cent |
+| **Sprite shape** | Dropdown | Layer · Circle · Square · Triangle · Star · Cloudy | Layer | - |
+| **Star points** | Slider, whole numbers | 4 to 8 | 5 | - |
 | **Sprite layer** | Layer | Any layer in the composition | None | - |
+| **Sprite time** | Dropdown | Current time · Play once · Loop · Stretch · Random still · Random loop · Freeze frame | Current time | - |
+| **Sprite frame** | Slider, whole numbers | 0 to 100; higher | 0 | - |
 | **Streak length** | Slider | 0 to 0.1; higher | 0.02 | Seconds |
 | **Particle blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Max particles** | Slider, whole numbers | 1 to 200000; up to 1000000 | 20000 | - |
@@ -126,7 +131,7 @@ In the Effect Controls panel:
 - **Simulation** groups **Simulate**, **Sub-steps**, **Bake**, **Cancel**.
 - **Emitter** groups **In the scene**, **Shape**, **Position x**, **Position y**, **Position z**, **Width**, **Height**, **Depth**, **Emitter angle**, **Follow**, **Mask path**, **Emitter layer**, **Density layer**, **Map placement**, **Emit rate**, **Direction**, **Direction z**, **Spread**, **Spread z**, **Initial speed**, **Speed jitter**.
 - **Bursts** groups **Burst**, **Burst count**, **Burst interval**, **Trigger**.
-- **Particle** groups **Life**, **Life jitter**, **Size**, **Size jitter**, **Size over life**, **Opacity over life**, **Colour**, **End colour**, **Rotation**, **Rotation jitter**, **Spin**, **Align to motion**.
+- **Particle** groups **Life**, **Life jitter**, **Size**, **Size jitter**, **Size over life**, **Opacity over life**, **Colour**, **End colour**, **Colour over life**, **Rotation**, **Rotation jitter**, **Spin**, **Align to motion**.
 - **Variation** groups **Size by**, **Opacity by**, **Colour by**, **Speed min**, **Speed max**.
 - **Fields** groups **Field x**, **Field y**, **Field z**, **Field radius**, **Attractor**, **Vortex**, **Vortex axis**, **Sphere**.
 - **Forces** groups **Gravity**, **Wind x**, **Wind y**, **Wind z**, **Drag**, **Turbulence amount**, **Turbulence scale**, **Turbulence speed**.
@@ -135,9 +140,18 @@ In the Effect Controls panel:
 - **Flock** groups **Separation**, **Alignment**, **Cohesion**, **Flock radius**.
 - **Sparks** groups **Sparks**, **Sparks from**, **Spark speed**, **Spark inherit**, **Spark life**, **Spark size**.
 - **Trails** groups **Persistence**, **Zoom**, **Turn**.
-- **Render** groups **Mode**, **Feather**, **Sprite layer**, **Streak length**, **Particle blend**, **Max particles**.
+- **Render** groups **Mode**, **Feather**, **Sprite shape**, **Star points**, **Sprite layer**, **Sprite time**, **Sprite frame**, **Streak length**, **Particle blend**, **Max particles**.
 - **Feather** is editable while **Mode** is set to Disc.
 - **Sprite layer** is editable while **Mode** is set to Sprite.
+- **Sprite layer** is editable while **Sprite shape** is set to Layer.
+- **Sprite shape** is editable while **Mode** is set to Sprite.
+- **Star points** is editable while **Mode** is set to Sprite.
+- **Star points** is editable while **Sprite shape** is set to Star.
+- **Sprite time** is editable while **Mode** is set to Sprite.
+- **Sprite time** is editable while **Sprite shape** is set to Layer.
+- **Sprite frame** is editable while **Mode** is set to Sprite.
+- **Sprite frame** is editable while **Sprite shape** is set to Layer.
+- **Sprite frame** is editable while **Sprite time** is set to Freeze frame.
 - **Streak length** is editable while **Mode** is set to Streak.
 - **Emitter layer** is editable while **Shape** is set to Layer.
 - **Density layer** is editable while **Shape** is anything but Layer.
@@ -267,7 +281,12 @@ The **Particle** group, how a particle looks:
   death on the right. Flat by default, so a particle stays the size it was born.
 - **Opacity over life**: the same curve for opacity. It starts solid and ends invisible.
 - **Colour** and **End colour**: the colour at birth and at death, blended across the
-  particle's life.
+  particle's life. The [swap button](/panels/effect-controls/#parameter-rows) between them
+  swaps the two and turns Colour over life round with them.
+- **Colour over life**: the ramp between them. Click it to open its editor, the one a
+  shape's [Gradient stops](/use/shapes/#gradient-stops) has. The ends are Colour and End
+  colour, set on their own rows, and **Reverse** turns only the stops round. A stop's
+  **Opacity** multiplies the particle's opacity there. The stops are not animatable.
 - **Rotation**: the rotation of particles.
 - **Rotation jitter**: how much particles differ from one another in that rotation.
 - **Spin**: how fast that rotation turns.
@@ -277,11 +296,11 @@ The **Particle** group, how a particle looks:
 The **Variation** group, what runs those changes:
 
 - **Size by**, **Opacity by** and **Colour by**: what runs Size over life, Opacity over life
-  and the blend to End colour. **Age** runs from birth to death. **Speed** runs from Speed
+  and Colour over life. **Age** runs from birth to death. **Speed** runs from Speed
   min to Speed max. **Random** is a number of the particle's own that stays the same all
   its life.
 - **Speed min** and **Speed max**: the speeds, in pixels per second, at the left and right
-  ends of the curve or blend.
+  ends of the curve or ramp.
 
 The **Fields** group, read with Simulate on:
 
@@ -372,17 +391,36 @@ The **Trails** group, a picture kept from frame to frame:
 With Persistence above nought, each frame's particles are drawn over the picture kept from
 the frame before, after it is faded, zoomed and turned, and that picture goes over the layer.
 Every frame from the layer's in point goes into it. Density layer and Particle blend are
-not read, Streak draws its tail back along each particle's speed, and the Sprite layer's
-picture at the current frame is stamped on every earlier frame.
+not read, Streak draws its tail back along each particle's speed, and with Sprite time on
+Current time the Sprite layer's picture at the current frame is stamped on every earlier
+frame.
 
 The **Render** group, how they are drawn:
 
 - **Mode**: Disc, Sprite or Streak. In the scene, motion blur draws a disc across the open
   shutter. Sprites, model copies and the layer's and camera's own moves do not blur.
 - **Feather**: how soft a disc's edge is. Disc mode only.
-- **Sprite layer**: the layer stamped at each particle. Sprite mode only, and discs are
-  drawn until you set it. In the scene, a Model layer as the Sprite layer draws its model at
-  up to 20,000 particles, sized, turned and tinted by each.
+- **Sprite shape**: what is stamped at each particle. **Layer** is the Sprite layer's
+  picture. **Circle**, **Square**, **Triangle**, **Star** and **Cloudy** are ready-made
+  white pictures, tinted by the particle's colour as a layer's picture is. Cloudy is a soft
+  puff. Sprite mode only.
+- **Star points**: how many points a Star has.
+- **Sprite layer**: the layer stamped at each particle while Sprite shape is Layer. Sprite
+  mode only, and discs are drawn until you set it. In the scene, a Model layer as the
+  Sprite layer draws its model at up to 20,000 particles, sized, turned and tinted by each.
+- **Sprite time**: which frame of the Sprite layer each particle shows. **Current time** is
+  the composition's time for every particle, holding the layer's first frame before it
+  starts and its last after it ends. **Play once** starts at the particle's birth and holds
+  the last frame. **Loop** starts at birth and repeats. **Stretch** fits the layer's length
+  to the particle's life. **Random still** holds a random frame. **Random loop** loops from
+  a random frame. **Freeze frame** holds the frame Sprite frame names on every particle.
+  The layer's length is its in point to its out point. At most 32 frames are shown at
+  once, and a longer length is sampled at 32 evenly spaced frames. Play once and Loop
+  count only the frames a particle can live to see. Past one frame, the frames share a
+  picture of at most 4096 pixels a side, and a larger sprite is scaled down to fit. Random
+  frames follow Seed. A Model layer as the Sprite layer does not read it.
+- **Sprite frame**: the frame Freeze frame holds, counted in composition frames from the
+  Sprite layer's in point. 0 is its first.
 - **Streak length**: how long the tail is, in seconds.
 - **Particle blend**: how particles combine with each other where they overlap, by the layer
   blend modes. They then go over the picture together, as Normal particles do. In the
@@ -391,7 +429,7 @@ The **Render** group, how they are drawn:
 
 The remaining properties:
 
-- **Seed**: changes the randomness.
+- **Seed**: changes the randomness. Particles already alive change at a Seed keyframe.
 - **Composite on original**: on, the particles are drawn over the layer's own picture. Off,
   the layer is clear wherever no particle is.
 - **Mix**: how much of the result replaces the picture underneath.

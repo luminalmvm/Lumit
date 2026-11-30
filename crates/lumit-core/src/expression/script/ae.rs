@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
+use super::ae_parts::Parts;
 use super::interp::{fail, to_number, Interp, Res, Value};
 use super::parse::Binary;
 use super::Slot;
@@ -375,7 +376,8 @@ impl<'a> Ae<'a> {
                     Some(EffectValue::Float(p)) => Some(p),
                     _ => None,
                 };
-                let parts = match &inst.params.get(*param)?.value {
+                let row = inst.params.get(*param)?;
+                let parts = match &row.value {
                     EffectValue::Float(p) => match partner.and_then(float) {
                         Some(other) => Parts::two(p, other),
                         None => Parts::one(p),
@@ -389,7 +391,9 @@ impl<'a> Ae<'a> {
                     // A menu counts from one in After Effects, and an
                     // expression that reads one compares against that.
                     EffectValue::Choice(n) => Parts::fixed(f64::from(*n) + 1.0),
-                    EffectValue::Seed(n) => Parts::fixed(f64::from(*n)),
+                    EffectValue::Seed(n) => row
+                        .keyed_seed()
+                        .map_or(Parts::fixed(f64::from(*n)), Parts::one),
                     _ => return None,
                 };
                 Some((*comp, found, parts))
@@ -399,6 +403,13 @@ impl<'a> Ae<'a> {
 
     fn read(&self, prop: &PropRef, t: f64) -> Res<Vec<f64>> {
         if matches!(prop, PropRef::Own) {
+            // Keys under the expression say what the property is at `t`.
+            if let Some(kept) = super::own_keys() {
+                if let Some(v) = crate::anim::evaluate(&kept.keys, t - kept.offset) {
+                    let slot = self.slot.with_own(v);
+                    return Ok(slot.values().to_vec());
+                }
+            }
             let own = self.slot.values();
             if own.is_empty() {
                 return fail("this property's own value is not known here");
@@ -432,6 +443,15 @@ impl<'a> Ae<'a> {
 
     /// When a property's keyframes fall, in comp time.
     fn keys(&self, prop: &PropRef) -> Vec<f64> {
+        // The property this expression is written on: the keys kept under it.
+        if matches!(prop, PropRef::Own) {
+            return super::own_keys().map_or_else(Vec::new, |own| {
+                own.keys
+                    .iter()
+                    .map(|k| k.time.to_f64() + own.offset)
+                    .collect()
+            });
+        }
         let Some((_, layer, parts)) = self.parts(prop) else {
             return Vec::new();
         };
@@ -454,36 +474,6 @@ impl<'a> Ae<'a> {
             PropRef::Own => 0,
             PropRef::Transform { layer, which, .. } => mix(fold(*layer) ^ (*which as u64 + 1)),
             PropRef::Param { effect, param, .. } => mix(fold(*effect) ^ (*param as u64 + 101)),
-        }
-    }
-}
-
-/// Up to four properties (a colour's channels), then numbers that do not
-/// animate: a checkbox or a menu.
-struct Parts<'a> {
-    props: [Option<&'a Property>; 4],
-    tail: [Option<f64>; 3],
-}
-
-impl<'a> Parts<'a> {
-    fn one(p: &'a Property) -> Self {
-        Parts {
-            props: [Some(p), None, None, None],
-            tail: [None; 3],
-        }
-    }
-
-    fn two(x: &'a Property, y: &'a Property) -> Self {
-        Parts {
-            props: [Some(x), Some(y), None, None],
-            tail: [None; 3],
-        }
-    }
-
-    fn fixed(value: f64) -> Self {
-        Parts {
-            props: [None; 4],
-            tail: [Some(value), None, None],
         }
     }
 }
@@ -701,8 +691,11 @@ impl<'a> Interp<'a> {
                     "inPoint" => Value::Num(layer.in_point.0.to_f64()),
                     "outPoint" => Value::Num(layer.out_point.0.to_f64()),
                     "startTime" => Value::Num(layer.start_offset.0.to_f64()),
-                    "width" => Value::Num(f64::from(comp.width)),
-                    "height" => Value::Num(f64::from(comp.height)),
+                    "width" | "height" => {
+                        let doc = &ae.context.document;
+                        let (w, h) = crate::fx::drivers::measure::source_frame(doc, comp, layer);
+                        Value::Num(f64::from(if name == "width" { w } else { h }))
+                    }
                     "hasParent" => Value::Bool(layer.parent.is_some()),
                     "parent" => match layer.parent {
                         Some(parent) => Value::Host(Host::Layer(*comp_id, parent)),
@@ -1005,7 +998,7 @@ impl<'a> Interp<'a> {
             "loopIn" | "loopOut" | "loopInDuration" | "loopOutDuration" => {
                 self.looped(prop, name, args)
             }
-            "smooth" => self.prop_value(prop),
+            "smooth" => self.smoothed(prop, args),
             _ => {
                 let value = self.prop_value(prop)?;
                 self.method(value, name, args.to_vec())
@@ -1042,6 +1035,28 @@ impl<'a> Interp<'a> {
             })
             .collect();
         self.value_of(&out, false)
+    }
+
+    fn smoothed(&mut self, prop: &PropRef, args: &[Value]) -> Res<Value> {
+        let or = |n: f64, missing: f64| if n.is_nan() { missing } else { n };
+        let width = or(self.arg(args, 0)?, 0.2);
+        let samples = or(self.arg(args, 1)?, 5.0).clamp(1.0, 100.0) as u32;
+        let t = or(self.arg(args, 2)?, self.ae.time);
+        let mut sum: Vec<f64> = Vec::new();
+        for i in 0..samples {
+            let at = match samples {
+                1 => t,
+                n => t - width / 2.0 + width * f64::from(i) / f64::from(n - 1),
+            };
+            let value = self.ae.read(prop, at)?;
+            if sum.is_empty() {
+                sum = value;
+            } else {
+                sum.iter_mut().zip(value).for_each(|(s, v)| *s += v);
+            }
+        }
+        let mean: Vec<f64> = sum.iter().map(|s| s / f64::from(samples)).collect();
+        self.value_of(&mean, false)
     }
 
     /// `loopOut(type = "cycle", numKeyframes = 0)` and its three siblings.

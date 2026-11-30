@@ -34,7 +34,7 @@ The planes are kept at the model's own size, a few hundred pixels on the long si
 | --- | --- | --- | --- | --- |
 | **Analyse** | Button | - | - | - |
 | **Cancel** | Button | - | - | - |
-| **Model** | Dropdown | Depth Anything V2 Small | Depth Anything V2 Small | - |
+| **Model** | Dropdown | Depth Anything V3 Small | Depth Anything V3 Small | - |
 | **View** | Dropdown | Depth · Source | Depth | - |
 | **Invert** | Checkbox | On or off | Off | - |
 | **Frames** | Dropdown | All frames · Layer in to out · Work area | All frames | - |
@@ -47,7 +47,10 @@ The planes are kept at the model's own size, a few hundred pixels on the long si
 - **Analyse**: read the shot and file its depth. Only one analysis runs at a time.
 - **Cancel**: stop a run and keep the frames already read; a later Analyse carries on
   from them.
-- **Model**: which trained model reads the frames.
+- **Model**: which trained model reads the frames. A project saved with Depth Anything V2
+  Small shows Depth Anything V3 Small here. The V2 pack, when it is the only depth pack
+  installed, keeps reading the frames. Once the V3 pack is installed the shot reads **Not
+  analysed yet** until **Analyse** runs again.
 - **View**: the depth as a grey picture, or the layer's own picture untouched.
 - **Invert**: draws the plane the other way up, so far is bright.
 - **Frames**: which frames Analyse reads. **All frames** is the whole footage however the
@@ -72,6 +75,7 @@ line says where the analysis stands.
 | **Frames**, the first, **to** the last | Part of the shot is read. A cancelled run that kept frames reads this way. |
 | **No depth yet** | The run kept no frames, as after a Cancel before the first frame. |
 | **The model runtime is not installed** | Refused. The runtime is missing. |
+| **The model runtime would not load** | Refused. The runtime is installed and would not open. Its own reason follows, when it gives one. |
 | **The model this effect asks for is not installed** | Refused. The runtime is installed and the pack **Model** names is not. |
 | **The model would not run here** | Refused. The pack would not open, or the model turned the run down on this machine. |
 | **Another analysis is already running** | Refused. One model analysis runs at a time. |
@@ -85,6 +89,10 @@ DirectML, CoreML or CPU.
 ## Notes
 
 Frames the analysis has not reached render untouched.
+
+On a layer whose Retime uses Blend or Flow, an in-between frame reads the mix of the two
+planes either side of it, by the same fraction as the picture. Nearest reads the plane of
+the frame it shows. A frame whose second plane was not analysed reads the first.
 
 ## Related
 

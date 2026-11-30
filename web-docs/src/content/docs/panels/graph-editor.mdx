@@ -22,35 +22,32 @@ In the graph's top right corner, **Value**, **Speed** and **Acceleration** pick 
 value against time, rate of change against time, or how fast the speed changes. On a
 narrow graph the three fold into one word.
 
-Under the outline:
-
-| Control | Does |
-| --- | --- |
-| **Linear**, **Easy ease**, **Hold** | Sets the interpolation of the selected keyframes. See [Altering keyframe types](#altering-keyframe-types). |
-| **Easing…** | Opens the [Easing panel](/panels/easing/), or a popup with **Settings ▸ Timeline ▸ Panels ▸ Shape eases in a popup** on. Value graph only. |
-| **Auto**, **Clamp**, **Free** | Puts the selected keyframes' handles in that tangent mode. See [Tangent modes](#tangent-modes). |
-| **Break handles** | Each handle of a keyframe moves without the other. Off each time Lumit starts. |
-
-Under the graph:
+Under the graph, left to right:
 
 | Control | Does |
 | --- | --- |
 | **Zoom** | Zooms time, as in Layers mode. |
 | **Magnet** | Turns snapping on and off. |
+| **Linear**, **Easy ease**, **Hold** | Sets the interpolation of the selected keyframes. See [Altering keyframe types](#altering-keyframe-types). |
+| **Easing…** | Opens the [Easing panel](/panels/easing/), or a popup with **Settings ▸ Timeline ▸ Panels ▸ Shape eases in a popup** on. Value graph only. |
+| **Auto**, **Clamp**, **Free** | Puts the selected keyframes' handles in that tangent mode. See [Tangent modes](#tangent-modes). |
+| **Break handles** | Each handle of a keyframe moves without the other. Off each time Lumit starts. |
 | **Scope** | Steps through **Selected curves**, **Layer curves** and **Composition curves**. Curves shown but not selected are dashed; a click selects one, and `Shift`-click or `Ctrl`-click adds it. |
 | **Auto fit** | Automatically adjusts the vertical zoom to fit the curve on screen. Zooming the values with the wheel, or moving them with a middle-button drag, turns it off. |
 | **Fit selection** | Zooms time and value to the selected keyframes, or to every curve with none selected. `F` does the same, and `Shift+F` frames every curve. |
 
 | Right-click on | Holds |
 | --- | --- |
-| A keyframe | **Linear**, **Easy ease**, **Easy ease in**, **Easy ease out**, **Hold**, **Tangents**, **Ease…**, **Keyframe speed…**, **Join handles**, **Reverse** with several selected, **Copy**, **Paste**, **Copy ease**, **Paste ease**, **Delete keyframe**. |
-| A curve | **Add keyframe here**, **Linear**, **Easy ease** and **Hold** for the stretch between two keyframes, **Solo**, **Hide**, **Select keyframes**, **Copy**, **Paste**, **Reset**. |
+| A keyframe | **Linear**, **Easy ease**, **Easy ease in**, **Easy ease out**, **Hold**, **Bounce…**, **Elastic…**, **Back…**, **Tangents**, **Ease…**, **Keyframe speed…**, **Join handles**, **Reverse** with several selected, **Copy**, **Paste**, **Copy ease**, **Paste ease**, **Delete keyframe**. |
+| A curve | **Add keyframe here**, **Linear**, **Easy ease**, **Hold**, **Bounce…**, **Elastic…** and **Back…** for the stretch between two keyframes, **Solo**, **Hide**, **Select keyframes**, **Copy**, **Paste**, **Reset**. |
 | A handle | **Flatten**, **Join handles**, **Break handles**, **Linear**, **Keyframe speed…**. |
 | The empty plot | **Add keyframe at playhead**, **Paste**, **Select all keyframes**, **Frame selected** (`F`), **Frame all** (`Shift+F`), **Auto fit**, the three graphs, the three scopes, **Show all curves** with any hidden, **Snap**. |
 
 With more than one curve on the graph, a list in its corner names them. A click on a row hides
 or shows the curve, `Alt`-click solos it, and a right-click adds **Rename layer** to the curve's
 menu. The arrow at the top of the list folds it down to a stroke of each curve's colour.
+
+<Shot file="graph-editor-curve-list.webp" caption="Several curves on the value graph, named in the list in its corner." />
 
 With **Edit ▸ Settings ▸ Timeline ▸ Editing ▸ Retime opens to Speed** on, a Retime curve
 opens on the speed graph. See [Retiming and speed](/use/retime/).
@@ -121,6 +118,8 @@ points while the magnet is on. `Ctrl` suspends it.
 
 A selected keyframe shows its handles, and so do the sides of its neighbours that face it.
 
+<Shot file="graph-editor-handles.webp" caption="One keyframe selected: its handles, its neighbours' facing handles, and its readout." />
+
 - Drag a handle to change the curve's shape.
 - Hold `Shift` while dragging to lay the handle flat.
 - Hold `Alt` as the drag begins to move that handle without its partner, or to join two that
@@ -147,6 +146,8 @@ In the acceleration graph each keyframe has an in dot and an out dot. See
 Two or more selected keyframes are drawn inside a box, with a badge reading how many it
 holds and how many frames it spans.
 
+<Shot file="graph-editor-selection-box.webp" caption="Two keyframes in the selection box, with its badge." />
+
 - Drag the left or right edge to scale the keyframes in time about the opposite edge.
 - Drag the top or bottom edge to scale their values about the opposite edge.
 - Hold `Shift` to land the scale on whole frames and whole numbers.
@@ -171,7 +172,8 @@ bottom and top.
   is room. The values are numbered down the right edge.
 - A mask's **Path** row has no value to plot. It draws its rate of change in the value
   graph too.
-- An [expression](/use/expressions/) draws as a curve with no keyframes.
+- An [expression](/use/expressions/) draws as a curve, with the keyframes under it when it
+  has any.
 - A marker's [region](/use/markers/#regions) is shaded down the pane, and each marker draws
   its line.
 

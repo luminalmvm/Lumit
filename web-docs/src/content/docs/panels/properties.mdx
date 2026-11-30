@@ -1,0 +1,52 @@
+---
+title: Properties
+description: The selected layer's own properties.
+sidebar:
+  order: 6.5
+---
+
+import Shot from "../../../components/Shot.astro";
+
+Properties lists the selected layer's own properties: its transform, and what its kind adds.
+
+<Shot file="properties.png" caption="Properties, with a text layer selected." eager/>
+
+It sits shut in the stack on the right of the **Edit** workspace. Click its header to twirl
+it open, or tick **Window ▸ Panels ▸ Properties** in another workspace.
+
+## What it shows
+
+The layer's name heads the panel. With no layer selected the panel reads
+**No layer selected**.
+
+| Section | Shown on | Holds |
+| --- | --- | --- |
+| **Transform** | Every layer | The [transform properties](/use/transform/). A 3D layer has its z boxes and rotation rows, a camera [its own rows](/use/camera/#the-cameras-rows), and a light and a Model layer theirs. |
+| **Source** | Text, solid and footage layers | A text layer's [words or number, expression and path](/use/text/#the-source-rows), a solid's colour and size, and a footage layer's **In-between frames**. |
+| **Text** | Text layers | The [Text panel](/use/text/#style-it)'s controls. |
+| **Paragraph** | Text layers | The [Paragraph panel](/use/text/#lay-out-the-lines)'s controls. |
+| **Flow** | A layer with the [Flow](/use/retime/) switch on | The Flow group. |
+| **Animators** | Text layers | The layer's [animators](/use/text/#animators). |
+
+Each section twirls shut. The panel keeps which are shut apart from
+[Effect controls](/panels/effect-controls/), and they come back with the project.
+
+## Rows
+
+Every row is the one the Timeline and Effect controls show, with the same **stopwatch**,
+keyframe arrows and [menu](/panels/effect-controls/#a-rows-menu). Right-click the
+**Transform** heading to add a keyframe to every transform property, or to copy and paste
+the whole transform.
+
+The [keyframe strip](/panels/effect-controls/#the-keyframe-strip) is drawn here while it is
+on in Effect controls.
+
+The layer's effects stay in Effect controls. **Transform in Effect controls** in
+[Settings](/use/settings/) still puts Source, Flow and Transform at the top of that panel.
+
+## Related
+
+- [Effect controls](/panels/effect-controls/)
+- [Transforming layers](/use/transform/)
+- [Text](/use/text/)
+- [Cameras and 3D](/use/camera/)

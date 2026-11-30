@@ -636,3 +636,53 @@ fn a_stretched_curve_keeps_its_shape() {
         assert!((now - was).abs() < 1e-9, "at t={t}: {was} -> {now}");
     }
 }
+
+#[test]
+fn dynamic_spans_follow_their_shape_and_bake_to_the_same_curve() {
+    use dynamic::{baked, DynamicEase, DynamicKind as K, EaseDirection as D};
+    let shape = |kind, direction, u| DynamicEase::new(kind, direction).shape(u);
+    assert!((shape(K::Back, D::In, 0.5) - -0.0876975).abs() < 1e-12);
+    assert!((shape(K::Back, D::Out, 0.5) - 1.0876975).abs() < 1e-12);
+    assert!((shape(K::Bounce, D::Out, 0.5) - 0.765625).abs() < 1e-12);
+    assert!((shape(K::Bounce, D::In, 0.5) - 0.234375).abs() < 1e-12);
+    assert!((shape(K::Bounce, D::InOut, 0.25) - 0.1171875).abs() < 1e-12);
+    assert!((shape(K::Elastic, D::Out, 0.5) - (1.0 + 31.0 / 2046.0)).abs() < 1e-12);
+
+    for kind in [K::Back, K::Bounce, K::Elastic] {
+        for direction in [D::In, D::Out, D::InOut] {
+            assert_eq!(shape(kind, direction, 0.0), 0.0);
+            assert_eq!(shape(kind, direction, 1.0), 1.0);
+            let keys = [
+                Keyframe {
+                    interp_out: SideInterp::Dynamic(DynamicEase::new(kind, direction)),
+                    ..key(rat(1, 1), 10.0, SideInterp::Linear)
+                },
+                key(
+                    rat(15, 4),
+                    110.0,
+                    SideInterp::Auto {
+                        clamped: false,
+                        speed: 0.0,
+                        influence: 1.0 / 3.0,
+                    },
+                ),
+                key(rat(5, 1), 40.0, SideInterp::Linear),
+            ];
+            assert_eq!(evaluate(&keys, 3.75), Some(110.0));
+            let flat = baked(&keys);
+            assert!(flat.iter().all(|k| !matches!(
+                (k.interp_in, k.interp_out),
+                (SideInterp::Dynamic(_), _) | (_, SideInterp::Dynamic(_))
+            )));
+            let tolerance = if kind == K::Elastic { 1.0 } else { 1e-7 };
+            for i in 0..=600 {
+                let t = i as f64 / 100.0;
+                let (want, got) = (evaluate(&keys, t).unwrap(), evaluate(&flat, t).unwrap());
+                assert!(
+                    (want - got).abs() < tolerance,
+                    "{kind:?} {direction:?} at {t}: {want} baked to {got}"
+                );
+            }
+        }
+    }
+}

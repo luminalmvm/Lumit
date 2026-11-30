@@ -104,6 +104,7 @@ One component owns memory. `lumit-budget` is the ledger.
 
 - Defaults: VRAM 70% of a dedicated card, 40% of RAM for shared-memory GPUs. RAM 60% for
   caches, queues and buffers. Both can be changed in settings.
+- Every renderer takes its ceilings from the machine, an export's own included.
 - Every frame-sized allocation registers its size, tier and owner. A request is granted or
   denied, and a deny starts the ladder.
 - Every queue is bounded.
@@ -122,6 +123,9 @@ Steps in order, the cheapest that works, each shown in the status readout:
 
 Steps reverse once pressure has been clear for about 2 s. Export ignores 3 and 5. Under
 pressure it slows down, it never changes output.
+
+A frame that needs more than the whole budget is not drawn in the Viewer. It says so once,
+with Undo when an edit caused it. Export draws it anyway.
 
 ## 5. Device loss
 
