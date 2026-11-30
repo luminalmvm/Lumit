@@ -102,7 +102,7 @@ fn a_photoshop_document_imports_as_a_comp_of_its_layers_in_one_undo_step() {
         .iter()
         .map(|l| match &l.kind {
             LayerKind::Footage { item } => match doc.item(*item) {
-                Some(ProjectItem::Footage(f)) => f.source_layer,
+                Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| l.place),
                 _ => None,
             },
             _ => None,
@@ -393,7 +393,7 @@ fn an_illustrator_document_imports_as_a_comp_of_its_layers() {
         .map(|l| {
             let pick = match &l.kind {
                 LayerKind::Footage { item } => match doc.item(*item) {
-                    Some(ProjectItem::Footage(f)) => f.source_layer,
+                    Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| l.place),
                     _ => None,
                 },
                 _ => None,

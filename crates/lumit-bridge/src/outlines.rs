@@ -165,7 +165,7 @@ pub(crate) fn vector_source(
         return None;
     };
     let path = crate::api::footage::FootageReference::resolve_path(&state, footage)?;
-    lumit_media::ai::is_ai(&path).then_some((path, footage.source_layer))
+    lumit_media::ai::is_ai(&path).then_some((path, footage.source_layer.map(|l| l.place)))
 }
 
 /// An Illustrator layer's paths as shape art, a group for each path, in

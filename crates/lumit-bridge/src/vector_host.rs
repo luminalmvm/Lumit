@@ -77,7 +77,7 @@ fn source_of(project: Option<&Path>, f: &lumit_core::model::FootageItem) -> Sour
     let media = path.map(|path| lumit_media::sequence::MediaSource {
         path,
         sequence_fps: f.sequence_fps(),
-        source_layer: f.source_layer,
+        source_layer: f.file_layer(),
         render_pass: f.interpretation.render_pass.clone(),
         interpret: lumit_render::source::interpretation(f),
         stamp: None,

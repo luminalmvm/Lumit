@@ -183,7 +183,7 @@ impl FootageReference {
                 .sequence
                 .as_ref()
                 .map(|s| (s.frame_rate.num(), s.frame_rate.den())),
-            source_layer: f.source_layer,
+            source_layer: f.file_layer(),
             render_pass: f.interpretation.render_pass.clone(),
             interpret: lumit_render::source::interpretation(f),
             stamp: None,
@@ -357,7 +357,7 @@ impl FootageReference {
                 repointed.push(lumit_media::sequence::MediaSource {
                     path: candidate,
                     sequence_fps: other.sequence_fps(),
-                    source_layer: other.source_layer,
+                    source_layer: other.file_layer(),
                     render_pass: other.interpretation.render_pass.clone(),
                     interpret: lumit_render::source::interpretation(other),
                     stamp: None,

@@ -1787,10 +1787,10 @@ mod tests {
         );
 
         let mut layer = footage("Hat/art.psd");
-        layer.source_layer = Some(3);
-        let back: lumit_core::model::FootageItem =
-            serde_json::from_str(&serde_json::to_string(&layer).unwrap()).unwrap();
-        assert_eq!(back.source_layer, Some(3));
+        layer.source_layer = serde_json::from_str(r#"{"source_layer":3,"source_layer_id":7}"#).ok();
+        let json = serde_json::to_string(&layer).unwrap();
+        let back: lumit_core::model::FootageItem = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.file_layer(), Some((3, Some(7))), "{json}");
     }
 
     #[cfg(windows)]
