@@ -30,6 +30,7 @@ struct Book {
     still: Option<(u64, Instant)>,
     fill: Option<(u64, f64)>,
     dragged: bool,
+    measure: Option<(u64, f64)>,
 }
 
 #[derive(Clone, Copy)]
@@ -221,6 +222,20 @@ pub(crate) fn fill_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Opt
 
 pub(crate) fn measured_later(comp: Uuid, view: u32, scale: f32) -> bool {
     full_cost(comp, view, scale).is_none_or(|c| c <= FILL_NEVER)
+}
+
+pub(crate) fn observe_measure(comp: Uuid, view: u32, scale: f32, revision: u64, cost: f64) {
+    with(key(comp, view, scale), |b| {
+        let was = b.measure.filter(|(r, _)| *r == revision);
+        b.measure = Some((revision, was.map_or(cost, |(_, c)| c.max(cost))));
+    });
+}
+
+pub(crate) fn measure_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Option<Duration> {
+    match with(key(comp, view, scale), |b| b.measure) {
+        Some((r, c)) if c > FILL_NEVER => (r != revision).then_some(STALE),
+        _ => Some(Duration::ZERO),
+    }
 }
 
 pub(crate) fn full_cost(comp: Uuid, view: u32, scale: f32) -> Option<f64> {

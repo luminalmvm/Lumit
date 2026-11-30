@@ -282,6 +282,27 @@ pub(super) fn after_yield(
 }
 
 #[frb(ignore)]
+pub(super) fn measure(state: &mut WorkerState) {
+    let Some((comp, _, quality)) = state.pending_measure else {
+        return;
+    };
+    let (view, scale) = (state.view_id(), quality.display_scale);
+    let revision = revision(state).0;
+    match crate::preview_size::measure_lull(comp, view, scale, revision) {
+        None => {
+            state.pending_measure = None;
+            return;
+        }
+        Some(lull) if state.last_request.elapsed() < lull => return,
+        Some(_) => {}
+    }
+    let started = Instant::now();
+    super::measure_pending(state);
+    let cost = started.elapsed().as_secs_f64();
+    crate::preview_size::observe_measure(comp, view, scale, revision, cost);
+}
+
+#[frb(ignore)]
 pub(super) fn fill_lull(state: &WorkerState) -> Option<Duration> {
     match &state.last_shown {
         Some((view, comp, _, scale)) => {

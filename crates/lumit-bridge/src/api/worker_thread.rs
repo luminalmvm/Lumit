@@ -3616,7 +3616,7 @@ fn one_turn(
                     // it unmeasured — before the fill, so the column
                     // fills one idle turn after the picture.
                     if !waited.cancelled() {
-                        measure_pending(state);
+                        sharpen::measure(state);
                     }
                     if !state.fill_exhausted && !waited.cancelled() {
                         idle_fill(state, stream);
