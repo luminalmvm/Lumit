@@ -46,6 +46,7 @@ mod orient;
 mod overlap_key;
 pub mod pool;
 mod projection;
+mod puppet_key;
 mod quality;
 pub mod schedule;
 
@@ -2050,28 +2051,7 @@ fn feed_layer(
     // name and the cache would hand back the first one for the whole of
     // playback. Hashed only when the layer carries a block, so every layer
     // nobody has pinned — which is nearly all of them — keeps the name it had.
-    if let Some(puppet) = &layer.puppet {
-        h.update(b"puppet");
-        feed_f64(h, puppet.density);
-        feed_f64(h, puppet.expansion);
-        feed_f64(h, puppet.reference_time.to_f64());
-        for pin in puppet.pins_at(lt) {
-            h.update(pin.id.as_bytes());
-            h.update(&[pin.kind as u8]);
-            for v in [
-                pin.rest[0],
-                pin.rest[1],
-                pin.now[0],
-                pin.now[1],
-                pin.rotation,
-                pin.scale,
-                pin.amount,
-                pin.extent,
-            ] {
-                feed_f64(h, v);
-            }
-        }
-    }
+    puppet_key::feed_puppet(h, layer, lt);
 
     // Masks: static paths are plain data, so the serialised list names them.
     //

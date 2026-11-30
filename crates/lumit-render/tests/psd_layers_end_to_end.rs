@@ -54,7 +54,10 @@ fn comp_of(path: &str, records: &[u32]) -> (Arc<Document>, Uuid) {
             },
             extra: serde_json::Map::new(),
             colour_space: None,
-            source_layer: Some(*record),
+            source_layer: Some(lumit_core::file_layer::FileLayer {
+                place: *record,
+                id: None,
+            }),
             interpretation: Default::default(),
         }));
         layers.push(Layer {

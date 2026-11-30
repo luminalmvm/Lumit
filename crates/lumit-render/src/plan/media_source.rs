@@ -22,7 +22,7 @@ pub(super) fn media_source(
     let (sequence_fps, source_layer, render_pass) = match footage {
         Some(f) if std::ptr::eq(&f.media, media) => (
             f.sequence_fps(),
-            f.source_layer,
+            f.file_layer(),
             f.interpretation.render_pass.clone(),
         ),
         _ => (None, None, None),

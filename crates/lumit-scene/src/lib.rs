@@ -608,8 +608,7 @@ fn tangents(scene: &mut ModelScene) {
             face: usize,
             vert: usize,
         ) {
-            let i = self.at(face, vert);
-            if let (Some(t), Some(slot)) = (t, self.out.get_mut(i)) {
+            if let (Some(t), Some(slot)) = (t, self.out.get_mut(face * 3 + vert)) {
                 *slot = t.tangent_encoded();
             }
         }
@@ -638,12 +637,65 @@ fn tangents(scene: &mut ModelScene) {
         let mut g = Geometry {
             p,
             uv,
-            out: vec![[1.0, 0.0, 0.0, 1.0]; p.positions.len()],
+            out: vec![NO_TANGENT; p.indices.len()],
         };
         if bevy_mikktspace::generate_tangents(&mut g).is_ok() {
-            p.tangents = g.out;
+            let corners = g.out;
+            split_by_tangent(p, &corners);
         }
     }
+}
+
+const NO_TANGENT: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+
+fn split_by_tangent(p: &mut Primitive, corners: &[[f32; 4]]) {
+    let count = p.positions.len();
+    let mut kept = vec![None; count];
+    let mut copies = std::collections::HashMap::new();
+    let mut copied = Vec::new();
+    for (index, &tangent) in p.indices.iter_mut().zip(corners) {
+        let from = *index as usize;
+        let bits = tangent.map(f32::to_bits);
+        let Some(first) = kept.get_mut(from) else {
+            continue;
+        };
+        if first.get_or_insert(tangent).map(f32::to_bits) == bits {
+            continue;
+        }
+        let Ok(next) = u32::try_from(count + copied.len()) else {
+            continue;
+        };
+        *index = *copies.entry((from, bits)).or_insert_with(|| {
+            copied.push((from, tangent));
+            next
+        });
+    }
+    p.tangents = kept
+        .into_iter()
+        .map(|t| t.unwrap_or(NO_TANGENT))
+        .chain(copied.iter().map(|&(_, t)| t))
+        .collect();
+    let from: Vec<usize> = copied.iter().map(|&(v, _)| v).collect();
+    repeat(&mut p.positions, &from);
+    repeat(&mut p.normals, &from);
+    repeat(&mut p.uv0, &from);
+    repeat(&mut p.uv1, &from);
+    repeat(&mut p.colours, &from);
+    repeat(&mut p.joints, &from);
+    repeat(&mut p.weights, &from);
+    for target in &mut p.morph_targets {
+        repeat(&mut target.positions, &from);
+        repeat(&mut target.normals, &from);
+        repeat(&mut target.tangents, &from);
+    }
+}
+
+fn repeat<T: Copy>(values: &mut Vec<T>, from: &[usize]) {
+    let more: Vec<T> = from
+        .iter()
+        .filter_map(|&v| values.get(v).copied())
+        .collect();
+    values.extend(more);
 }
 
 fn bounds(scene: &ModelScene) -> Bounds {

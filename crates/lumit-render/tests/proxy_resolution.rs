@@ -335,7 +335,10 @@ fn a_source_layer_is_planned_and_named_with_the_original_only() {
         let mut doc = Document::clone(&plain);
         for i in &mut doc.items {
             if let ProjectItem::Footage(f) = i {
-                f.source_layer = Some(layer);
+                f.source_layer = Some(lumit_core::file_layer::FileLayer {
+                    place: layer,
+                    id: None,
+                });
             }
         }
         Arc::new(doc)
@@ -351,7 +354,10 @@ fn a_source_layer_is_planned_and_named_with_the_original_only() {
     let (flat, flat_key) = planned(&plain);
     let (third, third_key) = planned(&reading(3));
     let (fourth, fourth_key) = planned(&reading(4));
-    assert_eq!((flat, third, fourth), (None, Some(3), Some(4)));
+    assert_eq!(
+        (flat, third, fourth),
+        (None, Some((3, None)), Some((4, None)))
+    );
     assert_ne!(third_key, flat_key, "a layer is not the flattened picture");
     assert_ne!(third_key, fourth_key, "and two layers are two pictures");
 

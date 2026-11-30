@@ -862,6 +862,8 @@ pub(crate) fn adopt(
     // What is still missing may be something another person sent before.
     crate::footage::restore(&mut doc);
     crate::packing::settle(&doc);
+    #[cfg(feature = "media")]
+    crate::layered::remember_ids(&mut doc);
     // The last moment to stop: from here the project that was open is closed.
     if crate::packing::cancelled() {
         return Ok(None);
