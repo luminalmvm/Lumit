@@ -107,11 +107,11 @@ One component owns memory. `lumit-budget` is the ledger.
   settings.
 - The budgets cover the real figures, not only the ledger's: the process's memory above its
   idle floor, and the card's own usage. What no reservation covers is read from the
-  platform's counters, held on the ledger, and caches give way to it.
+  platform's counters (Windows only so far), held on the ledger, and caches give way to it.
 - Every renderer takes its ceilings from the machine, an export's own included. The Viewer,
   an export and the thumbnail renderer share one pair of budgets for the whole process.
-- A frame's estimate counts its Precomps and the neighbour frames a temporal effect holds. What
-  a frame takes beyond its reservation is kept free for the next one.
+- A frame's estimate counts its heaviest Precomp and the neighbour frames a temporal effect
+  holds. What a frame takes beyond its estimate is kept free for the next one.
 - Every frame-sized allocation registers its size, tier and owner. A request is granted or
   denied, and a deny starts the ladder.
 - Every queue is bounded.

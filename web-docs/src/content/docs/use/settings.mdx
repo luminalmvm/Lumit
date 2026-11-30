@@ -317,17 +317,17 @@ What the export dialogue opens on.
   megabytes, from 64. The graphics card's budget is held to half of the **Graphics memory**
   budget under **Resource governor**. A higher figure can be entered, and the field and the
   status line's meter read the figure that applies. It is not held with a card that reports
-  no memory figure. Each tier shows what is **In use**, with **Clear**, and clearing the disk tier
-  asks first. The disk cache's location is set here too: **Where** is **With Lumit**,
+  no memory figure. Each tier shows what is **In use**, with **Clear**, and clearing the
+  disk tier asks first. The disk cache's location is set here too: **Where** is **With Lumit**,
   **Beside the project** or **A folder I choose**, and **Applies to** makes the choice for
   **Everything** or **This project**.
 - **Resource governor**: how much **Graphics memory** and **Ordinary memory** is in use
   against its budget, the most held at once, and how many requests it has turned away. Under
   each is **Room to spare**, **Getting tight**, **Nearly full**, which pauses cache fill, or
-  **Full**, which gives back frames. The figures are what Lumit really holds, so the caches
-  give way before either budget is passed. A graphics card that shares the computer's memory
-  takes its budget out of the memory budget, not on top of it. An export or a thumbnail being
-  made counts against the same budgets as the Viewer.
+  **Full**, which gives back frames. On Windows the figures include memory Lumit holds
+  outside its caches, and the caches give way to it. A graphics card that shares the
+  computer's memory takes its budget out of the memory budget. An export or a thumbnail
+  being made counts against the same budgets as the Viewer.
 
 ## Addons
 

@@ -83,13 +83,12 @@ shared project, the button is **Close**. During playback, playback stops. While 
 still do not draw, further edits do not open the window again.
 
 The need is counted from the composition's size at the preview resolution, with more for
-each adjustment layer and each layer with motion blur, for each Precomp, and for each
-neighbouring frame an effect such as Echo reads at once. What Lumit may use is the **Graphics
-memory** budget under **Settings ▸ Preview and cache ▸ Resource governor**.
+each adjustment layer and each layer with motion blur, for the heaviest Precomp, and for
+the neighbouring frames an effect such as Echo reads at once. What Lumit may use is the
+**Graphics memory** budget under **Settings ▸ Preview and cache ▸ Resource governor**.
 
 The Viewer draws the frame with a card that reports no memory figure. An export draws it
-too. See
-[Exporting](/use/export/#the-queue).
+too. See [Exporting](/use/export/#the-queue).
 
 ## Does exporting look the same as what I see in the Viewer?
 
