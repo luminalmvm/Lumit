@@ -24,16 +24,13 @@ pub(crate) fn follow(store: &Arc<DocumentStore>) {
     if store.stage_holds_sound() {
         return;
     }
-    if let Some((doc, seq)) = store.staged(crate::realtime::draft_flares, false) {
+    if let Some((doc, seq)) = store.staged(false) {
         staged(&doc, seq);
         return;
     }
     let store = Arc::clone(store);
     super::engine::spawn(move || {
-        if let Some((doc, seq)) = store
-            .staged(crate::realtime::draft_flares, true)
-            .filter(|_| !store.stage_holds_sound())
-        {
+        if let Some((doc, seq)) = store.staged(true).filter(|_| !store.stage_holds_sound()) {
             staged(&doc, seq);
         }
     });

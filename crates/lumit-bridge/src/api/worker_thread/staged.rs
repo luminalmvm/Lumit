@@ -31,7 +31,7 @@ pub(super) fn render(
         Arc::clone(&project.store)
     };
     let opened = store.staging();
-    let Some((document, _seq)) = store.staged(crate::realtime::draft_flares, true) else {
+    let Some((document, _seq)) = store.staged(true) else {
         let prefix = state.prefix;
         let request = RenderCompRequest {
             comp,
@@ -61,13 +61,23 @@ pub(super) fn render(
     let turn = crate::lanes::Lanes::begin(&epochs.stops, PREVIEW_LANE, watch, settle);
     let out = publish_preview(state, stream, &comp, frame, scale, document);
     crate::lanes::Lanes::end(&epochs.stops, turn);
+    if let (Some(s), Some(opened)) = (state.sharpen.as_mut(), opened) {
+        s.staged_by(opened, store.revision());
+    }
     out
 }
 
-pub(super) fn playing(store: &DocumentStore) -> (Arc<Document>, u64) {
+pub(super) fn playing(store: &DocumentStore) -> (Arc<Document>, u64, u64, Arc<Document>) {
     let (committed, revision) = store.snapshot_and_revision();
-    match store.staged(crate::realtime::draft_flares, true) {
-        Some((document, seq)) => (document, revision ^ seq.rotate_left(32)),
-        None => (committed, revision),
+    match store.staged(true) {
+        Some((document, seq)) => {
+            let heard = if store.stage_holds_sound() {
+                committed
+            } else {
+                Arc::clone(&document)
+            };
+            (document, revision ^ seq.rotate_left(32), revision, heard)
+        }
+        None => (Arc::clone(&committed), revision, revision, committed),
     }
 }

@@ -11,8 +11,6 @@ const SLOTS: usize = 4;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
-pub type Fixup = fn(&mut Document);
-
 #[derive(Default)]
 pub(super) struct Staging {
     ended: AtomicBool,
@@ -153,7 +151,7 @@ impl DocumentStore {
         self.staging.stage.lock().as_ref().map(|s| s.opened)
     }
 
-    pub fn staged(&self, fixup: Fixup, may_copy: bool) -> Option<(Arc<Document>, u64)> {
+    pub fn staged(&self, may_copy: bool) -> Option<(Arc<Document>, u64)> {
         let (base, revision) = self.snapshot_and_revision();
         let (ops, seq) = {
             let mut guard = self.staging.stage.lock();
@@ -178,7 +176,6 @@ impl DocumentStore {
                     break;
                 }
                 slot.undo = replay(doc, &ops);
-                fixup(doc);
                 slot.seq = seq;
                 return Some((Arc::clone(&slot.doc), seq));
             }
@@ -192,7 +189,6 @@ impl DocumentStore {
         };
         let mut doc = Document::clone(&base);
         let undo = replay(&mut doc, &ops);
-        fixup(&mut doc);
         let doc = Arc::new(doc);
         let mut guard = self.staging.stage.lock();
         if let Some(stage) = guard.as_mut().filter(|s| Arc::ptr_eq(&s.ops, &ops)) {

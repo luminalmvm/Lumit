@@ -25,7 +25,7 @@ fn tick(store: &DocumentStore, ops: &[Op]) {
 }
 
 fn staged(store: &DocumentStore) -> Arc<Document> {
-    store.staged(|_| {}, true).expect("a stage is open").0
+    store.staged(true).expect("a stage is open").0
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn a_staged_edit_never_reaches_the_document_its_history_or_anyone_listening() {
     assert_eq!(*sent.lock(), 0);
 
     assert!(store.stage_end().is_some());
-    assert!(store.staged(|_| {}, true).is_none());
+    assert!(store.staged(true).is_none());
     assert_eq!(json(&store.snapshot()), before);
     assert_eq!(store.revision(), revision);
 
@@ -75,11 +75,9 @@ fn each_tick_replaces_the_last_whoever_holds_the_older_ones() {
     for i in 0..12 {
         let db = -f64::from(i);
         tick(&store, &[volume(comp, layer, db)]);
-        let (doc, _) = store.staged(|_| {}, i % 3 != 2).unwrap_or_else(|| {
+        let (doc, _) = store.staged(i % 3 != 2).unwrap_or_else(|| {
             held.clear();
-            store
-                .staged(|_| {}, true)
-                .expect("a copy when none is free")
+            store.staged(true).expect("a copy when none is free")
         });
         assert_eq!(volume_of(&doc, comp, layer), Animation::Static(db));
         if i % 2 == 0 {

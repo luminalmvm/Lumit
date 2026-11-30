@@ -18,6 +18,7 @@ pub(crate) struct Sharpen {
     comp: CompositionReference,
     frame: u64,
     steps: Vec<(f32, Document, bool, Duration)>,
+    stage: Option<(u64, u64)>,
 }
 
 #[frb(ignore)]
@@ -47,6 +48,7 @@ pub(super) fn after_coarse(
         comp: comp.clone(),
         frame,
         steps,
+        stage: None,
     });
 }
 
@@ -76,7 +78,7 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     let Some(mut s) = state.sharpen.take() else {
         return false;
     };
-    if s.steps.is_empty() {
+    if s.steps.is_empty() || s.stage.is_some_and(|at| !still_staged(state, at)) {
         return false;
     }
     let step = s.steps.remove(0);
@@ -120,9 +122,23 @@ pub(super) fn has_flare(document: &lumit_core::model::Document) -> bool {
     })
 }
 
+fn still_staged(state: &WorkerState, (opened, revision): (u64, u64)) -> bool {
+    let Ok(project) = state.project.state() else {
+        return false;
+    };
+    let Ok(project) = project.read() else {
+        return false;
+    };
+    project.store.staging() == Some(opened) && project.store.revision() == revision
+}
+
 impl Sharpen {
     pub(super) fn view(&self) -> u32 {
         self.view
+    }
+
+    pub(super) fn staged_by(&mut self, opened: u64, revision: u64) {
+        self.stage = Some((opened, revision));
     }
 }
 

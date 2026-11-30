@@ -10281,7 +10281,7 @@ fn a_staged_bridge_edit_is_shown_but_never_committed_journalled_or_dirty() {
         .expect("read")
         .store
         .clone();
-    let (staged, _) = store.staged(|_| {}, true).expect("a stage is open");
+    let (staged, _) = store.staged(true).expect("a stage is open");
     let volume = staged
         .comp(layer.comp_id)
         .and_then(|c| c.layers.iter().find(|l| l.id == layer.layer_id))
@@ -10292,7 +10292,7 @@ fn a_staged_bridge_edit_is_shown_but_never_committed_journalled_or_dirty() {
     assert_eq!(project.history_entries().expect("history"), history);
 
     project.stage_end().expect("end");
-    assert!(store.staged(|_| {}, true).is_none());
+    assert!(store.staged(true).is_none());
     assert_eq!(layer.get_volume_db().expect("volume"), before);
     layer
         .set_volume_db(BridgeScalar::Static(-9.0))

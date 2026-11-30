@@ -2227,6 +2227,7 @@ struct Playback {
     /// The document revision the ring and the sound were made from. An edit
     /// moves the store's past it, which is how the run hears about one.
     revision: u64,
+    heard: u64,
     /// Recent render costs, sizing the ring (`capacity()`).
     costs: crate::playback::CostWindow,
     /// The highest frame whose source decodes have been posted to the
@@ -3790,7 +3791,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             };
             std::sync::Arc::clone(&document.store)
         };
-        let (document, revision) = staged::playing(&store);
+        let (document, revision, committed, heard) = staged::playing(&store);
         // An edit landed while the run was going. The frames banked ahead
         // were made from the document as it was, so all but the one about to
         // go out are made again: the edit is on screen a frame later, not a
@@ -3805,7 +3806,10 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 playback.next = stale;
                 playback.ended = false;
             }
-            refresh_audio(playback, &document);
+            if committed != playback.heard {
+                playback.heard = committed;
+                refresh_audio(playback, &heard);
+            }
         }
         if playback.has_more() {
             // Playback shows what the Viewer shows: with the chip on, the run
@@ -4400,6 +4404,7 @@ fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), Bridg
         next_present_due: state.present_due.take(),
         ring: std::collections::VecDeque::new(),
         revision,
+        heard: revision,
         costs: crate::playback::CostWindow::default(),
         prefetched_to: None,
         cut_ahead_to: None,
@@ -6138,6 +6143,7 @@ mod tests {
             next_present_due: None,
             ring: std::collections::VecDeque::new(),
             revision: 0,
+            heard: 0,
             costs: crate::playback::CostWindow::default(),
             prefetched_to: None,
             cut_ahead_to: None,
