@@ -2964,14 +2964,14 @@ impl WorkerSender {
             DrainClass::PictureNewestWins(lane) => Some(lane),
             _ => None,
         };
+        if let Some(lane) = lane {
+            self.epochs.lane(lane).bump();
+        }
         // Sent first, so a render that sees the turn finds the request queued.
         self.tx.send(request).map_err(|_| WorkerGone)?;
         #[cfg(target_arch = "wasm32")]
         crate::turns::wake();
         self.epochs.any.bump();
-        if let Some(lane) = lane {
-            self.epochs.lane(lane).bump();
-        }
         Ok(())
     }
 }
