@@ -102,6 +102,29 @@ void main() {
       }
     });
 
+    test('waveform zoom makes quiet material taller without showing clipping',
+        () {
+      List<_Stroke> draw(int zoom) => strokes(
+            WaveformPainter(
+              peaks: peaks(
+                  start: 0, end: 1, bands: 1, values: [-0.25, 0.25, 0.1]),
+              originSeconds: 0,
+              secondsPerPixel: 1 / 32,
+              left: 0,
+              right: 32,
+              colours: colours,
+              full: const Color(0xffff0000),
+              style: WaveformStyle(amplitudeZoom: zoom),
+            ),
+            const Size(32, 32),
+          );
+      double height(List<_Stroke> lines) =>
+          lines.map((line) => (line.a.dy - line.b.dy).abs()).reduce(math.max);
+      final zoomed = draw(8);
+      expect(height(zoomed), greaterThan(height(draw(1))));
+      expect(zoomed.every((line) => sameHue(line.colour, colours.rest)), isTrue);
+    });
+
     /// The stack is drawn *through* the wave, not beside it: every band shares
     /// one lane, so what you read is one silhouette with its inside showing
     /// rather than three small waveforms boxed into thirds.

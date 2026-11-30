@@ -506,6 +506,8 @@ class InterfaceSettings {
   bool waveformsFromBottom;
 
   WaveformScale waveformScale;
+  static const cutWaveformZoomLevels = [1, 2, 4, 8];
+  int cutWaveformZoom;
 
   /// Whether the Viewer bar carries its tone map button.
   ///
@@ -708,6 +710,7 @@ class InterfaceSettings {
     this.reduceTransparency = false,
     this.waveformsFromBottom = false,
     this.waveformScale = WaveformScale.squareRoot,
+    this.cutWaveformZoom = 1,
     this.showToneMap = false,
     this.viewerGuidesLocked = false,
     this.alignToFirstPicked = false,
@@ -783,6 +786,7 @@ class InterfaceSettings {
         'reduce_transparency': reduceTransparency,
         'waveforms_from_bottom': waveformsFromBottom,
         'waveform_scale': waveformScale.name,
+        'cut_waveform_zoom': cutWaveformZoom,
         'show_tone_map': showToneMap,
         'viewer_guides_locked': viewerGuidesLocked,
         'align_to_first_picked': alignToFirstPicked,
@@ -904,6 +908,8 @@ class InterfaceSettings {
         waveformScale: WaveformScale.values.firstWhere(
             (s) => s.name == j['waveform_scale'],
             orElse: () => WaveformScale.squareRoot),
+        cutWaveformZoom: cutWaveformZoomLevels.firstWhere(
+            (zoom) => zoom == j['cut_waveform_zoom'], orElse: () => 1),
         // Absent means off: hidden is the new default, and a settings file
         // written before this field existed adopts it — a comp that stored an
         // engaged tone map is disengaged with it rather than left stranded.

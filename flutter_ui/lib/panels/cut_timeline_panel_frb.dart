@@ -4835,9 +4835,37 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             onZoomDragEnd: _zoomDragEnd,
             perFrame: axis.perFrame,
             fps: fps,
+            viewButtons: [_waveformZoomControl(ui)],
           ),
         ],
       );
+
+  FoldItem _waveformZoomControl(LumitUiState ui) {
+    const levels = InterfaceSettings.cutWaveformZoomLevels;
+    final settings = ui.workspace.interface;
+    void setZoom(int zoom) {
+      settings.cutWaveformZoom = zoom;
+      ui.workspace.settingsChanged();
+    }
+
+    return FoldItem(
+      label: l10n.cutWaveformZoom,
+      onPressed: () => setZoom(
+        levels[(levels.indexOf(settings.cutWaveformZoom) + 1) % levels.length],
+      ),
+      child: LumitTooltip(
+        message: l10n.cutWaveformZoom,
+        child: BareDropdown<int>(
+          key: const ValueKey('ctl-waveform-zoom'),
+          dense: true,
+          value: settings.cutWaveformZoom,
+          options: levels,
+          label: (zoom) => l10n.cutWaveformZoomValue(zoom),
+          onChanged: setZoom,
+        ),
+      ),
+    );
+  }
 
   /// One picture track's speed lines. A clip shows its line while the Speed
   /// switch is on, and always once it has been retimed, so a ramp is never
@@ -4906,6 +4934,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       multiwave: _multiwave,
       scale: ui.workspace.interface.waveformScale,
       fromBottom: ui.workspace.interface.waveformsFromBottom,
+      amplitudeZoom: ui.workspace.interface.cutWaveformZoom,
     );
     final repaint =
         Listenable.merge(

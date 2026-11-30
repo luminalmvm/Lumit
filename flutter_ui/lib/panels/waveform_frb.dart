@@ -225,11 +225,13 @@ class WaveformStyle {
   /// reaches into; the square root and decibels lift the quiet end. The sign
   /// rides through, so a centred wave still swings both ways.
   final WaveformScale scale;
+  final int amplitudeZoom;
 
   const WaveformStyle({
     this.multiwave = true,
     this.fromBottom = false,
     this.scale = WaveformScale.linear,
+    this.amplitudeZoom = 1,
   });
 
   /// What the peaks are fetched for. Only [multiwave] reaches the engine —
@@ -242,10 +244,11 @@ class WaveformStyle {
       other is WaveformStyle &&
       other.multiwave == multiwave &&
       other.fromBottom == fromBottom &&
-      other.scale == scale;
+      other.scale == scale &&
+      other.amplitudeZoom == amplitudeZoom;
 
   @override
-  int get hashCode => Object.hash(multiwave, fromBottom, scale);
+  int get hashCode => Object.hash(multiwave, fromBottom, scale, amplitudeZoom);
 }
 
 /// The waveform of one span of audio, drawn a pixel column at a time.
@@ -413,6 +416,7 @@ class WaveformPainter extends CustomPainter {
     final span = held.endSeconds - held.startSeconds;
     final curved = style.scale;
     final gain = gainDb == 0 ? 1.0 : math.pow(10, gainDb / 20).toDouble();
+    final zoom = style.amplitudeZoom;
     // Every column of a band goes into one list and is drawn in one call.
     // A line at a time is a draw call per column per band, and a lane is a
     // couple of thousand columns wide: ten stacked lanes came to sixty
@@ -452,10 +456,10 @@ class WaveformPainter extends CustomPainter {
         if (base + 2 >= held.values.length) continue;
         final rawLo = held.values[base] * gain;
         final rawHi = held.values[base + 1] * gain;
-        final lo = _level(rawLo.clamp(-1.0, 1.0), curved);
-        final hi = _level(rawHi.clamp(-1.0, 1.0), curved);
-        final rms =
-            _level((held.values[base + 2] * gain).clamp(0.0, 1.0), curved);
+        final lo = _level((rawLo * zoom).clamp(-1.0, 1.0), curved);
+        final hi = _level((rawHi * zoom).clamp(-1.0, 1.0), curved);
+        final rms = _level(
+            (held.values[base + 2] * gain * zoom).clamp(0.0, 1.0), curved);
         if (lo == 0 && hi == 0 && rms == 0) continue;
         // A column that reaches full scale once gained is drawn whole in
         // [full], the error colour its callers pass, core and all.
@@ -553,7 +557,8 @@ class WaveformPainter extends CustomPainter {
       var k = 0;
       for (var i = first; i <= last; i++) {
         final raw = samples.values[c * n + i] * gain;
-        final h = _level(raw.clamp(-1.0, 1.0), style.scale);
+        final h = _level(
+            (raw * style.amplitudeZoom).clamp(-1.0, 1.0), style.scale);
         final x =
             (samples.startSeconds + i * step - originSeconds) / secondsPerPixel;
         final y = style.fromBottom ? baseline - h.abs() * reach : baseline - h * reach;
