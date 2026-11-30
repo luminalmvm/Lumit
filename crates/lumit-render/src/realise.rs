@@ -638,6 +638,7 @@ impl Realiser<'_> {
                         roto: &roto,
                         planes: &planes,
                         late: None,
+                        neighbour: None,
                     };
                     // The graphs the referenced layer's own Node graph
                     // effects apply, at the raster its stack runs on.
@@ -1441,8 +1442,14 @@ impl Realiser<'_> {
             // below-stack was built again at each neighbour time; realise it
             // and measure between the two here, where both are textures.
             // Empty unless one of those effects is live.
-            let (flow_neighbours, flow) =
-                self.measure_below_flow(l, &fx_input, width, height, background);
+            let one_by_one = neighbour_textures::one_at_a_time(l);
+            let rebuild =
+                |offset: i32| self.rebuilt_neighbour(l, offset, (width, height), background);
+            let (flow_neighbours, flow) = if one_by_one {
+                (Vec::new(), Vec::new())
+            } else {
+                self.measure_below_flow(l, &fx_input, width, height, background)
+            };
             // A Node graph effect on an adjustment layer applies to the
             // composite below, which is the picture it is handed - so the
             // closures are built here exactly as they are for a layer's own
@@ -1475,6 +1482,8 @@ impl Realiser<'_> {
                     late: Some(&|slot: usize, points: usize| {
                         self.late_clones(l.dof_inputs.get(slot), points, tw, th, l.natural_size)
                     }),
+                    neighbour: one_by_one
+                        .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,
@@ -1842,6 +1851,7 @@ impl Realiser<'_> {
                 roto: &roto,
                 planes: &planes,
                 late: None,
+                neighbour: None,
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.

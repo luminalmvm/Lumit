@@ -632,6 +632,7 @@ pub struct Side<'a> {
     /// layer-input slots it is and how many points the op's stream holds, it
     /// answers the rendered list. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
+    pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
 }
 
 impl Side<'static> {
@@ -639,6 +640,7 @@ impl Side<'static> {
         roto: &[],
         planes: &[],
         late: None,
+        neighbour: None,
     };
 }
 
@@ -855,7 +857,7 @@ pub fn run_ops(
                 h,
                 subs_before,
                 ops,
-                !neighbours.is_empty(),
+                !neighbours.is_empty() || side.neighbour.is_some(),
                 tables,
                 layer_inputs,
                 flare_lens,
@@ -1400,7 +1402,9 @@ pub fn run_ops(
                     flare_i += 1;
                     AuxData::LensFile(lens)
                 }
-                AuxKind::Neighbours => AuxData::Neighbours(neighbours),
+                AuxKind::Neighbours => side
+                    .neighbour
+                    .map_or(AuxData::Neighbours(neighbours), AuxData::Fetch),
                 // Which measurement this op reads is the effect's own, from the
                 // one table in lumit-core that the decode worker also asks -
                 // so the field an effect is handed is the one it asked

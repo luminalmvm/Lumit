@@ -113,7 +113,8 @@ One component owns memory. `lumit-budget` is the ledger.
   take turns: a frame that does not fit waits while another renderer draws, and an export
   also waits while the others give memory back.
 - A frame's estimate counts its heaviest Precomp and the neighbour frames a temporal effect
-  holds. What a frame takes beyond its estimate is kept free for the next one.
+  holds. Echo reads its neighbours one at a time, so it holds one. What a frame takes beyond
+  its estimate is kept free for the next one.
 - Every frame-sized allocation registers its size, tier and owner. A request is granted or
   denied, and a deny starts the ladder.
 - Every queue is bounded.

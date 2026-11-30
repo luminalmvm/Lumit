@@ -23,6 +23,37 @@ use std::sync::{Arc, Weak};
 
 use lumit_core::fx::temporal::FlowWant;
 
+use crate::draw::{CompLayerDraw, DrawSource};
+use crate::gpufx::{AuxData, AuxKind, AuxSlot};
+
+impl AuxSlot<'_> {
+    pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
+        match self.data {
+            AuxData::Fetch(fetch) => fetch(offset),
+            _ => self
+                .neighbours()
+                .iter()
+                .find(|(o, _)| *o == offset)
+                .map(|(_, t)| t.clone()),
+        }
+    }
+}
+
+pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
+    (!l.flow_below.is_empty() || !l.neighbours.is_empty())
+        && l.flow_below.iter().all(|n| n.3.is_none())
+        && l.fx.iter().all(|op| {
+            let name = op.def.schema().match_name;
+            name == "echo"
+                || crate::gpufx::gpu_effect(name).is_some_and(|g| {
+                    !matches!(
+                        g.aux(),
+                        AuxKind::Neighbours | AuxKind::FlowField | AuxKind::FlowFields
+                    )
+                })
+        })
+}
+
 impl super::Realiser<'_> {
     /// The motion from `now` to `then` as `want` asks for it: measured, or
     /// for Follow motion off one of no motion at full trust, which says only
@@ -68,6 +99,51 @@ impl super::Realiser<'_> {
                     .picture(&self.ctx, self.colour_config, pixels, read, &upload)
             }
             _ => upload(pixels, w, h),
+        }
+    }
+
+    pub(super) fn rebuilt_neighbour(
+        &self,
+        l: &CompLayerDraw,
+        offset: i32,
+        (width, height): (u32, u32),
+        background: [f64; 4],
+    ) -> Option<wgpu::Texture> {
+        let (_, draws, camera, _) = l.flow_below.iter().find(|n| n.0 == offset)?;
+        let then = self.realise(*camera, width, height, background, draws);
+        self.ctx.flush_paced();
+        Some(then)
+    }
+
+    pub(super) fn decoded_neighbour(
+        &self,
+        l: &CompLayerDraw,
+        offset: i32,
+    ) -> Option<wgpu::Texture> {
+        let n = l.neighbours.iter().find(|n| n.0 == offset)?;
+        let (format, colour_space) = match &l.source {
+            DrawSource::Pixels {
+                format,
+                colour_space,
+                ..
+            } => (*format, colour_space.clone()),
+            _ => (lumit_media::decode::PixelFormat::Srgb8, None),
+        };
+        let upload = |rgba: &[u8], nw, nh| self.upload_source(rgba, nw, nh, format, &colour_space);
+        match self.flow.map(|f| f.try_borrow_mut()) {
+            Some(Ok(mut kept)) => kept
+                .neighbours
+                .pictures(
+                    &self.ctx,
+                    self.colour_config,
+                    std::slice::from_ref(n),
+                    format,
+                    &colour_space,
+                    upload,
+                )
+                .pop()
+                .map(|(_, t)| t),
+            _ => Some(upload(&n.1, n.2, n.3)),
         }
     }
 

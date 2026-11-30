@@ -278,7 +278,18 @@ impl Realiser<'_> {
             // the nested picture was built again at each neighbour time, and
             // the pair is compared here. Every other kind takes the decoded
             // route below, unchanged.
+            let one_by_one = super::neighbour_textures::one_at_a_time(l);
+            let fetch = |offset: i32| match &l.source {
+                DrawSource::Nested {
+                    width,
+                    height,
+                    background,
+                    ..
+                } => self.rebuilt_neighbour(l, offset, (*width, *height), *background),
+                _ => self.decoded_neighbour(l, offset),
+            };
             let (neighbours, flow) = match &l.source {
+                _ if one_by_one => (Vec::new(), Vec::new()),
                 DrawSource::Nested {
                     width,
                     height,
@@ -408,6 +419,7 @@ impl Realiser<'_> {
                 roto: &roto_mattes,
                 planes: &planes,
                 late: Some(&late),
+                neighbour: one_by_one.then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
             };
             crate::fxops::run_ops(
                 self.fx,

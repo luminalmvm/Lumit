@@ -126,7 +126,9 @@ impl Realiser<'_> {
         };
         let picture = lumit_gpu::composite::scaled_size(w, h, k);
         let picture = lumit_gpu::texture_bytes(self.ctx.working(), picture.0, picture.1);
-        let held = |n: usize, each: u64| (n as u64).saturating_mul(each);
+        let one_by_one = super::neighbour_textures::one_at_a_time(l);
+        let at_once = |n: usize| if one_by_one { n.min(1) } else { n };
+        let held = |n: usize, each: u64| (at_once(n) as u64).saturating_mul(each);
         let rebuilt = l
             .flow_below
             .iter()
@@ -137,6 +139,7 @@ impl Realiser<'_> {
         let decoded = l
             .neighbours
             .iter()
+            .take(at_once(usize::MAX))
             .map(|(_, _, nw, nh)| lumit_gpu::texture_bytes(self.ctx.working(), *nw, *nh))
             .sum::<u64>();
         let shutter = l.accumulation_below.as_ref().map_or(0, |ab| {

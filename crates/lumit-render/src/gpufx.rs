@@ -126,6 +126,7 @@ pub enum AuxData<'a> {
         neighbours: &'a [(i32, Tex)],
     },
     FlowFields(&'a [(i32, Tex)], &'a [(i32, Tex)]),
+    Fetch(&'a dyn Fn(i32) -> Option<Tex>),
 }
 
 impl<'a> AuxSlot<'a> {
@@ -3826,11 +3827,10 @@ impl GpuEffect for Echo {
         // the old arm called it: an offset with no frame simply contributes
         // nothing, so a layer at its first frame trails off rather than
         // flickering between an echoed and an un-echoed picture.
-        let by_offset: Vec<(i32, &Tex)> = aux.neighbours().iter().map(|(o, t)| (*o, t)).collect();
-        fx.echo(
+        fx.echo_fetching(
             ctx,
             tex,
-            &by_offset,
+            &|offset| aux.neighbour(offset),
             w,
             h,
             aux.matte(),
