@@ -3102,6 +3102,9 @@ fn build_viewer_renderer(
     // No renderer means no Viewer, but the editor itself stays usable — the
     // worker just stops instead of taking the process down with it.
     crate::framecache::real::note_floor();
+    if lumit_budget::machine().0 == 0 {
+        crate::framecache::governor::publish_machine();
+    }
     let mut renderer = match pool.parked.take() {
         Some(set) => HeadlessRenderer::reusing(set),
         None => {
