@@ -26,7 +26,7 @@ use lumit_fx_macros::Effect;
 /// architecture is what the engine binds to, and a second entry means a second
 /// tensor contract rather than a second download. A project saved when the
 /// entry was Depth Anything V2 Small reads as this one.
-pub const MODEL_OPTIONS: &[&str] = &["Depth Anything V3 Small"];
+pub const MODEL_OPTIONS: &[&str] = &["Depth Anything V3"];
 
 /// The catalogue id each [`MODEL_OPTIONS`] entry means, so the badge can name
 /// the pack that is missing.
