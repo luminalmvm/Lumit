@@ -682,6 +682,23 @@ pub struct SoundReader {
 }
 
 impl SoundReader {
+    /// Whether all selected streams have just one source channel, before the stereo mix.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn is_mono(&self) -> bool {
+        self.readers
+            .iter()
+            .all(|r| r.decoder.ch_layout.nb_channels == 1)
+    }
+
+    /// The duration advertised by the selected streams at the output rate.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn duration_hint(&self) -> Option<u64> {
+        self.readers
+            .iter()
+            .try_fold(0, |longest, r| Some(longest.max(r.total.or(r.hint)?)))
+    }
+
     /// Open `sound` for decoding at `target_rate`. A stream the file has not
     /// got is left out, as silence: a layer set to streams one and three of a
     /// file since swapped for one with two still plays the first. With none

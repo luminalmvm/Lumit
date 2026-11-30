@@ -5861,6 +5861,18 @@ impl LayerReference {
             // The streams this layer sounds are the ones its wave is of.
             let sound =
                 lumit_media::audio::SoundSource::streams_of(path, layer.audio_streams.places());
+            #[cfg(not(target_arch = "wasm32"))]
+            if !multiwave && end_seconds > start_seconds && buckets > 0 {
+                return Ok(crate::wave_tiles::read(
+                    &sound,
+                    start_seconds,
+                    end_seconds,
+                    buckets.min(MAX_PEAK_BUCKETS) as usize,
+                    false,
+                    |t| layer.source_time_at(t),
+                )
+                .unwrap_or_else(BridgeAudioPeaks::empty));
+            }
             let Some(pyramid) = crate::peaks::pyramid_for(&sound) else {
                 return Ok(BridgeAudioPeaks::empty());
             };

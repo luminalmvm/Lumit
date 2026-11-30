@@ -1579,6 +1579,38 @@ fn doc_of(
     (doc, composition)
 }
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+#[test]
+fn cut_waveform_places_a_one_sample_transient_on_the_trimmed_clip_clock() {
+    use lumit_core::sequence::{Clip, ClipSource};
+    use lumit_core::time::Rational;
+    use lumit_media::audio::SoundSource;
+    let rate = crate::peaks::PEAK_RATE;
+    let mut samples = vec![0_i16; rate as usize * 4];
+    // The transient sits exactly on a source-page boundary.
+    let impulse = 131_072;
+    samples[impulse] = 24_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transient.wav");
+    std::fs::write(&path, wav(rate, &samples)).unwrap();
+    let source = SoundSource::file(path);
+    let at = |s| Rational::new(s, i64::from(rate)).unwrap();
+    let clip = Clip::new(
+        ClipSource::Footage(Uuid::now_v7()),
+        at(impulse as i64 - 2),
+        at(impulse as i64 + 2),
+        at(48_000),
+        at(4),
+    );
+    let peaks = crate::wave_tiles::read(&source, 1.0, 1.0 + 4.0 / f64::from(rate), 4, true, |t| {
+        clip.held_source_time(t)
+    })
+    .unwrap();
+    assert_eq!((peaks.channels, peaks.buckets), (1, 4));
+    let loud: Vec<_> = peaks.values.chunks_exact(3).map(|p| p[1] > 0.1).collect();
+    assert_eq!(loud, [false, false, true, false]);
+}
+
 /// Sixteen-bit mono PCM, a tenth of a second of silence: enough of a file for
 /// a probe to find an audio stream in.
 #[cfg(feature = "media")]

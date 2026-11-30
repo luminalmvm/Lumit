@@ -321,6 +321,8 @@ pub(crate) fn spectrogram_for(
 /// when a project closes: the next project's files are different files, and a
 /// stale entry is memory held for nothing.
 pub(crate) fn clear() {
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    crate::wave_tiles::clear();
     #[cfg(feature = "media")]
     if let Ok(mut held) = cache().lock() {
         held.entries.clear();

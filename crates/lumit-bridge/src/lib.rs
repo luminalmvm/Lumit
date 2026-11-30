@@ -111,6 +111,8 @@ mod names;
 mod outlines;
 mod packing;
 mod peaks;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod wave_tiles;
 mod playback;
 mod presence;
 mod probe;

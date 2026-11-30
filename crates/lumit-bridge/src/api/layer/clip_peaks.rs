@@ -51,6 +51,16 @@ impl LayerReference {
             if end <= start {
                 return Ok(BridgeAudioPeaks::empty());
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            if !multiwave {
+                return Ok(
+                    crate::wave_tiles::read(&sound, start, end, buckets, stereo, |t| {
+                        clip.held_source_time(t)
+                    })
+                    .unwrap_or_else(BridgeAudioPeaks::empty),
+                );
+            }
+            #[cfg(target_arch = "wasm32")]
             if !multiwave && clip.constant_speed().is_some() {
                 if let Some(peaks) = fine_clip_peaks(&sound, clip, start, end, buckets, stereo) {
                     return Ok(peaks);
@@ -121,7 +131,7 @@ impl LayerReference {
 /// A short source window can be drawn from decoded samples even when the
 /// whole-file pyramid dropped its PCM. Bound the work independently of the
 /// file's length, and leave the wide views to the persistent pyramid.
-#[cfg(feature = "media")]
+#[cfg(all(feature = "media", target_arch = "wasm32"))]
 fn fine_clip_peaks(
     sound: &lumit_media::audio::SoundSource,
     clip: &lumit_core::sequence::Clip,
