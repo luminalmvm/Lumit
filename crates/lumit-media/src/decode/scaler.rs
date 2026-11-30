@@ -299,6 +299,9 @@ fn yuv_to_rgba(frame: &AVFrame, matrix: i32) -> Result<Option<Vec<u8>>, MediaErr
         #[allow(unsafe_code)]
         unsafe {
             match bytes {
+                1 if !alpha && across == 1 && w.is_multiple_of(8) => {
+                    frame.fill_subsampled_8bit(&mut rgba)
+                }
                 1 => frame.fill_avx2::<1>(&mut rgba)?,
                 _ => frame.fill_avx2::<2>(&mut rgba)?,
             }
@@ -335,6 +338,72 @@ impl Planes<'_> {
             .and_then(|p| p.get(..n.saturating_mul(B)))
             .map(|p| p.chunks_exact(B))
             .ok_or_else(|| MediaError::Ffmpeg("YUV plane shorter than its rows".into()))
+    }
+
+    /// Eight output pixels share four chroma samples in planar 4:2:0 and
+    /// 4:2:2. Interleave their RGB codes in registers, avoiding six scratch
+    /// rows and a second pass over every chroma row.
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    fn fill_subsampled_8bit(&self, rgba: &mut [u8]) {
+        use std::arch::x86_64::*;
+        let m = &self.m;
+        let ky = _mm256_set1_epi32(m.ky);
+        let oy = _mm256_set1_epi32(m.oy);
+        let grey = _mm256_set1_epi32(m.grey);
+        let rv = _mm256_set1_epi32(m.rv);
+        let gu = _mm256_set1_epi32(m.gu);
+        let gv = _mm256_set1_epi32(m.gv);
+        let bu = _mm256_set1_epi32(m.bu);
+        let zero = _mm256_setzero_si256();
+        let limit = _mm256_set1_epi32(255);
+        let alpha = _mm256_set1_epi32(-16777216);
+        let chroma = |four: [u8; 4]| {
+            let bytes = _mm_cvtsi32_si128(i32::from_ne_bytes(four));
+            _mm256_sub_epi32(_mm256_cvtepu8_epi32(_mm_unpacklo_epi8(bytes, bytes)), grey)
+        };
+        let code = |v| _mm256_min_epi32(limit, _mm256_max_epi32(zero, _mm256_srai_epi32::<16>(v)));
+        // Plane lengths and positive strides were checked by yuv_to_rgba.
+        for (row, dst) in rgba.chunks_exact_mut(self.w * 4).enumerate() {
+            let y = &self.planes[0][row * self.strides[0]..][..self.w];
+            let sub = row >> self.down;
+            let u = &self.planes[1][sub * self.strides[1]..][..self.cw];
+            let v = &self.planes[2][sub * self.strides[2]..][..self.cw];
+            for (((dst, y), u), v) in dst
+                .as_chunks_mut::<32>()
+                .0
+                .iter_mut()
+                .zip(y.as_chunks::<8>().0)
+                .zip(u.as_chunks::<4>().0)
+                .zip(v.as_chunks::<4>().0)
+            {
+                let luma = _mm256_cvtepu8_epi32(_mm_cvtsi64_si128(i64::from_ne_bytes(*y)));
+                let l = _mm256_add_epi32(_mm256_mullo_epi32(luma, ky), oy);
+                let u = chroma(*u);
+                let v = chroma(*v);
+                let red = code(_mm256_add_epi32(l, _mm256_mullo_epi32(v, rv)));
+                let green = code(_mm256_add_epi32(
+                    l,
+                    _mm256_add_epi32(_mm256_mullo_epi32(u, gu), _mm256_mullo_epi32(v, gv)),
+                ));
+                let blue = code(_mm256_add_epi32(l, _mm256_mullo_epi32(u, bu)));
+                let pixel = _mm256_or_si256(
+                    alpha,
+                    _mm256_or_si256(
+                        red,
+                        _mm256_or_si256(
+                            _mm256_slli_epi32::<8>(green),
+                            _mm256_slli_epi32::<16>(blue),
+                        ),
+                    ),
+                );
+                // SAFETY: dst is one complete 32-byte group; the store is unaligned.
+                #[allow(unsafe_code)]
+                unsafe {
+                    _mm256_storeu_si256(dst.as_mut_ptr().cast(), pixel);
+                }
+            }
+        }
     }
 
     /// Integer sums, so the AVX2 build gives the same codes in half the time.
@@ -459,6 +528,40 @@ impl Matrix {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn vector_conversion_matches_scalar_with_padded_and_subsampled_rows() {
+        if !std::arch::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let bytes: Vec<u8> = (0..4096).map(|i| (i * 73 + i / 17) as u8).collect();
+        for down in [0, 1] {
+            for full in [false, true] {
+                for matrix in [ffi::SWS_CS_ITU709, ffi::SWS_CS_ITU601, ffi::SWS_CS_BT2020] {
+                    let planes = Planes {
+                        planes: [&bytes, &bytes[43..], &bytes[271..], &[]],
+                        strides: [79, 45, 50, 0],
+                        w: 72,
+                        cw: 36,
+                        down,
+                        across: 1,
+                        alpha: false,
+                        m: Matrix::new(matrix as i32, full, 1),
+                    };
+                    let mut expected = vec![0; 72 * 9 * 4];
+                    let mut actual = expected.clone();
+                    planes.fill::<1>(&mut expected).unwrap();
+                    // SAFETY: the AVX2 feature was checked at entry.
+                    #[allow(unsafe_code)]
+                    unsafe {
+                        planes.fill_subsampled_8bit(&mut actual);
+                    }
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
+    }
 
     #[test]
     fn yuv_rounds_to_the_nearest_code() {
