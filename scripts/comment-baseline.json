@@ -1122,7 +1122,7 @@
   "crates/lumit-gpu/src/fx_volumetric.wgsl": 100,
   "crates/lumit-gpu/src/fx_warp.wgsl": 36,
   "crates/lumit-gpu/src/fx_wavewarp.wgsl": 39,
-  "crates/lumit-gpu/src/lib.rs": 1159,
+  "crates/lumit-gpu/src/lib.rs": 1158,
   "crates/lumit-gpu/src/light_core.wgsl": 26,
   "crates/lumit-gpu/src/mesh.rs": 73,
   "crates/lumit-gpu/src/mesh.wgsl": 110,

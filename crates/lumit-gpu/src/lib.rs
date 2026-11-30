@@ -681,8 +681,7 @@ impl GpuContext {
         }
     }
 
-    /// [`Self::from_parts`] over the same device as `other`, **on `other`'s
-    /// ledger**.
+    /// [`Self::from_parts`] over the same device as `other`, **on `other`'s ledger and gate**.
     ///
     /// # In plain terms
     ///
@@ -700,6 +699,7 @@ impl GpuContext {
     pub fn sharing(other: &Self) -> Self {
         Self {
             ledger: std::sync::Arc::clone(&other.ledger),
+            over_budget: std::sync::Arc::clone(&other.over_budget),
             ..Self::from_parts(other.device.clone(), other.queue.clone())
         }
     }
