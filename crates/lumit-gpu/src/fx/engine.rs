@@ -804,6 +804,7 @@ impl FxEngine {
             ocio: ocio.wait(),
             custom_shader: super::custom_shader::CustomShaderPipelines::new(ctx),
             lens_blur: Default::default(),
+            lens_blur_bakes: Default::default(),
             lens_dirt: Default::default(),
             holographic_foil: Default::default(),
             light_rays: Default::default(),

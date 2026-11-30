@@ -2799,7 +2799,7 @@ impl GpuEffect for DofPro {
                     0
                 },
             },
-            &move || {
+            &(std::sync::Arc::new(move || {
                 let b = lens_blur::bake(&optics, text.as_deref())?;
                 Some(lumit_gpu::fx::lens_blur::LensBlurBakeData {
                     kernels: b.kernels,
@@ -2812,7 +2812,7 @@ impl GpuEffect for DofPro {
                     azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
                     kernel_res: lens_blur::KERNEL_RES as u32,
                 })
-            },
+            }) as lumit_gpu::fx::lens_blur::LensBlurBake),
             &move || {
                 let r = lens_blur::ray_lens(&optics, ray_text.as_deref())?;
                 Some(lumit_gpu::fx::lens_blur::RayLensData {

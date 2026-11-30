@@ -80,6 +80,8 @@ pub struct RayLensData {
     pub glass: Vec<f32>,
 }
 
+pub type LensBlurBake = Arc<dyn Fn() -> Option<LensBlurBakeData> + Send + Sync>;
+
 pub struct LensBlurBakeData {
     pub kernels: Vec<[f32; 3]>,
     pub span_mm: Vec<f32>,
@@ -246,17 +248,38 @@ impl LensBlurFx {
         &self,
         ctx: &GpuContext,
         key: u64,
-        bake: &dyn Fn() -> Option<LensBlurBakeData>,
+        bake: &LensBlurBake,
+        aside: &super::bake_aside::Aside<LensBlurBakeData>,
     ) -> Option<Arc<GpuBake>> {
+        for (landed, data) in aside.take_landed() {
+            let _ = self.upload(ctx, landed, &data);
+        }
         if let Ok(mut cache) = self.cache.lock() {
             if let Some(i) = cache.iter().position(|(k, _)| *k == key) {
                 let hit = cache.remove(i);
                 let out = hit.1.clone();
                 cache.push(hit);
+                aside.drew(key);
                 return Some(out);
             }
         }
-        let data = bake()?;
+        if aside.refused(key) {
+            return None;
+        }
+        if aside.deferred() && aside.queued(key, bake, "lumit-lens-blur-bake") {
+            let previous = aside.stand_in()?;
+            let cache = self.cache.lock().ok()?;
+            return cache
+                .iter()
+                .find(|(k, _)| *k == previous)
+                .map(|(_, b)| b.clone());
+        }
+        let out = self.upload(ctx, key, &bake()?)?;
+        aside.drew(key);
+        Some(out)
+    }
+
+    fn upload(&self, ctx: &GpuContext, key: u64, data: &LensBlurBakeData) -> Option<Arc<GpuBake>> {
         let slices = data.span_mm.len() as u32;
         let k = data.kernel_res;
         if slices == 0 || k == 0 || data.kernels.len() != (slices * k * k) as usize {
@@ -438,12 +461,12 @@ impl FxEngine {
         h: u32,
         depth: Option<&wgpu::Texture>,
         op: &LensBlurOp,
-        bake: &dyn Fn() -> Option<LensBlurBakeData>,
+        bake: &LensBlurBake,
         ray_lens: &dyn Fn() -> Option<RayLensData>,
         scene: Option<&SceneLayers>,
     ) -> wgpu::Texture {
         let fx = self.lens_blur.get_or_init(|| LensBlurFx::new(ctx));
-        let Some(b) = fx.baked(ctx, op.bake_key, bake) else {
+        let Some(b) = fx.baked(ctx, op.bake_key, bake, &self.lens_blur_bakes) else {
             return src.clone();
         };
         use wgpu::util::DeviceExt;

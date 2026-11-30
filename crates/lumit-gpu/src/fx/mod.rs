@@ -11,6 +11,7 @@
 use crate::GpuContext;
 
 pub mod audio_spectrum;
+mod bake_aside;
 pub mod blur;
 pub mod colour;
 pub mod common;
@@ -366,6 +367,7 @@ pub struct FxEngine {
     /// lock is held across a dispatch, and dropped with the engine.
     kept: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>>,
     lens_blur: lens_blur::LazyLensBlur,
+    lens_blur_bakes: bake_aside::Aside<lens_blur::LensBlurBakeData>,
     lens_dirt: lens_dirt::LazyLensDirt,
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
@@ -432,6 +434,9 @@ impl FxEngine {
     /// yet, no flare) instead of stopping for half a second of optics.
     pub fn set_deferred_flare_bakes(&self, deferred: bool) {
         self.lens_flare.set_deferred(deferred);
+        self.lens_blur_bakes
+            .deferred
+            .store(deferred, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Forget everything this engine remembers between frames — flare bakes,
@@ -439,6 +444,7 @@ impl FxEngine {
     /// ([`crate::SharedGpu`]) gives the next renderer what a new engine would.
     pub fn reset(&self) {
         self.lens_flare.reset();
+        self.lens_blur_bakes.reset();
         self.custom_shader.reset();
     }
 
@@ -452,6 +458,7 @@ impl FxEngine {
         self.lens_flare
             .ready()
             .is_some_and(lens_flare::LensFlareFx::bake_pending)
+            || self.lens_blur_bakes.pending()
     }
 
     /// A number that moves whenever a flare bake is queued or lands.
@@ -466,9 +473,16 @@ impl FxEngine {
     pub fn flare_bake_generation(&self) -> u64 {
         // Zero until the flare engine exists, and honestly so: a bake cannot
         // have been queued or landed before there is one.
-        self.lens_flare.ready().map_or(0, |lf| {
-            lf.generation.load(std::sync::atomic::Ordering::Relaxed)
-        })
+        self.lens_flare
+            .ready()
+            .map_or(0, |lf| {
+                lf.generation.load(std::sync::atomic::Ordering::Relaxed)
+            })
+            .wrapping_add(
+                self.lens_blur_bakes
+                    .generation
+                    .load(std::sync::atomic::Ordering::Relaxed),
+            )
     }
 
     /// How many times a frame has drawn a lens flare with **other** optics
@@ -488,9 +502,16 @@ impl FxEngine {
     /// noticing that a bake has landed and the picture is worth making again.
     #[must_use]
     pub fn flare_substitutions(&self) -> u64 {
-        self.lens_flare.ready().map_or(0, |lf| {
-            lf.substitutions.load(std::sync::atomic::Ordering::Relaxed)
-        })
+        self.lens_flare
+            .ready()
+            .map_or(0, |lf| {
+                lf.substitutions.load(std::sync::atomic::Ordering::Relaxed)
+            })
+            .wrapping_add(
+                self.lens_blur_bakes
+                    .substitutions
+                    .load(std::sync::atomic::Ordering::Relaxed),
+            )
     }
 
     /// Start making a lens's bake now, before any frame asks to draw it.

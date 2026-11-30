@@ -262,7 +262,7 @@ pub struct LensFlareFx {
     /// until the first deferred miss, and never built at all on an engine
     /// whose bakes must be exact — the exporter's (see
     /// [`FxEngine::set_deferred_flare_bakes`]).
-    baker: OnceLock<Option<Baker>>,
+    baker: OnceLock<Option<Baker<FlareBakeData>>>,
     /// Whether a miss may render the previous lens while the bake is made
     /// beside the frame. Off by default: an engine that has not been told
     /// otherwise bakes inside the frame exactly as it did before, so a path
@@ -299,25 +299,25 @@ pub struct LensFlareFx {
     pub(super) substitutions: AtomicU64,
 }
 
-struct Baker {
-    jobs: Sender<BakeJob>,
-    done: Mutex<Receiver<(u64, Option<FlareBakeData>)>>,
+pub(super) struct Baker<D> {
+    pub(super) jobs: Sender<BakeJob<D>>,
+    pub(super) done: Mutex<Receiver<(u64, Option<D>)>>,
 }
 
-struct BakeJob {
-    key: u64,
-    bake: FlareBake,
+pub(super) struct BakeJob<D> {
+    pub(super) key: u64,
+    pub(super) bake: Arc<dyn Fn() -> D + Send + Sync>,
 }
 
-impl Baker {
+impl<D: Send + 'static> Baker<D> {
     /// Start the bake thread, or answer `None` on a machine that will not give
     /// us one — where every miss then bakes inside the frame, which is what it
     /// did before this existed.
-    fn start() -> Option<Baker> {
-        let (jobs, queue) = channel::<BakeJob>();
-        let (finished, done) = channel::<(u64, Option<FlareBakeData>)>();
+    pub(super) fn start(name: &str) -> Option<Baker<D>> {
+        let (jobs, queue) = channel::<BakeJob<D>>();
+        let (finished, done) = channel::<(u64, Option<D>)>();
         std::thread::Builder::new()
-            .name("lumit-flare-bake".into())
+            .name(name.into())
             .spawn(move || Self::run(&queue, &finished))
             .ok()
             .map(|_| Baker {
@@ -334,11 +334,11 @@ impl Baker {
     /// has already moved past. Dragging the f-stop slider queues a key a tick,
     /// and only the last of them is worth half a second of optics; the rest
     /// are dropped before they start.
-    fn run(queue: &Receiver<BakeJob>, finished: &Sender<(u64, Option<FlareBakeData>)>) {
+    fn run(queue: &Receiver<BakeJob<D>>, finished: &Sender<(u64, Option<D>)>) {
         while let Ok(job) = queue.recv() {
             // Everything else already waiting, so the newest is known before
             // anything is baked.
-            let mut pending: Vec<BakeJob> = vec![job];
+            let mut pending: Vec<BakeJob<D>> = vec![job];
             while let Ok(next) = queue.try_recv() {
                 pending.push(next);
             }
@@ -1141,7 +1141,7 @@ impl LensFlareFx {
         }
         let queued = self
             .baker
-            .get_or_init(Baker::start)
+            .get_or_init(|| Baker::start("lumit-flare-bake"))
             .as_ref()
             .is_some_and(|baker| {
                 baker
