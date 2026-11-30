@@ -43,6 +43,7 @@ use uuid::Uuid;
 
 mod budget;
 mod crop;
+mod export_reads;
 mod faults;
 mod reuse;
 mod routes;
@@ -1719,58 +1720,6 @@ impl HeadlessRenderer {
             .map_err(|e| format!("headless preview: {e}"));
         self.spare_readback = pending.into_spare(&self.gpu);
         bytes
-    }
-
-    /// [`Self::render_preview`] at sixteen bits a channel: the same walk, the
-    /// same colour, read back as `0..=65535` codes instead of bytes — what a
-    /// sixteen-bit export packs (docs/06 §7.4).
-    ///
-    /// No `scale`: the only caller is the export, which always wants the comp's
-    /// own raster and does its own crop and letterbox afterwards.
-    pub fn render_preview16(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-    ) -> Result<(Vec<u16>, u32, u32), String> {
-        let (shown, cw, ch) =
-            self.preview_display_texture_fmt(doc, comp_id, frame, quality, Present::Rgba16)?;
-        let Some(parts) = self.parts.as_ref() else {
-            return Err("headless preview: renderer is unavailable after an earlier fault".into());
-        };
-        parts
-            .colour
-            .readback16(&self.gpu, &shown)
-            .map(|px| (px, cw, ch))
-            .map_err(|e| format!("headless preview: {e}"))
-    }
-
-    /// The composite as **scene-linear floats**, four per pixel — what an
-    /// OpenEXR export writes (docs/06 §7.4a).
-    ///
-    /// Not a display: no view transform, no encoding curve, no clamp. A value
-    /// four times white comes back as four, which is the whole reason the
-    /// format is worth writing. A `quality` below full composites smaller,
-    /// and the size returned is the picture's own.
-    pub fn render_preview_linear(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-    ) -> Result<(Vec<f32>, u32, u32), String> {
-        let (shown, _, _) =
-            self.preview_display_texture_fmt(doc, comp_id, frame, quality, Present::LinearF32)?;
-        let Some(parts) = self.parts.as_ref() else {
-            return Err("headless preview: renderer is unavailable after an earlier fault".into());
-        };
-        let (w, h) = (shown.width(), shown.height());
-        parts
-            .colour
-            .readback_linear_f32(&self.gpu, &shown)
-            .map(|px| (px, w, h))
-            .map_err(|e| format!("headless preview: {e}"))
     }
 
     /// Fail a frame rather than stand the built-in engine in when a layer's
