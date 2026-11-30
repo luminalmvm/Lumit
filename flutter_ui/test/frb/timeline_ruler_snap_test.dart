@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
+import 'package:lumit_flutter/panels/timeline_snap.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -83,6 +84,53 @@ void main() {
       }
       return gesture;
     }
+
+    testWidgets('a Cut ruler drag only catches after crossing a target',
+        (tester) async {
+      final p = withComp();
+      final axis = TimelineAxis(frames: 60, width: 660);
+      await tester.pumpWidget(hostPanel(
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: axis.width,
+            child: TimelineRuler(
+              comp: p.comp,
+              axis: axis,
+              fps: 30,
+              height: 40,
+              latchPlayhead: true,
+              snapTargets: const [SnapTarget(20, SnapKind.editPoint)],
+              onSeek: (frame) => p.uiState.playheadFrame.value = frame,
+            ),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(680, 200),
+      ));
+      final ruler = tester.getTopLeft(find.byKey(const ValueKey('tl-ruler')));
+      Offset at(double frame) => ruler + Offset(axis.xOf(frame), 10);
+      final caught = find.byKey(const ValueKey('tl-ruler-snap-caught'));
+      final gesture = await tester.startGesture(at(12),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 60));
+      await gesture.moveTo(at(17));
+      await tester.pump();
+      await gesture.moveTo(at(19.2));
+      await tester.pump();
+      expect(caught, findsNothing);
+      expect(p.uiState.playheadFrame.value, 19);
+      await gesture.moveTo(at(20.8));
+      await tester.pump();
+      expect(caught, findsOneWidget);
+      expect(p.uiState.playheadFrame.value, 20);
+      await gesture.moveTo(at(21.5));
+      await tester.pump();
+      expect(caught, findsNothing);
+      expect(p.uiState.playheadFrame.value, 22);
+      await gesture.up();
+    });
 
     testWidgets('a bar drag lands on the marker it is pulled near',
         (tester) async {
