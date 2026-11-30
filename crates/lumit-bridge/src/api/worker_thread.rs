@@ -935,7 +935,14 @@ fn mark_banked(
 /// The refinement walk starts at the frame last shown and wraps, so the part of
 /// the bar the user is actually looking at is the part that firms up first.
 #[frb(ignore)]
-fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+fn publish_cache_bar(
+    state: &mut WorkerState,
+    stream: &mut WorkerResponseStream,
+    quiet: &lumit_eval::epoch::EpochToken,
+) {
+    if quiet.cancelled() {
+        return;
+    }
     let Some((comp_id, frames, scale_q)) = crate::framecache::bar::wanted() else {
         return;
     };
@@ -995,6 +1002,7 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
         (old.comp, old.view, old.frames, old.scale_q, old.revision)
             != (comp_id, view, frames, scale_q, revision)
     });
+    let published_at = state.bar_published_at;
     state.published_bar = Some(fingerprint);
     state.bar_published_at = web_time::Instant::now();
 
@@ -1046,8 +1054,13 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
         Some((_, comp, frame, _)) if comp.id == comp_id => *frame % frames,
         _ => 0,
     };
+    let mut yielded = false;
     {
         let mut tier_of = |frame: u64| {
+            if yielded || quiet.cancelled() {
+                yielded = true;
+                return 0;
+            }
             frame_tier(
                 state, &document, revision, comp_id, frame, quality, scale, bgra, playing,
             )
@@ -1061,6 +1074,12 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
             // the anchor, keeping the strip on screen while it refreshes.
             refined_to = refine_bar_strip(&mut strip, anchor, refined_to, per_turn, &mut tier_of);
         }
+    }
+    if yielded {
+        state.bar_strip = before;
+        state.published_bar = was;
+        state.bar_published_at = published_at;
+        return;
     }
     state.bar_strip = strip;
     state.bar_refined_to = refined_to;
@@ -1559,7 +1578,10 @@ fn measure_pending(state: &mut WorkerState) {
     let Some(document) = measure_document(&state.project) else {
         return;
     };
-    measure_frame(&mut state.renderer, &document, comp, frame, quality);
+    let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
+    if measure_frame(&mut state.renderer, &document, comp, frame, quality) {
+        state.pending_measure.get_or_insert((comp, frame, quality));
+    }
 }
 
 /// The document the idle measure renders against — **and the only place that
@@ -1601,12 +1623,12 @@ fn measure_frame(
     comp: Uuid,
     frame: u64,
     quality: lumit_render::plan::Quality,
-) {
+) -> bool {
     renderer.measure_frames(true);
     // The result is the numbers, which the profile sink has already carried
     // off; the texture is dropped. A fault here is a fault the scrub will
     // report in its own right.
-    _ = renderer.render_prepared_named(
+    let made = renderer.render_prepared_named(
         document,
         comp,
         frame,
@@ -1615,6 +1637,7 @@ fn measure_frame(
         None,
     );
     renderer.measure_frames(false);
+    matches!(made, Err(e) if e == lumit_render::cancel::CANCELLED)
 }
 
 /// Copy ONE held frame down to disk while the editor is idle — so a session
@@ -1761,6 +1784,8 @@ fn republish(
 /// nothing (or no room) left, so an idle editor stops spending the GPU.
 #[frb(ignore)]
 fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+    // Any request stops the fill's frame, which is made again next turn.
+    let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
     // The fill banks for the view the user is working in, under its look.
     state.serve_active();
     // A 3D viewport is a draft that moves all the time: filling through it
@@ -1883,6 +1908,9 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         if room == 0 {
             break;
         }
+        if lumit_render::cancel::requested() {
+            return;
+        }
         // Naming the frame is what tells the fill whether there is anything to
         // do — and under content keying the name is the same one every tier files
         // it under, so a frame already held anywhere is skipped without a render.
@@ -1957,8 +1985,6 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         if used + frame_bytes > budget && state.renderer.demotions_saturated() {
             return;
         }
-        // Any request stops the fill's frame, which is made again next turn.
-        let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
         let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
         match prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true) {
             // Tell the frontend, or the fill is invisible: the cache bar only
@@ -3572,6 +3598,7 @@ fn one_turn(
     // proceeds briskly yet yields to any request within one frame's
     // render. With nothing left to fill the wake does no work at all, so
     // an editor sitting still spins no core worth speaking of.
+    let waited = state.epochs.any.token();
     let request = if state.playback.is_some() {
         match receiver.try_recv() {
             Ok(request) => Some(request),
@@ -3603,8 +3630,10 @@ fn one_turn(
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
                     // fills one idle turn after the picture.
-                    measure_pending(state);
-                    if !state.fill_exhausted {
+                    if !waited.cancelled() {
+                        measure_pending(state);
+                    }
+                    if !state.fill_exhausted && !waited.cancelled() {
                         idle_fill(state, stream);
                     }
                     // Alongside the fill, not after it. On a long
@@ -3630,6 +3659,11 @@ fn one_turn(
         }
     };
 
+    let quiet = if request.is_some() {
+        state.epochs.any.token()
+    } else {
+        waited
+    };
     if let Some(request) = request {
         state.last_request = web_time::Instant::now();
         // No second sync before serving. There used to be one, and it
@@ -3655,7 +3689,7 @@ fn one_turn(
     // After the frame, not before it: naming a long composition's frames can
     // take half a second, which a frame somebody asked for should not wait
     // behind.
-    publish_cache_bar(state, stream);
+    publish_cache_bar(state, stream, &quiet);
     Turn::Continue
 }
 
@@ -5790,7 +5824,8 @@ mod tests {
         super::prepare_frame(&mut state, &shown, comp, 0, quality, bgra, true)
             .expect("the Top frame, held");
         crate::framecache::bar::want(comp, 4, 1000);
-        super::publish_cache_bar(&mut state, &mut stream);
+        let quiet = state.epochs.any.token();
+        super::publish_cache_bar(&mut state, &mut stream, &quiet);
         let strip = crate::framecache::bar::read(comp, 4, 1000);
         assert_eq!(
             crate::framecache::bar::storage_of(strip[0]),
