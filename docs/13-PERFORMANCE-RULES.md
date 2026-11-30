@@ -111,7 +111,9 @@ One component owns memory. `lumit-budget` is the ledger.
 - Every renderer takes its ceilings from the machine, an export's own included. The Viewer,
   an export and the thumbnail renderer share one pair of budgets for the whole process, and
   take turns: a frame that does not fit waits while another renderer draws, and an export
-  also waits while the others give memory back.
+  also waits while the others give memory back. While an export runs the Viewer gives way:
+  a frame that still does not fit is not drawn, the last picture stays up and the Viewer
+  tries again smaller. An export never stops for memory.
 - A frame's estimate counts its heaviest Precomp and the neighbour frames a temporal effect
   holds. Echo reads its neighbours one at a time, so it holds one. What a frame takes beyond
   its estimate is kept free for the next one.

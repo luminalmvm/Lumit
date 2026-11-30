@@ -62,6 +62,8 @@ pub struct GpuSynth {
     post: wgpu::ComputePipeline,
     blend: wgpu::ComputePipeline,
     buffers: std::cell::RefCell<Option<Buffers>>,
+    pub(crate) stop: Option<fn() -> bool>,
+    pub(crate) may_yield: bool,
 }
 
 fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -148,6 +150,8 @@ impl GpuSynth {
             post,
             blend,
             buffers: std::cell::RefCell::new(None),
+            stop: None,
+            may_yield: false,
         })
     }
 
@@ -185,7 +189,10 @@ impl GpuSynth {
                 .is_none_or(|b| b.w != w || b.h != h || b.fw != fw || b.fh != fh);
             if stale {
                 *slot = None;
-                let held = self.ctx.reserve_waiting((n * 16 + fn_ * 64) as u64);
+                let held = self
+                    .ctx
+                    .reserve_waiting((n * 16 + fn_ * 64) as u64, self.stop, self.may_yield)
+                    .map_err(|_| FlowError::NoRoom)?;
                 let storage = |label: &str, bytes: usize| {
                     dev.create_buffer(&wgpu::BufferDescriptor {
                         label: Some(label),

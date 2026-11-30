@@ -43,13 +43,18 @@ impl Realiser<'_> {
         self.fx_cache.borrow_mut().trim_under_pressure();
         self.let_go_of_kept();
         if self.ctx.try_begin_frame(estimate).is_ok()
-            || self
-                .ctx
-                .wait_for_frame_room(estimate, crate::cancel::requested)
+            || (!self.ctx.yields_to_export()
+                && self
+                    .ctx
+                    .wait_for_frame_room(estimate, crate::cancel::requested))
         {
             return true;
         }
         self.ctx.begin_frame();
+        if self.ctx.yields_to_export() {
+            self.ctx.note_yield();
+            return false;
+        }
         !self.ctx.skip_over_budget(estimate)
     }
 

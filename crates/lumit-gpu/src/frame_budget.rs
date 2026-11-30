@@ -46,6 +46,7 @@ pub(crate) struct Gate {
     start: AtomicU64,
     peak: AtomicU64,
     excess: AtomicU64,
+    yields: AtomicU64,
 }
 
 impl crate::GpuContext {
@@ -133,6 +134,9 @@ impl crate::GpuContext {
     }
 }
 
+#[derive(Debug)]
+pub struct Yielded;
+
 const TURN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 const GIVE_BACK: std::time::Duration = std::time::Duration::from_millis(300);
 
@@ -141,20 +145,43 @@ impl crate::GpuContext {
         self.wait_for_room(estimate, stop, || self.try_begin_frame(estimate).is_ok())
     }
 
-    pub fn reserve_waiting(&self, bytes: u64) -> Option<lumit_budget::Reservation> {
+    pub fn reserve_waiting(
+        &self,
+        bytes: u64,
+        stop: Option<fn() -> bool>,
+        may_yield: bool,
+    ) -> Result<Option<lumit_budget::Reservation>, Yielded> {
         let tier = lumit_budget::Tier::Vram;
         let mut held = self.ledger.try_reserve(tier, bytes);
-        if held.is_none() {
+        if held.is_none() && !(may_yield && self.yields_to_export()) {
             self.wait_for_room(
                 bytes,
-                || false,
+                || stop.is_some_and(|stop| stop()),
                 || {
                     held = self.ledger.try_reserve(tier, bytes);
                     held.is_some()
                 },
             );
         }
-        held
+        if held.is_none() && may_yield && self.yields_to_export() {
+            self.note_yield();
+            return Err(Yielded);
+        }
+        Ok(held)
+    }
+
+    #[must_use]
+    pub fn yields_to_export(&self) -> bool {
+        self.refuses_frames_over_budget() && lumit_budget::process::exporting()
+    }
+
+    pub fn note_yield(&self) {
+        self.over_budget.yields.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn frames_yielded(&self) -> u64 {
+        self.over_budget.yields.load(Ordering::Relaxed)
     }
 
     fn wait_for_room(

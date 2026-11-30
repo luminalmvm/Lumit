@@ -174,6 +174,19 @@ pub(crate) fn observe_drag(comp: Uuid, view: u32, scale: f32, divisor: u32, cost
     });
 }
 
+pub(crate) fn yielded(comp: Uuid, view: u32, scale: f32, divisor: u32) {
+    with(key(comp, view, scale), |b| {
+        let Some(i) = DIVISORS.iter().position(|d| *d == divisor) else {
+            return;
+        };
+        if let Some(g) = b.gesture.as_mut() {
+            g.at = g.at.max(i + 1).min(DIVISORS.len() - 1);
+            g.from = None;
+            g.eased = true;
+        }
+    });
+}
+
 pub(crate) fn observe_still(comp: Uuid, view: u32, scale: f32, cost: f64) {
     with(key(comp, view, scale), |b| {
         b.cost[0] = Some(b.cost[0].map_or(cost, |c| 0.5 * c + 0.5 * cost));

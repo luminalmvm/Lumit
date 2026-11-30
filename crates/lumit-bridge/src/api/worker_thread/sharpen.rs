@@ -9,6 +9,8 @@ pub(super) const REST: Duration = Duration::from_millis(100);
 
 const DEAR_REST: Duration = Duration::from_millis(400);
 
+const YIELD_RETRY: Duration = Duration::from_millis(250);
+
 type Document = Arc<lumit_core::model::Document>;
 
 #[frb(ignore)]
@@ -87,6 +89,7 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     state.set_view_id(s.view);
     super::look_at(state, s.view);
     let shown = state.refusals.shown;
+    let yields = state.renderer.frames_yielded();
     watched(state, stream, s.frame, false, |state, stream| {
         publish_frame(
             state,
@@ -100,12 +103,18 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
         );
     });
     let stopped = state.refusals.shown == shown && lumit_render::cancel::requested();
-    if stopped {
+    let yielded = state.renderer.frames_yielded() != yields;
+    if stopped || yielded {
         s.steps.insert(0, step);
     }
     if state.sharpen.is_none() {
         if let Some(next) = s.steps.first() {
-            s.due = Instant::now() + if stopped { REST } else { next.3 };
+            s.due = Instant::now()
+                + match (yielded, stopped) {
+                    (true, _) => YIELD_RETRY,
+                    (_, true) => REST,
+                    _ => next.3,
+                };
             state.sharpen = Some(s);
         }
     }
@@ -196,6 +205,27 @@ pub(super) fn after_still(
             state, &req.comp, req.frame, req.scale, divisor, coarse, document, cacheable,
         );
     }
+}
+
+#[frb(ignore)]
+pub(super) fn after_yield(
+    state: &mut WorkerState,
+    req: &super::RenderCompRequest,
+    document: Document,
+    cacheable: bool,
+) {
+    let steps = vec![
+        (req.scale / 4.0, document.clone(), false, Duration::ZERO),
+        (req.scale, document, cacheable, Duration::ZERO),
+    ];
+    state.sharpen = Some(Sharpen {
+        due: Instant::now() + YIELD_RETRY,
+        view: req.view,
+        comp: req.comp.clone(),
+        frame: req.frame,
+        steps,
+        stage: None,
+    });
 }
 
 #[frb(ignore)]

@@ -1190,7 +1190,7 @@ fn synthesis_refusal_of(why: &lumit_ml::error::MlError) -> SynthesisRefusal {
 /// shared, otherwise a headless device of its own, otherwise the CPU oracle.
 fn flow_engine_for(gpu: Option<&lumit_gpu::GpuContext>) -> lumit_flow::FlowEngine {
     match gpu {
-        Some(ctx) => lumit_flow::FlowEngine::with_context(ctx),
+        Some(ctx) => lumit_flow::FlowEngine::with_context(ctx).yielding(crate::cancel::requested),
         None => lumit_flow::FlowEngine::new_auto(),
     }
 }

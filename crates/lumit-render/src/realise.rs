@@ -1757,9 +1757,9 @@ impl Realiser<'_> {
         // command that has not been submitted has not run.
         self.ctx.flush();
         let mut held = cell.borrow_mut();
-        let engine = held
-            .engine
-            .get_or_insert_with(|| lumit_flow::FlowEngine::with_context(&self.ctx));
+        let engine = held.engine.get_or_insert_with(|| {
+            lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
+        });
         // Half resolution, the same working size the decode worker measures an
         // effect's motion at and for its reasons (docs/impl/optical-flow.md §1):
         // a wider patch relative to repeating detail, at a quarter of the cost.

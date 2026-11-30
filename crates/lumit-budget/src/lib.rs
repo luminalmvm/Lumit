@@ -49,7 +49,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use lumit_ingress::checked_raster_bytes;
@@ -346,6 +346,7 @@ pub struct Ledger {
     vram: Meter,
     ram: Meter,
     drawing: AtomicU64,
+    exports: AtomicBool,
 }
 
 impl Default for Ledger {
@@ -354,6 +355,7 @@ impl Default for Ledger {
             vram: Meter::new(DEFAULT_VRAM_BUDGET, Tier::Vram),
             ram: Meter::new(DEFAULT_RAM_BUDGET, Tier::Ram),
             drawing: AtomicU64::new(0),
+            exports: AtomicBool::new(false),
         }
     }
 }
@@ -370,6 +372,7 @@ impl Ledger {
             vram: Meter::new(vram, Tier::Vram),
             ram: Meter::new(ram, Tier::Ram),
             drawing: AtomicU64::new(0),
+            exports: AtomicBool::new(false),
         })
     }
 
@@ -406,6 +409,12 @@ impl Ledger {
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
         if ours.is_ok() {
             process::draw(false);
+        }
+    }
+
+    pub fn mark_export(&self) {
+        if !self.exports.swap(true, Ordering::AcqRel) {
+            process::export(true);
         }
     }
 
@@ -718,6 +727,9 @@ impl Drop for Ledger {
                 process::sub(meter.tier, meter.bytes());
             }
             process::unwant(meter.tier, meter.id());
+        }
+        if self.exports.load(Ordering::Acquire) {
+            process::export(false);
         }
         for _ in 0..self.drawing.load(Ordering::Acquire) {
             process::draw(false);

@@ -4788,6 +4788,7 @@ fn render_comp(
     // the Viewer's own frames out.
     let cacheable = !view.is_some_and(|v| v.draft);
     let before = over_budget::mark(state);
+    let yields = state.renderer.frames_yielded();
     if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
         state.sharpen = None;
     }
@@ -4812,7 +4813,11 @@ fn render_comp(
         });
     }
     scrub::finished();
+    let full = document.clone();
     sharpen::after_still(state, &req, divisor, (shown_doc, document), cacheable);
+    if state.renderer.frames_yielded() != yields {
+        sharpen::after_yield(state, &req, full, cacheable);
+    }
     over_budget::tell(state, stream, before, revision, req.comp.id, can_undo);
     // A view drawn while another plays hands the renderer back to the run.
     if let Some(playing) = state.playback.as_ref().map(|p| p.view) {
@@ -4880,6 +4885,7 @@ fn publish_preview(
     };
     let scale = asked / divisor as f32;
     lumit_render::build::set_outlines_only(wireframe);
+    let yields = state.renderer.frames_yielded();
     watched(state, stream, frame, false, |state, stream| {
         publish_frame(
             state,
@@ -4896,7 +4902,9 @@ fn publish_preview(
     // What the drag frame cost, so the next is drawn coarser while drags are
     // slow (the adaptive resolution limit). A wireframe frame is not a
     // measure of the picture, so it teaches nothing.
-    if !wireframe {
+    if state.renderer.frames_yielded() != yields {
+        crate::preview_size::yielded(comp.id, view, asked, divisor);
+    } else if !wireframe {
         let cost = started.elapsed().as_secs_f64();
         crate::preview_size::observe_drag(comp.id, view, asked, divisor, cost, limit);
     }

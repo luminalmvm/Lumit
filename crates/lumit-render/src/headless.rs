@@ -1312,6 +1312,7 @@ impl HeadlessRenderer {
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.into());
         }
+        let yields = self.gpu.frames_yielded();
         // The config the document names, before anything is drawn. Cheap when
         // nothing changed — one file read and a hash comparison — and the
         // reason a config edited on disk is picked up without anyone having to
@@ -1404,6 +1405,10 @@ impl HeadlessRenderer {
                     }
                 })
                 .map_err(|e| crate::cancel::or_fault(e, "headless preview"))?;
+            if self.gpu.frames_yielded() != yields {
+                self.pool.forget_flow();
+                return Err(budget::YIELDED.into());
+            }
             self.retained = Some(Retained {
                 comp: comp_id,
                 frame,
@@ -1524,6 +1529,9 @@ impl HeadlessRenderer {
             );
             if let Some(over) = self.skipped_over_budget(over_before) {
                 break 'frame Err(over.to_string());
+            }
+            if self.gpu.frames_yielded() != yields {
+                break 'frame Err(budget::YIELDED.into());
             }
             // A trail that stopped short is never shown. Any other picture is
             // whole, even when a newer one is waiting. Dropping it left its

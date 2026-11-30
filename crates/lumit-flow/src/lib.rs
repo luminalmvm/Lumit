@@ -1619,6 +1619,9 @@ impl FlowEngine {
         if let Some(g) = self.gpu.as_mut() {
             match g.flow_pair_with(a, b, set) {
                 Ok(pair) => return pair,
+                Err(gpu::FlowError::NoRoom) => {
+                    return (FlowField::zeroed(a.w, a.h), FlowField::zeroed(b.w, b.h))
+                }
                 Err(_) => self.gpu = None,
             }
         }
@@ -1644,6 +1647,7 @@ impl FlowEngine {
         let g = self.gpu.as_mut()?;
         match g.flow_pair_textures(a, b, set) {
             Ok(pair) => Some(pair),
+            Err(gpu::FlowError::NoRoom) => None,
             Err(_) => {
                 self.gpu = None;
                 None
@@ -1707,6 +1711,7 @@ impl FlowEngine {
         if let Some(s) = self.synth.as_ref() {
             match s.synthesize(a, b, w, h, fwd, bwd, phi, set) {
                 Ok(px) => return px,
+                Err(gpu::FlowError::NoRoom) => return a.to_vec(),
                 Err(_) => self.synth = None,
             }
         }

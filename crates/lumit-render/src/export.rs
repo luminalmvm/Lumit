@@ -1537,6 +1537,8 @@ pub fn start(
     held::set(false);
     std::thread::spawn(move || {
         crate::model::stop_reads_with(Arc::clone(&flag));
+        let stopped = Arc::clone(&flag);
+        let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));
         let opened = AtomicBool::new(false);
         let mut sidecars = Vec::new();
         let mut beside = Vec::new();

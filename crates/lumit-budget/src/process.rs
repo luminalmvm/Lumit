@@ -6,6 +6,7 @@ static USED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static OUTSIDE: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static CEILING: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static DRAWING: AtomicU64 = AtomicU64::new(0);
+static EXPORTS: AtomicU64 = AtomicU64::new(0);
 static WANT: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static WANTER: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 
@@ -56,6 +57,21 @@ pub(crate) fn outside(tier: Tier) -> u64 {
 
 pub(crate) fn set_outside(tier: Tier, bytes: u64) {
     OUTSIDE[at(tier)].store(bytes, Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn exporting() -> bool {
+    EXPORTS.load(Ordering::Acquire) > 0
+}
+
+pub(crate) fn export(more: bool) {
+    if more {
+        EXPORTS.fetch_add(1, Ordering::AcqRel);
+    } else {
+        let _ = EXPORTS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            Some(n.saturating_sub(1))
+        });
+    }
 }
 
 pub(crate) fn drawing() -> u64 {

@@ -63,9 +63,9 @@ impl Realiser<'_> {
         let painted = || {
             let set = crate::decode::flow_settings(params);
             let mut held = self.flow?.borrow_mut();
-            let engine = held
-                .engine
-                .get_or_insert_with(|| lumit_flow::FlowEngine::with_context(&self.ctx));
+            let engine = held.engine.get_or_insert_with(|| {
+                lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
+            });
             // The solver and the reads run on encoders of their own.
             self.ctx.flush();
             let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
