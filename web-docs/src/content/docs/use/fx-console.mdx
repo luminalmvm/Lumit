@@ -5,13 +5,19 @@ sidebar:
   order: 9.25
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 Press `Ctrl+Space`, `Cmd+Space` on macOS, and the effects console opens at the pointer: a
 search row, a strip of groups and the matching rows.
+
+<Shot file="fx-console.webp" caption="The console with nothing typed: the search row, the strip of groups, and the saved presets." eager/>
 
 ## The search
 
 The search box reads **Search**, with the key that opened the console at its right. Typing
 narrows the list. The letters only have to appear in order, so `db` finds Directional blur.
+
+<Shot file="fx-console-search.webp" caption="The rows that db finds, each under its group's heading." />
 
 | Key | Does |
 | --- | --- |
@@ -36,8 +42,9 @@ The strip narrows the list to **All** or to one group. With more groups than fit
 wheel scrolls it sideways. Right-clicking a heading in the list offers **All** and that
 group. Compositions have no place in the strip.
 
-[Drivers](/use/nodes/#drivers) are filed under **Controls**, and one chosen here lands on
-the layer's node graph. The composition being edited is not offered under Node graphs.
+[Drivers](/use/nodes/#drivers) are filed under **Controls** and **Siceliot**, and one chosen
+here lands on the layer's node graph. The composition being edited is not offered under
+Node graphs.
 
 With several layers selected, only the primary layer gets the row. With none selected,
 nothing is applied.
@@ -54,10 +61,14 @@ Right-click a row:
 | **Rename…**, **Move to**, **Delete** | On a saved preset of your own. See [Effects & presets](/panels/effects-presets/#groups). |
 | **Show in folder** | On any saved preset. |
 
+<Shot file="fx-console-row-menu.webp" caption="The menu on an effect's row." />
+
 ## Over a graph
 
 With a graph canvas focused, `Ctrl+Space` opens the same console with the graph's own
 list, and the chosen box lands at the pointer.
+
+<Shot file="fx-console-over-graph.webp" caption="The console over a layer's graph, with Controls first in the strip and its drivers listed." />
 
 | Canvas | The console lists |
 | --- | --- |

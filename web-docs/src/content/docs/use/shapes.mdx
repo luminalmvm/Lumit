@@ -51,6 +51,8 @@ under four pixels draws nothing.
 
 A path of one point is dropped.
 
+<Shot file="shapes-pen-path.webp" caption="An open path under way with the Pen, the last point's handle still showing." />
+
 ## Open paths
 
 An open path's stroke stops at its ends, and its fill closes with a straight line.
@@ -193,6 +195,8 @@ A shape's first rows are **Fill**, the colour inside its path, and **Gradient**,
 Flat, Linear, Radial or Angle. Choose a ramp and its rows appear: the **Gradient colour** it
 ends at, **Gradient stops**, an opacity for each end, and the two points that aim it.
 
+<Shot file="shapes-angle-gradient.webp" caption="An ellipse filled with an Angle gradient, and the Gradient row's menu open in the Timeline." />
+
 Linear ramps along the line between the points; radial ramps outwards from the first,
 with the second on the outer edge; angle sweeps once round the first, clockwise, starting
 towards the second. A new ramp runs down the shape's box, or out from or round its middle.
@@ -232,6 +236,8 @@ Click the ramp on the **Gradient stops** row to open its editor. The handles at 
 are the Fill and the Gradient colour. **Stroke gradient stops** opens the same editor on
 the outline's ramp, between the Stroke and the Stroke gradient colour.
 
+<Shot file="shapes-gradient-stops.webp" caption="The Gradient stops editor on a linear ramp, with one stop between the ends." />
+
 - Click the ramp to add a stop between them.
 - Drag a stop to move it. Drag it away from the ramp, or press **Remove**, to take it off.
 - **Colour**, **Opacity** and **Position** set the selected stop.
@@ -250,6 +256,8 @@ its ends.
 A shape with another shape directly above it carries a **Combine** row, saying how it joins
 the one **above** it: **Apart**, **Union**, **Subtract**, **Intersect** or **Exclude**. Apart
 is the default, and draws it on its own.
+
+<Shot file="shapes-combine.webp" caption="A star set to Subtract, cut out of the ellipse above it." />
 
 A run of shapes all set to something other than Apart folds top to bottom.
 
@@ -289,6 +297,8 @@ repeater under a repeater repeats the copies.
 **Add** lists **Repeater**, **Trim paths**, **Offset paths**, **Twist**, **Deform** and
 **Smooth**. On a shape it also lists **Fill**, **Stroke** and **Stroke taper** where the
 shape has none, and on a shape or a group, **Group**.
+
+<Shot file="shapes-add-menu.webp" caption="Add on an ellipse with a stroke and no fill." />
 
 A modifier's rows sit under its own twirl, and every row is animatable. **Move up** and
 **Move down** swap an entry with its neighbour, and never move one into or out of the
@@ -384,6 +394,8 @@ along than the last. Nine rows describe the step: **Repeater position x** and **
 **Repeater rotation**, **Repeater scale**, the **Repeater anchor** the turn and the scale
 happen about, and **Start opacity** and **End opacity**, which the copies fade evenly
 between. A new repeater draws three copies.
+
+<Shot file="shapes-repeater.webp" caption="A rounded rectangle under a Repeater, with Copies at 7 and Repeater position x at 190." />
 
 **Copy offset** says which copy the original art is, so a negative number puts copies
 behind it. A copy is a scaled drawing, not a scaled path: halve the scale and the outline

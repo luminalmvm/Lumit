@@ -5,6 +5,8 @@ sidebar:
   order: 13.2
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 **Puppet** lays a mesh over the opaque part of a layer and bends the picture between
 **pins**. It bends the layer after its paint and masks, and before its effects.
 
@@ -23,6 +25,8 @@ them.
 | **Puppet bend pin** | Turns and scales the mesh round it. |
 
 With a pin tool armed, the selected layer shows its mesh as a wireframe.
+
+<Shot file="puppet-mesh.webp" caption="A figure's mesh with the Puppet position pin tool armed, and two pins placed." eager/>
 
 - **Click** the mesh to place a pin of the armed tool's kind. A click on a pin places
   nothing.
@@ -56,6 +60,8 @@ fit, and a layer too large for the coarsest mesh is left unbent.
 A layer with pins has a **Puppet** heading in the Timeline, a row for each pin, and a row
 under it for each of the pin's numbers. Every number row has a stopwatch. A pin is named
 after its kind and numbered.
+
+<Shot file="puppet-timeline-rows.webp" caption="Two position pins and a starch pin under the Puppet heading, the starch pin's extent on its own row." />
 
 | Pin | Rows |
 | --- | --- |

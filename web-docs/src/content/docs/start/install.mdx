@@ -5,6 +5,8 @@ sidebar:
   order: 1
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 Lumit is free.
 
 Download the build for your platform from
@@ -113,6 +115,8 @@ background** is on.
 
 On its first start Lumit opens **Set up Lumit**. The look is applied as it is chosen.
 
+<Shot file="install-first-run.webp" caption="Set up Lumit, before a workspace is picked." eager/>
+
 The **Workspace** cards pick the workspace Lumit opens in. None is picked to begin with, and
 **Continue** waits for one.
 
@@ -140,6 +144,8 @@ dims the window except one part and names it on a card: the Project panel, the V
 the tools, the Timeline's layers, columns and properties, the graph editor, Effects &
 presets, Effect controls, the effect menus, the workspaces and the node graph.
 
+<Shot file="install-tour.webp" caption="The tour's first step, on the Project panel."/>
+
 - **Next** and **Back**, or the Right and Left arrow keys, move between steps.
 - **Skip** or `Esc` ends the tour. The last step's button is **Done**.
 - A step whose part is not on screen is passed over.
@@ -150,6 +156,8 @@ presets, Effect controls, the effect menus, the workspaces and the node graph.
 ## The welcome screen
 
 Lumit opens on the welcome screen.
+
+<Shot file="install-welcome.webp" caption="The welcome screen, with three recent projects."/>
 
 - **New project** starts an empty project, or a copy of the
   [template](/use/settings/#general) when one is set.
@@ -182,16 +190,16 @@ which version is installed and what the last check found.
 | Label | Pressing it |
 | --- | --- |
 | **Check for updates** | Checks now. |
-| **Click to update - v{version}** | Offers the update. |
-| **Downloading update… {n}%** | Unavailable until the download ends. |
+| **Click to update - v\{version\}** | Offers the update. |
+| **Downloading update… \{n\}%** | Unavailable until the download ends. |
 | **Restart to finish updating** | Asks about the restart. |
 
 An update goes through these windows in turn:
 
-1. **Update to Lumit {version}?**, with the size of the download. **Not now** or
+1. **Update to Lumit \{version\}?**, with the size of the download. **Not now** or
    **Download**.
 2. The download's progress, with **Cancel**.
-3. **Before you update to Lumit {version}**, only for a release whose notes have something
+3. **Before you update to Lumit \{version\}**, only for a release whose notes have something
    to read first. **Not now** keeps the download and leaves the update in the menu.
    **Continue** goes on.
 4. The restart: **Later** or **Restart now**. With unsaved changes the choices are
