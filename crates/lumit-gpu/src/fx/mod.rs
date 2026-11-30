@@ -37,6 +37,7 @@ pub mod holographic_foil;
 pub mod jolt;
 pub mod lens_blur;
 mod lens_blur_pipes;
+mod lens_blur_warm;
 pub mod lens_dirt;
 pub mod lens_flare;
 pub mod light_leak;
@@ -367,7 +368,7 @@ pub struct FxEngine {
     /// time: Timewarp's motion measurement. Taken out while in use, so no
     /// lock is held across a dispatch, and dropped with the engine.
     kept: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>>,
-    lens_blur: lens_blur::LazyLensBlur,
+    lens_blur: lens_blur_warm::LazyLensBlur,
     lens_blur_bakes: bake_aside::Aside<lens_blur::LensBlurBakeData>,
     lens_dirt: lens_dirt::LazyLensDirt,
     /// Holographic foil, built the first time one is drawn.

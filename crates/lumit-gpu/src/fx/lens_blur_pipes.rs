@@ -1,15 +1,13 @@
 use std::sync::Mutex;
 
 use super::lens_blur::{bind_layout, LensBlurFx, Slot, SCENE_LAYERS_MAX};
-use crate::GpuContext;
 
 impl LensBlurFx {
-    pub(super) fn new(ctx: &GpuContext) -> Self {
-        let device = &ctx.device;
+    pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-blur"),
             source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(ctx.working(), include_str!("../fx_lens_blur.wgsl")).into(),
+                super::at_depth(working, include_str!("../fx_lens_blur.wgsl")).into(),
             ),
         });
         let layout = |label: &str, slots: &[(u32, Slot)], vis: wgpu::ShaderStages| {
@@ -93,7 +91,7 @@ impl LensBlurFx {
                 (0, Slot::Tex),
                 (4, Slot::Tex),
                 (9, Slot::Tex),
-                (10, Slot::Store(ctx.working())),
+                (10, Slot::Store(working)),
                 (3, Slot::Uniform),
             ],
         );

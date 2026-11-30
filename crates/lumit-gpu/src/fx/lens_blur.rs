@@ -2,7 +2,7 @@
 //! CPU, in lumit-core, into a table of kernels; this side keeps the last few
 //! tables on the card and runs the frame.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use crate::GpuContext;
 
@@ -465,7 +465,7 @@ impl FxEngine {
         ray_lens: &dyn Fn() -> Option<RayLensData>,
         scene: Option<&SceneLayers>,
     ) -> wgpu::Texture {
-        let fx = self.lens_blur.get_or_init(|| LensBlurFx::new(ctx));
+        let fx = self.lens_blur.get_or_init(ctx);
         let Some(b) = fx.baked(ctx, op.bake_key, bake, &self.lens_blur_bakes) else {
             return src.clone();
         };
@@ -971,6 +971,3 @@ impl FxEngine {
         out
     }
 }
-
-/// Built on first use: most projects never draw a Depth of field pro.
-pub(super) type LazyLensBlur = OnceLock<LensBlurFx>;
