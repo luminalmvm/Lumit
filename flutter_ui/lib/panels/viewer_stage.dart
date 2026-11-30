@@ -337,8 +337,35 @@ class ViewerStage extends StatelessWidget {
     // The exact comp time, asked for only once a keyed channel needs it: a
     // comp with nothing animated pays for no frame conversion at all.
     late final at = timeOfFrame(comp, uiState.playheadFrame.value);
+    final byId = {
+      for (final entry in model.heldLayers) entry.layer.internallayerId: entry
+    };
+    double? onCurve(LayerReference layer, BridgeTransformProp prop) {
+      final id = layer.internallayerId;
+      final entry = byId[id];
+      if (entry == null ||
+          !entry.info.transform.curvedPath ||
+          uiState.liveTransforms.value.containsKey(id)) {
+        return null;
+      }
+      final axis = switch (prop) {
+        BridgeTransformProp.positionX => 0,
+        BridgeTransformProp.positionY => 1,
+        BridgeTransformProp.positionZ => 2,
+        _ => null,
+      };
+      if (axis == null) return null;
+      final path = uiState.motionPaths.pathOf(layer, revision: revision);
+      if (path == null) return null;
+      final i = uiState.playheadFrame.value - path.firstFrame;
+      if (i < 0 || 2 * i + 1 >= path.samples.length) return null;
+      if (axis < 2) return path.samples[2 * i + axis];
+      return i < path.depths.length ? path.depths[i] : null;
+    }
+
     double read(BridgeScalar s, LayerReference layer,
             BridgeTransformProp prop) =>
+        onCurve(layer, prop) ??
         switch (s) {
           BridgeScalar_Static(:final field0) => field0,
           // An expression needs the layer and the row it runs on, or the box
@@ -348,9 +375,6 @@ class ViewerStage extends StatelessWidget {
           _ => sampledScalar(s, at),
         };
 
-    final byId = {
-      for (final entry in model.heldLayers) entry.layer.internallayerId: entry
-    };
     // How the picture sees the comp's 3D space. Asked of the engine only once
     // a 3D box is drawn or aimed at, and held until the frame, the document
     // or the view moves.
