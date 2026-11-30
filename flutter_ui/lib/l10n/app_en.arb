@@ -4353,9 +4353,13 @@
   "@fxDepth": {
     "description": "Effect controls - the name of the effect that reads how far away every pixel is, and its View option showing that reading. Also a control on Particulate: how far the emitter reaches through the layer's own plane, so particles are born at a spread of depths rather than all on it. And how far the cycle travels on Chorus, Phaser, Tremolo, Vibrato and Wah."
   },
-  "fxDepthAnythingV3Small": "Depth Anything V3 Small",
-  "@fxDepthAnythingV3Small": {
-    "description": "Effect controls - an option on the Depth effect's Model row. The name of a model pack, so it stays as it is in every language."
+  "fxDepthAnythingV3": "Depth Anything V3",
+  "@fxDepthAnythingV3": {
+    "description": "Effect controls - an option on the Depth effect's Model row. The name of a family of model packs, so it stays as it is in every language."
+  },
+  "fxDepthPro2": "Depth Pro 2",
+  "@fxDepthPro2": {
+    "description": "Effect controls - an option on the Depth effect's Model row. The name of a family of model packs, so it stays as it is in every language."
   },
   "fxDepthChannel": "Depth channel",
   "@fxDepthChannel": {
@@ -5531,7 +5535,7 @@
   },
   "fxRobustVideoMatting": "Robust Video Matting",
   "@fxRobustVideoMatting": {
-    "description": "Effect controls - an option on Remove background's Model row. The name of a model pack, so it stays as it is in every language."
+    "description": "Effect controls - an option on Remove background's Model row. The name of a family of model packs, so it stays as it is in every language."
   },
   "fxRollSpeed": "Roll speed",
   "@fxRollSpeed": {
@@ -22341,6 +22345,19 @@
   "settingsAddonsRemove": "Remove",
   "@settingsAddonsRemove": {
     "description": "Settings window, Addons: the button that deletes an installed addon from this machine."
+  },
+  "settingsAddonsInstallAsk": "Install {name}?",
+  "@settingsAddonsInstallAsk": {
+    "description": "Settings window, Addons: the question asked before installing a model pack whose licence rules out commercial use. The name is the pack's own and is not translated.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsNonCommercial": "Non-commercial use only",
+  "@settingsAddonsNonCommercial": {
+    "description": "Settings window, Addons: the line under the question asked before installing a model pack whose licence rules out commercial use."
   },
   "settingsAddonsNeedsRuntime": "Needs the runtime",
   "@settingsAddonsNeedsRuntime": {

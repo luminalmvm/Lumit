@@ -52,23 +52,66 @@ pub struct Depth {
     pack: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DepthFamily {
+    Anything,
+    Pro,
+}
+
+fn family(arch: &Arch) -> Option<DepthFamily> {
+    match arch {
+        Arch::DepthAnything(_) | Arch::DepthAnything3(_) => Some(DepthFamily::Anything),
+        Arch::DepthPro(_) => Some(DepthFamily::Pro),
+        _ => None,
+    }
+}
+
+fn installed_pack(wanted: DepthFamily) -> Option<store::Installed> {
+    store::snapshot()
+        .iter()
+        .filter(|installed| {
+            !installed.broken
+                && installed
+                    .manifest
+                    .model
+                    .as_ref()
+                    .and_then(|m| family(&m.arch))
+                    == Some(wanted)
+        })
+        .max_by_key(|installed| installed.manifest.download_size())
+        .cloned()
+}
+
+#[must_use]
+pub fn installed(wanted: DepthFamily) -> bool {
+    installed_pack(wanted).is_some()
+}
+
+#[must_use]
+pub fn identity(wanted: DepthFamily) -> Option<[u8; 32]> {
+    if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
+        return None;
+    }
+    installed_pack(wanted).map(|installed| store::identity(&installed.manifest))
+}
+
 impl Depth {
     /// Open the installed depth pack.
     ///
     /// # Errors
     ///
     /// [`MlError::RuntimeMissing`] when no model runtime is installed,
-    /// [`MlError::PackMissing`] when nothing installed does depth, and whatever
+    /// [`MlError::PackMissing`] when no pack of that family is, and whatever
     /// [`Session::open`] answers for a pack that is there and will not open.
     /// Each is a calm sentence on the effect's badge, never a picture invented
     /// to fill the gap (§9).
-    pub fn open() -> Result<Self, MlError> {
+    pub fn open(wanted: DepthFamily) -> Result<Self, MlError> {
         if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
             return Err(MlError::RuntimeMissing);
         }
-        let installed = store::find(Task::Depth).ok_or(MlError::PackMissing(Task::Depth))?;
+        let installed = installed_pack(wanted).ok_or(MlError::PackMissing(Task::Depth))?;
         let (names, views) = match installed.manifest.model.as_ref().map(|model| &model.arch) {
-            Some(Arch::DepthAnything(names)) => (names.clone(), false),
+            Some(Arch::DepthAnything(names) | Arch::DepthPro(names)) => (names.clone(), false),
             Some(Arch::DepthAnything3(names)) => (names.clone(), true),
             _ => {
                 // The manifest parser holds task and arch to each other, so this
@@ -123,12 +166,15 @@ impl Depth {
         if width == 0 || height == 0 {
             return Err(MlError::ShapeMismatch);
         }
-        let (fed_width, fed_height) = tensor::fit(
-            width,
-            height,
-            self.names.size as usize,
-            self.names.multiple as usize,
-        );
+        let (fed_width, fed_height) = match self.names.fixed {
+            Some([h, w]) => (w as usize, h as usize),
+            None => tensor::fit(
+                width,
+                height,
+                self.names.size as usize,
+                self.names.multiple as usize,
+            ),
+        };
         let small = tensor::resample_u8(rgba, width, height, fed_width, fed_height);
         let planes = tensor::pack_u8(&small, fed_width, fed_height, Some(self.names.normalise));
         let (frame, views) = (
@@ -312,7 +358,7 @@ mod tests {
         std::fs::write(home.join(store::MANIFEST_FILE), a_depth_manifest(size)).unwrap();
         store::with_dir(Some(root.path().to_path_buf()));
 
-        let mut depth = Depth::open().expect("the pack would not open");
+        let mut depth = Depth::open(DepthFamily::Anything).expect("the pack would not open");
         assert_eq!(
             depth.identity(),
             installed_identity().expect("the pack is installed"),
@@ -386,7 +432,7 @@ mod tests {
             }
             rgba
         };
-        let mut depth = Depth::open().expect("the pack would not open");
+        let mut depth = Depth::open(DepthFamily::Anything).expect("the pack would not open");
         depth.run(&frame, w, h).expect("the warm-up frame");
 
         let runs = 5;

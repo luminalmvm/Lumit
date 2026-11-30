@@ -9667,7 +9667,7 @@ fn an_addon_installs_lists_and_removes_and_is_refused_honestly() {
 
     // A manifest from a newer build is refused with the engine's own sentence,
     // which is the only thing the page can say about it.
-    let refusal = addon_install(an_addon_manifest("newer", 2, 12), vec![path])
+    let refusal = addon_install(an_addon_manifest("newer", 3, 12), vec![path])
         .expect_err("a newer format is refused");
     let BridgeError::AddonInvalid(why) = &refusal else {
         panic!("the wrong refusal: {refusal:?}");

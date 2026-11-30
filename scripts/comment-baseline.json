@@ -1487,7 +1487,7 @@
   "crates/lumit-render/src/plan/media_source.rs": 9,
   "crates/lumit-render/src/plan/synthesis_key.rs": 6,
   "crates/lumit-render/src/plan/tests.rs": 26,
-  "crates/lumit-render/src/planes.rs": 384,
+  "crates/lumit-render/src/planes.rs": 377,
   "crates/lumit-render/src/planes/blend.rs": 6,
   "crates/lumit-render/src/planes/lazy.rs": 4,
   "crates/lumit-render/src/planes/steady.rs": 13,
