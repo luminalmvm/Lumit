@@ -14,6 +14,7 @@ const AUTO_LIMIT: u32 = 8;
 const UNMEASURED_PIXELS: u64 = 640 * 360;
 const FILL_DEAR: f64 = 0.1;
 const FILL_NEVER: f64 = 0.25;
+const STALE: Duration = Duration::from_secs(5);
 const EASY: f64 = 0.15;
 const UP: f64 = 0.8;
 pub(crate) const MIDDLE: f64 = 0.4;
@@ -27,7 +28,7 @@ struct Book {
     cost: [Option<f64>; DIVISORS.len()],
     gesture: Option<Gesture>,
     still: Option<(u64, Instant)>,
-    fill: Option<f64>,
+    fill: Option<(u64, f64)>,
     dragged: bool,
 }
 
@@ -203,16 +204,17 @@ pub(crate) fn observe_cut(comp: Uuid, view: u32, scale: f32, cost: f64) {
     });
 }
 
-pub(crate) fn observe_fill(comp: Uuid, view: u32, scale: f32, cost: f64) {
+pub(crate) fn observe_fill(comp: Uuid, view: u32, scale: f32, revision: u64, cost: f64) {
     with(key(comp, view, scale), |b| {
-        b.fill = Some(b.fill.map_or(cost, |c| 0.5 * c + 0.5 * cost));
+        let was = b.fill.filter(|(r, _)| *r == revision);
+        b.fill = Some((revision, was.map_or(cost, |(_, c)| 0.5 * c + 0.5 * cost)));
     });
 }
 
-pub(crate) fn fill_lull(comp: Uuid, view: u32, scale: f32) -> Option<Duration> {
+pub(crate) fn fill_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Option<Duration> {
     match with(key(comp, view, scale), |b| b.fill) {
-        Some(c) if c > FILL_NEVER => None,
-        Some(c) if c > FILL_DEAR => Some(Duration::from_millis(1500)),
+        Some((r, c)) if c > FILL_NEVER => (r != revision).then_some(STALE),
+        Some((r, c)) if r == revision && c > FILL_DEAR => Some(Duration::from_millis(1500)),
         _ => Some(Duration::from_millis(200)),
     }
 }

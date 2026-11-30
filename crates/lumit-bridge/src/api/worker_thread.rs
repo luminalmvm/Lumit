@@ -2009,9 +2009,9 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
         let started = web_time::Instant::now();
         let outcome = prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true);
-        if outcome.is_ok() {
+        if !matches!(&outcome, Err(e) if *e != lumit_render::cancel::CANCELLED) {
             let cost = started.elapsed().as_secs_f64();
-            crate::preview_size::observe_fill(comp_ref.id, state.view_id(), scale, cost);
+            crate::preview_size::observe_fill(comp_ref.id, state.view_id(), scale, revision, cost);
         }
         match outcome {
             // Tell the frontend, or the fill is invisible: the cache bar only

@@ -154,6 +154,17 @@ pub(super) fn has_flare(document: &lumit_core::model::Document) -> bool {
     })
 }
 
+fn revision(state: &WorkerState) -> (u64, bool) {
+    let Ok(project) = state.project.state() else {
+        return (0, false);
+    };
+    let Ok(project) = project.read() else {
+        return (0, false);
+    };
+    let revision = project.store.revision();
+    (revision, project.store.undo_takes_back(revision))
+}
+
 fn still_staged(state: &WorkerState, (opened, revision): (u64, u64)) -> bool {
     let Ok(project) = state.project.state() else {
         return false;
@@ -273,7 +284,9 @@ pub(super) fn after_yield(
 #[frb(ignore)]
 pub(super) fn fill_lull(state: &WorkerState) -> Option<Duration> {
     match &state.last_shown {
-        Some((view, comp, _, scale)) => crate::preview_size::fill_lull(comp.id, *view, *scale),
+        Some((view, comp, _, scale)) => {
+            crate::preview_size::fill_lull(comp.id, *view, *scale, revision(state).0)
+        }
         None => Some(Duration::from_millis(200)),
     }
 }
