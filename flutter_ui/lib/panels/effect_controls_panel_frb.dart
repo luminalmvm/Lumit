@@ -2000,6 +2000,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final interface =
         !fixed && (ui.extensions.carrying(fx.name)?.$2.interface_ ?? false);
     return _SameCard(
+      effect: fx.id,
       key: ValueKey<String>(
           'fx-card-${material ? 'material-' : style ? 'style-' : ''}${fx.id}'),
       // Everything the card draws from. Read [_SameCard] before adding to the
@@ -2138,10 +2139,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         },
         onLive: (id, param, value) {
           if (!fixed) pickForPoint(ui, layer, fx, param);
-          setState(() {
-            _effects.live(comp, layer, id, param, value,
-                frame: ui.playheadFrame.value, scale: ui.viewerScale);
-          });
+          _effects.live(comp, layer, id, param, value,
+              frame: ui.playheadFrame.value, scale: ui.viewerScale);
         },
         layer: layer,
         // The list a layer-valued row picks from. A card that draws one is
@@ -2282,9 +2281,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 /// that bites — it moves when a neighbour goes — so every command that needs
 /// one reads it at the gesture (`_EffectSection._place`) instead.
 class _SameCard extends StatefulWidget {
-  const _SameCard({super.key, required this.reading, required this.card});
+  const _SameCard(
+      {super.key, required this.reading, required this.card, this.effect});
 
   final List<Object?> reading;
+
+  final UuidValue? effect;
 
   /// The card itself, built on demand: a reading that has not moved never
   /// calls this.
@@ -2296,6 +2298,29 @@ class _SameCard extends StatefulWidget {
 
 class _SameCardState extends State<_SameCard> {
   Widget? _card;
+  bool _staged = false;
+
+  @override
+  void initState() {
+    super.initState();
+    EffectStackEditor.staging.addListener(_onStaging);
+  }
+
+  @override
+  void dispose() {
+    EffectStackEditor.staging.removeListener(_onStaging);
+    super.dispose();
+  }
+
+  void _onStaging() {
+    final effect = widget.effect;
+    if (effect == null) return;
+    final staged =
+        EffectStackEditor.staging.value.keys.any((key) => key.$1 == effect);
+    if (!staged && !_staged) return;
+    _staged = staged;
+    setState(() => _card = null);
+  }
 
   @override
   void didUpdateWidget(covariant _SameCard old) {

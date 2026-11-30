@@ -252,11 +252,14 @@ BridgeSideInterp resolvedSide(List<BridgeKeyframe> keys, int index,
 /// keys, so a span always exists.
 (int, BridgeKeyframe, BridgeKeyframe, double, double) _spanAt(
     List<BridgeKeyframe> keys, double t) {
-  var idx = keys.length - 2;
-  for (var i = 0; i + 1 < keys.length; i++) {
-    if (t < rationalSeconds(keys[i + 1].time)) {
-      idx = i;
-      break;
+  var idx = 0;
+  var hi = keys.length - 1;
+  while (hi - idx > 1) {
+    final mid = (idx + hi) >> 1;
+    if (t < rationalSeconds(keys[mid].time)) {
+      hi = mid;
+    } else {
+      idx = mid;
     }
   }
   final a = keys[idx], b = keys[idx + 1];
