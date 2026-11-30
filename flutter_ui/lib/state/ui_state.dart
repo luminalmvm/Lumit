@@ -4252,8 +4252,7 @@ class LumitUiState extends ChangeNotifier {
 
   ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
     final selection = cutTimeSelection.value;
-    if (!workspace.interface.cutVegasDrags ||
-        selection?.comp != selectedComp?.internalid ||
+    if (selection?.comp != selectedComp?.internalid ||
         (workspace.activePreset != WorkspacePreset.cut &&
             activePanel != Panel.cutTimeline)) {
       return null;

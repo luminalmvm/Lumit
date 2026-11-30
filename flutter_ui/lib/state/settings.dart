@@ -437,8 +437,6 @@ class InterfaceSettings {
 
   /// Mouse drags in the Cut timeline the way Vegas has them: Ctrl drags a
   /// copy or stretches an edge, Alt slips, Ctrl+Alt slides, and Shift holds
-  /// snapping off. Turned on with the Vegas key preset.
-  bool cutVegasDrags;
 
   double cutHeadWidth;
 
@@ -697,7 +695,6 @@ class InterfaceSettings {
     this.retimeRampInSeconds = false,
     this.retimeRampEase = 'linear',
     this.cutFreezeKeepsSound = false,
-    this.cutVegasDrags = false,
     this.cutHeadWidth = 180,
     this.quantiseSound = true,
     this.peakHoldSeconds = 3,
@@ -773,7 +770,6 @@ class InterfaceSettings {
         'retime_ramp_in_seconds': retimeRampInSeconds,
         'retime_ramp_ease': retimeRampEase,
         'cut_freeze_keeps_sound': cutFreezeKeepsSound,
-        'cut_vegas_drags': cutVegasDrags,
         'cut_head_width': cutHeadWidth,
         'quantise_sound': quantiseSound,
         'peak_hold_seconds': peakHoldSeconds,
@@ -873,7 +869,6 @@ class InterfaceSettings {
         retimeRampInSeconds: j['retime_ramp_in_seconds'] as bool? ?? false,
         retimeRampEase: j['retime_ramp_ease'] as String? ?? 'linear',
         cutFreezeKeepsSound: j['cut_freeze_keeps_sound'] as bool? ?? false,
-        cutVegasDrags: j['cut_vegas_drags'] as bool? ?? false,
         cutHeadWidth: (j['cut_head_width'] as num?)?.toDouble() ?? 180,
         quantiseSound: j['quantise_sound'] as bool? ?? true,
         peakHoldSeconds: j['peak_hold_seconds'] as int? ?? 3,

@@ -84,7 +84,6 @@ Future<void> maybeShowFirstRunFrb(BuildContext context, Workspace workspace,
   }
   if (vegas) {
     workspace.interface
-      ..cutVegasDrags = true
       ..cutAutoCrossfade = true;
     workspace.settingsChanged();
   }

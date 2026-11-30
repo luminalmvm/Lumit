@@ -3742,23 +3742,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   }
 
   List<Widget> _dragSection(LumitTheme t, KeymapState km) {
-    final workspace =
-        Provider.of<LumitUiState>(context, listen: false).workspace;
-    final cut = _row(
-      t,
-      l10n.keymapDragCut,
-      _dropdown<bool>(
-        key: 'keymap-drag-cut',
-        value: workspace.interface.cutVegasDrags,
-        options: const [false, true],
-        label: (vegas) =>
-            vegas ? l10n.firstRunVegasName : l10n.keymapLumitDefault,
-        onChanged: (vegas) {
-          _vegasDrags(vegas);
-          setState(() {});
-        },
-      ),
-    );
     final row = _row(
       t,
       l10n.keymapDragBreakHandles,
@@ -3776,7 +3759,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         },
       ),
     );
-    final rows = [row, cut].whereType<Widget>().toList();
+    final rows = [row].whereType<Widget>().toList();
     if (rows.isEmpty) return const [];
     return [settingsSection(t, l10n.keymapDrag, rows)];
   }
@@ -3793,7 +3776,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     switch (choice) {
       case BridgeKeymapPreset preset:
         await km.loadPreset(preset);
-        _vegasDrags(preset == BridgeKeymapPreset.vegas);
         _presetLoaded(_presetName(preset));
       case String set:
         final refusal = await km.useSet(set);
@@ -3809,14 +3791,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         km.saveSet(name);
         setState(() => _presetMessage = null);
     }
-  }
-
-  /// The Cut timeline's drags, which follow the preset last loaded.
-  void _vegasDrags(bool on) {
-    final workspace =
-        Provider.of<LumitUiState>(context, listen: false).workspace;
-    workspace.interface.cutVegasDrags = on;
-    workspace.settingsChanged();
   }
 
   String? _keymapMessage;

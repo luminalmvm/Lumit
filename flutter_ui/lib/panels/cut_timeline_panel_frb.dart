@@ -1881,18 +1881,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   TimelineAxis get _laneAxis =>
       TimelineAxis(frames: _laneFrames, width: _laneViewport * _zoom);
 
-  /// Snapping, unless held off: by Ctrl, or by Shift with Vegas's drags,
-  /// where Ctrl drags a copy.
+  /// Shift suspends snapping during a Cut edit. Ctrl drags a copy.
   bool get _magnet {
     final keys = HardwareKeyboard.instance;
     return _snap &&
         !snapSuspended(
-            controlPressed: _vegasDrags
-                ? keys.isShiftPressed
-                : keys.isControlPressed);
+            controlPressed: keys.isShiftPressed);
   }
-
-  bool get _vegasDrags => _ui?.workspace.interface.cutVegasDrags ?? false;
 
   /// A clip Ctrl was pressed on that was picked already. With Vegas's drags
   /// a drag copies the selection, so the clip leaves it only if the press
@@ -1934,7 +1929,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     if (event.buttons != kPrimaryMouseButton) return;
     final keys = HardwareKeyboard.instance;
-    final vegas = _vegasDrags;
     var tool = _toolOf(ui);
     _toggleOnUp = null;
     // A fade handle, with Select: it takes its corner from the edge, the
@@ -1992,9 +1986,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       });
       return;
     }
-    // Shift on an edge, with Select or Ripple, changes the clip's speed
-    // instead of its trim, and leaves the selection alone. Vegas has Ctrl.
-    final stretch = (vegas ? keys.isControlPressed : keys.isShiftPressed) &&
+    // Ctrl on an edge with Select or Ripple stretches the clip.
+    final stretch = keys.isControlPressed &&
         fade == null &&
         hit != null &&
         hit.grab != BarGrab.move &&
@@ -2004,12 +1997,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
       // A press picks the clip and, while Linked is on, the clips linked to
-      // it; Alt picks the one alone. Shift or Ctrl toggles them in the
-      // selection; a plain press on a clip not yet picked makes them the
+      // it. Shift extends the selection and Ctrl toggles it. A plain
+      // press on a clip not yet picked makes it and its mates the
       // selection, and one on a picked clip keeps the set so the whole of
       // it can be dragged.
-      final these = keys.isAltPressed && !vegas ? {id} : _withMates(id);
-      final range = vegas && keys.isShiftPressed && !keys.isControlPressed
+      final these = _withMates(id);
+      final range = keys.isShiftPressed && !keys.isControlPressed
           ? _rangeTo(id)
           : null;
       if (!keys.isShiftPressed) _rangeAnchor = id;
@@ -2017,7 +2010,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (range != null) {
           _selected = range;
         } else if (additive &&
-            vegas &&
             keys.isControlPressed &&
             _selected.contains(id)) {
           _toggleOnUp = id;
@@ -2042,15 +2034,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     _lastPressed = hit?.clip.id.toString();
     if (track != null) _lastTrack = track.id;
-    // Alt on a body with Select: the drag puts copies down. A click without
-    // a drag has already picked the one clip alone. Vegas copies on Ctrl,
-    // slips on Alt and slides on both.
+    // With Select, Ctrl copies the clip, Alt slips it, and both slide it.
     final body = hit != null && grab == BarGrab.move && tool == CutTool.select;
     _duplicating = body &&
-        (vegas
-            ? keys.isControlPressed && !keys.isAltPressed
-            : keys.isAltPressed);
-    if (body && vegas && keys.isAltPressed) {
+        keys.isControlPressed && !keys.isAltPressed;
+    if (body && keys.isAltPressed) {
       tool = keys.isControlPressed ? CutTool.slide : CutTool.slip;
     }
     final usable = switch (tool) {
@@ -2058,8 +2046,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       CutTool.slip || CutTool.slide => grab == BarGrab.move,
       _ => true,
     };
-    _ranging = vegas &&
-        hit == null &&
+    _ranging = hit == null &&
         tool == CutTool.select &&
         !keys.isControlPressed &&
         !keys.isShiftPressed;
@@ -2511,14 +2498,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (held.clip case final clip?
         when !held.moved && !held.additive && _toggleOnUp == null) {
       final id = clip.id.toString();
-      final alone = HardwareKeyboard.instance.isAltPressed && !_vegasDrags
-          ? {id}
-          : _withMates(id);
+      final alone = _withMates(id);
       if (!setEquals(_selected, alone)) setState(() => _selected = alone);
     }
     // Vegas's mouse: a click on the tracks puts the cursor there as well,
     // snapped as an edge is.
-    if (_vegasDrags && !held.moved && held.tool == CutTool.select) {
+    if (!held.moved && held.tool == CutTool.select) {
       if (ranging) ui.cutTimeSelection.value = null;
       final last = max(0, ui.model.durationFrames - 1);
       ui.scrubTo(_razorFrameAt(held.from.dx).round().clamp(0, last));
