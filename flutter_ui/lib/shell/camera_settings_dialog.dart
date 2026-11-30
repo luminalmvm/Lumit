@@ -3,7 +3,7 @@
 //
 // The shape is the Composition settings dialog's, because it is the same kind
 // of question: a strip of rows, sections under a rule, Cancel and OK at the
-// foot, and nothing written until the button is pressed.
+// foot, every change seen at once and written when the button is pressed.
 //
 // **Four numbers, one lens.** Zoom, angle of view, film size and focal length
 // are four readings of the same thing, and editing any one moves the others.
@@ -20,8 +20,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart';
 
 import '../l10n/strings.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
@@ -162,10 +164,31 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
     return null;
   }
 
-  /// Write what changed and close. One settings op, and one transform batch
-  /// carrying only the still channels that actually moved - an animated one is
-  /// never among them.
+  final StagedEdit _staged = StagedEdit();
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _staged.tick(
+        ProjectReference(internalid: widget.layer.internalprojectId), _write);
+  }
+
+  @override
+  void dispose() {
+    _staged.cancel();
+    super.dispose();
+  }
+
   void _confirm() {
+    _staged.cancel();
+    _write();
+    widget.onDone(true);
+  }
+
+  /// Write what changed. One settings op, and one transform batch carrying
+  /// only the still channels that actually moved - an animated one is never
+  /// among them.
+  void _write() {
     widget.layer.setCameraSettings(
       settings: BridgeCameraSettings(
         twoNode: _twoNode,
@@ -192,7 +215,6 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
     if (props.isNotEmpty) {
       widget.layer.setTransforms(props: props, values: values);
     }
-    widget.onDone(true);
   }
 
   @override
@@ -323,6 +345,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
                   height: dialogControlHeight,
                   child: DragValueField(
                     key: ValueKey<String>('camera-$id'),
+                    stageLive: false,
                     value: value * _unitScale,
                     min: min * _unitScale,
                     max: 1000000,
@@ -347,6 +370,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
               height: dialogControlHeight,
               child: DragValueField(
                 key: const ValueKey('camera-angle'),
+                stageLive: false,
                 value: _lens.angleDeg,
                 min: 0.1,
                 max: 179.9,
@@ -371,6 +395,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
             height: dialogControlHeight,
             child: DragValueField(
               key: const ValueKey('camera-px-per-metre'),
+              stageLive: false,
               value: _pxPerMetre,
               min: 1,
               max: 100000,
@@ -392,6 +417,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
             height: dialogControlHeight,
             child: DragValueField(
               key: const ValueKey('camera-film'),
+              stageLive: false,
               value: _filmMm,
               min: 1,
               max: 1000,
@@ -423,6 +449,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
               height: dialogControlHeight,
               child: DragValueField(
                 key: const ValueKey('camera-focal'),
+                stageLive: false,
                 value: _lens.focalMm,
                 min: 1,
                 max: 10000,
@@ -467,6 +494,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
           height: dialogControlHeight,
           child: DragValueField(
             key: const ValueKey('camera-fstop'),
+            stageLive: false,
             value: _fStop,
             min: 0.1,
             max: 1000,
@@ -489,6 +517,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
               height: dialogControlHeight,
               child: DragValueField(
                 key: const ValueKey('camera-blur'),
+                stageLive: false,
                 value: _blur!,
                 min: 0,
                 max: 100,
