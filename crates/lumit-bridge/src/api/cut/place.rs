@@ -2,6 +2,56 @@
 //! sound on rows of its own, and a whole composition as one clip.
 
 use super::*;
+use lumit_core::anim::Property;
+use lumit_core::model::{EffectInstance, EffectValue};
+
+fn picture_fit(
+    source: (f64, f64),
+    canvas: (f64, f64),
+    row_anchor: (f64, f64),
+) -> Option<EffectInstance> {
+    let centre = (source.0 * 0.5, source.1 * 0.5);
+    let scale = (canvas.0 / source.0).min(canvas.1 / source.1) * 100.0;
+    if (scale - 100.0).abs() < f64::EPSILON && centre == row_anchor {
+        return None;
+    }
+    let mut effect = lumit_core::fx::builtins::instantiate("transform")?;
+    for (id, value) in [
+        ("anchor_x", centre.0),
+        ("anchor_y", centre.1),
+        ("position_x", row_anchor.0),
+        ("position_y", row_anchor.1),
+        ("scale_x", scale),
+        ("scale_y", scale),
+    ] {
+        if let Some(param) = effect.params.iter_mut().find(|param| param.id == id) {
+            param.value = EffectValue::Float(Property::fixed(value));
+        }
+    }
+    Some(effect)
+}
+
+#[cfg(test)]
+#[test]
+#[allow(clippy::expect_used)]
+fn fitting_2k_uses_a_uniform_scale_and_the_track_anchor() {
+    let canvas = (1920.0, 1080.0);
+    for row_x in [960.0, 1024.0] {
+        let effect = picture_fit((2048.0, 1080.0), canvas, (row_x, 540.0)).expect("fit");
+        for (name, value) in [
+            ("anchor_x", 1024.0),
+            ("position_x", row_x),
+            ("scale_x", 93.75),
+            ("scale_y", 93.75),
+        ] {
+            assert_eq!(
+                effect.param(name),
+                Some(&EffectValue::Float(Property::fixed(value)))
+            );
+        }
+    }
+    assert!(picture_fit(canvas, canvas, (960.0, 540.0)).is_none());
+}
 
 impl Edit<'_> {
     /// What a new row is called: Picture or Sound, and the first number no
@@ -119,7 +169,12 @@ impl Edit<'_> {
         let picture_row = match target {
             _ if !picture || onto_sound => None,
             Some(r) => Some(r),
-            None => Some(self.add_row(None, false, width, height)),
+            None => Some(self.add_row(
+                None,
+                false,
+                f64::from(self.comp.width),
+                f64::from(self.comp.height),
+            )),
         };
         // With `with_picture` the picture clip plays the first of them itself,
         // and with `linked` the rest go down as sound clips beside it.
@@ -240,6 +295,25 @@ impl Edit<'_> {
             clip.link = link;
             clip.audio_streams = plays;
             clip.audible = !(n == 0 && silenced && picture_row.is_some());
+            if picture_row == Some(r) {
+                let row = &self.rows[r];
+                let layer = row
+                    .fresh
+                    .as_ref()
+                    .or_else(|| self.comp.layers.iter().find(|layer| layer.id == row.id));
+                if let Some(layer) = layer {
+                    let local = at.checked_sub(row.offset)?.to_f64();
+                    let anchor = (
+                        layer.transform.anchor_x.value_at(local),
+                        layer.transform.anchor_y.value_at(local),
+                    );
+                    clip.effects.extend(picture_fit(
+                        (width, height),
+                        (f64::from(self.comp.width), f64::from(self.comp.height)),
+                        anchor,
+                    ));
+                }
+            }
             let dropped = clip.id;
             let row = &mut self.rows[r];
             row.clips.push(clip);
