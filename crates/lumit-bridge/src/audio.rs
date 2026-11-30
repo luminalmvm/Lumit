@@ -62,6 +62,7 @@ pub(crate) mod preview;
 pub(crate) mod record;
 pub(crate) mod scrub;
 mod signature;
+pub(crate) mod staged;
 
 use signature::{desk_signature, jobs_signature};
 

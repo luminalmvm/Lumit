@@ -34,6 +34,7 @@ mod resolve;
 mod scope;
 mod sharpen;
 mod shuttle;
+mod staged;
 mod views;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -2029,6 +2030,7 @@ pub enum WorkerRequest {
     ResolveFrame(resolve::Request),
     RenderComp(RenderCompRequest),
     RenderCompWithPreview(RenderCompRequestWithPreview),
+    RenderStaged,
     TraceScope(RenderScopeRequest),
     /// Read the pixels under the dropper (docs/07 §6.1).
     SamplePixels(SamplePixelsRequest),
@@ -4567,6 +4569,7 @@ fn handle_requests(
                     crate::lanes::Lanes::end(&epochs.stops, turn);
                     out
                 }
+                WorkerRequest::RenderStaged => staged::render(state, stream),
                 WorkerRequest::Play(req) => start_playback(req, state),
                 WorkerRequest::StopPlayback => {
                     state.playback = None;
@@ -4686,7 +4689,9 @@ fn classify_request(r: &WorkerRequest) -> DrainClass {
         // whichever view was latched, and a drag fronts the view it is in
         // before it stages anything (docs/impl/multi-viewer.md §2.1). So the
         // whole preview lane collapses together, as it always did.
-        WorkerRequest::RenderCompWithPreview(_) => DrainClass::PictureNewestWins(PREVIEW_LANE),
+        WorkerRequest::RenderCompWithPreview(_) | WorkerRequest::RenderStaged => {
+            DrainClass::PictureNewestWins(PREVIEW_LANE)
+        }
     }
 }
 
@@ -4972,6 +4977,8 @@ fn render_comp_with_preview(
     }
 
     let Some(layer_ref) = req.layer else {
+        crate::realtime::draft_flares(&mut document);
+        let document = std::sync::Arc::new(document);
         return publish_preview(state, stream, &req.comp, req.frame, req.scale, document);
     };
     let index = comp
@@ -5144,6 +5151,8 @@ fn render_comp_with_preview(
         transform.write_layer(&mut comp.layers[index])?;
     }
 
+    crate::realtime::draft_flares(&mut document);
+    let document = std::sync::Arc::new(document);
     publish_preview(state, stream, &req.comp, req.frame, req.scale, document)
 }
 
@@ -5174,7 +5183,7 @@ fn publish_preview(
     comp: &CompositionReference,
     frame: u64,
     asked: f32,
-    mut document: lumit_core::model::Document,
+    mut document: std::sync::Arc<lumit_core::model::Document>,
 ) -> Result<(), BridgeError> {
     // Live Update off: a drag draws nothing, and the Viewer keeps the last
     // frame until the release commits and draws the real one.
@@ -5183,21 +5192,18 @@ fn publish_preview(
     }
     let wireframe = crate::realtime::wireframe_drags();
     if wireframe {
-        crate::realtime::wireframe_document(&mut document);
+        crate::realtime::wireframe_document(std::sync::Arc::make_mut(&mut document));
     }
     let full_res = crate::realtime::full_res_drags();
     let settled =
         (!wireframe && !full_res && sharpen::has_flare(&document)).then(|| document.clone());
-    crate::realtime::draft_flares(&mut document);
+    if settled.is_some() {
+        crate::realtime::draft_flares(std::sync::Arc::make_mut(&mut document));
+    }
     // A drag is in the active view, whichever pane rendered last.
     state.serve_active();
-    let document = viewed_through(
-        state.prefix,
-        state.camera_view(),
-        std::sync::Arc::new(document),
-    );
-    let settled =
-        settled.map(|d| viewed_through(state.prefix, state.camera_view(), std::sync::Arc::new(d)));
+    let document = viewed_through(state.prefix, state.camera_view(), document);
+    let settled = settled.map(|d| viewed_through(state.prefix, state.camera_view(), d));
     let view = state.view_id();
     let limit = crate::realtime::drag_limit();
     let started = web_time::Instant::now();

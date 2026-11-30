@@ -1559,6 +1559,21 @@ class ProjectReference {
         that: this,
       );
 
+  void stageArm() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceStageArm(
+        that: this,
+      );
+
+  void stageDisarm() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceStageDisarm(
+        that: this,
+      );
+
+  void stageEnd() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceStageEnd(
+        that: this,
+      );
+
   Stream<WorkerResponse> startWorker() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceStartWorker(
         that: this,

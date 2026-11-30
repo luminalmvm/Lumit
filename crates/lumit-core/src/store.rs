@@ -222,6 +222,7 @@ pub struct DocumentStore {
     /// changed?" for the cost of one atomic load — the frontend's read model
     /// freshens on this instead of re-reading the world per rebuild.
     revision: std::sync::atomic::AtomicU64,
+    staging: stage::Staging,
 }
 
 impl DocumentStore {
@@ -231,6 +232,7 @@ impl DocumentStore {
             journal: Mutex::new(Journal::default()),
             on_change: ArcSwapOption::empty(),
             revision: std::sync::atomic::AtomicU64::new(0),
+            staging: stage::Staging::default(),
         }
     }
 
@@ -574,6 +576,9 @@ impl DocumentStore {
     }
 
     fn commit_as(&self, op: Op, was: Option<&Op>) -> Result<Arc<Document>, OpError> {
+        if self.staging.take(&op) {
+            return Ok(self.snapshot());
+        }
         let mut journal = self.journal.lock();
         let mut doc = Document::clone(&self.snapshot());
         let (op, inverse) = match was {
@@ -1057,6 +1062,7 @@ impl DocumentStore {
 
 mod history;
 mod journal;
+mod stage;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -1068,6 +1074,7 @@ mod tests {
     use uuid::Uuid;
 
     mod shared_project;
+    mod staged_edits;
 
     /// **The arrangement is carried, not edited**. Moving a panel is not
     /// work done to the project, so recording it must not put a step on the undo

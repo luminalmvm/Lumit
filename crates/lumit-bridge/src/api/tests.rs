@@ -10260,3 +10260,42 @@ fn keys_under_an_expression_cross_the_bridge() {
     assert_eq!(p.animation, Animation::Static(3.0));
     assert!(lumit_core::anim::keys_kept_in(&p.extra).is_none());
 }
+
+#[test]
+fn a_staged_bridge_edit_is_shown_but_never_committed_journalled_or_dirty() {
+    let (project, layer) = project_with_layer();
+    let dirty = project.is_dirty().expect("dirty");
+    let history = project.history_entries().expect("history");
+    let before = layer.get_volume_db().expect("volume");
+
+    project.stage_arm().expect("arm");
+    layer
+        .set_volume_db(BridgeScalar::Static(-9.0))
+        .expect("a staged edit is taken");
+    project.stage_disarm().expect("disarm");
+
+    let store = project
+        .state()
+        .expect("state")
+        .read()
+        .expect("read")
+        .store
+        .clone();
+    let (staged, _) = store.staged(|_| {}, true).expect("a stage is open");
+    let volume = staged
+        .comp(layer.comp_id)
+        .and_then(|c| c.layers.iter().find(|l| l.id == layer.layer_id))
+        .map(|l| l.volume_db.animation.clone());
+    assert_eq!(volume, Some(lumit_core::anim::Animation::Static(-9.0)));
+    assert_eq!(layer.get_volume_db().expect("volume"), before);
+    assert_eq!(project.is_dirty().expect("dirty"), dirty);
+    assert_eq!(project.history_entries().expect("history"), history);
+
+    project.stage_end().expect("end");
+    assert!(store.staged(|_| {}, true).is_none());
+    assert_eq!(layer.get_volume_db().expect("volume"), before);
+    layer
+        .set_volume_db(BridgeScalar::Static(-9.0))
+        .expect("a real edit");
+    assert!(project.is_dirty().expect("dirty"));
+}

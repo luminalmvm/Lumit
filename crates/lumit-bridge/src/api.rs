@@ -80,6 +80,7 @@ pub mod share;
 pub mod shell;
 pub mod solid;
 pub mod stabilise;
+pub mod staged;
 pub mod state;
 pub mod stills;
 pub mod streams;

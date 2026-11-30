@@ -1,0 +1,145 @@
+use super::*;
+use crate::anim::Animation;
+
+fn volume(comp: Uuid, layer: Uuid, db: f64) -> Op {
+    Op::SetLayerVolume {
+        comp,
+        layer,
+        animation: Animation::Static(db),
+    }
+}
+
+fn volume_of(doc: &Document, comp: Uuid, layer: Uuid) -> Animation {
+    doc.comp(comp)
+        .and_then(|c| c.layers.iter().find(|l| l.id == layer))
+        .map(|l| l.volume_db.animation.clone())
+        .expect("the layer is there")
+}
+
+fn tick(store: &DocumentStore, ops: &[Op]) {
+    store.stage_arm();
+    for op in ops {
+        store.commit(op.clone()).expect("a staged edit is taken");
+    }
+    store.stage_disarm();
+}
+
+fn staged(store: &DocumentStore) -> Arc<Document> {
+    store.staged(|_| {}, true).expect("a stage is open").0
+}
+
+#[test]
+fn a_staged_edit_never_reaches_the_document_its_history_or_anyone_listening() {
+    let (store, comp, layer) = doc_with_layer();
+    let heard = Arc::new(Mutex::new(0usize));
+    let told = heard.clone();
+    store.set_callback(Arc::new(move |_| *told.lock() += 1));
+    let sent = Arc::new(Mutex::new(0usize));
+    let tapped = sent.clone();
+    store.share(false, Arc::new(move |_| *tapped.lock() += 1));
+    let before = json(&store.snapshot());
+    let revision = store.revision();
+    let steps = store.journal_ops().len();
+
+    tick(&store, &[volume(comp, layer, -6.0)]);
+    tick(&store, &[volume(comp, layer, -9.0)]);
+
+    assert_eq!(
+        volume_of(&staged(&store), comp, layer),
+        Animation::Static(-9.0)
+    );
+    assert_eq!(json(&store.snapshot()), before);
+    assert_eq!(store.revision(), revision);
+    assert_eq!(store.journal_ops().len(), steps);
+    assert_eq!(*heard.lock(), 0);
+    assert_eq!(*sent.lock(), 0);
+
+    assert!(store.stage_end().is_some());
+    assert!(store.staged(|_| {}, true).is_none());
+    assert_eq!(json(&store.snapshot()), before);
+    assert_eq!(store.revision(), revision);
+
+    store
+        .commit(volume(comp, layer, -3.0))
+        .expect("a commit after the stage is a commit");
+    assert_eq!(store.journal_ops().len(), steps + 1);
+    assert_eq!(*heard.lock(), 1);
+    assert_eq!(*sent.lock(), 1);
+}
+
+#[test]
+fn each_tick_replaces_the_last_whoever_holds_the_older_ones() {
+    let (store, comp, layer) = doc_with_layer();
+    let base = volume_of(&store.snapshot(), comp, layer);
+    let mut held = Vec::new();
+    for i in 0..12 {
+        let db = -f64::from(i);
+        tick(&store, &[volume(comp, layer, db)]);
+        let (doc, _) = store.staged(|_| {}, i % 3 != 2).unwrap_or_else(|| {
+            held.clear();
+            store
+                .staged(|_| {}, true)
+                .expect("a copy when none is free")
+        });
+        assert_eq!(volume_of(&doc, comp, layer), Animation::Static(db));
+        if i % 2 == 0 {
+            held.push((doc, db));
+        }
+    }
+    tick(
+        &store,
+        &[
+            volume(comp, layer, -40.0),
+            Op::RemoveItem { id: Uuid::nil() },
+        ],
+    );
+    assert_eq!(
+        volume_of(&staged(&store), comp, layer),
+        Animation::Static(-40.0)
+    );
+    tick(&store, &[]);
+    assert_eq!(volume_of(&staged(&store), comp, layer), base);
+    assert_eq!(volume_of(&store.snapshot(), comp, layer), base);
+    for (doc, db) in &held {
+        assert_eq!(volume_of(doc, comp, layer), Animation::Static(*db));
+    }
+}
+
+#[test]
+fn an_edit_from_another_thread_mid_gesture_is_committed_and_kept() {
+    let (store, comp, layer) = doc_with_layer();
+    let store = Arc::new(store);
+    tick(&store, &[volume(comp, layer, -6.0)]);
+    store.stage_arm();
+    let other = Arc::clone(&store);
+    std::thread::spawn(move || {
+        other
+            .commit(Op::SetLayerPan {
+                comp,
+                layer,
+                animation: Animation::Static(0.5),
+            })
+            .expect("a background edit lands")
+    })
+    .join()
+    .expect("the background edit finishes");
+    store
+        .commit(volume(comp, layer, -12.0))
+        .expect("a staged edit is taken");
+    store.stage_disarm();
+
+    let pan = |doc: &Document| {
+        doc.comp(comp)
+            .and_then(|c| c.layers.iter().find(|l| l.id == layer))
+            .map(|l| l.pan.animation.clone())
+            .expect("the layer is there")
+    };
+    let doc = staged(&store);
+    assert_eq!(pan(&doc), Animation::Static(0.5));
+    assert_eq!(volume_of(&doc, comp, layer), Animation::Static(-12.0));
+    store.stage_end();
+    let committed = store.snapshot();
+    assert_eq!(pan(&committed), Animation::Static(0.5));
+    assert_ne!(volume_of(&committed, comp, layer), Animation::Static(-12.0));
+    assert!(store.can_undo());
+}

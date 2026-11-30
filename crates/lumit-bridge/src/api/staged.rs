@@ -1,0 +1,56 @@
+use std::sync::Arc;
+
+use flutter_rust_bridge::frb;
+use lumit_core::store::DocumentStore;
+
+use crate::api::{project::ProjectReference, worker_thread::WorkerRequest, BridgeError};
+
+impl ProjectReference {
+    #[frb(sync)]
+    pub fn stage_arm(&self) -> Result<(), BridgeError> {
+        self.held_store()?.stage_arm();
+        Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn stage_disarm(&self) -> Result<(), BridgeError> {
+        let store = self.held_store()?;
+        if store.stage_disarm().is_some() {
+            #[cfg(feature = "media")]
+            if let Some((doc, seq)) = store.staged(crate::realtime::draft_flares, false) {
+                crate::audio::staged::staged(&doc, seq);
+            }
+            self.show_staged();
+        }
+        Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn stage_end(&self) -> Result<(), BridgeError> {
+        let store = self.held_store()?;
+        if let Some(_seq) = store.stage_end() {
+            #[cfg(feature = "media")]
+            crate::audio::staged::ended(&store.snapshot(), _seq);
+            self.show_staged();
+        }
+        Ok(())
+    }
+
+    fn held_store(&self) -> Result<Arc<DocumentStore>, BridgeError> {
+        let state = self.state()?;
+        let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok(Arc::clone(&state.store))
+    }
+
+    fn show_staged(&self) {
+        let Ok(state) = self.state() else {
+            return;
+        };
+        let Ok(state) = state.read() else {
+            return;
+        };
+        if let Some(sender) = &state.sender {
+            let _ = sender.send(WorkerRequest::RenderStaged);
+        }
+    }
+}
