@@ -24,7 +24,7 @@ use lumit_audio::plan::{
 };
 use lumit_audio::rack::{RackOpener, RackRing};
 use lumit_audio::stream::Source;
-use lumit_core::anim::Property;
+use lumit_core::anim::{Animation, Property};
 use lumit_core::model::{Composition, Document, Layer};
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -123,6 +123,7 @@ pub fn build_graph(
     listen: Option<Uuid>,
 ) -> Result<(MixPlan, GraphInfo), Cancelled> {
     let total_frames = (duration_s * f64::from(rate)).round().max(0.0) as usize;
+    bakes.fader_build = bakes.fader_build.wrapping_add(1);
     let mut specs = specs(doc, comp, &jobs);
     let index: HashMap<Uuid, usize> = specs
         .iter()
@@ -204,6 +205,7 @@ pub fn build_graph(
             .and_then(|l| ExpressionScope::of(doc, comp.id, l.id, 0.0));
         let mut fader = match spec.of {
             Some(l) => fader_of(
+                bakes,
                 &l.volume_db,
                 &l.pan,
                 l.start_offset.0.to_f64(),
@@ -233,6 +235,7 @@ pub fn build_graph(
                 let live = (slots < MAX_SENDS).then_some(slots as u16);
                 slots += 1;
                 let mut level = fader_of(
+                    bakes,
                     &send.level_db,
                     &Property::zero(),
                     l.start_offset.0.to_f64(),
@@ -295,10 +298,21 @@ pub fn build_graph(
         extra: serde_json::Map::new(),
     });
     let mut master = match &master_keys {
-        Some(keys) => fader_of(keys, &Property::zero(), 0.0, None, None, total_frames, rate),
+        Some(keys) => fader_of(
+            bakes,
+            keys,
+            &Property::zero(),
+            0.0,
+            None,
+            None,
+            total_frames,
+            rate,
+        ),
         None => Fader::constant([db_to_gain(comp.master_volume_db); 2]),
     };
     master.live = Some(nodes.len() as u16);
+    let build = bakes.fader_build;
+    bakes.faders.retain(|f| f.2 == build);
     let ceiling = comp
         .loudness_target
         .map_or(MASTER_CEILING, |t| db_to_gain(t.true_peak_db));
@@ -498,7 +512,18 @@ fn edges_of(
 /// where layer time 0 sits), a constant when neither moves, else an envelope
 /// at 10 ms on timeline frames from 0. A driven Volume answers its chain over
 /// `span` and its keys outside it.
+#[derive(PartialEq)]
+pub(super) struct FaderKey {
+    volume: Property,
+    pan: Property,
+    offset: u64,
+    frames: usize,
+    rate: u32,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn fader_of(
+    bakes: &mut RackBakes,
     volume: &Property,
     pan: &Property,
     offset_s: f64,
@@ -507,27 +532,60 @@ fn fader_of(
     total_frames: usize,
     rate: u32,
 ) -> Fader {
-    let at = |t: f64| {
+    let levels = |t: f64| {
         let db = driven
             .filter(|(_, span)| t >= span.0 && t <= span.1)
             .and_then(|(d, _)| d.db_at(t))
             .unwrap_or_else(|| read(volume, t - offset_s, t, scope));
+        (db, read(pan, t - offset_s, t, scope))
+    };
+    let gains = |(db, pan): (f64, f64)| {
         let g = db_to_gain(db);
-        let p = pan_gains(read(pan, t - offset_s, t, scope));
+        let p = pan_gains(pan);
         [p[0] * g, p[1] * g]
     };
     if !(moves(volume) || moves(pan) || driven.is_some()) {
-        return Fader::constant(at(0.0));
+        return Fader::constant(gains(levels(0.0)));
+    }
+    let worked = |p: &Property| matches!(p.animation, Animation::Expression(_));
+    let key = (driven.is_none() && !worked(volume) && !worked(pan)).then(|| FaderKey {
+        volume: volume.clone(),
+        pan: pan.clone(),
+        offset: offset_s.to_bits(),
+        frames: total_frames,
+        rate,
+    });
+    let build = bakes.fader_build;
+    if let Some(key) = &key {
+        if let Some(held) = bakes.faders.iter_mut().find(|f| f.0 == *key) {
+            held.2 = build;
+            return held.1.clone();
+        }
     }
     let stride = (rate / 100).max(1);
+    let mut last: Option<((f64, f64), [f32; 2])> = None;
     let points = (0..total_frames / stride as usize + 2)
-        .map(|p| at((p * stride as usize) as f64 / f64::from(rate)))
+        .map(|p| {
+            let at = levels((p * stride as usize) as f64 / f64::from(rate));
+            match last {
+                Some((was, g)) if was == at => g,
+                _ => {
+                    let g = gains(at);
+                    last = Some((at, g));
+                    g
+                }
+            }
+        })
         .collect();
-    Fader {
+    let fader = Fader {
         gain: [1.0, 1.0],
         envelope: Some(Arc::new(GainEnvelope { stride, points })),
         live: None,
+    };
+    if let Some(key) = key {
+        bakes.faders.push((key, fader.clone(), build));
     }
+    fader
 }
 
 /// The ring for a node's rack: the one its node had in the plan before when

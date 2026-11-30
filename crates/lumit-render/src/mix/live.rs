@@ -35,6 +35,8 @@ pub struct RackBakes {
     pub(super) stamp: u64,
     pub soon: Option<i64>,
     pub stand_ins: bool,
+    pub(super) faders: Vec<(super::graph::FaderKey, lumit_audio::plan::Fader, u64)>,
+    pub(super) fader_build: u64,
 }
 
 const STAND_IN_S: f64 = 2.0;
