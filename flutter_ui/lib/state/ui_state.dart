@@ -156,6 +156,27 @@ const BridgeColourSummary noColourConfig = BridgeColourSummary(
   problems: [],
 );
 
+String _colourKey(BridgeColourSummary s) {
+  List<String> args(List<BridgeColourArg> a) =>
+      [for (final x in a) '${x.name}=${x.value}'];
+  return [
+    s.path,
+    s.loaded,
+    s.problem,
+    args(s.problemArgs),
+    s.problemEnglish,
+    s.spaces,
+    for (final d in s.displays) [d.name, d.views],
+    s.looks,
+    s.name,
+    s.workingFromConfig,
+    s.workingSpace,
+    for (final p in s.problems)
+      [p.item, p.name, p.display, p.problem, args(p.problemArgs),
+        p.problemEnglish],
+  ].toString();
+}
+
 /// One entered inner shader graph (custom-shader.md §4.2): where the shader
 /// sits, which the canvas reads and commits through, and the words the
 /// breadcrumb reads, captured on the double-click so drawing them costs no
@@ -3165,6 +3186,7 @@ class LumitUiState extends ChangeNotifier {
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
     _app.addListener(refreshColourSummary);
     refreshColourSummary();
+    _app.addListener(model.refreshIfMoved);
     selectedLayers.addListener(_lookAfterPick);
     selectedProperties.addListener(_lookAfterPick);
     selectedEffects.addListener(_lookAfterPick);
@@ -3646,6 +3668,7 @@ class LumitUiState extends ChangeNotifier {
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
     _app.removeListener(refreshColourSummary);
+    _app.removeListener(model.refreshIfMoved);
     _app.removeListener(_sourceNames.clear);
     _app.removeListener(_followTrims);
     _app.removeListener(_sourceMarkers.clear);
@@ -4760,7 +4783,7 @@ class LumitUiState extends ChangeNotifier {
     } catch (_) {
       next = noColourConfig;
     }
-    if (next == colourSummary) return;
+    if (_colourKey(next) == _colourKey(colourSummary)) return;
     colourSummary = next;
     if (!_viewIsOffered(next)) _colourView = null;
     notifyListeners();
