@@ -224,8 +224,12 @@ impl Realiser<'_> {
         }
         let substitutions = self.fx.flare_substitutions();
         let made = make();
-        if !crate::cancel::requested() && self.fx.flare_substitutions() == substitutions {
-            self.fx_cache.borrow_mut().keep_picture(key, made.clone());
+        if !crate::cancel::requested()
+            && self.fx.flare_substitutions() == substitutions
+            && self.fx_cache.borrow_mut().keep_picture(key, made.clone())
+        {
+            self.ctx
+                .hand_off_vram(u64::from(made.width()) * u64::from(made.height()) * 8);
         }
         made
     }
