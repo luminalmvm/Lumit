@@ -171,7 +171,7 @@ pub fn set_outlines_only(on: bool) {
     OUTLINES_ONLY.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-fn outlines_only() -> bool {
+pub(crate) fn outlines_only() -> bool {
     OUTLINES_ONLY.load(std::sync::atomic::Ordering::Relaxed)
 }
 

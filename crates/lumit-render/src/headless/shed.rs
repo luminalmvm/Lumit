@@ -16,6 +16,9 @@ impl HeadlessRenderer {
         if gone < want {
             if let Some(parts) = self.parts.as_ref() {
                 parts.fx_cache.borrow_mut().trim_under_pressure();
+                for fx in parts.fx_all() {
+                    fx.drop_kept_flares();
+                }
             }
             self.upload_pool.clear();
         }

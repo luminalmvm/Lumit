@@ -25,6 +25,7 @@ pub mod energy_line;
 mod engine;
 pub mod environment;
 pub mod film;
+mod flare_keep;
 pub mod flicker;
 mod gaussian;
 pub mod generate;

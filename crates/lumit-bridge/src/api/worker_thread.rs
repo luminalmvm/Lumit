@@ -3161,6 +3161,7 @@ fn build_viewer_renderer(
     // own renderer and never asks for this, so an export still bakes exactly
     // and is bit-for-bit what it was.
     renderer.set_deferred_flare_bakes(true);
+    renderer.file_repeated_effect_outputs(true);
     // A frame that can never fit the memory budget is not drawn here but
     // said ([`over_budget::tell`]). An export draws it anyway.
     // A budget from no figure is not held to. A card that shares the machine's

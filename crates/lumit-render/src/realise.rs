@@ -24,6 +24,7 @@ use shadows::{casts_shadows, shadow_only};
 mod bounds;
 mod frame;
 mod grow;
+mod kept;
 mod lighting;
 mod neighbour_textures;
 mod order;
@@ -1344,6 +1345,12 @@ impl Realiser<'_> {
             Some((pose.zoom / ppm.max(1e-6)) as f32)
         });
         let mut depth: Option<wgpu::Texture> = None;
+        let mut acc_key = (acc.is_none()
+            && region.is_none()
+            && environment.is_none()
+            && metres_per_w.is_none()
+            && self.keeps_composites())
+        .then_some(kept::CLEARED);
         for (i, l) in layers.iter().enumerate() {
             // The haze ends its segment, and so does the picture glass bends.
             let haze = matches!(l.source, DrawSource::Haze(_));
@@ -1351,20 +1358,29 @@ impl Realiser<'_> {
             if !haze && !glass && !matches!(l.source, DrawSource::Adjust) {
                 continue;
             }
-            let below = self.realise_segment(
-                camera,
-                width,
-                height,
-                background,
-                &layers[start..i + usize::from(haze)],
-                &acc,
-                region,
-                None,
-                None,
-                metres_per_w.map(|m| (m, &mut depth)),
-                if haze { ground.take() } else { None },
-                environment,
-            );
+            let below_key = (!haze && !glass)
+                .then(|| {
+                    let at = (width, height);
+                    self.segment_key(acc_key, camera, at, background, &layers[start..i])
+                })
+                .flatten();
+            let below = self.kept_segment(below_key, || {
+                self.realise_segment(
+                    camera,
+                    width,
+                    height,
+                    background,
+                    &layers[start..i + usize::from(haze)],
+                    &acc,
+                    region,
+                    None,
+                    None,
+                    metres_per_w.map(|m| (m, &mut depth)),
+                    if haze { ground.take() } else { None },
+                    environment,
+                )
+            });
+            acc_key = self.adjusted_key(Self::adjust_input(below_key, l), l);
             if haze || glass {
                 (acc, start) = (Some(below), i + usize::from(haze));
                 let at = (width, height);
@@ -1463,7 +1479,7 @@ impl Realiser<'_> {
                 },
                 &graphs,
                 fx_ms.as_mut(),
-                None,
+                Self::adjust_input(below_key, l).map(|key| (self.fx_cache, key)),
             );
             // An adjustment layer's stack cannot grow the raster: what
             // follows blends it against the composite beneath it, texel for

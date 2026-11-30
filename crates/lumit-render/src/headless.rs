@@ -44,6 +44,7 @@ use uuid::Uuid;
 mod budget;
 mod crop;
 mod faults;
+mod reuse;
 mod routes;
 mod shed;
 #[cfg(target_arch = "wasm32")]

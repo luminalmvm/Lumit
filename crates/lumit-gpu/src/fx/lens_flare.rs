@@ -297,6 +297,7 @@ pub struct LensFlareFx {
     /// wrong optics — and while a keyframed aperture keeps one queued, that
     /// was every frame of every comp, flare or no flare.
     pub(super) substitutions: AtomicU64,
+    pub(super) kept: super::flare_keep::KeptFlares,
 }
 
 pub(super) struct Baker<D> {
@@ -1059,6 +1060,7 @@ impl LensFlareFx {
             landed: Mutex::new(Vec::new()),
             generation: AtomicU64::new(0),
             substitutions: AtomicU64::new(0),
+            kept: Default::default(),
         }
     }
 
@@ -1181,6 +1183,7 @@ impl LensFlareFx {
         if let Ok(mut last) = self.last_drawn.lock() {
             *last = None;
         }
+        self.kept.clear();
         self.generation.store(0, Ordering::Relaxed);
         self.substitutions.store(0, Ordering::Relaxed);
         self.deferred.store(false, Ordering::Relaxed);
@@ -1716,11 +1719,18 @@ impl FxEngine {
         // skipping the whole pipeline is the honest fast path).
         let ghost_count_max = op.max_ghosts.min(200);
         let wanted = op.intensity > 0.0 && op.mix > 0.0;
+        let substituted = lf.substitutions.load(Ordering::Relaxed);
         let baked = if wanted {
             lf.baked(ctx, op, bake)
         } else {
             None
         };
+        let traced = (baked.is_some()
+            && op.source != 1
+            && depth.is_none()
+            && lf.substitutions.load(Ordering::Relaxed) == substituted)
+            .then(|| super::flare_keep::traced_key(op, w, h, ghost_count_max));
+        let held = traced.and_then(|key| lf.kept.get(key));
         // A deferred bake that has nothing to fall back on yet leaves the
         // frame with no flare at all rather than a wrong one: `live` is
         // "there is something to draw", and everything below already reads it
@@ -1788,7 +1798,9 @@ impl FxEngine {
         // real flare where a zero-outside tap showed black. Geometry
         // is centred; the screen transform stays derived from the base.
         let (fpw, fph) = flare_pad_dims_of(fw, fh, op.anamorphic, op.scale);
-        let flare_tex = work_texture(ctx, fpw, fph, "fx-lens-flare-buffer");
+        let flare_tex = held
+            .clone()
+            .unwrap_or_else(|| work_texture(ctx, fpw, fph, "fx-lens-flare-buffer"));
         let _ = live;
 
         let mut encoder = ctx.encoder("fx-lens-flare-enc");
@@ -1931,7 +1943,7 @@ impl FxEngine {
         // resolve, so this is what covers the idle one — and the frame that
         // plans no batches at all, whose resolve writes the cleared
         // accumulator's zeros.
-        {
+        if held.is_none() {
             let view = flare_tex.create_view(&Default::default());
             let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fx-lens-flare-clear"),
@@ -1947,7 +1959,7 @@ impl FxEngine {
             });
         }
 
-        if let Some(baked) = &baked {
+        if let (None, Some(baked)) = (&held, &baked) {
             // Build the (ghost × wavelength) combo table for this frame; the
             // light dimension rides the dispatch z instead (its population is
             // only known GPU-side in Matte mode).
@@ -2432,6 +2444,9 @@ impl FxEngine {
             cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         }
         drop(encoder);
+        if let (Some(key), None) = (traced, &held) {
+            lf.kept.put(ctx, key, &flare_tex);
+        }
         out
     }
 
