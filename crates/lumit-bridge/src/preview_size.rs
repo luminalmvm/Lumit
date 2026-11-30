@@ -10,6 +10,7 @@ const GAP: Duration = Duration::from_millis(250);
 const SCRUB: Duration = Duration::from_millis(150);
 const RECENT: Duration = Duration::from_millis(400);
 const AUTO_LIMIT: u32 = 8;
+const UNMEASURED_PIXELS: u64 = 640 * 360;
 const FILL_DEAR: f64 = 0.1;
 const FILL_NEVER: f64 = 0.25;
 const EASY: f64 = 0.15;
@@ -23,6 +24,7 @@ struct Book {
     gesture: Option<Gesture>,
     still: Option<(u64, Instant)>,
     fill: Option<f64>,
+    dragged: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -80,15 +82,48 @@ impl Book {
     }
 }
 
-pub(crate) fn drag_divisor(comp: Uuid, view: u32, scale: f32, limit: u32, now: Instant) -> u32 {
+pub(crate) fn pixels(doc: &lumit_core::model::Document, comp: Uuid, scale: f32) -> u64 {
+    let full = doc
+        .comp(comp)
+        .map_or(0, |c| u64::from(c.width) * u64::from(c.height));
+    (full as f64 * f64::from(scale * scale)) as u64
+}
+
+fn unmeasured(pixels: u64) -> usize {
+    (1..=4u64)
+        .position(|d| pixels / (d * d) <= UNMEASURED_PIXELS)
+        .unwrap_or(3)
+}
+
+fn floor(pixels: u64) -> usize {
+    if crate::framecache::gpu::unified() {
+        unmeasured(pixels)
+    } else {
+        0
+    }
+}
+
+pub(crate) fn drag_divisor(
+    comp: Uuid,
+    view: u32,
+    scale: f32,
+    pixels: u64,
+    limit: u32,
+    now: Instant,
+) -> u32 {
     with(key(comp, view, scale), |b| {
         let top = top(limit);
         let fresh = b
             .gesture
             .is_none_or(|g| now.saturating_duration_since(g.last) > GAP);
         if fresh {
+            let start = if b.dragged {
+                floor(pixels)
+            } else {
+                unmeasured(pixels)
+            };
             b.gesture = Some(Gesture {
-                at: b.fitting(top),
+                at: b.fitting(top).max(start).min(top),
                 last: now,
                 slow: 0,
                 frames: 0,
@@ -99,7 +134,7 @@ pub(crate) fn drag_divisor(comp: Uuid, view: u32, scale: f32, limit: u32, now: I
         match b.gesture.as_mut() {
             Some(g) => {
                 g.last = now;
-                g.at = g.at.min(top);
+                g.at = g.at.max(floor(pixels)).min(top);
                 DIVISORS[g.at]
             }
             None => 1,
@@ -112,6 +147,7 @@ pub(crate) fn observe_drag(comp: Uuid, view: u32, scale: f32, divisor: u32, cost
         let Some(i) = DIVISORS.iter().position(|d| *d == divisor) else {
             return;
         };
+        b.dragged = true;
         b.cost[i] = Some(b.cost[i].map_or(cost, |c| 0.5 * c + 0.5 * cost));
         let top = top(limit);
         let fits = (i..=top)
@@ -194,12 +230,19 @@ pub(crate) fn still_done(comp: Uuid, view: u32, scale: f32, now: Instant) {
     });
 }
 
-pub(crate) fn scrub_divisor(comp: Uuid, view: u32, scale: f32, limit: u32, now: Instant) -> u32 {
+pub(crate) fn scrub_divisor(
+    comp: Uuid,
+    view: u32,
+    scale: f32,
+    pixels: u64,
+    limit: u32,
+    now: Instant,
+) -> u32 {
     let full = full_cost(comp, view, scale);
-    if full.is_none_or(|c| c <= SLOW * BUDGET) {
+    if crate::framecache::gpu::unified() || full.is_none_or(|c| c <= SLOW * BUDGET) {
         return 1;
     }
-    drag_divisor(comp, view, scale, limit, now)
+    drag_divisor(comp, view, scale, pixels, limit, now)
 }
 
 #[cfg(test)]
@@ -209,12 +252,14 @@ mod tests {
     #[test]
     fn a_slow_comp_drags_coarse_and_a_quick_one_at_its_own_size() {
         let (quick, slow) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let now = Instant::now();
+        let (now, hd) = (Instant::now(), 1920 * 1080);
         observe_still(quick, 0, 1.0, 0.002);
-        assert_eq!(drag_divisor(quick, 0, 1.0, 0, now), 1);
+        assert_eq!(drag_divisor(quick, 0, 1.0, hd, 0, now), 3);
+        observe_drag(quick, 0, 1.0, 3, 0.001, 0);
+        assert_eq!(drag_divisor(quick, 0, 1.0, hd, 0, now + GAP * 2), 1);
         observe_still(slow, 0, 1.0, 0.130);
-        let d = drag_divisor(slow, 0, 1.0, 0, now);
+        let d = drag_divisor(slow, 0, 1.0, hd, 0, now);
         assert!(d > 1, "{d}");
-        assert_eq!(drag_divisor(slow, 0, 1.0, 2, now + GAP * 2), 2);
+        assert_eq!(drag_divisor(slow, 0, 1.0, hd, 2, now + GAP * 2), 2);
     }
 }

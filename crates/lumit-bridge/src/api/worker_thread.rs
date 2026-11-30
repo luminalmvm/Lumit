@@ -4854,7 +4854,8 @@ fn publish_preview(
     let divisor = if wireframe || full_res {
         1
     } else {
-        crate::preview_size::drag_divisor(comp.id, view, asked, limit, started)
+        let pixels = crate::preview_size::pixels(&document, comp.id, asked);
+        crate::preview_size::drag_divisor(comp.id, view, asked, pixels, limit, started)
     };
     let scale = asked / divisor as f32;
     lumit_render::build::set_outlines_only(wireframe);

@@ -161,7 +161,8 @@ pub(super) fn still_size(
     }
     let limit = crate::realtime::drag_limit();
     let divisor = if scrubbing && cacheable && !crate::realtime::full_res_drags() {
-        crate::preview_size::scrub_divisor(comp, view, scale, limit, now)
+        let pixels = crate::preview_size::pixels(document, comp, scale);
+        crate::preview_size::scrub_divisor(comp, view, scale, pixels, limit, now)
     } else {
         1
     };
