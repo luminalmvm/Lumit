@@ -27,7 +27,7 @@ fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
     };
     if tight {
         wgpu::MemoryHints::Manual {
-            suballocated_device_memory_block_size: (64 << 20)..(64 << 20),
+            suballocated_device_memory_block_size: (8 << 20)..(8 << 20),
         }
     } else {
         wgpu::MemoryHints::Performance
