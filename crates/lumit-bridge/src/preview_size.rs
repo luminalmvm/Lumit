@@ -15,6 +15,8 @@ const FILL_DEAR: f64 = 0.1;
 const FILL_NEVER: f64 = 0.25;
 const EASY: f64 = 0.15;
 pub(crate) const MIDDLE: f64 = 0.4;
+pub(crate) static PLAYHEAD_DRAGGED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 type Key = (Uuid, u32, u32);
 

@@ -26,6 +26,7 @@ import '../shell/flowchart_frb.dart' show openFlowchartFrb;
 import '../shell/menu_bar_frb.dart' show stepToMarkerFrb, trimCompAction;
 import '../shell/dock_widget.dart' show DockPaneHandle, dockTopLine;
 import '../state/comp_time.dart';
+import '../state/playhead_drag.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -1786,7 +1787,11 @@ class _TimelineRulerState extends State<TimelineRuler> {
   void _scrollToPointer() => _edgeScroll?.startAutoScrollIfNecessary(
       Rect.fromCenter(center: _pointer, width: 40, height: 0));
 
+  bool _scrubbing = false;
+
   void _scrubBy(DragUpdateDetails d) {
+    _scrubbing = true;
+    playheadDragged(true);
     _pointer = d.globalPosition;
     // From the global position, through the ruler as it stands now. The
     // drag's own local position is measured through the transform taken at
@@ -1823,6 +1828,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   void dispose() {
     _edgeScroll?.stopAutoScroll();
     _endJog();
+    if (_scrubbing) playheadDragged(false);
     _escape.dispose();
     // A ruler closed with a marker in hand must not leave its line stranded.
     if (_dragMarker != null || _dragSpan != null) markerDragPreview.value = null;
@@ -2093,6 +2099,10 @@ class _TimelineRulerState extends State<TimelineRuler> {
   }
 
   void _scrubEnded() {
+    if (_scrubbing) {
+      _scrubbing = false;
+      playheadDragged(false);
+    }
     if (_caught == null || _dragMarker != null || _dragSpan != null) return;
     if (_dragFrame != null) return;
     setState(() => _caught = null);

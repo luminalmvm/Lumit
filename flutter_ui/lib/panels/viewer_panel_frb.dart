@@ -67,6 +67,7 @@ import '../shell/welcome_frb.dart' show EmptyStageFrb;
 import '../state/audio_notices.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/playhead_drag.dart';
 import '../state/settings.dart';
 import '../state/timecode.dart';
 import '../state/viewer_views.dart';
@@ -494,6 +495,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
 
   @override
   void dispose() {
+    playheadDragged(false);
     _returnPicture();
     _unbind();
     _changes?.cancel();
@@ -1731,7 +1733,12 @@ class SourceStrip extends StatelessWidget {
           key: const ValueKey('footage-source-strip'),
           behavior: HitTestBehavior.opaque,
           onTapDown: (down) => seekTo(down.localPosition.dx),
-          onHorizontalDragUpdate: (drag) => seekTo(drag.localPosition.dx),
+          onHorizontalDragUpdate: (drag) {
+            playheadDragged(true);
+            seekTo(drag.localPosition.dx);
+          },
+          onHorizontalDragEnd: (_) => playheadDragged(false),
+          onHorizontalDragCancel: () => playheadDragged(false),
           onSecondaryTapUp: menu == null
               ? null
               : (up) => menu(up.globalPosition, near(up.localPosition.dx)),

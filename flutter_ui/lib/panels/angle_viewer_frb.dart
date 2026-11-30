@@ -37,6 +37,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/welcome_frb.dart' show EmptyStageFrb;
 import '../state/app_state.dart' show LumitState;
+import '../state/playhead_drag.dart';
 import '../state/timecode.dart';
 import '../state/ui_state.dart';
 import '../state/viewer_views.dart';
@@ -138,6 +139,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
 
   @override
   void dispose() {
+    playheadDragged(false);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _unbind();
     _changes?.cancel();

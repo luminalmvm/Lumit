@@ -204,12 +204,15 @@ fn steps(req: &RenderCompRequest, comp: Uuid, wants: &[PrefetchWant]) -> (Vec<(U
     let now = Instant::now();
     LAST.with(|last| {
         let mut last = last.borrow_mut();
-        let scrubbing = last.as_ref().is_some_and(|l| {
-            l.view == req.view
-                && l.comp == comp
-                && l.frame != req.frame
-                && now.saturating_duration_since(l.when) < SCRUBBING
-        });
+        let dragged =
+            crate::preview_size::PLAYHEAD_DRAGGED.load(std::sync::atomic::Ordering::Relaxed);
+        let scrubbing = dragged
+            && last.as_ref().is_some_and(|l| {
+                l.view == req.view
+                    && l.comp == comp
+                    && l.frame != req.frame
+                    && now.saturating_duration_since(l.when) < SCRUBBING
+            });
         let moved = last.as_ref().and_then(|l| {
             let near = l.view == req.view && l.comp == comp && l.frame.abs_diff(req.frame) <= NEAR;
             near.then_some((req.frame as i64 - l.frame as i64, l))

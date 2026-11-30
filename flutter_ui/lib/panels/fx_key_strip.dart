@@ -36,6 +36,7 @@ import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/dock.dart' show Panel;
+import '../state/playhead_drag.dart';
 import '../theme/theme.dart';
 import 'timeline_extras_frb.dart' show addMarkerFrb, showRulerMenu;
 import '../widgets/controls.dart';
@@ -319,6 +320,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
 
   @override
   void dispose() {
+    playheadDragged(false);
     _unbind();
     _open.dispose();
     _selected.dispose();
@@ -967,8 +969,13 @@ class _FxRuler extends StatelessWidget {
       key: const ValueKey('fx-key-strip-ruler'),
       behavior: HitTestBehavior.opaque,
       onTapDown: (d) => _seek(d.localPosition.dx),
-      onHorizontalDragStart: (d) => _seek(d.localPosition.dx),
+      onHorizontalDragStart: (d) {
+        playheadDragged(true);
+        _seek(d.localPosition.dx);
+      },
       onHorizontalDragUpdate: (d) => _seek(d.localPosition.dx),
+      onHorizontalDragEnd: (_) => playheadDragged(false),
+      onHorizontalDragCancel: () => playheadDragged(false),
       onSecondaryTapUp: (d) => _menu(context, d),
       child: ClipRect(
         child: CustomPaint(
