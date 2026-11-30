@@ -432,6 +432,12 @@ lumit = "roughen_edges"
 conversion = "roughen_edges"
 
 [[effect]]
+ae = "ADBE Minimax"
+name = "Minimax"
+lumit = "minimax"
+conversion = "minimax"
+
+[[effect]]
 ae = "ADBE Median"
 name = "Median (Legacy)"
 lumit = "median"

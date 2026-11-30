@@ -5,6 +5,8 @@ sidebar:
   order: 3
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 An **LFX effect** is an effect an extension carries: a WGSL shader and an optional
 interface page. Lumit checks the shader before it runs, then runs it on the GPU in its own
 pipeline. The same files work on Windows, macOS and Linux.
@@ -57,6 +59,8 @@ folders**.
 
 **2. Pick a layer and choose Effect ▸ Stylise ▸ Blinds.** Effect controls shows
 **Spacing** and **Strength**.
+
+<Shot file="lfx-effects-blinds.webp" caption="Blinds on a footage layer, with Spacing and Strength in Effect controls." eager/>
 
 **3. Edit the shader and save it.** The change is drawn when **Settings ▸ Addons** next
 opens, or at the next start. A shader that does not compile leaves the picture alone, and
@@ -218,6 +222,8 @@ A rule with a term that cannot be read is dropped, and its rows stay live.
 - An effect running when the graphics device was lost twice is switched off until Lumit
   restarts.
 
+<Shot file="lfx-effects-shader-error.webp" caption="Blinds with a shader that did not compile: the reason, the line and a mark under the fault."/>
+
 Installing an extension again reads its shaders again, and an open project draws with the
 new ones straight away. An extension another Lumit installed is picked up when
 **Settings ▸ Addons** opens, or at the next start. Double-clicking a package while Lumit is
@@ -231,6 +237,8 @@ picked in Effect controls, or the selected layer's first one. With none, the pag
 and draws its own empty state. The page is an extension page, with `window.lumit` as in
 [Make an extension](/make/extensions/#the-page), and these calls besides. Any other page is refused
 them with `not-allowed`.
+
+<Shot file="lfx-effects-interface.webp" caption="Tape's deck, open in its floating panel over the Viewer."/>
 
 | Call | What it does |
 | --- | --- |

@@ -20,6 +20,8 @@ Open the composition. Right-click a row and choose **Add to controls**, or selec
 Timeline and press `Ctrl`+`Alt`+`A`. A row that is a control wears the **Expose** mark, and its
 menu offers **Remove from controls**.
 
+<Shot file="graphics-templates-add-to-controls.webp" caption="The Opacity row's right-click menu, with Add to controls at its foot." />
+
 | Rows that can be a control | Where |
 | --- | --- |
 | Transform rows | The Timeline and Effect controls. A point is one control |
@@ -39,6 +41,8 @@ Rows inside a node graph, on a clip's own effects, and on a layer group's header
 
 **Window ▸ Graphics template** shows the front composition's controls as a copy shows them.
 A value set here is the template's own.
+
+<Shot file="graphics-templates-panel.webp" caption="The panel for a name strap with four controls, and Poster, Intro and Outro set at its foot." />
 
 - Double-click a name, or press `F2`, to rename it. A copy keeps what it set through a
   rename.
@@ -106,6 +110,8 @@ The **Graphics templates** group in [Effects & presets](/panels/effects-presets/
 library as tiles. Moving the pointer across a tile plays it. A tile naming a font this machine
 has not got wears the **Missing** mark.
 
+<Shot file="graphics-templates-library.webp" caption="Effects & presets searched for strap, with the Name strap tile under Graphics templates." />
+
 | On a tile's menu | What it does |
 | --- | --- |
 | **Place** | At the playhead. Double-click and `Enter` do the same. |
@@ -115,7 +121,11 @@ has not got wears the **Missing** mark.
 | **Rename…**, **Move to ▸**, **Show in folder**, **Delete** | As for presets. |
 
 A template placed in a project comes into a **Graphics templates** folder once, and every copy
-shares it. When the library has a newer version, the composition wears an **Update** badge in
+shares it. The folder is still the one used after it is renamed or moved. In a project from
+Lumit 0.11.2 or earlier, a folder renamed before the next template comes in or is updated is
+not recognised.
+
+When the library has a newer version, the composition wears an **Update** badge in
 the Project panel and the copy's card shows **Update**. Updating keeps every copy's values by
 control. A duplicated template is a template of its own.
 
@@ -147,6 +157,8 @@ An empty cell keeps the template's own value. A cell that cannot be read is unde
 the template's own value stands there. The project keeps the rows, so it opens and exports the
 same without the file. **Reload** reads it again.
 
+<Shot file="graphics-templates-data.webp" caption="The Data window on four rows, the second selected, and a Plate cell that cannot be read underlined." />
+
 - Selecting a row shows it in the Viewer, on the selected copy or on the template.
 - **Follow row** has the selected copy take its controls from the row, except the ones it sets
   itself. The card's **Row** does the same.
@@ -155,6 +167,8 @@ same without the file. **Reload** reads it again.
 ### Export rows
 
 **Export rows…** exports a file for each selected row, or each row.
+
+<Shot file="graphics-templates-export-rows.webp" caption="Export rows for one selected row, the file name shown under its pattern." />
 
 | Setting | What it does |
 | --- | --- |

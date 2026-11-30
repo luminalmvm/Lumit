@@ -229,6 +229,9 @@ effects read the source frames.
 A shift always applies, so a Time offset ahead of an Echo moves every echo with it. A
 window never nests: an Echo inside another Echo's neighbour holds a still.
 
+An effect that reads other times of a layer reads the footage of every graph in it at those
+times too, a graph inside a graph included.
+
 ## Seeing the picture at a box
 
 Select one box and a chip appears over the Viewer's picture saying *at* its name. Turn it

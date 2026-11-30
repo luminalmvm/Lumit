@@ -16,6 +16,8 @@ The search box at the top of the sidebar finds a setting by its name, its sectio
 lists what it finds under the page names. On the Shortcuts page it searches the shortcuts instead,
 by command or by key as shown.
 
+<Shot file="settings-search.webp" caption="A search for sound, with what it found listed under Timeline."/>
+
 Changes apply at once. A dot beside a setting's name marks one changed from how it shipped,
 and the same dot beside a page's name says the page holds one.
 Right-click a row for **Reset** and, where there is a number, path or colour, **Copy value**.
@@ -23,9 +25,13 @@ Right-click a row for **Reset** and, where there is a number, path or colour, **
 puts every setting on that page back, after asking. On **Preview and cache** it leaves the
 cache budgets as they are. **Addons** and **Account** have no **Reset page**.
 
+<Shot file="settings-row-menu.webp" caption="The Autosave page with one setting changed, and that row's right-click menu."/>
+
 The window resizes from its corner and opens where it was left.
 
 ## General
+
+<Shot file="settings-general.webp" caption="The General page: Display, Workspace, Privacy and Updates."/>
 
 - **Display**: **Language**. **Same as this machine** follows the system's. The others are
   English, العربية, Deutsch, Español, Italiano, Қазақша, Polski, Português (Brasil),
@@ -72,14 +78,16 @@ The window resizes from its corner and opens where it was left.
   [Lumit presets](/panels/effects-presets/#after-effects-presets). **3D app**, the Blender
   that opens `.blend`, USD, Alembic, PLY and STL files, with its version. Lumit finds one on
   its own; **Choose…** picks another program and **Clear** goes back to the one found.
-- **Scripts**: **Scripts folder**, the folder **File ▸ Scripts** lists. **Choose…** picks
-  another and **Clear** goes back to Lumit's own. **Export finished**, **Project opened**
-  and **Project saved** each name a script from that folder to run after the event, or
-  **None**. See [Scripts](/use/scripts/#event-scripts).
 - **Control surfaces**: **Tangent panels**, which connects to Tangent Hub, a switch for each
   MIDI input under its own name, **MIDI learn**, and a row for each learned control. With no
   MIDI input, **MIDI devices** reads **None found**. See
   [Control surfaces](/use/control-surfaces/).
+- **Scripts**: **Scripts folder**, the folder **File ▸ Scripts** lists. **Choose…** picks
+  another and **Clear** goes back to Lumit's own. **Export finished**, **Project opened**
+  and **Project saved** each name a script from that folder to run after the event, or
+  **None**. See [Scripts](/use/scripts/#event-scripts).
+
+<Shot file="settings-general-connections.webp" caption="The General page further down: Connections, Control surfaces and Scripts."/>
 
 ## Appearance
 
@@ -146,6 +154,8 @@ roles, waveforms, graph curves and layer kinds. A click on a swatch opens the co
 and the interface redraws as the colour changes. Right-click a swatch for **Copy**,
 **Paste**, which takes a hex colour from the clipboard, and **Reset**.
 
+<Shot file="customise-theme-editor.png" caption="The theme editor, on Surfaces and Text."/>
+
 - **Save** on a built-in scheme asks for a name and makes a theme of your own. On one of
   your own it updates that theme.
 - **Save a copy…** writes the colours under a new name.
@@ -158,6 +168,8 @@ The Viewer's surround is not among the colours. See [Make a theme](/make/themes/
 
 Every command and its shortcut, grouped by where it works. The defaults are listed under
 [Keyboard shortcuts](/reference/shortcuts/).
+
+<Shot file="settings-shortcuts.webp" caption="The Shortcuts page: Keymap, the Keyboard, and the top of the table."/>
 
 - Click a shortcut and press the keys to rebind it. `Esc` leaves it as it was, and
   `Backspace` or `Delete` clears it. A key another command in the same group held is taken
@@ -200,6 +212,8 @@ would clash in one panel swap keys.
 
 ## Timeline
 
+<Shot file="settings-timeline.webp" caption="The Timeline page, with Editing above Panels."/>
+
 - **Editing**: whether [Retime](/use/retime/) opens to the Speed lens rather than Value
   (**Retime opens to Speed**) and whether it reads in seconds rather than as a timecode
   (**Retime values in seconds**), whether video and image sequences are placed in a
@@ -226,12 +240,16 @@ would clash in one panel swap keys.
 
 ## Viewer
 
+<Shot file="settings-viewer.webp" caption="The Viewer page."/>
+
 - **Picture**: whether the picture is smoothed when zoomed in, and whether the tone-map
   button appears on the Viewer bar. Turning the button off turns the tone map off too.
 - **Orbit**: **Invert left and right** and **Invert up and down** turn a
   [3D view](/use/camera/#3d-views) the other way as it is dragged.
 
 ## Audio
+
+<Shot file="settings-audio.webp" caption="The Audio page."/>
 
 - **Output device**: **System default**, first in the list, follows the machine. A device
   chosen by name is used while it is connected; while it is not, Lumit plays through the
@@ -255,6 +273,8 @@ would clash in one panel swap keys.
 
 What the export dialogue opens on.
 
+<Shot file="settings-export.webp" caption="The Export page."/>
+
 - **Default preset**: an export preset, or **None**.
 - **Filename template**: the name suggested for a file. `{comp}` is the composition's name,
   `{preset}` the export preset's own file name and `{date}` the date.
@@ -264,6 +284,8 @@ What the export dialogue opens on.
   ends while Lumit is not the window in front.
 
 ## Preview and cache
+
+<Shot file="settings-preview-cache.webp" caption="The Preview and cache page: Playback, then the rendered-frame cache."/>
 
 - **Playback**: **When the machine cannot keep up** is **Every frame**, or **Adaptive**,
   which lowers the resolution to keep time. See [Preview and playback](/use/preview/).

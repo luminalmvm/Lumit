@@ -593,6 +593,7 @@ fn every_mapping_the_table_started_with_still_resolves() {
         ("ADBE Drop Shadow", "drop_shadow"),
         ("ADBE Roughen Edges", "roughen_edges"),
         ("ADBE Median", "median"),
+        ("ADBE Minimax", "minimax"),
         ("ADBE Mosaic", "mosaic"),
         ("ADBE Find Edges", "find_edges"),
         ("ADBE Emboss", "emboss"),

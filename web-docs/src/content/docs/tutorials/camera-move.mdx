@@ -5,6 +5,8 @@ sidebar:
   order: 9
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A [camera](/use/camera/) sees the layers that have the 3D switch on. This walk-through
 spaces a few layers in depth, moves a camera past them, and blurs the ones out of focus.
 
@@ -19,6 +21,8 @@ box on **Position**. A larger z is further from the camera. Do the same for each
 choose **Custom view 1**. Pick **Orbit camera** from the Camera tools on the toolbar and
 drag on the picture. The layers and the camera are drawn as outlines.
 
+<Shot file="camera-move-outside-view.webp" caption="Custom view 1: the three layers spaced in depth, and the selected camera with its frustum." eager/>
+
 **5. Go back to the camera.** Open **3D view** and choose **Active camera**.
 
 **6. Key the start.** Move the playhead to where the move starts. Twirl the camera open in
@@ -26,6 +30,8 @@ the Timeline and turn on the stopwatch on **Position**.
 
 **7. Key the end.** Move the playhead to where the move ends and change the camera's
 **Position**. Its z moves it towards the layers, and its x and y move it across them.
+
+<Shot file="camera-move-keys.webp" caption="The camera's Position keyed at the start and the end of the move, the playhead between them." />
 
 **8. Turn on depth of field.** Select the camera, choose **Layer ▸ 3D ▸ Camera settings**,
 tick **Depth of field** and press **Apply**.

@@ -1,0 +1,76 @@
+---
+title: Minimax
+description: "Grows the picture's bright or dark areas along a line, by a shape, or both."
+---
+
+import Compare from "../../../../components/Compare.astro";
+
+Minimax is a **Stylise** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+<Compare label="Minimax" category="stylise" slug="minimax" />
+
+{/* END GENERATED */}
+
+## What it does
+
+Every pixel takes the brightest or the darkest value in a window round it. The window is a line
+along **Angle**, a **Round** or **Square** shape, or the two combined. **Directional** sets how
+much of **Radius** goes to the line. At 100% bright points stretch into streaks, at 0% they grow
+into blobs or squares. Nothing is averaged: it is not a blur.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Operation** | Dropdown | Maximum · Minimum · Maximum then minimum · Minimum then maximum | Maximum | - |
+| **Radius** | Slider | 0 to 100; up to 500 | 10 | Pixels at composition size |
+| **Angle** | Slider | -180 to 180; down to -3600 and up to 3600 | 90 | Degrees |
+| **Directional** | Slider | 0 to 100 | 100 | Per cent |
+| **Shape** | Dropdown | Round · Square | Round | - |
+| **Channels** | Dropdown | Colour · Alpha · Colour and alpha · Red · Green · Blue | Colour | - |
+| **Keep edges** | Checkbox | On or off | On | - |
+| **Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Operation**: **Maximum** gives each pixel the brightest value within Radius, **Minimum** the
+  darkest. **Maximum then minimum** and **Minimum then maximum** run one then the other, each at
+  Radius.
+- **Radius**: how far from each pixel the value is taken, the line and the Shape together.
+- **Angle**: the direction of the line. 0° is horizontal and 90° vertical, and angles turn
+  clockwise.
+- **Directional**: how much of Radius goes to the line. The rest goes to the Shape. At 100% the
+  window is only the line, at 0% only the Shape. Between the two, a streak has round or square
+  ends.
+- **Shape**: the area searched round each pixel with the Radius the line leaves, **Round** or
+  **Square**.
+- **Channels**: the channels that are changed: **Colour**, **Alpha**, **Colour and alpha**, or
+  one of **Red**, **Green** and **Blue**. Each channel takes its own brightest or darkest value.
+- **Keep edges**: on, nothing past the picture's border is counted. Off, it counts as
+  transparent black: Minimum eats in from the frame, and a Maximum of the alpha grows the layer
+  past its own edges.
+- **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
+
+## Related
+
+- [Median](/effects/stylise/median/)
+- [Roughen edges](/effects/stylise/roughen-edges/)
+- [Stylise](/effects/#stylise)
+- [Effects](/use/effects/)

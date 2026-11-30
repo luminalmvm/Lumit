@@ -57,7 +57,10 @@ class SourceRowsFrb extends StatefulWidget {
     required this.comp,
     required this.open,
     required this.onToggle,
+    this.sizeAndFill = true,
   });
+
+  final bool sizeAndFill;
 
   @override
   State<SourceRowsFrb> createState() => _SourceRowsFrbState();
@@ -66,6 +69,8 @@ class SourceRowsFrb extends StatefulWidget {
 class _SourceRowsFrbState extends State<SourceRowsFrb> {
   TextEditingController? _text;
   TextEditingController? _expression;
+  TextEditingController? _prefix;
+  TextEditingController? _suffix;
   String? _fault;
   String? _faultOf;
 
@@ -73,6 +78,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   void dispose() {
     _text?.dispose();
     _expression?.dispose();
+    _prefix?.dispose();
+    _suffix?.dispose();
     super.dispose();
   }
 
@@ -139,15 +146,20 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       bool clearPath = false,
       BridgeScalar? pathOffset,
       BridgeTextKeys? keys,
+      BridgeTextNumber? number,
     }) {
       widget.layer.setText(
         document: BridgeTextDocument(
-          // Keyed words leave `text` alone, as an expression does.
-          text: body ?? (document.keys == null ? _text!.text : document.text),
+          // Keyed words and a number leave `text` alone, as an expression does.
+          text: body ??
+              (document.keys == null && document.number == null
+                  ? _text!.text
+                  : document.text),
           // An empty box is no expression at all, which the engine settles —
           // so emptying the field simply hands the layer back to its words.
           expression: expression ?? _expression!.text,
           keys: keys ?? document.keys,
+          number: number ?? document.number,
           size: size ?? document.size,
           fill: fill ?? document.fill,
           path: clearPath ? null : (path ?? document.path),
@@ -166,8 +178,37 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
 
     final offset = document.pathOffset;
 
+    final number = document.number;
     return [
-      _textRow(t, document, write),
+      _row(
+        t,
+        l10n.sourceTextContent,
+        SizedBox(
+          width: _cellWidth + 40,
+          child: BareDropdown<bool>(
+            key: const ValueKey('src-text-content'),
+            value: number != null,
+            options: const [false, true],
+            label: (on) => on ? l10n.sourceTextNumber : l10n.sourceText,
+            onChanged: (on) {
+              if (on == (number != null)) return;
+              if (on) {
+                widget.layer.startTextNumber(
+                    frame: Provider.of<LumitUiState>(context, listen: false)
+                        .playheadFrame
+                        .value);
+              } else {
+                widget.layer.stopTextNumber();
+              }
+              widget.onChanged();
+            },
+          ),
+        ),
+      ),
+      if (number == null)
+        _textRow(t, document, write)
+      else
+        ..._numberRows(t, number, write),
       // The words can come from an expression instead — the same language the
       // numeric properties use, printed rather than measured, which is how a
       // caption shows a live value. The Text box above stays as it was: it is
@@ -196,6 +237,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         ),
       ),
+      if (widget.sizeAndFill)
       _row(
         t,
         l10n.size,
@@ -211,6 +253,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         ),
       ),
+      if (widget.sizeAndFill)
       _row(
         t,
         l10n.toolFill,
@@ -371,6 +414,133 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     );
   }
 
+  List<Widget> _numberRows(LumitTheme t, BridgeTextNumber number,
+      void Function({BridgeTextNumber? number}) write) {
+    void put({
+      BridgeScalar? value,
+      int? decimals,
+      String? prefix,
+      String? suffix,
+      bool? separator,
+    }) =>
+        write(
+          number: BridgeTextNumber(
+            value: value ?? number.value,
+            decimals: decimals ?? number.decimals,
+            prefix: prefix ?? number.prefix,
+            suffix: suffix ?? number.suffix,
+            separator: separator ?? number.separator,
+          ),
+        );
+    _prefix = _held(_prefix, number.prefix);
+    _suffix = _held(_suffix, number.suffix);
+    final playhead =
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final scalars = [number.value];
+    void writeValue(List<BridgeScalar> next) => put(value: next.first);
+
+    Widget valueAt(int frame) => fxTwoColumnRow(
+          context: context,
+          keyframeControls: KeyframeControlsFrb(
+            scalars: scalars,
+            onWrite: writeValue,
+            comp: widget.comp,
+            onSeek: (f) => playhead.value = f,
+            rowKey: 'src-number-value',
+            fixedColumns: true,
+          ),
+          lane: FxKeyLane(
+              rowKey: 'src-number-value', scalars: scalars, onWrite: writeValue),
+          name: Text(t.propertyCase(l10n.sourceTextValue),
+              style: t.body, overflow: TextOverflow.ellipsis),
+          control: SizedBox(
+            width: _cellWidth,
+            child: DragValueField(
+              key: const ValueKey('src-number-value'),
+              value: switch (number.value) {
+                BridgeScalar_Static(:final field0) => field0,
+                final s => sampledScalar(s, timeOfFrame(widget.comp, frame)),
+              },
+              min: -1e12,
+              max: 1e12,
+              decimals: number.decimals,
+              onChanged: (v) => put(
+                  value: scalarWithValueAt(
+                      number.value, v.toDouble(), widget.comp, frame)),
+            ),
+          ),
+        );
+
+    return [
+      if (number.value is BridgeScalar_Static)
+        valueAt(playhead.value)
+      else
+        ValueListenableBuilder<int>(
+          valueListenable: playhead,
+          builder: (context, frame, _) => valueAt(frame),
+        ),
+      _row(
+        t,
+        l10n.sourceTextDecimals,
+        SizedBox(
+          width: _cellWidth,
+          child: DragValueField(
+            key: const ValueKey('src-number-decimals'),
+            value: number.decimals,
+            min: 0,
+            max: 10,
+            onChanged: (v) => put(decimals: v.round()),
+          ),
+        ),
+      ),
+      _row(
+        t,
+        l10n.sourceTextPrefix,
+        HouseTextField(
+          key: const ValueKey('src-number-prefix'),
+          controller: _prefix!,
+          width: _cellWidth + 60,
+          submitOnLostFocus: true,
+          onSubmitted: (value) => put(prefix: value),
+        ),
+      ),
+      _row(
+        t,
+        l10n.sourceTextSuffix,
+        HouseTextField(
+          key: const ValueKey('src-number-suffix'),
+          controller: _suffix!,
+          width: _cellWidth + 60,
+          submitOnLostFocus: true,
+          onSubmitted: (value) => put(suffix: value),
+        ),
+      ),
+      _row(
+        t,
+        l10n.sourceTextSeparator,
+        SizedBox(
+          width: _cellWidth,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: HouseCheckbox(
+              key: const ValueKey('src-number-separator'),
+              value: number.separator,
+              onChanged: (on) => put(separator: on),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  TextEditingController _held(TextEditingController? held, String text) {
+    if (held != null && (held.text == text || held.selection.isValid)) {
+      return held;
+    }
+    held?.dispose();
+    return TextEditingController(text: text);
+  }
+
   /// The name of the mask the words run along, the straight-line entry when
   /// there is none, and a calm "missing" when the mask has since been deleted —
   /// which renders straight rather than empty, so the row and the picture say
@@ -415,7 +585,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
+            Flexible(child: SizedBox(
               width: _cellWidth,
               child: DragValueField(
                 key: const ValueKey('src-solid-width'),
@@ -424,9 +594,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 max: 16384,
                 onChanged: (v) => write(width: v.toInt()),
               ),
-            ),
+            )),
             const SizedBox(width: 6),
-            SizedBox(
+            Flexible(child: SizedBox(
               width: _cellWidth,
               child: DragValueField(
                 key: const ValueKey('src-solid-height'),
@@ -435,7 +605,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 max: 16384,
                 onChanged: (v) => write(height: v.toInt()),
               ),
-            ),
+            )),
           ],
         ),
       ),
