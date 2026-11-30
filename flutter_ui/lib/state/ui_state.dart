@@ -1100,10 +1100,13 @@ class LumitUiState extends ChangeNotifier {
     // it cannot change while the transport is running, and
     // [_arrived] fires at the comp's rate.
     final set = comp.getWorkArea();
+    final selection = activeCutTimeSelection;
     final last = comp.durationFrames() - 1;
     _loop = playbackLoop(
-      workStart: set == null ? null : comp.frameAtTime(time: set.inPoint),
-      workEnd: set == null ? null : comp.frameAtTime(time: set.outPoint),
+      workStart: selection?.start ??
+          (set == null ? null : comp.frameAtTime(time: set.inPoint)),
+      workEnd: selection?.end ??
+          (set == null ? null : comp.frameAtTime(time: set.outPoint)),
       playhead: playheadFrame.value,
       lastFrame: last,
     );
@@ -3645,6 +3648,7 @@ class LumitUiState extends ChangeNotifier {
     cutClip.dispose();
     cutClips.dispose();
     cutOverlap.dispose();
+    cutTimeSelection.dispose();
     presetsChanged.dispose();
     captionSelection.dispose();
     _captionTracks?.dispose();
@@ -4234,6 +4238,20 @@ class LumitUiState extends ChangeNotifier {
   /// Null for any other subject.
   final ValueNotifier<({LayerReference layer, UuidValue clip})?> cutOverlap =
       ValueNotifier(null);
+
+  final ValueNotifier<({UuidValue comp, int start, int end})?>
+      cutTimeSelection = ValueNotifier(null);
+
+  ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
+    final selection = cutTimeSelection.value;
+    if (!workspace.interface.cutVegasDrags ||
+        selection?.comp != selectedComp?.internalid ||
+        (workspace.activePreset != WorkspacePreset.cut &&
+            activePanel != Panel.cutTimeline)) {
+      return null;
+    }
+    return selection;
+  }
 
   late final MulticamState multicam = MulticamState(
     project: () => _app.project,

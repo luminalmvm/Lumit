@@ -13958,6 +13958,10 @@
   "@vramTier": {
     "description": "Bottom strip: the name of the graphics-card cache tier, beside RAM and Disk. An abbreviation most languages keep."
   },
+  "cutUseTimeSelection": "Set work area to time selection",
+  "@cutUseTimeSelection": {
+    "description": "Cut ruler menu command that copies the temporary time selection to the saved composition work area."
+  },
   "workAreaClear": "Clear work area",
   "@workAreaClear": {
     "description": "Menu item: go back to previewing the whole composition."

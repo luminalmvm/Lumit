@@ -1366,10 +1366,13 @@ class _LumitAppViewState extends State<LumitAppView> {
           handled = false;
         } else {
           final work = workAreaFrames(comp);
-          final list = markersWithFrb(comp, frame: work.start, label: '');
+          final selection = ui.activeCutTimeSelection;
+          final start = selection?.start ?? work.start;
+          final end = selection?.end ?? work.end;
+          final list = markersWithFrb(comp, frame: start, label: '');
           writeMarkers(comp, [
             ...list.take(list.length - 1),
-            list.last.withSpan(work.end - work.start),
+            list.last.withSpan(end - start),
           ]);
           state.notifyDocumentChanged();
         }

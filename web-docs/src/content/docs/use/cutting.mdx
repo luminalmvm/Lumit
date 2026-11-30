@@ -229,12 +229,16 @@ under way it deselects the clips.
 | `Alt`+drag a clip | Slips it. |
 | `Ctrl`+`Alt`+drag a clip | Slides it. |
 | `Shift` held | Suspends snapping. |
-| Drag on empty track space | Sets the work area. `Ctrl` held draws a selection box. |
+| Drag on empty track space | Draws a time selection and puts the playhead at its start. `Ctrl` held draws a selection box. |
 | `Shift`+click a clip | Selects every clip from the last one clicked, across the tracks between. |
 
 A click on the tracks also moves the playhead there.
 
 With the Vegas preset the wheel zooms with no key held and scrolls the tracks with `Ctrl`.
+
+Playback uses the time selection as its range. Click empty track space to clear it.
+Press `R` to save it as a region, or choose **Set work area to time selection** on
+the ruler to use it as the work area, including for export.
 Its keys are under [The Vegas shortcuts](#the-vegas-shortcuts).
 
 Choosing **Vegas** when Lumit first opens loads the Vegas preset and turns on **Clip drags in
@@ -574,7 +578,7 @@ restore the previous zoom and scroll position. During playback, or after a key m
 playhead, the view pages along when the playhead leaves it.
 
 Markers run as lines down through the tracks, and a region, a marker with a length, as a
-faint band. `R` adds a region over the work area.
+faint band. `R` adds a region over the Vegas time selection when present, or over the work area.
 
 The ruler carries the playhead, the work area and [markers](/use/markers/) as the
 [Timeline's](/panels/timeline/#moving-about) does, and the strip above it shows the whole

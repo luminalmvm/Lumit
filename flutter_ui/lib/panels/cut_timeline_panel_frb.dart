@@ -355,6 +355,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   CompositionReference? _workComp;
   final ValueNotifier<({int start, int end, bool whole})?> _workPreview =
       ValueNotifier<({int start, int end, bool whole})?>(null);
+  final ValueNotifier<({int start, int end})?> _rangePreview =
+      ValueNotifier(null);
 
   List<SnapTarget> _snapTargets = const [];
 
@@ -445,6 +447,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _marquee.dispose();
     _pictures.dispose();
     _workPreview.dispose();
+    _rangePreview.dispose();
     for (final image in _thumbs.values) {
       image?.dispose();
     }
@@ -2195,7 +2198,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     if (_ranging) {
       _ranging = false;
-      _workPreview.value = null;
+      _rangePreview.value = null;
     }
   }
 
@@ -2399,10 +2402,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (!moved) return;
     if (held.marquee && _ranging) {
       // Vegas: a drag over empty track space draws the time selection,
-      // which is the work area here, snapped as an edge is.
-      final a = _razorFrameAt(held.from.dx).toInt();
-      final b = _razorFrameAt(at.dx).toInt();
-      _workPreview.value = (start: min(a, b), end: max(a, b), whole: false);
+      // with the same snap rules as a clip edge.
+      final end = max(0, _ui?.model.durationFrames ?? 0);
+      final a = _razorFrameAt(held.from.dx).toInt().clamp(0, end);
+      final b = _razorFrameAt(at.dx).toInt().clamp(0, end);
+      _rangePreview.value = (start: min(a, b), end: max(a, b));
     } else if (held.marquee) {
       _marquee.value = Rect.fromPoints(held.from, at);
     } else if (held.clip != null) {
@@ -2417,22 +2421,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     final held = _press;
     final ranging = _ranging;
-    final range = _workPreview.value;
+    final range = _rangePreview.value;
     final commit = _escape.end();
     _clearDrag();
     if (held == null || !commit) return;
     if (ranging && held.moved) {
       final comp = ui.selectedComp;
       if (comp != null && range != null && range.end > range.start) {
-        try {
-          comp.setWorkArea(
-              span: BridgeSpan(
-            inPoint: comp.timeOfFrame(frame: range.start),
-            outPoint: comp.timeOfFrame(frame: range.end),
-            startOffset: comp.timeOfFrame(frame: 0),
-          ));
-        } catch (_) {}
-        _afterWrite();
+        ui.cutTimeSelection.value =
+            (comp: comp.internalid, start: range.start, end: range.end);
+        ui.scrubTo(range.start);
       }
       return;
     }
@@ -2483,6 +2481,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // Vegas's mouse: a click on the tracks puts the cursor there as well,
     // snapped as an edge is.
     if (_vegasDrags && !held.moved && held.tool == CutTool.select) {
+      if (ranging) ui.cutTimeSelection.value = null;
       final last = max(0, ui.model.durationFrames - 1);
       ui.scrubTo(_razorFrameAt(held.from.dx).round().clamp(0, last));
     }
@@ -2900,10 +2899,23 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   List<Widget> _rulerRows(
       LumitUiState ui, CompositionReference comp, VoidCallback close) {
     final set = !(_workArea?.whole ?? true);
+    final range = ui.activeCutTimeSelection;
     final at = ui.playheadFrame.value;
     final splits = _tracks.any((track) => track.clips.any(
         (c) => c.startFrame.toInt() < at && at < c.endFrame.toInt()));
     return [
+      if (range != null)
+        _row((_) => close(), 'ctl-ruler-use-selection', l10n.cutUseTimeSelection,
+            () {
+          comp.setWorkArea(
+            span: BridgeSpan(
+              inPoint: comp.timeOfFrame(frame: range.start),
+              outPoint: comp.timeOfFrame(frame: range.end),
+              startOffset: comp.timeOfFrame(frame: 0),
+            ),
+          );
+          _afterWrite();
+        }),
       _row((_) => close(), 'ctl-ruler-lift', l10n.cutLiftWorkArea,
           () => _removeWorkArea(ui, comp, ripple: false),
           action: 'cut.lift', enabled: set),
@@ -5021,6 +5033,36 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                     ? const SizedBox.shrink()
                                     : Positioned.fromRect(
                                         rect: rect, child: const MarqueeBox()),
+                              ),
+                              AnimatedBuilder(
+                                animation: Listenable.merge(
+                                    [_rangePreview, ui.cutTimeSelection]),
+                                builder: (context, _) {
+                                  final selection = ui.activeCutTimeSelection;
+                                  final start =
+                                      _rangePreview.value?.start ?? selection?.start;
+                                  final end =
+                                      _rangePreview.value?.end ?? selection?.end;
+                                  if (start == null || end == null || start >= end) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Positioned(
+                                    left: axis.xOf(start),
+                                    width: axis.xOf(end) - axis.xOf(start),
+                                    top: 0,
+                                    bottom: 0,
+                                    child: IgnorePointer(
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: t.accent.withValues(alpha: 0.12),
+                                          border: Border.symmetric(
+                                            vertical: BorderSide(color: t.accent),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                               ValueListenableBuilder<CutLanding?>(
                                 valueListenable: _landing,
