@@ -513,6 +513,37 @@ void main() {
       await scrub.up();
     });
 
+    testWidgets('scrubbing to a clip highlights just its track edge', (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      final nested = p.state.project!.newComposition(name: 'Insert');
+      final target = comp.addSequenceLayer();
+      comp.cutPlaceComp(target: target, comp: nested, atFrame: 400);
+      comp.addSequenceLayer();
+      p.uiState.model.refresh();
+      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      await tester.pumpAndSettle();
+      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+      final edge = ruler.topLeft + Offset(axis.xOf(400) * ruler.width / axis.width, ruler.height / 4);
+      final drag = await tester.startGesture(edge - const Offset(34, 0), kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 60));
+      await drag.moveTo(edge - const Offset(8, 0));
+      await tester.pump();
+      await drag.moveTo(edge + const Offset(3, 0));
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, 400);
+      final cue = find.byKey(const ValueKey('ctl-latched-edge'));
+      final lit = tester.getRect(cue);
+      final row = tester.getRect(find.byKey(ValueKey('ctl-row-${target.internallayerId}')));
+      expect(lit.top, greaterThanOrEqualTo(row.top));
+      expect(lit.bottom, lessThanOrEqualTo(row.bottom));
+      expect(lit.width, lessThan(7));
+      await drag.up();
+      await tester.pump();
+      expect(cue, findsNothing);
+    });
+
     testWidgets('Shift+M drops a marker at the playhead', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
