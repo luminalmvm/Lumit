@@ -569,6 +569,13 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
                 .retain(|b| !(b.context == *context && b.chord == chord && b.action.0 == *action));
         }
     }
+    // The marker action now handles time selections. Drop the former stock
+    // Cut binding while leaving custom chords for the compatibility alias.
+    if let Ok(chord) = "R".parse::<Chord>() {
+        out.bindings.retain(|b| {
+            !(b.context == KeyContext::Cut && b.chord == chord && b.action.0 == "marker.add.region")
+        });
+    }
     for (context, action) in UNBOUND {
         let known = out.bindings.iter().any(|b| b.action.0 == *action)
             || out.unbound.iter().any(|(_, a)| a.0 == *action);

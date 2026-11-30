@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show markersOf;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
@@ -437,6 +438,51 @@ void main() {
 
     /// `M` still reveals Masks in the Timeline, which is why the plain marker
     /// key is `Shift+M`.
+    testWidgets('Cut selects time by default and the marker key saves it',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      comp.addSequenceLayer();
+      final work = BridgeSpan(
+        inPoint: comp.timeOfFrame(frame: 10),
+        outPoint: comp.timeOfFrame(frame: 60),
+        startOffset: comp.timeOfFrame(frame: 0),
+      );
+      comp.setWorkArea(span: work);
+      p.uiState.model.refresh();
+      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tl-work-area')), findsNothing);
+
+      final lane = tester.getRect(find.byKey(const ValueKey('ctl-lane-pointer')));
+      final from = lane.topLeft + const Offset(45, 28);
+      await tester.dragFrom(from, const Offset(95, 0));
+      await tester.pumpAndSettle();
+      final range = p.uiState.activeCutTimeSelection;
+      expect(range, isNotNull);
+      expect(p.uiState.playheadFrame.value, range!.start);
+
+      Future<void> mark() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await mark();
+      final region = markersOf(comp).single;
+      expect(comp.frameAtTime(time: region.time), range.start);
+      expect(region.durationFrames, range.end - range.start);
+      expect(comp.getWorkArea(), work);
+
+      await tester.tapAt(from + const Offset(140, 0));
+      expect(p.uiState.activeCutTimeSelection, isNull);
+      await mark();
+      final point = markersOf(comp).last;
+      expect(comp.frameAtTime(time: point.time), p.uiState.playheadFrame.value);
+      expect(point.durationFrames, isNull);
+    });
+
     testWidgets('Shift+M drops a marker at the playhead', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;

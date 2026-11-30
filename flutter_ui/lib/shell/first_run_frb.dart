@@ -83,8 +83,7 @@ Future<void> maybeShowFirstRunFrb(BuildContext context, Workspace workspace,
     await keymap?.loadPreset(answer.keys);
   }
   if (vegas) {
-    workspace.interface
-      ..cutAutoCrossfade = true;
+    workspace.interface.cutAutoCrossfade = true;
     workspace.settingsChanged();
   }
   workspace.applyWorkspacePreset(preset);
