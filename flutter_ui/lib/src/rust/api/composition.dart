@@ -1232,8 +1232,8 @@ class CompositionReference {
               how: how);
 
   /// **Fit to fill**: put the source from `source_in` to `source_out` over
-  /// the work area at whatever speed fills it, as Overwrite would, on
-  /// `target` as [`Self::cut_place`] takes it. `Nothing` with no work area.
+  /// the destination span at whatever speed fills it, as Overwrite would, on
+  /// `target` as [`Self::cut_place`] takes it. Defaults to the work area when the caller provides no span.
   BridgeCutResult cutFitToFill(
           {LayerReference? target,
           required FootageReference footage,
@@ -1241,7 +1241,8 @@ class CompositionReference {
           required BridgeRational sourceOut,
           required bool linked,
           required bool withPicture,
-          BridgeStreamsArrival? arrival}) =>
+          BridgeStreamsArrival? arrival,
+          BridgeSpan? destination}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutFitToFill(
               that: this,
@@ -1251,7 +1252,8 @@ class CompositionReference {
               sourceOut: sourceOut,
               linked: linked,
               withPicture: withPicture,
-              arrival: arrival);
+              arrival: arrival,
+              destination: destination);
 
   /// **Flatten**: each named multicam clip, and with `linked` its other
   /// half, becomes the footage clips its angle plays across its span.

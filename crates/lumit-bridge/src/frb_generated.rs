@@ -6050,6 +6050,8 @@ fn wire__crate__api__composition__composition_reference_cut_fit_to_fill_impl(
             let api_with_picture = <bool>::sse_decode(&mut deserializer);
             let api_arrival =
                 <Option<crate::api::streams::BridgeStreamsArrival>>::sse_decode(&mut deserializer);
+            let api_destination =
+                <Option<crate::api::layer::BridgeSpan>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::composition::CompositionReference::cut_fit_to_fill(
@@ -6061,6 +6063,7 @@ fn wire__crate__api__composition__composition_reference_cut_fit_to_fill_impl(
                     api_linked,
                     api_with_picture,
                     api_arrival,
+                    api_destination,
                 )?;
                 Ok(output_ok)
             })())

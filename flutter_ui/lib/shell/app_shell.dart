@@ -943,10 +943,14 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (comp == null) {
           handled = false;
         } else {
-          final work = comp.getWorkArea();
+          final selection = ui.activeCutTimeSelection;
+          final work = ui.isCutEditing ? null : comp.getWorkArea();
           final start = action.endsWith('start');
           final last = comp.durationFrames() - 1;
-          if (work == null) {
+          if (selection != null) {
+            ui.scrubTo(_endFrame(selection.start, selection.end, last,
+                start: start));
+          } else if (work == null) {
             ui.scrubTo(start ? 0 : (last < 0 ? 0 : last));
           } else {
             ui.scrubTo(_endFrame(comp.frameAtTime(time: work.inPoint),
@@ -1336,7 +1340,7 @@ class _LumitAppViewState extends State<LumitAppView> {
       // menu. A comp that has never had one set reads as the whole comp, so B
       // and N always have something to move.
       case 'workarea.set.start' || 'workarea.set.end':
-        handled = _setWorkAreaEnd(state, ui, comp,
+        handled = !ui.isCutEditing && _setWorkAreaEnd(state, ui, comp,
             isStart: action == 'workarea.set.start');
       // Markers. `Shift+M` (or AE's numpad `*`) drops a plain cue at
       // the playhead; `Ctrl`+digit sets the numbered one and the bare digit
@@ -1408,15 +1412,13 @@ class _LumitAppViewState extends State<LumitAppView> {
           // says rather than being overwritten by the next frame that arrives.
           ui.scrubTo(at);
         }
-      // I and O go by where the keyboard is. In the Cut timeline they set the
-      // work area's ends at the playhead, which B and N cannot reach there;
-      // with a source view they mark the source. Nothing without one.
+      // I and O mark the source while the source viewer is active.
       case 'cut.mark.in' || 'cut.mark.out':
-        if (ui.activePanel == Panel.cutTimeline) {
-          handled = _setWorkAreaEnd(state, ui, comp,
-              isStart: action == 'cut.mark.in');
-        } else if (ui.sourceView case final view?) {
+        if (ui.sourceView case final view?
+            when ui.activePanel != Panel.cutTimeline) {
           ui.markSource(view, markIn: action == 'cut.mark.in');
+        } else {
+          handled = false;
         }
       case 'cut.goto.in' || 'cut.goto.out':
         final view = ui.sourceView;

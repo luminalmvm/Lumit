@@ -1698,7 +1698,7 @@ class TimelineRuler extends StatefulWidget {
   /// Where the work area falls, in frames — worked out once by the panel and
   /// handed down, because asking the engine again in each widget that draws it
   /// is a per-rebuild cost on a panel that rebuilds a lot (docs/13).
-  final ({int start, int end, bool whole}) work;
+  final ({int start, int end, bool whole})? work;
 
   /// The staged span while a work-area edge is mid-drag, null once it is
   /// over. The document hears nothing until the pointer lifts, so without
@@ -1731,7 +1731,7 @@ class TimelineRuler extends StatefulWidget {
     required this.fps,
     required this.height,
     required this.onSeek,
-    required this.work,
+    this.work,
     this.onWorkArea,
     this.onWorkPreview,
     this.onMarkersChanged,
@@ -2155,8 +2155,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
         onStep: _step,
       );
 
-  bool _onWorkHandle(double x, ({int start, int end, bool whole}) work) {
-    if (widget.onWorkArea == null) return false;
+  bool _onWorkHandle(double x, ({int start, int end, bool whole})? work) {
+    if (work == null || widget.onWorkArea == null) return false;
     const half = _workHandleWidth / 2;
     return (x - widget.axis.xOf(work.start)).abs() <= half ||
         (x - widget.axis.xOf(work.end)).abs() <= half;
@@ -2165,10 +2165,10 @@ class _TimelineRulerState extends State<TimelineRuler> {
   /// The work area as it should draw right now: the panel's, with the edge
   /// being dragged moved to where the pointer is. Each edge stops one frame
   /// short of the other, the rule [workAreaWith] commits.
-  ({int start, int end, bool whole}) get _work {
+  ({int start, int end, bool whole})? get _work {
     final work = widget.work;
     final frame = _dragFrame;
-    if (frame == null) return work;
+    if (work == null || frame == null) return work;
     return _dragIsStart
         ? (start: frame.clamp(0, work.end - 1), end: work.end, whole: false)
         : (
@@ -2245,7 +2245,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
         // second row again, so the line this gesture reads by is now
         // the line the highlight itself draws.
         final x = d.localPosition.dx;
-        final onBand = d.localPosition.dy >= widget.height / 2 &&
+        final onBand = widget.onWorkArea != null &&
+            work != null &&
+            d.localPosition.dy >= widget.height / 2 &&
             x >= axis.xOf(work.start) &&
             x <= axis.xOf(work.end);
         if (onBand) {
@@ -2314,7 +2316,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // still the top of *one* highlight, carrying on behind the cache
             // bar and down through the lanes (docs/15 §12A.1) — it simply
             // starts at the waist again.
-            Positioned(
+            if (work != null)
+              Positioned(
               left: axis.xOf(work.start),
               width:
                   (axis.xOf(work.end) - axis.xOf(work.start)).clamp(1.0, 1e6),
@@ -2386,7 +2389,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // the whole ruler where the eye and the pointer are, rather than
             // hiding in the lower row with the markers. The ten pixels either
             // side of an edge are the edge's.
-            if (widget.onWorkArea != null)
+            if (work != null && widget.onWorkArea != null)
               for (final isStart in const [true, false])
                 Positioned(
                   left: axis.xOf(isStart ? work.start : work.end) -
@@ -2437,11 +2440,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
                         // The edge as it is drawn, which stops a frame short
                         // of the other one. The pointer's own frame can be
                         // past it, and writing that would move both edges.
-                        final frame = _dragFrame == null
-                            ? null
-                            : isStart
-                                ? _work.start
-                                : _work.end;
+                        final span = _dragFrame == null ? null : _work;
+                        final frame = isStart ? span?.start : span?.end;
                         setState(() {
                           _dragFrame = null;
                           _caught = null;

@@ -1099,7 +1099,7 @@ class LumitUiState extends ChangeNotifier {
     // is standing on ([playbackLoop]). Read once here rather than per frame —
     // it cannot change while the transport is running, and
     // [_arrived] fires at the comp's rate.
-    final set = comp.getWorkArea();
+    final set = isCutEditing ? null : comp.getWorkArea();
     final selection = activeCutTimeSelection;
     final last = comp.durationFrames() - 1;
     _loop = playbackLoop(
@@ -4250,14 +4250,22 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<({UuidValue comp, int start, int end})?>
       cutTimeSelection = ValueNotifier(null);
 
+  bool get isCutEditing =>
+      workspace.activePreset == WorkspacePreset.cut ||
+      activePanel == Panel.cutTimeline;
+
   ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
     final selection = cutTimeSelection.value;
-    if (selection?.comp != selectedComp?.internalid ||
-        (workspace.activePreset != WorkspacePreset.cut &&
-            activePanel != Panel.cutTimeline)) {
+    if (!isCutEditing || selection?.comp != selectedComp?.internalid) {
       return null;
     }
-    return selection;
+    if (selection == null) return null;
+    final end = selection.end.clamp(0, model.durationFrames);
+    return end <= selection.start ? null : (
+      comp: selection.comp,
+      start: selection.start,
+      end: end,
+    );
   }
 
   late final MulticamState multicam = MulticamState(
@@ -4594,12 +4602,23 @@ class LumitUiState extends ChangeNotifier {
         ));
   }
 
-  /// The source side's Fit to fill: the marked stretch over the work area, at
-  /// whatever speed fills it. The playhead moves to the end of it.
+  /// Fit the marked source into the active Cut selection or the compositing
+  /// work area. The destination itself is never changed by the edit.
   void fitSource(ViewerSurface view) {
     final comp = _selectedComp;
     final marked = _marked(view);
     if (comp == null || marked == null) return;
+    final range = activeCutTimeSelection;
+    if (isCutEditing && range == null) return;
+    final destination = range == null
+        ? null
+        : BridgeSpan(
+            inPoint: comp.timeOfFrame(frame: range.start),
+            outPoint: comp.timeOfFrame(frame: range.end),
+            startOffset: comp.timeOfFrame(frame: 0),
+          );
+    final span = destination ?? comp.getWorkArea();
+    if (span == null) return;
     final done = _sourceEdit(name: 'Fit to fill', () => comp.cutFitToFill(
           target: _sourceTarget(),
           footage: marked.footage,
@@ -4608,12 +4627,12 @@ class LumitUiState extends ChangeNotifier {
           linked: cutLinked.value,
           withPicture: workspace.interface.cutSoundWithPicture,
           arrival: streamsArrival,
+          destination: destination,
         ));
-    final work = done ? comp.getWorkArea() : null;
-    if (work == null) return;
-    final end = model.durationFrames - 1;
-    playheadFrame.value =
-        comp.frameAtTime(time: work.outPoint).clamp(0, end < 0 ? 0 : end);
+    if (done) {
+      final last = model.durationFrames - 1;
+      playheadFrame.value = comp.frameAtTime(time: span.outPoint).clamp(0, last < 0 ? 0 : last);
+    }
   }
 
   /// A footage view's marked stretch as source times, unmarked ends reading

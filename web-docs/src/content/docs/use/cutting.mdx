@@ -103,7 +103,7 @@ composition has the Viewer back. Drag along the strip under the picture to move 
 | **Insert**, `,` | Places the marked stretch at the playhead and moves everything after it later. |
 | **Overwrite**, `.` | Places the marked stretch at the playhead, over what is there. |
 | **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the Cut timeline, which keeps its place and length. |
-| **Fit to fill**, `Shift+F` | Places the marked stretch over the work area, at whatever speed fills it. |
+| **Fit to fill**, `Shift+F` | Places the marked stretch over the Cut time selection, at whatever speed fills it. |
 
 A [multicam comp](/use/multicam/) loads as the angle viewer, which shows every angle at
 once. `M` puts a marker on the footage at the frame shown.
@@ -125,8 +125,7 @@ New picture clips placed in Cut fit inside the composition without changing thei
 ratio. When the source needs scaling or centring, Cut adds an editable Transform to the
 clip. Open **Pan/Crop** to change the framing.
 
-`I` and `O` mark the source while the source view has the keyboard. With the Cut timeline
-active they set the start and end of the work area at the playhead. `Shift+I` and `Shift+O`,
+`I` and `O` mark the source while the source view has the keyboard. `Shift+I` and `Shift+O`,
 **Go to In** and **Go to Out** on the source view's menu, stand the source on its marks.
 
 With the source view in front and the Viewer active, the transport keys play and step the
@@ -242,8 +241,7 @@ A click on the tracks also moves the playhead there.
 With the Vegas preset the wheel zooms with no key held and scrolls the tracks with `Ctrl`.
 
 Playback uses the time selection as its range. Click empty track space to clear it.
-Press `R` to save it as a region, or choose **Set work area to time selection** on
-the ruler to use it as the work area, including for export.
+Export opens with the time selection as its custom range when one is active.
 Its keys are under [The Vegas shortcuts](#the-vegas-shortcuts).
 
 Choosing **Vegas** when Lumit first opens loads the Vegas shortcut preset and turns on
@@ -299,12 +297,11 @@ the Audio timeline and Audio layers in the Timeline follow it.
 - A cut that changed nothing, where the clip after carries straight on from the clip
   before, is drawn dotted. **Join** on either clip's menu takes it away.
 - Right-click a gap for **Paste**, **Close gap**, **Insert title**, **Insert solid**,
-  **Select layer**, **Select all**, **Add marker here**, **Work area starts here**, **Work
-  area ends here** and **Clear work area**.
+  **Select layer**, **Select all** and **Add marker here**.
 - Right-click the ground under the last track for **Paste**, the insert rows, **Select all**
-  and the same marker and work area rows.
-- `;` lifts the work area: everything inside it is removed and the gap is left. `'` extracts
-  it: the gap is closed. **Lift work area** and **Extract work area** on the ruler's menu do
+  and the same marker command.
+- `;` lifts the time selection and leaves the gap. `'` extracts it and closes the gap.
+  **Lift time selection** and **Extract time selection** on the ruler menu do
   the same, and **Split all tracks**, `Ctrl`+`Shift`+`K`, cuts every track at the playhead.
 - `Ctrl`+`C` copies the selected clips, `Ctrl`+`X` cuts them, and `Ctrl`+`V` pastes at the
   playhead, onto the selected track when there is one. The playhead moves to the end of what
@@ -592,7 +589,7 @@ playhead, the view pages along when the playhead leaves it.
 Markers run as lines down through the tracks, and a region, a marker with a length, as a
 faint band. `R` adds a region over the Vegas time selection when present, or over the work area.
 
-The ruler carries the playhead, the work area and [markers](/use/markers/) as the
+The ruler carries the playhead and [markers](/use/markers/) as the
 [Timeline's](/panels/timeline/#moving-about) does, and the strip above it shows the whole
 composition with a window on the part in view. The slider on the bottom bar zooms.
 `Shift`+wheel scrolls sideways, `Ctrl`+wheel zooms time about the pointer, and a

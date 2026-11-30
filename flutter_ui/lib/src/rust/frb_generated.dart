@@ -705,7 +705,8 @@ abstract class BridgeLibApi extends BaseApi {
       required BridgeRational sourceOut,
       required bool linked,
       required bool withPicture,
-      BridgeStreamsArrival? arrival});
+      BridgeStreamsArrival? arrival,
+      BridgeSpan? destination});
 
   BridgeCutResult crateApiCompositionCompositionReferenceCutFlatten(
       {required CompositionReference that,
@@ -8675,7 +8676,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required BridgeRational sourceOut,
       required bool linked,
       required bool withPicture,
-      BridgeStreamsArrival? arrival}) {
+      BridgeStreamsArrival? arrival,
+      BridgeSpan? destination}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -8687,6 +8689,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_bool(linked, serializer);
         sse_encode_bool(withPicture, serializer);
         sse_encode_opt_box_autoadd_bridge_streams_arrival(arrival, serializer);
+        sse_encode_opt_box_autoadd_bridge_span(destination, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 156)!;
       },
       codec: SseCodec(
@@ -8703,7 +8706,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sourceOut,
         linked,
         withPicture,
-        arrival
+        arrival,
+        destination
       ],
       apiImpl: this,
     ));
@@ -8721,7 +8725,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
               "sourceOut",
               "linked",
               "withPicture",
-              "arrival"
+              "arrival",
+              "destination"
             ],
           );
 

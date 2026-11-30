@@ -276,7 +276,7 @@ List<SnapTarget> snapTargetsOf({
   required List<BridgeMarker> compMarkers,
   required List<SnapKeyRow> keyRows,
   required int playheadFrame,
-  required ({int start, int end, bool whole}) work,
+  ({int start, int end, bool whole})? work,
   required double fps,
   String? exceptRow,
   ValueListenable<int>? playhead,
@@ -286,7 +286,7 @@ List<SnapTarget> snapTargetsOf({
   ];
   // The work area's edges, unless it is the whole comp — in which case they are
   // the comp's own ends and snapping to them says nothing.
-  if (!work.whole) {
+  if (work != null && !work.whole) {
     out
       ..add(SnapTarget(work.start.toDouble(), SnapKind.workAreaStart))
       ..add(SnapTarget(work.end.toDouble(), SnapKind.workAreaEnd));

@@ -278,9 +278,16 @@ Future<void> showExportDialogFrb({
   List<double>? roi = region;
   BridgeColourSummary colour = noColourConfig;
   ProjectReference? project;
+  bool cut = false;
+  ({int start, int end})? selection;
   try {
     final ui = context.read<LumitUiState>();
     roi ??= ui.regionOfInterest;
+    cut = ui.isCutEditing;
+    final time = ui.activeCutTimeSelection;
+    if (time != null && time.comp == comp.internalid) {
+      selection = (start: time.start, end: time.end);
+    }
     // The project's colour config, off the held summary rather than the file:
     // its space names fill the Colour section's dropdown.
     colour = ui.colourSummary;
@@ -301,6 +308,8 @@ Future<void> showExportDialogFrb({
       colour: colour,
       picker: picker,
       region: roi,
+      cut: cut,
+      selection: selection,
       queued: queued,
       on: on,
       onClose: () => close(null),
@@ -319,6 +328,8 @@ class _ExportDialog extends StatefulWidget {
   final BridgeColourSummary colour;
   final Future<String?> Function()? picker;
   final List<double>? region;
+  final bool cut;
+  final ({int start, int end})? selection;
 
   /// The queue item being changed, when the dialogue was opened from its row
   /// in the queue. It opens on that item's settings and saves back to it.
@@ -335,6 +346,8 @@ class _ExportDialog extends StatefulWidget {
     required this.colour,
     required this.picker,
     required this.region,
+    required this.cut,
+    required this.selection,
     this.queued,
     this.on,
     required this.onClose,
@@ -555,7 +568,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       _compStart =
           widget.comp.frameAtTime(time: widget.comp.getStartTimecode());
       _hasCaptions = widget.comp.hasCaptions();
-      final area = widget.comp.getWorkArea();
+      final area = widget.cut ? null : widget.comp.getWorkArea();
       if (area != null) {
         _hasWorkArea = true;
         _workStart = (area.inPoint.num / area.inPoint.den * _compFps).round();
@@ -569,6 +582,11 @@ class _ExportDialogState extends State<_ExportDialog> {
       }
       _rangeStart = _workStart;
       _rangeEnd = _workEnd;
+      if (widget.selection case final range? when widget.queued == null) {
+        _rangeStart = range.start;
+        _rangeEnd = range.end;
+        _span = _Span.custom;
+      }
       _compTarget = widget.comp.loudnessTarget();
       _hasBus = widget.comp
           .getLayers()

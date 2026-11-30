@@ -10039,6 +10039,7 @@
   "@sourceFitToFill": {
     "description": "Button and Source view menu row that puts the marked stretch of the source over the Cut timeline's In to Out, sped up or slowed down to fill it exactly."
   },
+  "sourceFitToFillSelectionTip": "Fit to fill the time selection",
   "sourceFitToFillTip": "Fit to fill the work area",
   "@sourceFitToFillTip": {
     "description": "Tooltip for the source side's Fit to fill button. The work area is the span between the Cut timeline's In and Out."
@@ -13981,21 +13982,17 @@
       "zoom": { "type": "int" }
     }
   },
-  "cutUseTimeSelection": "Set work area to time selection",
-  "@cutUseTimeSelection": {
-    "description": "Cut ruler menu command that copies the temporary time selection to the saved composition work area."
-  },
   "workAreaClear": "Clear work area",
   "@workAreaClear": {
     "description": "Menu item: go back to previewing the whole composition."
   },
-  "cutLiftWorkArea": "Lift work area",
-  "@cutLiftWorkArea": {
-    "description": "Cut timeline, ruler menu: take out what is inside the work area, leaving an empty gap where it was."
+  "cutLiftSelection": "Lift time selection",
+  "@cutLiftSelection": {
+    "description": "Cut timeline, ruler menu: take out what is inside the time selection, leaving an empty gap where it was."
   },
-  "cutExtractWorkArea": "Extract work area",
-  "@cutExtractWorkArea": {
-    "description": "Cut timeline, ruler menu: take out what is inside the work area and close the gap, so what follows moves earlier."
+  "cutExtractSelection": "Extract time selection",
+  "@cutExtractSelection": {
+    "description": "Cut timeline, ruler menu: take out what is inside the time selection and close the gap, so what follows moves earlier."
   },
   "cutSplitAllTracks": "Split all tracks",
   "@cutSplitAllTracks": {

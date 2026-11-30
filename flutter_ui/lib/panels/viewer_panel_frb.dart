@@ -2098,12 +2098,13 @@ class _SourceBarState extends State<SourceBar>
           // keys have them at any width. Neither places angles.
           if (wide && !view.angles)
             ListenableBuilder(
-              listenable: Listenable.merge([ui.model, ui.cutClip]),
+              listenable: Listenable.merge(
+                  [ui.model, ui.cutClip, ui.cutTimeSelection, ui.workspace]),
               builder: (context, _) {
                 final revision = ui.model.revision;
                 if (revision == null || revision != _fitAskedAt) {
                   _fitAskedAt = revision;
-                  _canFit = canFit(ui);
+                  _canFit = ui.selectedComp?.getWorkArea() != null;
                 }
                 return Row(children: [
                   const SizedBox(width: viewerHeaderGap),
@@ -2111,8 +2112,13 @@ class _SourceBarState extends State<SourceBar>
                       canReplace(ui) ? () => ui.replaceSource(view) : null,
                       action: 'cut.replace'),
                   const SizedBox(width: viewerHeaderGap),
-                  button('fit', l10n.sourceFitToFill, l10n.sourceFitToFillTip,
-                      _canFit ? () => ui.fitSource(view) : null,
+                  button('fit', l10n.sourceFitToFill,
+                      ui.isCutEditing
+                          ? l10n.sourceFitToFillSelectionTip
+                          : l10n.sourceFitToFillTip,
+                      (ui.isCutEditing ? canFit(ui) : _canFit)
+                          ? () => ui.fitSource(view)
+                          : null,
                       action: 'cut.fit.fill'),
                 ]);
               },

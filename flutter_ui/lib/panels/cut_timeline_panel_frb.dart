@@ -350,12 +350,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// which is the one time Delete may take the track itself.
   bool _headPicked = false;
 
-  /// The work area, held between document revisions.
-  ({int start, int end, bool whole})? _workArea;
-  int? _workRevision;
-  CompositionReference? _workComp;
-  final ValueNotifier<({int start, int end, bool whole})?> _workPreview =
-      ValueNotifier<({int start, int end, bool whole})?>(null);
   final ValueNotifier<({int start, int end})?> _rangePreview =
       ValueNotifier(null);
 
@@ -447,7 +441,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _overBadge.dispose();
     _marquee.dispose();
     _pictures.dispose();
-    _workPreview.dispose();
     _rangePreview.dispose();
     for (final image in _thumbs.values) {
       image?.dispose();
@@ -881,9 +874,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       case 'cut.delete.ripple':
         _deleteSelected(ripple: true);
       case 'cut.lift':
-        _removeWorkArea(ui, comp, ripple: false);
+        _removeTimeSelection(ui, comp, ripple: false);
       case 'cut.extract':
-        _removeWorkArea(ui, comp, ripple: true);
+        _removeTimeSelection(ui, comp, ripple: true);
       case 'cut.match.frame':
         _matchFrame(ui, comp);
       case 'cut.transition.default':
@@ -1003,25 +996,24 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   String? _lastTrack;
 
-  /// `;` and `'`: the work area is lifted out, leaving its room, or
-  /// extracted, closing it, on the picked clips' tracks or every unlocked
-  /// track. Quietly nothing while the work area is the whole composition.
-  void _removeWorkArea(LumitUiState ui, CompositionReference? comp,
+  /// Lift or extract the selected time on the picked clips' tracks, or on
+  /// all unlocked tracks if no clips are picked.
+  void _removeTimeSelection(LumitUiState ui, CompositionReference? comp,
       {required bool ripple}) {
-    final work = _workArea;
-    if (comp == null || work == null || work.whole) return;
+    final range = ui.activeCutTimeSelection;
+    if (comp == null || range == null) return;
     var result = BridgeCutResult.nothing;
     asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
       result = _cut(() => comp.cutRemoveSpan(
-            startFrame: work.start,
-            endFrame: work.end,
+            startFrame: range.start,
+            endFrame: range.end,
             layers: _selected.isEmpty
                 ? const []
                 : [for (final track in _candidateTracks()) track.entry.layer],
             ripple: ripple,
           ));
-    }, name: ripple ? 'Extract work area' : 'Lift work area');
-    if (ripple && result == BridgeCutResult.done) ui.scrubTo(work.start);
+    }, name: ripple ? 'Extract time selection' : 'Lift time selection');
+    if (ripple && result == BridgeCutResult.done) ui.scrubTo(range.start);
     _afterCut(result);
   }
 
@@ -2920,35 +2912,19 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _afterCut(result);
   }
 
-  /// The Cut ruler's own rows under its marker and work area: the work area
-  /// lifted or extracted, as `;` and `'` do, and every track split at the
-  /// playhead.
   List<Widget> _rulerRows(
       LumitUiState ui, CompositionReference comp, VoidCallback close) {
-    final set = !(_workArea?.whole ?? true);
-    final range = ui.activeCutTimeSelection;
+    final hasRange = ui.activeCutTimeSelection != null;
     final at = ui.playheadFrame.value;
     final splits = _tracks.any((track) => track.clips.any(
         (c) => c.startFrame.toInt() < at && at < c.endFrame.toInt()));
     return [
-      if (range != null)
-        _row((_) => close(), 'ctl-ruler-use-selection', l10n.cutUseTimeSelection,
-            () {
-          comp.setWorkArea(
-            span: BridgeSpan(
-              inPoint: comp.timeOfFrame(frame: range.start),
-              outPoint: comp.timeOfFrame(frame: range.end),
-              startOffset: comp.timeOfFrame(frame: 0),
-            ),
-          );
-          _afterWrite();
-        }),
-      _row((_) => close(), 'ctl-ruler-lift', l10n.cutLiftWorkArea,
-          () => _removeWorkArea(ui, comp, ripple: false),
-          action: 'cut.lift', enabled: set),
-      _row((_) => close(), 'ctl-ruler-extract', l10n.cutExtractWorkArea,
-          () => _removeWorkArea(ui, comp, ripple: true),
-          action: 'cut.extract', enabled: set),
+      _row((_) => close(), 'ctl-ruler-lift', l10n.cutLiftSelection,
+          () => _removeTimeSelection(ui, comp, ripple: false),
+          action: 'cut.lift', enabled: hasRange),
+      _row((_) => close(), 'ctl-ruler-extract', l10n.cutExtractSelection,
+          () => _removeTimeSelection(ui, comp, ripple: true),
+          action: 'cut.extract', enabled: hasRange),
       const MenuDivider(),
       _row((_) => close(), 'ctl-ruler-split-all', l10n.cutSplitAllTracks,
           () => _addEdit(ui, comp, all: true),
@@ -2992,43 +2968,18 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             action: 'edit.select.all'),
         if (frame != null) ...[
           const MenuDivider(),
-          ..._timeRows(close, comp, frame),
+          _markerRow(close, comp, frame),
         ],
       ],
     );
   }
 
-  List<Widget> _timeRows(void Function(void) close, CompositionReference comp,
-      int frame) {
-    void workEdge(bool isStart) {
-      // A comp with no frames has no valid span: it keeps the one it has.
-      try {
-        comp.setWorkArea(
-            span: workAreaWith(
-          comp: comp,
-          current: comp.getWorkArea(),
-          wanted: isStart ? frame : frame + 1,
-          isStart: isStart,
-        ));
-      } catch (_) {}
-      _afterWrite();
-    }
-
-    return [
+  Widget _markerRow(void Function(void) close, CompositionReference comp,
+          int frame) =>
       _row(close, 'ctl-menu-marker', l10n.menuAddMarkerHere, () {
         addMarkerFrb(comp, frame: frame);
         _afterWrite();
-      }, action: 'marker.add'),
-      _row(close, 'ctl-menu-work-in', l10n.workAreaStart, () => workEdge(true)),
-      _row(close, 'ctl-menu-work-out', l10n.workAreaEnd,
-          () => workEdge(false)),
-      if (!(_workArea?.whole ?? true))
-        _row(close, 'ctl-menu-work-clear', l10n.workAreaClear, () {
-          comp.setWorkArea(span: null);
-          _afterWrite();
-        }),
-    ];
-  }
+      });
 
   bool _canLand(int from, int to) =>
       to >= 0 &&
@@ -3343,7 +3294,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         _row(close, 'ctl-menu-select-all', l10n.menuSelectAll, _selectEvery,
             action: 'edit.select.all'),
         const MenuDivider(),
-        ..._timeRows(close, comp, frame),
+        _markerRow(close, comp, frame),
       ],
     );
   }
@@ -3854,19 +3805,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     _tops = cutTrackTops(heights);
 
-    final revision = ui.model.revision;
-    if (_workArea == null || revision != _workRevision || comp != _workComp) {
-      _workRevision = revision;
-      _workComp = comp;
-      _workArea = workAreaFrames(comp);
-    }
-    final work = _workPreview.value ?? _workArea!;
     _snapTargets = snapTargetsOf(
       layers: [for (final track in _tracks) track.entry],
       compMarkers: markersOf(comp),
       keyRows: const [],
       playheadFrame: ui.playheadFrame.value,
-      work: work,
       fps: fps,
     );
     _queueRefresh();
@@ -3998,7 +3941,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         frames: frames,
                                         width: laneViewport * _zoom),
                                     heights: heights,
-                                    work: work,
                                     frames: frames,
                                     fps: fps,
                                   ),
@@ -4774,7 +4716,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     CompositionReference comp, {
     required TimelineAxis axis,
     required List<double> heights,
-    required ({int start, int end, bool whole}) work,
     required int frames,
     required double fps,
   }) =>
@@ -4794,7 +4735,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                       child: _laneArea(t, ui, comp,
                           axis: axis,
                           heights: heights,
-                          work: work,
                           frames: frames,
                           fps: fps),
                     ),
@@ -4899,7 +4839,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     CompositionReference comp, {
     required TimelineAxis axis,
     required List<double> heights,
-    required ({int start, int end, bool whole}) work,
     required int frames,
     required double fps,
   }) {
@@ -4944,14 +4883,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 axis: axis,
                 fps: fps,
                 height: t.density.ruler,
-                work: work,
                 onSeek: (f) =>
                     ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
-                onWorkArea: (span) {
-                  comp.setWorkArea(span: span);
-                  _afterWrite();
-                },
-                onWorkPreview: (span) => _workPreview.value = span,
                 onMarkersChanged: _afterWrite,
                 groundRows: (close) => _rulerRows(ui, comp, close),
                 snapTargets: _snapTargets,
@@ -4997,17 +4930,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                             // top of the first track.
                             key: _laneContent,
                             children: [
-                              WorkAreaGround(
-                                key: const ValueKey<String>('ctl-lane-ground'),
-                                preview: _workPreview,
-                                committed: work,
-                                axis: axis,
-                                inside: Color.alphaBlend(
-                                    t.animated.withValues(
-                                        alpha: workAreaLaneFillAlpha),
-                                    t.surface1),
-                                outside: t.timelineOutOfRange,
-                                edge: workAreaEdgeColour(t),
+                              Positioned.fill(
+                                child: ColoredBox(color: t.surface1),
                               ),
                               if (_tracks.isEmpty)
                                 Positioned.fill(

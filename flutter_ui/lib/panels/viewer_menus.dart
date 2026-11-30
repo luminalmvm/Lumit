@@ -863,9 +863,10 @@ Widget viewerLayerFlyout(
 bool canReplace(LumitUiState ui) =>
     ui.selectedComp != null && ui.cutClip.value != null;
 
-/// Whether Fit to fill has a work area to fill. It asks the engine, so it is
-/// read on a press or once a revision, never on every build.
-bool canFit(LumitUiState ui) => ui.selectedComp?.getWorkArea() != null;
+/// Whether Fit to fill has a destination in the current workspace.
+bool canFit(LumitUiState ui) => ui.isCutEditing
+    ? ui.activeCutTimeSelection != null
+    : ui.selectedComp?.getWorkArea() != null;
 
 List<Widget> viewerSourceRows(
   LumitUiState ui,

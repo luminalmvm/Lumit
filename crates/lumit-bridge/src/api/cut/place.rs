@@ -2,6 +2,7 @@
 //! sound on rows of its own, and a whole composition as one clip.
 
 use super::*;
+use crate::api::layer::BridgeSpan;
 use lumit_core::anim::Property;
 use lumit_core::model::{EffectInstance, EffectValue};
 
@@ -455,9 +456,9 @@ impl Edit<'_> {
         )
     }
 
-    /// **Fit to fill**: the source from `source_in` to `source_out` over the
-    /// work area, at whatever speed fills it, overwriting what is there.
-    /// `Nothing` with no work area.
+    /// **Fit to fill**: the source from `source_in` to `source_out` over a
+    /// destination span, at whatever speed fills it, overwriting what is there.
+    /// The work area supplies the span when no destination is passed.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn fit_to_fill(
         self,
@@ -468,8 +469,16 @@ impl Edit<'_> {
         linked: bool,
         with_picture: bool,
         arrival: BridgeStreamsArrival,
+        destination: Option<BridgeSpan>,
     ) -> Cut {
-        let Some((start, end)) = self.comp.work_area else {
+        let (start, end) = if let Some(span) = destination {
+            (
+                Rational::new(span.in_point.num, span.in_point.den)?,
+                Rational::new(span.out_point.num, span.out_point.den)?,
+            )
+        } else if let Some((start, end)) = self.comp.work_area {
+            (start.0, end.0)
+        } else {
             return Err(BridgeCutResult::Nothing.into());
         };
         let (insert, at_frame) = (false, 0);
@@ -483,7 +492,7 @@ impl Edit<'_> {
             linked,
             with_picture,
             arrival,
-            Some((start.0, end.0)),
+            Some((start, end)),
         )
     }
 
@@ -535,6 +544,7 @@ pub(crate) fn fit_clip(
     linked: bool,
     with_picture: bool,
     arrival: BridgeStreamsArrival,
+    destination: Option<BridgeSpan>,
 ) -> Result<BridgeCutResult, BridgeError> {
     cut(of, |edit| {
         edit.fit_to_fill(
@@ -545,6 +555,7 @@ pub(crate) fn fit_clip(
             linked,
             with_picture,
             arrival,
+            destination,
         )
     })
 }

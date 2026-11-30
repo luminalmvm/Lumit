@@ -15,7 +15,7 @@ use crate::api::{
     cut::{self, BridgeCutResult},
     effect::{BridgeEffectInstance, BridgeRational},
     footage::FootageReference,
-    layer::LayerReference,
+    layer::{BridgeSpan, LayerReference},
     streams::BridgeStreamsArrival,
     BridgeError,
 };
@@ -104,8 +104,8 @@ impl CompositionReference {
     }
 
     /// **Fit to fill**: put the source from `source_in` to `source_out` over
-    /// the work area at whatever speed fills it, as Overwrite would, on
-    /// `target` as [`Self::cut_place`] takes it. `Nothing` with no work area.
+    /// the destination span at whatever speed fills it, as Overwrite would, on
+    /// `target` as [`Self::cut_place`] takes it. Defaults to the work area when the caller provides no span.
     #[allow(clippy::too_many_arguments)]
     #[frb(sync)]
     pub fn cut_fit_to_fill(
@@ -117,6 +117,7 @@ impl CompositionReference {
         linked: bool,
         with_picture: bool,
         arrival: Option<BridgeStreamsArrival>,
+        destination: Option<BridgeSpan>,
     ) -> Result<BridgeCutResult, BridgeError> {
         let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
         let target = target.map(|layer| layer.id());
@@ -129,6 +130,7 @@ impl CompositionReference {
             linked,
             with_picture,
             arrival,
+            destination,
         )
     }
 

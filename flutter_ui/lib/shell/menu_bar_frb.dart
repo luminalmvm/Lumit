@@ -1466,8 +1466,9 @@ List<MenuSection> lumitMenus(
             // rectangle you swept. Each is greyed until there is one: a comp with
             // no work area is already its own work area, and with no region there
             // is no rectangle to crop to.
-            MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, comp),
-                action: 'comp.trim.workarea'),
+            if (!ui.isCutEditing)
+              MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, comp),
+                  action: 'comp.trim.workarea'),
             MenuEntry(
                 l10n.menuCropCompToRegion,
                 comp == null || ui.regionOfInterest == null
