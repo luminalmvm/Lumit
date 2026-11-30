@@ -163,7 +163,7 @@ impl crate::GpuContext {
                 },
             );
         }
-        if held.is_none() && may_yield && self.yields_to_export() {
+        if held.is_none() && may_yield && self.refuses_frames_over_budget() {
             self.note_yield();
             return Err(Yielded);
         }
