@@ -1245,29 +1245,33 @@ List<MenuSection> lumitMenus(
                     : () =>
                         importFootageFrb(context, app, picker: footagePicker),
                 action: 'file.import'),
-            MenuEntry(
-                l10n.menuImportFolder,
-                project == null
-                    ? null
-                    : () async {
-                        final folder = await pickFolder();
-                        if (folder != null) {
-                          await importDroppedPaths(app, [folder]);
-                        }
-                      }),
-            MenuEntry(
-                l10n.captionsImportEllipsis,
-                comp == null ? null : () => unawaited(importCaptionsFrb(context))),
-            // The After Effects route, a row of its own now it is the only
-            // one. The Bridge-bundle entry is gone (owner, repeatedly): the
-            // bundle format itself remains supported for anything that
-            // already produced one, just not offered here. Not gated on a
-            // project: an import *replaces* whatever is loaded, the way
-            // opening a `.lum` does, so it is offered with none.
-            MenuEntry(
-                l10n.menuImportAe,
-                () => importAeBundleFrb(context, app,
-                    picker: aeProjectPicker ?? pickAeProject)),
+            MenuEntry.submenu(l10n.menuImportMenu, [
+              MenuEntry(
+                  l10n.menuImportFromFolder,
+                  project == null
+                      ? null
+                      : () async {
+                          final folder = await pickFolder();
+                          if (folder != null) {
+                            await importDroppedPaths(app, [folder]);
+                          }
+                        }),
+              MenuEntry(
+                  l10n.menuImportCaptions,
+                  comp == null
+                      ? null
+                      : () => unawaited(importCaptionsFrb(context))),
+              // The After Effects route. The Bridge-bundle entry is gone
+              // (owner, repeatedly): the bundle format itself remains
+              // supported for anything that already produced one, just not
+              // offered here. Not gated on a project: an import *replaces*
+              // whatever is loaded, the way opening a `.lum` does, so it is
+              // offered with none.
+              MenuEntry(
+                  l10n.menuImportAe,
+                  () => importAeBundleFrb(context, app,
+                      picker: aeProjectPicker ?? pickAeProject)),
+            ]),
             MenuEntry(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
                 action: 'file.export'),
