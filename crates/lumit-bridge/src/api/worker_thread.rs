@@ -3848,12 +3848,18 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             // about to disagree with. Cheap when nothing changed — one file read
             // and a hash comparison — and the reason a config edited on disk
             // retires the frames it made.
-            state.renderer.sync_colour(&document);
+            let preview_cache = crate::framecache::preview_enabled();
+            if preview_cache {
+                state.renderer.sync_colour(&document);
+            }
             // Adaptive steps down so that a frame costs less to composite. One
             // already held at the Viewer's own size costs nothing at all, so it
             // is shown as it is. Without this a span cached at Full was
             // composited again, smaller, whenever the tier had stepped down.
-            let quality = if matches!(playback.mode, BridgePlaybackMode::Adaptive) && tier > 1 {
+            let quality = if preview_cache
+                && matches!(playback.mode, BridgePlaybackMode::Adaptive)
+                && tier > 1
+            {
                 let own = quality_for(playback.scale);
                 let (next, view) = (
                     playback.next,
@@ -3881,7 +3887,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             // promises every frame, not any particular arrival time
             // ([`crate::playback::wait_for_disk`]). Adaptive keeps chasing
             // its clock instead.
-            if matches!(playback.mode, BridgePlaybackMode::EveryFrame) {
+            if preview_cache && matches!(playback.mode, BridgePlaybackMode::EveryFrame) {
                 let peek = playback.next;
                 // The field, not `state.view_id()`: `playback` is a live borrow
                 // of a sibling field, and reading one field is disjoint from
@@ -3963,18 +3969,22 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 let mut coming_held = true;
                 for &future in &coming {
                     let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
-                    let name = state.names.get_or_compute(
-                        revision,
-                        view,
-                        comp_id,
-                        future,
-                        quality.tag(),
-                        || {
-                            state
-                                .renderer
-                                .frame_key_presynced(&document, comp_id, future, quality)
-                        },
-                    );
+                    let name = preview_cache
+                        .then(|| {
+                            state.names.get_or_compute(
+                                revision,
+                                view,
+                                comp_id,
+                                future,
+                                quality.tag(),
+                                || {
+                                    state
+                                        .renderer
+                                        .frame_key_presynced(&document, comp_id, future, quality)
+                                },
+                            )
+                        })
+                        .flatten();
                     // Only a frame that has to be composited needs its footage.
                     // Decoding for one a tier already holds is work nobody
                     // uses, and it made the pictures of a cached span go out
@@ -4025,7 +4035,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 // A loop about to turn: bring the first frames of the next
                 // lap up the tiers as this one runs out, so the turn does not
                 // wait on a read off disk.
-                if let Some(start) = playback.loops_to {
+                if let Some(start) = playback.loops_to.filter(|_| preview_cache) {
                     let left = playback.last.saturating_sub(frame);
                     let reach = start
                         .saturating_add(DISK_PRE_ASK.saturating_sub(left))
@@ -4322,15 +4332,6 @@ fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), Bridg
     // here, the IO thread works through the span while the pre-roll runs, and
     // every-frame's bounded grace bridges the first few frames. A fresh run
     // starts at Full (the reset below), so the names are at the plain scale.
-    let quality = quality_for(req.scale);
-    let bgra = zero_copy_wants_bgra();
-    // The config the document names, before a single frame is named under
-    // it: the colour choice folds into every frame's key (§5.5), so a
-    // name worked out against a stale config would be one the render is
-    // about to disagree with. Cheap when nothing changed — one file read
-    // and a hash comparison — and the reason a config edited on disk
-    // retires the frames it made.
-    state.renderer.sync_colour(&document);
     // The engine clamps the shuttle: a speed of zero would never leave `from`.
     let speed = req.speed.clamp(1, 8) as usize;
     let slow = req.slow.clamp(1, 8);
@@ -4338,50 +4339,61 @@ fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), Bridg
     let leg = (comp_id, from, last);
     let loops_to = (state.last_leg == Some(leg) && !req.reverse && speed == 1).then_some(from);
     state.last_leg = Some(leg);
-    // The stretch the leg is about to play, nearest first.
-    let asks: Vec<u64> = if req.reverse {
-        (from.saturating_sub(DISK_PRE_ASK)..=from)
-            .rev()
-            .step_by(speed)
-            .collect()
-    } else {
-        (from..=from.saturating_add(DISK_PRE_ASK).min(last))
-            .step_by(speed)
-            .collect()
-    };
-    let view = state.view_id();
-    for frame in asks {
-        let name =
-            state
-                .names
-                .get_or_compute(revision, view, comp_id, frame, quality.tag(), || {
-                    state
-                        .renderer
-                        .frame_key_presynced(&document, comp_id, frame, quality)
-                });
-        let Some(key) = name else { continue };
-        if wants_disk_lead(
-            state.renderer.has_frame_texture(key, bgra),
-            crate::framecache::contains(key),
-            state.disk.contains(key),
-            state.disk_wanted.contains_key(&key),
-        ) {
-            state.disk_wanted.insert(
-                key,
-                DiskWant {
-                    provenance: lumit_render::headless::FrameProvenance {
-                        comp: comp_id,
-                        frame,
-                        scale_q: lumit_render::headless::preview_scale_q(quality),
-                        quality,
+    if crate::framecache::preview_enabled() {
+        let quality = quality_for(req.scale);
+        let bgra = zero_copy_wants_bgra();
+        // The config the document names, before a single frame is named under
+        // it: the colour choice folds into every frame's key (§5.5), so a
+        // name worked out against a stale config would be one the render is
+        // about to disagree with. Cheap when nothing changed — one file read
+        // and a hash comparison — and the reason a config edited on disk
+        // retires the frames it made.
+        state.renderer.sync_colour(&document);
+        // The stretch the leg is about to play, nearest first.
+        let asks: Vec<u64> = if req.reverse {
+            (from.saturating_sub(DISK_PRE_ASK)..=from)
+                .rev()
+                .step_by(speed)
+                .collect()
+        } else {
+            (from..=from.saturating_add(DISK_PRE_ASK).min(last))
+                .step_by(speed)
+                .collect()
+        };
+        let view = state.view_id();
+        for frame in asks {
+            let name =
+                state
+                    .names
+                    .get_or_compute(revision, view, comp_id, frame, quality.tag(), || {
+                        state
+                            .renderer
+                            .frame_key_presynced(&document, comp_id, frame, quality)
+                    });
+            let Some(key) = name else { continue };
+            if wants_disk_lead(
+                state.renderer.has_frame_texture(key, bgra),
+                crate::framecache::contains(key),
+                state.disk.contains(key),
+                state.disk_wanted.contains_key(&key),
+            ) {
+                state.disk_wanted.insert(
+                    key,
+                    DiskWant {
+                        provenance: lumit_render::headless::FrameProvenance {
+                            comp: comp_id,
+                            frame,
+                            scale_q: lumit_render::headless::preview_scale_q(quality),
+                            quality,
+                        },
+                        asked: web_time::Instant::now(),
                     },
-                    asked: web_time::Instant::now(),
-                },
-            );
-            _ = state
-                .disk
-                .tx
-                .send(lumit_render::diskio::Cmd::Load { hash: key, bgra });
+                );
+                _ = state
+                    .disk
+                    .tx
+                    .send(lumit_render::diskio::Cmd::Load { hash: key, bgra });
+            }
         }
     }
 
