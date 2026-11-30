@@ -192,6 +192,7 @@ fn runs_at(
                     rate,
                     || frames,
                     |a, n| sum[a * 2..(a + n) * 2].to_vec(),
+                    cancel,
                 ) else {
                     continue;
                 };

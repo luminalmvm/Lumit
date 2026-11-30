@@ -60,7 +60,7 @@ fn bake_of(
     offline: bool,
     cancel: &AtomicBool,
 ) -> Baked {
-    dry_run(source, job, rate, offline).and_then(|(at, dry)| {
+    dry_run(source, job, rate, offline, cancel).and_then(|(at, dry)| {
         let (samples, latency) = job_bake(job, &dry, at, rate, offline, cancel)
             .or_else(|| job.retime.is_some().then_some((dry, 0)))?;
         Some((
