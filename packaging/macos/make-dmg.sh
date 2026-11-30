@@ -79,7 +79,7 @@ done
 FLUTTER_XCODE_ARCHS="$arch"
 export FLUTTER_XCODE_ARCHS
 
-(cd "$root/flutter_ui" && flutter build macos --release)
+(cd "$root/flutter_ui" && flutter build macos --release --dart-define=LUMIT_TELEMETRY="${LUMIT_TELEMETRY:-}")
 
 app="$root/flutter_ui/build/macos/Build/Products/Release/Lumit.app"
 [ -d "$app" ] || { echo "No app at $app" >&2; exit 1; }
