@@ -270,7 +270,15 @@ impl VideoDecoder {
         0
     }
 
-    pub fn open_lean(src: impl Into<MediaSource>, index: FrameIndex) -> Result<Self, MediaError> {
+    pub fn host_bytes(&self) -> u64 {
+        0
+    }
+
+    pub fn open_lean(
+        src: impl Into<MediaSource>,
+        index: FrameIndex,
+        _in_flight: i64,
+    ) -> Result<Self, MediaError> {
         Self::open(src, index)
     }
 
