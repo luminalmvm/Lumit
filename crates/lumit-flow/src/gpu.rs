@@ -841,3 +841,14 @@ impl GpuFlow {
         Ok(plan)
     }
 }
+
+impl crate::FlowEngine {
+    pub fn let_go_of_scratch(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.plan = None;
+        }
+        if let Some(synth) = self.synth.as_ref() {
+            synth.let_go();
+        }
+    }
+}

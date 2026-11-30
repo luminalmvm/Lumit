@@ -19,7 +19,10 @@ impl HeadlessRenderer {
                 for fx in parts.fx_all() {
                     fx.drop_kept_flares();
                 }
+                parts.flow.borrow_mut().let_go_of_flow();
+                parts.compositor.drop_attachment();
             }
+            self.pool.let_go_of_flow();
             self.upload_pool.clear();
         }
         gone as u64

@@ -77,6 +77,10 @@ fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
 }
 
 impl GpuSynth {
+    pub(crate) fn let_go(&self) {
+        self.buffers.replace(None);
+    }
+
     pub fn new(ctx: &GpuContext) -> Result<Self, FlowError> {
         // Its answer is read back in place, which the browser build can't
         // wait for, so there the processor does this.

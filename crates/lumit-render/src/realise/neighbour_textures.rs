@@ -200,6 +200,12 @@ impl super::CompositeFlow {
     pub fn take_refusal(&mut self) -> Option<String> {
         self.refused.take()
     }
+
+    pub fn let_go_of_flow(&mut self) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.let_go_of_scratch();
+        }
+    }
 }
 
 impl NeighbourTextures {

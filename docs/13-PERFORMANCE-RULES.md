@@ -115,6 +115,8 @@ One component owns memory. `lumit-budget` is the ledger.
 - A frame's estimate counts its heaviest Precomp and the neighbour frames a temporal effect
   holds. Echo reads its neighbours one at a time, so it holds one. What a frame takes beyond
   its estimate is kept free for the next one.
+- Under pressure the Viewer also gives back its kept attachments and the motion solver's
+  working memory.
 - Every frame-sized allocation registers its size, tier and owner. A request is granted or
   denied, and a deny starts the ladder.
 - Every queue is bounded.
