@@ -34,8 +34,9 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
 import 'viewer_layer_map.dart';
 import 'viewer_tool_cursor.dart';
@@ -151,28 +152,31 @@ bool panBehindHitsKeys(LayerBox box) {
 /// The one op a pan-behind writes: the anchor and Position, with Position z
 /// on a 3D layer that is turned in depth. A keyed value takes a key at
 /// [frame].
-void setPannedBehind(LayerBox box, Offset anchor,
+BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame}) {
   final (:position, :z) = panBehindFor(box, anchor);
-  final tf = box.layer.getTransform();
+  var tf = box.layer.getTransform();
   BridgeScalar at(BridgeScalar was, double v) =>
       scalarWithValueAt(was, v, comp, frame);
-  box.layer.setTransforms(
-    props: [
-      BridgeTransformProp.anchorX,
-      BridgeTransformProp.anchorY,
-      BridgeTransformProp.positionX,
-      BridgeTransformProp.positionY,
-      if (z != null) BridgeTransformProp.positionZ,
-    ],
-    values: [
-      at(tf.anchorX, anchor.dx),
-      at(tf.anchorY, anchor.dy),
-      at(tf.positionX, position.dx),
-      at(tf.positionY, position.dy),
-      if (z != null) at(tf.positionZ, z),
-    ],
-  );
+  final props = [
+    BridgeTransformProp.anchorX,
+    BridgeTransformProp.anchorY,
+    BridgeTransformProp.positionX,
+    BridgeTransformProp.positionY,
+    if (z != null) BridgeTransformProp.positionZ,
+  ];
+  final values = [
+    at(tf.anchorX, anchor.dx),
+    at(tf.anchorY, anchor.dy),
+    at(tf.positionX, position.dx),
+    at(tf.positionY, position.dy),
+    if (z != null) at(tf.positionZ, z),
+  ];
+  box.layer.setTransforms(props: props, values: values);
+  for (var i = 0; i < props.length; i++) {
+    tf = writeScalar(tf, props[i], values[i]);
+  }
+  return tf;
 }
 
 BridgeTransform transformPannedBehind(
@@ -232,11 +236,11 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   /// relative to where it started rather than to a document it is changing.
   LayerBox? _acting;
 
-  final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _tick = StagedEdit();
 
   @override
   void dispose() {
-    _throttle.cancel();
+    _tick.cancel();
     super.dispose();
   }
 
@@ -373,30 +377,21 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final at = _pointer;
     if (box == null || at == null) return;
     final anchor = _wantedAnchor(box, at);
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithTransformPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: box.layer,
-          transform:
-              transformPannedBehind(box, box.layer.getTransform(), anchor),
-        );
-      } catch (_) {
-        // A preview is a courtesy; the commit still lands.
-      }
-    });
+    _tick.tick(
+        Provider.of<LumitState>(context, listen: false).project,
+        () => setPannedBehind(box, anchor,
+            comp: widget.comp, frame: widget.uiState.playheadFrame.value));
   }
 
   void _onPanEnd() {
     final box = _acting;
     final at = _pointer;
-    _throttle.cancel();
     // One op for all four properties, so one drag is one undo step: the anchor
     // and the position are only meaningful together here — half of this edit
     // would move the picture, which is the one thing pan-behind promises not to
     // do.
     if (box != null && at != null && at != _downAt) _place(box, at);
+    _tick.cancel();
     setState(() {
       _acting = null;
       _downAt = null;

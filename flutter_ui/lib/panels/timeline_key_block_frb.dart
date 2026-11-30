@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../l10n/strings.dart';
+import '../state/staged_edit.dart';
 import 'stagger.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -135,9 +136,12 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   /// on and nothing is written (P3, §4.3).
   final DragEscape _escape = DragEscape();
 
+  final StagedEdit _tick = StagedEdit();
+
   @override
   void dispose() {
     _escape.dispose();
+    _tick.cancel();
     super.dispose();
   }
 
@@ -155,20 +159,22 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   /// and the strictly-ascending check inside [moveLaneKeys] sees the finished
   /// list rather than one key at a time.
   void commit(KeyStretch moved) {
-    if (commitKeyGesture(
-      places: widget.places,
-      moved: moved,
-      whole: _whole,
-      fpsNum: widget.fpsNum,
-      fpsDen: widget.fpsDen,
-      project: widget.project,
-      comp: widget.comp,
-    )) {
-      widget.onChanged();
-    }
+    if (_write(moved)) widget.onChanged();
+    _tick.cancel();
   }
 
+  bool _write(KeyStretch moved) => commitKeyGesture(
+        places: widget.places,
+        moved: moved,
+        whole: _whole,
+        fpsNum: widget.fpsNum,
+        fpsDen: widget.fpsDen,
+        project: widget.project,
+        comp: widget.comp,
+      );
+
   void _abandon() {
+    _tick.cancel();
     widget.stretch.value = null;
     if (!mounted) return;
     setState(() => _caught = null);
@@ -384,11 +390,13 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
                 magnet: _whole,
               );
               setState(() => _caught = snapped.caught);
-              widget.stretch.value = held.movedTo(clampStretch(
+              final moved = held.movedTo(clampStretch(
                 anchor: held.anchor,
                 from: held.from,
                 to: snapped.frame,
               ));
+              widget.stretch.value = moved;
+              _tick.tick(widget.project, () => _write(moved));
             },
             onHorizontalDragEnd: (_) {
               final held = widget.stretch.value;
@@ -495,6 +503,10 @@ class KeyBlockMoveGrab extends StatefulWidget {
 
   final ValueChanged<KeyStretch> onMove;
 
+  final void Function(KeyStretch moved)? onStage;
+
+  final ProjectReference? project;
+
   final List<List<String>> Function()? staggerUnits;
 
   const KeyBlockMoveGrab({
@@ -504,6 +516,8 @@ class KeyBlockMoveGrab extends StatefulWidget {
     required this.stretch,
     required this.magnet,
     required this.onMove,
+    this.onStage,
+    this.project,
     this.staggerUnits,
   });
 
@@ -525,8 +539,11 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
   @override
   void dispose() {
     _escape.dispose();
+    _tick.cancel();
     super.dispose();
   }
+
+  final StagedEdit _tick = StagedEdit();
 
   void _moveBy(double dx, KeyBlock block) {
     final perFrame = widget.axis.perFrame;
@@ -543,12 +560,17 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
     by = by.clamp(back, room < 0 ? 0.0 : room).toDouble();
     final keys = {for (final p in widget.places) '${p.rowId}#${p.index}'};
     final units = _units;
-    widget.stretch.value = by == 0
+    final moved = by == 0
         ? null
         : units != null
             ? KeyStretch.fan(
                 keys: keys, byRow: staggerRows(units, _heldRow, by))
             : KeyStretch.shift(keys: keys, by: by);
+    widget.stretch.value = moved;
+    final stage = widget.onStage;
+    if (stage != null && moved != null) {
+      _tick.tick(widget.project, () => stage(moved));
+    }
   }
 
   @override
@@ -591,17 +613,22 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
                     .where((p) => y >= p.top && y < p.top + p.height)
                     .firstOrNull
                     ?.rowId;
-                _escape.begin(() => widget.stretch.value = null);
+                _escape.begin(() {
+                  widget.stretch.value = null;
+                  _tick.cancel();
+                });
               },
               onHorizontalDragUpdate: (d) => _moveBy(d.delta.dx, block),
               onHorizontalDragEnd: (_) {
                 final held = widget.stretch.value;
                 widget.stretch.value = null;
                 if (_escape.end() && held != null) widget.onMove(held);
+                _tick.cancel();
               },
               onHorizontalDragCancel: () {
                 _escape.end();
                 widget.stretch.value = null;
+                _tick.cancel();
               },
             ),
           ),

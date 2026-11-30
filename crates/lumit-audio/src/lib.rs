@@ -19,16 +19,18 @@
 //! walks it once a buffer with its own [`block::MixWork`], made when the
 //! stream opens.
 
+use arc_swap::ArcSwapOption;
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::Device;
 use lumit_media::audio::AudioBuffer;
-use parking_lot::RwLock;
+use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 pub mod beat;
 pub mod block;
 pub mod duck;
+mod held;
 mod jog;
 pub mod limiter;
 pub mod live;
@@ -37,6 +39,8 @@ pub mod meter;
 pub mod mix;
 pub mod peaks;
 pub mod plan;
+#[cfg(not(target_arch = "wasm32"))]
+mod priority;
 pub mod rack;
 mod rack_thread;
 mod slow;
@@ -58,10 +62,12 @@ pub enum AudioError {
 
 struct Shared {
     /// The live mix plan (a plain buffer loads as a one-clip plan). Swapped on
-    /// load and on audio edits; the callback try-reads and plays silence on a
-    /// miss. Swapping the plan — not re-baking a buffer — is what makes
-    /// solo/mute/move audible on the next callback (docs/09 §6).
-    plan: RwLock<Option<Arc<plan::MixPlan>>>,
+    /// load and on audio edits without a lock; the callback fades from the plan
+    /// it held to the new one and hands the old one back to be freed. Swapping
+    /// the plan is what makes an edit heard on the next callback (docs/09 §6).
+    plan: ArcSwapOption<plan::MixPlan>,
+    graves: std::sync::mpsc::SyncSender<Arc<plan::MixPlan>>,
+    buried: Mutex<std::sync::mpsc::Receiver<Arc<plan::MixPlan>>>,
     /// Frames consumed since load/seek — the clock.
     playhead: AtomicUsize,
     /// How many frames the last callback moved the playhead by, and when it
@@ -104,12 +110,16 @@ struct Shared {
     device_latency: AtomicU32,
     lookahead: AtomicU32,
     device_lost: AtomicBool,
+    period: AtomicUsize,
 }
 
 impl Shared {
     fn new(plan: Option<Arc<plan::MixPlan>>) -> Self {
+        let (graves, buried) = std::sync::mpsc::sync_channel(GRAVES);
         Self {
-            plan: RwLock::new(plan),
+            plan: ArcSwapOption::new(plan),
+            graves,
+            buried: Mutex::new(buried),
             playhead: AtomicUsize::new(0),
             step: AtomicUsize::new(0),
             stepped_at: AtomicU64::new(0),
@@ -125,7 +135,13 @@ impl Shared {
             device_latency: AtomicU32::new(0),
             lookahead: AtomicU32::new(0),
             device_lost: AtomicBool::new(false),
+            period: AtomicUsize::new(0),
         }
+    }
+
+    fn bury(&self) {
+        let buried = self.buried.lock();
+        while buried.try_recv().is_ok() {}
     }
 
     fn latency_frames(&self) -> u32 {
@@ -162,6 +178,8 @@ impl Shared {
 /// for in one go, so a callback is one walk of the plan.
 const SCRATCH_FRAMES: usize = block::SCRATCH_FRAMES;
 
+const GRAVES: usize = 16;
+
 /// How much of each new reading of the device's delay the smoothed figure
 /// takes. The reading wobbles from buffer to buffer; the clock must not.
 #[cfg(not(target_arch = "wasm32"))]
@@ -185,6 +203,14 @@ const FILL_REST: std::time::Duration = std::time::Duration::from_millis(40);
 /// looks, and long enough that an export reading through the same pool does
 /// not push the playhead's own blocks out.
 const FILL_HOLD_MS: u64 = 2_000;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn hurry_this_thread(on: bool) {
+    priority::hurry(on);
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn hurry_this_thread(_on: bool) {}
 
 fn nanos() -> u64 {
     static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
@@ -404,13 +430,19 @@ impl AudioEngine {
         let mut stretch = slow::Stretch::new(device_rate);
         let mut loudness = loudness::Loudness::new(device_rate);
         let mut work = block::MixWork::new(device_rate).owning_live();
+        let mut plans = held::Plans::new(device_rate, &shared);
         let mut late = 0.0f64;
         let lost = shared.clone();
+        let racks = rack_thread::spawn(Arc::clone(&shared), device_rate)
+            .map_err(|e| AudioError::Device(e.to_string()))?;
+        let wake = racks.clone();
+        let mut mmcss = None;
 
         let stream = device
             .build_output_stream(
                 &config.config(),
                 move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    mmcss.get_or_insert_with(priority::pro_audio);
                     let stamp = info.timestamp();
                     if let Some(gap) = stamp.playback.duration_since(&stamp.callback) {
                         let frames = gap.as_secs_f64() * f64::from(device_rate);
@@ -421,6 +453,7 @@ impl AudioEngine {
                     let meter = &mut loudness;
                     fill_smooth(
                         &cb,
+                        &mut plans,
                         &mut scrub,
                         &mut edge,
                         &mut stretch,
@@ -428,7 +461,10 @@ impl AudioEngine {
                         meter,
                         out,
                         channels,
-                    )
+                    );
+                    if cb.playing.load(Ordering::Relaxed) {
+                        wake.unpark();
+                    }
                 },
                 move |err| {
                     // A hiccup carries on with the next callback. A device
@@ -440,16 +476,22 @@ impl AudioEngine {
                 },
                 None,
             )
-            .map_err(|e| AudioError::Device(e.to_string()))?;
-        stream
-            .play()
-            .map_err(|e| AudioError::Device(e.to_string()))?;
+            .map_err(|e| {
+                shared.closed.store(true, Ordering::Relaxed);
+                AudioError::Device(e.to_string())
+            })?;
+        stream.play().map_err(|e| {
+            shared.closed.store(true, Ordering::Relaxed);
+            AudioError::Device(e.to_string())
+        })?;
 
         let ahead = shared.clone();
         let filler = std::thread::Builder::new()
             .name("lumit-audio-fill".into())
             .spawn(move || {
+                priority::raise(false);
                 while !ahead.closed.load(Ordering::Relaxed) {
+                    ahead.bury();
                     if !fill_ahead(&ahead, device_rate) {
                         std::thread::park_timeout(FILL_REST);
                     }
@@ -458,8 +500,6 @@ impl AudioEngine {
             .map_err(|e| AudioError::Device(e.to_string()))?
             .thread()
             .clone();
-        let racks = rack_thread::spawn(Arc::clone(&shared), device_rate)
-            .map_err(|e| AudioError::Device(e.to_string()))?;
 
         Ok(Self {
             _stream: stream,
@@ -491,9 +531,10 @@ impl AudioEngine {
 
     pub fn load_plan(&self, plan: Arc<plan::MixPlan>) {
         self.shared.playing.store(false, Ordering::Relaxed);
-        *self.shared.plan.write() = Some(plan);
+        self.shared.plan.store(Some(plan));
         self.shared.playhead.store(0, Ordering::Relaxed);
         self.shared.meters.reset_loudness();
+        self.shared.bury();
         self.wake();
     }
 
@@ -501,13 +542,14 @@ impl AudioEngine {
     /// instant-edit path: solo, mute, move and trim swap the plan mid-playback
     /// and are heard on the next callback (~10 ms), no re-bake, no seek.
     pub fn swap_plan(&self, plan: Arc<plan::MixPlan>) {
-        *self.shared.plan.write() = Some(plan);
+        self.shared.plan.store(Some(plan));
+        self.shared.bury();
         self.wake();
     }
 
     pub fn unload(&self) {
         self.shared.playing.store(false, Ordering::Relaxed);
-        *self.shared.plan.write() = None;
+        self.shared.plan.store(None);
         self.shared.playhead.store(0, Ordering::Relaxed);
     }
 
@@ -548,7 +590,7 @@ impl AudioEngine {
         let frame = (t.max(0.0) * f64::from(self.device_rate)) as usize;
         let want = self.device_rate as usize / 20;
         let ready = || {
-            let plan = self.shared.plan.read();
+            let plan = self.shared.plan.load();
             plan.as_ref()
                 .is_none_or(|p| p.ready(frame, want.min(p.total_frames.saturating_sub(frame))))
         };
@@ -671,11 +713,11 @@ impl ClockHandle {
 /// the block the playhead will need soonest. `true` when it decoded one, which
 /// means there may be another and it should be called again at once.
 ///
-/// Reads the plan with a read lock, which the callback's own `try_read` never
-/// loses to. Everything that waits happens here: file access, decoding, the
+/// Takes the plan without a lock, as the callback does. Everything that
+/// waits happens here: file access, decoding, the
 /// pool's lock.
 fn fill_ahead(shared: &Shared, rate: u32) -> bool {
-    let plan = shared.plan.read().clone();
+    let plan = shared.plan.load_full();
     let Some(plan) = plan else {
         shared.scrub_wanted.store(0, Ordering::Relaxed);
         return false;
@@ -732,6 +774,7 @@ struct Edge {
 #[allow(clippy::too_many_arguments)]
 fn fill_smooth(
     shared: &Shared,
+    plans: &mut held::Plans,
     scrub: &mut Scrub,
     edge: &mut Edge,
     stretch: &mut slow::Stretch,
@@ -743,14 +786,25 @@ fn fill_smooth(
     if shared.meters.take_loudness_reset() {
         loudness.reset();
     }
+    shared
+        .period
+        .store(out.len() / channels.max(1), Ordering::Relaxed);
     let playing = shared.playing.load(Ordering::Relaxed);
     let began = shared.playhead.load(Ordering::Relaxed);
-    let lookahead = if stretch.fill(shared, scrub, work, out, channels) {
+    let lookahead = if stretch.fill(shared, plans, scrub, work, out, channels) {
         // Slowed down is not the mix as it will be heard, so it is not measured.
         loudness.pause();
         0
     } else {
-        fill(shared, scrub, work, Some(&mut *loudness), out, channels);
+        fill(
+            shared,
+            plans,
+            scrub,
+            work,
+            Some(&mut *loudness),
+            out,
+            channels,
+        );
         work.latency()
     };
     shared.lookahead.store(lookahead, Ordering::Relaxed);
@@ -782,6 +836,7 @@ fn fill_smooth(
 /// is measured into `loudness` when one is given.
 fn fill(
     shared: &Shared,
+    plans: &mut held::Plans,
     scrub: &mut Scrub,
     work: &mut block::MixWork,
     mut loudness: Option<&mut loudness::Loudness>,
@@ -789,16 +844,18 @@ fn fill(
     channels: usize,
 ) {
     out.fill(0.0);
+    let playing = shared.playing.load(Ordering::Relaxed);
+    plans.update(shared, playing, work);
     if channels == 0 {
         return;
     }
-    if !shared.playing.load(Ordering::Relaxed) {
+    if !playing {
         shared.meters.silence();
         if let Some(loudness) = loudness {
             loudness.pause();
         }
         work.set_limiter(false);
-        fill_scrub(shared, scrub, work, out, channels);
+        fill_scrub(shared, plans.now.as_deref(), scrub, work, out, channels);
         return;
     }
     work.set_limiter(true);
@@ -807,10 +864,7 @@ fn fill(
     shared.scrub.store(0, Ordering::Relaxed);
     shared.jog.store(jog::NO_JOG, Ordering::Relaxed);
     *scrub = Scrub::default();
-    let Some(guard) = shared.plan.try_read() else {
-        return; // plan being swapped: one quiet buffer beats a glitch
-    };
-    let Some(plan) = guard.as_ref() else {
+    let Some(plan) = plans.now.clone() else {
         shared.meters.silence();
         if let Some(loudness) = loudness {
             loudness.pause();
@@ -831,6 +885,7 @@ fn fill(
         let frames = wanted.min(total.saturating_sub(playhead));
         let mixed = &mut scratch[..frames * 2];
         missed += plan.mix_block(playhead, mixed, work, &mut rings, Some(&mut acc), None);
+        plans.fade_into(playhead, mixed);
         if let Some(loudness) = loudness.as_deref_mut() {
             loudness.add(mixed);
         }
@@ -873,6 +928,7 @@ fn fill(
 /// ahead of the playhead, not of a scrub. The meters read what it sounds.
 fn fill_scrub(
     shared: &Shared,
+    plan: Option<&plan::MixPlan>,
     scrub: &mut Scrub,
     work: &mut block::MixWork,
     out: &mut [f32],
@@ -892,10 +948,7 @@ fn fill_scrub(
     if scrub.now.left == 0 && scrub.was.left == 0 && !scrub.jog.wanted(target) {
         return;
     }
-    let Some(guard) = shared.plan.try_read() else {
-        return; // plan being swapped: the burst carries on in the next buffer
-    };
-    let Some(plan) = guard.as_ref() else {
+    let Some(plan) = plan else {
         *scrub = Scrub::default();
         return;
     };

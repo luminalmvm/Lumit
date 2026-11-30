@@ -2440,8 +2440,8 @@ fn clamp_animation(animation: Animation, bounds: (Option<f64>, Option<f64>)) -> 
 ///
 /// A **detached copy**, not a live handle: reading the stack clones it out of the
 /// document, and [`Self::set_value`] edits that clone without committing
-/// anything. That is what makes a drag cheap — Dart stages a value, renders it
-/// through `CompositionReference::render_frame_with_preview`, and touches the
+/// anything. That is what makes a drag cheap — Dart stages a value, shows it
+/// through a staged `LayerReference::set_effects`, and touches the
 /// document, the undo history and the disk exactly once, on release, through
 /// `LayerReference::set_effects` (docs/17 ABI v11/v12; GUIDE "Staging versus
 /// committing").

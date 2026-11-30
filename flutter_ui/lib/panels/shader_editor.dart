@@ -34,11 +34,13 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
 import '../shell/expression_dialog_frb.dart';
 import '../state/file_dialogs.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 
@@ -53,6 +55,21 @@ const double shaderEditorHeight = 460;
 /// Where an effect or driver sits: a layer's stack, a layer's drivers, or the
 /// boxes of a node graph. All are read as staged instances and committed
 /// whole, so an edit to a shader or an expression is one op and one undo step.
+final StagedEdit _drawn = StagedEdit();
+
+void _drawStaged(UuidValue project, void Function() write) =>
+    _drawn.tick(ProjectReference(internalid: project), write);
+
+void _committed(void Function() write) {
+  try {
+    write();
+  } finally {
+    _drawn.cancel();
+  }
+}
+
+void dropDrawnPreview() => _drawn.cancel();
+
 class InstanceHome {
   final List<BridgeEffectInstance> Function() read;
 
@@ -76,19 +93,22 @@ class InstanceHome {
     this.commitUnplugging,
   });
 
-  factory InstanceHome.layer(LayerReference layer,
-          {void Function(List<BridgeEffectInstance> instances)? draw}) =>
-      InstanceHome(
+  factory InstanceHome.layer(LayerReference layer) => InstanceHome(
         read: layer.getEffects,
-        commit: (stack) => layer.setEffects(effects: stack),
-        draw: draw,
+        commit: (stack) => _committed(() => layer.setEffects(effects: stack)),
+        draw: (stack) => _drawStaged(
+            layer.internalprojectId, () => layer.setEffects(effects: stack)),
       );
 
   /// The wiring is read at the commit, so it is the graph as it stands then.
   factory InstanceHome.drivers(LayerReference layer) => InstanceHome(
         read: layer.getGraphDrivers,
-        commit: (drivers) =>
-            layer.setGraph(drivers: drivers, wiring: layer.getGraph().wiring),
+        commit: (drivers) => _committed(() => layer.setGraph(
+            drivers: drivers, wiring: layer.getGraph().wiring)),
+        draw: (drivers) => _drawStaged(
+            layer.internalprojectId,
+            () => layer.setGraph(
+                drivers: drivers, wiring: layer.getGraph().wiring)),
         commitUnplugging: (drivers, node, port) {
           final w = layer.getGraph().wiring;
           final socket = BridgeInputRef.param(
@@ -110,13 +130,14 @@ class InstanceHome {
       );
 
   /// The wiring is read at the commit, so it is the graph as it stands then.
-  factory InstanceHome.graph(CompositionReference graph,
-          {void Function(List<BridgeEffectInstance> instances)? draw}) =>
-      InstanceHome(
+  factory InstanceHome.graph(CompositionReference graph) => InstanceHome(
         read: graph.getNodeGraphInstances,
-        commit: (instances) => graph.setNodeGraph(
-            instances: instances, wiring: graph.getNodeGraph().wiring),
-        draw: draw,
+        commit: (instances) => _committed(() => graph.setNodeGraph(
+            instances: instances, wiring: graph.getNodeGraph().wiring)),
+        draw: (instances) => _drawStaged(
+            graph.internalproject,
+            () => graph.setNodeGraph(
+                instances: instances, wiring: graph.getNodeGraph().wiring)),
         commitUnplugging: (instances, node, port) {
           final w = graph.getNodeGraph().wiring;
           graph.setNodeGraph(
@@ -406,6 +427,7 @@ Future<bool> showShaderEditor({
       onCancel: () => close(null),
     ),
   );
+  dropDrawnPreview();
   if (applied == null) return false;
   return applyShaderSource(home: home, effect: effect, source: applied);
 }

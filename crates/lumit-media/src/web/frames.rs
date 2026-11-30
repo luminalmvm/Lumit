@@ -266,6 +266,22 @@ impl VideoDecoder {
         false
     }
 
+    pub fn card_bytes(&self) -> u64 {
+        0
+    }
+
+    pub fn host_bytes(&self) -> u64 {
+        0
+    }
+
+    pub fn open_lean(
+        src: impl Into<MediaSource>,
+        index: FrameIndex,
+        _in_flight: i64,
+    ) -> Result<Self, MediaError> {
+        Self::open(src, index)
+    }
+
     /// Exactly frame `n`, once the page has decoded it. Until then it is
     /// asked for and this answers an error.
     pub fn frame_rgba(

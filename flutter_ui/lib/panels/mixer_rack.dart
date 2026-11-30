@@ -490,6 +490,7 @@ class _SendLineState extends State<_SendLine> {
   final DragEscape _escape = DragEscape();
   double? _drag;
   double _from = 0;
+  double _old = 0;
 
   BridgeMixTarget get _target => BridgeMixTarget.send(
       layer: widget.entry.layer.internallayerId, bus: widget.send.bus);
@@ -541,6 +542,7 @@ class _SendLineState extends State<_SendLine> {
             behavior: HitTestBehavior.opaque,
             onHorizontalDragStart: (_) {
               final old = _level();
+              _old = old;
               _from = faderFraction(old);
               _escape.begin(() {
                 mixerCancel(widget.scope.comp, _target, old, widget.scope.ui);
@@ -558,7 +560,9 @@ class _SendLineState extends State<_SendLine> {
               if (_escape.end() && _drag != null) _commit(_drag!);
             },
             onHorizontalDragCancel: () {
-              if (_escape.end()) setState(() => _drag = null);
+              if (!_escape.end() || _drag == null) return;
+              mixerCancel(widget.scope.comp, _target, _old, widget.scope.ui);
+              setState(() => _drag = null);
             },
             onDoubleTap: () => _commit(0),
             child: LumitTooltip(

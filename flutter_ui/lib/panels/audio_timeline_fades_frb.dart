@@ -113,6 +113,8 @@ class AudioFadeLayer extends StatefulWidget {
   /// trim the clip's own edge commits.
   final void Function(AudioClipEdit edit) onCommit;
 
+  final void Function(AudioClipEdit? edit, AudioClipFade? fade)? onStage;
+
   const AudioFadeLayer({
     super.key,
     required this.track,
@@ -124,6 +126,7 @@ class AudioFadeLayer extends StatefulWidget {
     required this.razor,
     required this.onFade,
     required this.onCommit,
+    this.onStage,
   });
 
   @override
@@ -209,7 +212,10 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
           from: event.position,
           at: event.position,
         ));
-    _escape.begin(() => setState(() => _grab = null));
+    _escape.begin(() {
+      setState(() => _grab = null);
+      widget.onStage?.call(null, null);
+    });
   }
 
   void _move(PointerMoveEvent event) {
@@ -222,28 +228,48 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
           from: held.from,
           at: event.position,
         ));
+    final now = _grab;
+    final stage = widget.onStage;
+    if (now == null || stage == null) return;
+    final shift = _shiftOf(now);
+    if (shift == 0) return;
+    final (edit, fade) = _gestureOf(now, shift);
+    stage(edit, fade);
   }
+
+  (AudioClipEdit?, AudioClipFade?) _gestureOf(_FadeGrab held, int shift) =>
+      held.trim && held.clip != null
+          ? (
+              (
+                clip: held.clip,
+                grab: held.into ? BarGrab.trimIn : BarGrab.trimOut,
+                shift: shift,
+                sub: 0,
+                at: held.at,
+                stretch: false,
+              ),
+              null
+            )
+          : (
+              null,
+              (
+                clip: held.clip,
+                into: held.into,
+                seconds: _secondsOf(held, shift)
+              )
+            );
 
   void _up(PointerUpEvent event) {
     final held = _grab;
     final commit = _escape.end();
     setState(() => _grab = null);
-    if (held == null || !commit) return;
-    final shift = _shiftOf(held);
-    if (shift == 0) return;
-    if (held.trim && held.clip != null) {
-      widget.onCommit((
-        clip: held.clip,
-        grab: held.into ? BarGrab.trimIn : BarGrab.trimOut,
-        shift: shift,
-        sub: 0,
-        at: held.at,
-        stretch: false,
-      ));
-      return;
+    final shift = held == null ? 0 : _shiftOf(held);
+    if (held != null && commit && shift != 0) {
+      final (edit, fade) = _gestureOf(held, shift);
+      if (edit != null) widget.onCommit(edit);
+      if (fade != null) widget.onFade(fade);
     }
-    widget.onFade(
-        (clip: held.clip, into: held.into, seconds: _secondsOf(held, shift)));
+    widget.onStage?.call(null, null);
   }
 
   @override

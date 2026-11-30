@@ -237,19 +237,6 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
   void _cancel() {
     if (_held == null) return;
     _editor.clear();
-    // The picture on screen is the drag's, so put back what the layer holds.
-    final layer = _box?.layer;
-    if (layer != null) {
-      try {
-        widget.comp.renderFrameWithPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: layer,
-          effects: layer.getModelRows(),
-        );
-      } catch (_) {
-      }
-    }
     setState(() {
       _held = null;
       _heldGizmo = null;

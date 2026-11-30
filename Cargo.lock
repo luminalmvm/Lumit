@@ -2243,6 +2243,7 @@ dependencies = [
 name = "lumit-audio"
 version = "0.11.2"
 dependencies = [
+ "arc-swap",
  "cpal",
  "lumit-media",
  "parking_lot",
@@ -2250,6 +2251,7 @@ dependencies = [
  "thiserror 2.0.18",
  "wasm-bindgen",
  "web-time",
+ "windows 0.58.0",
 ]
 
 [[package]]
@@ -2359,6 +2361,7 @@ name = "lumit-flow"
 version = "0.11.2"
 dependencies = [
  "bytemuck",
+ "lumit-budget",
  "lumit-gpu",
  "pollster",
  "rayon",

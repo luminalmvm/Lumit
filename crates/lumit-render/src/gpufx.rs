@@ -126,6 +126,7 @@ pub enum AuxData<'a> {
         neighbours: &'a [(i32, Tex)],
     },
     FlowFields(&'a [(i32, Tex)], &'a [(i32, Tex)]),
+    Fetch(&'a dyn Fn(i32) -> Option<Tex>),
 }
 
 impl<'a> AuxSlot<'a> {
@@ -2799,7 +2800,7 @@ impl GpuEffect for DofPro {
                     0
                 },
             },
-            &move || {
+            &(std::sync::Arc::new(move || {
                 let b = lens_blur::bake(&optics, text.as_deref())?;
                 Some(lumit_gpu::fx::lens_blur::LensBlurBakeData {
                     kernels: b.kernels,
@@ -2812,7 +2813,7 @@ impl GpuEffect for DofPro {
                     azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
                     kernel_res: lens_blur::KERNEL_RES as u32,
                 })
-            },
+            }) as lumit_gpu::fx::lens_blur::LensBlurBake),
             &move || {
                 let r = lens_blur::ray_lens(&optics, ray_text.as_deref())?;
                 Some(lumit_gpu::fx::lens_blur::RayLensData {
@@ -3826,11 +3827,10 @@ impl GpuEffect for Echo {
         // the old arm called it: an offset with no frame simply contributes
         // nothing, so a layer at its first frame trails off rather than
         // flickering between an echoed and an un-echoed picture.
-        let by_offset: Vec<(i32, &Tex)> = aux.neighbours().iter().map(|(o, t)| (*o, t)).collect();
-        fx.echo(
+        fx.echo_fetching(
             ctx,
             tex,
-            &by_offset,
+            &|offset| aux.neighbour(offset),
             w,
             h,
             aux.matte(),

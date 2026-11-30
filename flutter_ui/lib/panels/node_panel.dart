@@ -37,6 +37,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:provider/provider.dart';
@@ -47,7 +48,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart' show LumitTheme;
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
@@ -173,9 +174,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   final EffectStackEditor _stack = EffectStackEditor();
 
   /// The same for a driver box, which cannot ride [EffectStackEditor] because
-  /// its commit is `setGraph` rather than `setEffects` — and its preview is
-  /// `renderFrameWithDriverPreview`, which stages the graph's nodes exactly as
-  /// the stack preview stages the effect list.
+  /// its commit is `setGraph` rather than `setEffects`, so its drag stages
+  /// that `setGraph` on each tick exactly as the stack's drag stages its
+  /// `setEffects`.
   ///
   /// A map rather than one edit, for [EffectStackEditor]'s reason: a chained
   /// pair moves two parameters in one gesture, and a single slot showed one
@@ -201,7 +202,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   /// [EffectStackEditor]: the first tick goes at once and the newest of those
   /// that follow goes when the interval is up, so a fast drag cannot queue up
   /// renders the pointer has already outrun.
-  final PreviewThrottle _driverPreview = PreviewThrottle();
+  final StagedEdit _driverPreview = StagedEdit();
 
   @override
   void didChangeDependencies() {
@@ -624,13 +625,12 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       setState(() => _stagedDriver[param] = value);
       final graph = ui.selectedComp;
       if (graph == null) return;
-      // Read inside the closure: a held tick must send the newest staged
-      // value, not the one that was current when it was held.
-      _driverPreview.request(() => graph.renderFrameWithGraphPreview(
-            frame: ui.playheadFrame.value,
-            scale: ui.viewerScale,
-            instances: _graphInstancesWith(graph, effect),
-          ));
+      _driverPreview.tick(
+          ProjectReference(internalid: graph.internalproject),
+          () => graph.setNodeGraph(
+                instances: _graphInstancesWith(graph, effect),
+                wiring: graph.getNodeGraph().wiring,
+              ));
       return;
     }
     final layer = _layer;
@@ -639,14 +639,11 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     if (_picked?.driver ?? false) {
       setState(() => _stagedDriver[param] = value);
       if (comp == null) return;
-      // The drivers are read *inside* the closure: a held tick must send the
-      // newest staged value, not the one that was current when it was held.
-      _driverPreview.request(() => comp.renderFrameWithDriverPreview(
-            frame: ui.playheadFrame.value,
-            scale: ui.viewerScale,
-            layer: layer,
-            drivers: _driversWith(layer, effect),
-          ));
+      _driverPreview.tick(
+          ProjectReference(internalid: layer.internalprojectId),
+          () => layer.setGraph(
+              drivers: _driversWith(layer, effect),
+              wiring: layer.getGraph().wiring));
       return;
     }
     if (comp == null) return;
@@ -666,21 +663,12 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     final home = picked.graph
         ? comp == null
             ? null
-            : InstanceHome.graph(comp,
-                draw: (staged) => comp.renderFrameWithGraphPreview(
-                    frame: frame, scale: ui.viewerScale, instances: staged))
+            : InstanceHome.graph(comp)
         : layer == null
             ? null
             : picked.driver
                 ? InstanceHome.drivers(layer)
-                : InstanceHome.layer(layer,
-                    draw: comp == null
-                        ? null
-                        : (staged) => comp.renderFrameWithPreview(
-                            frame: frame,
-                            scale: ui.viewerScale,
-                            layer: layer,
-                            effects: staged));
+                : InstanceHome.layer(layer);
     if (picked.info.name == 'expression' &&
         home != null &&
         editExpressionOn(

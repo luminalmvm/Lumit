@@ -918,6 +918,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               decimals: bytes ? 0 : 3,
               fill: t.surface0,
               onChanged: (v) => _setChannel(index, v.toDouble(), settled: true),
+              stageLive: false,
               onChangeLive: (v) =>
                   _setChannel(index, v.toDouble(), settled: false),
               onChangeEnd: (v) =>

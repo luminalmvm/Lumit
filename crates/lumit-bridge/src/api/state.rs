@@ -220,6 +220,8 @@ pub struct BridgeSharedFrameInfoLinux {
     /// Whether some of the frame was cut, or made smaller, to fit the largest
     /// picture.
     pub cut: bool,
+    pub stand_in: bool,
+    pub preparing: bool,
 }
 
 /// The Windows zero-copy Viewer frame: an NT handle to a shared D3D12
@@ -263,6 +265,8 @@ pub struct BridgeSharedFrameInfo {
     /// Whether some of the frame was cut, or made smaller, to fit the largest
     /// picture.
     pub cut: bool,
+    pub stand_in: bool,
+    pub preparing: bool,
 }
 
 /// A small still picture as plain pixels — the thumbnail payload

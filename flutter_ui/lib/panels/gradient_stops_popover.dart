@@ -602,6 +602,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
                       setState(() => stop.opacity = v.toDouble());
                       widget.onCommit(_ramp);
                     },
+                    stageLive: false,
                     onChangeLive: (v) {
                       setState(() => stop.opacity = v.toDouble());
                       widget.onPreview(_ramp);
@@ -634,6 +635,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
                       setState(() => stop.position = v.toDouble());
                       widget.onCommit(_ramp);
                     },
+                    stageLive: false,
                     onChangeLive: (v) {
                       setState(() => stop.position = v.toDouble());
                       widget.onPreview(_ramp);

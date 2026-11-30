@@ -356,6 +356,7 @@ class _GradeSliderState extends State<GradeSlider> {
                   keyed: widget.keyed,
                   resetTo: widget.neutral,
                   onChangeStart: widget.onStart,
+                  stageLive: false,
                   onChangeLive: (v) => widget.onLive(v.toDouble()),
                   onChangeEnd: (v) => widget.onCommit(v.toDouble()),
                   onDragCancel: widget.onCancel,

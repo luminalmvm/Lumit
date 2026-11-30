@@ -1,0 +1,268 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use lumit_budget::Tier;
+use lumit_render::headless::HeadlessRenderer;
+use web_time::Instant;
+
+#[cfg(windows)]
+mod others;
+
+const EVERY: Duration = Duration::from_millis(20);
+const HOLD: Duration = Duration::from_secs(10);
+const CARD_MARGIN: u64 = 160 << 20;
+
+#[derive(Default)]
+struct Held {
+    value: u64,
+    at: Option<Instant>,
+}
+
+impl Held {
+    fn follow(&mut self, now_value: u64, now: Instant) -> u64 {
+        if now_value >= self.value || self.at.is_none_or(|at| now.duration_since(at) > HOLD) {
+            self.value = now_value;
+            self.at = Some(now);
+        }
+        self.value
+    }
+}
+
+struct Real {
+    last: Option<Instant>,
+    ram: Held,
+    vram: Held,
+    yields: u64,
+}
+
+pub(crate) static FLOOR: AtomicU64 = AtomicU64::new(0);
+
+static REAL: Mutex<Real> = Mutex::new(Real {
+    last: None,
+    ram: Held { value: 0, at: None },
+    vram: Held { value: 0, at: None },
+    yields: 0,
+});
+
+pub(crate) fn note_floor() {
+    let _ = FLOOR.compare_exchange(0, private_bytes(), Ordering::Relaxed, Ordering::Relaxed);
+}
+
+pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
+    let now = Instant::now();
+    let gave_way = {
+        let mut real = REAL.lock().unwrap_or_else(|p| p.into_inner());
+        if real.last.is_some_and(|at| now.duration_since(at) < EVERY) {
+            return;
+        }
+        real.last = Some(now);
+        std::mem::replace(&mut real.yields, renderer.frames_yielded()) != real.yields
+    };
+    let private = private_bytes();
+    if private == 0 {
+        return;
+    }
+    let card = card_usage().map(|(local, shared)| {
+        if renderer.unified_memory() {
+            (
+                local.0.saturating_add(shared.0),
+                local.1.saturating_add(shared.1),
+            )
+        } else {
+            local
+        }
+    });
+    let outside = {
+        let mut real = REAL.lock().unwrap_or_else(|p| p.into_inner());
+        let host = private
+            .saturating_sub(card.map_or(0, |c| c.0))
+            .saturating_sub(FLOOR.load(Ordering::Relaxed));
+        let ledger = renderer.ledger();
+        let ram = real.ram.follow(
+            host.saturating_sub(ledger.used(Tier::Ram) + ledger.others(Tier::Ram)),
+            now,
+        );
+        let vram = card.map(|(card, room)| {
+            real.vram.follow(
+                card.saturating_sub(ledger.used(Tier::Vram) + ledger.others(Tier::Vram))
+                    + renderer.frame_excess(),
+                now,
+            ) + ledger.budget(Tier::Vram).saturating_sub(room)
+        });
+        let ours = match card {
+            Some((card, _)) if renderer.unified_memory() => host.saturating_add(card),
+            _ => host,
+        };
+        (ram, vram, ours)
+    };
+    let ledger = std::sync::Arc::clone(renderer.ledger());
+    let settle = |tier: Tier, outside: u64| {
+        let budget = ledger.budget(tier);
+        let margin = match tier {
+            Tier::Vram => (budget / 32).max(CARD_MARGIN),
+            Tier::Ram => budget / 32,
+        };
+        ledger.set_outside(tier, outside.saturating_add(margin));
+        let held = ledger.held(tier);
+        (held > budget.saturating_mul(9) / 10)
+            .then(|| held.saturating_sub(budget.saturating_mul(85) / 100))
+    };
+    let short = os_short(ledger.budget(Tier::Ram), outside.2);
+    if let Some(mut owed) = settle(Tier::Ram, outside.0.saturating_add(short)) {
+        owed = owed.saturating_sub(super::account::shed(owed));
+        if owed > 0 {
+            renderer.shed_ram();
+        }
+    }
+    let owed = outside.1.and_then(|outside| settle(Tier::Vram, outside));
+    let wanted = renderer.given_way();
+    if let Some(owed) = owed.max((wanted > 0).then_some(wanted)) {
+        renderer.shed_vram(owed);
+    }
+    if gave_way {
+        REAL.lock().unwrap_or_else(|p| p.into_inner()).vram.at = None;
+    }
+}
+
+fn os_short(budget: u64, host: u64) -> u64 {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status = MEMORYSTATUSEX {
+            dwLength: u32::try_from(std::mem::size_of::<MEMORYSTATUSEX>()).unwrap_or(0),
+            ..Default::default()
+        };
+        // SAFETY: a correctly sized, zeroed MEMORYSTATUSEX with its length
+        // set, which is the whole of the call's contract.
+        if unsafe { GlobalMemoryStatusEx(&mut status) }.is_err() {
+            return 0;
+        }
+        let floor = (status.ullTotalPageFile / 16).max(1 << 30);
+        let room = host.saturating_add(status.ullAvailPhys);
+        floor
+            .saturating_sub(status.ullAvailPageFile)
+            .max(budget.saturating_sub(room))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (budget, host);
+        0
+    }
+}
+
+pub(crate) fn private_bytes() -> u64 {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::ProcessStatus::{
+            GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+        };
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let mut counters = PROCESS_MEMORY_COUNTERS_EX {
+            cb: u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>()).unwrap_or(0),
+            ..Default::default()
+        };
+        // SAFETY: `counters` is a correctly sized, zeroed struct with its `cb`
+        // set, read through the smaller struct's pointer as the call takes it,
+        // and the pseudo-handle needs no closing. The result is checked first.
+        let ok = unsafe {
+            GetProcessMemoryInfo(
+                GetCurrentProcess(),
+                std::ptr::from_mut(&mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
+                counters.cb,
+            )
+        };
+        if ok.is_ok() {
+            return counters.PrivateUsage as u64;
+        }
+        0
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+#[cfg(windows)]
+thread_local! {
+    static ADAPTER: std::cell::RefCell<Option<((u32, u32), windows::Win32::Graphics::Dxgi::IDXGIAdapter3)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn card_usage() -> Option<((u64, u64), (u64, u64))> {
+    #[cfg(windows)]
+    {
+        use windows::core::Interface;
+        use windows::Win32::Graphics::Dxgi::{
+            CreateDXGIFactory1, IDXGIAdapter3, IDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
+            DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+        };
+        let ids = lumit_gpu::adapter_ids()?;
+        ADAPTER.with_borrow_mut(|held| {
+            if held.as_ref().is_none_or(|(at, _)| *at != ids) {
+                // SAFETY: plain COM creation and enumeration; every result is
+                // checked before it is read, and enumeration stops at the first
+                // index DXGI refuses.
+                *held = unsafe {
+                    let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
+                    let mut index = 0;
+                    let mut found = None;
+                    while let Ok(adapter) = factory.EnumAdapters1(index) {
+                        index += 1;
+                        let Ok(desc) = adapter.GetDesc1() else {
+                            continue;
+                        };
+                        if (desc.VendorId, desc.DeviceId) == ids {
+                            found = adapter.cast::<IDXGIAdapter3>().ok();
+                            break;
+                        }
+                    }
+                    found.map(|adapter| (ids, adapter))
+                };
+            }
+            let (_, adapter) = held.as_ref()?;
+            // SAFETY: the adapter is a live interface this thread holds.
+            let desc = unsafe { adapter.GetDesc1() }.ok()?;
+            let mut local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+            let mut shared = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+            // SAFETY: the adapter is a live interface this thread holds, and
+            // each out value is a zeroed struct of the type the call writes.
+            unsafe {
+                adapter
+                    .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local)
+                    .ok()?;
+                adapter
+                    .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut shared)
+                    .ok()?;
+            }
+            let others =
+                others::card_used_by_all((desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart))
+                    .map_or(0, |all| all.saturating_sub(local.CurrentUsage));
+            let dedicated = desc.DedicatedVideoMemory as u64;
+            let room = if super::gpu::unified() {
+                dedicated.max(local.Budget)
+            } else {
+                dedicated
+            }
+            .saturating_sub(others);
+            Some((
+                (local.CurrentUsage, local.Budget.min(room)),
+                (shared.CurrentUsage, shared.Budget),
+            ))
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn the_process_and_card_figures_read() {
+        assert!(super::private_bytes() > 0);
+        let _ = super::card_usage();
+        let _ = super::os_short(1 << 30, 0);
+    }
+}

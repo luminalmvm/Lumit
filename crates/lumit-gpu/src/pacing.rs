@@ -45,3 +45,27 @@ impl crate::GpuContext {
         }
     }
 }
+
+impl crate::GpuContext {
+    #[must_use]
+    pub fn in_frame(&self) -> bool {
+        self.frame_depth.get() > 0
+    }
+
+    fn card_full(&self) -> bool {
+        let budget = self.ledger.budget(lumit_budget::Tier::Vram);
+        let Some((allocated, _)) = self.allocator_bytes() else {
+            return false;
+        };
+        self.note_card(allocated);
+        budget > 0 && allocated > budget / 4 * 3
+    }
+
+    pub(crate) fn pace(&self, index: wgpu::SubmissionIndex) {
+        if self.card_full() {
+            self.settle();
+            return;
+        }
+        self.keep_within(&self.batches_in_flight, index, crate::BATCHES_IN_FLIGHT);
+    }
+}

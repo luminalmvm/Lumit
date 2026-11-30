@@ -218,6 +218,8 @@ class TurnsAndDegreesField extends StatefulWidget {
   final ValueChanged<double>? onChanged;
   final ValueChanged<double> onCommit;
 
+  final ValueChanged<double>? onStage;
+
   final bool enabled;
 
   /// Key stem for the two fields, so a rebuild keeps the caret.
@@ -233,6 +235,7 @@ class TurnsAndDegreesField extends StatefulWidget {
     required this.onCommit,
     required this.keyName,
     this.onChanged,
+    this.onStage,
     this.enabled = true,
     this.setExpression,
   });
@@ -261,6 +264,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
     final degrees = widget.degrees;
     final onChanged = widget.onChanged;
     final onCommit = widget.onCommit;
+    final onStage = widget.onStage;
     final turns = TurnsAndDegreesField.turnsOf(degrees);
     final rest = TurnsAndDegreesField.degreesOf(degrees);
 
@@ -282,6 +286,9 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
                 ? null
                 : (v) => onChanged(v.toDouble() * 360 + rest),
             onChangeEnd: (v) => onCommit(v.toDouble() * 360 + rest),
+            onStage: onStage == null
+                ? null
+                : (v) => onStage(v.toDouble() * 360 + rest),
             setExpression: widget.setExpression,
           ),
         ),
@@ -308,6 +315,9 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
               _dragTurns = null;
             },
             onDragCancel: () => _dragTurns = null,
+            onStage: onStage == null
+                ? null
+                : (v) => onStage((_dragTurns ?? turns) * 360 + v.toDouble()),
             setExpression: widget.setExpression,
           ),
         )),

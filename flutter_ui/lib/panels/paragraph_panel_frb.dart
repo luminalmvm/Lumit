@@ -94,6 +94,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                 suffix: ' px',
                 zeroLabel: zeroLabel,
                 resetTo: 0,
+                stageLive: false,
                 onChangeLive: (v) => previewText(
                     ui, target, reflow((p) => set(p, v.toDouble()))),
                 onChangeEnd: (v) => commitText(

@@ -31,8 +31,8 @@
 // **How an edit reaches the document.** `getEffects` hands back a *staged* copy
 // of the stack, `setValue` edits that copy, and `LayerReference.setEffects`
 // commits the whole list as one `SetLayerEffects` op. So a drag mutates the copy
-// and renders it through `renderFrameWithPreview` — which patches a clone of the
-// document engine-side — and only the release commits. A drag therefore costs
+// and stages that same `setEffects` on each tick — shown and heard, never
+// written — and only the release commits. A drag therefore costs
 // one undo entry rather than one per tick, which is the whole reason the staged
 // shape exists.
 
@@ -399,23 +399,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// The layer's stack as a Custom shader's home (docs/impl/custom-shader.md
   /// §3.2, CS3).
   ///
-  /// The live preview rides the drag path exactly as a parameter does
-  /// (`render_frame_with_preview`'s own words: "the live drag path, which
-  /// never touches the document").
+  /// The live preview is the staged write, exactly as a parameter's drag is:
+  /// shown and heard on each change, and written only when it is applied,
+  /// so the document never holds a value nobody chose.
   InstanceHome _shaderHome(LayerReference layer) {
-    final ui = context.read<LumitUiState>();
-    final comp = ui.selectedComp;
-    return InstanceHome.layer(
-      layer,
-      draw: comp == null
-          ? null
-          : (staged) => comp.renderFrameWithPreview(
-                frame: ui.playheadFrame.value,
-                scale: ui.viewerScale,
-                layer: layer,
-                effects: staged,
-              ),
-    );
+    return InstanceHome.layer(layer);
   }
 
   /// How many Action buttons have been pressed in this panel's life.
@@ -2000,6 +1988,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final interface =
         !fixed && (ui.extensions.carrying(fx.name)?.$2.interface_ ?? false);
     return _SameCard(
+      effect: fx.id,
       key: ValueKey<String>(
           'fx-card-${material ? 'material-' : style ? 'style-' : ''}${fx.id}'),
       // Everything the card draws from. Read [_SameCard] before adding to the
@@ -2138,10 +2127,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         },
         onLive: (id, param, value) {
           if (!fixed) pickForPoint(ui, layer, fx, param);
-          setState(() {
-            _effects.live(comp, layer, id, param, value,
-                frame: ui.playheadFrame.value, scale: ui.viewerScale);
-          });
+          _effects.live(comp, layer, id, param, value,
+              frame: ui.playheadFrame.value, scale: ui.viewerScale);
         },
         layer: layer,
         // The list a layer-valued row picks from. A card that draws one is
@@ -2282,9 +2269,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 /// that bites — it moves when a neighbour goes — so every command that needs
 /// one reads it at the gesture (`_EffectSection._place`) instead.
 class _SameCard extends StatefulWidget {
-  const _SameCard({super.key, required this.reading, required this.card});
+  const _SameCard(
+      {super.key, required this.reading, required this.card, this.effect});
 
   final List<Object?> reading;
+
+  final UuidValue? effect;
 
   /// The card itself, built on demand: a reading that has not moved never
   /// calls this.
@@ -2296,6 +2286,29 @@ class _SameCard extends StatefulWidget {
 
 class _SameCardState extends State<_SameCard> {
   Widget? _card;
+  bool _staged = false;
+
+  @override
+  void initState() {
+    super.initState();
+    EffectStackEditor.staging.addListener(_onStaging);
+  }
+
+  @override
+  void dispose() {
+    EffectStackEditor.staging.removeListener(_onStaging);
+    super.dispose();
+  }
+
+  void _onStaging() {
+    final effect = widget.effect;
+    if (effect == null) return;
+    final staged =
+        EffectStackEditor.staging.value.keys.any((key) => key.$1 == effect);
+    if (!staged && !_staged) return;
+    _staged = staged;
+    setState(() => _card = null);
+  }
 
   @override
   void didUpdateWidget(covariant _SameCard old) {

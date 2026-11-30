@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/grade_lut.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/stills.dart';
 import 'package:provider/provider.dart';
 
@@ -24,6 +25,7 @@ import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
 import '../state/file_dialogs.dart';
 import '../state/grade_target.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
@@ -65,7 +67,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
   final DoubleTap _taps = DoubleTap();
 
   BridgeStill? _hover;
-  bool _previewing = false;
+  final StagedEdit _previewing = StagedEdit();
 
   @override
   void initState() {
@@ -79,7 +81,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
   void dispose() {
     galleryStillsChanged.removeListener(_load);
     HardwareKeyboard.instance.removeHandler(_onKey);
-    if (_previewing) ui.requestFrame();
+    _previewing.cancel();
     super.dispose();
   }
 
@@ -212,23 +214,14 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     final comp = ui.selectedComp;
     final held = HardwareKeyboard.instance.isAltPressed;
     if (still == null || !held || shot == null || comp == null) {
-      if (_previewing) {
-        _previewing = false;
-        ui.requestFrame();
-      }
+      _previewing.cancel();
       return;
     }
-    try {
-      comp.renderFrameWithPreview(
-        frame: ui.playheadFrame.value,
-        scale: ui.viewerScale,
-        layer: shot.layer,
-        effects: shot.layer.stillGradePreview(clip: shot.clip, path: still.path),
-      );
-      _previewing = true;
-    } catch (_) {
-      // A still that has gone, or a clip with nothing in its stack.
-    }
+    _previewing.tick(
+        ProjectReference(internalid: shot.layer.internalprojectId),
+        () => shot.layer.setEffects(
+            effects: shot.layer
+                .stillGradePreview(clip: shot.clip, path: still.path)));
   }
 
   void _hoverOn(BridgeStill? still) {

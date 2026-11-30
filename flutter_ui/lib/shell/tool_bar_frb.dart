@@ -50,7 +50,6 @@ import '../main.dart';
 import '../panels/shape_target.dart';
 import '../panels/viewer_paint.dart' show brushShapeLabel;
 import '../state/dock.dart';
-import '../state/preview_throttle.dart';
 import '../state/settings.dart' show ToolBarPosition;
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -828,6 +827,8 @@ class _ToolOptions extends StatelessWidget {
                 max: 2000,
                 suffix: ' px',
                 onChanged: (v) => tools.textSize = v.toDouble(),
+                stageLive: false,
+                onChangeLive: (v) => tools.textSize = v.toDouble(),
               ),
             ),
           ),
@@ -847,15 +848,13 @@ class _ShapeOptions extends StatefulWidget {
 }
 
 class _ShapeOptionsState extends State<_ShapeOptions> {
-  final PreviewThrottle _throttle = PreviewThrottle();
-
   double? _width;
 
   late LumitState _app;
 
   @override
   void dispose() {
-    _throttle.cancel();
+    dropShapePreview();
     super.dispose();
   }
 
@@ -895,20 +894,19 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
   void _commit(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit edit) {
     _settle();
     if (!commitShapes(_app, ui, targets, edit)) {
-      previewShapes(ui, targets.first, null);
+      previewShapes(ui, targets, null);
     }
   }
 
-  void _preview(LumitUiState ui, ShapeTarget target, ShapeEdit? edit) =>
-      _throttle.request(() => previewShapes(ui, target, edit));
+  void _preview(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit? edit) =>
+      previewShapes(ui, targets, edit);
 
-  void _drop(LumitUiState ui, ShapeTarget target) {
+  void _drop(LumitUiState ui, List<ShapeTarget> targets) {
     _settle();
-    previewShapes(ui, target, null);
+    previewShapes(ui, targets, null);
   }
 
   void _settle() {
-    _throttle.cancel();
     if (mounted && _width != null) setState(() => _width = null);
   }
 
@@ -927,8 +925,8 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
               : _commit(ui, targets, fillColourEdit(colour)),
           onPreview: target == null
               ? null
-              : (colour) => _preview(ui, target, fillColourEdit(colour)),
-          onClosed: target == null ? null : () => _drop(ui, target),
+              : (colour) => _preview(ui, targets, fillColourEdit(colour)),
+          onClosed: target == null ? null : () => _drop(ui, targets),
           on: paint.fillOn,
           onToggle: (on) => target == null
               ? tools.setPaint(group, fillOn: on)
@@ -944,8 +942,8 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
               : _commit(ui, targets, strokeColourEdit(colour)),
           onPreview: target == null
               ? null
-              : (colour) => _preview(ui, target, strokeColourEdit(colour)),
-          onClosed: target == null ? null : () => _drop(ui, target),
+              : (colour) => _preview(ui, targets, strokeColourEdit(colour)),
+          onClosed: target == null ? null : () => _drop(ui, targets),
           on: paint.strokeOn,
           onToggle: (on) => target == null
               ? tools.setPaint(group, strokeOn: on)
@@ -966,9 +964,9 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
               ? null
               : (v) {
                   setState(() => _width = v);
-                  _preview(ui, target, strokeWidthEdit(v, paint.stroke));
+                  _preview(ui, targets, strokeWidthEdit(v, paint.stroke));
                 },
-          onDragCancel: target == null ? null : () => _drop(ui, target),
+          onDragCancel: target == null ? null : () => _drop(ui, targets),
         ),
       ],
     );
@@ -1019,6 +1017,7 @@ class _Number extends StatelessWidget {
                 max: max,
                 suffix: suffix,
                 onChanged: (v) => onChanged(v.toDouble()),
+                stageLive: live == null,
                 onChangeLive: live == null ? null : (v) => live(v.toDouble()),
                 onDragCancel: onDragCancel,
               ),

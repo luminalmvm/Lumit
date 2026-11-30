@@ -146,14 +146,25 @@ or for a frame that arrives within 150 milliseconds.
 Under load, Lumit reduces quality on its own to keep responding. It may drop resolution
 while scrubbing effect values as you change them.
 
-While a value is dragged, the picture is rendered at the first of full, half, third and
-quarter resolution that has no more pixels than 640×360, and at quarter where none does.
-Lens flares draw at **Draft** quality. The picture is rendered at the Viewer's own
-resolution again on release. **Edit ▸ Settings ▸ Preview and cache ▸ Full resolution while
-dragging** renders a drag at the Viewer's own resolution.
+A drag of a value, handle, bar, key or clip shows in the Viewer as it moves, and is
+written once, on release.
 
-A drag whose frames take longer than 50 milliseconds is rendered coarser again, and finer
-once they are quick.
+While a value is dragged, the picture is drawn at the Viewer's own resolution where a
+frame takes 25 milliseconds or less. Otherwise it is drawn at the finest of a half, a
+third, a quarter, a sixth and an eighth that does. A drag whose frames take longer than 50
+milliseconds goes coarser. The first drag in a composition starts at the first of full, a
+half, a third and a quarter with no more pixels than 640×360, and at a quarter where none
+has. On graphics that share the computer's memory, no drag is drawn larger than that. Lens
+flares draw at **Draft** quality. A tenth of a second after the pointer stops, button held
+or not, the picture is drawn at the Viewer's own resolution. **Edit ▸ Settings ▸ Preview
+and cache ▸ Full resolution while dragging** renders a drag at the Viewer's own resolution.
+
+With a graphics card that has its own memory, a drag of the playhead is drawn smaller
+while full size cannot keep a picture every 25 milliseconds. It is drawn at the Viewer's
+own resolution a tenth of a second after it stops, and at once on release. A step, a click
+and a typed time are always drawn at the Viewer's own resolution. A drag of the playhead
+may show the [nearest frame](/panels/viewer/#notices) of footage until the exact one is
+read.
 
 - **Adaptive resolution limit**: how coarse a slow drag may go. **Auto** stops at an
   eighth, and **1/2**, **1/4**, **1/8** and **1/16** stop there.
@@ -166,9 +177,10 @@ The first two are in **Edit ▸ Settings ▸ Preview and cache** and on the View
 [deck](/panels/viewer/#the-deck). **Live update** is in the picture's
 [right-click menu](/panels/viewer/#the-right-click-menu).
 
-A frame that needs more video memory than Lumit may use is not drawn, and the Viewer keeps
-the last picture. A window headed **Memory budget exceeded** gives both sizes. See
-[Troubleshooting](/reference/troubleshooting/#memory-budget-exceeded).
+A frame that needs more video memory than Lumit may use is drawn smaller, at a half to
+an eighth. Where an eighth is still too big, and during playback, it is not drawn, the
+Viewer keeps the last picture, and a window headed **Memory budget exceeded** gives both
+sizes. See [Troubleshooting](/reference/troubleshooting/#memory-budget-exceeded).
 
 ## Suspend updates
 

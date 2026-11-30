@@ -186,6 +186,30 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
         }
     }
 
+    fn ledger_takes(&self, bytes: usize) -> bool {
+        let Some(account) = self.account.as_ref() else {
+            return true;
+        };
+        let held = account
+            .held
+            .as_ref()
+            .map_or(0, lumit_budget::Reservation::bytes);
+        let wanted = (self.used.saturating_add(bytes) as u64).saturating_sub(held);
+        wanted <= account.ledger.spare(account.tier)
+    }
+
+    pub fn shed(&mut self, bytes: usize) -> usize {
+        let before = self.used;
+        while before - self.used < bytes {
+            let Some(victim) = self.victim() else {
+                break;
+            };
+            self.evict(&victim);
+        }
+        self.resync();
+        before - self.used
+    }
+
     /// Keep evicted entries for the owner to collect with [`Self::take_evicted`]
     /// instead of dropping them — what a **demotion ladder** needs (docs/06 §5.3:
     /// a frame leaving VRAM falls to RAM, one leaving RAM falls to disk). Without
@@ -263,9 +287,9 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
 
     /// Insert with a recompute-cost hint (docs §5.3): dearer entries (higher
     /// `cost`) resist eviction, cheaper ones go first at equal staleness and
-    /// size. Evicts non-pinned victims to make room; a value larger than the
-    /// whole budget is not cached (returns false). If only pinned entries block
-    /// the way, the store is left briefly over budget rather than dropping a pin.
+    /// size. Evicts non-pinned victims to make room in its budget and in the
+    /// governor's; a value neither can make room for is not cached (false). If
+    /// only pins block its own budget, it is left briefly over that instead.
     pub fn insert_with_cost(&mut self, key: K, value: V, cost: u32) -> bool {
         let bytes = value.byte_size();
         if bytes > self.budget {
@@ -276,9 +300,13 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
             self.used -= old.bytes;
         }
         // Make room before admitting, so the newcomer is never its own victim.
-        while self.used + bytes > self.budget {
+        while self.used + bytes > self.budget || !self.ledger_takes(bytes) {
             let Some(victim) = self.victim() else {
-                break;
+                if self.ledger_takes(bytes) {
+                    break;
+                }
+                self.resync();
+                return false;
             };
             self.evict(&victim);
         }
@@ -451,6 +479,11 @@ mod tests {
 
         lru.clear();
         assert_eq!(used(), 0, "and emptying it gives back the whole of it");
+
+        ledger.set_outside(lumit_budget::Tier::Ram, 8_460);
+        assert!(!lru.insert("d", v(60)), "the governor has no room for it");
+        assert!(lru.insert("e", v(30)));
+        assert_eq!(used(), 30);
     }
 
     #[test]

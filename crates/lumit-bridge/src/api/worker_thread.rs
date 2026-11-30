@@ -2,7 +2,6 @@ use std::sync::mpsc::Receiver;
 
 use crate::api::composition::BridgePlaybackMode;
 use flutter_rust_bridge::frb;
-use lumit_core::model::EffectInstance;
 use lumit_render::headless::HeadlessRenderer;
 
 // The quality policy is v0's, shared rather than copied: two implementations of
@@ -32,7 +31,10 @@ mod panics;
 #[cfg(windows)]
 mod resolve;
 mod scope;
+mod scrub;
+mod sharpen;
 mod shuttle;
+mod staged;
 mod views;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -229,6 +231,7 @@ pub struct WorkerState {
     /// picture (serve the hit, measure afterwards). One slot: only the
     /// frame being looked at is worth the numbers.
     pending_measure: Option<(Uuid, u64, lumit_render::plan::Quality)>,
+    sharpen: Option<sharpen::Sharpen>,
     /// The last picture each view showed of each comp, newest last, so going
     /// back to a comp shows it at once while its frame is made ([`stand_in`]).
     // ponytail: capped at 8 and held outside the cache's budget, about 270 MB
@@ -604,6 +607,7 @@ fn sync_caches(state: &mut WorkerState) {
     //
     // Non-blocking, and once a turn: it drains what has already finished.
     state.renderer.reclaim_gpu();
+    crate::framecache::real::follow(&mut state.renderer);
 
     // The driver's own accounting. The byte figures are Vulkan and D3D12 only
     // — Metal keeps none — so the live-object counts ride with them: those
@@ -935,7 +939,14 @@ fn mark_banked(
 /// The refinement walk starts at the frame last shown and wraps, so the part of
 /// the bar the user is actually looking at is the part that firms up first.
 #[frb(ignore)]
-fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+fn publish_cache_bar(
+    state: &mut WorkerState,
+    stream: &mut WorkerResponseStream,
+    quiet: &lumit_eval::epoch::EpochToken,
+) {
+    if quiet.cancelled() {
+        return;
+    }
     let Some((comp_id, frames, scale_q)) = crate::framecache::bar::wanted() else {
         return;
     };
@@ -995,6 +1006,7 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
         (old.comp, old.view, old.frames, old.scale_q, old.revision)
             != (comp_id, view, frames, scale_q, revision)
     });
+    let published_at = state.bar_published_at;
     state.published_bar = Some(fingerprint);
     state.bar_published_at = web_time::Instant::now();
 
@@ -1046,8 +1058,13 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
         Some((_, comp, frame, _)) if comp.id == comp_id => *frame % frames,
         _ => 0,
     };
+    let mut yielded = false;
     {
         let mut tier_of = |frame: u64| {
+            if yielded || quiet.cancelled() {
+                yielded = true;
+                return 0;
+            }
             frame_tier(
                 state, &document, revision, comp_id, frame, quality, scale, bgra, playing,
             )
@@ -1061,6 +1078,12 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
             // the anchor, keeping the strip on screen while it refreshes.
             refined_to = refine_bar_strip(&mut strip, anchor, refined_to, per_turn, &mut tier_of);
         }
+    }
+    if yielded {
+        state.bar_strip = before;
+        state.published_bar = was;
+        state.bar_published_at = published_at;
+        return;
     }
     state.bar_strip = strip;
     state.bar_refined_to = refined_to;
@@ -1516,9 +1539,24 @@ fn prepare_frame(
     // Named once, above: hashing the composition again here would be the same
     // walk twice per frame.
     let hits_before = state.renderer.frame_texture_hits();
+    let started = web_time::Instant::now();
     let prepared = state
         .renderer
         .render_prepared_named(document, comp, frame, quality, bgra, name);
+    if state.renderer.frame_texture_hits() == hits_before {
+        let cost = started.elapsed().as_secs_f64();
+        match &prepared {
+            Ok(_) => crate::preview_size::observe_still(
+                comp,
+                state.view_id(),
+                quality.display_scale,
+                cost,
+            ),
+            Err(_) => {
+                crate::preview_size::observe_cut(comp, state.view_id(), quality.display_scale, cost)
+            }
+        }
+    }
     // Answered from the card: no numbers were made, so note the frame for the
     // idle measure.
     if measuring && state.renderer.frame_texture_hits() > hits_before {
@@ -1559,7 +1597,10 @@ fn measure_pending(state: &mut WorkerState) {
     let Some(document) = measure_document(&state.project) else {
         return;
     };
-    measure_frame(&mut state.renderer, &document, comp, frame, quality);
+    let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
+    if measure_frame(&mut state.renderer, &document, comp, frame, quality) {
+        state.pending_measure.get_or_insert((comp, frame, quality));
+    }
 }
 
 /// The document the idle measure renders against — **and the only place that
@@ -1601,12 +1642,12 @@ fn measure_frame(
     comp: Uuid,
     frame: u64,
     quality: lumit_render::plan::Quality,
-) {
+) -> bool {
     renderer.measure_frames(true);
     // The result is the numbers, which the profile sink has already carried
     // off; the texture is dropped. A fault here is a fault the scrub will
     // report in its own right.
-    _ = renderer.render_prepared_named(
+    let made = renderer.render_prepared_named(
         document,
         comp,
         frame,
@@ -1615,6 +1656,7 @@ fn measure_frame(
         None,
     );
     renderer.measure_frames(false);
+    matches!(made, Err(e) if e == lumit_render::cancel::CANCELLED)
 }
 
 /// Copy ONE held frame down to disk while the editor is idle — so a session
@@ -1761,6 +1803,8 @@ fn republish(
 /// nothing (or no room) left, so an idle editor stops spending the GPU.
 #[frb(ignore)]
 fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+    // Any request stops the fill's frame, which is made again next turn.
+    let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
     // The fill banks for the view the user is working in, under its look.
     state.serve_active();
     // A 3D viewport is a draft that moves all the time: filling through it
@@ -1863,8 +1907,7 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     // made were evicted before playback asked for them and the next turn made
     // them again. The fill never ran out, and an idle editor kept the graphics
     // card busy.
-    let (ram_used, ram_budget, _, _, _) = crate::framecache::stats();
-    let mut room = (budget + ram_budget.saturating_sub(ram_used)) / frame_bytes;
+    let mut room = (budget + crate::framecache::account::free()) / frame_bytes;
     // Frames the disk holds are asked for as the walk passes them, and the walk
     // carries on. A load is a message to another thread, thus queueing several
     // costs nothing here — and by the time the fill comes round again they have
@@ -1882,6 +1925,9 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     for frame in crate::playback::fill_order(anchor, first, last) {
         if room == 0 {
             break;
+        }
+        if lumit_render::cancel::requested() {
+            return;
         }
         // Naming the frame is what tells the fill whether there is anything to
         // do — and under content keying the name is the same one every tier files
@@ -1957,10 +2003,17 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         if used + frame_bytes > budget && state.renderer.demotions_saturated() {
             return;
         }
-        // Any request stops the fill's frame, which is made again next turn.
-        let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
+        if !scrub::ready_to_fill(state, &document, comp_ref.id, frame, quality) {
+            return;
+        }
         let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
-        match prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true) {
+        let started = web_time::Instant::now();
+        let outcome = prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true);
+        if !matches!(&outcome, Err(e) if *e != lumit_render::cancel::CANCELLED) {
+            let cost = started.elapsed().as_secs_f64();
+            crate::preview_size::observe_fill(comp_ref.id, state.view_id(), scale, revision, cost);
+        }
+        match outcome {
             // Tell the frontend, or the fill is invisible: the cache bar only
             // redraws when it hears something, and a fill shows no frame.
             Ok(_) => _ = stream.add(WorkerResponse::CacheFilled),
@@ -1989,7 +2042,7 @@ pub enum WorkerRequest {
     #[cfg(windows)]
     ResolveFrame(resolve::Request),
     RenderComp(RenderCompRequest),
-    RenderCompWithPreview(RenderCompRequestWithPreview),
+    RenderStaged(Option<u64>),
     TraceScope(RenderScopeRequest),
     /// Read the pixels under the dropper (docs/07 §6.1).
     SamplePixels(SamplePixelsRequest),
@@ -2188,6 +2241,7 @@ struct Playback {
     /// The document revision the ring and the sound were made from. An edit
     /// moves the store's past it, which is how the run hears about one.
     revision: u64,
+    heard: u64,
     /// Recent render costs, sizing the ring (`capacity()`).
     costs: crate::playback::CostWindow,
     /// The highest frame whose source decodes have been posted to the
@@ -2859,65 +2913,6 @@ pub struct SamplePixelsRequest {
 #[frb(ignore)]
 pub const MAX_WINDOW: u32 = 129;
 
-#[frb(ignore)]
-pub struct RenderCompRequestWithPreview {
-    pub comp: CompositionReference,
-    pub frame: u64,
-    pub scale: f32,
-    /// The layer every field below one is about. `None` on a node graph's
-    /// preview, which has no layer to be about: a node graph holds boxes
-    /// instead of layers, and `graph_instances` is the only field it sets.
-    pub layer: Option<LayerReference>,
-    /// The comp graph's **Fx boxes**, while one of their numbers is being
-    /// dragged. Exactly `drivers`' reason, on the other canvas: a box's value
-    /// is one op per drag, not one per tick. Patched onto the clone by id
-    /// before any layer is looked up, the wires and the layout being the
-    /// document's.
-    pub graph_instances: Option<Vec<EffectInstance>>,
-    pub effects: Option<Vec<EffectInstance>>,
-    /// The layer's driver graph **nodes**, while one of their numbers is being
-    /// dragged. Exactly `effects`' reason, for the other half of the
-    /// layer's parameters: a driver's value is one op per drag, not one per
-    /// tick, and a driven parameter is the thing the picture is following — so
-    /// without this the picture does not move until the pointer is let go. The
-    /// wires, the layout and the badges are not staged: a drag on a number
-    /// changes none of them.
-    pub drivers: Option<Vec<EffectInstance>>,
-    pub transform: Option<crate::api::layer::BridgeTransform>,
-    /// A text layer's document, while it is being typed. The Type tool
-    /// writes the layer once, when the edit ends; this is what keeps the
-    /// picture in step in the meantime without an undo step per keystroke.
-    pub text: Option<crate::api::assets::BridgeTextDocument>,
-    /// A layer's whole paint list, while one of its strokes is being dragged.
-    /// The same reason as `text` above: a stroke's opacity is one op
-    /// per drag, not one per tick, so the picture is kept in step by previewing
-    /// rather than by writing.
-    pub paint: Option<Vec<crate::api::layer::BridgeStroke>>,
-    /// One clip's retime map, while its envelope point is being dragged.
-    /// The same reason as `text` and `paint`: a re-speed is one op
-    /// per drag, not one per tick, and a retime decides *which frame* is
-    /// decoded — so without this the picture simply does not move until the
-    /// pointer is let go, which is the one edit where watching it matters
-    /// most.
-    pub clip_retime: Option<(Uuid, crate::api::effect::BridgeScalar)>,
-    /// One clip's edges as comp frames, while one of them is being dragged,
-    /// so the Viewer shows the frame at the edge.
-    pub clip_span: Option<(Uuid, i64, i64)>,
-    pub solid: Option<(crate::api::assets::BridgeColourRgba, bool)>,
-    /// The layer's own Retime map, while a key of it is being dragged
-    /// in the graph editor. Exactly `clip_retime`'s reason, for the property
-    /// rather than a clip: the map decides which source frame is decoded, so
-    /// the drag cannot ride the retained pixels and the provisional map has to
-    /// reach the render plan.
-    pub retime: Option<crate::api::effect::BridgeScalar>,
-    /// A shape layer's whole art list, while one of its items is being dragged.
-    /// The same reason as `paint` above.
-    pub contents: Option<Vec<crate::api::shape::BridgeShapeEntry>>,
-    /// A layer's whole mask list, while one of them is being dragged.
-    /// The same reason as `paint` and `contents` above.
-    pub masks: Option<Vec<crate::api::layer::BridgeMask>>,
-}
-
 /// The way into the render worker. Each send also turns over the epochs of
 /// the work it replaces, so a render the worker is part way through can see it
 /// is no longer wanted and stop (`lumit_render::cancel`).
@@ -2940,6 +2935,7 @@ pub struct WorkerGone;
 struct WorkerEpochs {
     any: lumit_eval::epoch::Epoch,
     lanes: std::sync::Mutex<Vec<(u32, lumit_eval::epoch::Epoch)>>,
+    stops: std::sync::Mutex<crate::lanes::Lanes>,
 }
 
 impl WorkerEpochs {
@@ -2968,14 +2964,14 @@ impl WorkerSender {
             DrainClass::PictureNewestWins(lane) => Some(lane),
             _ => None,
         };
+        if let Some(lane) = lane {
+            self.epochs.lane(lane).bump();
+        }
         // Sent first, so a render that sees the turn finds the request queued.
         self.tx.send(request).map_err(|_| WorkerGone)?;
         #[cfg(target_arch = "wasm32")]
         crate::turns::wake();
         self.epochs.any.bump();
-        if let Some(lane) = lane {
-            self.epochs.lane(lane).bump();
-        }
         Ok(())
     }
 }
@@ -3073,6 +3069,10 @@ fn build_viewer_renderer(
     }
     // No renderer means no Viewer, but the editor itself stays usable — the
     // worker just stops instead of taking the process down with it.
+    crate::framecache::real::note_floor();
+    if lumit_budget::machine().0 == 0 {
+        crate::framecache::governor::publish_machine();
+    }
     let mut renderer = match pool.parked.take() {
         Some(set) => HeadlessRenderer::reusing(set),
         None => {
@@ -3118,6 +3118,9 @@ fn build_viewer_renderer(
             renderer.unified_memory(),
         );
         renderer.set_memory_budgets(vram, ram);
+        renderer.ledger().join_process();
+        lumit_budget::process::set_process_budgets(vram, ram);
+        crate::framecache::account::account_against(renderer.ledger());
         crate::framecache::size_to_machine(vram, ram, crate::api::system::free_memory_bytes());
     }
     // This is the *Viewer's* renderer, so a Lens flare's bake is made beside
@@ -3127,11 +3130,12 @@ fn build_viewer_renderer(
     // own renderer and never asks for this, so an export still bakes exactly
     // and is bit-for-bit what it was.
     renderer.set_deferred_flare_bakes(true);
+    renderer.file_repeated_effect_outputs(true);
     // A frame that can never fit the memory budget is not drawn here but
     // said ([`over_budget::tell`]). An export draws it anyway.
-    // Windows gives a card that shares the machine's memory a token figure of
-    // its own, so a budget from it, or from no figure, is not held to.
-    renderer.refuse_frames_over_budget(card != 0 && !(cfg!(windows) && renderer.unified_memory()));
+    // A budget from no figure is not held to. A card that shares the machine's
+    // memory is budgeted from that memory, so it is held to it.
+    renderer.refuse_frames_over_budget(card != 0 || renderer.unified_memory());
 
     // The two profiler sinks (docs/13 §7.1), installed for the session and fed
     // from inside a render — which is why they take a *clone* of the reply
@@ -3417,6 +3421,7 @@ fn worker_loop(
         bakes_seen: 0,
         layer_sample: None,
         pending_measure: None,
+        sharpen: None,
         stand_ins: Vec::new(),
         presented: None,
         epochs,
@@ -3571,6 +3576,7 @@ fn one_turn(
     // proceeds briskly yet yields to any request within one frame's
     // render. With nothing left to fill the wake does no work at all, so
     // an editor sitting still spins no core worth speaking of.
+    let waited = state.epochs.any.token();
     let request = if state.playback.is_some() {
         match receiver.try_recv() {
             Ok(request) => Some(request),
@@ -3588,8 +3594,10 @@ fn one_turn(
         } else {
             std::time::Duration::from_millis(2)
         };
-        match crate::turns::take_request(receiver, wait) {
+        let wait = sharpen::wait(state).map_or(wait, |due| due.min(wait));
+        match sharpen::take(receiver, wait) {
             Ok(request) => Some(request),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if sharpen::run(state, stream) => None,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 // A lens finished baking: the picture on screen was drawn
                 // with the lens before it, so make it again. This
@@ -3597,13 +3605,20 @@ fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
-                let lull = state.last_request.elapsed() >= std::time::Duration::from_millis(200);
+                let after = sharpen::fill_lull(state);
+                if after.is_none() {
+                    state.fill_exhausted = true;
+                }
+                let rest = after.unwrap_or(std::time::Duration::from_millis(200));
+                let lull = state.last_request.elapsed() >= rest;
                 if lull {
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
                     // fills one idle turn after the picture.
-                    measure_pending(state);
-                    if !state.fill_exhausted {
+                    if !waited.cancelled() {
+                        sharpen::measure(state);
+                    }
+                    if !state.fill_exhausted && !waited.cancelled() {
                         idle_fill(state, stream);
                     }
                     // Alongside the fill, not after it. On a long
@@ -3629,6 +3644,11 @@ fn one_turn(
         }
     };
 
+    let quiet = if request.is_some() {
+        state.epochs.any.token()
+    } else {
+        waited
+    };
     if let Some(request) = request {
         state.last_request = web_time::Instant::now();
         // No second sync before serving. There used to be one, and it
@@ -3654,7 +3674,7 @@ fn one_turn(
     // After the frame, not before it: naming a long composition's frames can
     // take half a second, which a frame somebody asked for should not wait
     // behind.
-    publish_cache_bar(state, stream);
+    publish_cache_bar(state, stream, &quiet);
     Turn::Continue
 }
 
@@ -3776,15 +3796,16 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
 
     // Render ahead while the ring has room and frames remain.
     if playback.ring.len() < playback.capacity() {
-        let (document, revision) = {
+        let store = {
             let Ok(document) = state.project.state() else {
                 return;
             };
             let Ok(document) = document.read() else {
                 return;
             };
-            document.store.snapshot_and_revision()
+            std::sync::Arc::clone(&document.store)
         };
+        let (document, revision, committed, heard) = staged::playing(&store);
         // An edit landed while the run was going. The frames banked ahead
         // were made from the document as it was, so all but the one about to
         // go out are made again: the edit is on screen a frame later, not a
@@ -3799,7 +3820,10 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 playback.next = stale;
                 playback.ended = false;
             }
-            refresh_audio(playback, &document);
+            if committed != playback.heard {
+                playback.heard = committed;
+                refresh_audio(playback, &heard);
+            }
         }
         if playback.has_more() {
             // Playback shows what the Viewer shows: with the chip on, the run
@@ -4199,6 +4223,8 @@ fn present_ring_frame(
                     reach: prepared.reach().map(|r| r.rect.map(f64::from)),
                     reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
                     cut: prepared.cut(),
+                    stand_in: false,
+                    preparing: renderer.effects_preparing(),
                 },
             ));
         }
@@ -4228,6 +4254,8 @@ fn present_ring_frame(
                 reach: prepared.reach().map(|r| r.rect.map(f64::from)),
                 reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
                 cut: prepared.cut(),
+                stand_in: false,
+                preparing: renderer.effects_preparing(),
             }));
         }
         Err(err) => note!("Shared DMA-BUF present failed, dropping frame: {err}"),
@@ -4394,6 +4422,7 @@ fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), Bridg
         next_present_due: state.present_due.take(),
         ring: std::collections::VecDeque::new(),
         revision,
+        heard: revision,
         costs: crate::playback::CostWindow::default(),
         prefetched_to: None,
         cut_ahead_to: None,
@@ -4467,9 +4496,16 @@ fn handle_requests(
                     Ok(())
                 }
                 WorkerRequest::RenderComp(req) => {
-                    let _stop =
-                        lumit_render::cancel::Scope::new(state.epochs.lane(req.view).token());
-                    render_comp(req, state, stream)
+                    let mut watch = vec![state.epochs.lane(req.view).token()];
+                    if req.view == state.active_view() {
+                        watch.push(state.epochs.lane(PREVIEW_LANE).token());
+                    }
+                    let epochs = state.epochs.clone();
+                    let turn =
+                        crate::lanes::Lanes::begin(&epochs.stops, req.view, watch, Vec::new());
+                    let out = render_comp(req, state, stream);
+                    crate::lanes::Lanes::end(&epochs.stops, turn);
+                    out
                 }
                 WorkerRequest::SamplePixels(req) => sample_pixels(req, state, stream),
                 // Named for what it does rather than "render", so the three
@@ -4486,11 +4522,7 @@ fn handle_requests(
                     Ok(())
                 }
                 WorkerRequest::TraceScope(req) => trace_scope(req, state, stream),
-                WorkerRequest::RenderCompWithPreview(req) => {
-                    let _stop =
-                        lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
-                    render_comp_with_preview(req, state, stream)
-                }
+                WorkerRequest::RenderStaged(at) => staged::render(state, stream, at),
                 WorkerRequest::Play(req) => start_playback(req, state),
                 WorkerRequest::StopPlayback => {
                     state.playback = None;
@@ -4610,7 +4642,7 @@ fn classify_request(r: &WorkerRequest) -> DrainClass {
         // whichever view was latched, and a drag fronts the view it is in
         // before it stages anything (docs/impl/multi-viewer.md §2.1). So the
         // whole preview lane collapses together, as it always did.
-        WorkerRequest::RenderCompWithPreview(_) => DrainClass::PictureNewestWins(PREVIEW_LANE),
+        WorkerRequest::RenderStaged(_) => DrainClass::PictureNewestWins(PREVIEW_LANE),
     }
 }
 
@@ -4756,18 +4788,36 @@ fn render_comp(
     // the Viewer's own frames out.
     let cacheable = !view.is_some_and(|v| v.draft);
     let before = over_budget::mark(state);
-    watched(state, stream, req.frame, true, |state, stream| {
-        publish_frame(
-            state,
-            req.comp.id,
-            req.frame,
-            req.scale,
-            &document,
-            stream,
-            req.mode,
-            cacheable,
-        );
-    });
+    let yields = state.renderer.frames_yielded();
+    if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
+        state.sharpen = None;
+    }
+    let (divisor, measure) = sharpen::still_size(state, &req, &document, cacheable);
+    let shown_doc = if divisor > 1 {
+        sharpen::drafted(&document)
+    } else {
+        document.clone()
+    };
+    if !cacheable || scrub::ready(state, stream, &req, &shown_doc, divisor) {
+        watched(state, stream, req.frame, measure, |state, stream| {
+            publish_frame(
+                state,
+                req.comp.id,
+                req.frame,
+                req.scale / divisor as f32,
+                &shown_doc,
+                stream,
+                req.mode,
+                cacheable && divisor == 1,
+            );
+        });
+    }
+    scrub::finished();
+    let full = document.clone();
+    sharpen::after_still(state, &req, divisor, (shown_doc, document), cacheable);
+    if state.renderer.frames_yielded() != yields || over_budget::smaller(state, before).is_some() {
+        sharpen::after_yield(state, &req, full, cacheable, before);
+    }
     over_budget::tell(state, stream, before, revision, req.comp.id, can_undo);
     // A view drawn while another plays hands the renderer back to the run.
     if let Some(playing) = state.playback.as_ref().map(|p| p.view) {
@@ -4777,293 +4827,8 @@ fn render_comp(
     Ok(())
 }
 
-/// Replace a text layer's document with the one being typed.
-///
-/// Only a text layer has a document to replace; anything else is a preview from
-/// a layer that changed kind under the tool, and is ignored rather than failing
-/// the frame — a provisional picture is never worth taking the worker down for.
-#[frb(ignore)]
-fn apply_text_preview(
-    kind: &mut lumit_core::model::LayerKind,
-    document: crate::api::assets::BridgeTextDocument,
-    offset: lumit_core::time::Rational,
-) -> (f64, f64) {
-    if let lumit_core::model::LayerKind::Text { document: existing } = kind {
-        // Through the one conversion, so the typing preview carries the
-        // expression and applies the same "an empty box is no expression"
-        // rule as a committed write. Rebuilding the document by hand here
-        // dropped the expression, so a preview frame of an expression-driven
-        // caption fell back to the typed words mid-keystroke.
-        // Keys the seam cannot read are a preview nobody can draw, so the
-        // layer keeps the document it has rather than the frame failing.
-        if let Ok(mut written) = crate::api::assets::text_document_of(document, offset) {
-            let shift = lumit_text::restyle::shift(existing, &written);
-            // The preview leaves captions as they are, as the committed write does.
-            written.captions = existing.captions.clone();
-            *existing = written;
-            return shift;
-        }
-    }
-    (0.0, 0.0)
-}
-
-/// Render a frame under effect values the user is still dragging.
-///
-/// The effect stack is patched on a *clone* of the snapshot, so a drag never
-/// touches the document — no commit, no undo entry, no journal write.
-///
-/// Note this is a *different* idiom from the v0 bridge's `preview_effect_param`
-/// (ABI 12), which keeps a persistent overlay in `Bridge::preview` and replays
-/// `Op::SetLayerEffects` over it. Here the whole effect list rides along with the
-/// render request instead. Worth converging on one of the two when this path is
-/// finished.
-/// The clip of a Sequence layer a staged list belongs to, read off the ids as
-/// the styles are: the clip whose own stack holds the list's first effect.
-fn staged_clip<'a>(
-    layer: &'a mut lumit_core::model::Layer,
-    staged: &[lumit_core::model::EffectInstance],
-) -> Option<&'a mut lumit_core::sequence::Clip> {
-    let first = staged.first()?.id;
-    let lumit_core::model::LayerKind::Sequence { clips } = &mut layer.kind else {
-        return None;
-    };
-    clips
-        .iter_mut()
-        .find(|c| c.effects.iter().any(|e| e.id == first))
-}
-
-fn render_comp_with_preview(
-    req: RenderCompRequestWithPreview,
-    state: &mut WorkerState,
-    stream: &mut WorkerResponseStream,
-) -> Result<(), BridgeError> {
-    let mut document = {
-        let document = state.project.state()?;
-        let document = document.read().map_err(|_| BridgeError::ReadFailed)?;
-        (*document.store.snapshot()).clone()
-    };
-
-    // Which of the layer's instance lists a staged effect list belongs to is a
-    // question about the document, so it is asked before the clone is borrowed
-    // mutably. A placed graph's Inputs answer to `is_graph_inputs`, the one
-    // rule the commit uses, so a drag and its mouse-up cannot land in
-    // different places.
-    let staged_graph_inputs = match (&req.layer, &req.effects) {
-        (Some(layer_ref), Some(staged)) => staged.first().is_some_and(|first| {
-            document
-                .comp(layer_ref.comp_id)
-                .and_then(|c| c.layers.iter().find(|l| l.id == layer_ref.layer_id))
-                .is_some_and(|layer| crate::api::layer::is_graph_inputs(&document, layer, first))
-        }),
-        _ => false,
-    };
-
-    // A grade group's list is the document's, not the layer's.
-    let staged_effects = req
-        .effects
-        .filter(|staged| !lumit_core::grade::groups::stage(&mut document, staged));
-
-    if let (Some(layer), Some((colour, all))) = (&req.layer, req.solid) {
-        crate::api::layer_solid::stage_solid(&mut document, layer, colour, all);
-    }
-
-    let comp = document
-        .comp_mut(req.layer.map_or(req.comp.id, |l| l.comp_id))
-        .ok_or(BridgeError::InvalidComp)?;
-
-    // The graph's boxes first, before any layer is looked up: a node graph has
-    // none. Substituted by id, so a box the drag does not name keeps what the
-    // document gave it.
-    if let (Some(staged), Some(graph)) = (req.graph_instances, comp.graph.as_mut()) {
-        for node in &mut graph.nodes {
-            let lumit_core::comp_graph::GraphNode::Fx(instance) = node else {
-                continue;
-            };
-            if let Some(replacement) = staged.iter().find(|i| i.id == instance.id) {
-                *instance = replacement.clone();
-            }
-        }
-    }
-
-    let Some(layer_ref) = req.layer else {
-        return publish_preview(state, stream, &req.comp, req.frame, req.scale, document);
-    };
-    let index = comp
-        .layers
-        .iter()
-        .position(|i| i.id == layer_ref.layer_id)
-        .ok_or(BridgeError::InvalidLayer)?;
-
-    if let Some(effects) = staged_effects {
-        // **Which list this is, read off the ids** (docs/impl/layer-styles.md
-        // §5). What is dragged arrives as one whole list, and the layer says which.
-        let layer = &mut comp.layers[index];
-        if let Some(first) = effects
-            .first()
-            .filter(|f| lumit_core::fx::effects::template::comp_of(f).is_some())
-        {
-            // A copy of a graphics template: the rows that moved are the
-            // copy's own from here, as the commit will store them, on the
-            // clip they belong to or on the layer.
-            let first = first.clone();
-            match crate::api::template::copy::clip_of_inputs(layer, &first) {
-                Some(id) => {
-                    if let lumit_core::model::LayerKind::Sequence { clips } = &mut layer.kind {
-                        if let Some(clip) = clips.iter_mut().find(|c| c.id == id) {
-                            let before = clip.inputs.take();
-                            clip.inputs =
-                                crate::api::template::copy::stored(first, before.as_ref());
-                        }
-                    }
-                }
-                None => {
-                    let before = layer.graph_inputs.take();
-                    layer.graph_inputs = crate::api::template::copy::stored(first, before.as_ref());
-                }
-            }
-        } else if staged_graph_inputs {
-            // A placed graph's Inputs are one instance, staged as a list of
-            // one (docs/impl/node-graph-comp.md §5.3).
-            layer.graph_inputs = effects.into_iter().next();
-        } else if effects
-            .first()
-            .is_some_and(|f| layer.styles.iter().any(|s| s.id == f.id))
-        {
-            layer.styles = effects;
-        } else if lumit_render::model_material::owns(layer, &effects) {
-            crate::api::place::stage_rows(comp, index, effects);
-        } else if lumit_render::model_motion::owns(layer, &effects) {
-            lumit_render::model_motion::stage(&*layer_ref.snapshot()?, layer, &effects);
-        } else if let Some(clip) = staged_clip(layer, &effects) {
-            clip.effects = effects;
-        } else {
-            layer.effects = effects;
-        }
-    }
-    if let Some(drivers) = req.drivers {
-        // The nodes only: the wires are the document's, and a driver whose
-        // number is being dragged is still wired exactly where it was.
-        comp.layers[index].graph.nodes = drivers;
-    }
-    if let Some(document) = req.text {
-        let layer = &mut comp.layers[index];
-        let offset = layer.start_offset.0;
-        // A restyle moves the anchor when it is written, so the preview moves
-        // it too and the words don't jump as the drag ends.
-        let shift = apply_text_preview(&mut layer.kind, document, offset);
-        crate::api::assets::shift_property(&mut layer.transform.anchor_x, shift.0);
-        crate::api::assets::shift_property(&mut layer.transform.anchor_y, shift.1);
-    }
-    if let Some(paint) = req.paint {
-        // Keys cross the seam on the comp clock, so the layer's own
-        // zero comes back off on the way in, exactly as the retime below does.
-        let offset = comp.layers[index].start_offset.0;
-        comp.layers[index].paint = paint
-            .into_iter()
-            .map(|s| s.write_at(offset))
-            .collect::<Result<Vec<_>, _>>()?;
-    }
-    if let Some(map) = req.retime {
-        // Keys cross the seam on the comp clock, so the layer's own
-        // zero comes back off on the way in. A layer with no Retime is left
-        // alone rather than given one: a preview must not invent a state the
-        // document cannot be in.
-        let offset = comp.layers[index].start_offset.0;
-        if let (Ok(animation), Some(retime)) =
-            (map.animation_at(offset), comp.layers[index].retime.clone())
-        {
-            comp.layers[index].retime = Some(lumit_core::anim::Property {
-                animation,
-                extra: retime.extra,
-            });
-        }
-    }
-    if let Some((clip, map)) = req.clip_retime {
-        // Clip time, so no layer offset is applied on the way in.
-        if let Ok(animation) = map.animation_at(lumit_core::time::Rational::ZERO) {
-            if let lumit_core::model::LayerKind::Sequence { clips } = &mut comp.layers[index].kind {
-                if let Some(c) = clips.iter_mut().find(|c| c.id == clip) {
-                    c.retime = Some(lumit_core::anim::Property {
-                        animation,
-                        extra: serde_json::Map::new(),
-                    });
-                }
-            }
-        }
-    }
-    if let Some((clip, start, end)) = req.clip_span {
-        // The row's own zero comes off, then the same trim the commit makes.
-        let offset = comp.layers[index].start_offset.0;
-        let rate = comp.frame_rate;
-        let at = |f: i64| rate.time_of_frame(f).ok()?.0.checked_sub(offset).ok();
-        if let (Some(start), Some(end), lumit_core::model::LayerKind::Sequence { clips }) =
-            (at(start), at(end), &mut comp.layers[index].kind)
-        {
-            if let Some(c) = clips.iter_mut().find(|c| c.id == clip) {
-                if let Some(next) = crate::api::layer::trimmed(c, start, end) {
-                    *c = next;
-                }
-            }
-        }
-    }
-    if let Some(masks) = req.masks {
-        // The preview's masks are the layer's own, so they read on its clock.
-        let offset = comp.layers[index].start_offset.0;
-        let written: Result<Vec<_>, _> = masks.into_iter().map(|m| m.write(offset)).collect();
-        if let Ok(written) = written {
-            comp.layers[index].masks = written;
-        }
-    }
-    if let Some(items) = req.contents {
-        // Only a shape layer has art; a stale request against another kind
-        // renders the layer as it stands rather than failing the frame, which
-        // is the same courtesy `apply_text_preview` gives.
-        // The preview's art is the layer's own, so its trims read on the
-        // layer's clock, exactly as its masks do above.
-        let offset = comp.layers[index].start_offset.0;
-        // The frame being previewed, in composition time: a point drag on an
-        // item whose **shape** is keyed lands on the key sitting there, and the
-        // preview has to show it landing there rather than on the still path
-        // nothing reads (the same as a shape edit on a keyed mask).
-        let at = comp
-            .frame_rate
-            .time_of_frame(req.frame as i64)
-            .ok()
-            .map(|t| t.0);
-        let layer = &mut comp.layers[index];
-        if let lumit_core::model::LayerKind::Shape { contents } = &mut layer.kind {
-            if let Ok(written) = crate::api::shape::write_entries(&items, contents, offset, at) {
-                // The position follows the art's corner, as the commit's
-                // does, or a growing stroke slides the art while it is
-                // dragged and jumps back on release. The masks stay on the art.
-                let shift = lumit_core::shape::corner_shift(contents, &written);
-                *contents = written;
-                if let Some(masks) = lumit_core::shape::masks_on_art(&layer.masks, shift) {
-                    layer.masks = masks;
-                }
-                for (property, delta) in [
-                    (&mut layer.transform.position_x, shift.0),
-                    (&mut layer.transform.position_y, shift.1),
-                ] {
-                    if let lumit_core::anim::Animation::Static(value) = &mut property.animation {
-                        *value += delta;
-                    }
-                }
-            }
-        }
-    }
-    if let Some(transform) = &req.transform {
-        // The preview's keys arrive on the composition's clock like every other
-        // read; the layer's own offset carries them back.
-        transform.write_layer(&mut comp.layers[index])?;
-    }
-
-    publish_preview(state, stream, &req.comp, req.frame, req.scale, document)
-}
-
-/// Publish one provisional frame of `document`, which is a clone nobody
-/// committed. Apart from [`render_comp_with_preview`] so the node graph's arm
-/// and the layer's share it word for word.
+/// Publish one provisional frame of `document`, a staged copy nobody
+/// committed, which the stage hands over whole for every kind of drag.
 ///
 /// A drag is not playback, so EveryFrame: the adaptive tier learns from a
 /// dozen measured frames and a drag is over before it has finished, which is
@@ -5088,7 +4853,7 @@ fn publish_preview(
     comp: &CompositionReference,
     frame: u64,
     asked: f32,
-    mut document: lumit_core::model::Document,
+    mut document: std::sync::Arc<lumit_core::model::Document>,
 ) -> Result<(), BridgeError> {
     // Live Update off: a drag draws nothing, and the Viewer keeps the last
     // frame until the release commits and draws the real one.
@@ -5097,22 +4862,30 @@ fn publish_preview(
     }
     let wireframe = crate::realtime::wireframe_drags();
     if wireframe {
-        crate::realtime::wireframe_document(&mut document);
+        crate::realtime::wireframe_document(std::sync::Arc::make_mut(&mut document));
     }
-    crate::realtime::draft_flares(&mut document);
-    let (comp_width, comp_height) = document
-        .comp(comp.id)
-        .map_or((1, 1), |c| (c.width, c.height));
+    let full_res = crate::realtime::full_res_drags();
+    let settled =
+        (!wireframe && !full_res && sharpen::has_flare(&document)).then(|| document.clone());
+    if settled.is_some() {
+        crate::realtime::draft_flares(std::sync::Arc::make_mut(&mut document));
+    }
     // A drag is in the active view, whichever pane rendered last.
     state.serve_active();
-    let document = viewed_through(
-        state.prefix,
-        state.camera_view(),
-        std::sync::Arc::new(document),
-    );
-    let scale = crate::realtime::drag_scale(comp_width, comp_height, asked);
+    let document = viewed_through(state.prefix, state.camera_view(), document);
+    let settled = settled.map(|d| viewed_through(state.prefix, state.camera_view(), d));
+    let view = state.view_id();
+    let limit = crate::realtime::drag_limit();
     let started = web_time::Instant::now();
+    let divisor = if wireframe || full_res {
+        1
+    } else {
+        let pixels = crate::preview_size::pixels(&document, comp.id, asked);
+        crate::preview_size::drag_divisor(comp.id, view, asked, pixels, limit, started)
+    };
+    let scale = asked / divisor as f32;
     lumit_render::build::set_outlines_only(wireframe);
+    let yields = state.renderer.frames_yielded();
     watched(state, stream, frame, false, |state, stream| {
         publish_frame(
             state,
@@ -5129,8 +4902,16 @@ fn publish_preview(
     // What the drag frame cost, so the next is drawn coarser while drags are
     // slow (the adaptive resolution limit). A wireframe frame is not a
     // measure of the picture, so it teaches nothing.
-    if !wireframe {
-        crate::realtime::observe_drag(started.elapsed().as_secs_f64());
+    if state.renderer.frames_yielded() != yields {
+        crate::preview_size::yielded(comp.id, view, asked, divisor);
+    } else if !wireframe {
+        let cost = started.elapsed().as_secs_f64();
+        crate::preview_size::observe_drag(comp.id, view, asked, divisor, cost, limit);
+    }
+    state.sharpen = None;
+    if !wireframe && (divisor > 1 || settled.is_some()) {
+        let full = settled.unwrap_or_else(|| document.clone());
+        sharpen::after_coarse(state, comp, frame, asked, divisor, document, full, true);
     }
     Ok(())
 }
@@ -5548,6 +5329,8 @@ fn send_dmabuf(
         reach: prepared.reach().map(|r| r.rect.map(f64::from)),
         reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
         cut: prepared.cut(),
+        stand_in: lumit_render::nearest::active(),
+        preparing: state.renderer.effects_preparing(),
     }));
     true
 }
@@ -5643,6 +5426,8 @@ fn send_shared(
             reach: prepared.reach().map(|r| r.rect.map(f64::from)),
             reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
             cut: prepared.cut(),
+            stand_in: lumit_render::nearest::active(),
+            preparing: state.renderer.effects_preparing(),
         },
     ));
     true
@@ -5780,7 +5565,8 @@ mod tests {
         super::prepare_frame(&mut state, &shown, comp, 0, quality, bgra, true)
             .expect("the Top frame, held");
         crate::framecache::bar::want(comp, 4, 1000);
-        super::publish_cache_bar(&mut state, &mut stream);
+        let quiet = state.epochs.any.token();
+        super::publish_cache_bar(&mut state, &mut stream, &quiet);
         let strip = crate::framecache::bar::read(comp, 4, 1000);
         assert_eq!(
             crate::framecache::bar::storage_of(strip[0]),
@@ -6057,6 +5843,7 @@ mod tests {
             bakes_seen: 0,
             layer_sample: None,
             pending_measure: None,
+            sharpen: None,
             stand_ins: Vec::new(),
             presented: None,
             epochs: std::sync::Arc::default(),
@@ -6390,6 +6177,7 @@ mod tests {
             next_present_due: None,
             ring: std::collections::VecDeque::new(),
             revision: 0,
+            heard: 0,
             costs: crate::playback::CostWindow::default(),
             prefetched_to: None,
             cut_ahead_to: None,

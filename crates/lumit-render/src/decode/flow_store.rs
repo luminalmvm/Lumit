@@ -130,3 +130,15 @@ impl FlowCache {
         self.grays.clear();
     }
 }
+
+impl super::DecodePool {
+    pub fn forget_flow(&mut self) {
+        self.flow_cache.clear();
+    }
+
+    pub fn let_go_of_flow(&mut self) {
+        if let super::flow_engine::Lazy::Ready(engine) = &mut self.flow_engine {
+            engine.let_go_of_scratch();
+        }
+    }
+}

@@ -21,9 +21,11 @@ use grow::{grow_offset, grow_size};
 use order::{draw_order, runs_of};
 use shadows::{casts_shadows, shadow_only};
 
+mod below_flow;
 mod bounds;
 mod frame;
 mod grow;
+mod kept;
 mod lighting;
 mod neighbour_textures;
 mod order;
@@ -637,6 +639,7 @@ impl Realiser<'_> {
                         roto: &roto,
                         planes: &planes,
                         late: None,
+                        neighbour: None,
                     };
                     // The graphs the referenced layer's own Node graph
                     // effects apply, at the raster its stack runs on.
@@ -757,11 +760,15 @@ impl Realiser<'_> {
         // A measured walk (docs/13 §7.1) wants a number on every row inside
         // the Precomp too, so it realises the nested comp whether or not the
         // picture is held — and still files what it made.
-        if self.profiler.is_none() {
+        if !self
+            .profiler
+            .is_some_and(crate::profile::FrameProfiler::timing)
+        {
             if let Some(held) = self.fx_cache.borrow_mut().nested(key) {
                 return held;
             }
         }
+        let substitutions = self.fx.flare_substitutions();
         let made = self.realise(camera, width, height, background, layers);
         // Handed to the card now rather than with the rest of the frame: a
         // frame of heavy Precomps recorded as one batch is one job seconds long,
@@ -770,7 +777,7 @@ impl Realiser<'_> {
         // the card is kept close behind so what it finishes with is freed.
         self.ctx.flush_paced();
         // A frame asked to stop may have drawn this short.
-        if !crate::cancel::requested() {
+        if !crate::cancel::requested() && self.fx.flare_substitutions() == substitutions {
             self.fx_cache.borrow_mut().put_nested(key, made.clone());
         }
         made
@@ -1297,6 +1304,9 @@ impl Realiser<'_> {
             self.transparent(1, 1)
         };
         self.ctx.end_frame();
+        if !self.ctx.in_frame() {
+            self.compositor.drop_unreserved();
+        }
         if let Some(p) = self.profiler {
             p.leave_comp();
         }
@@ -1337,6 +1347,12 @@ impl Realiser<'_> {
             Some((pose.zoom / ppm.max(1e-6)) as f32)
         });
         let mut depth: Option<wgpu::Texture> = None;
+        let mut acc_key = (acc.is_none()
+            && region.is_none()
+            && environment.is_none()
+            && metres_per_w.is_none()
+            && self.keeps_composites())
+        .then_some(kept::CLEARED);
         for (i, l) in layers.iter().enumerate() {
             // The haze ends its segment, and so does the picture glass bends.
             let haze = matches!(l.source, DrawSource::Haze(_));
@@ -1344,20 +1360,29 @@ impl Realiser<'_> {
             if !haze && !glass && !matches!(l.source, DrawSource::Adjust) {
                 continue;
             }
-            let below = self.realise_segment(
-                camera,
-                width,
-                height,
-                background,
-                &layers[start..i + usize::from(haze)],
-                &acc,
-                region,
-                None,
-                None,
-                metres_per_w.map(|m| (m, &mut depth)),
-                if haze { ground.take() } else { None },
-                environment,
-            );
+            let below_key = (!haze && !glass)
+                .then(|| {
+                    let at = (width, height);
+                    self.segment_key(acc_key, camera, at, background, &layers[start..i])
+                })
+                .flatten();
+            let below = self.kept_segment(below_key, || {
+                self.realise_segment(
+                    camera,
+                    width,
+                    height,
+                    background,
+                    &layers[start..i + usize::from(haze)],
+                    &acc,
+                    region,
+                    None,
+                    None,
+                    metres_per_w.map(|m| (m, &mut depth)),
+                    if haze { ground.take() } else { None },
+                    environment,
+                )
+            });
+            acc_key = self.adjusted_key(Self::adjust_input(below_key, l), l);
             if haze || glass {
                 (acc, start) = (Some(below), i + usize::from(haze));
                 let at = (width, height);
@@ -1418,8 +1443,14 @@ impl Realiser<'_> {
             // below-stack was built again at each neighbour time; realise it
             // and measure between the two here, where both are textures.
             // Empty unless one of those effects is live.
-            let (flow_neighbours, flow) =
-                self.measure_below_flow(l, &fx_input, width, height, background);
+            let one_by_one = neighbour_textures::one_at_a_time(l);
+            let rebuild =
+                |offset: i32| self.rebuilt_neighbour(l, offset, (width, height), background);
+            let (flow_neighbours, flow) = if one_by_one {
+                (Vec::new(), Vec::new())
+            } else {
+                self.measure_below_flow(l, &fx_input, width, height, background)
+            };
             // A Node graph effect on an adjustment layer applies to the
             // composite below, which is the picture it is handed - so the
             // closures are built here exactly as they are for a layer's own
@@ -1452,11 +1483,13 @@ impl Realiser<'_> {
                     late: Some(&|slot: usize, points: usize| {
                         self.late_clones(l.dof_inputs.get(slot), points, tw, th, l.natural_size)
                     }),
+                    neighbour: one_by_one
+                        .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,
                 fx_ms.as_mut(),
-                None,
+                Self::adjust_input(below_key, l).map(|key| (self.fx_cache, key)),
             );
             // An adjustment layer's stack cannot grow the raster: what
             // follows blends it against the composite beneath it, texel for
@@ -1673,85 +1706,6 @@ impl Realiser<'_> {
         }
     }
 
-    /// **Motion measured between two composites** (docs/08 §3.2): the
-    /// picture this layer's effects run on, and the same picture built again at
-    /// each neighbour time ([`CompLayerDraw::flow_below`]).
-    ///
-    /// Returns the neighbour pictures and the fields measured against them, in
-    /// the same shape a footage layer's decoded neighbours and fields arrive in
-    /// — so nothing downstream knows where they came from. Both halves matter:
-    /// Motion blur reads only the field, Datamosh also drags the `-1`
-    /// picture along it, and the contract that each consumer gets the
-    /// measurement it asked for holds here because the builder emitted one
-    /// entry per offset the stack wanted.
-    ///
-    /// Empty in, empty out — and empty is the common case, so an ordinary
-    /// frame does not reach the flow engine at all.
-    #[allow(clippy::type_complexity)]
-    fn measure_below_flow(
-        &self,
-        l: &CompLayerDraw,
-        now: &wgpu::Texture,
-        width: u32,
-        height: u32,
-        background: [f64; 4],
-    ) -> (Vec<(i32, wgpu::Texture)>, Vec<(i32, wgpu::Texture)>) {
-        let mut neighbours = Vec::with_capacity(l.flow_below.len());
-        let mut fields = Vec::with_capacity(l.flow_below.len());
-        for (offset, draws, camera, measure) in &l.flow_below {
-            let then = self.realise(*camera, width, height, background, draws);
-            // Only an offset a flow consumer asked for is measured. An Echo
-            // or a plugin reads the neighbour picture and nothing more. A
-            // field measured on the other side of the frame is turned round.
-            for &(under, want) in measure {
-                if let Some(field) = self.field_to(now, &then, under != *offset, want) {
-                    fields.push((under, field));
-                }
-            }
-            neighbours.push((*offset, then));
-        }
-        (neighbours, fields)
-    }
-
-    fn measure_flow(
-        &self,
-        a: &wgpu::Texture,
-        b: &wgpu::Texture,
-        turned: bool,
-    ) -> Option<wgpu::Texture> {
-        let cell = self.flow?;
-        // The solver reads these two pictures on an encoder of its own, and a
-        // command that has not been submitted has not run.
-        self.ctx.flush();
-        let mut held = cell.borrow_mut();
-        let engine = held
-            .engine
-            .get_or_insert_with(|| lumit_flow::FlowEngine::with_context(&self.ctx));
-        // Half resolution, the same working size the decode worker measures an
-        // effect's motion at and for its reasons (docs/impl/optical-flow.md §1):
-        // a wider patch relative to repeating detail, at a quarter of the cost.
-        // Sharing that setting is also what keeps a composite measured the way
-        // footage is, rather than by a second rule nobody wrote down.
-        let set = lumit_flow::FlowSettings {
-            divisor: 2,
-            ..lumit_flow::FlowSettings::default()
-        };
-        let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
-        // The forward–backward confidence the streak is steered by (FX-19), and
-        // the field brought up to the raster the effect runs on — the same two
-        // deterministic functions the decode path applies to a measured pair, so
-        // a composite's field and a footage layer's are the same kind of thing.
-        let conf = lumit_flow::confidence(&fwd, &bwd);
-        let (w, h) = (a.width(), a.height());
-        let (mut u, mut v, c) = lumit_flow::field_to_size(&fwd, &conf, w as usize, h as usize);
-        if turned {
-            u.iter_mut().chain(v.iter_mut()).for_each(|x| *x = -*x);
-        }
-        Some(lumit_gpu::fx::common::upload_flow_field(
-            &self.ctx, &u, &v, &c, w, h,
-        ))
-    }
-
     /// The adjustment layer's comp-space coverage (docs/06 §1.5): its mask
     /// raster — white where the effects apply — placed by its transform,
     /// so the transform moves the coverage map, never the picture. No
@@ -1818,6 +1772,7 @@ impl Realiser<'_> {
                 roto: &roto,
                 planes: &planes,
                 late: None,
+                neighbour: None,
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.

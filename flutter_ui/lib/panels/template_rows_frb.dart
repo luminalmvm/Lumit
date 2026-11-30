@@ -336,7 +336,6 @@ class TemplateValue extends StatelessWidget {
         speed: span <= 0 ? 0.5 : span / 200,
         decimals: 2,
         onChanged: set,
-        onChangeLive: set,
         onChangeEnd: set,
       ),
     );
@@ -390,7 +389,6 @@ class TemplateValue extends StatelessWidget {
               speed: 1,
               decimals: 1,
               onChanged: (v) => set(axis, v),
-              onChangeLive: (v) => set(axis, v),
               onChangeEnd: (v) => set(axis, v),
             ),
           ),
@@ -452,7 +450,6 @@ class _AngleValueState extends State<_AngleValue> {
                 decimals: 1,
                 suffix: '°',
                 onChanged: (v) => _set(v.toDouble()),
-                onChangeLive: (v) => _set(v.toDouble()),
                 onChangeEnd: (v) => _set(v.toDouble()),
               ),
             )

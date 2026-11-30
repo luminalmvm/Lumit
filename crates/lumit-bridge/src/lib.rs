@@ -89,6 +89,7 @@ mod captioning;
 mod cdl;
 mod claim;
 mod closing;
+mod comp_view;
 mod effect_seed;
 // The command line, which the browser build has none of.
 #[cfg(not(target_arch = "wasm32"))]
@@ -100,6 +101,7 @@ mod extension_edit;
 mod faults;
 mod footage;
 mod framecache;
+mod lanes;
 #[cfg(feature = "media")]
 mod layered;
 mod light_settings;
@@ -113,6 +115,7 @@ mod packing;
 mod peaks;
 mod playback;
 mod presence;
+mod preview_size;
 mod probe;
 mod profiling;
 mod proxy;

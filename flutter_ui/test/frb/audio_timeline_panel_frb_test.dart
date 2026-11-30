@@ -93,8 +93,13 @@ class _Calls extends BaseHandler {
     return entries.take(10).map((e) => '${e.value}x ${e.key}').join('\n');
   }
 
+  bool _armed = false;
+
   void _tick(String name) {
-    if (counting) byName[name] = (byName[name] ?? 0) + 1;
+    if (name.endsWith('stage_arm')) _armed = true;
+    final key = _armed && !name.contains('_stage_') ? 'staged:$name' : name;
+    if (name.endsWith('stage_disarm')) _armed = false;
+    if (counting) byName[key] = (byName[key] ?? 0) + 1;
   }
 
   @override

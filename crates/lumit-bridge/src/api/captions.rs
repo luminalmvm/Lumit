@@ -153,7 +153,7 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn caption_limits_for(&self, language: String) -> Result<BridgeCaptionLimits, BridgeError> {
         Ok(crate::captioning::default_limits(
-            &self.composition()?,
+            &*self.composition()?,
             &language,
         ))
     }

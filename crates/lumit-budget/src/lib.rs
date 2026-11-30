@@ -49,10 +49,12 @@
 
 #![forbid(unsafe_code)]
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use lumit_ingress::checked_raster_bytes;
+
+pub mod process;
 
 /// Which pool a reservation is against.
 ///
@@ -146,6 +148,8 @@ pub fn shared_vram_budget_for(physical_bytes: u64) -> u64 {
     physical_bytes.saturating_mul(40) / 100
 }
 
+pub const UNIFIED_CARD_FLOOR: u64 = 1 << 30;
+
 /// The pair of budgets a machine's own figures give, with the fallbacks applied
 /// where it would not answer (docs/13 §3).
 ///
@@ -173,17 +177,18 @@ pub fn shared_vram_budget_for(physical_bytes: u64) -> u64 {
 pub fn budgets_for(reported_vram: u64, physical_ram: u64, unified: bool) -> (u64, u64) {
     let ram = ram_budget_for(physical_ram);
     let card = vram_budget_for(reported_vram);
-    // On unified memory the share of the machine is a *ceiling* on the card's
-    // own figure rather than a replacement for it: Metal's
-    // `recommendedMaxWorkingSetSize` is already a share of the unified memory
-    // and is the better number of the two, so the cap only bites where the card
-    // reported something optimistic — or nothing at all, which is where it
-    // becomes the whole answer.
-    let vram = match (unified, shared_vram_budget_for(physical_ram)) {
-        (true, 0) => card,
-        (true, share) if card == 0 => share,
-        (true, share) => card.min(share),
-        (false, _) => card,
+    // On unified memory the card's share comes out of the memory share rather
+    // than on top of it, so the two together are what the machine can spare.
+    // The card's own figure is not used there: Windows reports a token
+    // carve-out for an integrated card, and Metal's working set is larger
+    // than the share anyway. The floor keeps 1080p drawable on a small
+    // machine, and never takes more than half the share.
+    let (vram, ram) = match (unified, shared_vram_budget_for(physical_ram)) {
+        (true, 0) | (false, _) => (card, ram),
+        (true, share) => {
+            let card = share.max(UNIFIED_CARD_FLOOR.min(ram / 2));
+            (card, ram.saturating_sub(card))
+        }
     };
     (
         if vram == 0 { DEFAULT_VRAM_BUDGET } else { vram },
@@ -221,15 +226,50 @@ struct Meter {
     used: AtomicU64,
     peak: AtomicU64,
     denials: AtomicU64,
+    outside: AtomicU64,
+    tier: Tier,
 }
 
+const SHARED: u64 = 1 << 63;
+
 impl Meter {
-    fn new(budget: u64) -> Self {
+    fn new(budget: u64, tier: Tier) -> Self {
         Meter {
             budget: AtomicU64::new(budget),
             used: AtomicU64::new(0),
             peak: AtomicU64::new(0),
             denials: AtomicU64::new(0),
+            outside: AtomicU64::new(0),
+            tier,
+        }
+    }
+
+    fn shared(&self) -> bool {
+        self.used.load(Ordering::Relaxed) & SHARED != 0
+    }
+
+    fn bytes(&self) -> u64 {
+        self.used.load(Ordering::Relaxed) & !SHARED
+    }
+
+    fn id(&self) -> usize {
+        std::ptr::from_ref(self).addr()
+    }
+
+    fn outside_now(&self) -> u64 {
+        if self.shared() {
+            process::outside(self.tier)
+                .saturating_add(process::wanted_by_others(self.tier, self.id()))
+        } else {
+            self.outside.load(Ordering::Relaxed)
+        }
+    }
+
+    fn others(&self, own: u64) -> u64 {
+        if self.shared() {
+            process::used(self.tier).saturating_sub(own)
+        } else {
+            0
         }
     }
 
@@ -240,26 +280,38 @@ impl Meter {
     /// and one refusal, and a fetch-add would let both through and then have
     /// both discover it, by which point both have allocated.
     fn take(&self, bytes: u64) -> Result<(), (u64, u64)> {
-        let budget = self.budget.load(Ordering::Relaxed);
-        let mut used = self.used.load(Ordering::Relaxed);
+        let budget = self
+            .budget
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.outside_now());
+        let mut word = self.used.load(Ordering::Relaxed);
         loop {
-            let Some(next) = used.checked_add(bytes) else {
+            let used = word & !SHARED;
+            let held = used.saturating_add(self.others(used));
+            let fits = used.checked_add(bytes).filter(|next| *next < SHARED);
+            let fits = fits.filter(|_| held.saturating_add(bytes) <= budget);
+            let Some(next) = fits else {
                 self.denials.fetch_add(1, Ordering::Relaxed);
-                return Err((bytes, budget.saturating_sub(used)));
+                return Err((bytes, budget.saturating_sub(held)));
             };
-            if next > budget {
-                self.denials.fetch_add(1, Ordering::Relaxed);
-                return Err((bytes, budget.saturating_sub(used)));
+            if word & SHARED != 0 {
+                if let Err(held) = process::try_add(self.tier, bytes, budget) {
+                    self.denials.fetch_add(1, Ordering::Relaxed);
+                    return Err((bytes, budget.saturating_sub(held)));
+                }
+                let used = self.used.fetch_add(bytes, Ordering::AcqRel) & !SHARED;
+                self.peak.fetch_max(used + bytes, Ordering::Relaxed);
+                return Ok(());
             }
             match self
                 .used
-                .compare_exchange_weak(used, next, Ordering::AcqRel, Ordering::Relaxed)
+                .compare_exchange_weak(word, next, Ordering::AcqRel, Ordering::Relaxed)
             {
                 Ok(_) => {
                     self.peak.fetch_max(next, Ordering::Relaxed);
                     return Ok(());
                 }
-                Err(actual) => used = actual,
+                Err(actual) => word = actual,
             }
         }
     }
@@ -269,15 +321,20 @@ impl Meter {
         // make the ledger claim a negative amount is held, and a ledger that
         // reads below zero is worse than one that reads slightly high — the
         // first grants memory that is gone, the second only refuses early.
-        let mut used = self.used.load(Ordering::Relaxed);
+        let mut word = self.used.load(Ordering::Relaxed);
         loop {
-            let next = used.saturating_sub(bytes);
+            let next = (word & SHARED) | (word & !SHARED).saturating_sub(bytes);
             match self
                 .used
-                .compare_exchange_weak(used, next, Ordering::AcqRel, Ordering::Relaxed)
+                .compare_exchange_weak(word, next, Ordering::AcqRel, Ordering::Relaxed)
             {
-                Ok(_) => return,
-                Err(actual) => used = actual,
+                Ok(_) => {
+                    if word & SHARED != 0 {
+                        process::sub(self.tier, word - next);
+                    }
+                    return;
+                }
+                Err(actual) => word = actual,
             }
         }
     }
@@ -288,13 +345,17 @@ impl Meter {
 pub struct Ledger {
     vram: Meter,
     ram: Meter,
+    drawing: AtomicU64,
+    exports: AtomicBool,
 }
 
 impl Default for Ledger {
     fn default() -> Self {
         Ledger {
-            vram: Meter::new(DEFAULT_VRAM_BUDGET),
-            ram: Meter::new(DEFAULT_RAM_BUDGET),
+            vram: Meter::new(DEFAULT_VRAM_BUDGET, Tier::Vram),
+            ram: Meter::new(DEFAULT_RAM_BUDGET, Tier::Ram),
+            drawing: AtomicU64::new(0),
+            exports: AtomicBool::new(false),
         }
     }
 }
@@ -308,9 +369,69 @@ impl Ledger {
     #[must_use]
     pub fn with_budgets(vram: u64, ram: u64) -> Arc<Self> {
         Arc::new(Ledger {
-            vram: Meter::new(vram),
-            ram: Meter::new(ram),
+            vram: Meter::new(vram, Tier::Vram),
+            ram: Meter::new(ram, Tier::Ram),
+            drawing: AtomicU64::new(0),
+            exports: AtomicBool::new(false),
         })
+    }
+
+    pub fn join_process(&self) {
+        for meter in [&self.vram, &self.ram] {
+            let word = meter.used.fetch_or(SHARED, Ordering::AcqRel);
+            if word & SHARED == 0 {
+                process::add(meter.tier, word);
+            }
+        }
+    }
+
+    pub fn want(&self, tier: Tier, bytes: u64) {
+        let meter = self.meter(tier);
+        if meter.shared() {
+            process::want(tier, meter.id(), bytes);
+        }
+    }
+
+    pub fn unwant(&self, tier: Tier) {
+        process::unwant(tier, self.meter(tier).id());
+    }
+
+    pub fn begin_drawing(&self) {
+        if self.vram.shared() {
+            self.drawing.fetch_add(1, Ordering::AcqRel);
+            process::draw(true);
+        }
+    }
+
+    pub fn end_drawing(&self) {
+        let ours = self
+            .drawing
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+        if ours.is_ok() {
+            process::draw(false);
+        }
+    }
+
+    pub fn mark_export(&self) {
+        if !self.exports.swap(true, Ordering::AcqRel) {
+            process::export(true);
+        }
+    }
+
+    #[must_use]
+    pub fn exports(&self) -> bool {
+        self.exports.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn others_drawing(&self) -> bool {
+        self.vram.shared() && process::drawing() > self.drawing.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn others(&self, tier: Tier) -> u64 {
+        let meter = self.meter(tier);
+        meter.others(meter.bytes())
     }
 
     fn meter(&self, tier: Tier) -> &Meter {
@@ -375,7 +496,7 @@ impl Ledger {
 
     #[must_use]
     pub fn used(&self, tier: Tier) -> u64 {
-        self.meter(tier).used.load(Ordering::Relaxed)
+        self.meter(tier).bytes()
     }
 
     #[must_use]
@@ -385,7 +506,32 @@ impl Ledger {
 
     #[must_use]
     pub fn free(&self, tier: Tier) -> u64 {
-        self.budget(tier).saturating_sub(self.used(tier))
+        self.budget(tier).saturating_sub(self.held(tier))
+    }
+
+    #[must_use]
+    pub fn outside(&self, tier: Tier) -> u64 {
+        self.meter(tier).outside_now()
+    }
+
+    pub fn set_outside(&self, tier: Tier, bytes: u64) {
+        let meter = self.meter(tier);
+        if meter.shared() {
+            process::set_outside(tier, bytes);
+        }
+        meter.outside.store(bytes, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn held(&self, tier: Tier) -> u64 {
+        self.used(tier)
+            .saturating_add(self.others(tier))
+            .saturating_add(self.outside(tier))
+    }
+
+    #[must_use]
+    pub fn spare(&self, tier: Tier) -> u64 {
+        (self.budget(tier).saturating_mul(85) / 100).saturating_sub(self.held(tier))
     }
 
     #[must_use]
@@ -411,9 +557,7 @@ impl Ledger {
 
     pub fn reset_statistics(&self) {
         for meter in [&self.vram, &self.ram] {
-            meter
-                .peak
-                .store(meter.used.load(Ordering::Relaxed), Ordering::Relaxed);
+            meter.peak.store(meter.bytes(), Ordering::Relaxed);
             meter.denials.store(0, Ordering::Relaxed);
         }
     }
@@ -426,7 +570,7 @@ impl Ledger {
     /// asking once per effect costs nothing measurable.
     #[must_use]
     pub fn pressure(&self, tier: Tier) -> Pressure {
-        let (used, budget) = (self.used(tier), self.budget(tier));
+        let (used, budget) = (self.held(tier), self.budget(tier));
         if budget == 0 {
             return Pressure::Full;
         }
@@ -458,7 +602,7 @@ impl Ledger {
 
     fn tier_snapshot(&self, tier: Tier) -> TierSnapshot {
         TierSnapshot {
-            used: self.used(tier),
+            used: self.held(tier),
             budget: self.budget(tier),
             peak: self.peak(tier),
             denials: self.denials(tier),
@@ -581,6 +725,23 @@ impl Reservation {
     }
 }
 
+impl Drop for Ledger {
+    fn drop(&mut self) {
+        for meter in [&self.vram, &self.ram] {
+            if meter.shared() {
+                process::sub(meter.tier, meter.bytes());
+            }
+            process::unwant(meter.tier, meter.id());
+        }
+        if self.exports.load(Ordering::Acquire) {
+            process::export(false);
+        }
+        for _ in 0..self.drawing.load(Ordering::Acquire) {
+            process::draw(false);
+        }
+    }
+}
+
 impl Drop for Reservation {
     fn drop(&mut self) {
         self.ledger.meter(self.tier).give_back(self.bytes);
@@ -608,6 +769,18 @@ mod tests {
         assert!(
             small < DEFAULT_VRAM_BUDGET,
             "under the fallback, which on this card is the whole of it"
+        );
+
+        let (card, host) = budgets_for(512 << 20, 16 * GB, true);
+        assert_eq!(
+            card,
+            16 * GB * 40 / 100,
+            "a shared card takes 40% of the machine"
+        );
+        assert_eq!(
+            card + host,
+            16 * GB * 60 / 100,
+            "out of the 60%, not on top of it"
         );
     }
 

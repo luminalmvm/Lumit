@@ -125,8 +125,11 @@ impl LayerReference {
     /// as a Transform's anchor and position. Reset puts them back there.
     #[frb(sync)]
     pub fn seeded_defaults(&self, name: String) -> Result<Vec<BridgeParamValue>, BridgeError> {
-        let (w, h) =
-            crate::api::denoise::seed_size(&*self.document()?, &self.composition()?, &self.item()?);
+        let (w, h) = crate::api::denoise::seed_size(
+            &*self.document()?,
+            &*self.composition()?,
+            &self.item()?,
+        );
         let plain = lumit_core::fx::builtins::instantiate(&name);
         let seeded =
             lumit_core::fx::builtins::instantiate_for_raster(&name, f64::from(w), f64::from(h));

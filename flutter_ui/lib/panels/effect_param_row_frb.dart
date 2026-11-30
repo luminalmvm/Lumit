@@ -8,8 +8,8 @@
 // picker, or a file name.
 //
 // **Why the writes go out through callbacks.** A `BridgeEffectInstance` is an
-// opaque Rust handle, and the calls that take a whole stack — `setEffects`,
-// `renderFrameWithPreview` — take it *by value*: frb moves it and disposes the
+// opaque Rust handle, and the call that takes a whole stack — `setEffects`,
+// staged or committed — takes it *by value*: frb moves it and disposes the
 // Dart side. A row must therefore never write into the instance it was built
 // from and hand that same instance on; it says what it wants written and the
 // owner of the stack mints fresh handles for the one call that consumes them.
@@ -27,6 +27,7 @@ import 'package:lumit_flutter/src/rust/api/colour.dart'
     show BridgeColourItem, BridgeColourSummary;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeGradientStop;
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowRef;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -42,6 +43,7 @@ import '../icons/icons.dart' show iconSize;
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../state/dock.dart' show Panel;
+import '../state/staged_edit.dart';
 import 'drive_chain.dart' show driveRange, graphNodeWithId, wiredInto;
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
@@ -50,7 +52,6 @@ import '../state/comp_time.dart';
 import '../state/dropper.dart';
 import '../state/expression_language.dart';
 import '../state/file_dialogs.dart';
-import '../state/preview_throttle.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/angle_dial.dart';
@@ -1839,10 +1840,9 @@ class EffectParamRowFrb extends StatelessWidget {
           min: hardMin ?? -1000000,
           max: hardMax ?? 1000000,
           speed: speed,
-          onCommit: (v) {
-            rowValueDrag.value = null;
-            write(scalarWithValueAt(scalar, snap(v), comp, frame));
-          },
+          onCommit: (v) =>
+              write(scalarWithValueAt(scalar, snap(v), comp, frame)),
+          onEnd: () => rowValueDrag.value = null,
           // A key under the playhead the moment the drag starts: it
           // holds the value already there, so nothing moves — and the drag
           // then has a key to carry in the graph.
@@ -1867,7 +1867,6 @@ class EffectParamRowFrb extends StatelessWidget {
               value: snap(v),
               keys: (written as BridgeScalar_Keyframed).field0,
             );
-            _setLive(BridgeEffectValue.float(written));
           },
         ),
       );
@@ -1886,8 +1885,6 @@ class EffectParamRowFrb extends StatelessWidget {
         decimals: integer ? 0 : 2,
         resetTo: resetTo,
         onChanged: (v) => write(BridgeScalar.static_(snap(v))),
-        onChangeLive: (v) =>
-            _setLive(BridgeEffectValue.float(BridgeScalar.static_(snap(v)))),
         onChangeEnd: (v) => write(BridgeScalar.static_(snap(v))),
         setExpression: setExpression,
       ),
@@ -2091,10 +2088,6 @@ class EffectParamRowFrb extends StatelessWidget {
       _set(BridgeEffectValue.float(next));
     }
 
-    final live = animated
-        ? null
-        : (double v) =>
-            _setLive(BridgeEffectValue.float(BridgeScalar.static_(v)));
     final setExpression = animated || currentLayer == null
         ? null
         : () => _set(BridgeEffectValue.float(BridgeScalar.expression(
@@ -2103,7 +2096,6 @@ class EffectParamRowFrb extends StatelessWidget {
       keyName: keyName,
       degrees: shown,
       enabled: !_off,
-      onChanged: live,
       onCommit: write,
       setExpression: setExpression,
     );
@@ -2127,7 +2119,6 @@ class EffectParamRowFrb extends StatelessWidget {
                 decimals: 1,
                 suffix: '°',
                 onChanged: (v) => write(v.toDouble()),
-                onChangeLive: live == null ? null : (v) => live(v.toDouble()),
                 onChangeEnd: (v) => write(v.toDouble()),
                 setExpression: setExpression,
               ),
@@ -2977,7 +2968,6 @@ class EffectPointRowFrb extends StatelessWidget {
           // Typing keeps the ratio too, not only dragging: the chain is about
           // the two numbers, not about which gesture moved one of them.
           onChanged: (v) => writeChannel(param, v.toDouble(), live: false),
-          onChangeLive: (v) => writeChannel(param, v.toDouble(), live: true),
           onChangeEnd: (v) => writeChannel(param, v.toDouble(), live: false),
           setExpression: !canSetExpression
               ? null
@@ -4013,8 +4003,8 @@ class EffectStackEditor {
 
   /// Whether this editor's rows are a layer's **drivers** (the Timeline's
   /// Drivers group): the list is the layer's graph nodes, the commit routes
-  /// to the graph by the same shared lookup, and a drag previews through
-  /// `renderFrameWithDriverPreview`, since the picture's own stack is not it.
+  /// to the graph by the same shared lookup, and a drag stages that same
+  /// write, since the picture's own stack is not it.
   bool drivers = false;
 
   /// The parameters this gesture has staged, by effect and parameter id.
@@ -4032,11 +4022,11 @@ class EffectStackEditor {
   static final ValueNotifier<Map<(UuidValue, String), BridgeEffectValue>>
       staging = ValueNotifier(const {});
 
-  /// Roughly one preview render per 20 ms, so a fast drag cannot outrun the
-  /// renderer and queue up work it will only throw away — but the tick that
-  /// lands inside the interval is *held*, not dropped, so the pointer's last
-  /// position always reaches the picture ([PreviewThrottle]).
-  final PreviewThrottle _throttle = PreviewThrottle();
+  /// The drag's staged edit: the release's own `setEffects`, shown and heard
+  /// on each tick and never written until the release commits it. The
+  /// engine keeps only the newest staged picture and mix, so no tick queues
+  /// work behind it.
+  final StagedEdit _tick = StagedEdit();
 
   BridgeEffectValue? stagedValue(UuidValue effect, String param) =>
       _staged[(effect, param)];
@@ -4120,24 +4110,12 @@ class EffectStackEditor {
   }) {
     _staged[(effect, param)] = value;
     staging.value = Map.of(_staged);
-    if (groupStack != null && !gradeList) return;
-    if (drivers) {
-      _throttle.request(() => comp.renderFrameWithDriverPreview(
-            frame: frame,
-            scale: scale,
-            layer: layer,
-            drivers: stackWith(layer),
-          ));
-      return;
-    }
     // The stack is read *inside* the closure: a held tick must send the newest
     // staged value, not the one that was current when it was held.
-    _throttle.request(() => comp.renderFrameWithPreview(
-          frame: frame,
-          scale: scale,
-          layer: layer,
-          effects: stackWith(layer),
-        ));
+    _tick.tick(
+        ProjectReference(internalid: layer.internalprojectId),
+        () => layer.setEffects(
+            effects: stackWith(layer), lightNames: modelLightNames()));
   }
 
   /// A release, or a typed value: the whole stack as one op.
@@ -4161,9 +4139,6 @@ class EffectStackEditor {
     UuidValue effect,
     Map<String, BridgeEffectValue> values,
   ) {
-    // A release ends the drag: a held preview tick would render provisional
-    // values *after* the commit, putting the pre-commit picture back on screen.
-    _throttle.cancel();
     // **These parameters and no others.** Everything the gesture previewed is
     // dropped first, so a commit writes exactly what it was handed rather than
     // folding a stale tick into someone else's op.
@@ -4176,12 +4151,13 @@ class EffectStackEditor {
     } catch (_) {
       // Someone else edited the stack mid-drag. Drop ours and re-read.
     }
+    _tick.cancel();
     _staged.clear();
     staging.value = const {};
   }
 
   void clear() {
-    _throttle.cancel();
+    _tick.cancel();
     // Told once this call is over: it runs from `dispose`, where nothing may
     // be asked to rebuild.
     if (_staged.isNotEmpty) Future.microtask(() => staging.value = const {});

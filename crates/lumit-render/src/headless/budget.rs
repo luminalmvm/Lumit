@@ -2,6 +2,8 @@
 
 use super::HeadlessRenderer;
 
+pub(super) const YIELDED: &str = "yielded for room on the card";
+
 impl HeadlessRenderer {
     /// What the resource governor is holding, across both tiers
     /// (docs/13 §3) — every store on this renderer that has registered with it,
@@ -72,6 +74,11 @@ impl HeadlessRenderer {
 
     /// The frame just made, if it could never fit and was skipped rather than
     /// drawn. `before` is [`Self::frames_over_budget`] from before it.
+    #[must_use]
+    pub fn frames_yielded(&self) -> u64 {
+        self.gpu.frames_yielded()
+    }
+
     pub(super) fn skipped_over_budget(
         &self,
         before: u64,

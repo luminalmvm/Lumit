@@ -51,6 +51,11 @@ pub(super) fn renderer(
     // Viewer's GPU work.
     let mut renderer =
         crate::headless::HeadlessRenderer::new().map_err(|e| format!("export renderer: {e}"))?;
+    if let Some((vram, ram)) = lumit_budget::process::process_budgets() {
+        renderer.set_memory_budgets(vram, ram);
+        renderer.ledger().join_process();
+    }
+    renderer.ledger().mark_export();
     // A layer whose model engine will not paint stops the run here rather than
     // being drawn with the built-in engine and written to the file under the
     // model's name. The pre-flight turns away everything the document alone can

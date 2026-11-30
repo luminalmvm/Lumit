@@ -156,6 +156,27 @@ const BridgeColourSummary noColourConfig = BridgeColourSummary(
   problems: [],
 );
 
+String _colourKey(BridgeColourSummary s) {
+  List<String> args(List<BridgeColourArg> a) =>
+      [for (final x in a) '${x.name}=${x.value}'];
+  return [
+    s.path,
+    s.loaded,
+    s.problem,
+    args(s.problemArgs),
+    s.problemEnglish,
+    s.spaces,
+    for (final d in s.displays) [d.name, d.views],
+    s.looks,
+    s.name,
+    s.workingFromConfig,
+    s.workingSpace,
+    for (final p in s.problems)
+      [p.item, p.name, p.display, p.problem, args(p.problemArgs),
+        p.problemEnglish],
+  ].toString();
+}
+
 /// One entered inner shader graph (custom-shader.md §4.2): where the shader
 /// sits, which the canvas reads and commits through, and the words the
 /// breadcrumb reads, captured on the double-click so drawing them costs no
@@ -2788,6 +2809,9 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<Map<UuidValue, BridgeTransform>> liveTransforms =
       ValueNotifier(const {});
 
+  final ValueNotifier<Map<UuidValue, BridgeTransform>> gizmoTransforms =
+      ValueNotifier(const {});
+
   /// Forget layers that are no longer in the composition.
   ///
   /// **Why this is not merely tidy.** A selection is not only a highlight — it
@@ -3165,6 +3189,7 @@ class LumitUiState extends ChangeNotifier {
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
     _app.addListener(refreshColourSummary);
     refreshColourSummary();
+    _app.addListener(model.refreshIfMoved);
     selectedLayers.addListener(_lookAfterPick);
     selectedProperties.addListener(_lookAfterPick);
     selectedEffects.addListener(_lookAfterPick);
@@ -3339,6 +3364,10 @@ class LumitUiState extends ChangeNotifier {
           }
           _showReach(frame.field0.view, frame.field0.reach,
               frame.field0.reachAtLimit, frame.field0.cut);
+          standInOf(frame.field0.view).value = (
+            nearest: frame.field0.standIn,
+            preparing: frame.field0.preparing,
+          );
           _showDmabuf(frame.field0);
         case WorkerResponse_RenderedSharedTexture frame:
           if (!isViewport(frame.field0.view)) {
@@ -3346,6 +3375,10 @@ class LumitUiState extends ChangeNotifier {
           }
           _showReach(frame.field0.view, frame.field0.reach,
               frame.field0.reachAtLimit, frame.field0.cut);
+          standInOf(frame.field0.view).value = (
+            nearest: frame.field0.standIn,
+            preparing: frame.field0.preparing,
+          );
           _showSharedTexture(frame.field0);
         // Scope traces ride the same stream; the Scopes panel subscribes to it
         // directly, so there is nothing for the Viewer to do with one.
@@ -3463,6 +3496,13 @@ class LumitUiState extends ChangeNotifier {
 
   ValueNotifier<bool> cutOf(int engineId) =>
       _viewCut.putIfAbsent(engineId, () => ValueNotifier<bool>(false));
+
+  final Map<int, ValueNotifier<({bool nearest, bool preparing})>>
+      _viewStandIn = {};
+
+  ValueNotifier<({bool nearest, bool preparing})> standInOf(int engineId) =>
+      _viewStandIn.putIfAbsent(engineId,
+          () => ValueNotifier((nearest: false, preparing: false)));
 
   void _showReach(int engineId, F64Array4? rect, bool atLimit, bool cut) {
     cutOf(engineId).value = cut;
@@ -3631,6 +3671,7 @@ class LumitUiState extends ChangeNotifier {
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
     _app.removeListener(refreshColourSummary);
+    _app.removeListener(model.refreshIfMoved);
     _app.removeListener(_sourceNames.clear);
     _app.removeListener(_followTrims);
     _app.removeListener(_sourceMarkers.clear);
@@ -4745,7 +4786,7 @@ class LumitUiState extends ChangeNotifier {
     } catch (_) {
       next = noColourConfig;
     }
-    if (next == colourSummary) return;
+    if (_colourKey(next) == _colourKey(colourSummary)) return;
     colourSummary = next;
     if (!_viewIsOffered(next)) _colourView = null;
     notifyListeners();

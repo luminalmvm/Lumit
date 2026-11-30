@@ -42,6 +42,7 @@ import '../shell/menu_bar_frb.dart' show exportFrb, insertEmptyLayer;
 import '../state/comp_time.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/staged_edit.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -322,6 +323,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   @override
   void dispose() {
+    _clipTick.cancel();
     _share?.roster.removeListener(_onRoster);
     _share?.keys(const {}, from: 'audio');
     _escapeRelease?.call();
@@ -1967,6 +1969,57 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// conversion and the edit go in one undo group: one Ctrl+Z puts the layer
   /// back as it was.
   void _commitClipEdit(AudioTrackRow track, AudioClipEdit edit) {
+    _writeClipEdit(track, edit);
+    _clipTick.cancel();
+    _afterWrite();
+  }
+
+  final StagedEdit _clipTick = StagedEdit();
+
+  void _stageClip(
+      AudioTrackRow track, AudioClipEdit? edit, AudioClipFade? fade) {
+    if (edit == null && fade == null) {
+      _clipTick.cancel();
+      return;
+    }
+    _clipTick.tick(Provider.of<LumitState>(context, listen: false).project, () {
+      if (edit != null) {
+        if (edit.clip == null) {
+          _standIn(track, edit);
+        } else {
+          _writeClipEdit(track, edit);
+        }
+      }
+      if (fade != null) _writeFadeOnly(track, fade);
+    });
+  }
+
+  void _standIn(AudioTrackRow track, AudioClipEdit edit) {
+    final comp = _ui?.selectedComp;
+    if (comp == null || edit.stretch) return;
+    final layer = track.entry.layer;
+    final info = track.entry.info;
+    final fps = _ui?.model.fps ?? 0;
+    switch (edit.grab) {
+      case BarGrab.move:
+        comp.slideLayers(
+            layerIds: [layer.internallayerId],
+            delta: edit.shift,
+            nudgeTicks: fps > 0 ? (edit.sub / fps * 48000).round() : 0);
+      case BarGrab.trimIn || BarGrab.trimOut:
+        final into = edit.grab == BarGrab.trimIn;
+        final from = info.inFrame.toInt() + (into ? edit.shift : 0);
+        final to = info.outFrame.toInt() + (into ? 0 : edit.shift);
+        if (to <= from) return;
+        layer.setSpan(
+            span: BridgeSpan(
+                inPoint: comp.timeOfFrame(frame: from),
+                outPoint: comp.timeOfFrame(frame: to),
+                startOffset: info.span.startOffset));
+    }
+  }
+
+  void _writeClipEdit(AudioTrackRow track, AudioClipEdit edit) {
     final layer = track.entry.layer;
     final at = _pointOnLanes(edit.at);
     final index = at == null ? null : audioTrackAt(_lastTracks, at.dy);
@@ -2029,7 +2082,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         }
       },
     );
-    _afterWrite();
   }
 
   Future<void> _addTrackEffect(AudioTrackRow track, BuildContext at) async {
@@ -2130,6 +2182,12 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// zero takes it away. On an **unconverted** Audio layer the clip does not
   /// exist yet, so the conversion and the fade go in one undo step.
   void _writeFade(AudioTrackRow track, AudioClipFade fade) {
+    _writeFadeOnly(track, fade);
+    _clipTick.cancel();
+    _afterWrite();
+  }
+
+  void _writeFadeOnly(AudioTrackRow track, AudioClipFade fade) {
     final layer = track.entry.layer;
     asOneUndoStep(
       Provider.of<LumitState>(context, listen: false).project,
@@ -2154,7 +2212,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         );
       },
     );
-    _afterWrite();
   }
 
   void _groundDown(PointerDownEvent e, List<double> heights,
@@ -3295,6 +3352,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       onMenu: (clip, at) => _clipMenu(track, clip, at),
       onFadeMenu: (clip, into, at) => _fadeMenu(track, clip, into, at),
       onCommit: (edit) => _commitClipEdit(track, edit),
+      onStage: (edit) => _stageClip(track, edit, null),
       onChanged: _afterWrite,
     );
     final fades = AudioFadeLayer(
@@ -3308,6 +3366,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       razor: razor,
       onFade: (fade) => _writeFade(track, fade),
       onCommit: (edit) => _commitClipEdit(track, edit),
+      onStage: (edit, fade) => _stageClip(track, edit, fade),
     );
     // The volume and pan lines over the lane, under the strip the fade
     // handles take so those stay in reach, as on a Cut sound track.

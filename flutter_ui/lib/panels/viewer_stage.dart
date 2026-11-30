@@ -1431,6 +1431,7 @@ class ViewerStage extends StatelessWidget {
             // their clicks.
             _missingSlate(),
             _cutSlate(),
+            _standInSlate(overlays.rulers ? viewerRulerBand : 0),
             // The selection's name, over the stage's own corner. Last
             // in the stack because it is chrome: it names what is selected
             // whatever is being drawn underneath, including a held snapshot.
@@ -1495,6 +1496,34 @@ class ViewerStage extends StatelessWidget {
                   ),
                 ),
               ),
+            );
+          },
+        ),
+      );
+
+  Widget _standInSlate(double band) => Positioned(
+        right: 8,
+        top: 8 + band,
+        child: ValueListenableBuilder<({bool nearest, bool preparing})>(
+          valueListenable: uiState.standInOf(viewId),
+          builder: (context, standIn, _) {
+            if (!standIn.nearest && !standIn.preparing) {
+              return const SizedBox.shrink();
+            }
+            final t = ThemeScope.of(context).theme;
+            return Container(
+              key: const ValueKey('viewer-stand-in'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: t.surface2,
+                border: Border.all(color: t.textMuted),
+                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              ),
+              child: Text(
+                  standIn.preparing
+                      ? l10n.viewerPreparingEffectMark
+                      : l10n.viewerNearestFrameMark,
+                  style: t.small.copyWith(color: t.textMuted)),
             );
           },
         ),

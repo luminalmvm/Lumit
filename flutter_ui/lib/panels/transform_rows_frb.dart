@@ -15,9 +15,9 @@
 // committed together as one op.
 //
 // **What a drag costs.** One undo step, not one per tick. A tick stages the new
-// value locally and renders it through `renderFrameWithTransformPreview`, which
-// patches a clone of the document engine-side and never touches the document;
-// only the release commits. An animated property is not draggable at all —
+// value locally and stages the release's own write, which the picture and the
+// sound follow while the document is never touched; only the release commits.
+// An animated property is not draggable at all —
 // writing a static value over a curve would delete it — and says so instead.
 
 import 'dart:math' as math;
@@ -28,6 +28,7 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:provider/provider.dart';
 
 import '../l10n/engine_labels.dart';
@@ -37,7 +38,7 @@ import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart'
     show freshTransform, onSelection, transformRows;
 import '../state/comp_time.dart';
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../widgets/angle_dial.dart';
@@ -689,9 +690,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// preview renders the other ten properties as the document has them.
   BridgeTransform? _staged;
 
-  /// Bounded preview rate, holding rather than dropping the ticks in between,
-  /// so the pointer's last position always reaches the picture.
-  final PreviewThrottle _throttle = PreviewThrottle();
+  /// The swatch's and the expression box's staged edit, shown and heard on
+  /// each change and written once when it is picked or committed.
+  final StagedEdit _tick = StagedEdit();
+
+  ProjectReference get _project =>
+      ProjectReference(internalid: widget.layer.internalprojectId);
 
   /// A linked row's ratio of each other axis to x, taken once per gesture.
   /// Once, because re-reading it every tick would read the value the tick
@@ -744,7 +748,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   @override
   void dispose() {
-    _throttle.cancel();
+    _tick.cancel();
     // A drag cut short by the panel closing or the selection changing must not
     // leave the box frozen at a provisional value nothing will ever replace.
     // After the frame, not in it: dispose can run inside a build, and the
@@ -766,10 +770,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // panel last drew at.
     final playhead =
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
-    return ValueListenableBuilder<int>(
-      valueListenable: playhead,
-      builder: (context, frame, _) =>
-          _row(_staged ?? widget.transform, widget.group, frame),
+    final id = widget.layer.internallayerId;
+    return ListenableBuilder(
+      listenable: Listenable.merge(
+          [playhead, _ui.liveTransforms, _ui.gizmoTransforms]),
+      builder: (context, _) => _row(
+          _staged ??
+              _ui.liveTransforms.value[id] ??
+              _ui.gizmoTransforms.value[id] ??
+              widget.transform,
+          widget.group,
+          playhead.value),
     );
   }
 
@@ -1023,6 +1034,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           degrees: static_,
           onChanged: (v) => _live(axis.prop, v),
           onCommit: (v) => _commit(axis.prop, v),
+          onStage: (v) => _writeStatic(axis.prop, v),
           setExpression: () => _commitExpression(
               axis.prop,
               BridgeScalar.expression(
@@ -1044,6 +1056,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           onChangeLive: (v) => _live(axis.prop, v.toDouble(), partners, frame),
           onChangeEnd: (v) =>
               _commit(axis.prop, v.toDouble(), partners, frame),
+          onStage: (v) =>
+              _writeStatic(axis.prop, v.toDouble(), partners, frame),
           onDragCancel: () {
             _clearLive();
             _linkRatios.clear();
@@ -1074,14 +1088,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         };
       }
     }
-    // No live preview mid-drag: staging a keyframed transform through the
-    // static-preview path would lie about the curve. The release commits one
-    // op — the key at the playhead updated or planted.
+    // A keyed rotation previews the curve the release will write, as the
+    // other keyed rows do, and the release commits one op: the key at the
+    // playhead updated or planted.
     if (isRotation) {
       return TurnsAndDegreesField(
         keyName: '${widget.keyPrefix}-${axis.prop.name}',
         degrees: sampled,
+        onChanged: (v) => _liveKeyed(axis.prop, scalar, v, frame, partners),
         onCommit: (v) => _commitKeyed(axis.prop, scalar, v, frame, partners,
+            _keyMates(group, axis)),
+        onStage: (v) => _writeKeyed(axis.prop, scalar, v, frame, partners,
             _keyMates(group, axis)),
       );
     }
@@ -1098,6 +1115,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         onCommit: (v) => _commitKeyed(axis.prop, scalar, v, frame, partners,
             _keyMates(group, axis)),
         onLive: (v) => _liveKeyed(axis.prop, scalar, v, frame, partners),
+        onStage: (v) => _writeKeyed(axis.prop, scalar, v, frame, partners,
+            _keyMates(group, axis)),
         onStart: () => _keyOnDragStart(
             axis.prop, scalar, sampled, frame, _keyMates(group, axis)),
       ),
@@ -1136,20 +1155,19 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           for (final (i, v) in values(p).indexed) {
             staged = writeScalar(staged, group.axes[i].prop, v);
           }
-          final ui = _ui;
-          _throttle.request(() => widget.comp.renderFrameWithTransformPreview(
-                frame: ui.playheadFrame.value,
-                scale: ui.viewerScale,
-                layer: widget.layer,
-                transform: staged,
-              ));
+          _tick.tick(
+              _project,
+              () => widget.layer.setTransforms(
+                    props: [for (final axis in group.axes) axis.prop],
+                    values: [for (final a in group.axes) read(staged, a.prop)],
+                  ));
         },
         onPicked: (p) {
-          _throttle.cancel();
           widget.layer.setTransforms(
             props: [for (final axis in group.axes) axis.prop],
             values: values(p),
           );
+          _tick.cancel();
           widget.onChanged();
         },
       ),
@@ -1243,13 +1261,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // curve — so this changes nothing on screen yet; it is published because
     // the contract is "what the drag is doing", not "what the box can use".
     _publishLive(staged);
-    final ui = _ui;
-    _throttle.request(() => widget.comp.renderFrameWithTransformPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: widget.layer,
-          transform: staged,
-        ));
   }
 
   /// Write `value` into the animated property's key at `frame` (or plant one
@@ -1261,9 +1272,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       [List<BridgeTransformProp> mates = const []]) {
     // The write is the last word: a held preview tick after it would put the
     // provisional picture back, and the graph reads the document again.
-    _throttle.cancel();
     _clearLive();
     rowValueDrag.value = null;
+    _writeKeyed(prop, scalar, value, frame, partners, mates);
+    _tick.cancel();
+    _linkRatios.clear();
+    widget.onChanged();
+  }
+
+  void _writeKeyed(BridgeTransformProp prop, BridgeScalar scalar, double value,
+      int frame, List<BridgeTransformProp> partners,
+      [List<BridgeTransformProp> mates = const []]) {
     final written = scalarWithValueAt(scalar, value, widget.comp, frame);
     final (mateProps, mateValues) = _mateKeys(mates, frame);
     if (mateProps.isNotEmpty) {
@@ -1282,8 +1301,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               _linked(prop, partner, value, frame), widget.comp, frame),
       ]);
     }
-    _linkRatios.clear();
-    widget.onChanged();
   }
 
   void _live(BridgeTransformProp prop, double value,
@@ -1296,38 +1313,30 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // The wireframe follows the picture: both are drawn from this value until
     // the drag is let go.
     _publishLive(staged);
-
-    final ui = _ui;
-    _throttle.request(() => widget.comp.renderFrameWithTransformPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: widget.layer,
-          transform: _staged ?? staged,
-        ));
   }
 
   void _liveExpression(BridgeTransformProp prop, BridgeScalar value) {
     final staged = writeScalar(_staged ?? widget.transform, prop, value);
     setState(() => _staged = staged);
     _publishLive(staged);
-
-    final ui = _ui;
-    _throttle.request(() => widget.comp.renderFrameWithTransformPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: widget.layer,
-          transform: _staged ?? staged,
-        ));
+    _tick.tick(_project,
+        () => widget.layer.setTransform(prop: prop, value: value));
   }
 
   /// Release, or a typed value: one op for the one property that changed — or,
   /// on a linked row, one batch for the pair, which is still one step.
   void _commit(BridgeTransformProp prop, double value,
       [List<BridgeTransformProp> partners = const [], int frame = 0]) {
-    // The commit is the last word on this gesture: a held preview tick after it
-    // would put the provisional picture back.
-    _throttle.cancel();
     _clearLive();
+    _writeStatic(prop, value, partners, frame);
+    _tick.cancel();
+    _linkRatios.clear();
+    setState(() => _staged = null);
+    widget.onChanged();
+  }
+
+  void _writeStatic(BridgeTransformProp prop, double value,
+      [List<BridgeTransformProp> partners = const [], int frame = 0]) {
     if (partners.isEmpty) {
       widget.layer.setTransform(prop: prop, value: BridgeScalar.static_(value));
     } else {
@@ -1340,9 +1349,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           BridgeScalar.static_(_linked(prop, partner, value, frame)),
       ]);
     }
-    _linkRatios.clear();
-    setState(() => _staged = null);
-    widget.onChanged();
   }
 
   /// The row's axis menu: tell the pair's axes apart, or put them back
@@ -1571,7 +1577,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                             props.first == BridgeTransformProp.scaleX
                         ? 10.0
                         : 50.0;
-                _throttle.cancel();
+                _tick.cancel();
                 _clearLive();
                 widget.layer.setTransforms(props: props, values: [
                   for (final (i, p) in props.indexed)
@@ -1672,7 +1678,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       layer: widget.layer.internallayerId,
       from: {for (final p in props) (widget.layer.internallayerId, p)},
       write: (text, language) {
-        _throttle.cancel();
+        _tick.cancel();
         _clearLive();
         noteSetExpression(select: false);
         widget.layer.setTransforms(props: props, values: [
@@ -1773,7 +1779,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     if (props.length == 1 && values == null) {
       return _commitExpression(props.single, value);
     }
-    _throttle.cancel();
+    _tick.cancel();
     _clearLive();
     widget.layer.setTransforms(
         props: props, values: values ?? [for (final _ in props) value]);
@@ -1782,11 +1788,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   }
 
   void _commitExpression(BridgeTransformProp prop, BridgeScalar value) {
-    // The commit is the last word on this gesture: a held preview tick after it
-    // would put the provisional picture back.
-    _throttle.cancel();
     _clearLive();
     widget.layer.setTransform(prop: prop, value: value);
+    _tick.cancel();
     setState(() => _staged = null);
     widget.onChanged();
   }

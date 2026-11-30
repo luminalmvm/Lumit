@@ -8,12 +8,18 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+arc-swap = "1"
 cpal = "0.15"
 lumit-media = { path = "../lumit-media" }
 parking_lot = "0.12"
 realfft = "3.5"
 thiserror = "2"
 web-time = "1"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.58"
+default-features = false
+features = ["Win32_Foundation", "Win32_System_Threading"]
 
 # The page's sound card (src/web.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]

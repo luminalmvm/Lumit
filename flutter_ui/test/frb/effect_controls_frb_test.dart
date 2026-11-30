@@ -205,7 +205,7 @@ void main() {
 
     /// **The drag regression.** A parameter could be typed into but not dragged:
     /// the panel held the stack of effect handles across the whole gesture, and
-    /// a `BridgeEffectInstance` passed to `renderFrameWithPreview` is *moved* —
+    /// a `BridgeEffectInstance` passed to a staged `setEffects` is *moved* —
     /// frb disposes the Dart side of it — so the first preview tick killed the
     /// handles and every tick after it threw `DroppableDisposedException`. What
     /// is staged now is the edit, not the handles.

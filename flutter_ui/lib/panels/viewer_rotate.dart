@@ -40,7 +40,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart'
     show sampledOrientation, sampledScalar, timeOfFrame;
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import '../state/tools.dart' show GizmoAxes, RotateSets;
 import '../widgets/controls.dart' show ThemeScope;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
@@ -193,11 +193,11 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
 
   bool _drivenRing = false;
 
-  final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _tick = StagedEdit();
 
   @override
   void dispose() {
-    _throttle.cancel();
+    _tick.cancel();
     // A drag interrupted by the panel going away must not leave the boxes
     // turned to an angle nothing is committing.
     widget.uiState.liveRotations.value = const {};
@@ -401,32 +401,11 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     widget.uiState.liveRotations.value = {
       for (final (box, degrees) in turned) box.id: degrees,
     };
-    if (turned.length != 1) return;
-    // One layer previews live, as everywhere else: the engine patches a single
-    // layer's transform into its clone of the document, so a set being turned
-    // shows on release. The boxes turn either way.
-    final (box, degrees) = turned.single;
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithTransformPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: box.layer,
-          transform: transformWith(box.layer.getTransform(), rotation: degrees),
-        );
-      } catch (_) {
-        // A preview is a courtesy; the turn still lands.
-      }
-    });
+    _tick.tick(Provider.of<LumitState>(context, listen: false).project,
+        () => _write(turned));
   }
 
-  void _onPanEnd() {
-    if (_rings != null) return _end3d();
-    final turned = _rotations();
-    _throttle.cancel();
-    // The document is about to hold the angle itself, so the in-flight one has
-    // to go — a stale entry here would keep the box turned past the commit.
-    widget.uiState.liveRotations.value = const {};
+  void _write(List<(LayerBox, double)> turned) {
     final frame = widget.uiState.playheadFrame.value;
     asOneUndoStep(
       turned.length > 1
@@ -449,6 +428,16 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
         }
       },
     );
+  }
+
+  void _onPanEnd() {
+    if (_rings != null) return _end3d();
+    final turned = _rotations();
+    // The document is about to hold the angle itself, so the in-flight one has
+    // to go — a stale entry here would keep the box turned past the commit.
+    widget.uiState.liveRotations.value = const {};
+    _write(turned);
+    _tick.cancel();
     setState(() {
       _from = null;
       _startRotations.clear();
@@ -586,28 +575,29 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
           orientation: orientation);
     }
     widget.uiState.liveTransforms.value = live;
-    if (live.length != 1) return;
-    final MapEntry(key: id, value: tf) = live.entries.single;
-    final layer = _start3d[id]!.$1.layer;
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithTransformPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: layer,
-          transform: tf,
-        );
-      } catch (_) {
-        // A preview is a courtesy; the turn still lands.
-      }
-    });
+    _tick.tick(Provider.of<LumitState>(context, listen: false).project,
+        () => _write3d(turned));
   }
 
   /// One op a layer for the values that changed, the lot as one undo step.
   /// A keyed value takes a key at the playhead, a still one stays still.
   void _end3d() {
-    final turned = _from == null || _pointer == _from ? const {} : _turns3d();
-    _throttle.cancel();
+    final Map<UuidValue, _Turn> turned =
+        _from == null || _pointer == _from ? const {} : _turns3d();
+    final landed = _write3d(turned);
+    _tick.cancel();
+    widget.uiState.liveTransforms.value = const {};
+    setState(() {
+      _from = null;
+      _rings = null;
+      _ring = null;
+      _start3d.clear();
+      _last3d.clear();
+    });
+    if (landed) widget.onChanged();
+  }
+
+  bool _write3d(Map<UuidValue, _Turn> turned) {
     final frame = widget.uiState.playheadFrame.value;
     var landed = false;
     asOneUndoStep(
@@ -645,15 +635,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
         }
       },
     );
-    widget.uiState.liveTransforms.value = const {};
-    setState(() {
-      _from = null;
-      _rings = null;
-      _ring = null;
-      _start3d.clear();
-      _last3d.clear();
-    });
-    if (landed) widget.onChanged();
+    return landed;
   }
 
   List<String> _readout() {

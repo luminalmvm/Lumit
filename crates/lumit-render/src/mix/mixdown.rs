@@ -141,10 +141,12 @@ pub(super) fn dry_run(
     job: &AudioJob,
     rate: u32,
     exact: bool,
+    cancel: &AtomicBool,
 ) -> Option<(i64, Vec<f32>)> {
     let Some(retimed) = &job.retime else {
         let (start_frame, src_start, len) = place(source, job, rate, true)?;
-        return Some((start_frame, source.read(src_start, len, exact)));
+        let samples = read_until(source, src_start, len, exact, cancel)?;
+        return Some((start_frame, samples));
     };
     read_retimed(
         retimed,
@@ -152,8 +154,35 @@ pub(super) fn dry_run(
         0.0,
         rate,
         || source.frames_exactly(),
-        |first, len| source.read(first, len, exact),
+        |first, len| read_until(source, first, len, exact, cancel).unwrap_or_default(),
+        cancel,
     )
+}
+
+fn read_until(
+    source: &Arc<Source>,
+    first: usize,
+    len: usize,
+    exact: bool,
+    cancel: &AtomicBool,
+) -> Option<Vec<f32>> {
+    let step = (source.rate() as usize).max(1) * lumit_audio::stream::BLOCK_SECONDS;
+    let mut out = Vec::with_capacity(len.min(1 << 24) * 2);
+    let mut at = first;
+    while at < first + len {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        let n = (step - at % step).min(first + len - at);
+        let got = source.read(at, n, exact);
+        let short = got.len() < n * 2;
+        out.extend_from_slice(&got);
+        if short {
+            break;
+        }
+        at += n;
+    }
+    Some(out)
 }
 
 /// Sound read through `retimed` over `span` of the mixed timeline: where it
@@ -166,6 +195,7 @@ pub(super) fn read_retimed(
     rate: u32,
     total: impl FnOnce() -> usize,
     read: impl FnOnce(usize, usize) -> Vec<f32>,
+    cancel: &AtomicBool,
 ) -> Option<(i64, Vec<f32>)> {
     let r = f64::from(rate);
     let start_frame = (span.0 * r).round() as i64;
@@ -206,10 +236,10 @@ pub(super) fn read_retimed(
         *p -= first as f64;
     }
     let samples = if retimed.pitch_follows_speed {
-        lumit_audio::speed::tape(&src, &table, frames)
+        lumit_audio::speed::tape(&src, &table, frames, cancel)
     } else {
-        lumit_audio::speed::keep_pitch(&src, &table, frames, rate)
-    };
+        lumit_audio::speed::keep_pitch(&src, &table, frames, rate, cancel)
+    }?;
     Some((start_frame, samples))
 }
 
@@ -236,7 +266,7 @@ pub(super) fn buses(
         .filter(|(_, (_, job))| in_a_bus(job))
         .take_while(|_| !cancel.load(std::sync::atomic::Ordering::Relaxed))
         .filter_map(|(index, (source, job))| {
-            let (start_frame, dry) = dry_run(source, job, rate, offline)?;
+            let (start_frame, dry) = dry_run(source, job, rate, offline, cancel)?;
             Some(
                 match job_bake(job, &dry, start_frame, rate, offline, cancel) {
                     Some((wet, latency)) => Member {

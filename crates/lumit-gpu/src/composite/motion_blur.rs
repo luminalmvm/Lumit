@@ -440,9 +440,10 @@ impl Compositor {
             .iter()
             .map(|t| crate::texture_bytes(t.format(), t.width(), t.height()))
             .sum();
-        let Ok(held) = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes) else {
+        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        if held.is_none() && !ctx.in_frame() {
             return;
-        };
+        }
         if let Ok(mut k) = self.mb_kept.lock() {
             *k = Some((scratch, held));
         }

@@ -42,6 +42,13 @@ pub(crate) struct Gate {
     refuse: AtomicBool,
     over: AtomicU64,
     last: std::sync::Mutex<Option<OverBudget>>,
+    asked: AtomicU64,
+    start: AtomicU64,
+    peak: AtomicU64,
+    excess: AtomicU64,
+    yields: AtomicU64,
+    yielded_at: AtomicU64,
+    wanted: AtomicU64,
 }
 
 impl crate::GpuContext {
@@ -88,5 +95,162 @@ impl crate::GpuContext {
     #[must_use]
     pub fn over_budget(&self) -> Option<OverBudget> {
         self.over_budget.last.lock().ok().and_then(|last| *last)
+    }
+}
+
+impl crate::GpuContext {
+    pub(crate) fn note_frame_asked(&self, estimate: u64) {
+        self.over_budget.asked.store(estimate, Ordering::Relaxed);
+    }
+
+    pub(crate) fn note_frame_start(&self) {
+        let allocated = self.allocator_bytes().map_or(0, |(allocated, _)| allocated);
+        self.over_budget.start.store(allocated, Ordering::Relaxed);
+        self.over_budget.peak.store(allocated, Ordering::Relaxed);
+    }
+
+    pub(crate) fn note_card(&self, allocated: u64) {
+        self.over_budget
+            .peak
+            .fetch_max(allocated, Ordering::Relaxed);
+    }
+
+    pub(crate) fn note_frame_end(&self) {
+        let Some((allocated, _)) = self.allocator_bytes() else {
+            return;
+        };
+        let gate = &self.over_budget;
+        let swing = gate
+            .peak
+            .fetch_max(allocated, Ordering::Relaxed)
+            .max(allocated)
+            .saturating_sub(gate.start.load(Ordering::Relaxed));
+        let asked = gate.asked.swap(0, Ordering::Relaxed);
+        gate.excess
+            .store(swing.saturating_sub(asked), Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn frame_excess(&self) -> u64 {
+        self.over_budget.excess.load(Ordering::Relaxed)
+    }
+}
+
+#[derive(Debug)]
+pub struct Yielded;
+
+const TURN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+const GIVE_BACK: std::time::Duration = std::time::Duration::from_millis(300);
+const YIELD_ONCE_MS: u64 = 1_000;
+
+fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
+    let start = START.get_or_init(web_time::Instant::now);
+    u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX / 2) + YIELD_ONCE_MS
+}
+
+impl crate::GpuContext {
+    pub fn wait_for_frame_room(&self, estimate: u64, stop: impl Fn() -> bool) -> bool {
+        self.wait_for_room(estimate, stop, || self.try_begin_frame(estimate).is_ok())
+    }
+
+    pub fn reserve_waiting(
+        &self,
+        bytes: u64,
+        stop: Option<fn() -> bool>,
+        may_yield: bool,
+    ) -> Result<Option<lumit_budget::Reservation>, Yielded> {
+        let tier = lumit_budget::Tier::Vram;
+        let mut held = self.ledger.try_reserve(tier, bytes);
+        let gives_way = may_yield && self.gives_way(bytes);
+        if held.is_none() && !self.yields_to_export() {
+            self.wait_for_room(
+                bytes,
+                || stop.is_some_and(|stop| stop()),
+                || {
+                    held = self.ledger.try_reserve(tier, bytes);
+                    held.is_some()
+                },
+            );
+        }
+        if held.is_none() && gives_way {
+            self.give_way(bytes);
+            return Err(Yielded);
+        }
+        Ok(held)
+    }
+
+    #[must_use]
+    pub fn gives_way(&self, bytes: u64) -> bool {
+        let tier = lumit_budget::Tier::Vram;
+        let floor = self
+            .ledger
+            .outside(tier)
+            .saturating_add(self.ledger.others(tier));
+        let last = self.over_budget.yielded_at.load(Ordering::Relaxed);
+        self.refuses_frames_over_budget()
+            && bytes <= self.ledger.budget(tier).saturating_sub(floor)
+            && last.saturating_add(YIELD_ONCE_MS) < now_ms()
+    }
+
+    pub fn give_way(&self, bytes: u64) {
+        self.over_budget
+            .yielded_at
+            .store(now_ms(), Ordering::Relaxed);
+        self.over_budget.wanted.fetch_max(bytes, Ordering::Relaxed);
+        self.note_yield();
+    }
+
+    #[must_use]
+    pub fn given_way(&self) -> u64 {
+        self.over_budget.wanted.swap(0, Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn yields_to_export(&self) -> bool {
+        self.refuses_frames_over_budget() && lumit_budget::process::exporting()
+    }
+
+    pub fn note_yield(&self) {
+        self.over_budget.yields.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn frames_yielded(&self) -> u64 {
+        self.over_budget.yields.load(Ordering::Relaxed)
+    }
+
+    fn wait_for_room(
+        &self,
+        estimate: u64,
+        stop: impl Fn() -> bool,
+        mut take: impl FnMut() -> bool,
+    ) -> bool {
+        let tier = lumit_budget::Tier::Vram;
+        if cfg!(target_arch = "wasm32") || estimate > self.ledger.budget(tier) {
+            return false;
+        }
+        let patient = !self.refuses_frames_over_budget();
+        let began = web_time::Instant::now();
+        let (mut moved, mut held) = (began, u64::MAX);
+        let mut room = false;
+        while !room && !stop() && began.elapsed() < TURN_WAIT {
+            let (others, drawing) = (self.ledger.others(tier), self.ledger.others_drawing());
+            if drawing || others < held {
+                moved = web_time::Instant::now();
+            }
+            held = others;
+            let could = patient
+                && moved.elapsed() < GIVE_BACK
+                && self.ledger.free(tier).saturating_add(others) >= estimate;
+            if !drawing && !could {
+                break;
+            }
+            self.ledger.want(tier, estimate);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            room = self.ledger.free(tier) >= estimate && take();
+        }
+        self.ledger.unwant(tier);
+        room
     }
 }

@@ -31,6 +31,7 @@ pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> 
                 return;
             }
         };
+        lumit_audio::hurry_this_thread(true);
         // The engine lives here for the session; each command is a plan swap
         // or an atomic store, or a start waiting a moment for its sound to
         // be ready — nothing that can block the realtime callback.
@@ -122,5 +123,68 @@ pub(super) fn spawn(work: impl FnOnce() + Send + 'static) {
             }
             false
         });
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Preparer {
+    work: std::sync::mpsc::SyncSender<Box<dyn FnOnce() + Send>>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    thread: std::thread::JoinHandle<()>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static PREPARER: std::sync::Mutex<Option<Preparer>> = std::sync::Mutex::new(None);
+
+pub(super) fn prepare(work: impl FnOnce() + Send + 'static) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut work: Box<dyn FnOnce() + Send> = Box::new(work);
+        let mut held = PREPARER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(p) = held.as_ref() {
+            match p.work.send(work) {
+                Ok(()) => return,
+                Err(back) => work = back.0,
+            }
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Box<dyn FnOnce() + Send>>(1);
+        let started = std::thread::Builder::new()
+            .name("lumit-audio-prepare".into())
+            .spawn(move || {
+                lumit_audio::hurry_this_thread(true);
+                while let Ok(work) = rx.recv() {
+                    work();
+                    lumit_audio::hurry_this_thread(true);
+                }
+            });
+        match started {
+            Ok(thread) => {
+                let _ = tx.send(work);
+                *held = Some(Preparer { work: tx, thread });
+            }
+            Err(_) => {
+                drop(held);
+                spawn(work);
+            }
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    spawn(work);
+}
+
+pub(super) fn stop(cancel: &std::sync::atomic::AtomicBool) {
+    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(windows)]
+    if let Ok(held) = PREPARER.lock() {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::System::Threading::{SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
+        if let Some(p) = held.as_ref() {
+            let handle = windows::Win32::Foundation::HANDLE(p.thread.as_raw_handle());
+            // SAFETY: the handle is the prepare thread's own, kept open by its
+            // JoinHandle for as long as the lock is held.
+            let _ = unsafe { SetThreadPriority(handle, THREAD_PRIORITY_ABOVE_NORMAL) };
+        }
     }
 }

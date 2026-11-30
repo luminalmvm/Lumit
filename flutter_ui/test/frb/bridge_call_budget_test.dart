@@ -45,9 +45,18 @@ class CountingHandler extends BaseHandler {
   final Map<String, int> calls = {};
   bool counting = false;
 
+  bool _armed = false;
+
   void _tick(String name) {
-    if (counting) calls[name] = (calls[name] ?? 0) + 1;
+    if (name.endsWith('stage_arm')) _armed = true;
+    final key = _armed && !name.contains('_stage_') ? 'staged:$name' : name;
+    if (name.endsWith('stage_disarm')) _armed = false;
+    if (counting) calls[key] = (calls[key] ?? 0) + 1;
   }
+
+  int get staged => calls.entries
+      .where((e) => e.key.startsWith('staged:') || e.key.contains('_stage_'))
+      .fold(0, (a, e) => a + e.value);
 
   int get total => calls.values.fold(0, (a, b) => a + b);
 
@@ -492,12 +501,12 @@ void main() {
       // ignore: avoid_print
       print(
           'HANDLE DRAG (playhead inside) $inside calls\n${counter.ranking()}');
-      // **N = 80** for the same sixty moves — the measured cost is 57, which
-      // is the throttle's rate over the drag's length rather than one bill per
-      // move. What must never come back is a count that scales with the
-      // moves: unthrottled, sixty of them cost two calls each and the total
-      // lands past 120.
-      expect(inside, lessThanOrEqualTo(80),
+      // **N = 100** for the same sixty moves — the measured cost is 88, three
+      // crossings a staged tick (arm, the write, disarm) at the throttle's
+      // rate rather than one bill per move. What must never come back is a
+      // count that scales with the moves: unthrottled, sixty of them cost
+      // three calls each and the total lands past 180.
+      expect(inside, lessThanOrEqualTo(100),
           reason: 'a handle drag previewed once per pointer move:\n'
               '${counter.ranking()}');
       expect(inside, greaterThan(away),
@@ -1344,15 +1353,13 @@ void main() {
           reason: 'the drag asked for the camera:\n${counter.ranking()}');
       expect(counter.calls['layer_reference_set_transforms'] ?? 0, 0,
           reason: 'the drag wrote before it was let go');
-      final previews = counter.calls[
-              'composition_reference_render_frame_with_transform_preview'] ??
-          0;
+      final previews = counter.calls['project_reference_stage_disarm'] ?? 0;
       expect(previews, inInclusiveRange(1, 20),
           reason: 'the drag previewed more than once a move:\n'
               '${counter.ranking()}');
       // Measured at nothing else: the stage rebuilds per move from what it
       // holds.
-      expect(counter.total - previews, lessThanOrEqualTo(1),
+      expect(counter.total - counter.staged, lessThanOrEqualTo(1),
           reason: 'the drag re-read the document:\n${counter.ranking()}');
 
       counter
@@ -1792,9 +1799,7 @@ void main() {
       // ignore: avoid_print
       print('POINT DRAG COST ${counter.total} calls\n${counter.ranking()}');
       expect(
-        counter.calls[
-                'composition_reference_render_frame_with_shape_preview'] ??
-            0,
+        counter.calls['project_reference_stage_disarm'] ?? 0,
         greaterThan(0),
         reason: 'the drag showed no picture until it was let go:\n'
             '${counter.ranking()}',
@@ -1804,11 +1809,11 @@ void main() {
         0,
         reason: 'a drag previews and commits once, on release',
       );
-      // Twenty movements, throttled: the preview and the transform it reads,
-      // not a request per pointer report.
+      // Twenty movements, throttled: each staged tick's four crossings,
+      // not a request per pointer report (measured 36).
       expect(
         counter.total,
-        lessThan(30),
+        lessThan(45),
         reason: 'a point drag asked the engine too often:\n'
             '${counter.ranking()}',
       );

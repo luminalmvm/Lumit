@@ -9,9 +9,9 @@
 // it is larger than the panel.
 //
 // **What the overlay does.** The selected layer gets a bounding box with a
-// centre handle. Dragging the handle moves the layer: the drag previews through
-// `renderFrameWithTransformPreview`, which patches a clone of the document
-// engine-side, and commits one `set_transform` pair on release. So dragging in
+// centre handle. Dragging the handle moves the layer: the drag stages the same
+// `set_transform` pair the release commits, shown and heard but never written,
+// and commits it once on release. So dragging in
 // the Viewer costs the same one undo step that dragging the number in Effect
 // controls does.
 //
@@ -67,6 +67,7 @@ import '../shell/welcome_frb.dart' show EmptyStageFrb;
 import '../state/audio_notices.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/playhead_drag.dart';
 import '../state/settings.dart';
 import '../state/timecode.dart';
 import '../state/viewer_views.dart';
@@ -494,6 +495,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
 
   @override
   void dispose() {
+    playheadDragged(false);
     _returnPicture();
     _unbind();
     _changes?.cancel();
@@ -1731,7 +1733,12 @@ class SourceStrip extends StatelessWidget {
           key: const ValueKey('footage-source-strip'),
           behavior: HitTestBehavior.opaque,
           onTapDown: (down) => seekTo(down.localPosition.dx),
-          onHorizontalDragUpdate: (drag) => seekTo(drag.localPosition.dx),
+          onHorizontalDragUpdate: (drag) {
+            playheadDragged(true);
+            seekTo(drag.localPosition.dx);
+          },
+          onHorizontalDragEnd: (_) => playheadDragged(false),
+          onHorizontalDragCancel: () => playheadDragged(false),
           onSecondaryTapUp: menu == null
               ? null
               : (up) => menu(up.globalPosition, near(up.localPosition.dx)),

@@ -42,6 +42,7 @@ import '../state/template_controls.dart' show ControlRow;
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart' show hsvToRgb;
 import '../widgets/controls.dart';
@@ -123,6 +124,7 @@ class _GradePanelFrbState extends State<GradePanelFrb>
   void dispose() {
     _changes?.cancel();
     _trackStop(quiet: true);
+    _beforeTick.cancel();
     _editor.clear();
     while (_touches > 0) {
       _touches--;

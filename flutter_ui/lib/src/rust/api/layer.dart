@@ -4962,8 +4962,8 @@ class LayerReference {
           that: this, effect: effect, enabled: enabled);
 
   /// Commit a staged effect stack — the mouse-up for a gesture Dart has been
-  /// editing through `BridgeEffectInstance::set_value` and previewing through
-  /// `CompositionReference::render_frame_with_preview`. The whole drag becomes
+  /// editing through `BridgeEffectInstance::set_value` and staging through
+  /// this same call between `ProjectReference::stage_arm` and its disarm. The whole drag becomes
   /// one undo step, which is the entire point of staging (docs/17 ABI v12).
   ///
   /// Only parameter *values* may cross this way: the staged stack must still

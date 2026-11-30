@@ -21,6 +21,7 @@
 //! shot, and silently bridging the hole would show the wrong picture at the
 //! wrong time without saying so.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -374,7 +375,29 @@ fn briefly_held<T: Clone>(
     answer
 }
 
-pub(crate) fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+type Stamp = Option<(u64, SystemTime)>;
+
+thread_local! {
+    static LENIENT: Cell<bool> = const { Cell::new(false) };
+    static SERVED: RefCell<Vec<(PathBuf, Stamp)>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn stamps_held<R>(held: bool, f: impl FnOnce() -> R) -> R {
+    LENIENT.with(|l| l.set(held));
+    let out = f();
+    LENIENT.with(|l| l.set(false));
+    out
+}
+
+#[must_use]
+pub fn stamps_moved() -> bool {
+    let served = SERVED.with(|s| std::mem::take(&mut *s.borrow_mut()));
+    served
+        .into_iter()
+        .any(|(path, was)| file_stamp(&path) != was)
+}
+
+pub(crate) fn file_stamp(path: &Path) -> Stamp {
     // A file the page holds has no length here, and never changes, but one
     // handed in after its project opened must not keep the answer from
     // before.
@@ -384,6 +407,14 @@ pub(crate) fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
     }
     type Held = Mutex<HashMap<PathBuf, (Instant, Option<(u64, SystemTime)>)>>;
     static HELD: LazyLock<Held> = LazyLock::new(Held::default);
+    if LENIENT.with(Cell::get) {
+        if let Some((at, answer)) = HELD.lock().ok().and_then(|h| h.get(path).cloned()) {
+            if at.elapsed() >= Duration::from_millis(500) {
+                SERVED.with(|s| s.borrow_mut().push((path.to_path_buf(), answer)));
+            }
+            return answer;
+        }
+    }
     briefly_held(&HELD, path, || {
         std::fs::metadata(path).ok().map(|meta| {
             (

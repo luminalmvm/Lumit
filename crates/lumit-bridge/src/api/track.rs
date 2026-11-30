@@ -729,7 +729,7 @@ fn press_frame(
 /// it — and they start at the pose captured here, which is that lane's nought.
 #[frb(sync)]
 pub fn add_solved_camera(tracked: LayerReference) -> Result<LayerReference, BridgeError> {
-    let layer = solved_camera_layer(&tracked.composition()?, tracked.layer_id);
+    let layer = solved_camera_layer(&*tracked.composition()?, tracked.layer_id);
     let id = layer.id;
     tracked.commit(lumit_core::ops::Op::AddLayer {
         comp: tracked.comp_id,
