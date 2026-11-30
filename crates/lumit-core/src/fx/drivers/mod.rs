@@ -74,8 +74,9 @@ pub mod walk;
 pub mod wiggle;
 
 mod arena_pool;
+use arena_pool::ArenaPool;
 
-const EVAL_BUDGET: u32 = 4096;
+const EVAL_BUDGET: u32 = 1 << 16;
 
 /// How deep the walk may recurse, so a very long chain cannot overflow the
 /// stack before the budget notices.
@@ -628,17 +629,6 @@ pub fn temporal_window(graph: &LayerGraph, lt: f64, context: Arc<ExpressionConte
     widest
 }
 
-#[derive(Default)]
-struct ArenaPool {
-    arenas: Vec<ResolvedStack>,
-    #[cfg(test)]
-    allocations: usize,
-    #[cfg(test)]
-    reuses: usize,
-    #[cfg(test)]
-    high_water: usize,
-}
-
 struct Eval<'a> {
     graph: &'a LayerGraph,
     context: Arc<ExpressionContext>,
@@ -743,11 +733,7 @@ impl Eval<'_> {
         }
     }
 
-    fn output(&self, node: Uuid, port: &str, t: f64, depth: u32) -> Option<Value> {
-        if depth >= MAX_DEPTH || self.budget.get() == 0 {
-            return None;
-        }
-        self.budget.set(self.budget.get() - 1);
+    fn computed(&self, node: Uuid, port: &str, t: f64, depth: u32) -> Option<Value> {
         let inst = self.graph.node(node)?;
         // Bypass (the `B` badge, §1.4) is the ordinary `enabled` flag: a
         // bypassed driver carries nothing, and every socket it fed falls back
@@ -2456,8 +2442,8 @@ mod tests {
             point: None,
             cloud: None,
         };
-        for _ in 0..64 {
-            assert!(ev.output(remap.id, "value", 0.0, 0).is_some());
+        for i in 0..64 {
+            assert!(ev.output(remap.id, "value", f64::from(i), 0).is_some());
         }
         let _: Option<()> = ev.with_arena(|_| None);
         let pool = ev.arenas.borrow();
