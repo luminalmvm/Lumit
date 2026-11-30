@@ -424,14 +424,14 @@ fn kick_prepare(st: &mut AudioState, comp: Uuid, doc: Arc<Document>) {
         // document, as the mix row does on every poll, stops nothing.
         if let Some((building, of, cancel)) = &st.build {
             if *building != comp || of.as_ptr() != Arc::as_ptr(&doc) {
-                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                engine::stop(cancel);
             }
         }
         st.pending_prepare = Some((comp, doc, seq));
         return;
     }
     st.worker_busy = true;
-    engine::spawn(move || run_prepare(comp, doc, seq));
+    engine::prepare(move || run_prepare(comp, doc, seq));
 }
 
 fn stop_build(st: &AudioState) {
