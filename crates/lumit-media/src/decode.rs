@@ -163,6 +163,14 @@ fn open_codec_ctx(
 ) -> Result<AVCodecContext, MediaError> {
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
+    if let Some(kind) = device {
+        hw::attach(codec, par, &mut ctx, kind);
+    }
+    let threads = if ctx.hw_device_ctx.is_null() {
+        thread_cap(par.width, par.height)
+    } else {
+        1
+    };
     // Library-default libav is SINGLE-threaded (unlike the ffmpeg CLI), so this
     // asks for threads: 0 for one a core, fewer where a frame is big enough
     // that a picture in flight per thread costs more than the speed is worth.
@@ -170,10 +178,7 @@ fn open_codec_ctx(
     // same pattern rsmpeg's own setters use.
     #[allow(unsafe_code)]
     unsafe {
-        ctx.deref_mut().thread_count = thread_cap(par.width, par.height);
-    }
-    if let Some(kind) = device {
-        hw::attach(codec, par, &mut ctx, kind);
+        ctx.deref_mut().thread_count = threads;
     }
     ctx.open(None)?;
     Ok(ctx)
