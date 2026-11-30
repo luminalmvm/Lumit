@@ -1983,9 +1983,40 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       return;
     }
     _clipTick.tick(Provider.of<LumitState>(context, listen: false).project, () {
-      if (edit != null) _writeClipEdit(track, edit);
+      if (edit != null) {
+        if (edit.clip == null) {
+          _standIn(track, edit);
+        } else {
+          _writeClipEdit(track, edit);
+        }
+      }
       if (fade != null) _writeFadeOnly(track, fade);
     });
+  }
+
+  void _standIn(AudioTrackRow track, AudioClipEdit edit) {
+    final comp = _ui?.selectedComp;
+    if (comp == null || edit.stretch) return;
+    final layer = track.entry.layer;
+    final info = track.entry.info;
+    final fps = _ui?.model.fps ?? 0;
+    switch (edit.grab) {
+      case BarGrab.move:
+        comp.slideLayers(
+            layerIds: [layer.internallayerId],
+            delta: edit.shift,
+            nudgeTicks: fps > 0 ? (edit.sub / fps * 48000).round() : 0);
+      case BarGrab.trimIn || BarGrab.trimOut:
+        final into = edit.grab == BarGrab.trimIn;
+        final from = info.inFrame.toInt() + (into ? edit.shift : 0);
+        final to = info.outFrame.toInt() + (into ? 0 : edit.shift);
+        if (to <= from) return;
+        layer.setSpan(
+            span: BridgeSpan(
+                inPoint: comp.timeOfFrame(frame: from),
+                outPoint: comp.timeOfFrame(frame: to),
+                startOffset: info.span.startOffset));
+    }
   }
 
   void _writeClipEdit(AudioTrackRow track, AudioClipEdit edit) {
