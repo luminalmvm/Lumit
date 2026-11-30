@@ -197,11 +197,11 @@ fn open_codec_ctx(
 /// gives 8K five threads.
 #[cfg(not(target_arch = "wasm32"))]
 fn thread_cap(width: i32, height: i32) -> i32 {
-    const BUDGET: i64 = 256 * 1024 * 1024;
+    let budget = hw::frames_in_flight();
     // NV12: the shape a hardware surface and an ordinary eight-bit software
     // frame both arrive in, twelve bits a pixel.
     let per_frame = i64::from(width.max(1)) * i64::from(height.max(1)) * 3 / 2;
-    let cap = BUDGET / per_frame.max(1);
+    let cap = budget / per_frame.max(1);
     // Sixteen is libav's own ceiling for automatic threading, so any cap at or
     // above it is already what asking for 0 gets.
     if cap >= 16 {

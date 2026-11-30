@@ -32,8 +32,8 @@ impl<'a> Reader<'a> {
     ) -> Self {
         Self {
             done,
+            decoders: OpenDecoders::on_card(ledger.clone()),
             ledger,
-            decoders: OpenDecoders::default(),
             read: HashSet::new(),
             source: None,
             index: None,

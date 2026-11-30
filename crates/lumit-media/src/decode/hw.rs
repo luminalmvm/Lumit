@@ -46,6 +46,46 @@ pub(super) fn attach(
     }
 }
 
+const POOL_SURFACES: u64 = 20;
+
+thread_local! {
+    static LEAN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(super) fn frames_in_flight() -> i64 {
+    if LEAN.get() {
+        64 << 20
+    } else {
+        256 << 20
+    }
+}
+
+impl VideoDecoder {
+    pub fn open_lean(
+        src: impl Into<crate::sequence::MediaSource>,
+        index: crate::index::FrameIndex,
+    ) -> Result<Self, MediaError> {
+        LEAN.set(true);
+        let opened = Self::open_with(src, index, false);
+        LEAN.set(false);
+        opened
+    }
+
+    #[must_use]
+    pub fn card_bytes(&self) -> u64 {
+        if self.decoder.hw_device_ctx.is_null() {
+            return 0;
+        }
+        let side = |v: i32| u64::try_from(v).unwrap_or(0);
+        let depth = if self.decoder.bits_per_raw_sample > 8 {
+            2
+        } else {
+            1
+        };
+        POOL_SURFACES * side(self.decoder.width) * side(self.decoder.height) * 3 / 2 * depth
+    }
+}
+
 /// A D3D11VA device of its own for each decoder.
 #[cfg(windows)]
 fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {

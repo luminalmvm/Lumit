@@ -419,6 +419,11 @@ impl Ledger {
     }
 
     #[must_use]
+    pub fn exports(&self) -> bool {
+        self.exports.load(Ordering::Acquire)
+    }
+
+    #[must_use]
     pub fn others_drawing(&self) -> bool {
         self.vram.shared() && process::drawing() > self.drawing.load(Ordering::Acquire)
     }

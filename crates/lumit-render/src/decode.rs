@@ -319,8 +319,9 @@ pub const MAX_OPEN_DECODERS: usize = 12;
 /// a decoder opened afresh hands back the same frame.
 #[derive(Default)]
 pub struct OpenDecoders {
-    open: HashMap<Uuid, (u64, lumit_media::decode::VideoDecoder)>,
+    open: HashMap<Uuid, (u64, on_card::Opened)>,
     frame: u64,
+    card: Option<std::sync::Arc<lumit_budget::Ledger>>,
 }
 
 impl OpenDecoders {
@@ -353,9 +354,7 @@ impl OpenDecoders {
         item: Uuid,
         source: &lumit_media::sequence::MediaSource,
     ) -> Result<&mut lumit_media::decode::VideoDecoder, lumit_media::MediaError> {
-        if !self.open.contains_key(&item) {
-            self.make_room();
-        }
+        on_card::before_open(self, item);
         let frame = self.frame;
         let slot = match self.open.entry(item) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
@@ -364,10 +363,7 @@ impl OpenDecoders {
                 // index this decoder opens with, so the first frame costs a
                 // read rather than a fresh packet scan of the file.
                 let index = crate::media_index::load_or_build_index(source)?;
-                e.insert((
-                    frame,
-                    lumit_media::decode::VideoDecoder::open(source, index)?,
-                ))
+                e.insert((frame, on_card::open(self.card.as_ref(), source, index)?))
             }
         };
         slot.0 = frame;
@@ -576,6 +572,7 @@ impl DecodePool {
             .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Ram);
         self.flow_cache
             .account_against(&ledger, lumit_budget::Tier::Ram);
+        self.decoders.card = Some(std::sync::Arc::clone(&ledger));
         self.ledger = Some(ledger);
     }
 
@@ -1665,6 +1662,7 @@ mod flow_store;
 mod held;
 mod neighbour_fields;
 mod neighbour_frames;
+pub(crate) mod on_card;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

@@ -24,6 +24,7 @@ impl HeadlessRenderer {
             }
             self.pool.let_go_of_flow();
             self.upload_pool.clear();
+            crate::decode::on_card::card_short();
         }
         gone as u64
     }
