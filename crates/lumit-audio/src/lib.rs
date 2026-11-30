@@ -436,11 +436,13 @@ impl AudioEngine {
         let racks = rack_thread::spawn(Arc::clone(&shared), device_rate)
             .map_err(|e| AudioError::Device(e.to_string()))?;
         let wake = racks.clone();
+        let mut mmcss = None;
 
         let stream = device
             .build_output_stream(
                 &config.config(),
                 move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    mmcss.get_or_insert_with(priority::pro_audio);
                     let stamp = info.timestamp();
                     if let Some(gap) = stamp.playback.duration_since(&stamp.callback) {
                         let frames = gap.as_secs_f64() * f64::from(device_rate);
