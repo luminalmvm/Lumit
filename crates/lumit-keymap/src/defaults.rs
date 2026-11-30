@@ -396,6 +396,8 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "=", "timeline.zoom.in"),
         row(Cut, "-", "timeline.zoom.out"),
         row(Cut, "\\", "timeline.zoom.fit"),
+        row(Cut, "ArrowLeft", "playback.frame.prev"),
+        row(Cut, "ArrowRight", "playback.frame.next"),
         row(Cut, "ArrowUp", "edit.point.prev"),
         row(Cut, "ArrowDown", "edit.point.next"),
         // --- Transcript panel ---
