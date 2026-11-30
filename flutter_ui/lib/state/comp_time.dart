@@ -170,6 +170,11 @@ double sampledScalar(BridgeScalar scalar, BridgeRational time) {
   return _scalarSamples[(scalar, time)] ?? 0;
 }
 
+void holdSample(BridgeScalar scalar, BridgeRational time, double value) {
+  if (_scalarSamples.length >= 8192) _scalarSamples.clear();
+  _scalarSamples[(scalar, time)] = value;
+}
+
 /// What the keyed Orientation [x], [y], [z] reads at [time], null when none
 /// of the three is keyed and each reads as it is. Between keys the three turn
 /// round together, as the render turns them, so it is asked of the engine in

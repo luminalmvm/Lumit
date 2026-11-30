@@ -39,6 +39,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/os_keys.dart';
 import '../state/keymap.dart';
+import '../state/comp_time.dart' show holdSample, timeOfFrame;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -1598,6 +1599,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (edits.isEmpty) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if (liveTransformOf(edits) case (final id, final transform)) {
+      final time = timeOfFrame(widget.comp, ui.playheadFrame.value);
+      for (final s in withLinkedPartners(edits).values) {
+        if (s is BridgeScalar_Keyframed) {
+          holdSample(s, time, evaluateScalar(s, rationalSeconds(time)));
+        }
+      }
       ui.liveTransforms.value = {id: transform};
       _publishedLive = true;
     }

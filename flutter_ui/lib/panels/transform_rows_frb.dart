@@ -770,10 +770,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // panel last drew at.
     final playhead =
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
-    return ValueListenableBuilder<int>(
-      valueListenable: playhead,
-      builder: (context, frame, _) =>
-          _row(_staged ?? widget.transform, widget.group, frame),
+    final id = widget.layer.internallayerId;
+    return ListenableBuilder(
+      listenable: Listenable.merge(
+          [playhead, _ui.liveTransforms, _ui.gizmoTransforms]),
+      builder: (context, _) => _row(
+          _staged ??
+              _ui.liveTransforms.value[id] ??
+              _ui.gizmoTransforms.value[id] ??
+              widget.transform,
+          widget.group,
+          playhead.value),
     );
   }
 

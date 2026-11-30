@@ -2809,6 +2809,9 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<Map<UuidValue, BridgeTransform>> liveTransforms =
       ValueNotifier(const {});
 
+  final ValueNotifier<Map<UuidValue, BridgeTransform>> gizmoTransforms =
+      ValueNotifier(const {});
+
   /// Forget layers that are no longer in the composition.
   ///
   /// **Why this is not merely tidy.** A selection is not only a highlight — it

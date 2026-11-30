@@ -57,6 +57,7 @@ import '../shell/theme_name_dialog.dart' show askThemeName;
 import 'timeline_captions_frb.dart' show typeCaptionAtPlayhead;
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'timeline_snap.dart' show snapSuspended;
+import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_anchor.dart';
 import 'viewer_gizmo_3d.dart';
 import 'viewer_layer_map.dart';
@@ -2243,6 +2244,19 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (!_staging) widget.onChanged();
   }
 
+  final Map<UuidValue, BridgeTransform> _echo = {};
+
+  void _echoWrite(LayerBox box, List<BridgeTransformProp> props,
+      List<BridgeScalar> values) {
+    final tf = box.transform;
+    if (!_staging || tf == null) return;
+    var next = _echo[box.id] ?? tf;
+    for (var i = 0; i < props.length; i++) {
+      next = writeScalar(next, props[i], values[i]);
+    }
+    _echo[box.id] = next;
+  }
+
   final DoubleTap _taps = DoubleTap();
 
   Handles3d? _set;
@@ -2349,6 +2363,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       widget.uiState.deleteClaim = _priorDeleteClaim;
     }
     _tick.cancel();
+    final echo = widget.uiState.gizmoTransforms;
+    if (echo.value.isNotEmpty) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => echo.value = const {});
+    }
     super.dispose();
   }
 
@@ -3723,18 +3742,18 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final tf = box.transform;
             final deep =
                 z != null && tf?.positionZ is! BridgeScalar_Expression;
-            box.layer.setTransforms(
-              props: [
-                BridgeTransformProp.positionX,
-                BridgeTransformProp.positionY,
-                if (deep) BridgeTransformProp.positionZ,
-              ],
-              values: [
-                keyed(tf?.positionX, x),
-                keyed(tf?.positionY, y),
-                if (deep) keyed(tf?.positionZ, z),
-              ],
-            );
+            final props = [
+              BridgeTransformProp.positionX,
+              BridgeTransformProp.positionY,
+              if (deep) BridgeTransformProp.positionZ,
+            ];
+            final values = [
+              keyed(tf?.positionX, x),
+              keyed(tf?.positionY, y),
+              if (deep) keyed(tf?.positionZ, z),
+            ];
+            box.layer.setTransforms(props: props, values: values);
+            _echoWrite(box, props, values);
             landed = true;
           } catch (_) {
           }
@@ -4009,6 +4028,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       } finally {
         _staging = false;
       }
+      if (_echo.isNotEmpty) {
+        widget.uiState.gizmoTransforms.value = Map.of(_echo);
+      }
     });
   }
 
@@ -4058,6 +4080,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
   void _onPanCancel() {
     _tick.cancel();
+    _echo.clear();
+    if (widget.uiState.gizmoTransforms.value.isNotEmpty) {
+      widget.uiState.gizmoTransforms.value = const {};
+    }
     if (_drag == _GizmoDrag.axis3d) {
       widget.uiState.liveTransforms.value = const {};
     }
@@ -4327,16 +4353,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     BridgeScalar keyed(BridgeScalar? was, double v) =>
         scalarWithValueAt(was ?? BridgeScalar.static_(v), v, widget.comp,
             widget.uiState.playheadFrame.value);
-    box.layer.setTransforms(
-      props: const [
-        BridgeTransformProp.scaleX,
-        BridgeTransformProp.scaleY,
-      ],
-      values: [
-        keyed(box.transform?.scaleX, scale.$1),
-        keyed(box.transform?.scaleY, scale.$2),
-      ],
-    );
+    const props = [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY];
+    final values = [
+      keyed(box.transform?.scaleX, scale.$1),
+      keyed(box.transform?.scaleY, scale.$2),
+    ];
+    box.layer.setTransforms(props: props, values: values);
+    _echoWrite(box, props, values);
     _changed();
   }
 
@@ -4365,13 +4388,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final box = _acting;
     final rotation = _rotationNow();
     if (box == null || rotation == null || _delta == Offset.zero) return;
-    box.layer.setTransform(
-        prop: BridgeTransformProp.rotation,
-        value: scalarWithValueAt(
-            box.transform?.rotation ?? BridgeScalar.static_(rotation),
-            rotation,
-            widget.comp,
-            widget.uiState.playheadFrame.value));
+    final value = scalarWithValueAt(
+        box.transform?.rotation ?? BridgeScalar.static_(rotation),
+        rotation,
+        widget.comp,
+        widget.uiState.playheadFrame.value);
+    box.layer.setTransform(prop: BridgeTransformProp.rotation, value: value);
+    _echoWrite(box, const [BridgeTransformProp.rotation], [value]);
     _changed();
   }
 
@@ -4394,8 +4417,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     try {
       // One op for all of it: half of this edit moves the picture, which is
       // the one thing panning behind promises not to do.
-      setPannedBehind(box, anchor,
+      final tf = setPannedBehind(box, anchor,
           comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+      if (_staging) _echo[box.id] = tf;
       _changed();
     } catch (_) {
     }
