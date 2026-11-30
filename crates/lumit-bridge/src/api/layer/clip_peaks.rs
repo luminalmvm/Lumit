@@ -51,6 +51,11 @@ impl LayerReference {
             if end <= start {
                 return Ok(BridgeAudioPeaks::empty());
             }
+            if !multiwave && clip.constant_speed().is_some() {
+                if let Some(peaks) = fine_clip_peaks(&sound, clip, start, end, buckets, stereo) {
+                    return Ok(peaks);
+                }
+            }
             let channels = stereo
                 .then(|| crate::peaks::channel_pyramids_for(&sound))
                 .flatten();
@@ -111,6 +116,82 @@ impl LayerReference {
             Ok(BridgeAudioPeaks::empty())
         }
     }
+}
+
+/// A short source window can be drawn from decoded samples even when the
+/// whole-file pyramid dropped its PCM. Bound the work independently of the
+/// file's length, and leave the wide views to the persistent pyramid.
+#[cfg(feature = "media")]
+fn fine_clip_peaks(
+    sound: &lumit_media::audio::SoundSource,
+    clip: &lumit_core::sequence::Clip,
+    start: f64,
+    end: f64,
+    buckets: usize,
+    stereo: bool,
+) -> Option<BridgeAudioPeaks> {
+    let rate = f64::from(crate::peaks::PEAK_RATE);
+    let at = clip.source_time(start) * rate;
+    let through = clip.source_time(end) * rate;
+    let step = (through - at) / buckets as f64;
+    let lo = at.min(through);
+    let hi = at.max(through);
+    if !lo.is_finite()
+        || !hi.is_finite()
+        || hi <= 0.0
+        || step == 0.0
+        || step.abs() >= 256.0
+        || hi - lo > 262_144.0
+    {
+        return None;
+    }
+    let first = lo.floor().max(0.0) as u64;
+    let frames = (hi.ceil() as u64).saturating_sub(first) as usize;
+    let mut reader = lumit_media::audio::SoundReader::open(sound, crate::peaks::PEAK_RATE).ok()?;
+    let (samples, _) = reader.read(first, frames, false).ok()?;
+    let channels = if stereo && samples.chunks_exact(2).any(|frame| frame[0] != frame[1]) {
+        2
+    } else {
+        1
+    };
+    let mut values = Vec::with_capacity(channels * buckets * 3);
+    for channel in 0..channels {
+        for bucket in 0..buckets {
+            let a = at + step * bucket as f64;
+            let b = a + step;
+            let from = (a.min(b).floor() - first as f64).max(0.0) as usize;
+            let to = ((a.max(b).ceil() - first as f64).max(0.0) as usize).min(samples.len() / 2);
+            let mut min = f32::INFINITY;
+            let mut max = f32::NEG_INFINITY;
+            let mut energy = 0.0;
+            for frame in from..to {
+                let v = if channels == 1 {
+                    (samples[frame * 2] + samples[frame * 2 + 1]) * 0.5
+                } else {
+                    samples[frame * 2 + channel]
+                };
+                min = min.min(v);
+                max = max.max(v);
+                energy += v * v;
+            }
+            if to > from {
+                values.extend_from_slice(&[min, max, (energy / (to - from) as f32).sqrt()]);
+            } else {
+                values.extend_from_slice(&[0.0; 3]);
+            }
+        }
+    }
+    Some(BridgeAudioPeaks {
+        duration_seconds: reader
+            .total()
+            .map_or_else(|| hi / rate, |total| total as f64 / rate),
+        start_seconds: start,
+        end_seconds: end,
+        bands: 1,
+        buckets: buckets as u32,
+        values,
+        channels: channels as u32,
+    })
 }
 
 /// The most frames per channel one sample query answers: a wave asks for

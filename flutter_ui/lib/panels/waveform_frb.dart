@@ -133,7 +133,7 @@ class WaveformRequest {
   }) {
     final span = endSeconds - startSeconds;
     if (!(span > 0) || !(secondsPerPixel > 0)) return null;
-    final wanted = math.max(secondsPerPixel, span / (maxPeakBuckets - 512));
+    final wanted = math.max(secondsPerPixel / 2, span / (maxPeakBuckets - 512));
     final step = math.pow(2, (math.log(wanted) / math.ln2).ceil()).toDouble();
     final block = step * 128;
     var start = (startSeconds / block).floor() * block - block;

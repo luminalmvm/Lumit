@@ -17,6 +17,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart' show SvgStringLoader, SvgTheme, vg;
 import 'package:lumit_flutter/main.dart';
@@ -1478,6 +1479,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _probeSound();
       _refreshPictures();
     });
+    SchedulerBinding.instance.ensureVisualUpdate();
   }
 
   /// Ask whether each uncut footage layer's file carries sound, once per
@@ -1608,6 +1610,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     clip: clip.id, startSeconds: a, endSeconds: b, stereo: true));
             return (peaks: wave, origin: origin);
           },
+          request: request,
         );
       }
     }
@@ -1744,6 +1747,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       frames: _laneFrames,
       pad: TimelineAxis.pad,
     ));
+    _queueRefresh();
   }
 
   /// Point the flight's anchor at the playhead: held where it is if it is on

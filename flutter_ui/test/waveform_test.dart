@@ -58,7 +58,7 @@ void main() {
             endSeconds: start + 8,
             secondsPerPixel: 0.01,
           )!;
-      expect(window(3), window(3.1));
+      expect(window(3.2), window(3.3));
       expect(window(3).startSeconds, lessThan(3));
       expect(window(3).endSeconds, greaterThan(11));
       final short = WaveformRequest.forCutView(
@@ -102,6 +102,35 @@ void main() {
     revised.complete(expected);
     await tester.pump();
     expect(cache['audio'], expected);
+  });
+
+  testWidgets('Cut restores the overview immediately after zooming out',
+      (tester) async {
+    final cache = CutWaveforms();
+    addTearDown(cache.dispose);
+    final overview = (
+      origin: 0.0,
+      peaks: peaks(start: 0, end: 10, bands: 1, values: loud(32)),
+    );
+    final detail = (
+      origin: 0.0,
+      peaks: peaks(start: 4, end: 5, bands: 1, values: loud(64)),
+    );
+    Future<void> show(String key, CutWaveform wave) async {
+      cache.want('audio', 'source', key, () async => wave);
+      cache.keep({'audio'});
+      await tester.pump();
+    }
+
+    await show('overview', overview);
+    await show('detail', detail);
+    expect(cache['audio'], detail);
+    cache.want('audio', 'source', 'overview', () async {
+      fail('A zoom out should reuse the previously rendered overview');
+    });
+    cache.keep({'audio'});
+    expect(cache['audio'], overview);
+    await tester.pump();
   });
 
   group('what a lane draws', () {
