@@ -222,6 +222,7 @@ Future<void> showCaptionLimitsPopover(
                 suffix: suffix == null ? null : ' $suffix',
                 zeroLabel: zero,
                 onChanged: onChanged,
+                onChangeLive: onChanged,
               ),
             ),
           );

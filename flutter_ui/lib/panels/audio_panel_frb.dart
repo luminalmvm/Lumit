@@ -1279,6 +1279,11 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                 fade: fade,
                 seconds: v.toDouble(),
                 shape: shape ?? BridgeFadeShape.ease),
+            onChangeLive: (v) => _writeFade(
+                rising: rising,
+                fade: fade,
+                seconds: v.toDouble(),
+                shape: shape ?? BridgeFadeShape.ease),
           ),
         ),
         const SizedBox(width: 6),

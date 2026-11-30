@@ -726,6 +726,16 @@ class VolumeBandState extends State<VolumeBand> {
       position: global,
       builder: (close) {
         var value = keys[index].value;
+        void take(num v) {
+          value = v.toDouble();
+          if (mounted) {
+            setState(() {
+              _timed = _span = false;
+              _drag = (index: index, value: value);
+            });
+          }
+        }
+
         return FloatSurface(
           width: 120,
           child: Padding(
@@ -740,15 +750,8 @@ class VolumeBandState extends State<VolumeBand> {
               signed: true,
               suffix: _pan ? null : l10n.unitSymbolDb,
               fill: t.surface0,
-              onChanged: (v) {
-                value = v.toDouble();
-                if (mounted) {
-                  setState(() {
-                    _timed = _span = false;
-                    _drag = (index: index, value: value);
-                  });
-                }
-              },
+              onChanged: take,
+              onChangeLive: take,
               onSubmitted: () => close(value),
             ),
           ),

@@ -1746,6 +1746,8 @@ class _FlowRow extends StatelessWidget {
             max: 100,
             onChanged: (v) =>
                 write(flowParamsWith(p, smoothness: v.toDouble())),
+            onChangeLive: (v) =>
+                write(flowParamsWith(p, smoothness: v.toDouble())),
           ),
         ),
       FlowRowKind.hudGuard => HouseCheckbox(

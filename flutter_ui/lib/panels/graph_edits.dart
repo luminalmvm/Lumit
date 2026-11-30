@@ -270,6 +270,21 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
 /// selection spanning several layers or a transform *and* an effect at once
 /// shows the rest on release, as it always did. That is what a gesture is in
 /// practice: one property of one layer.
+(UuidValue, BridgeTransform)? liveTransformOf(
+    Map<GraphChannel, BridgeScalar> edits) {
+  if (edits.isEmpty || edits.keys.first.prop == null) return null;
+  final all = withLinkedPartners(edits);
+  final entry = all.keys.first.entry;
+  final id = entry.layer.internallayerId;
+  var transform = entry.info.transform;
+  all.forEach((channel, next) {
+    final prop = channel.prop;
+    if (prop == null || channel.entry.layer.internallayerId != id) return;
+    transform = writeScalar(transform, prop, next);
+  });
+  return (id, transform);
+}
+
 void previewChannelEdits({
   required CompositionReference comp,
   required Map<GraphChannel, BridgeScalar> edits,

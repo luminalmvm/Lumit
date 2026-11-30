@@ -330,6 +330,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
                     decimals: _unitDecimals,
                     fill: t.surface0,
                     onChanged: (v) => set(v.toDouble() / _unitScale),
+                    onChangeLive: (v) => set(v.toDouble() / _unitScale),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -354,6 +355,8 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
                 fill: t.surface0,
                 onChanged: (v) => _setZoom(cameraZoomForAngle(
                     angleDeg: v.toDouble(), compW: widget.compWidth)),
+                onChangeLive: (v) => _setZoom(cameraZoomForAngle(
+                    angleDeg: v.toDouble(), compW: widget.compWidth)),
               ),
             ),
             const SizedBox(width: 6),
@@ -374,6 +377,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
               decimals: 0,
               fill: t.surface0,
               onChanged: (v) => setState(() => _pxPerMetre = v.toDouble()),
+              onChangeLive: (v) => setState(() => _pxPerMetre = v.toDouble()),
             ),
           ),
           const SizedBox(width: 6),
@@ -399,6 +403,10 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
                 _filmMm = v.toDouble();
                 _recompute();
               }),
+              onChangeLive: (v) => setState(() {
+                _filmMm = v.toDouble();
+                _recompute();
+              }),
             ),
           ),
           const SizedBox(width: 6),
@@ -421,6 +429,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
                 decimals: 2,
                 fill: t.surface0,
                 onChanged: (v) => _setFocal(v.toDouble()),
+                onChangeLive: (v) => _setFocal(v.toDouble()),
               ),
             ),
             const SizedBox(width: 6),
@@ -465,6 +474,8 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
             speed: 0.1,
             fill: t.surface0,
             onChanged: (v) => _setAperture(
+                cameraApertureForFStop(fStop: v.toDouble(), zoom: _zoom ?? 0)),
+            onChangeLive: (v) => _setAperture(
                 cameraApertureForFStop(fStop: v.toDouble(), zoom: _zoom ?? 0)),
           ),
         );

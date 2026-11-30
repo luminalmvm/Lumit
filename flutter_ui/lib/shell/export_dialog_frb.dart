@@ -1833,6 +1833,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                       max: 16384,
                       fill: t.surface0,
                       onChanged: (v) => _setResize(width: v.toInt()),
+                      onChangeLive: (v) => _setResize(width: v.toInt()),
                     )
                   : _well(t, '$_resizeWidth',
                       key: const ValueKey('export-resize-width'),
@@ -1853,6 +1854,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                       max: 16384,
                       fill: t.surface0,
                       onChanged: (v) => _setResize(height: v.toInt()),
+                      onChangeLive: (v) => _setResize(height: v.toInt()),
                     )
                   : _well(t, '$_resizeHeight',
                       key: const ValueKey('export-resize-height'),

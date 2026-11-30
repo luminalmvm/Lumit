@@ -630,10 +630,20 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   // this hears them all. The properties on show are in this person's hand
   // while one is under way, which the others in a shared project are told.
   // One that someone else is changing is not dragged.
+  bool _publishedLive = false;
+
   @override
   void setState(VoidCallback fn) {
     _shownMemo = null;
     super.setState(fn);
+    if (_publishedLive &&
+        _keyDrag == null &&
+        _boxDrag == null &&
+        _handleDrag == null) {
+      _publishedLive = false;
+      Provider.of<LumitUiState>(context, listen: false).liveTransforms.value =
+          const {};
+    }
     final rows = _keyDrag == null && _boxDrag == null && _handleDrag == null
         ? const <String>[]
         : {
@@ -656,6 +666,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.hScroll?.removeListener(_scrolled);
     _preview.cancel();
     _escape.dispose();
+    if (_publishedLive) {
+      final live = Provider.of<LumitUiState>(context, listen: false)
+          .liveTransforms;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => live.value = const {});
+    }
     super.dispose();
   }
 
@@ -1581,6 +1597,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   void _previewDrag(Map<GraphChannel, BridgeScalar> edits) {
     if (edits.isEmpty) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (liveTransformOf(edits) case (final id, final transform)) {
+      ui.liveTransforms.value = {id: transform};
+      _publishedLive = true;
+    }
     _preview.request(() => previewChannelEdits(
           comp: widget.comp,
           edits: edits,

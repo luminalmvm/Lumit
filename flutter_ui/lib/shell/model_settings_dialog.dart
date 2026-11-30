@@ -211,6 +211,7 @@ class _ModelSettingsBodyState extends State<_ModelSettingsBody> {
                               decimals: 1,
                               fill: t.surface0,
                               onChanged: (v) => _set(units: v.toDouble()),
+                              onChangeLive: (v) => _set(units: v.toDouble()),
                             ),
                           ),
                           const SizedBox(width: 6),

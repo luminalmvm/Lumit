@@ -108,6 +108,8 @@ class FlowRowsFrb extends StatelessWidget {
               max: 100,
               onChanged: (v) =>
                   write(flowParamsWith(p, smoothness: v.toDouble())),
+              onChangeLive: (v) =>
+                  write(flowParamsWith(p, smoothness: v.toDouble())),
             ),
           ),
         ),
@@ -428,6 +430,7 @@ class FlowRateControl extends StatelessWidget {
             // that would read as a mistake.
             suffix: shown < 0.5 ? '' : ' ${l10n.unitFps}',
             onChanged: (v) => onRate(v.toDouble()),
+            onChangeLive: (v) => onRate(v.toDouble()),
           ),
         ),
         SizedBox(width: gap),

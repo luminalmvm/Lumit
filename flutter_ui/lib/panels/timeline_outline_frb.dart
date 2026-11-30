@@ -595,6 +595,7 @@ class KeyReadoutRow extends StatelessWidget {
           max: 1000,
           decimals: 0,
           onChanged: set,
+          onChangeLive: set,
         ),
       );
 

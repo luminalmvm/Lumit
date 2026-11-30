@@ -1074,13 +1074,14 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         };
       }
     }
-    // No live preview mid-drag: staging a keyframed transform through the
-    // static-preview path would lie about the curve. The release commits one
-    // op — the key at the playhead updated or planted.
+    // A keyed rotation previews the curve the release will write, as the
+    // other keyed rows do, and the release commits one op: the key at the
+    // playhead updated or planted.
     if (isRotation) {
       return TurnsAndDegreesField(
         keyName: '${widget.keyPrefix}-${axis.prop.name}',
         degrees: sampled,
+        onChanged: (v) => _liveKeyed(axis.prop, scalar, v, frame, partners),
         onCommit: (v) => _commitKeyed(axis.prop, scalar, v, frame, partners,
             _keyMates(group, axis)),
       );

@@ -654,6 +654,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
               max: 16384,
               fill: t.surface0,
               onChanged: (v) => _setSize(width: v.toInt()),
+              onChangeLive: (v) => _setSize(width: v.toInt()),
             ),
           ),
           // The drawing's chain link between the two sides: the shape is kept
@@ -697,6 +698,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
               max: 16384,
               fill: t.surface0,
               onChanged: (v) => _setSize(height: v.toInt()),
+              onChangeLive: (v) => _setSize(height: v.toInt()),
             ),
           ),
           const SizedBox(width: 6),

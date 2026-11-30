@@ -212,6 +212,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             max: 2000,
             decimals: 1,
             onChanged: (v) => write(size: v.toDouble()),
+            onChangeLive: (v) => write(size: v.toDouble()),
           ),
         ),
       ),
@@ -267,6 +268,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                     max: 100000,
                     decimals: 1,
                     onChanged: (v) => write(
+                      pathOffset: BridgeScalar.static_(v.toDouble()),
+                    ),
+                    onChangeLive: (v) => write(
                       pathOffset: BridgeScalar.static_(v.toDouble()),
                     ),
                   ),
@@ -428,6 +432,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 min: 1,
                 max: 16384,
                 onChanged: (v) => write(width: v.toInt()),
+                onChangeLive: (v) => write(width: v.toInt()),
               ),
             )),
             const SizedBox(width: 6),
@@ -439,6 +444,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 min: 1,
                 max: 16384,
                 onChanged: (v) => write(height: v.toInt()),
+                onChangeLive: (v) => write(height: v.toInt()),
               ),
             )),
           ],

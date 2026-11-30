@@ -310,6 +310,8 @@ class _AnimatorSection extends StatelessWidget {
                   resetTo: 0,
                   onChanged: (v) =>
                       put(animatorWith(a, followOffset: v.toDouble())),
+                  onChangeLive: (v) =>
+                      put(animatorWith(a, followOffset: v.toDouble())),
                 ),
               ),
           // A linked animator reads the other's selectors, so its own are
@@ -435,6 +437,8 @@ class _AnimatorSection extends StatelessWidget {
             suffix: ' s',
             resetTo: 0,
             onChanged: (v) =>
+                putSelector(selectorWith(s, ease: v.toDouble())),
+            onChangeLive: (v) =>
                 putSelector(selectorWith(s, ease: v.toDouble())),
           ),
         ),
@@ -734,6 +738,7 @@ class _AnimatorSection extends StatelessWidget {
                     resetTo: resetTo * scale,
                     decimals: decimals,
                     onChanged: (v) => commit(i, v),
+                    onChangeLive: (v) => commit(i, v),
                   ),
                 ),
               ),

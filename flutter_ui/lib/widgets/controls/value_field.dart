@@ -241,10 +241,10 @@ class DragValueField extends StatefulWidget {
 
   final VoidCallback? onChangeStart;
 
-  /// Fired with the live value on every accumulated drag tick, in place of
-  /// [onChanged], when supplied (a live-preview fast path — see
-  /// [onChangeEnd]). Falls back to [onChanged] when null, so every existing
-  /// call site behaves exactly as before.
+  /// Fired with the live value on every accumulated drag tick, when
+  /// supplied (a live-preview fast path, see [onChangeEnd]). Without it the
+  /// field shows the dragged number itself and nothing is written until the
+  /// drag ends.
   final ValueChanged<num>? onChangeLive;
 
   /// Fired once, with the final value, when a drag ends (mouse-up). Falls
@@ -309,7 +309,7 @@ class _DragValueFieldState extends State<DragValueField>
   bool _dragging = false;
   double _dragAccum = 0;
 
-  /// The last value ticked this drag (via [onChangeLive]/[onChanged]), or
+  /// The last value ticked this drag (shown, or sent to [onChangeLive]), or
   /// null before the first tick / after a commit or cancel. Distinguishes "a
   /// released drag that ticked at least once" (commit the last value) from "a
   /// released drag that never crossed one [DragValueField.speed] increment"
@@ -775,8 +775,12 @@ class _DragValueFieldState extends State<DragValueField>
                 .clamp(widget.min, widget.max);
             _dragAccum = 0;
             _lastDragValue = next;
-            _edit(
-                false, () => (widget.onChangeLive ?? widget.onChanged)(next));
+            final live = widget.onChangeLive;
+            if (live == null) {
+              setState(() {});
+            } else {
+              _edit(false, () => live(next));
+            }
           }
         },
         onHorizontalDragEnd: (_) {
@@ -869,7 +873,9 @@ class _DragValueFieldState extends State<DragValueField>
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
               child: Text(
-                _format(widget.value),
+                _format(widget.onChangeLive == null
+                    ? _lastDragValue ?? widget.value
+                    : widget.value),
                 textAlign: TextAlign.right,
                 textDirection: TextDirection.ltr,
                 maxLines: 1,

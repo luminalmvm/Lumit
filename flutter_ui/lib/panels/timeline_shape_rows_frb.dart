@@ -1911,6 +1911,8 @@ class AnimatorLinkRow extends StatelessWidget {
             suffix: ' s',
             resetTo: 0,
             onChanged: (v) => _put(animatorWith(a, followOffset: v.toDouble())),
+            onChangeLive: (v) =>
+                _put(animatorWith(a, followOffset: v.toDouble())),
           )
         : BareDropdown<String?>(
             key: ValueKey<String>('tl-anim-$index-$name'),

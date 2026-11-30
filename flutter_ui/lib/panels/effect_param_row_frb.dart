@@ -1589,6 +1589,9 @@ class EffectParamRowFrb extends StatelessWidget {
                   v.toInt().clamp(0, 0xFFFFFFFF).toDouble(),
                   comp,
                   frame))),
+              onChangeLive: (v) => _setLive(BridgeEffectValue.seed(
+                  scalarWithValueAt(field0,
+                      v.toInt().clamp(0, 0xFFFFFFFF).toDouble(), comp, frame))),
             ),
           );
         }
@@ -2091,10 +2094,9 @@ class EffectParamRowFrb extends StatelessWidget {
       _set(BridgeEffectValue.float(next));
     }
 
-    final live = animated
-        ? null
-        : (double v) =>
-            _setLive(BridgeEffectValue.float(BridgeScalar.static_(v)));
+    void live(double v) => _setLive(BridgeEffectValue.float(animated
+        ? scalarWithValueAt(scalar, v, comp, frame)
+        : BridgeScalar.static_(v)));
     final setExpression = animated || currentLayer == null
         ? null
         : () => _set(BridgeEffectValue.float(BridgeScalar.expression(
@@ -2127,7 +2129,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 decimals: 1,
                 suffix: '°',
                 onChanged: (v) => write(v.toDouble()),
-                onChangeLive: live == null ? null : (v) => live(v.toDouble()),
+                onChangeLive: (v) => live(v.toDouble()),
                 onChangeEnd: (v) => write(v.toDouble()),
                 setExpression: setExpression,
               ),
