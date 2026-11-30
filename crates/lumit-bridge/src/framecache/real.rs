@@ -230,7 +230,13 @@ pub(crate) fn card_usage() -> Option<((u64, u64), (u64, u64))> {
             let others =
                 others::card_used_by_all((desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart))
                     .map_or(0, |all| all.saturating_sub(local.CurrentUsage));
-            let room = (desc.DedicatedVideoMemory as u64).saturating_sub(others);
+            let dedicated = desc.DedicatedVideoMemory as u64;
+            let room = if super::gpu::unified() {
+                dedicated.max(local.Budget)
+            } else {
+                dedicated
+            }
+            .saturating_sub(others);
             Some((
                 (local.CurrentUsage, local.Budget.min(room)),
                 (shared.CurrentUsage, shared.Budget),
