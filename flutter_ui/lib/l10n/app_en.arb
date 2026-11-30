@@ -8615,7 +8615,7 @@
   },
   "menuExportAs": "Export as",
   "@menuExportAs": {
-    "description": "File menu submenu after Export: every export format, each opening the export dialogue on that format, then Lottie or SVG and another computer."
+    "description": "File menu submenu after Export, holding Lottie or SVG and On another computer."
   },
   "menuExportRemote": "On another computer…",
   "@menuExportRemote": {

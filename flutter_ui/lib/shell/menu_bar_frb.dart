@@ -1272,10 +1272,6 @@ List<MenuSection> lumitMenus(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
                 action: 'file.export'),
             MenuEntry.submenu(l10n.menuExportAs, [
-              for (final (key, label) in exportFormats)
-                MenuEntry(label,
-                    comp == null ? null : () => exportFrb(context, format: key)),
-              MenuEntry.divider(),
               MenuEntry(l10n.menuExportVector,
                   comp == null ? null : () => showVectorExportFrb(context),
                   action: 'file.export.vector'),
@@ -2854,10 +2850,10 @@ Future<void> newCompositionFrb(BuildContext context, LumitState app) async {
   }
 }
 
-Future<void> exportFrb(BuildContext context, {String? format}) async {
+Future<void> exportFrb(BuildContext context) async {
   final comp = context.read<LumitUiState>().selectedComp;
   if (comp == null) return;
-  await showExportDialogFrb(context: context, comp: comp, format: format);
+  await showExportDialogFrb(context: context, comp: comp);
 }
 
 /// Export on another computer…: the export dialogue set to the computer last

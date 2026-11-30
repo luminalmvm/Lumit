@@ -271,7 +271,6 @@ Future<void> showExportDialogFrb({
   List<double>? region,
   int? queued,
   String? on,
-  String? format,
 }) {
   // The Viewer's region of interest, read here rather than inside the dialog:
   // the modal is an overlay, and what is above it in the tree is not what is
@@ -304,7 +303,6 @@ Future<void> showExportDialogFrb({
       region: roi,
       queued: queued,
       on: on,
-      format: format,
       onClose: () => close(null),
     ),
   );
@@ -329,7 +327,6 @@ class _ExportDialog extends StatefulWidget {
   /// Where it opens set to export: another computer's id, or `*` for any
   /// free one. Null for this computer.
   final String? on;
-  final String? format;
   final VoidCallback onClose;
 
   const _ExportDialog({
@@ -340,7 +337,6 @@ class _ExportDialog extends StatefulWidget {
     required this.region,
     this.queued,
     this.on,
-    this.format,
     required this.onClose,
   });
 
@@ -615,9 +611,8 @@ class _ExportDialogState extends State<_ExportDialog> {
     // The format is remembered separately from the preset: the same settings in
     // a different container is a thing people want, and applying the preset
     // first means an unset codec changes nothing.
-    final codec = widget.format ?? defaults.codec;
-    if (codec.isNotEmpty) {
-      final format = _formats.where((f) => f.key == codec).firstOrNull;
+    if (defaults.codec.isNotEmpty) {
+      final format = _formats.where((f) => f.key == defaults.codec).firstOrNull;
       if (format != null) _format = format;
     }
     // A comp with a loudness target is exported to it unless the preset says

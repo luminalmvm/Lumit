@@ -77,8 +77,5 @@ List<_Format> get _desktopFormats => [
           ExportOutputType.audioOnly),
     ];
 
-List<(String, String)> get exportFormats =>
-    [for (final f in _formats) (f.key, f.label)];
-
 String exportFormatLabel(String key) =>
     _formats.where((f) => f.key == key).firstOrNull?.label ?? key;
