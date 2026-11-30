@@ -369,7 +369,7 @@ pub struct FxEngine {
     /// lock is held across a dispatch, and dropped with the engine.
     kept: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>>,
     lens_blur: lens_blur_warm::LazyLensBlur,
-    lens_blur_bakes: bake_aside::Aside<lens_blur::LensBlurBakeData>,
+    lens_blur_bakes: bake_aside::Aside<lens_blur::Atlas>,
     lens_dirt: lens_dirt::LazyLensDirt,
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,

@@ -249,7 +249,7 @@ impl LensBlurFx {
         ctx: &GpuContext,
         key: u64,
         bake: &LensBlurBake,
-        aside: &super::bake_aside::Aside<LensBlurBakeData>,
+        aside: &super::bake_aside::Aside<Atlas>,
     ) -> Option<Arc<GpuBake>> {
         for (landed, data) in aside.take_landed() {
             let _ = self.upload(ctx, landed, &data);
@@ -266,20 +266,21 @@ impl LensBlurFx {
         if aside.refused(key) {
             return None;
         }
-        if aside.deferred() && aside.queued(key, bake, "lumit-lens-blur-bake") {
-            let previous = aside.stand_in()?;
+        let laid: super::bake_aside::Bake<Atlas> = {
+            let bake = Arc::clone(bake);
+            Arc::new(move || bake().and_then(Self::laid_out))
+        };
+        if aside.deferred() && aside.queued(key, &laid, "lumit-lens-blur-bake") {
+            aside.stand_in();
             let cache = self.cache.lock().ok()?;
-            return cache
-                .iter()
-                .find(|(k, _)| *k == previous)
-                .map(|(_, b)| b.clone());
+            return cache.last().map(|(_, b)| b.clone());
         }
-        let out = self.upload(ctx, key, &bake()?)?;
+        let out = self.upload(ctx, key, &laid()?)?;
         aside.drew(key);
         Some(out)
     }
 
-    fn upload(&self, ctx: &GpuContext, key: u64, data: &LensBlurBakeData) -> Option<Arc<GpuBake>> {
+    fn laid_out(mut data: LensBlurBakeData) -> Option<Atlas> {
         let slices = data.span_mm.len() as u32;
         let k = data.kernel_res;
         if slices == 0 || k == 0 || data.kernels.len() != (slices * k * k) as usize {
@@ -326,6 +327,18 @@ impl LensBlurFx {
                 .collect();
             (lw, lh, lk, mips) = (nw, nh, lk / 2, mips + 1);
         }
+        data.kernels = Vec::new();
+        Some(Atlas {
+            texels,
+            width: aw,
+            height: ah,
+            mips,
+            data,
+        })
+    }
+
+    fn upload(&self, ctx: &GpuContext, key: u64, a: &Atlas) -> Option<Arc<GpuBake>> {
+        let (data, aw, ah, mips) = (&a.data, a.width, a.height, a.mips);
         use wgpu::util::DeviceExt;
         let atlas = ctx.device.create_texture_with_data(
             &ctx.queue,
@@ -344,7 +357,7 @@ impl LensBlurFx {
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&texels),
+            bytemuck::cast_slice(&a.texels),
         );
         let spans = ctx
             .device
@@ -362,7 +375,7 @@ impl LensBlurFx {
             field_bins: data.field_bins,
             defocus_bins: data.defocus_bins,
             azimuth_bins: data.azimuth_bins,
-            kernel_res: k,
+            kernel_res: data.kernel_res,
         });
         if let Ok(mut cache) = self.cache.lock() {
             if cache.len() >= CACHE_CAP {
@@ -372,6 +385,14 @@ impl LensBlurFx {
         }
         Some(out)
     }
+}
+
+pub(super) struct Atlas {
+    texels: Vec<u16>,
+    width: u32,
+    height: u32,
+    mips: u32,
+    data: LensBlurBakeData,
 }
 
 pub(super) fn bind_layout(
