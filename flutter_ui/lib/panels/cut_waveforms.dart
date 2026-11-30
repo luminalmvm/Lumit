@@ -64,7 +64,10 @@ class CutWaveTile {
         data.values.length < data.channels * data.bands * n * 3) {
       return;
     }
-    double level(double v) => v.sign * math.sqrt(v.abs());
+    // A fourth-root amplitude scale reserves twelve percent of each side for
+    // a -72 dBFS signal. The scale is fixed across tiles and clips, so scroll
+    // and zoom never change the apparent level of a quiet recording.
+    double level(double v) => v.sign * math.sqrt(math.sqrt(v.abs()));
     for (var ch = 0; ch < data.channels; ch++) {
       final offset = ch * data.bands * n * 3;
       final peaks = Path();
@@ -248,7 +251,7 @@ class CutWaveforms extends ChangeNotifier {
       if (exactA != exactB) return exactA ? -1 : 1;
       return a.key.level.compareTo(b.key.level);
     });
-    final gain = math.pow(10, gainDb / 40).toDouble();
+    final gain = math.pow(10, gainDb / 80).toDouble();
     var gaps = [(start, end)];
     final outline = Paint()..color = ink.withValues(alpha: 0.65);
     final core = Paint()..color = ink;
@@ -266,9 +269,12 @@ class CutWaveforms extends ChangeNotifier {
         if (a > lo) remaining.add((lo, a));
         if (b < hi) remaining.add((b, hi));
         double x(double t) => box.left + (t - slip) / secondsPerPixel;
-        final h = box.height / tile.channels.length;
+        // A picture strip often has fewer than ten pixels per channel. Let
+        // both sides draw into one envelope there, preserving a peak on either.
+        final separate = box.height >= 36;
+        final h = separate ? box.height / tile.channels.length : box.height;
         for (var c = 0; c < tile.channels.length; c++) {
-          final top = box.top + c * h;
+          final top = box.top + (separate ? c * h : 0);
           canvas.save();
           canvas.clipRect(Rect.fromLTRB(x(a), top, x(b), top + h));
           canvas.translate(x(tile.start), top + h / 2);
