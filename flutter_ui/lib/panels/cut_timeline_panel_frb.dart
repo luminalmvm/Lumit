@@ -275,8 +275,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   ({PhysicalKeyboardKey key, CutTool tool, CutTool before, bool used})?
       _heldTool;
 
-  /// The zoom the fit key left, so pressing it again goes back there.
-  double? _zoomBeforeFit;
+  /// The frame at the viewport's left edge survives a resize while fitted.
+  ({double zoom, double leftFrame})? _viewBeforeFit;
 
   /// The picked clips by id. The panel's own: nothing about a picked clip is
   /// in the document. Delete takes them while this panel holds the keys.
@@ -790,7 +790,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (event is KeyRepeatEvent &&
         !action.startsWith('playback.') &&
         !action.startsWith('cut.nudge.') &&
-        !action.startsWith('timeline.zoom.') &&
+        action != 'timeline.zoom.in' &&
+        action != 'timeline.zoom.out' &&
         !action.startsWith('edit.point.')) {
       return true;
     }
@@ -893,21 +894,27 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         }
       // The zoom keys, as the Timeline answers them: `=` in and `-` out
       // about the playhead, `\` between the whole composition and wherever
-      // the zoom was before. They land at once, as the Timeline's do.
+      // the view was before. They land at once, as the Timeline's do.
       case 'timeline.zoom.in' || 'timeline.zoom.out':
-        _zoomBeforeFit = null;
+        _viewBeforeFit = null;
         _setZoom(
             zoomNudged(_zoomMotion.target,
                 inward: action == 'timeline.zoom.in', maxZoom: _maxZoom),
             fly: false);
       case 'timeline.zoom.fit':
-        final was = _zoomBeforeFit;
-        if (_zoomMotion.target > 1) {
-          _zoomBeforeFit = _zoomMotion.target;
+        final was = _viewBeforeFit;
+        if (_zoom > 1 || _zoomMotion.target > 1) {
+          final left = _hLane.hasClients ? _hLane.offset : 0.0;
+          _viewBeforeFit = (
+            zoom: _zoom > 1 ? _zoom : _zoomMotion.target,
+            leftFrame: _laneAxis.frameAtExact(left),
+          );
           _setZoom(1, fly: false);
-        } else {
-          _zoomBeforeFit = null;
-          _setZoom((was ?? 1).clamp(1.0, _maxZoom), fly: false);
+        } else if (was != null) {
+          _viewBeforeFit = null;
+          _zoomAnchorFrame = was.leftFrame;
+          _zoomAnchorViewportX = 0;
+          _zoomMotion.goTo(was.zoom, motion: MotionSpec.still);
         }
       case 'edit.point.prev' || 'edit.point.next':
         _toEditPoint(ui, before: action.endsWith('prev'));
