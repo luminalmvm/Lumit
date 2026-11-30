@@ -126,6 +126,7 @@ struct Plan {
     /// groups alone.
     init: wgpu::Buffer,
     staging: wgpu::Buffer,
+    _held: Option<lumit_budget::Reservation>,
     /// (bind group, w, h) per downsample dispatch, then per Sobel dispatch.
     pyramid_binds: Vec<(wgpu::BindGroup, usize, usize)>,
     grad_binds: Vec<(wgpu::BindGroup, usize, usize)>,
@@ -471,6 +472,7 @@ impl GpuFlow {
             .as_ref()
             .is_none_or(|p| p.w != w || p.h != h || p.set != *set)
         {
+            self.plan = None;
             self.plan = Some(self.build_plan(w, h, set)?);
         }
         Ok(())
@@ -648,6 +650,11 @@ impl GpuFlow {
             }
             dims.push(next);
         }
+        let levels_bytes: usize = dims.iter().map(|&(lw, lh)| lw * lh * 72).sum();
+        let np0 = patch_count(w) * patch_count(h);
+        let held = self
+            .ctx
+            .reserve_waiting((levels_bytes + w * h * 112 + np0 * 16) as u64);
         let buf = |label: &str, bytes: usize| {
             self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -704,7 +711,6 @@ impl GpuFlow {
                 params: pbuf,
             });
         }
-        let np0 = patch_count(w) * patch_count(h);
         let init = buf("dis-init", w * h * 16);
         let tmp = buf("dis-tmp", w * h * 16);
         let patch = buf("dis-patch", np0 * 16);
@@ -829,6 +835,7 @@ impl GpuFlow {
             levels,
             init,
             staging,
+            _held: held,
             pyramid_binds,
             grad_binds,
             dir_binds,

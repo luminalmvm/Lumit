@@ -138,6 +138,31 @@ const GIVE_BACK: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl crate::GpuContext {
     pub fn wait_for_frame_room(&self, estimate: u64, stop: impl Fn() -> bool) -> bool {
+        self.wait_for_room(estimate, stop, || self.try_begin_frame(estimate).is_ok())
+    }
+
+    pub fn reserve_waiting(&self, bytes: u64) -> Option<lumit_budget::Reservation> {
+        let tier = lumit_budget::Tier::Vram;
+        let mut held = self.ledger.try_reserve(tier, bytes);
+        if held.is_none() {
+            self.wait_for_room(
+                bytes,
+                || false,
+                || {
+                    held = self.ledger.try_reserve(tier, bytes);
+                    held.is_some()
+                },
+            );
+        }
+        held
+    }
+
+    fn wait_for_room(
+        &self,
+        estimate: u64,
+        stop: impl Fn() -> bool,
+        mut take: impl FnMut() -> bool,
+    ) -> bool {
         let tier = lumit_budget::Tier::Vram;
         if cfg!(target_arch = "wasm32") || estimate > self.ledger.budget(tier) {
             return false;
@@ -160,7 +185,7 @@ impl crate::GpuContext {
             }
             self.ledger.want(tier, estimate);
             std::thread::sleep(std::time::Duration::from_millis(1));
-            room = self.ledger.free(tier) >= estimate && self.try_begin_frame(estimate).is_ok();
+            room = self.ledger.free(tier) >= estimate && take();
         }
         self.ledger.unwant(tier);
         room

@@ -51,6 +51,7 @@ struct Buffers {
     out: wgpu::Buffer,
     staging: wgpu::Buffer,
     bind: wgpu::BindGroup,
+    _held: Option<lumit_budget::Reservation>,
 }
 
 pub struct GpuSynth {
@@ -183,6 +184,8 @@ impl GpuSynth {
                 .as_ref()
                 .is_none_or(|b| b.w != w || b.h != h || b.fw != fw || b.fh != fh);
             if stale {
+                *slot = None;
+                let held = self.ctx.reserve_waiting((n * 16 + fn_ * 64) as u64);
                 let storage = |label: &str, bytes: usize| {
                     dev.create_buffer(&wgpu::BufferDescriptor {
                         label: Some(label),
@@ -245,6 +248,7 @@ impl GpuSynth {
                     out,
                     staging,
                     bind,
+                    _held: held,
                 });
             }
         }

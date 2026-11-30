@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }
+lumit-budget = { path = "../lumit-budget" }
 lumit-gpu = { path = "../lumit-gpu" }
 pollster = "0.4"
 rayon = "1"
