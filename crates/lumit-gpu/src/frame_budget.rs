@@ -42,6 +42,10 @@ pub(crate) struct Gate {
     refuse: AtomicBool,
     over: AtomicU64,
     last: std::sync::Mutex<Option<OverBudget>>,
+    asked: AtomicU64,
+    start: AtomicU64,
+    peak: AtomicU64,
+    excess: AtomicU64,
 }
 
 impl crate::GpuContext {
@@ -88,5 +92,43 @@ impl crate::GpuContext {
     #[must_use]
     pub fn over_budget(&self) -> Option<OverBudget> {
         self.over_budget.last.lock().ok().and_then(|last| *last)
+    }
+}
+
+impl crate::GpuContext {
+    pub(crate) fn note_frame_asked(&self, estimate: u64) {
+        self.over_budget.asked.store(estimate, Ordering::Relaxed);
+    }
+
+    pub(crate) fn note_frame_start(&self) {
+        let allocated = self.allocator_bytes().map_or(0, |(allocated, _)| allocated);
+        self.over_budget.start.store(allocated, Ordering::Relaxed);
+        self.over_budget.peak.store(allocated, Ordering::Relaxed);
+    }
+
+    pub(crate) fn note_card(&self, allocated: u64) {
+        self.over_budget
+            .peak
+            .fetch_max(allocated, Ordering::Relaxed);
+    }
+
+    pub(crate) fn note_frame_end(&self) {
+        let Some((allocated, _)) = self.allocator_bytes() else {
+            return;
+        };
+        let gate = &self.over_budget;
+        let swing = gate
+            .peak
+            .fetch_max(allocated, Ordering::Relaxed)
+            .max(allocated)
+            .saturating_sub(gate.start.load(Ordering::Relaxed));
+        let asked = gate.asked.swap(0, Ordering::Relaxed);
+        gate.excess
+            .store(swing.saturating_sub(asked), Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn frame_excess(&self) -> u64 {
+        self.over_budget.excess.load(Ordering::Relaxed)
     }
 }

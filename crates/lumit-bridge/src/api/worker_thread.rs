@@ -3149,6 +3149,8 @@ fn build_viewer_renderer(
             renderer.unified_memory(),
         );
         renderer.set_memory_budgets(vram, ram);
+        renderer.ledger().join_process();
+        lumit_budget::process::set_process_budgets(vram, ram);
         crate::framecache::account::account_against(renderer.ledger());
         crate::framecache::size_to_machine(vram, ram, crate::api::system::free_memory_bytes());
     }

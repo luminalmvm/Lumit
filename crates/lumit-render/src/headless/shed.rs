@@ -22,6 +22,11 @@ impl HeadlessRenderer {
         gone as u64
     }
 
+    #[must_use]
+    pub fn frame_excess(&self) -> u64 {
+        self.gpu.frame_excess()
+    }
+
     pub fn shed_ram(&mut self) -> u64 {
         let before = self.pool.memory().0;
         self.pool.trim_under_pressure();

@@ -8,6 +8,7 @@ use web_time::Instant;
 
 const EVERY: Duration = Duration::from_millis(20);
 const HOLD: Duration = Duration::from_secs(10);
+const CARD_MARGIN: u64 = 160 << 20;
 
 #[derive(Default)]
 struct Held {
@@ -66,19 +67,27 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
             .saturating_sub(card.unwrap_or(0))
             .saturating_sub(FLOOR.load(Ordering::Relaxed));
         let ledger = renderer.ledger();
-        let ram = real
-            .ram
-            .follow(host.saturating_sub(ledger.used(Tier::Ram)), now);
+        let ram = real.ram.follow(
+            host.saturating_sub(ledger.used(Tier::Ram) + ledger.others(Tier::Ram)),
+            now,
+        );
         let vram = card.map(|card| {
-            real.vram
-                .follow(card.saturating_sub(ledger.used(Tier::Vram)), now)
+            real.vram.follow(
+                card.saturating_sub(ledger.used(Tier::Vram) + ledger.others(Tier::Vram))
+                    + renderer.frame_excess(),
+                now,
+            )
         });
         (ram, vram)
     };
     let ledger = std::sync::Arc::clone(renderer.ledger());
     let settle = |tier: Tier, outside: u64| {
         let budget = ledger.budget(tier);
-        ledger.set_outside(tier, outside.saturating_add(budget / 32));
+        let margin = match tier {
+            Tier::Vram => (budget / 32).max(CARD_MARGIN),
+            Tier::Ram => budget / 32,
+        };
+        ledger.set_outside(tier, outside.saturating_add(margin));
         let held = ledger.held(tier);
         (held > budget.saturating_mul(9) / 10)
             .then(|| held.saturating_sub(budget.saturating_mul(85) / 100))

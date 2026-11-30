@@ -54,10 +54,11 @@ impl crate::GpuContext {
 
     fn card_full(&self) -> bool {
         let budget = self.ledger.budget(lumit_budget::Tier::Vram);
-        budget > 0
-            && self
-                .allocator_bytes()
-                .is_some_and(|(allocated, _)| allocated > budget / 4 * 3)
+        let Some((allocated, _)) = self.allocator_bytes() else {
+            return false;
+        };
+        self.note_card(allocated);
+        budget > 0 && allocated > budget / 4 * 3
     }
 
     pub(crate) fn pace(&self, index: wgpu::SubmissionIndex) {

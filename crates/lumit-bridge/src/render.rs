@@ -147,6 +147,10 @@ pub(crate) fn with_ready<R>(
     let Slot::Ready(renderer) = &mut *guard else {
         return None;
     };
+    if let Some((vram, ram)) = lumit_budget::process::process_budgets() {
+        renderer.set_memory_budgets(vram, ram);
+        renderer.ledger().join_process();
+    }
     Some(f(renderer))
 }
 /// One small still of `comp` at `frame`, composited at `scale` — the picture a

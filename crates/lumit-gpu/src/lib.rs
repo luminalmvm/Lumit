@@ -971,6 +971,9 @@ impl GpuContext {
     /// recursive walk can call this at the top of each level without thinking
     /// about which level it is on.
     pub fn begin_frame(&self) {
+        if self.frame_depth.get() == 0 {
+            self.note_frame_start();
+        }
         self.frame_depth.set(self.frame_depth.get() + 1);
     }
 
@@ -1043,6 +1046,7 @@ impl GpuContext {
     /// was free.
     pub fn try_begin_frame(&self, estimate: u64) -> Result<(), lumit_budget::BudgetError> {
         if self.frame_depth.get() == 0 {
+            self.note_frame_asked(estimate);
             let held = self.ledger.reserve(lumit_budget::Tier::Vram, estimate)?;
             // Folded in rather than put in place: a texture made between two
             // frames (a source upload, a LUT bake) charged into this same
@@ -1168,6 +1172,7 @@ impl GpuContext {
         self.frame_depth.set(depth);
         if depth == 0 {
             self.flush();
+            self.note_frame_end();
             self.release_frame_memory();
             // The frame's last submission comes after every batch it paced.
             if let Ok(mut batches) = self.batches_in_flight.lock() {
@@ -3150,6 +3155,7 @@ impl ColourEngine {
                 depth_or_array_layers: 1,
             },
         );
+        ctx.submit(std::iter::empty());
         true
     }
 

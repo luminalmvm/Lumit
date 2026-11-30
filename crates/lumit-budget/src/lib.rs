@@ -54,6 +54,8 @@ use std::sync::Arc;
 
 use lumit_ingress::checked_raster_bytes;
 
+pub mod process;
+
 /// Which pool a reservation is against.
 ///
 /// Two, because they run out separately and for different reasons: video memory
@@ -225,16 +227,44 @@ struct Meter {
     peak: AtomicU64,
     denials: AtomicU64,
     outside: AtomicU64,
+    tier: Tier,
 }
 
+const SHARED: u64 = 1 << 63;
+
 impl Meter {
-    fn new(budget: u64) -> Self {
+    fn new(budget: u64, tier: Tier) -> Self {
         Meter {
             budget: AtomicU64::new(budget),
             used: AtomicU64::new(0),
             peak: AtomicU64::new(0),
             denials: AtomicU64::new(0),
             outside: AtomicU64::new(0),
+            tier,
+        }
+    }
+
+    fn shared(&self) -> bool {
+        self.used.load(Ordering::Relaxed) & SHARED != 0
+    }
+
+    fn bytes(&self) -> u64 {
+        self.used.load(Ordering::Relaxed) & !SHARED
+    }
+
+    fn outside_now(&self) -> u64 {
+        if self.shared() {
+            process::outside(self.tier)
+        } else {
+            self.outside.load(Ordering::Relaxed)
+        }
+    }
+
+    fn others(&self, own: u64) -> u64 {
+        if self.shared() {
+            process::used(self.tier).saturating_sub(own)
+        } else {
+            0
         }
     }
 
@@ -248,26 +278,35 @@ impl Meter {
         let budget = self
             .budget
             .load(Ordering::Relaxed)
-            .saturating_sub(self.outside.load(Ordering::Relaxed));
-        let mut used = self.used.load(Ordering::Relaxed);
+            .saturating_sub(self.outside_now());
+        let mut word = self.used.load(Ordering::Relaxed);
         loop {
-            let Some(next) = used.checked_add(bytes) else {
+            let used = word & !SHARED;
+            let held = used.saturating_add(self.others(used));
+            let fits = used.checked_add(bytes).filter(|next| *next < SHARED);
+            let fits = fits.filter(|_| held.saturating_add(bytes) <= budget);
+            let Some(next) = fits else {
                 self.denials.fetch_add(1, Ordering::Relaxed);
-                return Err((bytes, budget.saturating_sub(used)));
+                return Err((bytes, budget.saturating_sub(held)));
             };
-            if next > budget {
-                self.denials.fetch_add(1, Ordering::Relaxed);
-                return Err((bytes, budget.saturating_sub(used)));
+            if word & SHARED != 0 {
+                if let Err(held) = process::try_add(self.tier, bytes, budget) {
+                    self.denials.fetch_add(1, Ordering::Relaxed);
+                    return Err((bytes, budget.saturating_sub(held)));
+                }
+                let used = self.used.fetch_add(bytes, Ordering::AcqRel) & !SHARED;
+                self.peak.fetch_max(used + bytes, Ordering::Relaxed);
+                return Ok(());
             }
             match self
                 .used
-                .compare_exchange_weak(used, next, Ordering::AcqRel, Ordering::Relaxed)
+                .compare_exchange_weak(word, next, Ordering::AcqRel, Ordering::Relaxed)
             {
                 Ok(_) => {
                     self.peak.fetch_max(next, Ordering::Relaxed);
                     return Ok(());
                 }
-                Err(actual) => used = actual,
+                Err(actual) => word = actual,
             }
         }
     }
@@ -277,15 +316,20 @@ impl Meter {
         // make the ledger claim a negative amount is held, and a ledger that
         // reads below zero is worse than one that reads slightly high — the
         // first grants memory that is gone, the second only refuses early.
-        let mut used = self.used.load(Ordering::Relaxed);
+        let mut word = self.used.load(Ordering::Relaxed);
         loop {
-            let next = used.saturating_sub(bytes);
+            let next = (word & SHARED) | (word & !SHARED).saturating_sub(bytes);
             match self
                 .used
-                .compare_exchange_weak(used, next, Ordering::AcqRel, Ordering::Relaxed)
+                .compare_exchange_weak(word, next, Ordering::AcqRel, Ordering::Relaxed)
             {
-                Ok(_) => return,
-                Err(actual) => used = actual,
+                Ok(_) => {
+                    if word & SHARED != 0 {
+                        process::sub(self.tier, word - next);
+                    }
+                    return;
+                }
+                Err(actual) => word = actual,
             }
         }
     }
@@ -301,8 +345,8 @@ pub struct Ledger {
 impl Default for Ledger {
     fn default() -> Self {
         Ledger {
-            vram: Meter::new(DEFAULT_VRAM_BUDGET),
-            ram: Meter::new(DEFAULT_RAM_BUDGET),
+            vram: Meter::new(DEFAULT_VRAM_BUDGET, Tier::Vram),
+            ram: Meter::new(DEFAULT_RAM_BUDGET, Tier::Ram),
         }
     }
 }
@@ -316,9 +360,24 @@ impl Ledger {
     #[must_use]
     pub fn with_budgets(vram: u64, ram: u64) -> Arc<Self> {
         Arc::new(Ledger {
-            vram: Meter::new(vram),
-            ram: Meter::new(ram),
+            vram: Meter::new(vram, Tier::Vram),
+            ram: Meter::new(ram, Tier::Ram),
         })
+    }
+
+    pub fn join_process(&self) {
+        for meter in [&self.vram, &self.ram] {
+            let word = meter.used.fetch_or(SHARED, Ordering::AcqRel);
+            if word & SHARED == 0 {
+                process::add(meter.tier, word);
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn others(&self, tier: Tier) -> u64 {
+        let meter = self.meter(tier);
+        meter.others(meter.bytes())
     }
 
     fn meter(&self, tier: Tier) -> &Meter {
@@ -383,7 +442,7 @@ impl Ledger {
 
     #[must_use]
     pub fn used(&self, tier: Tier) -> u64 {
-        self.meter(tier).used.load(Ordering::Relaxed)
+        self.meter(tier).bytes()
     }
 
     #[must_use]
@@ -398,16 +457,22 @@ impl Ledger {
 
     #[must_use]
     pub fn outside(&self, tier: Tier) -> u64 {
-        self.meter(tier).outside.load(Ordering::Relaxed)
+        self.meter(tier).outside_now()
     }
 
     pub fn set_outside(&self, tier: Tier, bytes: u64) {
-        self.meter(tier).outside.store(bytes, Ordering::Relaxed);
+        let meter = self.meter(tier);
+        if meter.shared() {
+            process::set_outside(tier, bytes);
+        }
+        meter.outside.store(bytes, Ordering::Relaxed);
     }
 
     #[must_use]
     pub fn held(&self, tier: Tier) -> u64 {
-        self.used(tier).saturating_add(self.outside(tier))
+        self.used(tier)
+            .saturating_add(self.others(tier))
+            .saturating_add(self.outside(tier))
     }
 
     #[must_use]
@@ -438,9 +503,7 @@ impl Ledger {
 
     pub fn reset_statistics(&self) {
         for meter in [&self.vram, &self.ram] {
-            meter
-                .peak
-                .store(meter.used.load(Ordering::Relaxed), Ordering::Relaxed);
+            meter.peak.store(meter.bytes(), Ordering::Relaxed);
             meter.denials.store(0, Ordering::Relaxed);
         }
     }
@@ -605,6 +668,16 @@ impl Reservation {
         };
         self.ledger.meter(self.tier).give_back(giving_back);
         self.bytes = bytes;
+    }
+}
+
+impl Drop for Ledger {
+    fn drop(&mut self) {
+        for meter in [&self.vram, &self.ram] {
+            if meter.shared() {
+                process::sub(meter.tier, meter.bytes());
+            }
+        }
     }
 }
 
