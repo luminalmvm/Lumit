@@ -11,10 +11,11 @@ use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::markers::MarkerContext;
-use lumit_core::model::{Composition, Document, EffectInstance, Layer};
+use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
 use lumit_gpu::composite::Blend;
+use lumit_media::decode::PixelFormat;
 use uuid::Uuid;
 
 use crate::build::read_draw;
@@ -56,6 +57,55 @@ pub(crate) fn under(job: &CompJob) -> Option<&CompJob> {
         Cut::Moment(at, under) if *at == ACROSS => under.as_ref(),
         _ => None,
     })
+}
+
+pub(crate) fn dissolve(
+    rgba: &mut Arc<Vec<u8>>,
+    (width, height, format): (u32, u32, PixelFormat),
+    below: Option<&CompLayerPixels>,
+    gain: f64,
+) {
+    use lumit_core::pixels;
+    let below = below.filter(|p| p.format == format).and_then(|p| {
+        if (p.width, p.height) == (width, height) {
+            Some(Arc::clone(&p.rgba))
+        } else if format == PixelFormat::Srgb8 {
+            Some(Arc::new(pixels::letterbox_resize(
+                &p.rgba,
+                p.width,
+                p.height,
+                width,
+                height,
+                pixels::Resample::Fast,
+            )))
+        } else {
+            None
+        }
+    });
+    let below = below.as_ref().map(|p| p.as_slice());
+    let rgba = Arc::make_mut(rgba);
+    match format {
+        PixelFormat::Srgb8 => pixels::dissolve_rgba(rgba, below, gain),
+        PixelFormat::LinearF32 => pixels::dissolve_f32(rgba, below, gain),
+    }
+}
+
+pub(crate) fn source(layer: &Layer, lp: &CompLayerPixels, lt: f64) -> Option<Arc<Vec<u8>>> {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    let under = across(lp)?;
+    let Shown::Two { gain, .. } = lumit_core::sequence::shown_at(clips, lt) else {
+        return None;
+    };
+    let mut rgba = Arc::clone(&lp.rgba);
+    dissolve(
+        &mut rgba,
+        (lp.width, lp.height, lp.format),
+        Some(under),
+        gain,
+    );
+    Some(rgba)
 }
 
 fn across(lp: &CompLayerPixels) -> Option<&CompLayerPixels> {

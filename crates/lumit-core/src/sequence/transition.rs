@@ -817,6 +817,7 @@ pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Cl
     };
     incoming.drawn_transition().is_some()
         || !(layer.is_adjustment()
+            || layer.puppet.is_some()
             || reads_others(&layer.effects, layer.switches.fx)
             || reads_others(&outgoing.effects, outgoing.fx)
             || reads_others(&incoming.effects, incoming.fx))

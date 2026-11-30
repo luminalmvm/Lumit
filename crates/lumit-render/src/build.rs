@@ -1856,7 +1856,8 @@ fn comp_walk(
                     // viewport zoom, and sizing the layer by that made it
                     // scale with zoom (a small layer ballooned when zoomed in).
                     (
-                        own_shutter_average(layer, lp, lt),
+                        crate::overlap::source(layer, lp, lt)
+                            .unwrap_or_else(|| own_shutter_average(layer, lp, lt)),
                         lp.width,
                         lp.height,
                         (lp.natural_w as f32, lp.natural_h as f32),
