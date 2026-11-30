@@ -85,9 +85,29 @@ void main() {
       return gesture;
     }
 
+    testWidgets('a saved region can set the compositing work area', (tester) async {
+      final p = withComp();
+      final comp = p.comp;
+      final region = BridgeMarker(id: UuidValue.fromString(const Uuid().v4()),
+          time: comp.timeOfFrame(frame: 12), label: 'Line', isBeat: false, durationFrames: 20);
+      writeMarkers(comp, [region]);
+      await mount(tester, p);
+      await tester.tap(find.byKey(ValueKey('tl-marker-${region.id}')),
+          buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('region-loop')), findsOneWidget);
+      expect(find.byKey(const ValueKey('region-export')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('region-work-area')));
+      await tester.pumpAndSettle();
+      final work = comp.getWorkArea()!;
+      expect(comp.frameAtTime(time: work.inPoint), 12);
+      expect(comp.frameAtTime(time: work.outPoint), 32);
+    });
+
     testWidgets('a Cut ruler drag only catches after crossing a target',
         (tester) async {
       final p = withComp();
+      SnapTarget? caught;
       final axis = TimelineAxis(frames: 60, width: 660);
       await tester.pumpWidget(hostPanel(
         child: Align(
@@ -100,6 +120,7 @@ void main() {
               fps: 30,
               height: 40,
               latchPlayhead: true,
+              onPlayheadSnap: (target) => caught = target,
               snapTargets: const [SnapTarget(20, SnapKind.editPoint)],
               onSeek: (frame) => p.uiState.playheadFrame.value = frame,
             ),
@@ -111,7 +132,6 @@ void main() {
       ));
       final ruler = tester.getTopLeft(find.byKey(const ValueKey('tl-ruler')));
       Offset at(double frame) => ruler + Offset(axis.xOf(frame), 10);
-      final caught = find.byKey(const ValueKey('tl-ruler-snap-caught'));
       final gesture = await tester.startGesture(at(12),
           kind: PointerDeviceKind.mouse);
       await tester.pump(const Duration(milliseconds: 60));
@@ -119,15 +139,16 @@ void main() {
       await tester.pump();
       await gesture.moveTo(at(19.2));
       await tester.pump();
-      expect(caught, findsNothing);
+      expect(caught, isNull);
       expect(p.uiState.playheadFrame.value, 19);
       await gesture.moveTo(at(20.8));
       await tester.pump();
-      expect(caught, findsOneWidget);
+      expect(caught, const SnapTarget(20, SnapKind.editPoint));
+      expect(find.byKey(const ValueKey('tl-ruler-snap-caught')), findsNothing);
       expect(p.uiState.playheadFrame.value, 20);
       await gesture.moveTo(at(21.5));
       await tester.pump();
-      expect(caught, findsNothing);
+      expect(caught, isNull);
       expect(p.uiState.playheadFrame.value, 22);
       await gesture.up();
     });

@@ -302,12 +302,12 @@ List<SnapTarget> snapTargetsOf({
         ..add(SnapTarget(clip.endFrame.toDouble(), SnapKind.editPoint,
             clipId: clipId, layerId: layerId));
     }
-    final layerTargets = <SnapTarget>[]
-      ..add(SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn, layerId: layerId))
-      ..add(SnapTarget(info.outFrame.toDouble(), SnapKind.layerOut, layerId: layerId));
-    for (final m in info.markers) {
-      layerTargets.add(SnapTarget(m.frame.toDouble(), SnapKind.marker, layerId: layerId));
-    }
+    final layerTargets = [
+      SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn, layerId: layerId),
+      SnapTarget(info.outFrame.toDouble(), SnapKind.layerOut, layerId: layerId),
+      for (final m in info.markers)
+        SnapTarget(m.frame.toDouble(), SnapKind.marker, layerId: layerId),
+    ];
     out.insertAll(cutTargets ? out.length : beforeClips, layerTargets);
   }
   // One target per frame, however many lanes are keyed on it. A baked import
