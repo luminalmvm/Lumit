@@ -63,6 +63,7 @@ pub mod timewarp;
 pub mod turbiniu;
 pub mod utility;
 pub mod volumetric;
+mod warm;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -461,6 +462,7 @@ impl FxEngine {
             .ready()
             .is_some_and(lens_flare::LensFlareFx::bake_pending)
             || self.lens_blur_bakes.pending()
+            || self.warms().iter().any(|w| w.pending())
     }
 
     /// A number that moves whenever a flare bake is queued or lands.
@@ -485,6 +487,7 @@ impl FxEngine {
                     .generation
                     .load(std::sync::atomic::Ordering::Relaxed),
             )
+            .wrapping_add(self.warms().iter().map(|w| w.generation()).sum())
     }
 
     /// How many times a frame has drawn a lens flare with **other** optics
@@ -514,6 +517,7 @@ impl FxEngine {
                     .substitutions
                     .load(std::sync::atomic::Ordering::Relaxed),
             )
+            .wrapping_add(self.warms().iter().map(|w| w.substitutions()).sum())
     }
 
     /// Start making a lens's bake now, before any frame asks to draw it.
