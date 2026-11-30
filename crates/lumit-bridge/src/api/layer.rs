@@ -1187,6 +1187,8 @@ pub struct BridgeClip {
     /// The graphics template this clip is a copy of, and what the copy has
     /// set. `None` on every other clip.
     pub copy: Option<crate::api::template::copy::BridgeCopy>,
+    /// Explicit stream ordinals, or None for the media's default stream.
+    pub waveform_streams: Option<Vec<u32>>,
 }
 
 /// How long a clip's source runs, which is the one thing
@@ -1329,6 +1331,8 @@ fn bridge_clip(
         copy: crate::api::template::copy::clip_template_of(doc, clip).and_then(|comp| {
             crate::api::template::copy::bridge_copy(doc, comp, clip.inputs.as_ref())
         }),
+        waveform_streams: (!clip.audio_streams.places().is_empty())
+            .then(|| clip.audio_streams.places().to_vec()),
     }
 }
 
@@ -1524,6 +1528,8 @@ pub struct BridgeLayerInfo {
     pub light: Option<BridgeLightSettings>,
     /// A 3D layer's shadow settings, `None` where it has no Material options.
     pub material: Option<BridgeMaterialSettings>,
+    /// Explicit stream ordinals, or None for the media's default stream.
+    pub waveform_streams: Option<Vec<u32>>,
 }
 
 /// One marker on a layer's bar: the marker itself plus where it lands at the
@@ -1850,6 +1856,8 @@ pub(crate) fn read_layer_info(
         },
         material: (layer.switches.three_d && layer.can_adjust())
             .then(|| BridgeMaterialSettings::of(layer.transform.material.settings())),
+        waveform_streams: (!layer.audio_streams.places().is_empty())
+            .then(|| layer.audio_streams.places().to_vec()),
     }
 }
 

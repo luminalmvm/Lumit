@@ -33,6 +33,7 @@ import 'timeline_extras_frb.dart'
         clipWaveColours;
 import 'audio_timeline_clips_frb.dart'
     show audioClipGainY, audioClipHeader, clipGainWords, clipHolds;
+import 'cut_waveforms.dart';
 import 'waveform_frb.dart';
 
 const double cutClipInset = 2;
@@ -98,6 +99,7 @@ class CutTrackPainter extends CustomPainter {
   final ValueListenable<String?> overClip;
   final Map<String, ui.Image?> thumbs;
   final Map<String, BridgeAudioPeaks> peaks;
+  final CutWaveforms clipWaveforms;
 
   /// The clips on picture tracks that play something with no picture, by
   /// id. They draw as sound clips do.
@@ -139,6 +141,7 @@ class CutTrackPainter extends CustomPainter {
     required this.overClip,
     required this.thumbs,
     required this.peaks,
+    required this.clipWaveforms,
     required this.soundOnPicture,
     required this.compGlyph,
     required this.nameOf,
@@ -845,8 +848,8 @@ class CutTrackPainter extends CustomPainter {
     if (!track.entry.info.switches.audible || !clip.audible) {
       return 0;
     }
-    final summary = peaks[clip.id.toString()];
-    if (summary == null || summary.buckets == 0) return 0;
+    final summary = clipWaveforms[clip.id.toString()];
+    if (summary == null || summary.peaks.buckets == 0) return 0;
     if (box.height < audioClipHeader * 2) return 0;
     return (box.height * 0.4).roundToDouble();
   }
@@ -1004,7 +1007,7 @@ class CutTrackPainter extends CustomPainter {
       Canvas canvas, BridgeClip clip, Rect box, CutDrag? held, Color label,
       {bool header = true}) {
     if (clipHolds(clip)) return;
-    final summary = peaks[clip.id.toString()];
+    final summary = clipWaveforms[clip.id.toString()];
     if (summary == null || axis.perFrame <= 0 || fps <= 0) return;
     // A head being trimmed moves the box over a wave that stays put, and a
     // slip moves the wave under a box that stays put.
@@ -1014,7 +1017,7 @@ class CutTrackPainter extends CustomPainter {
         held.tool != CutTool.slip &&
         held.fade == null;
     final slip = mine && held.tool == CutTool.slip;
-    final origin = rationalSeconds(clip.placeStart) +
+    final origin = summary.origin +
         (trimIn || slip ? held.shift / fps : 0);
     // Drawn at the clip's own gain and the layer's, so a clip turned down
     // looks quieter. The line in hand counts before it is let go.
@@ -1022,7 +1025,7 @@ class CutTrackPainter extends CustomPainter {
     final db = live != null && live.clip == clip.id.toString()
         ? live.db
         : clip.gainDb;
-    _waveAt(canvas, summary, origin, box, label,
+    _waveAt(canvas, summary.peaks, origin, box, label,
         header: header, gainDb: db + track.entry.info.audioGainDb);
   }
 
@@ -1037,12 +1040,15 @@ class CutTrackPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(box.deflate(1));
     canvas.translate(box.left, box.top + top);
+    final left = hScroll.hasClients ? hScroll.offset - box.left : 0.0;
+    final right =
+        hScroll.hasClients ? left + hScroll.position.viewportDimension : box.width;
     WaveformPainter(
       peaks: summary,
       originSeconds: origin,
       secondsPerPixel: 1 / (axis.perFrame * fps),
-      left: 0,
-      right: box.width,
+      left: max(0, left),
+      right: min(box.width, right),
       colours: clipWaveColours(label, colours.lift),
       style: style,
       height: tall,

@@ -39952,6 +39952,7 @@ impl SseDecode for crate::api::layer::BridgeClip {
             <Option<crate::api::multicam::BridgeClipAngle>>::sse_decode(deserializer);
         let mut var_copy =
             <Option<crate::api::template::copy::BridgeCopy>>::sse_decode(deserializer);
+        let mut var_waveformStreams = <Option<Vec<u32>>>::sse_decode(deserializer);
         return crate::api::layer::BridgeClip {
             id: var_id,
             place_start: var_placeStart,
@@ -39986,6 +39987,7 @@ impl SseDecode for crate::api::layer::BridgeClip {
             end_exact: var_endExact,
             angle: var_angle,
             copy: var_copy,
+            waveform_streams: var_waveformStreams,
         };
     }
 }
@@ -43021,6 +43023,7 @@ impl SseDecode for crate::api::layer::BridgeLayerInfo {
             <Option<crate::api::layer::BridgeLightSettings>>::sse_decode(deserializer);
         let mut var_material =
             <Option<crate::api::layer::BridgeMaterialSettings>>::sse_decode(deserializer);
+        let mut var_waveformStreams = <Option<Vec<u32>>>::sse_decode(deserializer);
         return crate::api::layer::BridgeLayerInfo {
             name: var_name,
             kind: var_kind,
@@ -43071,6 +43074,7 @@ impl SseDecode for crate::api::layer::BridgeLayerInfo {
             camera: var_camera,
             light: var_light,
             material: var_material,
+            waveform_streams: var_waveformStreams,
         };
     }
 }
@@ -53031,6 +53035,17 @@ impl SseDecode for Option<Vec<f64>> {
     }
 }
 
+impl SseDecode for Option<Vec<u32>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<u32>>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<Vec<u8>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -56284,6 +56299,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeClip {
             self.end_exact.into_into_dart().into_dart(),
             self.angle.into_into_dart().into_dart(),
             self.copy.into_into_dart().into_dart(),
+            self.waveform_streams.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -60127,6 +60143,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeLayerInfo {
             self.camera.into_into_dart().into_dart(),
             self.light.into_into_dart().into_dart(),
             self.material.into_into_dart().into_dart(),
+            self.waveform_streams.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -68851,6 +68868,7 @@ impl SseEncode for crate::api::layer::BridgeClip {
         <f64>::sse_encode(self.end_exact, serializer);
         <Option<crate::api::multicam::BridgeClipAngle>>::sse_encode(self.angle, serializer);
         <Option<crate::api::template::copy::BridgeCopy>>::sse_encode(self.copy, serializer);
+        <Option<Vec<u32>>>::sse_encode(self.waveform_streams, serializer);
     }
 }
 
@@ -71075,6 +71093,7 @@ impl SseEncode for crate::api::layer::BridgeLayerInfo {
         <Option<crate::api::layer::BridgeCameraSettings>>::sse_encode(self.camera, serializer);
         <Option<crate::api::layer::BridgeLightSettings>>::sse_encode(self.light, serializer);
         <Option<crate::api::layer::BridgeMaterialSettings>>::sse_encode(self.material, serializer);
+        <Option<Vec<u32>>>::sse_encode(self.waveform_streams, serializer);
     }
 }
 
@@ -78721,6 +78740,16 @@ impl SseEncode for Option<Vec<f64>> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <Vec<f64>>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<Vec<u32>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<u32>>::sse_encode(value, serializer);
         }
     }
 }

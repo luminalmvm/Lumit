@@ -1,3 +1,4 @@
+import 'dart:async';
 
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -5,6 +6,7 @@ import 'dart:ui' show PointMode;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/cut_waveforms.dart';
 import 'package:lumit_flutter/panels/waveform_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -50,11 +52,56 @@ void main() {
       expect(closeDensity, greaterThan(wideDensity * 5));
     }));
 
+    test('Cut uses stable padded windows and bounds short clips', () {
+      WaveformRequest window(double start) => WaveformRequest.forCutView(
+            startSeconds: start,
+            endSeconds: start + 8,
+            secondsPerPixel: 0.01,
+          )!;
+      expect(window(3), window(3.1));
+      expect(window(3).startSeconds, lessThan(3));
+      expect(window(3).endSeconds, greaterThan(11));
+      final short = WaveformRequest.forCutView(
+        startSeconds: 0,
+        endSeconds: 0.05,
+        secondsPerPixel: 0.01,
+        durationSeconds: 0.05,
+      )!;
+      expect(short.startSeconds, 0);
+      expect(short.endSeconds, 0.05);
+      expect(short.buckets, lessThan(10));
+    });
+
     test('the bucket count never exceeds what the engine will give', () {
       final r = WaveformRequest.forView(
           startSeconds: 0, endSeconds: 1, pixels: 100000)!;
       expect(r.buckets, lessThanOrEqualTo(maxPeakBuckets));
     });
+  });
+
+  testWidgets('a stale Cut request cannot replace the edited waveform',
+      (tester) async {
+    final cache = CutWaveforms();
+    addTearDown(cache.dispose);
+    final old = Completer<CutWaveform>();
+    final revised = Completer<CutWaveform>();
+    CutWaveform wave(double gain) => (
+          origin: 0,
+          peaks: peaks(start: 0, end: 1, bands: 1, values: [-gain, gain, gain]),
+        );
+
+    cache.want('audio', 'original trim', 'viewport', () => old.future);
+    cache.keep({'audio'});
+    cache.want('audio', 'new trim', 'viewport', () => revised.future);
+    cache.keep({'audio'});
+
+    old.complete(wave(0.1));
+    await tester.pump();
+    expect(cache['audio'], isNull);
+    final expected = wave(0.9);
+    revised.complete(expected);
+    await tester.pump();
+    expect(cache['audio'], expected);
   });
 
   group('what a lane draws', () {
@@ -102,27 +149,24 @@ void main() {
       }
     });
 
-    test('waveform zoom makes quiet material taller without showing clipping',
-        () {
-      List<_Stroke> draw(int zoom) => strokes(
-            WaveformPainter(
-              peaks: peaks(
-                  start: 0, end: 1, bands: 1, values: [-0.25, 0.25, 0.1]),
-              originSeconds: 0,
-              secondsPerPixel: 1 / 32,
-              left: 0,
-              right: 32,
-              colours: colours,
-              full: const Color(0xffff0000),
-              style: WaveformStyle(amplitudeZoom: zoom),
-            ),
-            const Size(32, 32),
-          );
-      double height(List<_Stroke> lines) =>
-          lines.map((line) => (line.a.dy - line.b.dy).abs()).reduce(math.max);
-      final zoomed = draw(8);
-      expect(height(zoomed), greaterThan(height(draw(1))));
-      expect(zoomed.every((line) => sameHue(line.colour, colours.rest)), isTrue);
+    test('the Cut envelope preserves a transient between pixel centres', () {
+      final painter = WaveformPainter(
+        peaks: peaks(
+          start: 0,
+          end: 1,
+          bands: 1,
+          values: [0, 0.8, 0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        ),
+        originSeconds: 0,
+        secondsPerPixel: 0.5,
+        left: 0,
+        right: 2,
+        colours: colours,
+        style: const WaveformStyle(pixelEnvelope: true),
+      );
+      final lines = strokes(painter, const Size(2, 32));
+      expect(lines, isNotEmpty);
+      expect(lines.every((line) => line.a.dx == 0.5), isTrue);
     });
 
     /// The stack is drawn *through* the wave, not beside it: every band shares

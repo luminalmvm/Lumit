@@ -13971,17 +13971,6 @@
   "@vramTier": {
     "description": "Bottom strip: the name of the graphics-card cache tier, beside RAM and Disk. An abbreviation most languages keep."
   },
-  "cutWaveformZoom": "Waveform zoom",
-  "@cutWaveformZoom": {
-    "description": "Tooltip for the Cut timeline control that changes waveform height without changing audio gain."
-  },
-  "cutWaveformZoomValue": "Wave {zoom}×",
-  "@cutWaveformZoomValue": {
-    "description": "Cut waveform zoom menu value. Zoom is the display-only amplitude multiplier.",
-    "placeholders": {
-      "zoom": { "type": "int" }
-    }
-  },
   "workAreaClear": "Clear work area",
   "@workAreaClear": {
     "description": "Menu item: go back to previewing the whole composition."

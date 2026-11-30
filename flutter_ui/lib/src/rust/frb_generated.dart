@@ -38014,8 +38014,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeClip dco_decode_bridge_clip(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 33)
-      throw Exception('unexpected arr length: expect 33 but see ${arr.length}');
+    if (arr.length != 34)
+      throw Exception('unexpected arr length: expect 34 but see ${arr.length}');
     return BridgeClip(
       id: dco_decode_Uuid(arr[0]),
       placeStart: dco_decode_bridge_rational(arr[1]),
@@ -38050,6 +38050,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       endExact: dco_decode_f_64(arr[30]),
       angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[31]),
       copy: dco_decode_opt_box_autoadd_bridge_copy(arr[32]),
+      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[33]),
     );
   }
 
@@ -40278,8 +40279,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeLayerInfo dco_decode_bridge_layer_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 49)
-      throw Exception('unexpected arr length: expect 49 but see ${arr.length}');
+    if (arr.length != 50)
+      throw Exception('unexpected arr length: expect 50 but see ${arr.length}');
     return BridgeLayerInfo(
       name: dco_decode_String(arr[0]),
       kind: dco_decode_bridge_layer_kind(arr[1]),
@@ -40331,6 +40332,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       camera: dco_decode_opt_box_autoadd_bridge_camera_settings(arr[46]),
       light: dco_decode_opt_box_autoadd_bridge_light_settings(arr[47]),
       material: dco_decode_opt_box_autoadd_bridge_material_settings(arr[48]),
+      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[49]),
     );
   }
 
@@ -46665,6 +46667,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  Uint32List? dco_decode_opt_list_prim_u_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_prim_u_32_strict(raw);
+  }
+
+  @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
@@ -48805,6 +48813,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_endExact = sse_decode_f_64(deserializer);
     var var_angle = sse_decode_opt_box_autoadd_bridge_clip_angle(deserializer);
     var var_copy = sse_decode_opt_box_autoadd_bridge_copy(deserializer);
+    var var_waveformStreams =
+        sse_decode_opt_list_prim_u_32_strict(deserializer);
     return BridgeClip(
         id: var_id,
         placeStart: var_placeStart,
@@ -48838,7 +48848,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         startExact: var_startExact,
         endExact: var_endExact,
         angle: var_angle,
-        copy: var_copy);
+        copy: var_copy,
+        waveformStreams: var_waveformStreams);
   }
 
   @protected
@@ -51238,6 +51249,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_decode_opt_box_autoadd_bridge_light_settings(deserializer);
     var var_material =
         sse_decode_opt_box_autoadd_bridge_material_settings(deserializer);
+    var var_waveformStreams =
+        sse_decode_opt_list_prim_u_32_strict(deserializer);
     return BridgeLayerInfo(
         name: var_name,
         kind: var_kind,
@@ -51287,7 +51300,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         wired: var_wired,
         camera: var_camera,
         light: var_light,
-        material: var_material);
+        material: var_material,
+        waveformStreams: var_waveformStreams);
   }
 
   @protected
@@ -59606,6 +59620,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  Uint32List? sse_decode_opt_list_prim_u_32_strict(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_prim_u_32_strict(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -61645,6 +61671,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_f_64(self.endExact, serializer);
     sse_encode_opt_box_autoadd_bridge_clip_angle(self.angle, serializer);
     sse_encode_opt_box_autoadd_bridge_copy(self.copy, serializer);
+    sse_encode_opt_list_prim_u_32_strict(self.waveformStreams, serializer);
   }
 
   @protected
@@ -63454,6 +63481,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_opt_box_autoadd_bridge_light_settings(self.light, serializer);
     sse_encode_opt_box_autoadd_bridge_material_settings(
         self.material, serializer);
+    sse_encode_opt_list_prim_u_32_strict(self.waveformStreams, serializer);
   }
 
   @protected
@@ -70010,6 +70038,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_list_prim_f_64_strict(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_list_prim_u_32_strict(
+      Uint32List? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_prim_u_32_strict(self, serializer);
     }
   }
 

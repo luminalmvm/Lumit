@@ -559,6 +559,9 @@ class BridgeClip {
   /// set. `None` on every other clip.
   final BridgeCopy? copy;
 
+  /// Explicit stream ordinals, or None for the media's default stream.
+  final Uint32List? waveformStreams;
+
   const BridgeClip({
     required this.id,
     required this.placeStart,
@@ -593,6 +596,7 @@ class BridgeClip {
     required this.endExact,
     this.angle,
     this.copy,
+    this.waveformStreams,
   });
 
   @override
@@ -629,7 +633,8 @@ class BridgeClip {
       startExact.hashCode ^
       endExact.hashCode ^
       angle.hashCode ^
-      copy.hashCode;
+      copy.hashCode ^
+      waveformStreams.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -668,7 +673,8 @@ class BridgeClip {
           startExact == other.startExact &&
           endExact == other.endExact &&
           angle == other.angle &&
-          copy == other.copy;
+          copy == other.copy &&
+          waveformStreams == other.waveformStreams;
 }
 
 /// One end of a clip's fade: how long it takes, and the curve it takes. Zero
@@ -1014,6 +1020,9 @@ class BridgeLayerInfo {
   /// A 3D layer's shadow settings, `None` where it has no Material options.
   final BridgeMaterialSettings? material;
 
+  /// Explicit stream ordinals, or None for the media's default stream.
+  final Uint32List? waveformStreams;
+
   const BridgeLayerInfo({
     required this.name,
     required this.kind,
@@ -1064,6 +1073,7 @@ class BridgeLayerInfo {
     this.camera,
     this.light,
     this.material,
+    this.waveformStreams,
   });
 
   @override
@@ -1116,7 +1126,8 @@ class BridgeLayerInfo {
       wired.hashCode ^
       camera.hashCode ^
       light.hashCode ^
-      material.hashCode;
+      material.hashCode ^
+      waveformStreams.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1171,7 +1182,8 @@ class BridgeLayerInfo {
           wired == other.wired &&
           camera == other.camera &&
           light == other.light &&
-          material == other.material;
+          material == other.material &&
+          waveformStreams == other.waveformStreams;
 }
 
 /// What kind of source a layer has — what the Timeline draws its bar and its

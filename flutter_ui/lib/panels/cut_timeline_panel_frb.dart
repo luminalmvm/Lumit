@@ -86,13 +86,13 @@ import 'audio_routes_frb.dart'
         soundHeadRows;
 import 'audio_streams_menu_frb.dart';
 import 'audio_timeline_clips_frb.dart' show audioClipGainY, clipGainTopDb;
-import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'clip_fade_popover.dart' show clipFadeShapeName;
 import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
 import 'cut_timeline_tracks.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
 import 'cut_track_mix.dart';
+import 'cut_waveforms.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, keysOf, rationalSeconds;
@@ -228,8 +228,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     for (final name in _blendNames) engineLabel(name)
   ];
 
-  bool get _multiwave =>
-      _ui?.workspace.interface.multiwaveWaveforms ?? true;
 
   double get _zoom => _zoomMotion.value;
   double get _maxZoom => max(1.0, _laneFrames / _framesAtFullZoom.toDouble());
@@ -321,6 +319,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final Map<String, ui.Image?> _thumbs = {};
   final Map<String, BridgeAudioPeaks> _peaks = {};
   final Map<String, Object> _peakKeys = {};
+  final CutWaveforms _clipWaveforms = CutWaveforms();
   final CutBusPeaks _busPeaks = CutBusPeaks();
   final ValueNotifier<int> _pictures = ValueNotifier<int>(0);
   bool _refreshQueued = false;
@@ -421,6 +420,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _releaseKeys();
     _settle.dispose();
     _busPeaks.dispose();
+    _clipWaveforms.dispose();
     _rename?.dispose();
     _edge.dispose();
     _dropOn.dispose();
@@ -1525,12 +1525,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final to = axis.frameAtExact(viewRight).ceil();
     final secondsPerPixel = 1 / (axis.perFrame * fps);
     final live = <String>{};
+    final clipsInView = <String>{};
+    final mediaRevision = context.read<LumitState>().itemsRevision;
     final film = <String>{};
     for (var i = first; i < last; i++) {
       final track = _tracks[i];
       if (track.kind == CutTrackKind.layerSound) {
         live.add(track.id);
-        _wantLayerPeaks(ui, track, axis.frameAtExact(viewLeft) / fps,
+        _wantLayerPeaks(track, axis.frameAtExact(viewLeft) / fps,
             axis.frameAtExact(viewRight) / fps);
         continue;
       }
@@ -1555,55 +1557,61 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               !clip.sourceIsSolid;
           if (!heard) continue;
         }
-        live.add(id);
-        final (left, width) =
-            cutClipBox(axis, clip.startFrame.toInt(), clip.endFrame.toInt());
+        final sound = track.sound || _soundOnPicture.contains(id);
+        final (left, width) = cutClipBox(
+          axis,
+          sound ? clip.startExact : clip.startFrame.toInt(),
+          sound ? clip.endExact : clip.endFrame.toInt(),
+        );
         final a = max(left, viewLeft);
         final b = min(left + width, viewRight);
-        if (!(b > a)) continue;
-        final origin = rationalSeconds(clip.placeStart);
-        final request = WaveformRequest.forView(
-          startSeconds: origin + (a - left) * secondsPerPixel,
-          endSeconds: origin + (b - left) * secondsPerPixel,
-          pixels: b - a,
+        if (b - a < 1) continue;
+        final request = WaveformRequest.forCutView(
+          startSeconds: (a - left) * secondsPerPixel,
+          endSeconds: (b - left) * secondsPerPixel,
+          secondsPerPixel: secondsPerPixel,
+          durationSeconds: rationalSeconds(clip.placeDuration),
         );
         if (request == null) continue;
-        final key = (
-          request.key,
-          clip.startExact,
-          clip.endExact,
-          clip.source,
-          clip.sourceIn,
-          clip.sourceOut,
-          clip.retime,
-          clip.angle,
-          _multiwave,
-        );
-        if (_peakKeys[id] == key) continue;
-        _peakKeys[id] = key;
-        track.entry.layer
-            .clipAudioPeaks(
-          clip: clip.id,
-          startSeconds: request.startSeconds,
-          endSeconds: request.endSeconds,
-          buckets: waveBuckets(request),
-          multiwave: _multiwave && waveBandsResolve(secondsPerPixel),
-          stereo: true,
-        )
-            .then((peaks) => withSamples(peaks, secondsPerPixel, request,
+        clipsInView.add(id);
+        final origin = rationalSeconds(clip.placeStart);
+        final samples = waveWantsSamples(secondsPerPixel);
+        _clipWaveforms.want(
+          id,
+          (
+            mediaRevision,
+            clip.source,
+            clip.sourceIn,
+            clip.sourceOut,
+            clip.placeDuration,
+            clip.retime,
+            clip.angle,
+            clip.waveformStreams?.join(','),
+          ),
+          (request, samples, origin, track.id),
+          () async {
+            final window = WaveformRequest(
+              startSeconds: origin + request.startSeconds,
+              endSeconds: origin + request.endSeconds,
+              buckets: request.buckets,
+            );
+            final peaks = await track.entry.layer.clipAudioPeaks(
+              clip: clip.id,
+              startSeconds: window.startSeconds,
+              endSeconds: window.endSeconds,
+              buckets: window.buckets,
+              multiwave: false,
+              stereo: true,
+            );
+            final wave = await withSamples(peaks, secondsPerPixel, window,
                 (a, b) => track.entry.layer.clipAudioSamples(
-                    clip: clip.id, startSeconds: a, endSeconds: b, stereo: true)))
-            .then((peaks) {
-          if (!mounted || _peakKeys[id] != key) return;
-          _peaks[id] = peaks;
-          _pictures.value++;
-        }, onError: (Object _) {
-          if (_peakKeys[id] == key) _peakKeys.remove(id);
-        });
+                    clip: clip.id, startSeconds: a, endSeconds: b, stereo: true));
+            return (peaks: wave, origin: origin);
+          },
+        );
       }
     }
-    // A clip that has left the view keeps nothing: its window is stale by
-    // the time it comes back.
+    _clipWaveforms.keep(clipsInView);
     _peaks.removeWhere((id, _) => !live.contains(id));
     _peakKeys.removeWhere((id, _) => !live.contains(id));
     _busPeaks.keep(live);
@@ -1617,21 +1625,20 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The peaks of a layer's own sound row over the comp seconds in view,
   /// as the Audio timeline asks for an uncut layer's.
   void _wantLayerPeaks(
-      LumitUiState ui, CutTrack track, double viewStart, double viewEnd) {
+      CutTrack track, double viewStart, double viewEnd) {
     final info = track.entry.info;
     // The layer's own clock: comp time less where its source starts.
     final startOffset = rationalSeconds(info.span.startOffset);
-    final request = WaveformRequest.forView(
+    final request = WaveformRequest.forCutView(
       startSeconds: viewStart - startOffset,
       endSeconds: viewEnd - startOffset,
-      pixels: _laneViewport,
+      secondsPerPixel: (viewEnd - viewStart) / _laneViewport,
     );
     if (request == null) return;
-    // A retimed layer's buckets go through its Retime map, so reshaping the
-    // map changes the answer without moving the window.
-    final key = info.retime == null
-        ? '${request.key}|$_multiwave'
-        : '${request.key}|${ui.model.heldRevision}|$_multiwave';
+    final key = (
+      request, info.retime, info.span.startOffset, info.waveformStreams?.join(','),
+      context.read<LumitState>().itemsRevision,
+    );
     if (_peakKeys[track.id] == key) return;
     _peakKeys[track.id] = key;
     track.entry.layer
@@ -1639,20 +1646,25 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       startSeconds: request.startSeconds,
       endSeconds: request.endSeconds,
       buckets: request.buckets,
-      multiwave: _multiwave,
+      multiwave: false,
     )
         .then((peaks) {
       if (!mounted || _peakKeys[track.id] != key) return;
       _peaks[track.id] = peaks;
       _pictures.value++;
-    }, onError: (Object _) {});
+    }, onError: (Object _) {
+      if (_peakKeys[track.id] == key) _peakKeys.remove(track.id);
+    });
   }
 
   void _wantBusPeaks(
       LumitUiState ui, CutTrack track, double viewStart, double viewEnd) {
     final comp = ui.selectedComp;
-    final request = WaveformRequest.forView(
-        startSeconds: viewStart, endSeconds: viewEnd, pixels: _laneViewport);
+    final request = WaveformRequest.forCutView(
+        startSeconds: viewStart,
+        endSeconds: viewEnd,
+        secondsPerPixel: (viewEnd - viewStart) / _laneViewport);
+
     if (comp == null || request == null) return;
     _busPeaks.want(
       comp: comp,
@@ -4760,37 +4772,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             onZoomDragEnd: _zoomDragEnd,
             perFrame: axis.perFrame,
             fps: fps,
-            viewButtons: [_waveformZoomControl(ui)],
           ),
         ],
       );
-
-  FoldItem _waveformZoomControl(LumitUiState ui) {
-    const levels = InterfaceSettings.cutWaveformZoomLevels;
-    final settings = ui.workspace.interface;
-    void setZoom(int zoom) {
-      settings.cutWaveformZoom = zoom;
-      ui.workspace.settingsChanged();
-    }
-
-    return FoldItem(
-      label: l10n.cutWaveformZoom,
-      onPressed: () => setZoom(
-        levels[(levels.indexOf(settings.cutWaveformZoom) + 1) % levels.length],
-      ),
-      child: LumitTooltip(
-        message: l10n.cutWaveformZoom,
-        child: BareDropdown<int>(
-          key: const ValueKey('ctl-waveform-zoom'),
-          dense: true,
-          value: settings.cutWaveformZoom,
-          options: levels,
-          label: (zoom) => l10n.cutWaveformZoomValue(zoom),
-          onChanged: setZoom,
-        ),
-      ),
-    );
-  }
 
   /// One picture track's speed lines. A clip shows its line while the Speed
   /// switch is on, and always once it has been retimed, so a ramp is never
@@ -4854,15 +4838,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       drop: t.accent,
       full: t.error,
     );
-    final style = WaveformStyle(
-      multiwave: _multiwave,
-      scale: ui.workspace.interface.waveformScale,
-      fromBottom: ui.workspace.interface.waveformsFromBottom,
-      amplitudeZoom: ui.workspace.interface.cutWaveformZoom,
+    const style = WaveformStyle(
+      multiwave: false,
+      scale: WaveformScale.squareRoot,
+      pixelEnvelope: true,
     );
-    final repaint =
-        Listenable.merge(
-            [_drag, _hover, _overClip, _hLane, _pictures, _dropOn, _gainLive]);
+    final repaint = Listenable.merge([
+      _drag, _hover, _overClip, _hLane, _pictures, _dropOn, _gainLive,
+      _clipWaveforms,
+    ]);
     final divider = _tops[cutPictureCount(_tracks)];
     final blendNames = _blendLabels;
     return RazorOverlay(
@@ -4962,6 +4946,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       overClip: _overClip,
                                       thumbs: _thumbs,
                                       peaks: _peaks,
+                                      clipWaveforms: _clipWaveforms,
                                       soundOnPicture: _soundOnPicture,
                                       compGlyph: _compGlyph,
                                       nameOf: _nameOf,
