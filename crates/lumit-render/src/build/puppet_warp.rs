@@ -1,6 +1,33 @@
 use super::LayerPixels;
+use crate::decode::CompLayerPixels;
+use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
+
+pub(super) fn footage_at<'a>(
+    planned: &HashMap<Uuid, &'a CompLayerPixels>,
+    shown: &HashMap<Uuid, &'a CompLayerPixels>,
+    layer: &lumit_core::model::Layer,
+    lt: f64,
+    fps: f64,
+) -> Option<&'a CompLayerPixels> {
+    let reference = matches!(layer.kind, lumit_core::model::LayerKind::Footage { .. })
+        && layer
+            .puppet
+            .as_ref()
+            .is_some_and(|p| p.reference_time.to_f64().to_bits() == lt.to_bits());
+    if !reference {
+        return shown.get(&layer.id).copied();
+    }
+    let frame = planned.get(&layer.id).copied()?;
+    let tau = crate::plan::puppet_reference::moment(layer)?;
+    let offset = crate::plan::moment_offset(tau, frame.at, 1.0 / fps.max(1.0));
+    let mut moments = frame.shutter.iter();
+    moments
+        .find(|(o, _)| o.to_bits() == offset.to_bits())
+        .and_then(|(_, m)| m.as_deref())
+        .or(Some(frame))
+}
 
 /// The meshes and factorisations every puppeted layer in the process shares
 /// (docs/impl/puppet.md §1.4, §2.5). Both are keyed by content — the mesh by
