@@ -3339,7 +3339,10 @@ class LumitUiState extends ChangeNotifier {
           }
           _showReach(frame.field0.view, frame.field0.reach,
               frame.field0.reachAtLimit, frame.field0.cut);
-          standInOf(frame.field0.view).value = frame.field0.standIn;
+          standInOf(frame.field0.view).value = (
+            nearest: frame.field0.standIn,
+            preparing: frame.field0.preparing,
+          );
           _showDmabuf(frame.field0);
         case WorkerResponse_RenderedSharedTexture frame:
           if (!isViewport(frame.field0.view)) {
@@ -3347,7 +3350,10 @@ class LumitUiState extends ChangeNotifier {
           }
           _showReach(frame.field0.view, frame.field0.reach,
               frame.field0.reachAtLimit, frame.field0.cut);
-          standInOf(frame.field0.view).value = frame.field0.standIn;
+          standInOf(frame.field0.view).value = (
+            nearest: frame.field0.standIn,
+            preparing: frame.field0.preparing,
+          );
           _showSharedTexture(frame.field0);
         // Scope traces ride the same stream; the Scopes panel subscribes to it
         // directly, so there is nothing for the Viewer to do with one.
@@ -3466,10 +3472,12 @@ class LumitUiState extends ChangeNotifier {
   ValueNotifier<bool> cutOf(int engineId) =>
       _viewCut.putIfAbsent(engineId, () => ValueNotifier<bool>(false));
 
-  final Map<int, ValueNotifier<bool>> _viewStandIn = {};
+  final Map<int, ValueNotifier<({bool nearest, bool preparing})>>
+      _viewStandIn = {};
 
-  ValueNotifier<bool> standInOf(int engineId) =>
-      _viewStandIn.putIfAbsent(engineId, () => ValueNotifier<bool>(false));
+  ValueNotifier<({bool nearest, bool preparing})> standInOf(int engineId) =>
+      _viewStandIn.putIfAbsent(engineId,
+          () => ValueNotifier((nearest: false, preparing: false)));
 
   void _showReach(int engineId, F64Array4? rect, bool atLimit, bool cut) {
     cutOf(engineId).value = cut;

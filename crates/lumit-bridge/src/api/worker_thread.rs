@@ -4224,6 +4224,7 @@ fn present_ring_frame(
                     reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
                     cut: prepared.cut(),
                     stand_in: false,
+                    preparing: renderer.effects_preparing(),
                 },
             ));
         }
@@ -4254,6 +4255,7 @@ fn present_ring_frame(
                 reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
                 cut: prepared.cut(),
                 stand_in: false,
+                preparing: renderer.effects_preparing(),
             }));
         }
         Err(err) => note!("Shared DMA-BUF present failed, dropping frame: {err}"),
@@ -5320,6 +5322,7 @@ fn send_dmabuf(
         reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
         cut: prepared.cut(),
         stand_in: lumit_render::nearest::active(),
+        preparing: state.renderer.effects_preparing(),
     }));
     true
 }
@@ -5416,6 +5419,7 @@ fn send_shared(
             reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
             cut: prepared.cut(),
             stand_in: lumit_render::nearest::active(),
+            preparing: state.renderer.effects_preparing(),
         },
     ));
     true

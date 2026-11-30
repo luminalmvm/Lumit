@@ -1494,10 +1494,12 @@ class ViewerStage extends StatelessWidget {
   Widget _standInSlate(double band) => Positioned(
         right: 8,
         top: 8 + band,
-        child: ValueListenableBuilder<bool>(
+        child: ValueListenableBuilder<({bool nearest, bool preparing})>(
           valueListenable: uiState.standInOf(viewId),
           builder: (context, standIn, _) {
-            if (!standIn) return const SizedBox.shrink();
+            if (!standIn.nearest && !standIn.preparing) {
+              return const SizedBox.shrink();
+            }
             final t = ThemeScope.of(context).theme;
             return Container(
               key: const ValueKey('viewer-stand-in'),
@@ -1507,7 +1509,10 @@ class ViewerStage extends StatelessWidget {
                 border: Border.all(color: t.textMuted),
                 borderRadius: BorderRadius.circular(t.tokens.controlRadius),
               ),
-              child: Text(l10n.viewerNearestFrameMark,
+              child: Text(
+                  standIn.preparing
+                      ? l10n.viewerPreparingEffectMark
+                      : l10n.viewerNearestFrameMark,
                   style: t.small.copyWith(color: t.textMuted)),
             );
           },

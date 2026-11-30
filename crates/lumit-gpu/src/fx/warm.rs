@@ -97,6 +97,11 @@ impl<T: Send + Sync + 'static> Warming for Warm<T> {
 }
 
 impl super::FxEngine {
+    #[must_use]
+    pub fn effects_preparing(&self) -> bool {
+        self.warms().iter().any(|w| w.pending())
+    }
+
     pub(super) fn stands_in(&self) -> bool {
         self.lens_blur_bakes.deferred()
     }

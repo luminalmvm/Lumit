@@ -548,6 +548,7 @@ class BridgeSharedFrameInfo {
   /// picture.
   final bool cut;
   final bool standIn;
+  final bool preparing;
 
   const BridgeSharedFrameInfo({
     required this.handle,
@@ -560,6 +561,7 @@ class BridgeSharedFrameInfo {
     required this.reachAtLimit,
     required this.cut,
     required this.standIn,
+    required this.preparing,
   });
 
   @override
@@ -573,7 +575,8 @@ class BridgeSharedFrameInfo {
       reach.hashCode ^
       reachAtLimit.hashCode ^
       cut.hashCode ^
-      standIn.hashCode;
+      standIn.hashCode ^
+      preparing.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -589,7 +592,8 @@ class BridgeSharedFrameInfo {
           reach == other.reach &&
           reachAtLimit == other.reachAtLimit &&
           cut == other.cut &&
-          standIn == other.standIn;
+          standIn == other.standIn &&
+          preparing == other.preparing;
 }
 
 class BridgeSharedFrameInfoLinux {
@@ -656,6 +660,7 @@ class BridgeSharedFrameInfoLinux {
   /// picture.
   final bool cut;
   final bool standIn;
+  final bool preparing;
 
   const BridgeSharedFrameInfoLinux({
     required this.fd,
@@ -674,6 +679,7 @@ class BridgeSharedFrameInfoLinux {
     required this.reachAtLimit,
     required this.cut,
     required this.standIn,
+    required this.preparing,
   });
 
   @override
@@ -693,7 +699,8 @@ class BridgeSharedFrameInfoLinux {
       reach.hashCode ^
       reachAtLimit.hashCode ^
       cut.hashCode ^
-      standIn.hashCode;
+      standIn.hashCode ^
+      preparing.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -715,7 +722,8 @@ class BridgeSharedFrameInfoLinux {
           reach == other.reach &&
           reachAtLimit == other.reachAtLimit &&
           cut == other.cut &&
-          standIn == other.standIn;
+          standIn == other.standIn &&
+          preparing == other.preparing;
 }
 
 /// Which part of opening a project is under way.

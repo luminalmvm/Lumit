@@ -21728,6 +21728,10 @@
   "@viewerNearestFrameMark": {
     "description": "Viewer, top right, a small muted mark while a scrub shows the nearest frame already decoded in place of the one asked for. It goes as soon as the exact frame arrives."
   },
+  "viewerPreparingEffectMark": "Preparing effect",
+  "@viewerPreparingEffectMark": {
+    "description": "Viewer, top right, a small muted mark while an effect is still being made ready on first use, so the picture shows the layer without it for now. It goes when the effect is drawn."
+  },
   "fxLumaMedium": "Luma medium",
   "@fxLumaMedium": {
     "description": "Effect controls, Denoise's Noise by size group: brightness noise a little coarser than the finest, as a per cent of Luma noise."
