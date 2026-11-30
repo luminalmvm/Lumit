@@ -28,6 +28,8 @@ pub const EXTENSIONS: [&str; 9] = [
 /// everything again.
 const SCRIPT: &str = include_str!("to_glb.py");
 
+const JSX: &str = include_str!("to_jsx.py");
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blender {
     pub exe: PathBuf,
@@ -328,6 +330,47 @@ fn convert(
                 Some(_) => failed(tail(&text)),
             })
         }
+    }
+}
+
+pub fn to_jsx(source: &Path, cancel: &AtomicBool) -> Result<String, SceneError> {
+    let Some(blender) = find() else {
+        return Err(SceneError::NoBlender {
+            path: source.to_path_buf(),
+        });
+    };
+    let stopped = || cancel.load(Ordering::Relaxed);
+    if !take_room(&stopped) {
+        return Err(SceneError::Cancelled);
+    }
+    let run_name = std::env::temp_dir().join(format!("lumit-jsx-{}", unique()));
+    let out = run_name.with_extension("jsx");
+    let log = run_name.with_extension("log");
+    let status = run(
+        Command::new(&blender.exe)
+            .args(["-b", "--factory-startup"])
+            .arg(source)
+            .args(["--python-exit-code", "1", "--python-expr", JSX, "--"])
+            .arg(&out),
+        &log,
+        &stopped,
+        None,
+    );
+    RUNNING.fetch_sub(1, Ordering::Relaxed);
+    let text = std::fs::read(&out);
+    let printed = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
+    let _ = std::fs::remove_file(&out);
+    let _ = std::fs::remove_file(&log);
+    let failed = |reason: String| SceneError::Read {
+        path: source.to_path_buf(),
+        reason,
+    };
+    match status.map_err(|e| failed(e.to_string()))? {
+        None => Err(SceneError::Cancelled),
+        Some(done) if done.success() => text
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .map_err(|e| failed(e.to_string())),
+        Some(_) => Err(failed(tail(&printed))),
     }
 }
 

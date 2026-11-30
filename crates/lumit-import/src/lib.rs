@@ -41,6 +41,7 @@
 //! is what cannot drift when Adobe changes the file format.
 
 pub mod aep;
+pub mod blender;
 pub mod capture;
 pub mod map;
 pub mod report;

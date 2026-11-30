@@ -1269,6 +1269,11 @@ List<MenuSection> lumitMenus(
                 () => importAeBundleFrb(context, app,
                     picker: aeProjectPicker ?? pickAeProject)),
             MenuEntry(
+                l10n.menuImportBlender,
+                project == null
+                    ? null
+                    : () => unawaited(importBlenderFrb(context, app))),
+            MenuEntry(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
                 action: 'file.export'),
             MenuEntry(l10n.menuExportVector,
@@ -2839,6 +2844,23 @@ Future<void> importAeBundleFrb(BuildContext context, LumitState app,
   final report = await app.importAeBundle(path);
   if (report == null || !context.mounted) return;
   await showAeImportReport(context: context, report: report);
+}
+
+Future<void> importBlenderFrb(BuildContext context, LumitState app) async {
+  final project = app.project;
+  final path = await pickBlenderScene();
+  if (project == null || path == null) return;
+  try {
+    final comp = await project.importBlender(path: path);
+    if (comp == null) {
+      app.postNotice(l10n.blenderNotFound, error: true);
+      return;
+    }
+    if (context.mounted) context.read<LumitUiState>().setSelectedComp(comp);
+    app.notifyDocumentChanged();
+  } catch (_) {
+    app.postNotice(l10n.couldNotOpen(path), error: true);
+  }
 }
 
 Future<void> newCompositionFrb(BuildContext context, LumitState app) async {

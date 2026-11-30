@@ -694,6 +694,10 @@
       }
     }
   },
+  "blenderNotFound": "No 3D app found",
+  "@blenderNotFound": {
+    "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
+  },
   "projectOpenElsewhere": "This project is already open in another Lumit window",
   "@projectOpenElsewhere": {
     "description": "Bottom-strip notice when a project was not opened because another running copy of Lumit has it open, and that window could not be brought forward. Not an error: the project is safe where it is."
@@ -2325,6 +2329,10 @@
   "fileTypeAeProject": "Project to import",
   "@fileTypeAeProject": {
     "description": "A file type in the system's Open dialogue for the After Effects import: an .aep project, or a zipped Lumit Bridge bundle."
+  },
+  "fileTypeBlender": "Scene to import",
+  "@fileTypeBlender": {
+    "description": "A file type in the system's Open dialogue for File > Import .blend cameras and lights: a .blend scene, or a .jsx script exported from Blender."
   },
   "fileTypeProject": "Lumit project",
   "@fileTypeProject": {
@@ -15612,6 +15620,10 @@
   "menuImportAe": "Import .aep project…",
   "@menuImportAe": {
     "description": "Item in the File menu, under Import folder: opens a file chooser for an .aep project, which Lumit reads directly and opens as the project."
+  },
+  "menuImportBlender": "Import .blend cameras and lights…",
+  "@menuImportBlender": {
+    "description": "Item in the File menu, under Import .aep project: opens a file chooser for a Blender scene (.blend) or a .jsx script exported from Blender, and brings its cameras, lights and empties in as a new composition. .blend is a file extension and stays as it is."
   },
   "menuImportFootage": "Import footage…",
   "@menuImportFootage": {
