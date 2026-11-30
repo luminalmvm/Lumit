@@ -504,7 +504,7 @@ void main() {
       await tester.pump();
       await scrub.moveTo(edge + const Offset(4, 0));
       await tester.pump();
-      final latch = find.byKey(const ValueKey('ctl-playhead-latch'));
+      final latch = find.byKey(const ValueKey('tl-latched-marker'));
       expect(latch, findsOneWidget);
       expect(p.uiState.playheadFrame.value, range.start);
       await scrub.moveTo(edge + const Offset(18, 0));

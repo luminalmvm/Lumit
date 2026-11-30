@@ -53,18 +53,20 @@ class SnapTarget {
   final double frame;
   final SnapKind kind;
   final String? clipId;
+  final String? layerId;
+  final String? markerId;
 
-  const SnapTarget(this.frame, this.kind, {this.clipId});
+  const SnapTarget(this.frame, this.kind, {this.clipId, this.layerId, this.markerId});
 
   @override
   bool operator ==(Object other) =>
       other is SnapTarget &&
       other.frame == frame &&
       other.kind == kind &&
-      other.clipId == clipId;
+      other.clipId == clipId && other.layerId == layerId && other.markerId == markerId;
 
   @override
-  int get hashCode => Object.hash(frame, kind, clipId);
+  int get hashCode => Object.hash(frame, kind, clipId, layerId, markerId);
 
   @override
   String toString() => 'SnapTarget($frame, ${kind.name})';
@@ -262,6 +264,7 @@ List<SnapTarget> snapTargetsOf({
   required int playheadFrame,
   ({int start, int end, bool whole})? work,
   required double fps,
+  bool cutTargets = false,
   String? exceptRow,
   ValueListenable<int>? playhead,
 }) {
@@ -276,16 +279,17 @@ List<SnapTarget> snapTargetsOf({
       ..add(SnapTarget(work.end.toDouble(), SnapKind.workAreaEnd));
   }
   for (final marker in compMarkers) {
-    out.add(SnapTarget(rationalSeconds(marker.time) * fps, SnapKind.marker));
+    final frame = rationalSeconds(marker.time) * fps;
+    final id = cutTargets ? marker.id.toString() : null;
+    out.add(SnapTarget(frame, SnapKind.marker, markerId: id));
+    if (cutTargets && (marker.durationFrames ?? 0) > 0) {
+      out.add(SnapTarget(frame + marker.durationFrames!, SnapKind.marker, markerId: id));
+    }
   }
   for (final entry in layers) {
     final info = entry.info;
-    out
-      ..add(SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn))
-      ..add(SnapTarget(info.outFrame.toDouble(), SnapKind.layerOut));
-    for (final m in info.markers) {
-      out.add(SnapTarget(m.frame.toDouble(), SnapKind.marker));
-    }
+    final layerId = cutTargets ? entry.layer.internallayerId.toString() : null;
+    final beforeClips = out.length;
     // A Sequence layer's cuts. A clip's start frame is already the comp frame
     // its box is drawn at, so it is taken as it stands: the row's start offset
     // is in it, and an in point is not the same thing. Its end too, which is
@@ -294,10 +298,17 @@ List<SnapTarget> snapTargetsOf({
       final clipId = clip.id.toString();
       out
         ..add(SnapTarget(clip.startFrame.toDouble(), SnapKind.editPoint,
-            clipId: clipId))
+            clipId: clipId, layerId: layerId))
         ..add(SnapTarget(clip.endFrame.toDouble(), SnapKind.editPoint,
-            clipId: clipId));
+            clipId: clipId, layerId: layerId));
     }
+    final layerTargets = <SnapTarget>[]
+      ..add(SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn, layerId: layerId))
+      ..add(SnapTarget(info.outFrame.toDouble(), SnapKind.layerOut, layerId: layerId));
+    for (final m in info.markers) {
+      layerTargets.add(SnapTarget(m.frame.toDouble(), SnapKind.marker, layerId: layerId));
+    }
+    out.insertAll(cutTargets ? out.length : beforeClips, layerTargets);
   }
   // One target per frame, however many lanes are keyed on it. A baked import
   // keys all seven of a camera's curves on every frame, so what a drag can land

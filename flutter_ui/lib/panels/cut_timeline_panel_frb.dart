@@ -3854,6 +3854,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _tops = cutTrackTops(heights);
 
     _snapTargets = snapTargetsOf(
+      cutTargets: true,
       layers: [for (final track in _tracks) track.entry],
       compMarkers: markersOf(comp),
       keyRows: const [],
@@ -5077,6 +5078,29 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         : _landingBox(t, axis, landing),
                               ),
                               ValueListenableBuilder<SnapTarget?>(
+                                valueListenable: _playheadCaught,
+                                builder: (context, target, _) {
+                                  if (target == null || target.layerId == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final row = _tracks.indexWhere((track) => track.id == target.layerId);
+                                  if (row < 0) return const SizedBox.shrink();
+                                  final clip = target.clipId == null ? null : _tracks[row].clip(target.clipId!);
+                                  final atEnd = target.kind == SnapKind.layerOut ||
+                                      (clip != null && target.frame == clip.endFrame.toDouble());
+                                  return Positioned(
+                                    key: const ValueKey('ctl-latched-edge'),
+                                    left: axis.xOf(target.frame) + (atEnd ? -5 : 1),
+                                    top: _tops[row] + cutClipInset,
+                                    height: max(1.0, heights[row] - 2 * cutClipInset),
+                                    width: 4,
+                                    child: IgnorePointer(child: ColoredBox(
+                                      color: t.textPrimary.withValues(alpha: 0.48),
+                                    )),
+                                  );
+                                },
+                              ),
+                              ValueListenableBuilder<SnapTarget?>(
                                 valueListenable: _caught,
                                 builder: (context, caught, _) => caught == null
                                     ? const SizedBox.shrink()
@@ -5245,41 +5269,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             ),
           ),
           PlayheadOverlay(playhead: ui.playheadFrame, xOf: axis.xOf),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ValueListenableBuilder<SnapTarget?>(
-                valueListenable: _playheadCaught,
-                builder: (context, target, _) {
-                  if (target == null) return const SizedBox.shrink();
-                  final x = axis.xOf(target.frame.round());
-                  return Stack(children: [
-                    Positioned(
-                      key: const ValueKey('ctl-playhead-latch'),
-                      left: x - 5,
-                      width: 10,
-                      top: 0,
-                      bottom: 0,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: t.accent.withValues(alpha: 0.30),
-                          border: Border.symmetric(
-                            vertical: BorderSide(color: t.accent),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: x - 6,
-                      width: 12,
-                      top: t.density.ruler - 5,
-                      height: 5,
-                      child: ColoredBox(color: t.accent),
-                    ),
-                  ]);
-                },
-              ),
-            ),
-          ),
         ],
       ),
     );

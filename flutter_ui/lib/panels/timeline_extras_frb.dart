@@ -2148,6 +2148,12 @@ class _TimelineRulerState extends State<TimelineRuler> {
     _stageMarker(null);
   }
 
+  bool _latchedMarker(BridgeMarker marker, {bool end = false}) {
+    final caught = _caught;
+    if (!widget.latchPlayhead || caught == null || caught.markerId != marker.id.toString()) return false;
+    return caught.frame.round() == _markerFrame(marker) + (end ? _markerSpan(marker) : 0);
+  }
+
   void _markerMenu(BuildContext context, BridgeMarker marker, Offset at) {
     showMarkerMenuFrb(
       context: context,
@@ -2618,7 +2624,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                               height: MarkerFlag.height - 2,
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: markerColour(t, marker),
+                                  color: _latchedMarker(marker, end: true) ? t.textPrimary : markerColour(t, marker),
                                   borderRadius: const BorderRadius.vertical(
                                       top: Radius.circular(1)),
                                 ),
@@ -2697,10 +2703,11 @@ class _TimelineRulerState extends State<TimelineRuler> {
                     // same drag, menu and snapping — only the clothing
                     // changed.
                     child: marker.isBeat
-                        ? BeatTick(fill: t.animated)
+                        ? BeatTick(fill: _latchedMarker(marker) ? t.textPrimary : t.animated)
                         : MarkerFlag(
                             label: marker.label,
-                            fill: markerColour(t, marker),
+                            key: _latchedMarker(marker) ? const ValueKey('tl-latched-marker') : null,
+                            fill: _latchedMarker(marker) ? Color.lerp(markerColour(t, marker), t.textPrimary, 0.65)! : markerColour(t, marker),
                             pill: t.surface4,
                             text: markerLabelStyle(t),
                           ),
@@ -2708,7 +2715,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                   ),
                 ),
               ),
-            if (_caught != null)
+            if (_caught != null && (!widget.latchPlayhead || _dragMarker != null || _dragSpan != null))
               Positioned(
                 key: const ValueKey('tl-ruler-snap-caught'),
                 left: axis.xOf(_caught!.frame) - 0.5,
