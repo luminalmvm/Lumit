@@ -2251,6 +2251,7 @@ dependencies = [
  "thiserror 2.0.18",
  "wasm-bindgen",
  "web-time",
+ "windows 0.58.0",
 ]
 
 [[package]]

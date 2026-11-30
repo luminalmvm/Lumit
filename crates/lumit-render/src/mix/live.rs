@@ -33,6 +33,39 @@ pub struct RackBakes {
     /// Whatever else the racks' answers depend on that the keys cannot see:
     /// the caller's own stamp, and a changed one empties the lot.
     pub(super) stamp: u64,
+    pub soon: Option<i64>,
+    pub stand_ins: bool,
+}
+
+const STAND_IN_S: f64 = 2.0;
+
+fn stand_in(job: &AudioJob, soon: i64, rate: u32) -> Option<AudioJob> {
+    let r = f64::from(rate);
+    let latest = (job.out_s - STAND_IN_S).max(job.in_s);
+    let from = (soon as f64 / r - 0.1).clamp(job.in_s, latest);
+    let to = (from + STAND_IN_S).min(job.out_s);
+    (from > job.in_s || to < job.out_s).then(|| AudioJob {
+        in_s: from,
+        out_s: to,
+        ..job.clone()
+    })
+}
+
+fn bake_of(
+    source: &Arc<Source>,
+    job: &AudioJob,
+    rate: u32,
+    offline: bool,
+    cancel: &AtomicBool,
+) -> Baked {
+    dry_run(source, job, rate, offline).and_then(|(at, dry)| {
+        let (samples, latency) = job_bake(job, &dry, at, rate, offline, cancel)
+            .or_else(|| job.retime.is_some().then_some((dry, 0)))?;
+        Some((
+            Source::whole(Arc::new(lumit_media::audio::AudioBuffer { rate, samples })),
+            latency,
+        ))
+    })
 }
 
 /// What a job's racks came to: the processed sound and the latency it is
@@ -155,14 +188,17 @@ pub(super) fn place_clips(
         // A retimed job is worked out ahead like a racked one, since the
         // file can't be read straight off at its speed.
         let racked = job.chain.is_some() || job.clip_chain.is_some() || job.retime.is_some();
-        let placed = if job.retime.is_some() {
-            Some(((job.in_s * f64::from(rate)).round() as i64, 0, 0))
-        } else {
-            place(source, job, rate, racked || offline)
+        let placed = |job: &AudioJob| {
+            if job.retime.is_some() {
+                Some(((job.in_s * f64::from(rate)).round() as i64, 0, 0))
+            } else {
+                place(source, job, rate, racked || offline)
+            }
         };
-        let Some((start_frame, src_start, len)) = placed else {
+        let Some((start_frame, src_start, len)) = placed(job) else {
             continue;
         };
+        let mut start = start_frame;
         // The clip's insert chain (and a strip's own where it has no node of
         // its own), ahead of the gains. The processed span **replaces** the
         // file in the plan, so the mix plays finished sound and never waits
@@ -180,25 +216,34 @@ pub(super) fn place_clips(
                 chain: job.chain.clone(),
                 retime: job.retime.clone(),
             };
-            let baked = match bakes.held.iter().position(|(k, _)| *k == key) {
-                Some(at) => bakes.held.swap_remove(at).1,
-                None => dry_run(source, job, rate, offline).and_then(|(at, dry)| {
-                    let (samples, latency) = job_bake(job, &dry, at, rate, offline, cancel)
-                        .or_else(|| job.retime.is_some().then_some((dry, 0)))?;
-                    Some((
-                        Source::whole(Arc::new(lumit_media::audio::AudioBuffer { rate, samples })),
-                        latency,
-                    ))
-                }),
+            let held = bakes.held.iter().position(|(k, _)| *k == key);
+            let near = held
+                .is_none()
+                .then_some(bakes.soon)
+                .flatten()
+                .and_then(|soon| stand_in(job, soon, rate));
+            let baked = match (held, &near) {
+                (Some(at), _) => bakes.held.swap_remove(at).1,
+                (None, Some(near)) => bake_of(source, near, rate, offline, cancel),
+                (None, None) => bake_of(source, job, rate, offline, cancel),
             };
             if stopped() {
                 return give_back(bakes, kept);
             }
-            kept.push((key, baked.clone()));
+            match &near {
+                Some(near) => {
+                    bakes.stand_ins = true;
+                    if baked.is_some() {
+                        start = placed(near).map_or(start_frame, |p| p.0);
+                    }
+                }
+                None => kept.push((key, baked.clone())),
+            }
             baked
         } else {
             None
         };
+        let start_frame = start;
         let (source, start_frame, src_start, len) = match baked {
             // Placed the chain's summed latency earlier, so the wet lands
             // where the dry did, and as long as the run came back, so a tail

@@ -47,6 +47,37 @@ pub(crate) struct RackThread {
     /// How far past the playhead the rings last started again. A playing
     /// playhead no further than this short of a ring is waiting for it.
     reach: i64,
+    seen: u64,
+    fades: Vec<Fade>,
+}
+
+#[derive(Default)]
+struct Fade {
+    from: i64,
+    old: Vec<f32>,
+}
+
+impl Fade {
+    fn mix(&mut self, at: i64, new: &mut [f32]) {
+        let frames = (self.old.len() / 2) as i64;
+        if frames == 0 {
+            return;
+        }
+        for (k, f) in new.chunks_exact_mut(2).enumerate() {
+            let i = at + k as i64 - self.from;
+            if let Some(o) = usize::try_from(i)
+                .ok()
+                .and_then(|i| self.old.get(i * 2..i * 2 + 2))
+            {
+                let t = (i + 1) as f32 / frames as f32;
+                f[0] = o[0] + (f[0] - o[0]) * t;
+                f[1] = o[1] + (f[1] - o[1]) * t;
+            }
+        }
+        if at + (new.len() / 2) as i64 >= self.from + frames {
+            self.old.clear();
+        }
+    }
 }
 
 impl RackThread {
@@ -59,6 +90,8 @@ impl RackThread {
             block: Vec::new(),
             cost: 0,
             reach: 0,
+            seen: 0,
+            fades: Vec::new(),
         }
     }
 
@@ -89,6 +122,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, rate: u32) -> std::io::Result<std::thre
     std::thread::Builder::new()
         .name("lumit-audio-racks".into())
         .spawn(move || {
+            crate::priority::raise(true);
             let mut racks = RackThread::new(rate);
             while !shared.closed.load(Ordering::Relaxed) {
                 if !rack_step(&shared, &mut racks) {
@@ -113,10 +147,19 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
         return false;
     }
     racks.plan_order(&plan);
+    let fresh = std::mem::replace(&mut racks.seen, plan.id) != plan.id;
+    if fresh {
+        racks.fades.clear();
+        racks.fades.resize_with(plan.racks.len(), Fade::default);
+    }
     let playhead = i64::try_from(shared.playhead.load(Ordering::Relaxed)).unwrap_or(i64::MAX);
     let playing = shared.playing.load(Ordering::Relaxed);
-    let ahead = i64::from(racks.rate) * RACK_AHEAD_MS / 1000;
+    let rate = i64::from(racks.rate);
+    let period = i64::try_from(shared.period.load(Ordering::Relaxed)).unwrap_or(0);
     let block = AUDIO_BLOCK_FRAMES as i64;
+    let long = rate * RACK_AHEAD_MS / 1000;
+    let short = (2 * period).max(block) + if playing { 0 } else { rate / 20 };
+    let fade = (rate / 200).max(16) as usize;
     let reach = if playing {
         (2 * racks.cost).max(block)
     } else {
@@ -128,6 +171,7 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
         order,
         block: buffer,
         reach: waited,
+        fades,
         ..
     } = racks;
     let mut wrote = false;
@@ -143,8 +187,25 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
         if restart {
             ring.restart(playhead.saturating_add(reach));
             restarted = true;
+        } else if fresh && puller.rewinds(r) {
+            let now = i64::try_from(shared.playhead.load(Ordering::Relaxed)).unwrap_or(playhead);
+            let from = (now + period).max(valid);
+            if let Some(f) = fades.get_mut(r).filter(|_| from < ring.produced_to()) {
+                f.old.resize(fade * 2, 0.0);
+                let got = ring.read(from, fade, &mut f.old);
+                f.old.truncate(got * 2);
+                f.from = from;
+                if !(puller.rewind(r, from) && ring.truncate(from)) {
+                    f.old.clear();
+                }
+            }
         }
         let at = ring.produced_to();
+        let ahead = match (puller.quick(r), puller.rewinds(r)) {
+            (true, true) => short.max(rate / 10),
+            (true, false) => short + rate / 50,
+            _ => long,
+        };
         let mut target = playhead + ahead + lead.get(r).copied().unwrap_or(0);
         if restart {
             // Run in now, so the time it takes is measured and the ring is
@@ -161,6 +222,9 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
         buffer.clear();
         buffer.resize(frames * 2, 0.0);
         puller.output(&plan, index, from, &[], buffer);
+        if let Some(f) = fades.get_mut(r) {
+            f.mix(at, buffer);
+        }
         wrote |= ring.write(at, buffer, playhead) > 0;
     }
     if restarted {

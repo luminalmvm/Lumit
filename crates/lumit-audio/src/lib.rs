@@ -39,6 +39,8 @@ pub mod meter;
 pub mod mix;
 pub mod peaks;
 pub mod plan;
+#[cfg(not(target_arch = "wasm32"))]
+mod priority;
 pub mod rack;
 mod rack_thread;
 mod slow;
@@ -108,6 +110,7 @@ struct Shared {
     device_latency: AtomicU32,
     lookahead: AtomicU32,
     device_lost: AtomicBool,
+    period: AtomicUsize,
 }
 
 impl Shared {
@@ -132,6 +135,7 @@ impl Shared {
             device_latency: AtomicU32::new(0),
             lookahead: AtomicU32::new(0),
             device_lost: AtomicBool::new(false),
+            period: AtomicUsize::new(0),
         }
     }
 
@@ -421,6 +425,9 @@ impl AudioEngine {
         let mut plans = held::Plans::new(device_rate, &shared);
         let mut late = 0.0f64;
         let lost = shared.clone();
+        let racks = rack_thread::spawn(Arc::clone(&shared), device_rate)
+            .map_err(|e| AudioError::Device(e.to_string()))?;
+        let wake = racks.clone();
 
         let stream = device
             .build_output_stream(
@@ -445,6 +452,9 @@ impl AudioEngine {
                         out,
                         channels,
                     );
+                    if cb.playing.load(Ordering::Relaxed) {
+                        wake.unpark();
+                    }
                 },
                 move |err| {
                     // A hiccup carries on with the next callback. A device
@@ -456,15 +466,20 @@ impl AudioEngine {
                 },
                 None,
             )
-            .map_err(|e| AudioError::Device(e.to_string()))?;
-        stream
-            .play()
-            .map_err(|e| AudioError::Device(e.to_string()))?;
+            .map_err(|e| {
+                shared.closed.store(true, Ordering::Relaxed);
+                AudioError::Device(e.to_string())
+            })?;
+        stream.play().map_err(|e| {
+            shared.closed.store(true, Ordering::Relaxed);
+            AudioError::Device(e.to_string())
+        })?;
 
         let ahead = shared.clone();
         let filler = std::thread::Builder::new()
             .name("lumit-audio-fill".into())
             .spawn(move || {
+                priority::raise(false);
                 while !ahead.closed.load(Ordering::Relaxed) {
                     ahead.bury();
                     if !fill_ahead(&ahead, device_rate) {
@@ -475,8 +490,6 @@ impl AudioEngine {
             .map_err(|e| AudioError::Device(e.to_string()))?
             .thread()
             .clone();
-        let racks = rack_thread::spawn(Arc::clone(&shared), device_rate)
-            .map_err(|e| AudioError::Device(e.to_string()))?;
 
         Ok(Self {
             _stream: stream,
@@ -763,6 +776,9 @@ fn fill_smooth(
     if shared.meters.take_loudness_reset() {
         loudness.reset();
     }
+    shared
+        .period
+        .store(out.len() / channels.max(1), Ordering::Relaxed);
     let playing = shared.playing.load(Ordering::Relaxed);
     let began = shared.playhead.load(Ordering::Relaxed);
     let lookahead = if stretch.fill(shared, plans, scrub, work, out, channels) {

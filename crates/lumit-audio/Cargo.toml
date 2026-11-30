@@ -16,6 +16,11 @@ realfft = "3.5"
 thiserror = "2"
 web-time = "1"
 
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.58"
+default-features = false
+features = ["Win32_Foundation", "Win32_System_Threading"]
+
 # The page's sound card (src/web.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

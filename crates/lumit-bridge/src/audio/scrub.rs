@@ -31,7 +31,7 @@ pub(crate) fn scrub(comp: Uuid, frame: u64, doc: Arc<Document>) {
     let loaded = st.loaded_comp == Some(comp);
     let (at, len) = (frame as f64 / fps, (1.0 / fps).max(SCRUB_BURST_S));
     let seen = Arc::downgrade(&doc);
-    let fresh = !st.worker_busy && holds_doc(&st, comp, &doc);
+    let fresh = (!st.worker_busy || st.polishing) && holds_doc(&st, comp, &doc);
     let mut changed = !fresh && !st.scrub_doc.ptr_eq(&seen);
     if !loaded {
         // The transport stays stopped, so this comp's mix does not start
