@@ -199,6 +199,16 @@ pub(crate) fn mixed(
     }
 }
 
+pub(crate) fn faded(layer: &Layer, picture: Picture, share: f64, lt: f64) -> Picture {
+    if share >= 1.0 {
+        return picture;
+    }
+    let size = picture.1;
+    let mut draw = part(layer, picture, size);
+    draw.opacity = (share * 100.0) as f32;
+    mix(vec![draw], size, lt)
+}
+
 /// A dissolve: both, each at its share, the second laid on the first with
 /// [`Blend::Plus`], as `lumit_core::pixels::dissolve_rgba` mixes two footage
 /// clips, so two whole pictures sum to a whole one. Drawn apart, each clip's

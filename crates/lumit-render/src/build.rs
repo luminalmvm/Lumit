@@ -3922,9 +3922,9 @@ fn comp_walk(
             })
         });
 
-        // How much of the layer's opacity a composition clip inside a fade is
-        // showing, or a dissolve between clips with an opacity of their own.
-        // One everywhere else.
+        // How much of the layer's opacity a dissolve between clips with an
+        // opacity of their own is showing. A fade on one clip is in its
+        // picture. One everywhere else.
         let mut clip_share = 1.0f32;
         // What a Sequence layer shows where a composition is one of the clips
         // showing. `None` at every other moment, where the decoded pixels
@@ -4122,12 +4122,10 @@ fn comp_walk(
                 };
                 let (mut source, natural) = match (under, top) {
                     (None, None) => continue,
-                    // One picture: it is the layer's source as it stands,
-                    // and a fade is taken where the layer is composited.
-                    (Some(((source, size), share)), None)
-                    | (None, Some(((source, size), share))) => {
-                        clip_share *= share as f32;
-                        (source, size)
+                    // One picture: it is the layer's source as it stands, and
+                    // a fade is drawn into it before the layer's effects run.
+                    (Some((picture, share)), None) | (None, Some((picture, share))) => {
+                        crate::overlap::faded(layer, picture, share, lt)
                     }
                     (Some(going), Some(coming)) => crate::overlap::mixed(
                         (doc, comp, layer),
@@ -4143,6 +4141,10 @@ fn comp_walk(
                 // rendered, as a Precomp layer's is.
                 if let DrawSource::Nested { paint, .. } = &mut source {
                     paint.clone_from(&layer.paint);
+                }
+                if let Some(Shown::One { clip, .. }) = comp_clips.filter(|_| !with.rebuild) {
+                    let at = (doc, comp, layer, (t_comp, frame_lt), pixels_by_layer);
+                    flow_below = moments::clip_neighbours(at, clip, visited, keys, inner);
                 }
                 (source, natural)
             }
@@ -4543,7 +4545,7 @@ fn comp_walk(
                     idx,
                     t_comp,
                     frame_t,
-                    pixels_by_layer,
+                    fetched,
                     visited,
                     clone_number,
                 )
@@ -6645,19 +6647,18 @@ pub fn accumulation_mb_below(
             // shutter, and this sample's below-stack reads those pixels in
             // place of the frame-time ones, so a clip playing under the
             // adjustment smears the way a moving layer does. A clip with no
-            // picture for this moment (a Sequence clip, a dropped decode)
-            // keeps its frame-time pixels, which is the held behaviour this
-            // effect always had. References only: the moment's pixels live on
-            // the frame-time entry, so no frame is copied here.
+            // picture for this moment (a dropped decode) keeps its frame-time
+            // pixels, and a Sequence layer in a gap then draws nothing.
+            // References only: the moment's pixels live on the frame-time
+            // entry, so no frame is copied here.
             let mut at_moment_by_layer = pixels_by_layer.clone();
+            let bits = off.to_bits();
             for lp in pixels_by_layer.values() {
-                if let Some((_, Some(moment))) = lp
-                    .shutter
-                    .iter()
-                    .find(|(o, _)| o.to_bits() == off.to_bits())
-                {
-                    at_moment_by_layer.insert(lp.layer, &**moment);
-                }
+                match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
+                    Some((_, Some(moment))) => at_moment_by_layer.insert(lp.layer, &**moment),
+                    Some((_, None)) => at_moment_by_layer.remove(&lp.layer),
+                    None => None,
+                };
             }
             below_draws_cloned(
                 doc,
@@ -6704,15 +6705,12 @@ fn own_shutter_average(
     }
     let n = lp.rgba.len();
     let mut sum = vec![0u32; n];
-    for off in &offsets {
-        let moment = lp
-            .shutter
-            .iter()
-            .find(|(o, _)| o.to_bits() == off.to_bits())
-            .and_then(|(_, m)| m.as_deref())
-            .map(|m| m.rgba.as_slice())
-            .filter(|m| m.len() == n)
-            .unwrap_or(&lp.rgba);
+    for bits in offsets.iter().map(|off| off.to_bits()) {
+        let moment = match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
+            Some((_, None)) => continue,
+            Some((_, Some(m))) if m.rgba.len() == n => m.rgba.as_slice(),
+            _ => lp.rgba.as_slice(),
+        };
         for (s, &b) in sum.iter_mut().zip(moment) {
             *s += u32::from(b);
         }
