@@ -1889,8 +1889,7 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     // made were evicted before playback asked for them and the next turn made
     // them again. The fill never ran out, and an idle editor kept the graphics
     // card busy.
-    let (ram_used, ram_budget, _, _, _) = crate::framecache::stats();
-    let mut room = (budget + ram_budget.saturating_sub(ram_used)) / frame_bytes;
+    let mut room = (budget + crate::framecache::account::free()) / frame_bytes;
     // Frames the disk holds are asked for as the walk passes them, and the walk
     // carries on. A load is a message to another thread, thus queueing several
     // costs nothing here — and by the time the fill comes round again they have

@@ -55,6 +55,20 @@ pub(crate) fn account_against(ledger: &Arc<Ledger>) {
     });
 }
 
+pub(crate) fn free() -> usize {
+    super::with_cache(|c| {
+        let own = c.budget.saturating_sub(c.used);
+        let Some(ledger) = &c.account.ledger else {
+            return own;
+        };
+        let held = c.account.held.as_ref().map_or(0, Reservation::bytes);
+        let room = held
+            .saturating_add(ledger.spare(Tier::Ram))
+            .saturating_sub(c.used as u64);
+        own.min(usize::try_from(room).unwrap_or(usize::MAX))
+    })
+}
+
 pub(crate) fn shed(bytes: u64) -> u64 {
     super::with_cache(|c| {
         let before = c.used;
