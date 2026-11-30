@@ -945,6 +945,8 @@ class Outline extends StatelessWidget {
   /// there are no lanes beside it for the card to run on into.
   final bool liftWhole;
 
+  final List<Object?>? memo;
+
   const Outline({
     super.key,
     required this.comp,
@@ -972,6 +974,7 @@ class Outline extends StatelessWidget {
     required this.vScroll,
     required this.viewport,
     this.liftWhole = false,
+    this.memo,
   });
 
   @override
@@ -998,6 +1001,7 @@ class Outline extends StatelessWidget {
       heights: blockHeights,
       viewport: viewport,
       raised: layerDrag.raised,
+      memo: memo,
       builder: (context, i) => LayerDragSlide(
         drag: layerDrag,
         heights: blockHeights,

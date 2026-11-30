@@ -82,6 +82,7 @@ import 'timeline_outline_frb.dart';
 import 'timeline_lane_area_frb.dart';
 import 'timeline_key_lane_frb.dart';
 import 'timeline_lane_bottom_bar_frb.dart';
+import 'timeline_snap.dart' show HeldSnapTargets;
 
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'ease_popover.dart';
@@ -4607,8 +4608,37 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         ),
       );
 
+  int _builds = 0;
+
+  List<Object?> _outlineMemo(LumitUiState ui, List<LayerRow> rows,
+      List<double> heights, double width) {
+    final epoch =
+        (_builds, ui.model.stackStamp, width, Object.hashAll(heights));
+    return [
+      for (final r in rows)
+        (epoch, r.entry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader,
+            r.sequenceExtra, r.captions, r.hasAudio, r.hasPicture, r.rowHeight),
+    ];
+  }
+
+  final HeldSnapTargets _laneSnap = HeldSnapTargets();
+
+  List<Object?> _laneMemo(LumitUiState ui, List<LayerRow> rows,
+      List<double> heights, TimelineAxis axis) {
+    final epoch = (_builds, ui.model.stackStamp, ui.model.fps, axis.frames,
+        axis.width, axis.inset, Object.hashAll(heights));
+    return [
+      for (final r in rows)
+        (epoch, r.entry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader,
+            r.sequenceExtra, r.captions, r.rowHeight,
+            _barBounds[r.id]?.minIn, _barBounds[r.id]?.maxOut,
+            _flowParams[r.id]),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    _builds++;
     final ui = Provider.of<LumitUiState>(context);
     _bindTools(ui);
     // Read once, into a field, so the toggles that consume it do not each
@@ -5375,6 +5405,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             vScroll: _vOutline,
                                             viewport: box.maxHeight,
                                             liftWhole: _graph,
+                                            memo: _outlineMemo(ui, rows,
+                                                blockHeights, box.maxWidth),
                                             onOpenSequence: _openLayerView,
                                             layerDrag: _layerDrag,
                                             renameRequest: _renameRequest,
@@ -6003,6 +6035,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       dragPreview: _barDrag,
                       bounds: _barBounds,
                       selectionMove: () => _selectionMove(ui),
+                      memo: _laneMemo(ui, rows, blockHeights, axis),
+                      snapInto: _laneSnap,
                     ),
                     Positioned.fill(
                       top: t.density.ruler,

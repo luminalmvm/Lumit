@@ -657,6 +657,7 @@ class LazyBlocks extends StatefulWidget {
     required this.viewport,
     required this.builder,
     this.raised,
+    this.memo,
   });
 
   /// The scroll this stack sits in. Listened to rather than rebuilt from
@@ -674,6 +675,8 @@ class LazyBlocks extends StatefulWidget {
   /// layer a drag has in hand ([LayerDragState.raised]). Null for a stack
   /// nothing is dragged in.
   final ValueListenable<int?>? raised;
+
+  final List<Object?>? memo;
 
   @override
   State<LazyBlocks> createState() => _LazyBlocksState();
@@ -784,10 +787,16 @@ class _LazyBlocksState extends State<LazyBlocks> {
     }
     // A new widget carries a new builder closure — over new rows, a new
     // selection, a new zoom — so every cached block is answering from the last
-    // one. Dropped whole: which of them actually moved is the panel's question,
-    // not this stack's, and a rebuild of the window is what a panel rebuild has
-    // always cost.
-    _built.clear();
+    // one. Dropped unless the panel's memo for it is the same: which moved is
+    // the panel's question, not this stack's, and a rebuild of the window is
+    // what a panel rebuild has always cost.
+    final memo = widget.memo, was = old.memo;
+    if (memo == null || was == null) {
+      _built.clear();
+    } else {
+      _built.removeWhere((i, _) =>
+          i >= memo.length || i >= was.length || memo[i] != was[i]);
+    }
     // An edit or a resize is rebuilding this anyway, and either can change
     // which blocks are in view, so take the window again rather than hold one
     // measured against heights that have gone.

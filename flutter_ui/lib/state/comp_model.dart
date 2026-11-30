@@ -235,6 +235,10 @@ class CompModel extends ChangeNotifier {
 
   int _token = 0;
 
+  int stackStamp = 0;
+
+  List<UuidValue> _order = const [];
+
   BridgeCompModel _patched(CompositionReference comp) {
     final patch = comp.getModelPatch(held: _token);
     final held = {
@@ -249,10 +253,21 @@ class CompModel extends ChangeNotifier {
       final e = fresh[id] ?? held[id];
       if (e == null) {
         _token = 0;
+        stackStamp++;
         return comp.getModel();
       }
       layers.add(e);
     }
+    if (!listEquals(patch.order, _order) ||
+        patch.model.layers.any((e) {
+          final was = held[e.layer.internallayerId];
+          return was == null ||
+              was.info.name != e.info.name ||
+              was.info.label != e.info.label;
+        })) {
+      stackStamp++;
+    }
+    _order = patch.order;
     _token = patch.token;
     final m = patch.model;
     return BridgeCompModel(
