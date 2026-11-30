@@ -168,46 +168,44 @@ void main() {
     });
   });
 
-  group('Directional snapping in Cut', () {
-    const edge = SnapTarget(30, SnapKind.editPoint, clipId: 'previous');
-    const moving = SnapTarget(29.5, SnapKind.editPoint, clipId: 'dragged');
-    late DirectionalSnap snap;
+  group('Cut playhead snapping', () {
+    const edge = SnapTarget(10, SnapKind.editPoint, clipId: 'clip');
+    const playhead = SnapTarget(8, SnapKind.playhead);
+    final snap = PlayheadSnap();
 
-    setUp(() => snap = DirectionalSnap());
+    setUp(() => snap.begin(7));
 
-    ({int delta, SnapTarget? caught}) move(double frames,
-            {bool enabled = true}) =>
+    SnapTarget? seek(double frame, {bool enabled = true, double zoom = 10}) =>
         snap.update(
-          rawFrames: frames,
-          perFrame: 10,
-          sources: [20],
-          targets: [edge, moving],
+          frame: frame,
+          perFrame: zoom,
+          targets: const [edge, playhead],
           enabled: enabled,
-          movingClipIds: {'dragged'},
+          lastFrame: 50,
         );
 
-    test('approaches freely, latches on crossing, and releases past the edge',
-        () {
-      expect(move(9.2), (delta: 9, caught: null));
-      expect(move(10.4), (delta: 10, caught: edge));
-      expect(move(11), (delta: 10, caught: edge));
-      expect(move(11.4), (delta: 11, caught: null));
-      expect(move(9.8), (delta: 10, caught: edge));
-      expect(move(8.7), (delta: 9, caught: null));
+    test('a nearby edge catches only when the pointer crosses it', () {
+      expect(seek(9.8), isNull);
+      expect(seek(10.2), edge);
+      expect(seek(11), edge);
+      expect(seek(11.3), isNull);
     });
 
-    test('backing over a latched edge releases it without catching again', () {
-      expect(move(10.4).caught, edge);
-      expect(move(9.8).caught, isNull);
-      expect(move(10).caught, edge);
+    test('reversing releases immediately and can catch from the other side', () {
+      expect(seek(10.6), edge);
+      expect(seek(10.4), isNull);
+      expect(seek(9.9), edge);
+      expect(seek(8.7), isNull);
     });
 
-    test('suspending the latch resumes from the latest pointer position', () {
-      expect(move(10.4).caught, edge);
-      expect(move(10.6, enabled: false), (delta: 11, caught: null));
-      expect(move(10.6).caught, isNull);
-      snap.reset();
-      expect(move(10.1).caught, edge);
+    test('the latch uses screen pixels and ignores the playhead itself', () {
+      expect(seek(8.1), isNull);
+      expect(seek(10.5, zoom: 30), isNull);
+    });
+
+    test('bypassing the latch consumes the pointer movement', () {
+      expect(seek(10.3, enabled: false), isNull);
+      expect(seek(10.5), isNull);
     });
   });
 

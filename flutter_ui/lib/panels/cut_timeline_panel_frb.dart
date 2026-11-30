@@ -289,7 +289,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   _Press? _press;
   final ValueNotifier<CutDrag?> _drag = ValueNotifier<CutDrag?>(null);
   final ValueNotifier<SnapTarget?> _caught = ValueNotifier<SnapTarget?>(null);
-  final DirectionalSnap _clipSnap = DirectionalSnap();
 
   /// Where something dragged from the Project panel would land, drawn as a
   /// clip that is not there yet. The drop puts it down exactly there.
@@ -2163,7 +2162,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
   void _clearDrag() {
-    _clipSnap.reset();
     _press = null;
     _drag.value = null;
     _caught.value = null;
@@ -2493,12 +2491,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final alone = _withMates(id);
       if (!setEquals(_selected, alone)) setState(() => _selected = alone);
     }
-    // Vegas's mouse: a click on the tracks puts the cursor there as well,
-    // snapped as an edge is.
+    // A track click seeks directly to the frame under the pointer.
     if (!held.moved && held.tool == CutTool.select) {
       if (ranging) ui.cutTimeSelection.value = null;
       final last = max(0, ui.model.durationFrames - 1);
-      ui.scrubTo(_razorFrameAt(held.from.dx).round().clamp(0, last));
+      ui.scrubTo(_laneAxis.frameAt(held.from.dx).clamp(0, last));
     }
     if (held.marquee) {
       if (!held.moved) {
@@ -2660,7 +2657,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     // A slip moves frames inside the box, so nothing on the axis is a place
     // for it to land.
-    final snapped = _clipSnap.update(
+    final snapped = snappedDelta(
       rawFrames: rawFrames,
       perFrame: axis.perFrame,
       sources: switch (held.grab) {
@@ -2669,7 +2666,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         BarGrab.trimOut => [to.toDouble()],
       },
       targets: _snapTargets,
-      enabled: _magnet && tool != CutTool.slip,
+      magnet: _magnet && tool != CutTool.slip,
       movingClipIds: clips,
     );
     // A stretch isn't held to the media, only to a frame of length.
@@ -4888,6 +4885,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 onMarkersChanged: _afterWrite,
                 groundRows: (close) => _rulerRows(ui, comp, close),
                 snapTargets: _snapTargets,
+                latchPlayhead: true,
                 magnet: _snap,
                 cache: TimelineCacheBar(
                     comp: comp, axis: axis, revision: _cacheRevision!),

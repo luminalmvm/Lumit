@@ -1690,6 +1690,7 @@ class TimelineRuler extends StatefulWidget {
   final void Function(BridgeSpan? span)? onWorkArea;
 
   final List<SnapTarget> snapTargets;
+  final bool latchPlayhead;
 
   /// Whether the magnet is on. `Ctrl` held suspends it for the moment, the
   /// same escape hatch every other drag in the panel offers.
@@ -1740,6 +1741,7 @@ class TimelineRuler extends StatefulWidget {
     this.groundRows,
     this.snapTargets = const [],
     this.magnet = true,
+    this.latchPlayhead = false,
   });
 
   @override
@@ -1779,6 +1781,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
 
   /// The scrub's pointer, in global coordinates.
   Offset _pointer = Offset.zero;
+  final PlayheadSnap _playheadSnap = PlayheadSnap();
 
   /// Asked again after every step, as the pointer may be held still. The rect
   /// is 40 wide so the lanes start scrolling 20 pixels short of their end: a
@@ -1854,23 +1857,30 @@ class _TimelineRulerState extends State<TimelineRuler> {
   /// on, and a drag jogs, the pointer's speed the speed it plays at, which
   /// finds a beat without playing up to it.
   ///
-  /// With `Shift` held the playhead lands on whatever the pointer comes near:
-  /// a marker, a layer's end, a keyframe, a work-area edge. Held rather than
-  /// left to the magnet, because a scrub is mostly looking, and a playhead
-  /// that stuck to every beat marker it passed would be a worse scrub. It is
-  /// the key After Effects uses for the same thing.
+  /// In compositing rulers, holding Shift lets the playhead land on nearby
+  /// targets. In Cut, the magnet catches only when a scrub crosses a target.
   void _seek(double x, {bool press = false}) {
     var frame = widget.axis.frameAt(x);
     SnapTarget? caught;
-    if (HardwareKeyboard.instance.isShiftPressed) {
+    if (widget.latchPlayhead) {
+      if (!press) {
+        caught = _playheadSnap.update(
+          frame: widget.axis.frameAtExact(x),
+          perFrame: widget.axis.perFrame,
+          targets: widget.snapTargets,
+          enabled: widget.magnet && !HardwareKeyboard.instance.isShiftPressed,
+          lastFrame: widget.axis.frames - 1,
+        );
+      }
+    } else if (HardwareKeyboard.instance.isShiftPressed) {
       caught = snapFrame(
         frame: widget.axis.frameAtExact(x),
         targets: widget.snapTargets.where((s) => s.kind != SnapKind.playhead),
         perFrame: widget.axis.perFrame,
         magnet: true,
       ).caught;
-      if (caught != null) frame = caught.frame.round();
     }
+    if (caught != null) frame = caught.frame.round();
     if (caught != _caught) setState(() => _caught = caught);
     widget.onSeek(frame);
     if (!_sounds) {
@@ -2190,7 +2200,12 @@ class _TimelineRulerState extends State<TimelineRuler> {
     return Listener(
       // Heard after a flag's own listener, which is nearer the pointer, so by
       // the time the tap below fires both numbers are in (see [_flagPress]).
-      onPointerDown: (event) => _press = event.pointer,
+      onPointerDown: (event) {
+        _press = event.pointer;
+        if (widget.latchPlayhead) {
+          _playheadSnap.begin(axis.frameAtExact(event.localPosition.dx));
+        }
+      },
       child: GestureDetector(
       key: const ValueKey('tl-ruler'),
       behavior: HitTestBehavior.opaque,

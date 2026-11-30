@@ -174,73 +174,57 @@ SnapResult snapFrame({
 /// gesture rather than for a session.
 bool snapSuspended({required bool controlPressed}) => controlPressed;
 
-class DirectionalSnap {
-  double _previous = 0;
-  ({SnapTarget target, double source, double direction})? _latch;
+/// A scrub catches a frame only after crossing it. Continuing past the
+/// catch distance, or reversing direction, gives control back to the pointer.
+class PlayheadSnap {
+  double? _previous;
+  ({SnapTarget target, double direction})? _latch;
 
-  void reset() {
-    _previous = 0;
+  void begin(double frame) {
+    _previous = frame;
     _latch = null;
   }
 
-  ({int delta, SnapTarget? caught}) update({
-    required double rawFrames,
+  SnapTarget? update({
+    required double frame,
     required double perFrame,
-    required List<double> sources,
     required Iterable<SnapTarget> targets,
     required bool enabled,
-    required Set<String> movingClipIds,
+    required int lastFrame,
   }) {
     final previous = _previous;
-    _previous = rawFrames;
+    _previous = frame;
     final held = _latch;
     _latch = null;
-    final free = (delta: rawFrames.round(), caught: null);
-    if (!enabled || perFrame <= 0) return free;
+    if (!enabled || previous == null || perFrame <= 0) return null;
 
-    if (held != null && sources.contains(held.source)) {
-      final overrun =
-          (rawFrames - (held.target.frame - held.source)) * held.direction;
-      if (overrun >= 0 &&
-          overrun * perFrame <= snapSlopPixels &&
-          targets.contains(held.target) &&
-          !movingClipIds.contains(held.target.clipId)) {
+    final direction = (frame - previous).sign;
+    if (held != null && (direction == 0 || direction == held.direction)) {
+      final distance =
+          (frame - held.target.frame.round()) * held.direction * perFrame;
+      if (distance <= snapSlopPixels && targets.contains(held.target)) {
         _latch = held;
-        return (
-          delta: (held.target.frame - held.source).round(),
-          caught: held.target,
-        );
+        return held.target;
       }
     }
 
-    final direction = (rawFrames - previous).sign;
-    if (direction == 0) return free;
-    var closest = double.infinity;
+    if (direction == 0) return null;
+    var nearest = double.infinity;
     for (final target in targets) {
-      if (movingClipIds.contains(target.clipId)) continue;
-      for (final source in sources) {
-        if (held?.target == target && held?.source == source) continue;
-        final delta = target.frame - source;
-        final approach = (delta - previous) * direction;
-        final overrun = (rawFrames - delta) * direction;
-        final distance = overrun * perFrame;
-        if (approach <= 0 ||
-            overrun < 0 ||
-            distance > snapSlopPixels ||
-            distance >= closest) {
-          continue;
-        }
-        closest = distance;
-        _latch = (target: target, source: source, direction: direction);
+      if (target.kind == SnapKind.playhead) continue;
+      final at = target.frame.round();
+      if (at < 0 || at > lastFrame) continue;
+      final distance = (frame - at) * direction * perFrame;
+      if ((at - previous) * direction <= 0 ||
+          distance < 0 ||
+          distance > snapSlopPixels ||
+          distance >= nearest) {
+        continue;
       }
+      nearest = distance;
+      _latch = (target: target, direction: direction);
     }
-    final latch = _latch;
-    return latch == null
-        ? free
-        : (
-            delta: (latch.target.frame - latch.source).round(),
-            caught: latch.target,
-          );
+    return _latch?.target;
   }
 }
 
