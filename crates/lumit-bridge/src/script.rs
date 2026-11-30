@@ -545,7 +545,7 @@ impl Host for AppHost<'_> {
                 })?;
                 let name = reference
                     .composition()
-                    .map(|c| c.name)
+                    .map(|c| c.name.clone())
                     .map_err(|_| failed("That comp has gone."))?;
                 let file = crate::api::export::export_preset(String::new(), name, "{comp}".into())
                     .default_name;

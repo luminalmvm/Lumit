@@ -249,7 +249,7 @@ fn duplicating_a_comp_gives_its_layers_fresh_ids() {
         copy.layers[3].matte.map(|m| m.layer),
         Some(copy.layers[2].id)
     );
-    assert_eq!(comp.composition().expect("original"), before);
+    assert_eq!(*comp.composition().expect("original"), *before);
 
     project.undo().expect("undo");
     assert!(comp.document().expect("document").comp(copy.id).is_none());

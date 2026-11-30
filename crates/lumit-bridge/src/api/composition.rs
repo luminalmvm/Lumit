@@ -1765,7 +1765,7 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn has_nested_comps(&self) -> Result<bool, BridgeError> {
         let doc = self.document()?;
-        Ok(!crate::edits::nested_comps(&doc, &self.composition()?).is_empty())
+        Ok(!crate::edits::nested_comps(&doc, &*self.composition()?).is_empty())
     }
 
     /// **Duplicate**: a copy of this comp under a free name ("Scene copy"),
@@ -1908,17 +1908,11 @@ impl CompositionReference {
 
     /// The composition this reference names, cloned out of the current snapshot.
     #[frb(ignore)]
-    pub(crate) fn composition(&self) -> Result<lumit_core::model::Composition, BridgeError> {
+    pub(crate) fn composition(&self) -> Result<crate::comp_view::CompView, BridgeError> {
         let proj = self.project()?;
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
-
-        match snapshot.item(self.id).ok_or(BridgeError::InvalidComp)? {
-            lumit_core::model::ProjectItem::Composition(composition) => Ok(composition.clone()),
-            // A CompositionReference pointing at a non-composition item means the
-            // id was reused or the reference outlived its item.
-            _ => Err(BridgeError::InvalidComp),
-        }
+        crate::comp_view::CompView::of(proj.store.snapshot(), self.id)
+            .ok_or(BridgeError::InvalidComp)
     }
 
     /// Place `footage` into this composition as a new top layer.

@@ -5418,7 +5418,7 @@ fn clearing_beats_keeps_the_markers_a_person_made() {
 
     // A beat marker, placed the way detection places them.
     {
-        let mut markers = comp.composition().expect("comp").markers;
+        let mut markers = comp.composition().expect("comp").markers.clone();
         markers.push(lumit_core::markers::Marker::beat(
             Uuid::now_v7(),
             lumit_core::time::Rational::new(1, 1).expect("1 s"),
@@ -5512,7 +5512,7 @@ fn dragging_a_beat_marker_leaves_it_a_beat_marker() {
         .collect();
     comp.set_markers(dragged).expect("dragged");
 
-    let stored = comp.composition().expect("comp").markers;
+    let stored = comp.composition().expect("comp").markers.clone();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].label, "Moved", "the edit landed");
     assert_eq!(

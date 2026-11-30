@@ -2886,22 +2886,15 @@ impl LayerReference {
         Ok(p.clone())
     }
 
-    /// The composition this layer lives in, cloned out of the current snapshot.
+    /// The composition this layer lives in, read from the current snapshot.
     /// The read lock is released by the time it returns, so a caller is free to
     /// take the write lock next.
     #[frb(ignore)]
-    pub(crate) fn composition(&self) -> Result<lumit_core::model::Composition, BridgeError> {
+    pub(crate) fn composition(&self) -> Result<crate::comp_view::CompView, BridgeError> {
         let proj = self.project()?;
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
-
-        match snapshot
-            .item(self.comp_id)
-            .ok_or(BridgeError::InvalidItem)?
-        {
-            lumit_core::model::ProjectItem::Composition(composition) => Ok(composition.clone()),
-            _ => Err(BridgeError::InvalidItem),
-        }
+        crate::comp_view::CompView::of(proj.store.snapshot(), self.comp_id)
+            .ok_or(BridgeError::InvalidItem)
     }
 
     /// The whole project as it stands, for the reads that need more than this
@@ -7008,8 +7001,11 @@ impl LayerReference {
         {
             return Err(BridgeError::NotAStackEffect);
         }
-        let (w, h) =
-            crate::api::denoise::seed_size(&*self.document()?, &self.composition()?, &self.item()?);
+        let (w, h) = crate::api::denoise::seed_size(
+            &*self.document()?,
+            &*self.composition()?,
+            &self.item()?,
+        );
         let mut instance =
             lumit_core::fx::builtins::instantiate_for_raster(&name, f64::from(w), f64::from(h))
                 .ok_or(BridgeError::UnknownEffectName)?;
