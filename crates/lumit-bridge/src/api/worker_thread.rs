@@ -32,6 +32,7 @@ mod panics;
 #[cfg(windows)]
 mod resolve;
 mod scope;
+mod sharpen;
 mod shuttle;
 mod views;
 #[cfg(target_arch = "wasm32")]
@@ -229,6 +230,7 @@ pub struct WorkerState {
     /// picture (serve the hit, measure afterwards). One slot: only the
     /// frame being looked at is worth the numbers.
     pending_measure: Option<(Uuid, u64, lumit_render::plan::Quality)>,
+    sharpen: Option<sharpen::Sharpen>,
     /// The last picture each view showed of each comp, newest last, so going
     /// back to a comp shows it at once while its frame is made ([`stand_in`]).
     // ponytail: capped at 8 and held outside the cache's budget, about 270 MB
@@ -1536,9 +1538,14 @@ fn prepare_frame(
     // Named once, above: hashing the composition again here would be the same
     // walk twice per frame.
     let hits_before = state.renderer.frame_texture_hits();
+    let started = web_time::Instant::now();
     let prepared = state
         .renderer
         .render_prepared_named(document, comp, frame, quality, bgra, name);
+    if prepared.is_ok() && state.renderer.frame_texture_hits() == hits_before {
+        let cost = started.elapsed().as_secs_f64();
+        crate::preview_size::observe_still(comp, state.view_id(), quality.display_scale, cost);
+    }
     // Answered from the card: no numbers were made, so note the frame for the
     // idle measure.
     if measuring && state.renderer.frame_texture_hits() > hits_before {
@@ -1986,7 +1993,13 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             return;
         }
         let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
-        match prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true) {
+        let started = web_time::Instant::now();
+        let outcome = prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true);
+        if outcome.is_ok() {
+            let cost = started.elapsed().as_secs_f64();
+            crate::preview_size::observe_fill(comp_ref.id, state.view_id(), scale, cost);
+        }
+        match outcome {
             // Tell the frontend, or the fill is invisible: the cache bar only
             // redraws when it hears something, and a fill shows no frame.
             Ok(_) => _ = stream.add(WorkerResponse::CacheFilled),
@@ -3452,6 +3465,7 @@ fn worker_loop(
         bakes_seen: 0,
         layer_sample: None,
         pending_measure: None,
+        sharpen: None,
         stand_ins: Vec::new(),
         presented: None,
         epochs,
@@ -3624,8 +3638,10 @@ fn one_turn(
         } else {
             std::time::Duration::from_millis(2)
         };
+        let wait = sharpen::wait(state).map_or(wait, |due| due.min(wait));
         match crate::turns::take_request(receiver, wait) {
             Ok(request) => Some(request),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if sharpen::run(state, stream) => None,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 // A lens finished baking: the picture on screen was drawn
                 // with the lens before it, so make it again. This
@@ -3633,7 +3649,12 @@ fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
-                let lull = state.last_request.elapsed() >= std::time::Duration::from_millis(200);
+                let after = sharpen::fill_lull(state);
+                if after.is_none() {
+                    state.fill_exhausted = true;
+                }
+                let rest = after.unwrap_or(std::time::Duration::from_millis(200));
+                let lull = state.last_request.elapsed() >= rest;
                 if lull {
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
@@ -4515,7 +4536,8 @@ fn handle_requests(
                         watch.push(state.epochs.lane(PREVIEW_LANE).token());
                     }
                     let epochs = state.epochs.clone();
-                    let turn = crate::lanes::Lanes::begin(&epochs.stops, req.view, watch);
+                    let turn =
+                        crate::lanes::Lanes::begin(&epochs.stops, req.view, watch, Vec::new());
                     let out = render_comp(req, state, stream);
                     crate::lanes::Lanes::end(&epochs.stops, turn);
                     out
@@ -4537,8 +4559,10 @@ fn handle_requests(
                 WorkerRequest::TraceScope(req) => trace_scope(req, state, stream),
                 WorkerRequest::RenderCompWithPreview(req) => {
                     let watch = vec![state.epochs.lane(PREVIEW_LANE).token()];
+                    let settle = vec![state.epochs.lane(state.active_view()).token()];
                     let epochs = state.epochs.clone();
-                    let turn = crate::lanes::Lanes::begin(&epochs.stops, PREVIEW_LANE, watch);
+                    let turn =
+                        crate::lanes::Lanes::begin(&epochs.stops, PREVIEW_LANE, watch, settle);
                     let out = render_comp_with_preview(req, state, stream);
                     crate::lanes::Lanes::end(&epochs.stops, turn);
                     out
@@ -4808,18 +4832,28 @@ fn render_comp(
     // the Viewer's own frames out.
     let cacheable = !view.is_some_and(|v| v.draft);
     let before = over_budget::mark(state);
-    watched(state, stream, req.frame, true, |state, stream| {
+    if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
+        state.sharpen = None;
+    }
+    let (divisor, measure) = sharpen::still_size(state, &req, &document, cacheable);
+    let shown_doc = if divisor > 1 {
+        sharpen::drafted(&document)
+    } else {
+        document.clone()
+    };
+    watched(state, stream, req.frame, measure, |state, stream| {
         publish_frame(
             state,
             req.comp.id,
             req.frame,
-            req.scale,
-            &document,
+            req.scale / divisor as f32,
+            &shown_doc,
             stream,
             req.mode,
-            cacheable,
+            cacheable && divisor == 1,
         );
     });
+    sharpen::after_still(state, &req, divisor, (shown_doc, document), cacheable);
     over_budget::tell(state, stream, before, revision, req.comp.id, can_undo);
     // A view drawn while another plays hands the renderer back to the run.
     if let Some(playing) = state.playback.as_ref().map(|p| p.view) {
@@ -5151,10 +5185,10 @@ fn publish_preview(
     if wireframe {
         crate::realtime::wireframe_document(&mut document);
     }
+    let full_res = crate::realtime::full_res_drags();
+    let settled =
+        (!wireframe && !full_res && sharpen::has_flare(&document)).then(|| document.clone());
     crate::realtime::draft_flares(&mut document);
-    let (comp_width, comp_height) = document
-        .comp(comp.id)
-        .map_or((1, 1), |c| (c.width, c.height));
     // A drag is in the active view, whichever pane rendered last.
     state.serve_active();
     let document = viewed_through(
@@ -5162,8 +5196,17 @@ fn publish_preview(
         state.camera_view(),
         std::sync::Arc::new(document),
     );
-    let scale = crate::realtime::drag_scale(comp_width, comp_height, asked);
+    let settled =
+        settled.map(|d| viewed_through(state.prefix, state.camera_view(), std::sync::Arc::new(d)));
+    let view = state.view_id();
+    let limit = crate::realtime::drag_limit();
     let started = web_time::Instant::now();
+    let divisor = if wireframe || full_res {
+        1
+    } else {
+        crate::preview_size::drag_divisor(comp.id, view, asked, limit, started)
+    };
+    let scale = asked / divisor as f32;
     lumit_render::build::set_outlines_only(wireframe);
     watched(state, stream, frame, false, |state, stream| {
         publish_frame(
@@ -5182,7 +5225,13 @@ fn publish_preview(
     // slow (the adaptive resolution limit). A wireframe frame is not a
     // measure of the picture, so it teaches nothing.
     if !wireframe {
-        crate::realtime::observe_drag(started.elapsed().as_secs_f64());
+        let cost = started.elapsed().as_secs_f64();
+        crate::preview_size::observe_drag(comp.id, view, asked, divisor, cost, limit);
+    }
+    state.sharpen = None;
+    if !wireframe && (divisor > 1 || settled.is_some()) {
+        let full = settled.unwrap_or_else(|| document.clone());
+        sharpen::after_coarse(state, comp, frame, asked, divisor, document, full, true);
     }
     Ok(())
 }
@@ -6110,6 +6159,7 @@ mod tests {
             bakes_seen: 0,
             layer_sample: None,
             pending_measure: None,
+            sharpen: None,
             stand_ins: Vec::new(),
             presented: None,
             epochs: std::sync::Arc::default(),

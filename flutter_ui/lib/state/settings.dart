@@ -67,7 +67,7 @@ class PerformanceSettings {
   /// Render a live drag at the Viewer's own resolution rather than the drag
   /// budget.
   ///
-  /// Off by default: a drag preview is capped at a 640x360 raster so the
+  /// Off by default: a slow drag preview is drawn coarser so the
   /// picture stays attached to the pointer. On, a dragged frame is as sharp as
   /// a committed one and takes as long to make, which on a heavy composition
   /// is the stall the cap exists to avoid — so this is a choice for somebody

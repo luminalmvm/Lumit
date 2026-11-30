@@ -1,0 +1,220 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+use uuid::Uuid;
+use web_time::{Duration, Instant};
+
+const DIVISORS: [u32; 7] = [1, 2, 3, 4, 6, 8, 16];
+const BUDGET: f64 = 0.025;
+const SLOW: f64 = 2.0;
+const GAP: Duration = Duration::from_millis(250);
+const SCRUB: Duration = Duration::from_millis(150);
+const RECENT: Duration = Duration::from_millis(400);
+const AUTO_LIMIT: u32 = 8;
+const FILL_DEAR: f64 = 0.1;
+const FILL_NEVER: f64 = 0.25;
+const EASY: f64 = 0.15;
+pub(crate) const MIDDLE: f64 = 0.4;
+
+type Key = (Uuid, u32, u32);
+
+#[derive(Default)]
+struct Book {
+    cost: [Option<f64>; DIVISORS.len()],
+    gesture: Option<Gesture>,
+    still: Option<(u64, Instant)>,
+    fill: Option<f64>,
+}
+
+#[derive(Clone, Copy)]
+struct Gesture {
+    at: usize,
+    last: Instant,
+    slow: u32,
+    frames: u32,
+    eased: bool,
+    from: Option<usize>,
+}
+
+static BOOKS: Mutex<Option<HashMap<Key, Book>>> = Mutex::new(None);
+
+fn key(comp: Uuid, view: u32, scale: f32) -> Key {
+    let rung = crate::render::quality_for(scale).display_scale;
+    (comp, view, (rung * 1000.0).round() as u32)
+}
+
+fn with<R>(at: Key, f: impl FnOnce(&mut Book) -> R) -> R {
+    let mut books = BOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+    let books = books.get_or_insert_with(HashMap::new);
+    if books.len() >= 64 && !books.contains_key(&at) {
+        books.clear();
+    }
+    f(books.entry(at).or_default())
+}
+
+fn top(limit: u32) -> usize {
+    let cap = if limit == 0 { AUTO_LIMIT } else { limit };
+    DIVISORS.iter().rposition(|d| *d <= cap).unwrap_or(0)
+}
+
+impl Book {
+    fn estimate(&self, i: usize) -> Option<f64> {
+        if let Some(c) = self.cost[i] {
+            return Some(c);
+        }
+        let scaled = |j: usize| {
+            self.cost[j].map(|c| {
+                let r = f64::from(DIVISORS[j]) / f64::from(DIVISORS[i]);
+                c * r * r
+            })
+        };
+        (0..i)
+            .rev()
+            .find_map(scaled)
+            .or_else(|| (i + 1..DIVISORS.len()).find_map(scaled))
+    }
+
+    fn fitting(&self, top: usize) -> usize {
+        (0..=top)
+            .find(|&i| self.estimate(i).is_none_or(|c| c <= BUDGET))
+            .unwrap_or(top)
+    }
+}
+
+pub(crate) fn drag_divisor(comp: Uuid, view: u32, scale: f32, limit: u32, now: Instant) -> u32 {
+    with(key(comp, view, scale), |b| {
+        let top = top(limit);
+        let fresh = b
+            .gesture
+            .is_none_or(|g| now.saturating_duration_since(g.last) > GAP);
+        if fresh {
+            b.gesture = Some(Gesture {
+                at: b.fitting(top),
+                last: now,
+                slow: 0,
+                frames: 0,
+                eased: false,
+                from: None,
+            });
+        }
+        match b.gesture.as_mut() {
+            Some(g) => {
+                g.last = now;
+                g.at = g.at.min(top);
+                DIVISORS[g.at]
+            }
+            None => 1,
+        }
+    })
+}
+
+pub(crate) fn observe_drag(comp: Uuid, view: u32, scale: f32, divisor: u32, cost: f64, limit: u32) {
+    with(key(comp, view, scale), |b| {
+        let Some(i) = DIVISORS.iter().position(|d| *d == divisor) else {
+            return;
+        };
+        b.cost[i] = Some(b.cost[i].map_or(cost, |c| 0.5 * c + 0.5 * cost));
+        let top = top(limit);
+        let fits = (i..=top)
+            .find(|&j| {
+                let r = f64::from(DIVISORS[i]) / f64::from(DIVISORS[j]);
+                cost * r * r <= BUDGET
+            })
+            .unwrap_or(top);
+        let Some(g) = b.gesture.as_mut().filter(|g| g.at == i) else {
+            return;
+        };
+        g.frames += 1;
+        g.slow = if cost > SLOW * BUDGET { g.slow + 1 } else { 0 };
+        let patience = if g.from.is_some() { 1 } else { 2 };
+        if g.slow >= patience && g.at < top {
+            g.at = g.from.take().unwrap_or(fits).max(g.at + 1).min(top);
+            g.slow = 0;
+        } else if !g.eased && g.frames >= 2 && g.at > 0 && cost <= EASY * BUDGET {
+            g.from = Some(g.at);
+            g.at = 0;
+            g.eased = true;
+            g.frames = 0;
+        }
+    });
+}
+
+pub(crate) fn observe_still(comp: Uuid, view: u32, scale: f32, cost: f64) {
+    with(key(comp, view, scale), |b| {
+        b.cost[0] = Some(b.cost[0].map_or(cost, |c| 0.5 * c + 0.5 * cost));
+    });
+}
+
+pub(crate) fn observe_fill(comp: Uuid, view: u32, scale: f32, cost: f64) {
+    with(key(comp, view, scale), |b| {
+        b.fill = Some(b.fill.map_or(cost, |c| 0.5 * c + 0.5 * cost));
+    });
+}
+
+pub(crate) fn fill_lull(comp: Uuid, view: u32, scale: f32) -> Option<Duration> {
+    match with(key(comp, view, scale), |b| b.fill) {
+        Some(c) if c > FILL_NEVER => None,
+        Some(c) if c > FILL_DEAR => Some(Duration::from_millis(1500)),
+        _ => Some(Duration::from_millis(200)),
+    }
+}
+
+pub(crate) fn measured_later(comp: Uuid, view: u32, scale: f32) -> bool {
+    full_cost(comp, view, scale).is_none_or(|c| c <= FILL_NEVER)
+}
+
+pub(crate) fn full_cost(comp: Uuid, view: u32, scale: f32) -> Option<f64> {
+    with(key(comp, view, scale), |b| b.estimate(0))
+}
+
+pub(crate) fn still_asked(
+    comp: Uuid,
+    view: u32,
+    scale: f32,
+    frame: u64,
+    now: Instant,
+) -> (bool, bool) {
+    with(key(comp, view, scale), |b| {
+        let moved = b.still.is_some_and(|(f, _)| f != frame);
+        let scrubbing = moved
+            && b.still
+                .is_some_and(|(_, at)| now.saturating_duration_since(at) < SCRUB);
+        let dragged = b
+            .gesture
+            .is_some_and(|g| now.saturating_duration_since(g.last) < RECENT);
+        b.still = Some((frame, now));
+        (scrubbing, scrubbing || dragged)
+    })
+}
+
+pub(crate) fn still_done(comp: Uuid, view: u32, scale: f32, now: Instant) {
+    with(key(comp, view, scale), |b| {
+        if let Some((_, at)) = b.still.as_mut() {
+            *at = now;
+        }
+    });
+}
+
+pub(crate) fn scrub_divisor(comp: Uuid, view: u32, scale: f32, limit: u32, now: Instant) -> u32 {
+    let full = full_cost(comp, view, scale);
+    if full.is_none_or(|c| c <= SLOW * BUDGET) {
+        return 1;
+    }
+    drag_divisor(comp, view, scale, limit, now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_comp_drags_coarse_and_a_quick_one_at_its_own_size() {
+        let (quick, slow) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let now = Instant::now();
+        observe_still(quick, 0, 1.0, 0.002);
+        assert_eq!(drag_divisor(quick, 0, 1.0, 0, now), 1);
+        observe_still(slow, 0, 1.0, 0.130);
+        let d = drag_divisor(slow, 0, 1.0, 0, now);
+        assert!(d > 1, "{d}");
+        assert_eq!(drag_divisor(slow, 0, 1.0, 2, now + GAP * 2), 2);
+    }
+}

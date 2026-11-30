@@ -1,0 +1,200 @@
+use super::{frame_watch::watched, publish_frame, WorkerState};
+use crate::api::composition::{BridgePlaybackMode, CompositionReference};
+use crate::api::state::WorkerResponseStream;
+use flutter_rust_bridge::frb;
+use std::sync::Arc;
+use web_time::{Duration, Instant};
+
+pub(super) const REST: Duration = Duration::from_millis(100);
+
+const DEAR_REST: Duration = Duration::from_millis(400);
+
+type Document = Arc<lumit_core::model::Document>;
+
+#[frb(ignore)]
+pub(crate) struct Sharpen {
+    due: Instant,
+    view: u32,
+    comp: CompositionReference,
+    frame: u64,
+    steps: Vec<(f32, Document, bool, Duration)>,
+}
+
+#[frb(ignore)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn after_coarse(
+    state: &mut WorkerState,
+    comp: &CompositionReference,
+    frame: u64,
+    scale: f32,
+    divisor: u32,
+    coarse: Document,
+    settled: Document,
+    cacheable: bool,
+) {
+    let view = state.view_id();
+    let dear = crate::preview_size::full_cost(comp.id, view, scale)
+        .is_some_and(|c| c > crate::preview_size::MIDDLE);
+    let mut steps = Vec::with_capacity(2);
+    if dear && divisor >= 3 {
+        steps.push((scale / (divisor / 2) as f32, coarse, false, Duration::ZERO));
+    }
+    let wait = if dear { DEAR_REST } else { Duration::ZERO };
+    steps.push((scale, settled, cacheable, wait));
+    state.sharpen = Some(Sharpen {
+        due: Instant::now() + REST,
+        view,
+        comp: comp.clone(),
+        frame,
+        steps,
+    });
+}
+
+#[frb(ignore)]
+pub(super) fn wait(state: &WorkerState) -> Option<Duration> {
+    let s = state.sharpen.as_ref()?;
+    Some(
+        s.due
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_millis(1)),
+    )
+}
+
+#[frb(ignore)]
+pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) -> bool {
+    if state.playback.is_some() {
+        state.sharpen = None;
+        return false;
+    }
+    if state
+        .sharpen
+        .as_ref()
+        .is_none_or(|s| Instant::now() < s.due)
+    {
+        return false;
+    }
+    let Some(mut s) = state.sharpen.take() else {
+        return false;
+    };
+    if s.steps.is_empty() {
+        return false;
+    }
+    let step = s.steps.remove(0);
+    let (scale, document, cacheable, _) = step.clone();
+    let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
+    state.set_view_id(s.view);
+    super::look_at(state, s.view);
+    let shown = state.refusals.shown;
+    watched(state, stream, s.frame, false, |state, stream| {
+        publish_frame(
+            state,
+            s.comp.id,
+            s.frame,
+            scale,
+            &document,
+            stream,
+            BridgePlaybackMode::EveryFrame,
+            cacheable,
+        );
+    });
+    let stopped = state.refusals.shown == shown && lumit_render::cancel::requested();
+    if stopped {
+        s.steps.insert(0, step);
+    }
+    if state.sharpen.is_none() {
+        if let Some(next) = s.steps.first() {
+            s.due = Instant::now() + if stopped { REST } else { next.3 };
+            state.sharpen = Some(s);
+        }
+    }
+    true
+}
+
+#[frb(ignore)]
+pub(super) fn has_flare(document: &lumit_core::model::Document) -> bool {
+    document.items.iter().any(|item| match item {
+        lumit_core::model::ProjectItem::Composition(c) => {
+            c.effects().any(|fx| fx.effect.match_name == "lens_flare")
+        }
+        _ => false,
+    })
+}
+
+impl Sharpen {
+    pub(super) fn view(&self) -> u32 {
+        self.view
+    }
+}
+
+#[frb(ignore)]
+pub(super) fn still_size(
+    state: &mut WorkerState,
+    req: &super::RenderCompRequest,
+    document: &Arc<lumit_core::model::Document>,
+    cacheable: bool,
+) -> (u32, bool) {
+    let now = Instant::now();
+    let (comp, view, scale) = (req.comp.id, req.view, req.scale);
+    let (scrubbing, recent) = crate::preview_size::still_asked(comp, view, scale, req.frame, now);
+    let quality = super::still_quality(scale);
+    if recent
+        && crate::profiling::wanted()
+        && crate::preview_size::measured_later(comp, view, scale)
+    {
+        state.pending_measure = Some((comp, req.frame, quality));
+    }
+    let limit = crate::realtime::drag_limit();
+    let divisor = if scrubbing && cacheable && !crate::realtime::full_res_drags() {
+        crate::preview_size::scrub_divisor(comp, view, scale, limit, now)
+    } else {
+        1
+    };
+    let held = |state: &mut WorkerState| {
+        let bgra = super::zero_copy_wants_bgra();
+        state
+            .renderer
+            .frame_key(document, comp, req.frame, quality)
+            .is_some_and(|key| {
+                state.renderer.has_frame_texture(key, bgra) || crate::framecache::contains(key)
+            })
+    };
+    if divisor > 1 && held(state) {
+        return (1, !recent);
+    }
+    (divisor, !recent && divisor == 1)
+}
+
+#[frb(ignore)]
+pub(super) fn after_still(
+    state: &mut WorkerState,
+    req: &super::RenderCompRequest,
+    divisor: u32,
+    (coarse, document): (Document, Document),
+    cacheable: bool,
+) {
+    let now = Instant::now();
+    crate::preview_size::still_done(req.comp.id, req.view, req.scale, now);
+    if divisor > 1 {
+        after_coarse(
+            state, &req.comp, req.frame, req.scale, divisor, coarse, document, cacheable,
+        );
+    }
+}
+
+#[frb(ignore)]
+pub(super) fn fill_lull(state: &WorkerState) -> Option<Duration> {
+    match &state.last_shown {
+        Some((view, comp, _, scale)) => crate::preview_size::fill_lull(comp.id, *view, *scale),
+        None => Some(Duration::from_millis(200)),
+    }
+}
+
+#[frb(ignore)]
+pub(super) fn drafted(document: &Document) -> Document {
+    if crate::realtime::full_res_drags() || !has_flare(document) {
+        return document.clone();
+    }
+    let mut d = (**document).clone();
+    crate::realtime::draft_flares(&mut d);
+    Arc::new(d)
+}

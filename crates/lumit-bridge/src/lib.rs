@@ -114,6 +114,7 @@ mod packing;
 mod peaks;
 mod playback;
 mod presence;
+mod preview_size;
 mod probe;
 mod profiling;
 mod proxy;

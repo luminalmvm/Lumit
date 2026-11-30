@@ -7,6 +7,7 @@ use web_time::{Duration, Instant};
 const QUIET: Duration = Duration::from_millis(100);
 const LONG_FLOOR: Duration = Duration::from_millis(250);
 const LONG_TIMES: u32 = 3;
+const FIRST: Duration = Duration::from_millis(50);
 
 #[derive(Default)]
 pub(crate) struct Lanes(Vec<(u32, Last)>);
@@ -26,7 +27,12 @@ pub(crate) struct Turn {
 }
 
 impl Lanes {
-    pub(crate) fn begin(held: &Mutex<Lanes>, lane: u32, watch: Vec<EpochToken>) -> Turn {
+    pub(crate) fn begin(
+        held: &Mutex<Lanes>,
+        lane: u32,
+        watch: Vec<EpochToken>,
+        at_once: Vec<EpochToken>,
+    ) -> Turn {
         let started = Instant::now();
         let grace = held
             .lock()
@@ -35,8 +41,9 @@ impl Lanes {
         let stopped = Rc::new(Cell::new(false));
         let seen = stopped.clone();
         let scope = lumit_render::cancel::Scope::when(Box::new(move || {
-            let due = watch.iter().any(EpochToken::cancelled)
-                && grace.is_some_and(|g| started.elapsed() >= g);
+            let due = at_once.iter().any(EpochToken::cancelled)
+                || (watch.iter().any(EpochToken::cancelled)
+                    && grace.is_some_and(|g| started.elapsed() >= g));
             if due {
                 seen.set(true);
             }
@@ -86,7 +93,7 @@ impl Lanes {
                     )
                 }
             }
-            _ => Some(Duration::ZERO),
+            _ => Some(FIRST),
         }
     }
 }
@@ -102,15 +109,17 @@ mod tests {
         let epoch = Epoch::new();
         let mut before = false;
         for _ in 0..20 {
-            let turn = Lanes::begin(&lanes, 0, vec![epoch.token()]);
+            let turn = Lanes::begin(&lanes, 0, vec![epoch.token()], Vec::new());
             epoch.bump();
             let stopped = lumit_render::cancel::requested();
             assert!(!(before && stopped));
             before = stopped;
             Lanes::end(&lanes, turn);
         }
-        let turn = Lanes::begin(&lanes, 1, vec![epoch.token()]);
+        let turn = Lanes::begin(&lanes, 1, vec![epoch.token()], Vec::new());
         epoch.bump();
+        assert!(!lumit_render::cancel::requested());
+        std::thread::sleep(FIRST);
         assert!(lumit_render::cancel::requested());
         Lanes::end(&lanes, turn);
     }

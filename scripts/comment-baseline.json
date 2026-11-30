@@ -282,7 +282,7 @@
   "crates/lumit-bridge/src/profiling.rs": 36,
   "crates/lumit-bridge/src/project_cache.rs": 8,
   "crates/lumit-bridge/src/proxy.rs": 45,
-  "crates/lumit-bridge/src/realtime.rs": 137,
+  "crates/lumit-bridge/src/realtime.rs": 85,
   "crates/lumit-bridge/src/remote.rs": 52,
   "crates/lumit-bridge/src/remote/either.rs": 7,
   "crates/lumit-bridge/src/remote/end.rs": 18,

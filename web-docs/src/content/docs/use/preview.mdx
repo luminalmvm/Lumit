@@ -146,14 +146,15 @@ or for a frame that arrives within 150 milliseconds.
 Under load, Lumit reduces quality on its own to keep responding. It may drop resolution
 while scrubbing effect values as you change them.
 
-While a value is dragged, the picture is rendered at the first of full, half, third and
-quarter resolution that has no more pixels than 640×360, and at quarter where none does.
-Lens flares draw at **Draft** quality. The picture is rendered at the Viewer's own
-resolution again on release. **Edit ▸ Settings ▸ Preview and cache ▸ Full resolution while
-dragging** renders a drag at the Viewer's own resolution.
+While a value is dragged, the picture is drawn at the Viewer's own resolution when a frame
+there takes 25 milliseconds or less. Otherwise it is drawn at the finest of half, a third, a
+quarter, a sixth and an eighth that keeps up, picked from what frames have cost and kept for
+the drag. Lens flares draw at **Draft** quality. A tenth of a second after the pointer stops,
+button held or not, the picture is drawn at the Viewer's own resolution. **Edit ▸ Settings ▸
+Preview and cache ▸ Full resolution while dragging** renders a drag at the Viewer's own
+resolution.
 
-A drag whose frames take longer than 50 milliseconds is rendered coarser again, and finer
-once they are quick.
+A scrub that cannot keep up is drawn coarser while it moves, and sharpens when it stops.
 
 - **Adaptive resolution limit**: how coarse a slow drag may go. **Auto** stops at an
   eighth, and **1/2**, **1/4**, **1/8** and **1/16** stop there.
