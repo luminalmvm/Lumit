@@ -1,152 +1,312 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
-import 'waveform_frb.dart';
+const _columns = 256;
+const _rate = 48000.0;
 
-typedef CutWaveform = ({BridgeAudioPeaks peaks, double origin});
+typedef WaveTileKey = ({int level, int index});
+typedef WaveTileRead = Future<BridgeAudioPeaks> Function(
+    double start, double end, int buckets);
 
-typedef _Window = ({Object key, CutWaveform wave});
+double _columnSeconds(int level) => math.pow(2, level) / _rate;
 
-/// Keep a few resolutions per clip so zooming back out can restore the wider
-/// waveform immediately, even while a more precise window is being fetched.
-class CutWaveforms extends ChangeNotifier {
-  final _held = <String, ({Object content, List<_Window> windows})>{};
-  final _display = <String, CutWaveform>{};
-  final _wanted = <String,
-      ({Object content, Object key, Future<CutWaveform> Function() fetch})>{};
-  final _running = <String>{};
-  Set<String> _visible = const {};
-  bool _disposed = false;
-  bool _repaintQueued = false;
+/// Tile coordinates stay fixed on the clip clock when the viewport moves.
+class CutWaveView {
+  final double duration;
+  final int level;
+  final int first;
+  final int last;
 
-  CutWaveform? operator [](String id) => _display[id];
+  CutWaveView._(this.duration, this.level, this.first, this.last);
 
-  void want(String id, Object content, Object key,
-      Future<CutWaveform> Function() fetch,
-      {WaveformRequest? request}) {
-    final held = _held.remove(id);
-    if (held != null && held.content == content) {
-      _held[id] = held;
-      final exact = held.windows.indexWhere((window) => window.key == key);
-      if (exact >= 0) {
-        final window = held.windows.removeAt(exact);
-        held.windows.add(window);
-        _show(id, window.wave);
-        _wanted.remove(id);
-        return;
-      }
-      if (request != null) {
-        CutWaveform? best;
-        var coverage = -1.0;
-        for (final window in held.windows.reversed) {
-          final wave = window.wave;
-          final overlap = math.min(
-                  wave.peaks.endSeconds - wave.origin, request.endSeconds) -
-              math.max(
-                  wave.peaks.startSeconds - wave.origin, request.startSeconds);
-          if (overlap <= coverage) continue;
-          coverage = overlap;
-          best = wave;
-        }
-        _show(id, best);
-      }
-    } else {
-      _show(id, null);
-    }
-    _wanted[id] = (content: content, key: key, fetch: fetch);
+  factory CutWaveView(
+      double start, double end, double secondsPerPixel, double duration) {
+    final level =
+        (math.log(secondsPerPixel * _rate) / math.ln2).floor().clamp(0, 40);
+    final span = _columns * _columnSeconds(level);
+    return CutWaveView._(
+        duration,
+        level,
+        (start.clamp(0.0, duration) / span).floor(),
+        (end.clamp(0.0, duration) / span).ceil() - 1);
   }
 
-  void _show(String id, CutWaveform? wave) {
-    if (_display[id] == wave) return;
-    if (wave == null) {
-      _display.remove(id);
-    } else {
-      _display[id] = wave;
+  Iterable<WaveTileKey> get tiles sync* {
+    for (var index = first; index <= last; index++) {
+      yield (level: level, index: index);
     }
-    _repaint();
+  }
+
+  (double, double, int) window(WaveTileKey key) {
+    final column = _columnSeconds(key.level);
+    final start = key.index * _columns * column;
+    final end = math.min(duration, start + _columns * column);
+    return (start, end, ((end - start) / column).ceil().clamp(1, _columns));
+  }
+}
+
+/// Geometry is made once when a tile arrives. Both tracks and picture strips
+/// can repaint it at a different scale or gain without walking its samples.
+class CutWaveTile {
+  final double start;
+  final double end;
+  final List<({Path peaks, Path energy, Path? signal})> channels;
+  CutWaveTile(this.start, this.end, BridgeAudioPeaks data,
+      {required bool samples})
+      : channels = [] {
+    final n = data.buckets;
+    if (n <= 0 ||
+        data.bands < 1 ||
+        data.values.length < data.channels * data.bands * n * 3) {
+      return;
+    }
+    double level(double v) => v.sign * math.sqrt(v.abs());
+    for (var ch = 0; ch < data.channels; ch++) {
+      final offset = ch * data.bands * n * 3;
+      final peaks = Path();
+      final energy = Path();
+      final signal = samples ? Path() : null;
+      // A column holds the extrema of its whole interval, including impulses.
+      // Step boundaries meet the next tile exactly.
+      for (var i = 0; i < n; i++) {
+        final v = offset + i * 3;
+        final y = -level(data.values[v + 1]);
+        final rms = -level(
+            data.values[v + 2].clamp(data.values[v], data.values[v + 1]));
+        if (signal != null) {
+          final sample = -level((data.values[v] + data.values[v + 1]) / 2);
+          if (i == 0) signal.moveTo(0, sample);
+          signal.lineTo((i + 0.5) / n, sample);
+          if (i == n - 1) signal.lineTo(1, sample);
+        }
+        if (i == 0) {
+          peaks.moveTo(0, y);
+          energy.moveTo(0, rms);
+        } else {
+          peaks.lineTo(i / n, y);
+          energy.lineTo(i / n, rms);
+        }
+        peaks.lineTo((i + 1) / n, y);
+        energy.lineTo((i + 1) / n, rms);
+      }
+      for (var i = n - 1; i >= 0; i--) {
+        final v = offset + i * 3;
+        final y = -level(data.values[v]);
+        final rms = -level(
+            (-data.values[v + 2]).clamp(data.values[v], data.values[v + 1]));
+        peaks.lineTo((i + 1) / n, y);
+        peaks.lineTo(i / n, y);
+        energy.lineTo((i + 1) / n, rms);
+        energy.lineTo(i / n, rms);
+      }
+      channels.add(
+          (peaks: peaks..close(), energy: energy..close(), signal: signal));
+    }
+  }
+}
+
+class _ClipTiles {
+  final Object content;
+  final ready = <WaveTileKey, CutWaveTile>{};
+  _ClipTiles(this.content);
+}
+
+typedef _Job = ({String id, _ClipTiles clip, WaveTileKey key});
+typedef _Read = ({CutWaveView view, WaveTileRead fetch, bool retryEmpty});
+
+class CutWaveforms extends ChangeNotifier {
+  final _clips = <String, _ClipTiles>{};
+  final _pending = <_Job, _Read>{};
+  final _running = <_Job>{};
+  final _retries = <_Job, int>{};
+  final _timers = <_Job, Timer>{};
+  final _lru = <_Job>{};
+  final _visible = <String, Set<WaveTileKey>>{};
+  bool _disposed = false;
+
+  bool hasSound(String id) =>
+      _clips[id]?.ready.values.any((tile) => tile.channels.isNotEmpty) ?? false;
+
+  void want(String id, Object content, CutWaveView view, WaveTileRead fetch,
+      {bool retryEmpty = false}) {
+    var clip = _clips[id];
+    if (clip == null || clip.content != content) {
+      _forget(id);
+      clip = _clips[id] = _ClipTiles(content);
+    }
+    final keys = view.tiles.toSet();
+    _visible[id] = keys;
+    _pending.removeWhere((job, _) => job.id == id && !keys.contains(job.key));
+    for (final key in keys) {
+      final job = (id: id, clip: clip, key: key);
+      if (clip.ready.containsKey(key)) {
+        _lru.remove(job);
+        _lru.add(job);
+      } else if (!_running.contains(job) && !_timers.containsKey(job)) {
+        _pending[job] = (view: view, fetch: fetch, retryEmpty: retryEmpty);
+      }
+    }
   }
 
   void keep(Set<String> visible) {
-    _visible = visible;
-    _wanted.removeWhere((id, _) => !visible.contains(id));
+    _visible.removeWhere((id, _) => !visible.contains(id));
+    _pending.removeWhere((job, _) => !visible.contains(job.id));
+    _clips
+        .removeWhere((id, clip) => !visible.contains(id) && clip.ready.isEmpty);
     _trim();
     _pump();
   }
 
-  void _pump() {
-    if (_disposed) return;
-    for (final id in _wanted.keys.toList()) {
-      if (_running.length >= 4) return;
-      if (!_running.add(id)) continue;
-      _load(id);
+  void _forget(String id) {
+    _clips.remove(id);
+    _pending.removeWhere((job, _) => job.id == id);
+    _lru.removeWhere((job) => job.id == id);
+  }
+
+  void _trim() {
+    if (_lru.length <= 384) return;
+    for (final job in _lru.toList()) {
+      if (_visible[job.id]?.contains(job.key) ?? false) continue;
+      job.clip.ready.remove(job.key);
+      _lru.remove(job);
+      if (job.clip.ready.isEmpty && !_visible.containsKey(job.id)) {
+        _clips.remove(job.id);
+      }
+      if (_lru.length <= 384) break;
     }
   }
 
-  Future<void> _load(String id) async {
-    final job = _wanted[id]!;
+  void _pump() {
+    while (!_disposed && _running.length < 2 && _pending.isNotEmpty) {
+      final job = _pending.keys.first;
+      final read = _pending.remove(job)!;
+      _running.add(job);
+      _load(job, read);
+    }
+  }
+
+  Future<void> _load(_Job job, _Read read) async {
     try {
-      final wave = await job.fetch();
-      final wanted = _wanted[id];
-      if (_disposed ||
-          wanted?.key != job.key ||
-          wanted?.content != job.content) {
+      final (start, end, buckets) = read.view.window(job.key);
+      final data = await read.fetch(start, end, buckets);
+      if (_disposed || !identical(_clips[job.id], job.clip)) return;
+      if (read.retryEmpty &&
+          data.buckets == 0 &&
+          (_retries[job] ?? 0) < 8 &&
+          (_visible[job.id]?.contains(job.key) ?? false)) {
+        _retries[job] = (_retries[job] ?? 0) + 1;
+        _timers[job] = Timer(const Duration(milliseconds: 400), () {
+          _timers.remove(job);
+          if (!identical(_clips[job.id], job.clip) ||
+              !(_visible[job.id]?.contains(job.key) ?? false)) {
+            _retries.remove(job);
+            return;
+          }
+          _pending[job] = read;
+          _pump();
+        });
         return;
       }
-      final windows = _held[id]?.windows ?? <_Window>[];
-      windows.add((key: job.key, wave: wave));
-      if (windows.length > 4) {
-        // Preserve the longest window as a fallback for a wide view.
-        final widest =
-            windows.reduce((a, b) => _span(a.wave) >= _span(b.wave) ? a : b);
-        windows.removeAt(windows.first == widest ? 1 : 0);
-      }
-      _held[id] = (content: job.content, windows: windows);
-      _show(id, wave);
+      _retries.remove(job);
+      job.clip.ready[job.key] =
+          CutWaveTile(start, end, data, samples: job.key.level == 0);
+      _lru.add(job);
       _trim();
+      notifyListeners();
     } catch (_) {
-      // A file that is offline can be retried on the next refresh.
+      // A relink or a later viewport request can retry a failed read.
     } finally {
-      _running.remove(id);
-      final wanted = _wanted[id];
-      if (wanted?.key == job.key && wanted?.content == job.content) {
-        _wanted.remove(id);
-      }
+      _running.remove(job);
       _pump();
     }
   }
 
-  double _span(CutWaveform wave) =>
-      wave.peaks.endSeconds - wave.peaks.startSeconds;
-
-  void _trim() {
-    final offscreen = _held.keys.where((id) => !_visible.contains(id)).toList();
-    for (final id
-        in offscreen.take(offscreen.length > 96 ? offscreen.length - 96 : 0)) {
-      _held.remove(id);
-      _display.remove(id);
+  /// Paint the most detailed available coverage behind missing tiles. Exact
+  /// target tiles win; each piece of the viewport is painted once.
+  void paint(Canvas canvas, String id, Rect box, double left, double right,
+      double secondsPerPixel, double slip, double gainDb, Color ink) {
+    final clip = _clips[id];
+    if (clip == null ||
+        clip.ready.isEmpty ||
+        right <= left ||
+        box.height <= 1) {
+      return;
     }
-  }
-
-  void _repaint() {
-    if (_repaintQueued) return;
-    _repaintQueued = true;
-    final scheduler = SchedulerBinding.instance;
-    scheduler.addPostFrameCallback((_) {
-      _repaintQueued = false;
-      if (!_disposed) notifyListeners();
+    final start = (left - box.left) * secondsPerPixel + slip;
+    final end = (right - box.left) * secondsPerPixel + slip;
+    final visible = clip.ready.entries
+        .where((e) => e.value.end > start && e.value.start < end)
+        .toList();
+    final wanted = _visible[id];
+    visible.sort((a, b) {
+      final exactA = wanted?.contains(a.key) ?? false;
+      final exactB = wanted?.contains(b.key) ?? false;
+      if (exactA != exactB) return exactA ? -1 : 1;
+      return a.key.level.compareTo(b.key.level);
     });
-    scheduler.ensureVisualUpdate();
+    final gain = math.pow(10, gainDb / 40).toDouble();
+    var gaps = [(start, end)];
+    final outline = Paint()..color = ink.withValues(alpha: 0.65);
+    final core = Paint()..color = ink;
+    for (final entry in visible) {
+      final tile = entry.value;
+      if (tile.channels.isEmpty) continue;
+      final remaining = <(double, double)>[];
+      for (final (lo, hi) in gaps) {
+        final a = math.max(lo, tile.start);
+        final b = math.min(hi, tile.end);
+        if (a >= b) {
+          remaining.add((lo, hi));
+          continue;
+        }
+        if (a > lo) remaining.add((lo, a));
+        if (b < hi) remaining.add((b, hi));
+        double x(double t) => box.left + (t - slip) / secondsPerPixel;
+        final h = box.height / tile.channels.length;
+        for (var c = 0; c < tile.channels.length; c++) {
+          final top = box.top + c * h;
+          canvas.save();
+          canvas.clipRect(Rect.fromLTRB(x(a), top, x(b), top + h));
+          canvas.translate(x(tile.start), top + h / 2);
+          canvas.scale(
+              (tile.end - tile.start) / secondsPerPixel, gain * h * 0.47);
+          final channel = tile.channels[c];
+          if (channel.signal case final signal?
+              when secondsPerPixel * _rate < 1) {
+            canvas.drawPath(
+                signal,
+                Paint()
+                  ..color = ink
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 0);
+          } else {
+            canvas.drawPath(channel.peaks, outline);
+            canvas.drawPath(channel.energy, core);
+          }
+          canvas.restore();
+        }
+      }
+      gaps = remaining;
+      if (gaps.isEmpty) break;
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _wanted.clear();
-    _held.clear();
-    _display.clear();
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
+    _retries.clear();
+    _clips.clear();
+    _pending.clear();
+    _visible.clear();
+    _lru.clear();
     super.dispose();
   }
 }

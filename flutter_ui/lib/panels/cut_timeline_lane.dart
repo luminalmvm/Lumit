@@ -21,7 +21,6 @@ import 'audio_timeline_fades_frb.dart' show ClipFadePainter;
 import 'clip_fades.dart' show ClipFadeRamp, clipFadeGain;
 import 'copy_ends.dart';
 import 'cut_timeline_tracks.dart';
-import 'graph_maths.dart' show rationalSeconds;
 import 'timeline_bar_frb.dart' show BarGrab;
 import 'timeline_extras_frb.dart'
     show
@@ -29,12 +28,10 @@ import 'timeline_extras_frb.dart'
         clipEdgeHoverLift,
         clipEdgeWidth,
         clipFillAlpha,
-        clipFillSelectedAlpha,
-        clipWaveColours;
+        clipFillSelectedAlpha;
 import 'audio_timeline_clips_frb.dart'
     show audioClipGainY, audioClipHeader, clipGainWords, clipHolds;
 import 'cut_waveforms.dart';
-import 'waveform_frb.dart';
 
 const double cutClipInset = 2;
 
@@ -98,7 +95,6 @@ class CutTrackPainter extends CustomPainter {
   /// a picked clip. Null over no clip.
   final ValueListenable<String?> overClip;
   final Map<String, ui.Image?> thumbs;
-  final Map<String, BridgeAudioPeaks> peaks;
   final CutWaveforms clipWaveforms;
 
   /// The clips on picture tracks that play something with no picture, by
@@ -125,7 +121,6 @@ class CutTrackPainter extends CustomPainter {
   final List<String> blendNames;
 
   final CutLaneColours colours;
-  final WaveformStyle style;
   final double radius;
 
   CutTrackPainter({
@@ -140,7 +135,6 @@ class CutTrackPainter extends CustomPainter {
     required this.hover,
     required this.overClip,
     required this.thumbs,
-    required this.peaks,
     required this.clipWaveforms,
     required this.soundOnPicture,
     required this.compGlyph,
@@ -151,7 +145,6 @@ class CutTrackPainter extends CustomPainter {
     required this.gain,
     required this.blendNames,
     required this.colours,
-    required this.style,
     required this.radius,
     required Listenable repaint,
   }) : super(repaint: repaint);
@@ -505,18 +498,8 @@ class CutTrackPainter extends CustomPainter {
     // layer's clock, which starts where its source does. A bus's mix is on
     // the comp's.
     final own = track.kind == CutTrackKind.layerSound;
-    final summary = own || bus ? peaks[track.id] : null;
-    if (summary != null && axis.perFrame > 0 && fps > 0) {
-      _waveAt(
-          canvas,
-          summary,
-          bus
-              ? 0
-              : rationalSeconds(info.span.inPoint) -
-                  rationalSeconds(info.span.startOffset),
-          box,
-          colours.label,
-          gainDb: bus ? 0 : info.audioGainDb);
+    if (own || bus) {
+      _drawWave(canvas, track.id, box, colours.label, gainDb: bus ? 0 : info.audioGainDb);
     }
     final header = own || bus ? _soundHeader(box) : 0.0;
     _name(canvas, info.name, box,
@@ -848,8 +831,7 @@ class CutTrackPainter extends CustomPainter {
     if (!track.entry.info.switches.audible || !clip.audible) {
       return 0;
     }
-    final summary = clipWaveforms[clip.id.toString()];
-    if (summary == null || summary.peaks.buckets == 0) return 0;
+    if (!clipWaveforms.hasSound(clip.id.toString())) return 0;
     if (box.height < audioClipHeader * 2) return 0;
     return (box.height * 0.4).roundToDouble();
   }
@@ -1007,8 +989,7 @@ class CutTrackPainter extends CustomPainter {
       Canvas canvas, BridgeClip clip, Rect box, CutDrag? held, Color label,
       {bool header = true}) {
     if (clipHolds(clip)) return;
-    final summary = clipWaveforms[clip.id.toString()];
-    if (summary == null || axis.perFrame <= 0 || fps <= 0) return;
+    if (axis.perFrame <= 0 || fps <= 0) return;
     // A head being trimmed moves the box over a wave that stays put, and a
     // slip moves the wave under a box that stays put.
     final mine = held != null && held.clips.contains(clip.id.toString());
@@ -1017,45 +998,27 @@ class CutTrackPainter extends CustomPainter {
         held.tool != CutTool.slip &&
         held.fade == null;
     final slip = mine && held.tool == CutTool.slip;
-    final origin = summary.origin +
-        (trimIn || slip ? held.shift / fps : 0);
+    final offset = trimIn || slip ? held.shift / fps : 0.0;
     // Drawn at the clip's own gain and the layer's, so a clip turned down
     // looks quieter. The line in hand counts before it is let go.
     final live = gain.value;
     final db = live != null && live.clip == clip.id.toString()
         ? live.db
         : clip.gainDb;
-    _waveAt(canvas, summary.peaks, origin, box, label,
-        header: header, gainDb: db + track.entry.info.audioGainDb);
+    _drawWave(canvas, clip.id.toString(), box, label,
+        slip: offset, header: header, gainDb: db + track.entry.info.audioGainDb);
   }
 
-  /// A wave across [box], whose left edge is [origin] on the peaks' clock,
-  /// in a bright shade of [label].
-  void _waveAt(Canvas canvas, BridgeAudioPeaks summary, double origin, Rect box,
-      Color label,
-      {bool header = true, double gainDb = 0}) {
-    // Under the name's header, so the wave never runs through the name.
-    final top = header ? _soundHeader(box) : 0.0;
-    final tall = max(2.0, box.height - top);
-    canvas.save();
-    canvas.clipRect(box.deflate(1));
-    canvas.translate(box.left, box.top + top);
-    final left = hScroll.hasClients ? hScroll.offset - box.left : 0.0;
-    final right =
-        hScroll.hasClients ? left + hScroll.position.viewportDimension : box.width;
-    WaveformPainter(
-      peaks: summary,
-      originSeconds: origin,
-      secondsPerPixel: 1 / (axis.perFrame * fps),
-      left: max(0, left),
-      right: min(box.width, right),
-      colours: clipWaveColours(label, colours.lift),
-      style: style,
-      height: tall,
-      gainDb: gainDb,
-      full: colours.full,
-    ).paint(canvas, Size(box.width, tall));
-    canvas.restore();
+  void _drawWave(Canvas canvas, String id, Rect box, Color label,
+      {double slip = 0, bool header = true, double gainDb = 0}) {
+    if (axis.perFrame <= 0 || fps <= 0) return;
+    final area = Rect.fromLTRB(box.left, box.top + (header ? _soundHeader(box) : 1),
+        box.right, box.bottom - 1);
+    final viewport = hScroll.hasClients ? hScroll.offset : 0.0;
+    final right = hScroll.hasClients ? viewport + hScroll.position.viewportDimension : box.right;
+    clipWaveforms.paint(canvas, id, area, max(box.left + 1, viewport),
+        min(box.right - 1, right), 1 / (axis.perFrame * fps), slip, gainDb,
+        Color.lerp(label, colours.lift, 0.78)!);
   }
 
   @override
@@ -1072,6 +1035,5 @@ class CutTrackPainter extends CustomPainter {
       old.handles != handles ||
       old.blendNames != blendNames ||
       old.colours != colours ||
-      old.style != style ||
       old.radius != radius;
 }

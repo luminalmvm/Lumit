@@ -122,34 +122,6 @@ class WaveformRequest {
     return WaveformRequest(startSeconds: from, endSeconds: to, buckets: buckets);
   }
 
-  /// Keep Cut windows on a time grid independent of clip width. Panning
-  /// changes the window in blocks, while nearby zoom levels share the same
-  /// time per bucket. Leave some room beyond both visible edges.
-  static WaveformRequest? forCutView({
-    required double startSeconds,
-    required double endSeconds,
-    required double secondsPerPixel,
-    double? durationSeconds,
-  }) {
-    final span = endSeconds - startSeconds;
-    if (!(span > 0) || !(secondsPerPixel > 0)) return null;
-    final wanted = math.max(secondsPerPixel / 2, span / (maxPeakBuckets - 512));
-    final step = math.pow(2, (math.log(wanted) / math.ln2).ceil()).toDouble();
-    final block = step * 128;
-    var start = (startSeconds / block).floor() * block - block;
-    var end = (endSeconds / block).ceil() * block + block;
-    if (durationSeconds != null) {
-      start = math.max(0, start);
-      end = math.min(durationSeconds, end);
-    }
-    if (!(end > start)) return null;
-    return WaveformRequest(
-      startSeconds: start,
-      endSeconds: end,
-      buckets: ((end - start) / step).ceil().clamp(1, maxPeakBuckets),
-    );
-  }
-
   /// The key this request files its answer under: two requests with the same
   /// key would fetch the same summary, so the second is never sent.
   String get key => '${startSeconds.toStringAsFixed(4)}'
@@ -253,13 +225,11 @@ class WaveformStyle {
   /// reaches into; the square root and decibels lift the quiet end. The sign
   /// rides through, so a centred wave still swings both ways.
   final WaveformScale scale;
-  final bool pixelEnvelope;
 
   const WaveformStyle({
     this.multiwave = true,
     this.fromBottom = false,
     this.scale = WaveformScale.linear,
-    this.pixelEnvelope = false,
   });
 
   /// What the peaks are fetched for. Only [multiwave] reaches the engine —
@@ -272,11 +242,10 @@ class WaveformStyle {
       other is WaveformStyle &&
       other.multiwave == multiwave &&
       other.fromBottom == fromBottom &&
-      other.scale == scale &&
-      other.pixelEnvelope == pixelEnvelope;
+      other.scale == scale;
 
   @override
-  int get hashCode => Object.hash(multiwave, fromBottom, scale, pixelEnvelope);
+  int get hashCode => Object.hash(multiwave, fromBottom, scale);
 }
 
 /// The waveform of one span of audio, drawn a pixel column at a time.
@@ -444,7 +413,6 @@ class WaveformPainter extends CustomPainter {
     final span = held.endSeconds - held.startSeconds;
     final curved = style.scale;
     final gain = gainDb == 0 ? 1.0 : math.pow(10, gainDb / 20).toDouble();
-    final bucketWidth = secondsPerPixel * buckets / span;
     // Every column of a band goes into one list and is drawn in one call.
     // A line at a time is a draw call per column per band, and a lane is a
     // couple of thousand columns wide: ten stacked lanes came to sixty
@@ -466,7 +434,7 @@ class WaveformPainter extends CustomPainter {
       // and coreless instead: three softened envelopes over one another blend
       // into a wash, where three solid ones let the brightest reach through.
       final body = Paint()
-        ..color = stacked ? colour : colour.withValues(alpha: colour.a * (style.pixelEnvelope ? 0.5 : 0.8))
+        ..color = stacked ? colour : colour.withValues(alpha: colour.a * 0.8)
         ..strokeWidth = 1;
       final core = Paint()
         ..color = colour
@@ -479,36 +447,14 @@ class WaveformPainter extends CustomPainter {
         final seconds = originSeconds + (x + 0.5) * secondsPerPixel;
         final at = (seconds - held.startSeconds) / span * buckets;
         if (at < 0 || at >= buckets) continue;
-        final first = style.pixelEnvelope
-            ? math.max(0, (at - bucketWidth / 2).floor())
-            : at.floor();
-        final end = style.pixelEnvelope
-            ? math.min(buckets, (at + bucketWidth / 2).ceil())
-            : first + 1;
-        var rawLo = double.infinity;
-        var rawHi = -double.infinity;
-        var energy = 0.0;
-        var weight = 0.0;
-        for (var bucket = first; bucket < end; bucket++) {
-          final base = 3 * (band * buckets + bucket);
-          if (base + 2 >= held.values.length) break;
-          rawLo = math.min(rawLo, held.values[base]);
-          rawHi = math.max(rawHi, held.values[base + 1]);
-          final w = style.pixelEnvelope
-              ? math.min(bucket + 1, at + bucketWidth / 2) -
-                  math.max(bucket, at - bucketWidth / 2)
-              : 1.0;
-          final rms = held.values[base + 2];
-          energy += rms * rms * w;
-          weight += w;
-        }
-        if (weight <= 0) continue;
-        rawLo *= gain;
-        rawHi *= gain;
+        final base = 3 * (band * buckets + at.floor());
+        if (base + 2 >= held.values.length) continue;
+        final rawLo = held.values[base] * gain;
+        final rawHi = held.values[base + 1] * gain;
         final lo = _level(rawLo.clamp(-1.0, 1.0), curved);
         final hi = _level(rawHi.clamp(-1.0, 1.0), curved);
         final rms = _level(
-            (math.sqrt(energy / weight) * gain).clamp(0.0, 1.0), curved);
+            (held.values[base + 2] * gain).clamp(0.0, 1.0), curved);
         if (lo == 0 && hi == 0 && rms == 0) continue;
         // A column that reaches full scale once gained is drawn whole in
         // [full], the error colour its callers pass, core and all.

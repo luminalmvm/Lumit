@@ -52,24 +52,14 @@ void main() {
       expect(closeDensity, greaterThan(wideDensity * 5));
     }));
 
-    test('Cut uses stable padded windows and bounds short clips', () {
-      WaveformRequest window(double start) => WaveformRequest.forCutView(
-            startSeconds: start,
-            endSeconds: start + 8,
-            secondsPerPixel: 0.01,
-          )!;
-      expect(window(3.2), window(3.3));
-      expect(window(3).startSeconds, lessThan(3));
-      expect(window(3).endSeconds, greaterThan(11));
-      final short = WaveformRequest.forCutView(
-        startSeconds: 0,
-        endSeconds: 0.05,
-        secondsPerPixel: 0.01,
-        durationSeconds: 0.05,
-      )!;
-      expect(short.startSeconds, 0);
-      expect(short.endSeconds, 0.05);
-      expect(short.buckets, lessThan(10));
+    test('Cut pans reuse fixed source intervals and the final tile ends at the trim', () {
+      final a = CutWaveView(3.2, 11.2, 0.01, 12);
+      final b = CutWaveView(3.3, 11.3, 0.01, 12);
+      expect(a.tiles.toSet().intersection(b.tiles.toSet()), isNotEmpty);
+      final short = CutWaveView(0, 0.05, 0.01, 0.05);
+      final (start, end, columns) = short.window(short.tiles.single);
+      expect((start, end), (0.0, 0.05));
+      expect(columns, lessThan(12));
     });
 
     test('the bucket count never exceeds what the engine will give', () {
@@ -79,57 +69,44 @@ void main() {
     });
   });
 
-  testWidgets('a stale Cut request cannot replace the edited waveform',
-      (tester) async {
+  testWidgets('only current source tiles survive a trim or relink', (tester) async {
     final cache = CutWaveforms();
     addTearDown(cache.dispose);
-    final old = Completer<CutWaveform>();
-    final revised = Completer<CutWaveform>();
-    CutWaveform wave(double gain) => (
-          origin: 0,
-          peaks: peaks(start: 0, end: 1, bands: 1, values: [-gain, gain, gain]),
-        );
-
-    cache.want('audio', 'original trim', 'viewport', () => old.future);
+    final old = Completer<BridgeAudioPeaks>();
+    final revised = Completer<BridgeAudioPeaks>();
+    final view = CutWaveView(0, 1, 0.01, 1);
+    cache.want('audio', 'original', view, (start, end, buckets) => old.future);
     cache.keep({'audio'});
-    cache.want('audio', 'new trim', 'viewport', () => revised.future);
+    cache.want('audio', 'edited', view, (start, end, buckets) => revised.future);
     cache.keep({'audio'});
-
-    old.complete(wave(0.1));
+    final wave = peaks(start: 0, end: 1, bands: 1, values: loud(32));
+    old.complete(wave);
     await tester.pump();
-    expect(cache['audio'], isNull);
-    final expected = wave(0.9);
-    revised.complete(expected);
+    expect(cache.hasSound('audio'), isFalse);
+    revised.complete(wave);
     await tester.pump();
-    expect(cache['audio'], expected);
+    expect(cache.hasSound('audio'), isTrue);
   });
 
-  testWidgets('Cut restores the overview immediately after zooming out',
-      (tester) async {
+  testWidgets('zooming and panning keep existing geometry visible during reads', (tester) async {
     final cache = CutWaveforms();
     addTearDown(cache.dispose);
-    final overview = (
-      origin: 0.0,
-      peaks: peaks(start: 0, end: 10, bands: 1, values: loud(32)),
-    );
-    final detail = (
-      origin: 0.0,
-      peaks: peaks(start: 4, end: 5, bands: 1, values: loud(64)),
-    );
-    Future<void> show(String key, CutWaveform wave) async {
-      cache.want('audio', 'source', key, () async => wave);
-      cache.keep({'audio'});
-      await tester.pump();
-    }
-
-    await show('overview', overview);
-    await show('detail', detail);
-    expect(cache['audio'], detail);
-    cache.want('audio', 'source', 'overview', () async {
-      fail('A zoom out should reuse the previously rendered overview');
-    });
+    final wide = CutWaveView(0, 1, 0.01, 1);
+    cache.want('audio', 'source', wide, (a, b, n) async =>
+        peaks(start: a, end: b, bands: 1, values: loud(n)));
     cache.keep({'audio'});
-    expect(cache['audio'], overview);
+    await tester.pump();
+    final pending = Completer<BridgeAudioPeaks>();
+    final close = CutWaveView(0.4, 0.5, 0.001, 1);
+    cache.want('audio', 'source', close, (start, end, buckets) => pending.future);
+    cache.keep({'audio'});
+    final canvas = _RecordingCanvas();
+    cache.paint(canvas, 'audio', const Rect.fromLTWH(0, 0, 1000, 30),
+        400, 500, 0.001, 0, 0, const Color(0xffffffff));
+    expect(canvas.paths, greaterThan(0));
+    cache.want('audio', 'source', wide, (start, end, buckets) async => fail('overview was already built'));
+    cache.keep({'audio'});
+    pending.complete(peaks(start: 0, end: 1, bands: 1, values: loud(32)));
     await tester.pump();
   });
 
@@ -178,24 +155,11 @@ void main() {
       }
     });
 
-    test('the Cut envelope preserves a transient between pixel centres', () {
-      final painter = WaveformPainter(
-        peaks: peaks(
-          start: 0,
-          end: 1,
-          bands: 1,
-          values: [0, 0.8, 0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        ),
-        originSeconds: 0,
-        secondsPerPixel: 0.5,
-        left: 0,
-        right: 2,
-        colours: colours,
-        style: const WaveformStyle(pixelEnvelope: true),
-      );
-      final lines = strokes(painter, const Size(2, 32));
-      expect(lines, isNotEmpty);
-      expect(lines.every((line) => line.a.dx == 0.5), isTrue);
+    test('a Cut tile retains a transient narrower than a screen pixel', () {
+      final tile = CutWaveTile(0, 1, peaks(start: 0, end: 1, bands: 1,
+          values: [0, 0.8, 0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0]), samples: false);
+      expect(tile.channels.single.peaks.contains(const Offset(0.125, -0.5)), isTrue);
+      expect(tile.channels.single.peaks.contains(const Offset(0.375, -0.5)), isFalse);
     });
 
     /// The stack is drawn *through* the wave, not beside it: every band shares
@@ -296,6 +260,10 @@ class _RecordingCanvas implements Canvas {
   final List<_Stroke> lines = [];
 
   int calls = 0;
+  int paths = 0;
+
+  @override
+  void drawPath(Path path, Paint paint) => paths++;
 
   @override
   void drawLine(Offset p1, Offset p2, Paint paint) {
