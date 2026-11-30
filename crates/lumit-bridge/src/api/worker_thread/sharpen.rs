@@ -11,7 +11,14 @@ const DEAR_REST: Duration = Duration::from_millis(400);
 
 const YIELD_RETRY: Duration = Duration::from_millis(250);
 
+const POLL: Duration = Duration::from_millis(5);
+
 type Document = Arc<lumit_core::model::Document>;
+
+thread_local! {
+    static BEGAN: std::cell::Cell<Option<(Instant, u64)>> = const { std::cell::Cell::new(None) };
+    static ENDED: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
 
 #[frb(ignore)]
 pub(crate) struct Sharpen {
@@ -21,6 +28,7 @@ pub(crate) struct Sharpen {
     frame: u64,
     steps: Vec<(f32, Document, bool, Duration)>,
     stage: Option<(u64, u64)>,
+    scrub: bool,
 }
 
 #[frb(ignore)]
@@ -51,17 +59,15 @@ pub(super) fn after_coarse(
         frame,
         steps,
         stage: None,
+        scrub: false,
     });
 }
 
 #[frb(ignore)]
 pub(super) fn wait(state: &WorkerState) -> Option<Duration> {
     let s = state.sharpen.as_ref()?;
-    Some(
-        s.due
-            .saturating_duration_since(Instant::now())
-            .max(Duration::from_millis(1)),
-    )
+    let left = s.due.saturating_duration_since(Instant::now());
+    Some(if s.scrub { left.min(POLL) } else { left }.max(Duration::from_millis(1)))
 }
 
 #[frb(ignore)]
@@ -73,13 +79,14 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     if state
         .sharpen
         .as_ref()
-        .is_none_or(|s| Instant::now() < s.due)
+        .is_none_or(|s| Instant::now() < s.due && !(s.scrub && !dragged()))
     {
         return false;
     }
     let Some(mut s) = state.sharpen.take() else {
         return false;
     };
+    s.scrub = false;
     if s.steps.is_empty() || s.stage.is_some_and(|at| !still_staged(state, at)) {
         return false;
     }
@@ -122,6 +129,22 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
 }
 
 #[frb(ignore)]
+pub(super) fn take<T>(
+    receiver: &std::sync::mpsc::Receiver<T>,
+    wait: std::time::Duration,
+) -> Result<T, std::sync::mpsc::RecvTimeoutError> {
+    let asked = Instant::now();
+    let taken = crate::turns::take_request(receiver, wait);
+    let idle = asked.elapsed();
+    ENDED.set(ENDED.get().map(|ended| ended + idle));
+    taken
+}
+
+fn dragged() -> bool {
+    crate::preview_size::PLAYHEAD_DRAGGED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[frb(ignore)]
 pub(super) fn has_flare(document: &lumit_core::model::Document) -> bool {
     document.items.iter().any(|item| match item {
         lumit_core::model::ProjectItem::Composition(c) => {
@@ -160,6 +183,7 @@ pub(super) fn still_size(
 ) -> (u32, bool) {
     let now = Instant::now();
     let (comp, view, scale) = (req.comp.id, req.view, req.scale);
+    BEGAN.set(Some((now, state.refusals.shown)));
     let (scrubbing, recent) = crate::preview_size::still_asked(comp, view, scale, req.frame, now);
     let quality = super::still_quality(scale);
     if recent
@@ -170,8 +194,7 @@ pub(super) fn still_size(
     }
     let limit = crate::realtime::drag_limit();
     let divisor = if scrubbing && cacheable && !crate::realtime::full_res_drags() {
-        let pixels = crate::preview_size::pixels(document, comp, scale);
-        crate::preview_size::scrub_divisor(comp, view, scale, pixels, limit, now)
+        crate::preview_size::scrub_divisor(comp, view, scale, limit, now)
     } else {
         1
     };
@@ -200,10 +223,28 @@ pub(super) fn after_still(
 ) {
     let now = Instant::now();
     crate::preview_size::still_done(req.comp.id, req.view, req.scale, now);
+    if let Some((at, shown)) = BEGAN.get() {
+        let from = ENDED.get().filter(|e| at.duration_since(*e) < REST);
+        ENDED.set(Some(now));
+        let cost = now.duration_since(from.unwrap_or(at));
+        if state.refusals.shown != shown || cost > REST / 4 {
+            crate::preview_size::observe_scrub(
+                req.comp.id,
+                req.view,
+                req.scale,
+                divisor,
+                cost.as_secs_f64(),
+                crate::realtime::drag_limit(),
+            );
+        }
+    }
     if divisor > 1 {
         after_coarse(
             state, &req.comp, req.frame, req.scale, divisor, coarse, document, cacheable,
         );
+    }
+    if let Some(s) = state.sharpen.as_mut() {
+        s.scrub = dragged();
     }
 }
 
@@ -225,6 +266,7 @@ pub(super) fn after_yield(
         frame: req.frame,
         steps,
         stage: None,
+        scrub: false,
     });
 }
 

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, PoisonError};
 use uuid::Uuid;
 use web_time::{Duration, Instant};
@@ -14,6 +15,7 @@ const UNMEASURED_PIXELS: u64 = 640 * 360;
 const FILL_DEAR: f64 = 0.1;
 const FILL_NEVER: f64 = 0.25;
 const EASY: f64 = 0.15;
+const UP: f64 = 0.8;
 pub(crate) const MIDDLE: f64 = 0.4;
 pub(crate) static PLAYHEAD_DRAGGED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -251,19 +253,65 @@ pub(crate) fn still_done(comp: Uuid, view: u32, scale: f32, now: Instant) {
     });
 }
 
-pub(crate) fn scrub_divisor(
+pub(crate) fn scrub_divisor(comp: Uuid, view: u32, scale: f32, limit: u32, now: Instant) -> u32 {
+    if crate::framecache::gpu::unified() || !PLAYHEAD_DRAGGED.load(Ordering::Relaxed) {
+        return 1;
+    }
+    with(key(comp, view, scale), |b| {
+        let top = top(limit);
+        if b.gesture
+            .is_none_or(|g| now.saturating_duration_since(g.last) > GAP)
+        {
+            b.gesture = Some(Gesture {
+                at: b.fitting(top),
+                last: now,
+                slow: 0,
+                frames: 0,
+                eased: false,
+                from: None,
+            });
+        }
+        b.gesture.as_mut().map_or(1, |g| {
+            g.last = now;
+            g.at = g.at.min(top);
+            DIVISORS[g.at]
+        })
+    })
+}
+
+pub(crate) fn observe_scrub(
     comp: Uuid,
     view: u32,
     scale: f32,
-    pixels: u64,
+    divisor: u32,
+    cost: f64,
     limit: u32,
-    now: Instant,
-) -> u32 {
-    let full = full_cost(comp, view, scale);
-    if crate::framecache::gpu::unified() || full.is_none_or(|c| c <= SLOW * BUDGET) {
-        return 1;
+) {
+    if !PLAYHEAD_DRAGGED.load(Ordering::Relaxed) {
+        return;
     }
-    drag_divisor(comp, view, scale, pixels, limit, now)
+    with(key(comp, view, scale), |b| {
+        let Some(i) = DIVISORS.iter().position(|d| *d == divisor) else {
+            return;
+        };
+        let at = |j: usize| {
+            let r = f64::from(DIVISORS[i]) / f64::from(DIVISORS[j]);
+            cost * r * r
+        };
+        let top = top(limit);
+        let fits = (0..=top).find(|&j| at(j) <= BUDGET).unwrap_or(top);
+        let up = (0..i).find(|&j| at(j) <= UP * BUDGET);
+        let Some(g) = b.gesture.as_mut().filter(|g| g.at == i) else {
+            return;
+        };
+        g.slow = if fits > i { g.slow + 1 } else { 0 };
+        if let Some(j) = up {
+            g.at = j;
+        } else if g.slow >= 2 {
+            g.at = fits;
+            g.slow = 0;
+        }
+    });
 }
 
 #[cfg(test)]

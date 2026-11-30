@@ -3595,7 +3595,7 @@ fn one_turn(
             std::time::Duration::from_millis(2)
         };
         let wait = sharpen::wait(state).map_or(wait, |due| due.min(wait));
-        match crate::turns::take_request(receiver, wait) {
+        match sharpen::take(receiver, wait) {
             Ok(request) => Some(request),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) if sharpen::run(state, stream) => None,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
