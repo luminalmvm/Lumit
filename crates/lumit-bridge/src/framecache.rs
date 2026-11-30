@@ -661,25 +661,7 @@ pub(crate) mod vram {
 /// Published rather than asked, for the same reason [`vram`] is: the pool lives
 /// on the worker's renderer, and a settings window must not reach across the
 /// loop to read it (the read model's rule, on the other side of the bridge).
-pub(crate) mod decode {
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static USED: AtomicU64 = AtomicU64::new(0);
-    static DECODERS: AtomicU64 = AtomicU64::new(0);
-
-    pub(crate) fn publish(used: u64, decoders: u64) {
-        USED.store(used, Ordering::Relaxed);
-        DECODERS.store(decoders, Ordering::Relaxed);
-    }
-
-    /// `(used_bytes, open_decoders)`.
-    pub(crate) fn stats() -> (u64, u64) {
-        (
-            USED.load(Ordering::Relaxed),
-            DECODERS.load(Ordering::Relaxed),
-        )
-    }
-}
+pub(crate) mod decode;
 
 /// **The resource governor's readout** (docs/13 §3), as the worker last
 /// published it.

@@ -12,6 +12,7 @@ use crate::GpuContext;
 
 pub mod audio_spectrum;
 mod bake_aside;
+mod baker;
 pub mod blur;
 pub mod colour;
 pub mod common;

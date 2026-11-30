@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use super::lens_flare::{BakeJob, Baker};
+use super::baker::{BakeJob, Baker};
 
 pub type Bake<D> = Arc<dyn Fn() -> Option<D> + Send + Sync>;
 

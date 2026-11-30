@@ -895,6 +895,8 @@ mod tests {
     use crate::index::build_frame_index;
     use crate::index::tests_support::{exr_fixture, fixture, EXR_FIXTURE_VALUE};
 
+    mod decode_threads;
+
     fn frame_hash(f: &DecodedFrame) -> String {
         blake3::hash(&f.rgba).to_hex().to_string()
     }
@@ -1381,16 +1383,6 @@ mod tests {
             let f = seeker.frame_rgba(n, None).unwrap();
             assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
         }
-    }
-
-    #[test]
-    fn a_big_frame_asks_for_fewer_decode_threads() {
-        assert_eq!(thread_cap(1920, 1080), 0, "1080p keeps a thread a core");
-        assert_eq!(thread_cap(3840, 2160), 0, "4K keeps a thread a core");
-        assert_eq!(thread_cap(7680, 4320), 5, "8K gets five");
-        assert_eq!(thread_cap(15360, 8640), 1, "16K gets one");
-        assert_eq!(thread_cap(0, 0), 0);
-        assert_eq!(thread_cap(-1, -1), 0);
     }
 
     #[test]
