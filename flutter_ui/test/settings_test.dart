@@ -73,7 +73,6 @@ void main() {
       retimeRampInSeconds: true,
       retimeRampEase: 'smooth',
       cutFreezeKeepsSound: true,
-      cutVegasDrags: true,
       cutHeadWidth: 240,
       quantiseSound: false,
       projectThumbnails: true,
@@ -141,7 +140,6 @@ void main() {
     expect(back.retimeRampInSeconds, isTrue);
     expect(back.retimeRampEase, 'smooth');
     expect(back.cutFreezeKeepsSound, isTrue);
-    expect(back.cutVegasDrags, isTrue);
     expect(back.cutHeadWidth, 240);
     expect(back.quantiseSound, isFalse);
     expect(back.projectThumbnails, isTrue);
@@ -176,7 +174,7 @@ void main() {
     expect(back.transcriptLift, isTrue);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 69);
+    expect(all.toJson().keys.length, 68);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
