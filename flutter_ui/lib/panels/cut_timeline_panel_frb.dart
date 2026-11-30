@@ -320,7 +320,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// only the lanes repaint.
   final Map<String, ui.Image?> _thumbs = {};
   final Map<String, BridgeAudioPeaks> _peaks = {};
-  final Map<String, String> _peakKeys = {};
+  final Map<String, Object> _peakKeys = {};
   final CutBusPeaks _busPeaks = CutBusPeaks();
   final ValueNotifier<int> _pictures = ValueNotifier<int>(0);
   bool _refreshQueued = false;
@@ -1556,7 +1556,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           // band along the foot of its box.
           final heard = track.entry.info.switches.audible &&
               clip.audible &&
-              !clip.retimed &&
               (!clip.sourceIsComp || clip.angle != null) &&
               !clip.sourceIsSolid;
           if (!heard) continue;
@@ -1574,8 +1573,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           pixels: b - a,
         );
         if (request == null) continue;
-        final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
-            '|${clip.retimed}|$_multiwave|${clip.source}';
+        final key = (
+          request.key,
+          clip.startExact,
+          clip.endExact,
+          clip.source,
+          clip.sourceIn,
+          clip.sourceOut,
+          clip.retime,
+          clip.angle,
+          _multiwave,
+        );
         if (_peakKeys[id] == key) continue;
         _peakKeys[id] = key;
         track.entry.layer
@@ -1594,7 +1602,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           if (!mounted || _peakKeys[id] != key) return;
           _peaks[id] = peaks;
           _pictures.value++;
-        }, onError: (Object _) {});
+        }, onError: (Object _) {
+          if (_peakKeys[id] == key) _peakKeys.remove(id);
+        });
       }
     }
     // A clip that has left the view keeps nothing: its window is stale by

@@ -823,7 +823,7 @@ class CutTrackPainter extends CustomPainter {
   /// How tall the band a picture clip's sound is drawn in stands: none for a
   /// clip that is not heard, or has no sound, or on a track too short.
   double _bandOf(BridgeClip clip, Rect box) {
-    if (!track.entry.info.switches.audible || !clip.audible || clip.retimed) {
+    if (!track.entry.info.switches.audible || !clip.audible) {
       return 0;
     }
     final summary = peaks[clip.id.toString()];
