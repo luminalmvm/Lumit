@@ -172,6 +172,7 @@ features = [
     "Win32_System_Power",
     # `PeekNamedPipe`, so a Discord that never answers cannot hang its thread.
     "Win32_System_Pipes",
+    "Win32_System_Performance",
 ]
 
 # The live endpoint's pipe. The browser build has no other programs to talk to.

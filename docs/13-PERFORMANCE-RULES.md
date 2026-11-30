@@ -106,7 +106,8 @@ One component owns memory. `lumit-budget` is the ledger.
   shared-memory GPU takes 40% of RAM out of that 60%, never on top. Both can be changed in
   settings.
 - The budgets cover the real figures, not only the ledger's: the process's memory above its
-  idle floor, and the card's own usage. What no reservation covers is read from the
+  idle floor, and the card's own usage. They also shrink to what the system says is left
+  when another program takes memory. What no reservation covers is read from the
   platform's counters (Windows only so far), held on the ledger, and caches give way to it.
 - Every renderer takes its ceilings from the machine, an export's own included. The Viewer,
   an export and the thumbnail renderer share one pair of budgets for the whole process, and

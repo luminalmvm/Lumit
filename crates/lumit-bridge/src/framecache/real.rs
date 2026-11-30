@@ -6,6 +6,9 @@ use lumit_budget::Tier;
 use lumit_render::headless::HeadlessRenderer;
 use web_time::Instant;
 
+#[cfg(windows)]
+mod others;
+
 const EVERY: Duration = Duration::from_millis(20);
 const HOLD: Duration = Duration::from_secs(10);
 const CARD_MARGIN: u64 = 160 << 20;
@@ -46,39 +49,49 @@ pub(crate) fn note_floor() {
 
 pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
     let now = Instant::now();
-    let outside = {
+    {
         let mut real = REAL.lock().unwrap_or_else(|p| p.into_inner());
         if real.last.is_some_and(|at| now.duration_since(at) < EVERY) {
             return;
         }
         real.last = Some(now);
-        let private = private_bytes();
-        if private == 0 {
-            return;
+    }
+    let private = private_bytes();
+    if private == 0 {
+        return;
+    }
+    let card = card_usage().map(|(local, shared)| {
+        if renderer.unified_memory() {
+            (
+                local.0.saturating_add(shared.0),
+                local.1.saturating_add(shared.1),
+            )
+        } else {
+            local
         }
-        let card = card_usage().map(|(local, shared)| {
-            if renderer.unified_memory() {
-                local.saturating_add(shared)
-            } else {
-                local
-            }
-        });
+    });
+    let outside = {
+        let mut real = REAL.lock().unwrap_or_else(|p| p.into_inner());
         let host = private
-            .saturating_sub(card.unwrap_or(0))
+            .saturating_sub(card.map_or(0, |c| c.0))
             .saturating_sub(FLOOR.load(Ordering::Relaxed));
         let ledger = renderer.ledger();
         let ram = real.ram.follow(
             host.saturating_sub(ledger.used(Tier::Ram) + ledger.others(Tier::Ram)),
             now,
         );
-        let vram = card.map(|card| {
+        let vram = card.map(|(card, room)| {
             real.vram.follow(
                 card.saturating_sub(ledger.used(Tier::Vram) + ledger.others(Tier::Vram))
                     + renderer.frame_excess(),
                 now,
-            )
+            ) + ledger.budget(Tier::Vram).saturating_sub(room)
         });
-        (ram, vram)
+        let ours = match card {
+            Some((card, _)) if renderer.unified_memory() => host.saturating_add(card),
+            _ => host,
+        };
+        (ram, vram, ours)
     };
     let ledger = std::sync::Arc::clone(renderer.ledger());
     let settle = |tier: Tier, outside: u64| {
@@ -92,7 +105,8 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
         (held > budget.saturating_mul(9) / 10)
             .then(|| held.saturating_sub(budget.saturating_mul(85) / 100))
     };
-    if let Some(mut owed) = settle(Tier::Ram, outside.0.saturating_add(commit_short())) {
+    let short = os_short(ledger.budget(Tier::Ram), outside.2);
+    if let Some(mut owed) = settle(Tier::Ram, outside.0.saturating_add(short)) {
         owed = owed.saturating_sub(super::account::shed(owed));
         if owed > 0 {
             renderer.shed_ram();
@@ -103,7 +117,7 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
     }
 }
 
-fn commit_short() -> u64 {
+fn os_short(budget: u64, host: u64) -> u64 {
     #[cfg(windows)]
     {
         use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -117,10 +131,14 @@ fn commit_short() -> u64 {
             return 0;
         }
         let floor = (status.ullTotalPageFile / 16).max(1 << 30);
-        floor.saturating_sub(status.ullAvailPageFile)
+        let room = host.saturating_add(status.ullAvailPhys);
+        floor
+            .saturating_sub(status.ullAvailPageFile)
+            .max(budget.saturating_sub(room))
     }
     #[cfg(not(windows))]
     {
+        let _ = (budget, host);
         0
     }
 }
@@ -163,7 +181,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-pub(crate) fn card_usage() -> Option<(u64, u64)> {
+pub(crate) fn card_usage() -> Option<((u64, u64), (u64, u64))> {
     #[cfg(windows)]
     {
         use windows::core::Interface;
@@ -195,6 +213,8 @@ pub(crate) fn card_usage() -> Option<(u64, u64)> {
                 };
             }
             let (_, adapter) = held.as_ref()?;
+            // SAFETY: the adapter is a live interface this thread holds.
+            let desc = unsafe { adapter.GetDesc1() }.ok()?;
             let mut local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
             let mut shared = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
             // SAFETY: the adapter is a live interface this thread holds, and
@@ -207,11 +227,28 @@ pub(crate) fn card_usage() -> Option<(u64, u64)> {
                     .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut shared)
                     .ok()?;
             }
-            Some((local.CurrentUsage, shared.CurrentUsage))
+            let others =
+                others::card_used_by_all((desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart))
+                    .map_or(0, |all| all.saturating_sub(local.CurrentUsage));
+            let room = (desc.DedicatedVideoMemory as u64).saturating_sub(others);
+            Some((
+                (local.CurrentUsage, local.Budget.min(room)),
+                (shared.CurrentUsage, shared.Budget),
+            ))
         })
     }
     #[cfg(not(windows))]
     {
         None
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn the_process_and_card_figures_read() {
+        assert!(super::private_bytes() > 0);
+        let _ = super::card_usage();
+        let _ = super::os_short(1 << 30, 0);
     }
 }
