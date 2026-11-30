@@ -143,8 +143,9 @@ void main() {
     });
 
     test('are the frames the clips are drawn at, offset and all', () {
+      final row = rowWithAClip();
       final targets = snapTargetsOf(
-        layers: [rowWithAClip()],
+        layers: [row],
         compMarkers: const [],
         keyRows: const [],
         playheadFrame: 0,
@@ -160,10 +161,29 @@ void main() {
         reason: "a row's in point is not its start offset, and a clip's end "
             'is a place to land as much as its start',
       );
+      expect(
+        targets.where((t) => t.kind == SnapKind.editPoint).map((t) => t.clipId),
+        everyElement(row.info.clips.single.id.toString()),
+      );
     });
   });
 
   group('What a drag lands on', () {
+    test('a moving clip can snap back to the stationary side of a cut', () {
+      const previousEnd = SnapTarget(30, SnapKind.editPoint, clipId: 'previous');
+      const movingStart = SnapTarget(30, SnapKind.editPoint, clipId: 'moving');
+      const linkedStart = SnapTarget(30, SnapKind.editPoint, clipId: 'audio');
+      final result = snappedDelta(
+        rawFrames: 0.8,
+        perFrame: 10,
+        sources: [30],
+        targets: [movingStart, linkedStart, previousEnd],
+        magnet: true,
+        movingClipIds: {'moving', 'audio'},
+      );
+      expect(result, (delta: 0, caught: previousEnd));
+    });
+
     // Ten pixels per frame: the default twelve-pixel slop is therefore
     // 1.2 frames, which makes every case below easy to reason about.
     const perFrame = 10.0;

@@ -52,15 +52,19 @@ enum SnapKind {
 class SnapTarget {
   final double frame;
   final SnapKind kind;
+  final String? clipId;
 
-  const SnapTarget(this.frame, this.kind);
+  const SnapTarget(this.frame, this.kind, {this.clipId});
 
   @override
   bool operator ==(Object other) =>
-      other is SnapTarget && other.frame == frame && other.kind == kind;
+      other is SnapTarget &&
+      other.frame == frame &&
+      other.kind == kind &&
+      other.clipId == clipId;
 
   @override
-  int get hashCode => Object.hash(frame, kind);
+  int get hashCode => Object.hash(frame, kind, clipId);
 
   @override
   String toString() => 'SnapTarget($frame, ${kind.name})';
@@ -134,6 +138,7 @@ SnapResult snapFrame({
   required List<double> sources,
   required Iterable<SnapTarget> targets,
   required bool magnet,
+  Set<String> movingClipIds = const {},
 }) {
   if (!magnet || perFrame <= 0) {
     return (delta: rawFrames.round(), caught: null);
@@ -141,10 +146,13 @@ SnapResult snapFrame({
   var best = rawFrames.round();
   var bestPx = double.infinity;
   SnapTarget? caught;
+  final stationary = movingClipIds.isEmpty
+      ? targets
+      : targets.where((target) => !movingClipIds.contains(target.clipId));
   for (final source in sources) {
     final on = snapFrame(
       frame: source + rawFrames,
-      targets: targets,
+      targets: stationary,
       perFrame: perFrame,
       magnet: true,
     ).caught;
@@ -229,9 +237,12 @@ List<SnapTarget> snapTargetsOf({
     // is in it, and an in point is not the same thing. Its end too, which is
     // the next clip's start only where nothing lies between them.
     for (final clip in info.clips) {
+      final clipId = clip.id.toString();
       out
-        ..add(SnapTarget(clip.startFrame.toDouble(), SnapKind.editPoint))
-        ..add(SnapTarget(clip.endFrame.toDouble(), SnapKind.editPoint));
+        ..add(SnapTarget(clip.startFrame.toDouble(), SnapKind.editPoint,
+            clipId: clipId))
+        ..add(SnapTarget(clip.endFrame.toDouble(), SnapKind.editPoint,
+            clipId: clipId));
     }
   }
   // One target per frame, however many lanes are keyed on it. A baked import

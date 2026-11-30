@@ -2592,19 +2592,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     } else {
       clips = _withMates(id);
     }
-    // The dragged clips' own ends are dropped from the targets: a target
-    // standing where a source already is pins the drag where it started.
-    final own = <double>{};
-    for (final id in clips) {
-      final at = _trackOfClip[id];
-      final c = at == null ? null : _tracks[at].clip(id);
-      if (c == null) continue;
-      own
-        ..add(c.startFrame.toDouble())
-        ..add(c.endFrame.toDouble());
-    }
+    // Exclude the dragged clips by identity so the stationary side of a
+    // shared edit point remains a snap target.
     final rawFrames = axis.framesOfPx(held.at.dx - held.from.dx);
-    final targets = _snapTargets.where((t) => !own.contains(t.frame));
     // A fade handle moves the ramp's inner end, held inside the clip, and
     // no box at all.
     if (held.fade case final into?) {
@@ -2614,8 +2604,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         rawFrames: rawFrames,
         perFrame: axis.perFrame,
         sources: [(into ? from + now : to - now).toDouble()],
-        targets: targets,
+        targets: _snapTargets,
         magnet: _magnet,
+        movingClipIds: clips,
       );
       final length = cutFadeFrames(clip, fps, into: into, shift: snapped.delta);
       final shift = into ? length - now : now - length;
@@ -2646,8 +2637,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         BarGrab.trimIn => [from.toDouble()],
         BarGrab.trimOut => [to.toDouble()],
       },
-      targets: targets,
+      targets: _snapTargets,
       magnet: _magnet && tool != CutTool.slip,
+      movingClipIds: clips,
     );
     // A stretch isn't held to the media, only to a frame of length.
     final shift = !held.stretch
