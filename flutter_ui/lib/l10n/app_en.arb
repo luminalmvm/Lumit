@@ -2107,6 +2107,54 @@
   "@easingBackInOut": {
     "description": "Easing preset tile: the move pulls back, overshoots, and settles (the web's easeInOutBack)."
   },
+  "easingBounceIn": "Bounce in",
+  "@easingBounceIn": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move bounces off its start before it sets off (the web's easeInBounce)."
+  },
+  "easingBounceOut": "Bounce out",
+  "@easingBounceOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move lands and bounces to rest at its end (the web's easeOutBounce)."
+  },
+  "easingBounceInOut": "Bounce in out",
+  "@easingBounceInOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move bounces at both its start and its end (the web's easeInOutBounce)."
+  },
+  "easingElasticIn": "Elastic in",
+  "@easingElasticIn": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move winds up like a spring before it sets off (the web's easeInElastic)."
+  },
+  "easingElasticOut": "Elastic out",
+  "@easingElasticOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move overshoots and springs to rest at its end (the web's easeOutElastic)."
+  },
+  "easingElasticInOut": "Elastic in out",
+  "@easingElasticInOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move springs at both its start and its end (the web's easeInOutElastic)."
+  },
+  "easingBounceMenu": "Bounce…",
+  "@easingBounceMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three bounce shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingElasticMenu": "Elastic…",
+  "@easingElasticMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three elastic shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingBackMenu": "Back…",
+  "@easingBackMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three back shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingAmplitude": "Amplitude",
+  "@easingAmplitude": {
+    "description": "Field for a bounce, elastic or back keyframe shape: how strongly it overshoots, in per cent of the usual strength."
+  },
+  "easingPeriod": "Period",
+  "@easingPeriod": {
+    "description": "Field for an elastic keyframe shape: how long one swing of the spring lasts, in per cent of the span between the two keys."
+  },
+  "easingBounceAndElastic": "Bounce and elastic",
+  "@easingBounceAndElastic": {
+    "description": "Tooltip on the Easing panel toggle that shows the bounce, elastic and back shapes a keyframe's out side can take."
+  },
   "easeLinear": "Linear",
   "@easeLinear": {
     "description": "Keyframe easing: a straight line between two keys."
@@ -8185,7 +8233,7 @@
   },
   "keyInterpOut": "Out",
   "@keyInterpOut": {
-    "description": "Row label in the Keyframe interpolation dialogue: the side the animation leaves by."
+    "description": "Row label in the Keyframe interpolation dialogue, and at the foot of the Easing panel beside a bounce, elastic or back shape: the side the animation leaves by."
   },
   "keymapAfterEffects": "After Effects",
   "@keymapAfterEffects": {

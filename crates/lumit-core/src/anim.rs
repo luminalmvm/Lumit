@@ -14,6 +14,8 @@ use std::sync::Arc;
 use crate::{expression::ExpressionContext, time::Rational};
 use serde::{Deserialize, Serialize};
 
+pub mod dynamic;
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum SideInterp {
     Hold,
@@ -40,6 +42,7 @@ pub enum SideInterp {
         speed: f64,
         influence: f64,
     },
+    Dynamic(dynamic::DynamicEase),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +77,7 @@ impl SideInterp {
             | SideInterp::Auto {
                 speed, influence, ..
             } => (speed, influence),
-            SideInterp::Hold | SideInterp::Linear => (0.0, 1.0 / 3.0),
+            SideInterp::Hold | SideInterp::Linear | SideInterp::Dynamic(_) => (0.0, 1.0 / 3.0),
         };
         match mode {
             TangentMode::Auto => SideInterp::Auto {
@@ -318,6 +321,7 @@ fn evaluate_speed_span(keys: &[Keyframe], i: usize, t: f64) -> f64 {
     }
     match (a.interp_out, b.interp_in) {
         (SideInterp::Hold, _) => 0.0,
+        (SideInterp::Dynamic(ease), _) => ease.slope_at((t - t1) / dt) * (b.value - a.value) / dt,
         (SideInterp::Linear, SideInterp::Linear) => (b.value - a.value) / dt,
         _ => span_cubic(keys, i).speed_at(t),
     }
@@ -334,6 +338,7 @@ fn evaluate_span(keys: &[Keyframe], i: usize, t: f64) -> f64 {
     }
     match (a.interp_out, b.interp_in) {
         (SideInterp::Hold, _) => a.value,
+        (SideInterp::Dynamic(ease), _) => a.value + (b.value - a.value) * ease.shape((t - t1) / dt),
         (SideInterp::Linear, SideInterp::Linear) => a.value + (b.value - a.value) * ((t - t1) / dt),
         _ => span_cubic(keys, i).value_at(t),
     }
@@ -734,16 +739,22 @@ impl Property {
         };
         let a = keys[i];
 
-        // A held span is flat by definition: the key takes the held value and
-        // holds on, and neither neighbour needs touching.
-        if matches!(a.interp_out, SideInterp::Hold) {
+        // A held or dynamic span is not a cubic: the key takes the value there
+        // and carries the same out side on, and neither neighbour is touched.
+        if matches!(a.interp_out, SideInterp::Hold | SideInterp::Dynamic(_)) {
+            let interp_in = if a.is_hold() {
+                SideInterp::Hold
+            } else {
+                SideInterp::Linear
+            };
+            let value = evaluate_span(keys, i, tf);
             keys.insert(
                 i + 1,
                 Keyframe {
                     time: t,
-                    value: a.value,
-                    interp_in: SideInterp::Hold,
-                    interp_out: SideInterp::Hold,
+                    value,
+                    interp_in,
+                    interp_out: a.interp_out,
                 },
             );
             return true;

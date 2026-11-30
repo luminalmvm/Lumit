@@ -22,6 +22,7 @@ import 'api/cut/transcript.dart';
 import 'api/denoise.dart';
 import 'api/drive.dart';
 import 'api/effect.dart';
+import 'api/effect/dynamic_side.dart';
 import 'api/effect_colour_pairs.dart';
 import 'api/effect_presets.dart';
 import 'api/export.dart';
@@ -36466,6 +36467,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeDynamicSide dco_decode_box_autoadd_bridge_dynamic_side(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_dynamic_side(raw);
+  }
+
+  @protected
   BridgeEffectInstanceInfo dco_decode_box_autoadd_bridge_effect_instance_info(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -38661,6 +38668,32 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       holdMs: dco_decode_f_64(arr[4]),
       releaseMs: dco_decode_f_64(arr[5]),
     );
+  }
+
+  @protected
+  BridgeDynamicKind dco_decode_bridge_dynamic_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeDynamicKind.values[raw as int];
+  }
+
+  @protected
+  BridgeDynamicSide dco_decode_bridge_dynamic_side(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return BridgeDynamicSide(
+      kind: dco_decode_bridge_dynamic_kind(arr[0]),
+      direction: dco_decode_bridge_ease_direction(arr[1]),
+      amplitude: dco_decode_f_64(arr[2]),
+      period: dco_decode_f_64(arr[3]),
+    );
+  }
+
+  @protected
+  BridgeEaseDirection dco_decode_bridge_ease_direction(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeEaseDirection.values[raw as int];
   }
 
   @protected
@@ -43120,6 +43153,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         return BridgeSideInterp_Auto(
           dco_decode_box_autoadd_bridge_auto_side(raw[1]),
         );
+      case 4:
+        return BridgeSideInterp_Dynamic(
+          dco_decode_box_autoadd_bridge_dynamic_side(raw[1]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -47112,6 +47149,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeDynamicSide sse_decode_box_autoadd_bridge_dynamic_side(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_dynamic_side(deserializer));
+  }
+
+  @protected
   BridgeEffectInstanceInfo sse_decode_box_autoadd_bridge_effect_instance_info(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -49435,6 +49479,37 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         attackMs: var_attackMs,
         holdMs: var_holdMs,
         releaseMs: var_releaseMs);
+  }
+
+  @protected
+  BridgeDynamicKind sse_decode_bridge_dynamic_kind(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeDynamicKind.values[inner];
+  }
+
+  @protected
+  BridgeDynamicSide sse_decode_bridge_dynamic_side(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_bridge_dynamic_kind(deserializer);
+    var var_direction = sse_decode_bridge_ease_direction(deserializer);
+    var var_amplitude = sse_decode_f_64(deserializer);
+    var var_period = sse_decode_f_64(deserializer);
+    return BridgeDynamicSide(
+        kind: var_kind,
+        direction: var_direction,
+        amplitude: var_amplitude,
+        period: var_period);
+  }
+
+  @protected
+  BridgeEaseDirection sse_decode_bridge_ease_direction(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeEaseDirection.values[inner];
   }
 
   @protected
@@ -54244,6 +54319,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 3:
         var var_field0 = sse_decode_box_autoadd_bridge_auto_side(deserializer);
         return BridgeSideInterp_Auto(var_field0);
+      case 4:
+        var var_field0 =
+            sse_decode_box_autoadd_bridge_dynamic_side(deserializer);
+        return BridgeSideInterp_Dynamic(var_field0);
       default:
         throw UnimplementedError('');
     }
@@ -60071,6 +60150,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_dynamic_side(
+      BridgeDynamicSide self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_dynamic_side(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_bridge_effect_instance_info(
       BridgeEffectInstanceInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -61996,6 +62082,30 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_f_64(self.attackMs, serializer);
     sse_encode_f_64(self.holdMs, serializer);
     sse_encode_f_64(self.releaseMs, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_dynamic_kind(
+      BridgeDynamicKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_dynamic_side(
+      BridgeDynamicSide self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_dynamic_kind(self.kind, serializer);
+    sse_encode_bridge_ease_direction(self.direction, serializer);
+    sse_encode_f_64(self.amplitude, serializer);
+    sse_encode_f_64(self.period, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_ease_direction(
+      BridgeEaseDirection self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -65641,6 +65751,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case BridgeSideInterp_Auto(field0: final field0):
         sse_encode_i_32(3, serializer);
         sse_encode_box_autoadd_bridge_auto_side(field0, serializer);
+      case BridgeSideInterp_Dynamic(field0: final field0):
+        sse_encode_i_32(4, serializer);
+        sse_encode_box_autoadd_bridge_dynamic_side(field0, serializer);
     }
   }
 

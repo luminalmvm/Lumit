@@ -11,6 +11,7 @@ import 'audio.dart';
 import 'captions.dart';
 import 'composition.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_groups.dart';

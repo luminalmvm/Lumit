@@ -3,8 +3,10 @@
 // implementations are pinned to docs/impl/keyframe-eval.md together).
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/dynamic_ease.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
 BridgeRational rat(int n, int d) => BridgeRational(num: n, den: d);
 
@@ -34,6 +36,34 @@ void main() {
     final back = reversedKeys(keys, (s) => rat((s * 1000).round(), 1000));
     for (var t = 1.0; t <= 6; t += 0.25) {
       expect(evaluateKeys(back, 7 - t), closeTo(evaluateKeys(keys, t), 1e-9));
+    }
+  });
+
+  test('bounce, elastic and back spans match the engine', () {
+    double shape(BridgeDynamicKind kind, BridgeEaseDirection direction,
+            double u) =>
+        dynamicShape(defaultDynamicSide(kind, direction), u);
+    const back = BridgeDynamicKind.back, bounce = BridgeDynamicKind.bounce;
+    expect(shape(back, BridgeEaseDirection.in_, 0.5), closeTo(-0.0876975, 1e-12));
+    expect(shape(back, BridgeEaseDirection.out, 0.5), closeTo(1.0876975, 1e-12));
+    expect(shape(bounce, BridgeEaseDirection.out, 0.5), closeTo(0.765625, 1e-12));
+    expect(shape(bounce, BridgeEaseDirection.in_, 0.5), closeTo(0.234375, 1e-12));
+    expect(shape(bounce, BridgeEaseDirection.inOut, 0.25),
+        closeTo(0.1171875, 1e-12));
+    expect(shape(BridgeDynamicKind.elastic, BridgeEaseDirection.out, 0.5),
+        closeTo(1 + 31 / 2046, 1e-12));
+    for (final (kind, direction) in dynamicShapes) {
+      final side = defaultDynamicSide(kind, direction);
+      final keys = [
+        key(1, 1, 10, interpOut: BridgeSideInterp.dynamic_(side)),
+        key(15, 4, 110,
+            interpIn: const BridgeSideInterp.auto(
+                BridgeAutoSide(clamped: false, speed: 0, influence: 1 / 3))),
+        key(5, 1, 40),
+      ];
+      expect(evaluateKeys(keys, 3.75), 110);
+      expect(evaluateKeys(keys, 1 + 2.75 * 0.4),
+          closeTo(10 + 100 * dynamicShape(side, 0.4), 1e-9));
     }
   });
 

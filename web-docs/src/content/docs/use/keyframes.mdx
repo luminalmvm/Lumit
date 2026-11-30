@@ -89,15 +89,15 @@ another application pastes as linear keyframes.
 ## The keyframe menu
 
 Right-click a keyframe in the Timeline's lanes for **Linear**, **Easy ease**, **Easy ease in**,
-**Easy ease out**, **Hold**, **Tangents**, **Ease…**, **Keyframe speed…**, **Join handles**,
-**Reverse**, **Copy**, **Paste**, **Copy ease**, **Paste ease** and **Delete keyframe**. The
-graph editor, the Audio timeline and Effect controls have the same menu. On a
-selected keyframe the menu acts on the whole selection.
+**Easy ease out**, **Hold**, **Bounce…**, **Elastic…**, **Back…**, **Tangents**, **Ease…**,
+**Keyframe speed…**, **Join handles**, **Reverse**, **Copy**, **Paste**, **Copy ease**,
+**Paste ease** and **Delete keyframe**. The graph editor, the Audio timeline and Effect
+controls have the same menu. On a selected keyframe the menu acts on the whole selection.
 
 <Shot file="keyframes-menu.webp" caption="The menu of one keyframe on a lane." />
 
 **Reverse** needs several keyframes selected. It plays them backwards over the same stretch
-of time.
+of time. A bounce, elastic or back shape swaps in for out.
 
 ## Interpolation
 
@@ -109,12 +109,14 @@ Each side of a keyframe has its own interpolation:
 | **Linear** | A straight line to the next value. |
 | **Bezier** | A curve you can alter. |
 | **Automatic** | A curve whose direction follows the keyframes either side. |
+| **Bounce**, **Elastic**, **Back** | A bounce, a spring or an overshoot on the way to the next keyframe. Only the side going out takes one. See [Bounce and elastic](#bounce-and-elastic). |
 
 A bezier keyframe carries **speed** and **influence**. Speed is the rate of change in
 units per second. Influence is how far the handle reaches, as a percentage.
 
 On a lane a keyframe's mark is drawn in two halves, one for each side: a diamond half for
-linear, an hourglass half for bezier or automatic, a square half for hold.
+linear, an hourglass half for bezier, automatic, bounce, elastic or back, a square half for
+hold.
 
 ### Set the interpolation
 
@@ -122,6 +124,7 @@ linear, an hourglass half for bezier or automatic, a square half for hold.
 | --- | --- |
 | **Linear**, **Easy ease**, **Hold** on the Timeline's bottom bar | Both sides of every selected keyframe. |
 | A keyframe's right-click menu | The same three, and **Easy ease in** and **Easy ease out** for one side. |
+| **Bounce…**, **Elastic…**, **Back…** on a keyframe's right-click menu | One of the nine [bounce, elastic and back shapes](#bounce-and-elastic) on the side going out of every selected keyframe. |
 | `F9`, `Shift+F9`, `Ctrl+Shift+F9` | Easy ease on both sides, on the side coming in, on the side going out. |
 | **Auto**, **Clamp**, **Free** in [Graph mode](/panels/graph-editor/#tangent-modes), and **Tangents** on a keyframe's menu | The tangent mode of the selected keyframes. |
 | **Ease** on the bottom bar, **Ease…** on a keyframe's menu, or the badge on a block of keyframes | Opens the Ease popover. |
@@ -132,6 +135,36 @@ linear, an hourglass half for bezier or automatic, a square half for hold.
 
 **Copy ease** and **Paste ease**, on a keyframe's right-click menu and in the Ease popover,
 copy the easing of the selected keyframes onto others. Values and times stay.
+
+### Bounce and elastic
+
+Nine shapes set the whole stretch from one keyframe to the next. Each belongs to the side
+going out of the first keyframe. They are kept in the keyframe, with no expression.
+
+| Shapes | |
+| --- | --- |
+| **Bounce in**, **Bounce out**, **Bounce in out** | Bounces at the start of the stretch, at its end, or at both. |
+| **Elastic in**, **Elastic out**, **Elastic in out** | Swings to and fro like a spring at the start, at the end, or at both. |
+| **Back in**, **Back out**, **Back in out** | Pulls back before it sets off, overshoots its end, or both. |
+
+Two numbers go with a shape:
+
+- **Amplitude**: how far Elastic swings, from 100% to 1000%, and how far Back overshoots,
+  from 0% to 1000%. Bounce has none.
+- **Period**: how long one swing of Elastic lasts, from 2% to 200% of the stretch.
+
+| Where | What it sets |
+| --- | --- |
+| **Bounce…**, **Elastic…** and **Back…** on a keyframe's right-click menu | The shape on the side going out of every selected keyframe. |
+| The same three on a curve's right-click menu in the graph editor | The shape on the stretch under the pointer. |
+| **Out** in the [Keyframe interpolation](#keyframe-interpolation) dialogue | The shape on the keyframes under the playhead. |
+| The [Easing panel](/panels/easing/#bounce-and-elastic) | The shape, its amplitude and its period, on every selected span or on one selected keyframe. |
+
+Across such a stretch the next keyframe's side coming in is not used, and neither keyframe
+has a handle. A keyframe added inside the stretch takes the same shape, and each half then
+plays it in full.
+
+Lottie and SVG files hold no such shapes. An export writes the stretch as bezier keyframes.
 
 ### The Ease popover
 
@@ -172,14 +205,17 @@ Set keyframe skips a row driven by an expression and a row on a locked layer. A
 
 ### Keyframe interpolation
 
-**In** and **Out** each take **Linear**, **Bezier**, **Hold** or **Automatic**. The
-dialogue opens on the first selected row's keyframe, and **Apply** or `Enter` writes both
-sides to every keyframe under the playhead.
+**In** and **Out** each take **Linear**, **Bezier**, **Hold** or **Automatic**. **Out**
+also takes the nine [bounce, elastic and back shapes](#bounce-and-elastic), under
+**Bounce…**, **Elastic…** and **Back…**. The dialogue
+opens on the first selected row's keyframe, and **Apply** or `Enter` writes both sides to
+every keyframe under the playhead.
 
 <Shot file="keyframes-interpolation-dialog.webp" caption="Keyframe interpolation, with Bezier on both sides." />
 
 A linear or held side made Bezier or Automatic starts as an easy ease. A side that was
-already a curve keeps its shape.
+already a curve keeps its shape. A side given the shape it already has keeps its amplitude
+and period.
 
 ### Keyframe speed
 
@@ -192,7 +228,8 @@ already a curve keeps its shape.
 | **Continuous** | Keeps the speed out equal to the speed in. |
 
 Only the numbers typed are written. A linear or held side given a number becomes a
-bezier. The first and last keyframe of a curve show only the side they have.
+bezier. The first and last keyframe of a curve show only the side they have. A side on a
+bounce, elastic or back stretch has no fields.
 
 **Keyframe speed…** on a keyframe's right-click menu opens the same dialogue on the first
 selected keyframe, and writes to every selected one.

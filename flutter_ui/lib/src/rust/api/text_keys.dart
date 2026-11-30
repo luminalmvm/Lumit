@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `put_text_document`, `read_number`, `read`, `text_at_frame`, `write_number`, `write`

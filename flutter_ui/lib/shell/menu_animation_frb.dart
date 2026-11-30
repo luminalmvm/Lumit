@@ -22,6 +22,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 
 import '../l10n/strings.dart';
+import '../panels/dynamic_ease.dart' show defaultDynamicSide;
 import '../panels/expression_editor.dart';
 import '../panels/graph_channels.dart';
 import '../panels/graph_edits.dart';
@@ -109,11 +110,15 @@ bool editKeysAtPlayhead(
   return true;
 }
 
-KeyframeInterp interpOf(BridgeSideInterp side) => switch (side) {
+KeyframeInterp interpOf(BridgeSideInterp side, {bool isOut = false}) =>
+    switch (side) {
       BridgeSideInterp_Hold() => KeyframeInterp.hold,
-      BridgeSideInterp_Linear() => KeyframeInterp.linear,
       BridgeSideInterp_Auto() => KeyframeInterp.auto,
       BridgeSideInterp_Bezier() => KeyframeInterp.bezier,
+      BridgeSideInterp_Dynamic(:final field0) when isOut =>
+        KeyframeInterp.values.firstWhere((v) =>
+            v.kind == field0.kind && v.direction == field0.direction),
+      _ => KeyframeInterp.linear,
     };
 
 /// The side [want] names, for the key at [index].
@@ -130,14 +135,19 @@ BridgeSideInterp sideFor(
   required bool isOut,
 }) {
   final was = isOut ? keys[index].interpOut : keys[index].interpIn;
+  if (want case KeyframeInterp(:final kind?, :final direction?)) {
+    return interpOf(was, isOut: true) == want
+        ? was
+        : BridgeSideInterp.dynamic_(defaultDynamicSide(kind, direction));
+  }
   final curved = was is BridgeSideInterp_Bezier || was is BridgeSideInterp_Auto
       ? was
       : sideWithInfluence(keys, index, isOut, 100 / 3);
   return switch (want) {
     KeyframeInterp.hold => const BridgeSideInterp.hold(),
-    KeyframeInterp.linear => const BridgeSideInterp.linear(),
     KeyframeInterp.bezier => withTangentMode(curved, TangentMode.free),
     KeyframeInterp.auto => withTangentMode(curved, TangentMode.auto),
+    _ => const BridgeSideInterp.linear(),
   };
 }
 
@@ -326,7 +336,7 @@ MenuEntry keyframeInterpolationRow(
             final asked = await showKeyframeInterpolationFrb(
               context: context,
               inSide: interpOf(key.interpIn),
-              outSide: interpOf(key.interpOut),
+              outSide: interpOf(key.interpOut, isOut: true),
             );
             if (asked == null) return;
             if (editKeysAtPlayhead(
