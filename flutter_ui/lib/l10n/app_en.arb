@@ -13975,6 +13975,9 @@
   "@workAreaClear": {
     "description": "Menu item: go back to previewing the whole composition."
   },
+  "setWorkAreaToRegion": "Set work area to region",
+  "zoomToRegion": "Zoom to region",
+  "selectClipsInRegion": "Select clips in region",
   "cutSelectRegion": "Select region range",
   "cutLoopRegion": "Loop region",
   "cutExportRegion": "Export region",

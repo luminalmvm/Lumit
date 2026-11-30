@@ -270,6 +270,7 @@ Future<void> showExportDialogFrb({
   Future<String?> Function()? picker,
   List<double>? region,
   int? queued,
+  ({int start, int end})? timeRange,
   String? on,
 }) {
   // The Viewer's region of interest, read here rather than inside the dialog:
@@ -309,7 +310,7 @@ Future<void> showExportDialogFrb({
       picker: picker,
       region: roi,
       cut: cut,
-      selection: selection,
+      selection: timeRange ?? selection,
       queued: queued,
       on: on,
       onClose: () => close(null),

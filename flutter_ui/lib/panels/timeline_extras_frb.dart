@@ -22,6 +22,8 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart';
+import '../shell/export_dialog_frb.dart' show showExportDialogFrb;
+import '../state/settings.dart' show LoopMode;
 import '../shell/flowchart_frb.dart' show openFlowchartFrb;
 import '../shell/menu_bar_frb.dart' show stepToMarkerFrb, trimCompAction;
 import '../shell/dock_widget.dart' show DockPaneHandle, dockTopLine;
@@ -2154,6 +2156,35 @@ class _TimelineRulerState extends State<TimelineRuler> {
     return caught.frame.round() == _markerFrame(marker) + (end ? _markerSpan(marker) : 0);
   }
 
+  List<Widget> _savedRangeRows(BridgeMarker marker, VoidCallback close) {
+    final comp = widget.comp;
+    final start = frameAtTime(comp, marker.time);
+    final end = min(comp.durationFrames(), start + (marker.durationFrames ?? 0));
+    if (start < 0 || end <= start) return const [];
+    final range = (start: start, end: end);
+    MenuRow action(String key, String text, VoidCallback? run) => MenuRow(
+      key: ValueKey(key),
+      enabled: run != null,
+      onPressed: () { close(); run?.call(); },
+      child: Text(text),
+    );
+    return [
+      if (widget.onWorkArea case final apply?)
+        action('region-work-area', l10n.setWorkAreaToRegion, () {
+          apply(BridgeSpan(inPoint: comp.timeOfFrame(frame: start),
+              outPoint: comp.timeOfFrame(frame: end), startOffset: comp.timeOfFrame(frame: 0)));
+        }),
+      action('region-loop', l10n.cutLoopRegion, end - start < 2 ? null : () {
+        final ui = context.read<LumitUiState>();
+        ui.scrubTo(start);
+        ui.play(loopMode: LoopMode.workArea, range: range);
+      }),
+      action('region-export', l10n.cutExportRegion, () {
+        showExportDialogFrb(context: context, comp: comp, timeRange: range);
+      }),
+    ];
+  }
+
   void _markerMenu(BuildContext context, BridgeMarker marker, Offset at) {
     showMarkerMenuFrb(
       context: context,
@@ -2167,9 +2198,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
       regionFrames: max(1, widget.fps.round()),
       onGoTo: () => widget.onSeek(frameAtTime(widget.comp, marker.time)),
       onStep: _step,
-      regionRows: widget.regionRows == null
-          ? null
-          : (close) => widget.regionRows!(marker, close),
+      regionRows: (close) => widget.regionRows?.call(marker, close) ??
+          _savedRangeRows(marker, close),
     );
   }
 

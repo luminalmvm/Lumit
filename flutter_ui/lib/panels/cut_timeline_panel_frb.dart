@@ -2949,6 +2949,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
     return [
       _row((_) => close(), 'ctl-region-select', l10n.cutSelectRegion, select),
+      _row((_) => close(), 'ctl-region-clips', l10n.selectClipsInRegion, () {
+        setState(() => _selected = {
+          for (final track in _tracks)
+            for (final clip in track.clips)
+              if (clip.startExact < end && clip.endExact > start) clip.id.toString(),
+        });
+      }),
+      _row((_) => close(), 'ctl-region-zoom', l10n.zoomToRegion, () {
+        _navigateTo(start.toDouble(), (end - start).toDouble(), pan: false);
+        _zoomAnchorHeld = false;
+      }),
       _row((_) => close(), 'ctl-region-loop', l10n.cutLoopRegion, () {
         select();
         ui.play(loopMode: LoopMode.workArea);

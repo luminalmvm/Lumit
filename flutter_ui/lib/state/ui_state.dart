@@ -1088,7 +1088,7 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// `shuttle` is the run's place on the J and L ladder ([shuttle]), zero for
   /// ordinary playback.
-  void play({int shuttle = 0, LoopMode? loopMode}) {
+  void play({int shuttle = 0, LoopMode? loopMode, ({int start, int end})? range}) {
     final comp = selectedComp;
     if (comp == null) return;
     // The work area is the span being worked on, so it is the span playback
@@ -1103,9 +1103,9 @@ class LumitUiState extends ChangeNotifier {
     final selection = activeCutTimeSelection;
     final last = comp.durationFrames() - 1;
     _loop = playbackLoop(
-      workStart: selection?.start ??
+      workStart: range?.start ?? selection?.start ??
           (set == null ? null : comp.frameAtTime(time: set.inPoint)),
-      workEnd: selection?.end ??
+      workEnd: range?.end ?? selection?.end ??
           (set == null ? null : comp.frameAtTime(time: set.outPoint)),
       playhead: playheadFrame.value,
       lastFrame: last,
