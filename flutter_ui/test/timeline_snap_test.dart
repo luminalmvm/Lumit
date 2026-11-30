@@ -168,6 +168,49 @@ void main() {
     });
   });
 
+  group('Directional snapping in Cut', () {
+    const edge = SnapTarget(30, SnapKind.editPoint, clipId: 'previous');
+    const moving = SnapTarget(29.5, SnapKind.editPoint, clipId: 'dragged');
+    late DirectionalSnap snap;
+
+    setUp(() => snap = DirectionalSnap());
+
+    ({int delta, SnapTarget? caught}) move(double frames,
+            {bool enabled = true}) =>
+        snap.update(
+          rawFrames: frames,
+          perFrame: 10,
+          sources: [20],
+          targets: [edge, moving],
+          enabled: enabled,
+          movingClipIds: {'dragged'},
+        );
+
+    test('approaches freely, latches on crossing, and releases past the edge',
+        () {
+      expect(move(9.2), (delta: 9, caught: null));
+      expect(move(10.4), (delta: 10, caught: edge));
+      expect(move(11), (delta: 10, caught: edge));
+      expect(move(11.4), (delta: 11, caught: null));
+      expect(move(9.8), (delta: 10, caught: edge));
+      expect(move(8.7), (delta: 9, caught: null));
+    });
+
+    test('backing over a latched edge releases it without catching again', () {
+      expect(move(10.4).caught, edge);
+      expect(move(9.8).caught, isNull);
+      expect(move(10).caught, edge);
+    });
+
+    test('suspending the latch resumes from the latest pointer position', () {
+      expect(move(10.4).caught, edge);
+      expect(move(10.6, enabled: false), (delta: 11, caught: null));
+      expect(move(10.6).caught, isNull);
+      snap.reset();
+      expect(move(10.1).caught, edge);
+    });
+  });
+
   group('What a drag lands on', () {
     test('a moving clip can snap back to the stationary side of a cut', () {
       const previousEnd = SnapTarget(30, SnapKind.editPoint, clipId: 'previous');

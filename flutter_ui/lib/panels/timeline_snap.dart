@@ -174,6 +174,76 @@ SnapResult snapFrame({
 /// gesture rather than for a session.
 bool snapSuspended({required bool controlPressed}) => controlPressed;
 
+class DirectionalSnap {
+  double _previous = 0;
+  ({SnapTarget target, double source, double direction})? _latch;
+
+  void reset() {
+    _previous = 0;
+    _latch = null;
+  }
+
+  ({int delta, SnapTarget? caught}) update({
+    required double rawFrames,
+    required double perFrame,
+    required List<double> sources,
+    required Iterable<SnapTarget> targets,
+    required bool enabled,
+    required Set<String> movingClipIds,
+  }) {
+    final previous = _previous;
+    _previous = rawFrames;
+    final held = _latch;
+    _latch = null;
+    final free = (delta: rawFrames.round(), caught: null);
+    if (!enabled || perFrame <= 0) return free;
+
+    if (held != null && sources.contains(held.source)) {
+      final overrun =
+          (rawFrames - (held.target.frame - held.source)) * held.direction;
+      if (overrun >= 0 &&
+          overrun * perFrame <= snapSlopPixels &&
+          targets.contains(held.target) &&
+          !movingClipIds.contains(held.target.clipId)) {
+        _latch = held;
+        return (
+          delta: (held.target.frame - held.source).round(),
+          caught: held.target,
+        );
+      }
+    }
+
+    final direction = (rawFrames - previous).sign;
+    if (direction == 0) return free;
+    var closest = double.infinity;
+    for (final target in targets) {
+      if (movingClipIds.contains(target.clipId)) continue;
+      for (final source in sources) {
+        if (held?.target == target && held?.source == source) continue;
+        final delta = target.frame - source;
+        final approach = (delta - previous) * direction;
+        final overrun = (rawFrames - delta) * direction;
+        final distance = overrun * perFrame;
+        if (approach <= 0 ||
+            overrun < 0 ||
+            distance > snapSlopPixels ||
+            distance >= closest) {
+          continue;
+        }
+        closest = distance;
+        _latch = (target: target, source: source, direction: direction);
+      }
+    }
+    final latch = _latch;
+    return latch == null
+        ? free
+        : (
+            delta: (latch.target.frame - latch.source).round(),
+            caught: latch.target,
+          );
+  }
+}
+
 /// One lane's keys, as the gatherer wants them: the row's id (so the lane
 /// being dragged can leave its own keys out) and the frames its diamonds sit
 /// on.

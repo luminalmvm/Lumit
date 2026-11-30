@@ -289,6 +289,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   _Press? _press;
   final ValueNotifier<CutDrag?> _drag = ValueNotifier<CutDrag?>(null);
   final ValueNotifier<SnapTarget?> _caught = ValueNotifier<SnapTarget?>(null);
+  final DirectionalSnap _clipSnap = DirectionalSnap();
 
   /// Where something dragged from the Project panel would land, drawn as a
   /// clip that is not there yet. The drop puts it down exactly there.
@@ -2183,6 +2184,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
   void _clearDrag() {
+    _clipSnap.reset();
     _press = null;
     _drag.value = null;
     _caught.value = null;
@@ -2457,6 +2459,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final held = _press;
     final ranging = _ranging;
     final range = _rangePreview.value;
+    final drag = _drag.value;
     final commit = _escape.end();
     _clearDrag();
     if (held == null || !commit) return;
@@ -2528,8 +2531,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _selectIn(Rect.fromPoints(held.from, held.at), held.additive);
       return;
     }
-    if (held.moved && held.clip != null) {
-      _commit(_dragOf(held), stretch: held.stretch);
+    if (drag != null) {
+      _commit(drag, stretch: held.stretch);
     }
   }
 
@@ -2680,7 +2683,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     // A slip moves frames inside the box, so nothing on the axis is a place
     // for it to land.
-    final snapped = snappedDelta(
+    final snapped = _clipSnap.update(
       rawFrames: rawFrames,
       perFrame: axis.perFrame,
       sources: switch (held.grab) {
@@ -2689,7 +2692,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         BarGrab.trimOut => [to.toDouble()],
       },
       targets: _snapTargets,
-      magnet: _magnet && tool != CutTool.slip,
+      enabled: _magnet && tool != CutTool.slip,
       movingClipIds: clips,
     );
     // A stretch isn't held to the media, only to a frame of length.
