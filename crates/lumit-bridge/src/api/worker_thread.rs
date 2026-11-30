@@ -581,6 +581,9 @@ fn sync_caches(state: &mut WorkerState) {
     if clears != state.seen_vram_clears {
         state.seen_vram_clears = clears;
         state.renderer.clear_frame_textures();
+        if !crate::framecache::preview_enabled() {
+            state.stand_ins.clear();
+        }
         state.fill_exhausted = false;
     }
     crate::framecache::publish_comp_decodes(state.renderer.decoded_frames());
@@ -5489,10 +5492,12 @@ fn remember_shown(
 ) {
     state.refusals.shown += 1;
     let view = state.view_id();
-    state.stand_ins.retain(|(v, c, _)| (*v, *c) != (view, comp));
-    state.stand_ins.push((view, comp, prepared.clone()));
-    if state.stand_ins.len() > 8 {
-        state.stand_ins.remove(0);
+    if crate::framecache::preview_enabled() {
+        state.stand_ins.retain(|(v, c, _)| (*v, *c) != (view, comp));
+        state.stand_ins.push((view, comp, prepared.clone()));
+        if state.stand_ins.len() > 8 {
+            state.stand_ins.remove(0);
+        }
     }
     state.presented = Some((view, comp, frame, prepared.clone()));
 }
