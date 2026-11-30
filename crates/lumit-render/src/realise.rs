@@ -757,7 +757,10 @@ impl Realiser<'_> {
         // A measured walk (docs/13 §7.1) wants a number on every row inside
         // the Precomp too, so it realises the nested comp whether or not the
         // picture is held — and still files what it made.
-        if self.profiler.is_none() {
+        if !self
+            .profiler
+            .is_some_and(crate::profile::FrameProfiler::timing)
+        {
             if let Some(held) = self.fx_cache.borrow_mut().nested(key) {
                 return held;
             }

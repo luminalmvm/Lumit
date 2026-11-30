@@ -1367,8 +1367,14 @@ impl HeadlessRenderer {
                 parts.fx_cache.borrow_mut().unpin_nested();
                 parts.flow.borrow_mut().next_frame();
             }
-            let held: Option<crate::plan::HeldNested<'_>> =
-                if watcher.is_none() { Some(&held) } else { None };
+            let held: Option<crate::plan::HeldNested<'_>> = if watcher
+                .as_ref()
+                .is_some_and(crate::profile::FrameProfiler::timing)
+            {
+                None
+            } else {
+                Some(&held)
+            };
             crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)
         };
         if let Some(w) = &watcher {
