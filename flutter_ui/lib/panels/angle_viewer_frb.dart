@@ -237,8 +237,8 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     return angles.sublist(start, (start + grid.count).clamp(start, angles.length));
   }
 
-  /// A click on an angle. Following a clip it cuts, switches with Alt, paints
-  /// the work area with Shift, or with Mod+Alt hears the angle as well. Over
+  /// A click on an angle. Following a clip it cuts, switches with Alt, fills
+  /// the time selection with Shift, or with Mod+Alt hears the angle as well. Over
   /// ordinary footage that one angle holds it puts another angle in step on
   /// the row above. On its own it picks the angle to place.
   void _tap(LumitUiState ui, BridgeAngle angle, BridgeMulticamAt? following) {
@@ -255,8 +255,14 @@ class _AngleStageFrbState extends State<AngleStageFrb>
       } else if (keys.isShiftPressed) {
         final comp = ui.selectedComp;
         if (comp == null) return;
-        final work = workAreaFrames(comp);
-        ui.multicam.paint(angle.id, work.start, work.end);
+        if (ui.isCutEditing) {
+          if (ui.activeCutTimeSelection case final range?) {
+            ui.multicam.paint(angle.id, range.start, range.end);
+          }
+        } else {
+          final work = workAreaFrames(comp);
+          ui.multicam.paint(angle.id, work.start, work.end);
+        }
       } else if (keys.isAltPressed) {
         ui.multicam.switchTo(angle.id);
       } else {

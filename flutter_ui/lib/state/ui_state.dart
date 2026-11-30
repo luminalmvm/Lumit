@@ -4272,6 +4272,15 @@ class LumitUiState extends ChangeNotifier {
     project: () => _app.project,
     comp: () => _selectedComp,
     playhead: () => playheadFrame.value,
+    destinationEnd: (comp) {
+      if (isCutEditing) return activeCutTimeSelection?.end;
+      try {
+        final work = comp.getWorkArea();
+        return work == null ? null : comp.frameAtTime(time: work.outPoint);
+      } catch (_) {
+        return null;
+      }
+    },
     linked: () => cutLinked.value,
     notice: (message, {error = false}) =>
         _app.postNotice(message, error: error),

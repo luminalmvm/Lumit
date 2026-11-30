@@ -298,7 +298,9 @@ List<Widget> viewerTransportRows(
   final playing = ui.playing.value;
   final last = durationFramesOf(settings) - 1;
   final frame = ui.playheadFrame.value;
+  final selection = ui.activeCutTimeSelection;
   int workEdge(bool start) {
+    if (selection != null) return start ? selection.start : selection.end - 1;
     try {
       final work = workAreaFrames(comp);
       return start ? work.start : work.end - 1;
@@ -314,14 +316,24 @@ List<Widget> viewerTransportRows(
     const MenuDivider(),
     viewerRow(l10n.tipTransportStart, () => onSeek(0), close,
         action: 'playback.comp.start'),
-    viewerRow(l10n.viewerMenuWorkAreaStart, () => onSeek(workEdge(true)), close,
-        action: 'playback.workarea.start'),
+    if (!ui.isCutEditing || selection != null)
+      viewerRow(
+          ui.isCutEditing
+              ? l10n.viewerMenuSelectionStart
+              : l10n.viewerMenuWorkAreaStart,
+          () => onSeek(workEdge(true)), close,
+          action: 'playback.workarea.start'),
     viewerRow(l10n.tipTransportPrevious, () => onSeek(frame - 1), close,
         action: 'playback.frame.prev'),
     viewerRow(l10n.tipTransportNext, () => onSeek(frame + 1), close,
         action: 'playback.frame.next'),
-    viewerRow(l10n.viewerMenuWorkAreaEnd, () => onSeek(workEdge(false)), close,
-        action: 'playback.workarea.end'),
+    if (!ui.isCutEditing || selection != null)
+      viewerRow(
+          ui.isCutEditing
+              ? l10n.viewerMenuSelectionEnd
+              : l10n.viewerMenuWorkAreaEnd,
+          () => onSeek(workEdge(false)), close,
+          action: 'playback.workarea.end'),
     viewerRow(l10n.tipTransportEnd, () => onSeek(last), close,
         action: 'playback.comp.end'),
     const MenuDivider(),

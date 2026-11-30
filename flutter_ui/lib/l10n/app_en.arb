@@ -16988,6 +16988,8 @@
   "@viewerMenuCompSettings": {
     "description": "Viewer right-click menu row: opens the composition's settings window."
   },
+  "viewerMenuSelectionStart": "To time selection start",
+  "viewerMenuSelectionEnd": "To time selection end",
   "viewerMenuWorkAreaStart": "To work area start",
   "@viewerMenuWorkAreaStart": {
     "description": "Viewer transport right-click menu row: moves the playhead to the start of the work area."

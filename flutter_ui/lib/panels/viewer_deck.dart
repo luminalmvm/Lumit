@@ -282,6 +282,8 @@ class _CacheMeterState extends State<_CacheMeter> {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     _ui = ui;
     ui.cacheChanged.addListener(_read);
+    ui.cutTimeSelection.addListener(_read);
+    ui.workspace.addListener(_read);
     _fraction = _count(ui);
   }
 
@@ -298,6 +300,8 @@ class _CacheMeterState extends State<_CacheMeter> {
   @override
   void dispose() {
     _ui?.cacheChanged.removeListener(_read);
+    _ui?.cutTimeSelection.removeListener(_read);
+    _ui?.workspace.removeListener(_read);
     super.dispose();
   }
 
@@ -307,19 +311,19 @@ class _CacheMeterState extends State<_CacheMeter> {
     if (fraction != _fraction) setState(() => _fraction = fraction);
   }
 
-  /// The share of the work area's frames the cache holds at the Viewer's
-  /// scale: a nonzero strip byte is a frame that is held somewhere.
+  /// The cached share of the active playback range at the Viewer's scale.
   double _count(LumitUiState ui) {
     final frames = widget.duration;
     if (frames <= 0) return 0;
     try {
-      final work = workAreaFrames(widget.comp);
+      final selection = ui.activeCutTimeSelection;
+      final work = ui.isCutEditing ? null : workAreaFrames(widget.comp);
       final held = widget.comp.cachedFrames(
         frames: frames,
         scale: ui.viewerScale,
       );
-      final start = work.start.clamp(0, frames);
-      final end = work.end.clamp(start, frames);
+      final start = (selection?.start ?? work?.start ?? 0).clamp(0, frames);
+      final end = (selection?.end ?? work?.end ?? frames).clamp(start, frames);
       if (end <= start) return 0;
       var ready = 0;
       for (var f = start; f < end && f < held.length; f++) {
