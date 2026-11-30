@@ -2,7 +2,7 @@
 
 use super::HeadlessRenderer;
 
-pub(super) const YIELDED: &str = "yielded to an export";
+pub(super) const YIELDED: &str = "yielded for room on the card";
 
 impl HeadlessRenderer {
     /// What the resource governor is holding, across both tiers

@@ -33,6 +33,7 @@ struct Real {
     last: Option<Instant>,
     ram: Held,
     vram: Held,
+    yields: u64,
 }
 
 pub(crate) static FLOOR: AtomicU64 = AtomicU64::new(0);
@@ -41,6 +42,7 @@ static REAL: Mutex<Real> = Mutex::new(Real {
     last: None,
     ram: Held { value: 0, at: None },
     vram: Held { value: 0, at: None },
+    yields: 0,
 });
 
 pub(crate) fn note_floor() {
@@ -49,13 +51,14 @@ pub(crate) fn note_floor() {
 
 pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
     let now = Instant::now();
-    {
+    let gave_way = {
         let mut real = REAL.lock().unwrap_or_else(|p| p.into_inner());
         if real.last.is_some_and(|at| now.duration_since(at) < EVERY) {
             return;
         }
         real.last = Some(now);
-    }
+        std::mem::replace(&mut real.yields, renderer.frames_yielded()) != real.yields
+    };
     let private = private_bytes();
     if private == 0 {
         return;
@@ -112,8 +115,12 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
             renderer.shed_ram();
         }
     }
-    if let Some(owed) = outside.1.and_then(|outside| settle(Tier::Vram, outside)) {
+    let owed = outside.1.and_then(|outside| settle(Tier::Vram, outside));
+    if let Some(owed) = owed.or(gave_way.then_some(u64::MAX)) {
         renderer.shed_vram(owed);
+    }
+    if gave_way {
+        REAL.lock().unwrap_or_else(|p| p.into_inner()).vram.at = None;
     }
 }
 

@@ -18,11 +18,11 @@ impl Realiser<'_> {
     /// what is drawn, so they belong to the caller, which reads the denial
     /// count and steps down deliberately; export never takes them at all.
     ///
-    /// A frame that is still refused after both is **rendered anyway**. There
-    /// is nothing honest to return instead — a texture cannot be refused half
-    /// way through a pass, and a black frame is a worse answer than a slow one
-    /// — so what the refusal buys is a truthful readout and a governor that
-    /// says no earlier next time, not an abort. Nested frames take this path
+    /// A frame that is still refused after both is **rendered anyway** by an
+    /// export: a texture cannot be refused half way through a pass, and a black
+    /// frame is a worse answer than a slow one. The Viewer's context yields it
+    /// instead, so the last picture stays up and the frame is asked again
+    /// smaller. Nested frames take this path
     /// too and reserve nothing: they are already inside their parent's
     /// reservation, and counting them again would refuse a frame that fits.
     ///
@@ -51,11 +51,14 @@ impl Realiser<'_> {
             return true;
         }
         self.ctx.begin_frame();
-        if self.ctx.yields_to_export() {
+        if !self.ctx.yields_to_export() && self.ctx.skip_over_budget(estimate) {
+            return false;
+        }
+        if self.ctx.refuses_frames_over_budget() {
             self.ctx.note_yield();
             return false;
         }
-        !self.ctx.skip_over_budget(estimate)
+        true
     }
 
     /// What this frame is expected to hold on the card at its **peak** — not
