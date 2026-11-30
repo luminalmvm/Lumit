@@ -1450,7 +1450,7 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
 }
 
 #[must_use]
-pub fn worn_at(layer: &Layer, lt: f64) -> Option<Layer> {
+pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64) -> Option<Layer> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return None;
     };
@@ -1466,8 +1466,8 @@ pub fn worn_at(layer: &Layer, lt: f64) -> Option<Layer> {
             gain,
             ..
         } => (
-            // A transition draws each clip on its own, each with its own stack.
-            if incoming.drawn_transition().is_some() {
+            // An overlap drawn apart draws each clip on its own, each with its own stack.
+            if transition::drawn_apart(doc, layer, outgoing, incoming) {
                 Vec::new()
             } else {
                 vec![(outgoing, 1.0 - gain), (incoming, gain)]

@@ -524,7 +524,7 @@ pub fn collect_comp_jobs(
             continue;
         }
         // As the build draws it, so a layer a clip's effect reads is decoded.
-        let worn = lumit_core::grade::groups::worn_at(
+        let worn = lumit_core::sequence::transition::read_at(
             doc,
             l,
             lumit_core::time::layer_time(t, l.start_offset.0),
@@ -633,7 +633,7 @@ pub fn collect_comp_jobs(
         let lt = lumit_core::time::layer_time(sample_times[idx], layer.start_offset.0);
         // As the build draws it, so a clip's temporal effect is planned its
         // neighbours.
-        let worn = lumit_core::grade::groups::worn_at(doc, layer, lt);
+        let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         let layer = worn.as_ref().unwrap_or(layer);
         match &layer.kind {
             // No footage source to decode (an adjustment layer processes
@@ -748,10 +748,7 @@ pub fn collect_comp_jobs(
                                 .or_else(|| footage_job(outgoing, lt, whole))
                         }
                         Shown::Two {
-                            outgoing,
-                            incoming,
-                            gain,
-                            ..
+                            outgoing, incoming, ..
                         } => {
                             let under = footage_job(outgoing, lt, whole);
                             // An incoming clip with no picture of its own
@@ -759,7 +756,8 @@ pub fn collect_comp_jobs(
                             let Some(mut job) = footage_job(incoming, lt, whole) else {
                                 return under;
                             };
-                            job.cuts.push(under_incoming(incoming, whole, gain, under));
+                            job.cuts
+                                .push(under_incoming((doc, layer), shown, whole, under));
                             Some(job)
                         }
                     }

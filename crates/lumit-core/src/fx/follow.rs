@@ -45,10 +45,15 @@ pub fn split(layer: &Layer) -> Option<(usize, Follow)> {
     {
         return None;
     }
-    if let Some(i) = layer.effects.iter().position(|e| live(e, POSTERIZE)) {
+    stack_split(&layer.effects)
+}
+
+#[must_use]
+pub fn stack_split(effects: &[EffectInstance]) -> Option<(usize, Follow)> {
+    if let Some(i) = effects.iter().position(|e| live(e, POSTERIZE)) {
         return Some((i, Follow::Hold));
     }
-    layer.effects.iter().enumerate().find_map(|(i, e)| {
+    effects.iter().enumerate().find_map(|(i, e)| {
         if live(e, ECHO) || live(e, MOTION_BLUR) {
             Some((i, Follow::Neighbours))
         } else if live(e, TIMEWARP) {
@@ -71,6 +76,11 @@ pub fn inner(layer: &Layer, at: usize, follow: Follow) -> Layer {
     } else {
         inner.effects.truncate(at);
         inner.styles.clear();
+    }
+    if let LayerKind::Sequence { clips } = &mut inner.kind {
+        for clip in clips {
+            (clip.fx, clip.blend) = (false, None);
+        }
     }
     inner
 }

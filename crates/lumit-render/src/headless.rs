@@ -1821,15 +1821,9 @@ impl HeadlessRenderer {
         // is wanted beside it. That is also what keeps the outgoing clip's
         // stream open across the overlap, and what opens the incoming one
         // ahead of it ([`Self::cut_wants`]).
-        fn under(job: &CompJob) -> Option<&CompJob> {
-            job.cuts.iter().find_map(|cut| match cut {
-                crate::decode::Cut::Under(_, under) => under.as_ref(),
-                _ => None,
-            })
-        }
         for job in jobs
             .iter()
-            .flat_map(|job| std::iter::once(job).chain(under(job)))
+            .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
         {
             if job.slate {
                 continue;

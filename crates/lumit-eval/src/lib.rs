@@ -451,7 +451,7 @@ fn feed_comp(
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
         // As the build draws it: a Sequence layer wearing its clip's effects
         // and blend mode, so a change to either retires the frame.
-        let worn = lumit_core::grade::groups::worn_at(doc, layer, lt);
+        let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         moments::feed_own_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
         let layer = worn.as_ref().unwrap_or(layer);
         feed_layer(h, doc, comp, layer, t, lt, quality, stamper, visited)?;
@@ -2575,13 +2575,10 @@ fn feed_source(
                     }
                     feed_clip(h, clip)?;
                 }
-                Shown::Two {
-                    outgoing,
-                    incoming,
-                    gain,
-                    opacity,
+                shown @ Shown::Two {
+                    outgoing, incoming, ..
                 } => {
-                    overlap_key::feed_overlap(h, outgoing, incoming, gain, opacity, lt);
+                    overlap_key::feed_overlap(h, doc, layer, shown, lt);
                     feed_clip(h, outgoing)?;
                     feed_clip(h, incoming)?;
                 }

@@ -1,20 +1,22 @@
-//! Two clips overlapping on a picture row, mixed where they are drawn: the
-//! dissolve of one that plays a composition or a solid, and every Transition
-//! effect (`lumit_core::sequence::transition`).
+//! Two clips overlapping on a picture row, mixed where they are drawn: a
+//! dissolve no stack on the row reads other frames in, the dissolve of one that
+//! plays a composition or a solid, and every Transition effect.
 //!
-//! A Transition kind runs on the outgoing clip, or on both clips, across the
-//! overlap. So the two footage pictures can't be mixed where they are decoded,
-//! as a plain dissolve's are. The outgoing one comes along beside the incoming
-//! one instead, filed under a moment nothing else asks for.
+//! Each clip's own stack runs on its own picture, so the two footage pictures
+//! can't be mixed where they are decoded, as a dissolve with a time effect still
+//! is. The outgoing one comes along beside the incoming one instead, filed under
+//! a moment nothing else asks for (`lumit_core::sequence::transition`).
 
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::markers::MarkerContext;
-use lumit_core::model::{Composition, EffectInstance, Layer};
+use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use lumit_core::sequence::transition::{self, Side, Sweep};
-use lumit_core::sequence::Clip;
+use lumit_core::sequence::{Clip, ClipSource, Shown};
 use lumit_gpu::composite::Blend;
+use lumit_media::decode::PixelFormat;
+use uuid::Uuid;
 
 use crate::build::read_draw;
 use crate::decode::{CompJob, CompLayerPixels, Cut};
@@ -28,21 +30,98 @@ const ACROSS: f64 = f64::INFINITY;
 /// `whole` is a job for another moment, which a temporal effect above reads, and
 /// that stays a dissolve.
 pub(crate) fn under_incoming(
-    incoming: &Clip,
+    (doc, layer): (&Document, &Layer),
+    shown: Shown<'_>,
     whole: bool,
-    gain: f64,
     under: Option<CompJob>,
 ) -> Cut {
-    if whole || incoming.drawn_transition().is_none() {
+    let Shown::Two {
+        outgoing,
+        incoming,
+        gain,
+        ..
+    } = shown
+    else {
+        return Cut::Under(1.0, under);
+    };
+    if whole || !transition::drawn_apart(doc, layer, outgoing, incoming) {
         Cut::Under(gain, under)
     } else {
         Cut::Moment(ACROSS, under)
     }
 }
 
-pub(crate) fn across(lp: &CompLayerPixels) -> Option<&CompLayerPixels> {
+pub(crate) fn under(job: &CompJob) -> Option<&CompJob> {
+    job.cuts.iter().find_map(|cut| match cut {
+        Cut::Under(_, under) => under.as_ref(),
+        Cut::Moment(at, under) if *at == ACROSS => under.as_ref(),
+        _ => None,
+    })
+}
+
+pub(crate) fn dissolve(
+    rgba: &mut Arc<Vec<u8>>,
+    (width, height, format): (u32, u32, PixelFormat),
+    below: Option<&CompLayerPixels>,
+    gain: f64,
+) {
+    use lumit_core::pixels;
+    let below = below.filter(|p| p.format == format).and_then(|p| {
+        if (p.width, p.height) == (width, height) {
+            Some(Arc::clone(&p.rgba))
+        } else if format == PixelFormat::Srgb8 {
+            Some(Arc::new(pixels::letterbox_resize(
+                &p.rgba,
+                p.width,
+                p.height,
+                width,
+                height,
+                pixels::Resample::Fast,
+            )))
+        } else {
+            None
+        }
+    });
+    let below = below.as_ref().map(|p| p.as_slice());
+    let rgba = Arc::make_mut(rgba);
+    match format {
+        PixelFormat::Srgb8 => pixels::dissolve_rgba(rgba, below, gain),
+        PixelFormat::LinearF32 => pixels::dissolve_f32(rgba, below, gain),
+    }
+}
+
+pub(crate) fn source(layer: &Layer, lp: &CompLayerPixels, lt: f64) -> Option<Arc<Vec<u8>>> {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    let under = across(lp)?;
+    let Shown::Two { gain, .. } = lumit_core::sequence::shown_at(clips, lt) else {
+        return None;
+    };
+    let mut rgba = Arc::clone(&lp.rgba);
+    dissolve(
+        &mut rgba,
+        (lp.width, lp.height, lp.format),
+        Some(under),
+        gain,
+    );
+    Some(rgba)
+}
+
+fn across(lp: &CompLayerPixels) -> Option<&CompLayerPixels> {
     let moment = lp.shutter.iter().find(|(at, _)| *at == ACROSS);
     moment.and_then(|(_, picture)| picture.as_deref())
+}
+
+pub(crate) fn pixels_of(
+    lp: &CompLayerPixels,
+    clip: Uuid,
+    outgoing: Option<Uuid>,
+) -> &CompLayerPixels {
+    let moment = Some(clip)
+        .filter(|id| Some(*id) == outgoing)
+        .and_then(|_| across(lp));
+    moment.unwrap_or(lp)
 }
 
 type Picture = (DrawSource, (f32, f32));
@@ -92,17 +171,44 @@ fn whole(layer: &Layer, picture: Picture, lt: f64) -> Picture {
     }
 }
 
+pub(crate) fn mixed(
+    (doc, comp, layer): (&Document, &Composition, &Layer),
+    going: (Picture, f64),
+    coming: (Picture, f64),
+    apart: Option<(Option<&EffectInstance>, (&Clip, &Clip), f64)>,
+    lp: Option<&CompLayerPixels>,
+    (lt, frame_lt, context): (f64, f64, Arc<ExpressionContext>),
+    run: impl Fn(&Layer, (i64, Option<(i64, f32)>), &mut CompLayerDraw),
+) -> Picture {
+    match apart {
+        Some((Some(effect), clips, gain)) => wiped(
+            layer,
+            comp,
+            going.0,
+            coming.0,
+            effect,
+            clips,
+            gain,
+            (lt, frame_lt),
+            context,
+        ),
+        _ => {
+            let own = apart.map(|(_, clips, _)| (clips, lp));
+            dissolved((doc, layer, lt), going, coming, own, run)
+        }
+    }
+}
+
 /// A dissolve: both, each at its share, the second laid on the first with
-/// [`Blend::Plus`]. That is the crossfade the decode worker makes of two footage
-/// clips (`lumit_core::pixels::dissolve_rgba`), and two whole pictures sum to a
-/// whole one.
-pub(crate) fn dissolved(
-    layer: &Layer,
-    going: Picture,
-    away: f64,
-    coming: Picture,
-    here: f64,
-    lt: f64,
+/// [`Blend::Plus`], as `lumit_core::pixels::dissolve_rgba` mixes two footage
+/// clips, so two whole pictures sum to a whole one. Drawn apart, each clip's
+/// own stack runs on its own picture first, as it does where it shows alone.
+fn dissolved(
+    (doc, layer, lt): (&Document, &Layer, f64),
+    (going, away): (Picture, f64),
+    (coming, here): (Picture, f64),
+    apart: Option<((&Clip, &Clip), Option<&CompLayerPixels>)>,
+    run: impl Fn(&Layer, (i64, Option<(i64, f32)>), &mut CompLayerDraw),
 ) -> Picture {
     let natural = coming.1;
     let mut under = part(layer, going, natural);
@@ -110,6 +216,23 @@ pub(crate) fn dissolved(
     let mut over = part(layer, coming, natural);
     over.opacity = (here * 100.0) as f32;
     over.blend = Blend::Plus;
+    if let Some(((outgoing, incoming), lp)) = apart {
+        for (draw, clip) in [(&mut under, outgoing), (&mut over, incoming)] {
+            let stack = transition::stack_of(doc, layer, clip);
+            if stack.is_empty() {
+                continue;
+            }
+            let mut own = layer.clone();
+            (own.effects, own.styles) = (stack, Vec::new());
+            let footage = lp.filter(|_| matches!(clip.source, ClipSource::Footage(_)));
+            let lp = footage.map(|lp| pixels_of(lp, clip.id, Some(outgoing.id)));
+            run(
+                &own,
+                lp.map_or((0, None), |p| (p.source_frame, p.blend)),
+                draw,
+            );
+        }
+    }
     mix(vec![under, over], natural, lt)
 }
 

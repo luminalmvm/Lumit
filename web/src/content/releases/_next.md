@@ -15,6 +15,7 @@ section below, and when the release note is written the lines move into it.
 - Particulate in Sprite mode now holds the Sprite layer's last frame after that layer ends, and its first before it starts, where it used to draw discs.
 - A layer with both Drop shadow and Outer glow no longer casts a shadow from its glow, so the shadow is smaller and lighter than before.
 - A puppet on footage now cuts its mesh from the frame the first pin was placed on, where it was cut afresh from every frame. A puppet on moving footage will bend differently, and what moves off that mesh is no longer drawn while a pin is moved.
+- Inside a dissolve each clip's effects are now drawn on that clip alone, where both clips' effects ran on the mixed picture. A dissolve between clips with effects will look different part way through.
 - A layer with no effects is no longer dimmed twice where it is part clear and the comp's lights, its shadows or the camera's depth of field reach it. Soft edges in those comps are a little brighter than before.
 - Four or more Smooth drivers wired one into the next now all smooth, where those past the third did nothing. Whatever such a chain drives will move more calmly.
 - Audio level, Beat trigger, Audio spectrum and a duck now hear a retimed layer, Precomp or clip, which they read as silence. Whatever they drive will now follow that sound.
