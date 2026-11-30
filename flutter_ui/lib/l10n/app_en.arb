@@ -8823,9 +8823,13 @@
   "@menuExport": {
     "description": "Menu item."
   },
-  "menuExportRemote": "Export on another computer…",
+  "menuExportAs": "Export as",
+  "@menuExportAs": {
+    "description": "File menu submenu after Export, holding Lottie or SVG and On another computer."
+  },
+  "menuExportRemote": "On another computer…",
   "@menuExportRemote": {
-    "description": "File menu item, after Export: export the composition on another of the account's computers. Lumit Pro."
+    "description": "Row in the File menu's Export as submenu: export the composition on another of the account's computers. Lumit Pro."
   },
   "menuFile": "File",
   "@menuFile": {
@@ -15617,9 +15621,13 @@
   "@fxWindow": {
     "description": "Effect controls — how long a stretch of sound the Audio level driver measures."
   },
-  "menuImportAe": "Import .aep project…",
+  "menuImportAe": ".aep project…",
   "@menuImportAe": {
-    "description": "Item in the File menu, under Import folder: opens a file chooser for an .aep project, which Lumit reads directly and opens as the project."
+    "description": "Row in the File menu's Import submenu: opens a file chooser for an .aep project, which Lumit reads directly and opens as the project."
+  },
+  "menuImportCaptions": "Captions…",
+  "@menuImportCaptions": {
+    "description": "Row in the File menu's Import submenu: make a caption layer from a subtitle file (.srt, .vtt and others)."
   },
   "menuImportBlender": "Import .blend cameras and lights…",
   "@menuImportBlender": {
@@ -15628,6 +15636,14 @@
   "menuImportFootage": "Import footage…",
   "@menuImportFootage": {
     "description": "Item in the File menu's Import submenu — opens the file chooser for video, image and audio files. Also the command palette's name for the same command."
+  },
+  "menuImportFromFolder": "Folder…",
+  "@menuImportFromFolder": {
+    "description": "Row in the File menu's Import submenu. Opens a folder chooser, then imports the footage in that folder and every folder inside it, keeping the folders as folders in the project."
+  },
+  "menuImportMenu": "Import",
+  "@menuImportMenu": {
+    "description": "File menu submenu after Import footage, holding Folder, Captions and .aep project."
   },
   "menuImportFolder": "Import folder…",
   "@menuImportFolder": {
@@ -31620,9 +31636,9 @@
   "@transcriptSpeakersTitle": {
     "description": "Title of the small window listing the transcript's speakers with a field to rename each."
   },
-  "menuExportVector": "Export as Lottie or SVG…",
+  "menuExportVector": "Lottie or SVG…",
   "@menuExportVector": {
-    "description": "File menu item: opens the Lottie and SVG window, which writes a composition as a Lottie, a dotLottie or an animated SVG."
+    "description": "Row in the File menu's Export as submenu: opens the Lottie and SVG window, which writes a composition as a Lottie, a dotLottie or an animated SVG."
   },
   "keyExportAsLottieOrSvg": "Export as Lottie or SVG",
   "@keyExportAsLottieOrSvg": {
