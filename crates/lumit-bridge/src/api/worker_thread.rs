@@ -4815,8 +4815,8 @@ fn render_comp(
     scrub::finished();
     let full = document.clone();
     sharpen::after_still(state, &req, divisor, (shown_doc, document), cacheable);
-    if state.renderer.frames_yielded() != yields {
-        sharpen::after_yield(state, &req, full, cacheable);
+    if state.renderer.frames_yielded() != yields || over_budget::smaller(state, before).is_some() {
+        sharpen::after_yield(state, &req, full, cacheable, before);
     }
     over_budget::tell(state, stream, before, revision, req.comp.id, can_undo);
     // A view drawn while another plays hands the renderer back to the run.

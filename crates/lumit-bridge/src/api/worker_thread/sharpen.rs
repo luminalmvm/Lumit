@@ -29,6 +29,7 @@ pub(crate) struct Sharpen {
     steps: Vec<(f32, Document, bool, Duration)>,
     stage: Option<(u64, u64)>,
     scrub: bool,
+    reduced: bool,
 }
 
 #[frb(ignore)]
@@ -60,6 +61,7 @@ pub(super) fn after_coarse(
         steps,
         stage: None,
         scrub: false,
+        reduced: false,
     });
 }
 
@@ -97,6 +99,7 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     super::look_at(state, s.view);
     let shown = state.refusals.shown;
     let yields = state.renderer.frames_yielded();
+    let before = super::over_budget::mark(state);
     watched(state, stream, s.frame, false, |state, stream| {
         publish_frame(
             state,
@@ -113,6 +116,13 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     let yielded = state.renderer.frames_yielded() != yields;
     if stopped || yielded {
         s.steps.insert(0, step);
+    }
+    if let Some(by) = super::over_budget::smaller(state, before).filter(|_| !s.reduced) {
+        s.steps = vec![(scale / by as f32, document, false, Duration::ZERO)];
+        s.reduced = true;
+    } else {
+        let (revision, can_undo) = revision(state);
+        super::over_budget::tell(state, stream, before, revision, s.comp.id, can_undo);
     }
     if state.sharpen.is_none() {
         if let Some(next) = s.steps.first() {
@@ -265,19 +275,25 @@ pub(super) fn after_yield(
     req: &super::RenderCompRequest,
     document: Document,
     cacheable: bool,
+    before: (u64, u64),
 ) {
-    let steps = vec![
-        (req.scale / 4.0, document.clone(), false, Duration::ZERO),
-        (req.scale, document, cacheable, Duration::ZERO),
-    ];
+    let smaller = super::over_budget::smaller(state, before);
+    let steps = match smaller {
+        Some(by) => vec![(req.scale / by as f32, document, false, Duration::ZERO)],
+        None => vec![
+            (req.scale / 4.0, document.clone(), false, Duration::ZERO),
+            (req.scale, document, cacheable, Duration::ZERO),
+        ],
+    };
     state.sharpen = Some(Sharpen {
-        due: Instant::now() + YIELD_RETRY,
+        due: Instant::now() + smaller.map_or(YIELD_RETRY, |_| Duration::ZERO),
         view: req.view,
         comp: req.comp.clone(),
         frame: req.frame,
         steps,
         stage: None,
         scrub: false,
+        reduced: smaller.is_some(),
     });
 }
 
