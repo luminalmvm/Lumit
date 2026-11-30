@@ -42460,8 +42460,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeSharedFrameInfo dco_decode_bridge_shared_frame_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return BridgeSharedFrameInfo(
       handle: dco_decode_CastedPrimitive_u_64(arr[0]),
       frame: dco_decode_CastedPrimitive_u_64(arr[1]),
@@ -42472,6 +42472,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       reach: dco_decode_opt_f_64_array_4(arr[6]),
       reachAtLimit: dco_decode_bool(arr[7]),
       cut: dco_decode_bool(arr[8]),
+      standIn: dco_decode_bool(arr[9]),
     );
   }
 
@@ -42480,8 +42481,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return BridgeSharedFrameInfoLinux(
       fd: dco_decode_i_32(arr[0]),
       frame: dco_decode_CastedPrimitive_u_64(arr[1]),
@@ -42498,6 +42499,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       reach: dco_decode_opt_f_64_array_4(arr[12]),
       reachAtLimit: dco_decode_bool(arr[13]),
       cut: dco_decode_bool(arr[14]),
+      standIn: dco_decode_bool(arr[15]),
     );
   }
 
@@ -53512,6 +53514,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_reach = sse_decode_opt_f_64_array_4(deserializer);
     var var_reachAtLimit = sse_decode_bool(deserializer);
     var var_cut = sse_decode_bool(deserializer);
+    var var_standIn = sse_decode_bool(deserializer);
     return BridgeSharedFrameInfo(
         handle: var_handle,
         frame: var_frame,
@@ -53521,7 +53524,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         view: var_view,
         reach: var_reach,
         reachAtLimit: var_reachAtLimit,
-        cut: var_cut);
+        cut: var_cut,
+        standIn: var_standIn);
   }
 
   @protected
@@ -53545,6 +53549,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_reach = sse_decode_opt_f_64_array_4(deserializer);
     var var_reachAtLimit = sse_decode_bool(deserializer);
     var var_cut = sse_decode_bool(deserializer);
+    var var_standIn = sse_decode_bool(deserializer);
     return BridgeSharedFrameInfoLinux(
         fd: var_fd,
         frame: var_frame,
@@ -53560,7 +53565,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         view: var_view,
         reach: var_reach,
         reachAtLimit: var_reachAtLimit,
-        cut: var_cut);
+        cut: var_cut,
+        standIn: var_standIn);
   }
 
   @protected
@@ -64883,6 +64889,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_opt_f_64_array_4(self.reach, serializer);
     sse_encode_bool(self.reachAtLimit, serializer);
     sse_encode_bool(self.cut, serializer);
+    sse_encode_bool(self.standIn, serializer);
   }
 
   @protected
@@ -64904,6 +64911,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_opt_f_64_array_4(self.reach, serializer);
     sse_encode_bool(self.reachAtLimit, serializer);
     sse_encode_bool(self.cut, serializer);
+    sse_encode_bool(self.standIn, serializer);
   }
 
   @protected

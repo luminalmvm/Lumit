@@ -31,6 +31,7 @@ mod panics;
 #[cfg(windows)]
 mod resolve;
 mod scope;
+mod scrub;
 mod sharpen;
 mod shuttle;
 mod staged;
@@ -1990,6 +1991,9 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         // the worker comes back in a couple of milliseconds.
         let (used, budget, _) = state.renderer.frame_texture_stats();
         if used + frame_bytes > budget && state.renderer.demotions_saturated() {
+            return;
+        }
+        if !scrub::ready_to_fill(state, &document, comp_ref.id, frame, quality) {
             return;
         }
         let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
@@ -4209,6 +4213,7 @@ fn present_ring_frame(
                     reach: prepared.reach().map(|r| r.rect.map(f64::from)),
                     reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
                     cut: prepared.cut(),
+                    stand_in: false,
                 },
             ));
         }
@@ -4238,6 +4243,7 @@ fn present_ring_frame(
                 reach: prepared.reach().map(|r| r.rect.map(f64::from)),
                 reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
                 cut: prepared.cut(),
+                stand_in: false,
             }));
         }
         Err(err) => note!("Shared DMA-BUF present failed, dropping frame: {err}"),
@@ -4779,18 +4785,21 @@ fn render_comp(
     } else {
         document.clone()
     };
-    watched(state, stream, req.frame, measure, |state, stream| {
-        publish_frame(
-            state,
-            req.comp.id,
-            req.frame,
-            req.scale / divisor as f32,
-            &shown_doc,
-            stream,
-            req.mode,
-            cacheable && divisor == 1,
-        );
-    });
+    if !cacheable || scrub::ready(state, stream, &req, &shown_doc, divisor) {
+        watched(state, stream, req.frame, measure, |state, stream| {
+            publish_frame(
+                state,
+                req.comp.id,
+                req.frame,
+                req.scale / divisor as f32,
+                &shown_doc,
+                stream,
+                req.mode,
+                cacheable && divisor == 1,
+            );
+        });
+    }
+    scrub::finished();
     sharpen::after_still(state, &req, divisor, (shown_doc, document), cacheable);
     over_budget::tell(state, stream, before, revision, req.comp.id, can_undo);
     // A view drawn while another plays hands the renderer back to the run.
@@ -5300,6 +5309,7 @@ fn send_dmabuf(
         reach: prepared.reach().map(|r| r.rect.map(f64::from)),
         reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
         cut: prepared.cut(),
+        stand_in: lumit_render::nearest::active(),
     }));
     true
 }
@@ -5395,6 +5405,7 @@ fn send_shared(
             reach: prepared.reach().map(|r| r.rect.map(f64::from)),
             reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
             cut: prepared.cut(),
+            stand_in: lumit_render::nearest::active(),
         },
     ));
     true

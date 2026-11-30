@@ -21724,6 +21724,10 @@
   "@viewerPictureCutMark": {
     "description": "Viewer, bottom right, a small mark in the warning colour: some of this frame was cut, or made smaller, because it was bigger than the Largest picture setting allows. Its tooltip is viewerPictureCut, and clicking it opens that setting."
   },
+  "viewerNearestFrameMark": "Nearest frame",
+  "@viewerNearestFrameMark": {
+    "description": "Viewer, top right, a small muted mark while a scrub shows the nearest frame already decoded in place of the one asked for. It goes as soon as the exact frame arrives."
+  },
   "fxLumaMedium": "Luma medium",
   "@fxLumaMedium": {
     "description": "Effect controls, Denoise's Noise by size group: brightness noise a little coarser than the finest, as a per cent of Luma noise."

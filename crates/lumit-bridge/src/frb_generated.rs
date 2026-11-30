@@ -46463,6 +46463,7 @@ impl SseDecode for crate::api::state::BridgeSharedFrameInfo {
         let mut var_reach = <Option<[f64; 4]>>::sse_decode(deserializer);
         let mut var_reachAtLimit = <bool>::sse_decode(deserializer);
         let mut var_cut = <bool>::sse_decode(deserializer);
+        let mut var_standIn = <bool>::sse_decode(deserializer);
         return crate::api::state::BridgeSharedFrameInfo {
             handle: var_handle,
             frame: var_frame,
@@ -46473,6 +46474,7 @@ impl SseDecode for crate::api::state::BridgeSharedFrameInfo {
             reach: var_reach,
             reach_at_limit: var_reachAtLimit,
             cut: var_cut,
+            stand_in: var_standIn,
         };
     }
 }
@@ -46497,6 +46499,7 @@ impl SseDecode for crate::api::state::BridgeSharedFrameInfoLinux {
         let mut var_reach = <Option<[f64; 4]>>::sse_decode(deserializer);
         let mut var_reachAtLimit = <bool>::sse_decode(deserializer);
         let mut var_cut = <bool>::sse_decode(deserializer);
+        let mut var_standIn = <bool>::sse_decode(deserializer);
         return crate::api::state::BridgeSharedFrameInfoLinux {
             fd: var_fd,
             frame: var_frame,
@@ -46513,6 +46516,7 @@ impl SseDecode for crate::api::state::BridgeSharedFrameInfoLinux {
             reach: var_reach,
             reach_at_limit: var_reachAtLimit,
             cut: var_cut,
+            stand_in: var_standIn,
         };
     }
 }
@@ -64425,6 +64429,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::state::BridgeSharedFrameInfo 
             self.reach.into_into_dart().into_dart(),
             self.reach_at_limit.into_into_dart().into_dart(),
             self.cut.into_into_dart().into_dart(),
+            self.stand_in.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -64459,6 +64464,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::state::BridgeSharedFrameInfoL
             self.reach.into_into_dart().into_dart(),
             self.reach_at_limit.into_into_dart().into_dart(),
             self.cut.into_into_dart().into_dart(),
+            self.stand_in.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -73344,6 +73350,7 @@ impl SseEncode for crate::api::state::BridgeSharedFrameInfo {
         <Option<[f64; 4]>>::sse_encode(self.reach, serializer);
         <bool>::sse_encode(self.reach_at_limit, serializer);
         <bool>::sse_encode(self.cut, serializer);
+        <bool>::sse_encode(self.stand_in, serializer);
     }
 }
 
@@ -73365,6 +73372,7 @@ impl SseEncode for crate::api::state::BridgeSharedFrameInfoLinux {
         <Option<[f64; 4]>>::sse_encode(self.reach, serializer);
         <bool>::sse_encode(self.reach_at_limit, serializer);
         <bool>::sse_encode(self.cut, serializer);
+        <bool>::sse_encode(self.stand_in, serializer);
     }
 }
 
