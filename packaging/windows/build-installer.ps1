@@ -19,7 +19,7 @@ Remove-Item "$root\flutter_ui\build\windows\x64\runner\Release\*.dll" -ErrorActi
 
 Push-Location "$root\flutter_ui"
 try {
-    flutter build windows --release
+    flutter build windows --release --dart-define=LUMIT_TELEMETRY=$env:LUMIT_TELEMETRY
     if ($LASTEXITCODE -ne 0) { throw "flutter build failed" }
 } finally {
     Pop-Location
