@@ -2940,6 +2940,7 @@ pub struct WorkerGone;
 struct WorkerEpochs {
     any: lumit_eval::epoch::Epoch,
     lanes: std::sync::Mutex<Vec<(u32, lumit_eval::epoch::Epoch)>>,
+    stops: std::sync::Mutex<crate::lanes::Lanes>,
 }
 
 impl WorkerEpochs {
@@ -4467,9 +4468,15 @@ fn handle_requests(
                     Ok(())
                 }
                 WorkerRequest::RenderComp(req) => {
-                    let _stop =
-                        lumit_render::cancel::Scope::new(state.epochs.lane(req.view).token());
-                    render_comp(req, state, stream)
+                    let mut watch = vec![state.epochs.lane(req.view).token()];
+                    if req.view == state.active_view() {
+                        watch.push(state.epochs.lane(PREVIEW_LANE).token());
+                    }
+                    let epochs = state.epochs.clone();
+                    let turn = crate::lanes::Lanes::begin(&epochs.stops, req.view, watch);
+                    let out = render_comp(req, state, stream);
+                    crate::lanes::Lanes::end(&epochs.stops, turn);
+                    out
                 }
                 WorkerRequest::SamplePixels(req) => sample_pixels(req, state, stream),
                 // Named for what it does rather than "render", so the three
@@ -4487,9 +4494,12 @@ fn handle_requests(
                 }
                 WorkerRequest::TraceScope(req) => trace_scope(req, state, stream),
                 WorkerRequest::RenderCompWithPreview(req) => {
-                    let _stop =
-                        lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
-                    render_comp_with_preview(req, state, stream)
+                    let watch = vec![state.epochs.lane(PREVIEW_LANE).token()];
+                    let epochs = state.epochs.clone();
+                    let turn = crate::lanes::Lanes::begin(&epochs.stops, PREVIEW_LANE, watch);
+                    let out = render_comp_with_preview(req, state, stream);
+                    crate::lanes::Lanes::end(&epochs.stops, turn);
+                    out
                 }
                 WorkerRequest::Play(req) => start_playback(req, state),
                 WorkerRequest::StopPlayback => {

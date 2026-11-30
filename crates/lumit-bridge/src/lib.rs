@@ -100,6 +100,7 @@ mod extension_edit;
 mod faults;
 mod footage;
 mod framecache;
+mod lanes;
 #[cfg(feature = "media")]
 mod layered;
 mod light_settings;
