@@ -1379,6 +1379,11 @@ impl HeadlessRenderer {
             };
             crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)
         };
+        let jobs = if crate::nearest::active() {
+            crate::nearest::stand_in(&self.pool, jobs)?
+        } else {
+            jobs
+        };
         if let Some(w) = &watcher {
             w.planned();
         }
