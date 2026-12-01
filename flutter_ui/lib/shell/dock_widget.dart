@@ -1592,10 +1592,10 @@ class _GhostPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(
-        color: theme.surface1,
-        borderRadius: BorderRadius.circular(theme.tokens.controlRadius),
+        color: theme.m.raised,
+        borderRadius: BorderRadius.circular(theme.m.rSm),
         border: Border.all(color: theme.accent, width: 1),
-        boxShadow: theme.floatShadow,
+        boxShadow: theme.m.popShadow,
       ),
       child: Text(theme.kickerCase(title), style: theme.paneTitleOn),
     );

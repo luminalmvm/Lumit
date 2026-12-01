@@ -616,3 +616,77 @@ class _HouseRadioState extends State<HouseRadio> {
     );
   }
 }
+
+class HouseCard extends StatefulWidget {
+  final bool chosen;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+  final double? height;
+  final AlignmentGeometry? alignment;
+  final Widget child;
+
+  const HouseCard({
+    super.key,
+    this.chosen = false,
+    required this.onTap,
+    this.padding = const EdgeInsets.all(9),
+    this.height,
+    this.alignment,
+    required this.child,
+  });
+
+  @override
+  State<HouseCard> createState() => _HouseCardState();
+}
+
+class _HouseCardState extends State<HouseCard> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = ThemeScope.of(context);
+    final m = scope.theme.m;
+    final step = _hover ? scope.motion.hoverIn : scope.motion.hoverOut;
+    final gives = scope.animationLevel == AnimationLevel.all;
+    return Semantics(
+      button: true,
+      selected: widget.chosen,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _down = true),
+          onTapUp: (_) => setState(() => _down = false),
+          onTapCancel: () => setState(() => _down = false),
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: gives && _down ? 0.98 : 1,
+            duration: scope.motion.hoverIn.duration,
+            curve: scope.motion.hoverIn.curve,
+            child: AnimatedContainer(
+              duration: step.duration,
+              curve: step.curve,
+              height: widget.height,
+              padding: widget.padding,
+              alignment: widget.alignment,
+              decoration: m.raisedBox(
+                context,
+                {
+                  if (_hover) WidgetState.hovered,
+                  if (_down) WidgetState.pressed,
+                },
+                radius: m.rMd,
+              ),
+              foregroundDecoration:
+                  m.pickRing(selected: widget.chosen, radius: m.rMd),
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

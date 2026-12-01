@@ -2839,7 +2839,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           top: 2,
           right: 10,
           child: Container(
-            color: t.surface1,
+            color: t.m.overlay,
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
                 l10n.shareOnlineCount(
@@ -3325,7 +3325,7 @@ class _ScrollListState extends State<_ScrollList> {
               gradient: LinearGradient(
                 begin: top ? Alignment.topCenter : Alignment.bottomCenter,
                 end: top ? Alignment.bottomCenter : Alignment.topCenter,
-                colors: [t.surface1, t.surface1.withValues(alpha: 0)],
+                colors: [t.m.overlay, t.m.overlay.withValues(alpha: 0)],
               ),
             ),
           ),
@@ -3353,7 +3353,7 @@ class _ScrollListState extends State<_ScrollList> {
             thumbVisibility: true,
             thickness: 3,
             radius: const Radius.circular(ShapeTokens.stadium),
-            thumbColor: t.surface4,
+            thumbColor: t.m.inkAt(0.2),
             child: ScrollConfiguration(
               behavior:
                   ScrollConfiguration.of(context).copyWith(scrollbars: false),

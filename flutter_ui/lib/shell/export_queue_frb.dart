@@ -754,7 +754,7 @@ class _ExportQueueState extends State<_ExportQueue> {
   /// accent edge, rather than the Material card the default lift draws.
   Widget _lifted(LumitTheme t, Widget child) => DecoratedBox(
         decoration: BoxDecoration(
-          color: t.surface2,
+          color: t.m.raised,
           border: Border.all(color: t.accent),
         ),
         child: child,
@@ -1645,7 +1645,8 @@ class _MenuKeyRowState extends State<_MenuKeyRow> {
         position: DecorationPosition.foreground,
         decoration: _focused
             ? BoxDecoration(
-                border: Border(left: BorderSide(color: t.accent, width: 2)))
+                border: Border(
+                    left: BorderSide(color: t.m.accentLine, width: 2)))
             : const BoxDecoration(),
         child: widget.child,
       ),

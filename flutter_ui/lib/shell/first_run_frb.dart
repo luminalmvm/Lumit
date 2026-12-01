@@ -170,7 +170,7 @@ class _FirstRunState extends State<_FirstRun> {
                           ),
                         ),
                         const SizedBox(height: 18),
-                        Container(height: 1, color: t.hairline),
+                        Container(height: 1, color: t.m.line),
                         const SizedBox(height: 14),
                         _row(
                           t,
@@ -358,87 +358,6 @@ class _FirstRunState extends State<_FirstRun> {
 
 const double _rowControl = 22;
 
-/// A big button: one of the answers that has a picture to show.
-///
-/// Its own surface and not the house button's, because that is an action's
-/// face and a stadium under Lantern, which is the wrong shape for something
-/// holding a picture. A card on a page wears the section's corner, as the
-/// welcome screen's do. The one in force takes the accent as an outline and a
-/// tint in every style.
-class _Card extends StatefulWidget {
-  final String id;
-  final bool chosen;
-  final VoidCallback onTap;
-  final Widget child;
-
-  const _Card({
-    required this.id,
-    required this.chosen,
-    required this.onTap,
-    required this.child,
-  });
-
-  @override
-  State<_Card> createState() => _CardState();
-}
-
-class _CardState extends State<_Card> {
-  bool _hover = false;
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    final step = _hover ? scope.motion.hoverIn : scope.motion.hoverOut;
-    // A press gives a little, as the house button's does: at Full only.
-    final gives = scope.animationLevel == AnimationLevel.all;
-    return Semantics(
-      button: true,
-      selected: widget.chosen,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          key: ValueKey<String>(widget.id),
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => setState(() => _down = true),
-          onTapUp: (_) => setState(() => _down = false),
-          onTapCancel: () => setState(() => _down = false),
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: gives && _down ? 0.98 : 1,
-            duration: scope.motion.hoverIn.duration,
-            curve: scope.motion.hoverIn.curve,
-            child: AnimatedContainer(
-              duration: step.duration,
-              curve: step.curve,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: widget.chosen
-                    ? t.accent.withValues(alpha: _hover ? 0.24 : 0.16)
-                    : _hover
-                        ? t.surface4
-                        : t.surface2,
-                borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-                border: Border.all(
-                  color: widget.chosen
-                      ? t.accent
-                      : _hover
-                          ? t.hairlineStrong
-                          : t.hairline,
-                ),
-              ),
-              child: widget.child,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _WorkspaceChoice extends StatelessWidget {
   final WorkspacePreset preset;
   final bool chosen;
@@ -453,9 +372,9 @@ class _WorkspaceChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final inner = (t.tokens.sectionRadius - 8).clamp(0.0, 8.0);
-    return _Card(
-      id: 'first-run-workspace-${preset.name}',
+    final inner = (t.m.rMd - 9).clamp(0.0, 8.0);
+    return HouseCard(
+      key: ValueKey<String>('first-run-workspace-${preset.name}'),
       chosen: chosen,
       onTap: onTap,
       child: LumitTooltip(
@@ -490,7 +409,7 @@ Widget windowThumbnail(LumitTheme theme) => AspectRatio(
       aspectRatio: _drawing.aspectRatio,
       child: CustomPaint(
         painter: _WorkspacePainter(WorkspacePreset.edit, theme,
-            (theme.tokens.sectionRadius - 8).clamp(0.0, 8.0).toDouble()),
+            (theme.m.rMd - 9).clamp(0.0, 8.0).toDouble()),
       ),
     );
 

@@ -92,8 +92,8 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
           margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           padding: const EdgeInsets.only(left: 4, right: 2),
           decoration: BoxDecoration(
-            color: picked ? t.surface1 : null,
-            borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+            color: picked ? t.m.fill : null,
+            borderRadius: BorderRadius.circular(t.m.rSm),
           ),
           child: Row(
             children: [

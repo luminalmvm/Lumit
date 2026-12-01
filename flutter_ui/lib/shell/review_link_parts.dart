@@ -427,9 +427,9 @@ class ReviewLinkRow extends StatelessWidget {
           height: reviewLinkRowHeight,
           padding: EdgeInsetsDirectional.only(start: chosen ? 10 : 12, end: 12),
           decoration: BoxDecoration(
-            color: chosen ? t.surface2 : t.surface2.withValues(alpha: lit),
+            color: chosen ? t.m.fill : hoverTint(t, lit),
             border: chosen
-                ? Border(left: BorderSide(color: t.accent, width: 2))
+                ? Border(left: BorderSide(color: t.m.inkAt(0), width: 2))
                 : null,
           ),
           child: Row(
@@ -558,7 +558,7 @@ class ReviewStill extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   stops: const [0, 1],
-                  colors: [t.surface1.withValues(alpha: 0.6), t.surface1],
+                  colors: [t.m.overlay.withValues(alpha: 0.6), t.m.overlay],
                 ),
               ),
             ),
@@ -959,7 +959,7 @@ class _ReviewCommentRowState extends State<ReviewCommentRow> {
               color: shown ? t.surface2 : null,
               borderRadius: BorderRadius.circular(t.tokens.controlRadius),
               border: Border.all(
-                  color: shown ? t.hairlineStrong : t.surface1),
+                  color: shown ? t.hairlineStrong : t.m.inkAt(0)),
             ),
             child: glyph.LumitIcon(LumitIcons.paint,
                 size: 12,

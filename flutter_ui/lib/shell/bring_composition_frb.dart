@@ -325,11 +325,6 @@ class _CompRowState extends State<_CompRow> {
               : _hover
                   ? t.m.wash
                   : null,
-          foregroundDecoration: chosen
-              ? BoxDecoration(
-                  border: Border(left: BorderSide(color: t.accent, width: 2)),
-                )
-              : null,
           child: Row(
             children: [
               glyph.LumitIcon(LumitIcons.composition,

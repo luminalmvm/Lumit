@@ -832,7 +832,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                       ]),
                       child: ReviewScroll(
                         controller: _listScroll,
-                        ground: t.surface1,
+                        ground: t.m.overlay,
                         child: Padding(
                           padding:
                               const EdgeInsets.symmetric(vertical: _listMargin),
@@ -996,7 +996,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 )
               : ReviewScroll(
                   controller: _detailScroll,
-                  ground: t.surface1,
+                  ground: t.m.overlay,
                   child: turn(Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                     child: Column(

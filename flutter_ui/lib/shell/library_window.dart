@@ -852,7 +852,6 @@ class _LibraryWindowState extends State<LibraryWindow> {
         key: const ValueKey('library-title-strip'),
         height: _strip + 1,
         decoration: BoxDecoration(
-          color: t.surface2,
           border: Border(bottom: BorderSide(color: t.hairline)),
         ),
         padding: const EdgeInsets.symmetric(horizontal: _pad),
@@ -871,7 +870,6 @@ class _LibraryWindowState extends State<LibraryWindow> {
                 focusNode: _searchFocus,
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                fill: t.surface2,
                 hint: l10n.librarySearch,
                 leading: glyph.LumitIcon(LumitIcons.search,
                     size: 12, colour: t.textMuted),
@@ -1009,10 +1007,10 @@ class _LibraryWindowState extends State<LibraryWindow> {
           padding: EdgeInsetsDirectional.only(
               start: on ? _pad - _navTick : _pad, end: _pad),
           decoration: BoxDecoration(
-            color: on ? t.surface2 : null,
+            color: on ? t.m.fill : null,
             border: on
                 ? Border(
-                    left: BorderSide(color: t.accent, width: _navTick))
+                    left: BorderSide(color: t.m.inkAt(0), width: _navTick))
                 : null,
           ),
           child: Row(
@@ -1411,7 +1409,7 @@ class _ItemRow extends StatelessWidget {
           duration: scope.motion.mark.duration,
           curve: scope.motion.mark.curve,
           height: _itemRow,
-          color: selected ? t.surface2 : t.surface2.withValues(alpha: 0),
+          color: selected ? t.m.fill : t.m.inkAt(0),
           padding: const EdgeInsets.symmetric(horizontal: _pad),
           child: Row(
             children: [
@@ -1520,7 +1518,7 @@ class _DeletedRow extends StatelessWidget {
           duration: scope.motion.mark.duration,
           curve: scope.motion.mark.curve,
           height: _itemRow,
-          color: selected ? t.surface2 : t.surface2.withValues(alpha: 0),
+          color: selected ? t.m.fill : t.m.inkAt(0),
           padding: const EdgeInsets.symmetric(horizontal: _pad),
           child: Row(
             children: [
@@ -1833,8 +1831,8 @@ class _DetailState extends State<_Detail> {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               alignment: AlignmentDirectional.centerStart,
               decoration: BoxDecoration(
-                color: t.surface3,
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                color: t.m.press,
+                borderRadius: BorderRadius.circular(t.m.rSm),
               ),
               child: Text(name,
                   style: t.small.copyWith(color: t.textPrimary),
@@ -1858,7 +1856,6 @@ class _DetailState extends State<_Detail> {
       padding: const EdgeInsets.symmetric(horizontal: _pad),
       alignment: AlignmentDirectional.centerStart,
       decoration: BoxDecoration(
-        color: t.surface2,
         border: Border(bottom: BorderSide(color: t.hairline)),
       ),
       child: face,
@@ -2103,7 +2100,7 @@ class _ConflictBlock extends StatelessWidget {
                 border: Border.all(
                     color: !other.contains(line) ||
                             (!differs && other.indexOf(line) != i)
-                        ? t.accent
+                        ? t.m.inkAt(0.75)
                         : t.hairline),
                 borderRadius: BorderRadius.circular(t.tokens.controlRadius),
               ),

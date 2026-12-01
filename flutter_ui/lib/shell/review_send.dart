@@ -491,7 +491,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
   Widget _washed(LumitTheme t, {required bool landed, required Widget child}) =>
       ClipRect(
         child: CustomPaint(
-          painter: ProWashPainter(t.surface1, landed ? 0.22 : 0.16),
+          painter: ProWashPainter(t.m.overlay, landed ? 0.22 : 0.16),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(22, 30, 22, 22),
             child: child,
@@ -638,11 +638,7 @@ Widget reviewLinkWell(LumitTheme t, String url,
       height: 26,
       alignment: centred ? Alignment.center : Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: t.surface0,
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-        border: Border.all(color: t.hairline),
-      ),
+      decoration: t.m.wellFace(),
       child: AnimatedSwitcher(
         duration: fade,
         reverseDuration: Duration.zero,

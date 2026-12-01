@@ -165,7 +165,8 @@ Widget dialogTitleBar(
           width: 6,
           height: 6,
           margin: const EdgeInsetsDirectional.only(end: 6),
-          decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle),
+          decoration:
+              BoxDecoration(color: t.m.accentLine, shape: BoxShape.circle),
         ),
       Flexible(
         child: Text(t.kickerCase(title),
@@ -291,7 +292,7 @@ Widget dialogTabs<T>(
                         // so nothing shifts by a pixel as the tab changes
                         // (§7.1).
                         color: page == current
-                            ? t.accent
+                            ? t.m.accentLine
                             : t.hairlineStrong.withValues(alpha: t.hairlineStrong.a * lit),
                       ),
                     ),
@@ -634,8 +635,8 @@ Widget dialogGutter(
         trackVisibility: true,
         thickness: thickness,
         radius: const Radius.circular(ShapeTokens.stadium),
-        thumbColor: t.surface4,
-        trackColor: t.surface2,
+        thumbColor: t.m.inkAt(0.2),
+        trackColor: t.m.inkAt(0),
         trackRadius: const Radius.circular(ShapeTokens.stadium),
         padding: EdgeInsetsDirectional.fromSTEB(0, top + ends, inset, ends),
         child: ScrollConfiguration(
@@ -719,7 +720,7 @@ Widget dialogScroller(
       interactive: false,
       thickness: 3,
       radius: const Radius.circular(ShapeTokens.stadium),
-      thumbColor: t.surface4,
+      thumbColor: t.m.inkAt(0.2),
       padding: EdgeInsets.fromLTRB(2, top + 2, 2, 2),
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),

@@ -1009,13 +1009,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(
-                  color: t.surface0,
-                  borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-                  border: Border.all(
-                    color: _hexFocus.hasFocus ? t.accent : t.hairline,
-                  ),
-                ),
+                decoration: t.m.wellFace(focused: _hexFocus.hasFocus),
                 child: EditableText(
                   key: _hexKey,
                   controller: _hexController,

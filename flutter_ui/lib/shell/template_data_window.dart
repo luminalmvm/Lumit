@@ -722,7 +722,7 @@ class _DataWindowState extends State<_DataWindow> {
       Container(
         height: _headerHeight,
         decoration: BoxDecoration(
-          color: t.surface2,
+          color: t.m.wash,
           border: Border(bottom: BorderSide(color: t.hairline)),
         ),
         child: Row(

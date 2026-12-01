@@ -715,7 +715,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                       _locked ? LumitIcon.link : LumitIcon.unlink,
                       size: iconSize,
                       color: _locked
-                          ? t.accent
+                          ? t.textPrimary
                           : Color.lerp(t.textMuted, t.textPrimary, lit)!,
                     ),
                   ),

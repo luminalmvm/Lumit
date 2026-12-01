@@ -220,9 +220,9 @@ class _GradeWheelState extends State<GradeWheel> {
     final at = _liveDot;
     final lifted = (master - widget.neutral).abs() > 1e-6;
     final dot =
-        widget.keyed ? t.animated : (leaning ? t.accent : t.textPrimary);
+        widget.keyed ? t.animated : (leaning ? t.textPrimary : t.textMuted);
     final knob =
-        widget.keyed ? t.animated : (lifted ? t.accent : t.textPrimary);
+        widget.keyed ? t.animated : (lifted ? t.textPrimary : t.textMuted);
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -237,8 +237,8 @@ class _GradeWheelState extends State<GradeWheel> {
               dot: dot,
               ring: t.hairlineStrong,
               cross: t.hairline,
-              centre: t.surface1,
-              ground: t.surface0,
+              centre: t.m.panel,
+              ground: t.m.sunk,
               enabled: widget.enabled,
             ),
           ),

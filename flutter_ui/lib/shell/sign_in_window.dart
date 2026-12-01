@@ -311,7 +311,7 @@ class _SignInState extends State<_SignIn> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(child: LumitWordmark(height: 18, ground: t.surface1)),
+              Center(child: LumitWordmark(height: 18, ground: t.m.overlay)),
               const SizedBox(height: 16),
               // Keyed by the page, so a new one comes up into place as a
               // settings page does and the one left is gone at once.

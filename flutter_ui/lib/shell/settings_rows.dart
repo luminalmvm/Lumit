@@ -74,9 +74,6 @@ Widget settingsSection(
   VoidCallback? onResetPage,
   bool pageChanged = true,
 }) {
-  final corner = t.tokens.sectionRadius <= 0
-      ? 0.0
-      : (t.tokens.sectionRadius < 8 ? 8.0 : t.tokens.sectionRadius);
   return Padding(
     padding: EdgeInsets.fromLTRB(settingsPagePadding,
         first ? settingsPagePadding : settingsSectionGap, settingsPagePadding, 0),
@@ -95,11 +92,11 @@ Widget settingsSection(
             changed: () => pageChanged),
         Container(
           clipBehavior: Clip.antiAlias,
-          padding: const EdgeInsets.symmetric(vertical: settingsCardPadding),
+          padding: const EdgeInsets.symmetric(
+              vertical: settingsCardPadding + 1, horizontal: 1),
           decoration: BoxDecoration(
-            color: t.surface2,
-            borderRadius: BorderRadius.circular(corner),
-            border: Border.all(color: t.hairline),
+            color: t.m.wash,
+            borderRadius: BorderRadius.circular(t.m.rMd),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -258,8 +255,8 @@ Widget _withSetting(LumitTheme t, Widget control, Widget row) {
             child: Container(
               width: settingsChangedMark,
               height: settingsChangedMark,
-              decoration:
-                  BoxDecoration(color: t.accent, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                  color: t.textSecondary, shape: BoxShape.circle),
             ),
           ),
       ],

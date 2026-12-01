@@ -2519,11 +2519,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       height: dialogControlHeight,
       alignment: AlignmentDirectional.centerStart,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: t.surface0,
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-      ),
+      decoration: t.m.wellFace(),
       child: lead == null
           ? words
           : Row(children: [
@@ -3211,7 +3207,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
             border: Border.all(
                 color: Focus.of(context).hasFocus
-                    ? t.accent
+                    ? t.m.accentLine
                     : on
                         ? t.hairlineStrong
                         : const Color(0x00000000)),

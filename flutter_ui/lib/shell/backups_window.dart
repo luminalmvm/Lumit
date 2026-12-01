@@ -398,13 +398,10 @@ class _CardState extends State<_Card> {
           child: AnimatedContainer(
             duration: step.duration,
             curve: step.curve,
-            padding: const EdgeInsets.all(_inset),
-            decoration: BoxDecoration(
-              color: _hover ? t.surface2 : t.surface1,
-              borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-              border:
-                  Border.all(color: _hover ? t.hairlineStrong : t.hairline),
-            ),
+            padding: const EdgeInsets.all(_inset + 1),
+            decoration: t.m.raisedBox(
+                context, {if (_hover) WidgetState.hovered},
+                radius: t.m.rMd),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -416,7 +413,7 @@ class _CardState extends State<_Card> {
                       BackupStill(widget.backup, project.id, head),
                       if (widget.fetching)
                         Container(
-                          color: t.surface0.withValues(alpha: 0.72),
+                          color: t.m.sunk.withValues(alpha: 0.72),
                           alignment: Alignment.center,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,

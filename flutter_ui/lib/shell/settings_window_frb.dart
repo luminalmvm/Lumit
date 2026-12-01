@@ -759,7 +759,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(child: _sidebar(t)),
-                        Container(width: 1, color: t.hairline),
+                        Container(width: 1, color: t.m.line),
                       ],
                     ),
                   ),
@@ -771,11 +771,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   }
 
   Widget _card(LumitTheme t, Widget child) => Container(
-        decoration: BoxDecoration(
-          color: t.surface1,
-          borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-          boxShadow: t.tokens.cardShadow,
-        ),
+        decoration: t.m.paneBox(context),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(t.tokens.cardRadius),
           child: child,
@@ -792,7 +788,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         key: const ValueKey('settings-title-strip'),
         height: settingsHeaderHeight,
         decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: t.hairline)),
+          border: Border(bottom: BorderSide(color: t.m.line)),
         ),
         padding: const EdgeInsetsDirectional.only(
             start: settingsPagePadding + 2, end: settingsNavInset + 4),
@@ -866,9 +862,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       );
 
-  double _navCorner(LumitTheme t) => t.tokens.controlRadius <= 0
-      ? 0
-      : (t.tokens.controlRadius < 6 ? 6 : t.tokens.controlRadius);
+  double _navCorner(LumitTheme t) => t.m.rMd;
 
   /// Whether [page] is the one marked in the sidebar. None is while a search
   /// lists rows from all of them.
@@ -890,7 +884,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               controller: _searchController(),
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              fill: t.surface2,
               hint: l10n.searchSettings,
             ),
           ),
@@ -912,9 +905,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       ],
     );
-    return shape == ThemeShape.lantern
-        ? body
-        : ColoredBox(color: t.surface0, child: body);
+    return body;
   }
 
   Widget _navEntry(LumitTheme t, SettingsPage page) {
@@ -928,9 +919,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       ThemeShape.studio => settingsNavRow,
       ThemeShape.lantern => settingsNavRow + 4,
     };
-    final Color? fill = marked
-        ? (lantern ? t.accent.withValues(alpha: 0.18) : t.surface3)
-        : null;
     return Padding(
       padding: EdgeInsets.symmetric(
           horizontal: lantern ? 8 : settingsNavInset,
@@ -939,6 +927,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         _resettable(page) ? () => _resetPage(page) : null,
         changed: () => _pageChanged(page),
         HoverFill(
+          selected: marked,
           radius: corner,
           child: GestureDetector(
             key: ValueKey<String>('settings-page-${page.name}'),
@@ -948,14 +937,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               t,
               page,
               height,
-              AnimatedContainer(
-                duration: ThemeScope.of(context).motion.mark.duration,
-                curve: ThemeScope.of(context).motion.mark.curve,
+              Container(
                 height: height,
                 alignment: AlignmentDirectional.centerStart,
                 padding: EdgeInsetsDirectional.only(
                     start: lantern ? 18 : 14, end: 10),
-                decoration: BoxDecoration(color: fill, borderRadius: corner),
                 child: Row(
                   children: [
                     Expanded(
@@ -989,8 +975,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               key: ValueKey<String>('settings-page-changed-${page.name}'),
               width: settingsChangedMark,
               height: settingsChangedMark,
-              decoration:
-                  BoxDecoration(color: t.accent, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                  color: t.textSecondary, shape: BoxShape.circle),
             ),
           ),
       ]);
@@ -2133,15 +2119,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     height: _swatch,
                     decoration: BoxDecoration(
                       color: colour,
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
+                      borderRadius: BorderRadius.circular(t.m.markRadius),
                       border: _hex(colour) == _hex(t.accent)
-                          ? Border.all(color: t.textPrimary)
+                          ? Border.all(color: t.textPrimary, width: 1.5)
                           : null,
                     ),
                     foregroundDecoration: BoxDecoration(
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
+                      borderRadius: BorderRadius.circular(t.m.markRadius),
                       border: Border.all(
                           color: t.textPrimary.withValues(alpha: 0.7 * lit)),
                     ),
@@ -2942,7 +2926,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 key: const ValueKey('settings-export-template'),
                 controller: _filenameTemplate,
                 width: _ddWide,
-                fill: t.surface0,
                 // The tokens are the field's own hint rather than a sentence
                 // under the row: an empty template well has to say what
                 // it takes, and a full one no longer needs to.
@@ -3633,9 +3616,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             key: const ValueKey('keymap-conflicts'),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: t.surface1,
+              color: t.m.wash,
               border: Border.all(color: t.warning),
-              borderRadius: BorderRadius.circular(t.tokens.floatRadius),
+              borderRadius: BorderRadius.circular(t.m.rMd),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -4740,12 +4723,12 @@ class _ChordCellState extends State<_ChordCell> {
               height: settingsControlHeight,
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                color: _listening
-                    ? t.accent
-                    : Color.lerp(t.surface2, t.surface4, lit),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-              ),
+              decoration: t.m.raisedBox(
+                  context, {if (lit > 0.5) WidgetState.hovered},
+                  radius: t.m.rSm),
+              foregroundDecoration: _listening
+                  ? t.m.focusRing(radius: t.m.rSm, inset: true)
+                  : null,
               child: Text(
                 label,
                 textAlign: TextAlign.center,

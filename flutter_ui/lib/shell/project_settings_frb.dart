@@ -359,11 +359,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
         height: settingsControlHeight,
         alignment: AlignmentDirectional.centerStart,
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: t.surface0,
-          border: Border.all(color: t.hairline),
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-        ),
+        decoration: t.m.wellFace(),
         child: Text(
           text,
           style: t.mono.copyWith(fontSize: 11),

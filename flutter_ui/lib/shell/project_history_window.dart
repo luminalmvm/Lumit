@@ -1782,7 +1782,7 @@ class _HistoryState extends State<_History> {
               padding: const EdgeInsetsDirectional.only(start: _railAt * 2, top: 1),
               alignment: AlignmentDirectional.centerStart,
               decoration: BoxDecoration(
-                color: t.surface1,
+                color: t.m.overlay,
                 border: Border(
                   bottom: BorderSide(
                       color: t.hairline.withValues(alpha: at > 0 ? null : 0)),
@@ -1839,8 +1839,8 @@ class _HistoryState extends State<_History> {
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
                                   colors: [
-                                    t.surface1.withValues(alpha: 0),
-                                    t.surface1,
+                                    t.m.overlay.withValues(alpha: 0),
+                                    t.m.overlay,
                                   ],
                                 ),
                               ),
@@ -2094,11 +2094,6 @@ class _FoldRowState extends State<_FoldRow> {
               : _hover
                   ? t.m.wash
                   : null,
-          foregroundDecoration: widget.chosen
-              ? BoxDecoration(
-                  border: Border(left: BorderSide(color: t.accent, width: 2)),
-                )
-              : null,
           child: Row(
             children: [
               _Rail(
@@ -2238,13 +2233,6 @@ class _VersionRowState extends State<_VersionRow> {
               : _hover
                   ? t.m.wash
                   : null,
-          // The chosen row wears the edge the page in force wears in
-          // Settings. Painted over the row, so nothing in it moves.
-          foregroundDecoration: widget.chosen
-              ? BoxDecoration(
-                  border: Border(left: BorderSide(color: t.accent, width: 2)),
-                )
-              : null,
           child: Row(
             children: [
               _Rail(

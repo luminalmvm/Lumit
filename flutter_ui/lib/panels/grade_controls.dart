@@ -24,7 +24,7 @@ Widget gradeDotted(LumitTheme t, Widget child, bool on) => Row(
           width: 4,
           height: 4,
           decoration: BoxDecoration(
-            color: on ? t.accent : null,
+            color: on ? t.textSecondary : null,
             shape: BoxShape.circle,
           ),
         ),

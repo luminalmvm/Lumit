@@ -425,7 +425,7 @@ class ProHero extends StatelessWidget {
               animation: arrive,
               builder: (context, _) => CustomPaint(
                 painter: ProWashPainter(
-                  t.surface1,
+                  t.m.overlay,
                   0.16 + 0.20 * math.sin(arrive.value * math.pi) +
                       (pro ? 0.06 : 0),
                 ),
@@ -440,7 +440,7 @@ class ProHero extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    LumitWordmark(height: 20, ground: t.surface1),
+                    LumitWordmark(height: 20, ground: t.m.overlay),
                     const SizedBox(width: 8),
                     ProBadge(preview: preview),
                   ],

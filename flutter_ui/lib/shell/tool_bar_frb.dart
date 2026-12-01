@@ -1122,7 +1122,7 @@ class _Swatch extends StatelessWidget {
             color: on
                 // Shown as the Viewer shows it: the colour is linear light.
                 ? PickedColour(colour.r, colour.g, colour.b).onScreen.clipped
-                : t.surface1,
+                : t.m.sunk,
             border: Border.all(
                 color:
                     Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
