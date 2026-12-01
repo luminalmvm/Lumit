@@ -2819,6 +2819,7 @@ dependencies = [
  "skrifa 0.48.0",
  "thiserror 2.0.18",
  "ttf-parser",
+ "uuid",
  "zeno",
 ]
 

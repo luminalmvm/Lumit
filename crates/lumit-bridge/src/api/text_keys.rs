@@ -184,7 +184,7 @@ impl LayerReference {
             return Ok(());
         };
         document.text = keys.stop(lt.to_f64());
-        self.put_text_document(document)
+        self.put_text_held(document)
     }
 
     #[frb(sync)]
