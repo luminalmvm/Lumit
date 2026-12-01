@@ -29,8 +29,8 @@ class TimelineLook {
         );
 
   TimelineLook._of(Materials m, bool lantern, bool dark, double row)
-      : ground = m.sunk,
-        outside = Color.lerp(m.sunk, m.ground, 0.6)!,
+      : ground = m.laneGround,
+        outside = Color.lerp(m.laneGround, m.ground, 0.6)!,
         seam = lantern ? m.inkAt(0) : m.line,
         grid = lantern ? m.inkAt(0) : m.line.withValues(alpha: m.line.a * 0.7),
         trayInset = lantern ? m.pad : 0,
@@ -55,6 +55,9 @@ class Materials {
   static double pixelRatio = 1;
 
   late final TimelineLook timeline = TimelineLook._(this);
+
+  late final Color laneGround =
+      StyleSheet.current?.root(t, 'lane').background ?? sunk;
 
   final LumitTheme t;
 
@@ -449,16 +452,18 @@ class Materials {
         border: Border.all(color: focused ? accentLine : wellLine),
       );
 
-  BoxDecoration trayBox(BuildContext context, {double? radius}) => dress(
+  BoxDecoration trayBox(BuildContext context,
+          {double? radius, PartStyle? style}) =>
+      dress(
         BoxDecoration(
-          color: sunk,
+          color: laneGround,
           borderRadius: BorderRadius.circular(radius ?? trayRadius),
         ),
-        part(context, 'lane').fill,
+        (style ?? part(context, 'lane')).fill,
       );
 
-  BoxDecoration trayEdge({double? radius}) =>
-      _ring(wellLine, edge, radius ?? trayRadius);
+  BoxDecoration trayEdge({double? radius, PartStyle style = PartStyle.none}) =>
+      _ring(wellLine, edge, radius ?? trayRadius, style);
 
   BoxDecoration barBox(
     BuildContext context,
@@ -493,14 +498,16 @@ class Materials {
               : label.withValues(
                   alpha: barTint(selected: selected, strength: strength)),
           borderRadius: BorderRadius.circular(radius ?? timeline.barRadius),
+          border: Border.all(color: label, width: 0, style: BorderStyle.none),
         ),
         style,
       );
 
   PartStyle barPart(BuildContext context,
           {bool selected = false, bool muted = false}) =>
-      part(context, 'bar', {if (selected) WidgetState.selected},
-          {if (muted) 'muted'});
+      partStyle(context, t, 'bar',
+          states: {if (selected) 'on', if (muted) 'muted'},
+          classes: {if (muted) 'muted'});
 
   double barTint({bool selected = false, double strength = 1}) =>
       (selected ? timeline.barTintSelected : timeline.barTint) * strength;
@@ -516,6 +523,9 @@ class Materials {
       selected ? inkAt(0.75) : lineStrong;
 
   Color barLabel(Color label) => Color.lerp(label, ink, 0.6)!;
+
+  double nodeRadius(BuildContext context) =>
+      part(context, 'node').radius ?? rMd;
 
   BoxDecoration nodeBox(
     BuildContext context, {

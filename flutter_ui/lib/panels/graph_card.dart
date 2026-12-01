@@ -657,7 +657,7 @@ class GraphNodeHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = ThemeScope.of(context).theme.m;
-    final corner = Radius.circular(m.rMd);
+    final corner = Radius.circular(m.nodeRadius(context));
     return Container(
       height: graphNodeHeaderHeight + (whole ? 2 : 1),
       padding: const EdgeInsets.fromLTRB(9, 1, 9, 1),
@@ -723,15 +723,17 @@ class GraphNodeFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = ThemeScope.of(context).theme.m;
+    final radius = m.nodeRadius(context);
     return DecoratedBox(
       decoration: m.nodeBox(context, flat: dashed),
       position: DecorationPosition.background,
       child: DecoratedBox(
-        decoration: m.pickRing(selected: selected, error: error) ??
+        decoration: m.pickRing(
+                selected: selected, error: error, radius: radius) ??
             const BoxDecoration(),
         position: DecorationPosition.foreground,
         child: dashed && !selected && !error
-            ? CustomPaint(painter: _DashPainter(m.inkAt(0.34), m.rMd))
+            ? CustomPaint(painter: _DashPainter(m.inkAt(0.34), radius))
             : null,
       ),
     );

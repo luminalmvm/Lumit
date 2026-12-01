@@ -727,7 +727,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                     child: CustomPaint(
                       painter: clipMarks(
                           t.m, t.labelColour(widget.entry.info.label),
-                          selected: picked),
+                          selected: picked,
+                          radius:
+                              t.m.barPart(context, selected: picked).radius),
                     ),
                   ),
                 ),

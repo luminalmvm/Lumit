@@ -899,7 +899,9 @@ class _AudioClipStripState extends State<AudioClipStrip> {
             key: ValueKey<String>('atl-clip-edge-${clip.id}'),
             child: IgnorePointer(
               child: CustomPaint(
-                  painter: clipMarks(t.m, label, selected: picked)),
+                  painter: clipMarks(t.m, label,
+                      selected: picked,
+                      radius: t.m.barPart(context, selected: picked).radius)),
             ),
           ),
           ..._gainParts(t, clip),

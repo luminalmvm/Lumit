@@ -3442,7 +3442,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                   decoration: t.m.barBox(context, label,
                       selected: on, strength: bus ? 0.25 : 0.5),
                   child: CustomPaint(
-                      painter: clipMarks(t.m, label, selected: on)),
+                      painter: clipMarks(t.m, label,
+                          selected: on,
+                          radius: t.m.barPart(context, selected: on).radius)),
                 );
               },
             ),

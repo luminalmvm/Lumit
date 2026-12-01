@@ -164,6 +164,7 @@ class HouseSliderPainter extends CustomPainter {
   final Color track, fill, knob, ring;
   final List<BoxShadow> shadows;
   final double knobRadius;
+  final double corner;
   final double frac;
   final double from;
   final List<Color>? tint;
@@ -174,6 +175,7 @@ class HouseSliderPainter extends CustomPainter {
     required this.ring,
     required this.shadows,
     required this.knobRadius,
+    this.corner = ShapeTokens.stadium,
     required this.frac,
     this.from = 0,
     this.tint,
@@ -201,6 +203,7 @@ class HouseSliderPainter extends CustomPainter {
       ring: m.lineStrong.withValues(alpha: m.lineStrong.a * lit),
       shadows: enabled ? m.knobShadow : const [],
       knobRadius: inset + swell,
+      corner: dressed.radius ?? ShapeTokens.stadium,
       frac: frac,
       from: from,
       tint: enabled ? tint : null,
@@ -210,7 +213,7 @@ class HouseSliderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final y = size.height / 2;
-    const round = Radius.circular(ShapeTokens.stadium);
+    final round = Radius.circular(corner);
     final rail = Rect.fromLTWH(0, y - 2, size.width, 4);
     final ground = Paint()..color = track;
     if (tint case final tint?) {
@@ -231,15 +234,17 @@ class HouseSliderPainter extends CustomPainter {
       );
     }
     final centre = Offset(x, y);
+    RRect knobAt(Offset c, double r) =>
+        RRect.fromRectAndRadius(Rect.fromCircle(center: c, radius: r), round);
     for (final shadow in shadows) {
-      canvas.drawCircle(centre + shadow.offset,
-          knobRadius + shadow.spreadRadius, shadow.toPaint());
+      canvas.drawRRect(
+          knobAt(centre + shadow.offset, knobRadius + shadow.spreadRadius),
+          shadow.toPaint());
     }
-    canvas.drawCircle(centre, knobRadius, Paint()..color = knob);
+    canvas.drawRRect(knobAt(centre, knobRadius), Paint()..color = knob);
     if (ring.a > 0) {
-      canvas.drawCircle(
-          centre,
-          knobRadius + 0.5,
+      canvas.drawRRect(
+          knobAt(centre, knobRadius + 0.5),
           Paint()
             ..color = ring
             ..style = PaintingStyle.stroke
@@ -256,5 +261,6 @@ class HouseSliderPainter extends CustomPainter {
       old.knob != knob ||
       old.ring != ring ||
       old.knobRadius != knobRadius ||
+      old.corner != corner ||
       old.tint != tint;
 }

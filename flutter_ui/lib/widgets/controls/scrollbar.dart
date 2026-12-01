@@ -62,6 +62,8 @@ class _HouseScrollbarState extends RawScrollbarState<HouseScrollbar> {
       ..color = scrollThumbColour(context, t, _glow.light, held: _glow.held)
       ..thickness = (widget.thickness ?? t.density.scrollbar) +
           scrollbarSwell * _glow.swell(scope.motion)
+      ..radius = Radius.circular(
+          t.m.part(context, 'scrollbar').radius ?? ShapeTokens.stadium)
       ..trackRadius = const Radius.circular(ShapeTokens.stadium)
       ..trackColor = const Color(0x00000000)
       ..trackBorderColor = const Color(0x00000000);

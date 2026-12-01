@@ -1435,7 +1435,8 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
       child: Container(
         padding: const EdgeInsets.fromLTRB(7, 5, 7, 5),
         decoration: t.m.nodeBox(context),
-        foregroundDecoration: t.m.pickRing(selected: current),
+        foregroundDecoration: t.m
+            .pickRing(selected: current, radius: t.m.nodeRadius(context)),
         child: Opacity(
           opacity: off ? 0.45 : 1,
           child: Column(

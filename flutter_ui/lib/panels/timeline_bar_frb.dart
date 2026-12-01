@@ -628,6 +628,8 @@ class _BarState extends State<Bar> {
     final muted = info.kind == BridgeLayerKind.audio
         ? !info.switches.audible
         : !info.switches.visible;
+    final barStyle =
+        t.m.barPart(context, selected: widget.selected, muted: muted);
 
     // A locked layer's bar is a fact, not a handle: no move, no trim, no cut
     // — clicking it still selects, so the lock switch stays reachable.
@@ -953,7 +955,9 @@ class _BarState extends State<Bar> {
                     key: ValueKey<String>(
                         'tl-bar-fill-${widget.entry.layer.internallayerId}'),
                     decoration: t.m.barBox(context, label,
-                        selected: widget.selected, muted: muted),
+                        selected: widget.selected,
+                        muted: muted,
+                        style: barStyle),
                     child: Stack(
                       children: [
                         if (widget.showName)
@@ -1055,7 +1059,7 @@ class _BarState extends State<Bar> {
                               key: ValueKey<String>(
                                   'tl-bar-edge-${widget.entry.layer.internallayerId}'),
                               painter: BarMarksPainter(
-                                radius: look.barRadius,
+                                radius: barStyle.radius ?? look.barRadius,
                                 edgeWidth: look.barEdge,
                                 edge: widget.selected
                                     ? null

@@ -73,6 +73,12 @@ class ClipLook {
     clipMarks(m, label,
             selected: selected,
             muted: muted,
+            radius: (muted
+                    ? _quiet
+                    : selected
+                        ? _on
+                        : _rest)
+                .radius,
             squareLeft: squareLeft,
             squareRight: squareRight)
         .paint(canvas, box.size);
@@ -99,9 +105,10 @@ BarMarksPainter clipMarks(
   bool muted = false,
   bool squareLeft = false,
   bool squareRight = false,
+  double? radius,
 }) =>
     BarMarksPainter(
-      radius: m.timeline.barRadius,
+      radius: radius ?? m.timeline.barRadius,
       edgeWidth: squareLeft ? 0 : m.timeline.barEdge,
       edge: selected ? null : label.withValues(alpha: muted ? 0.45 : 0.85),
       ringWidth: selected ? clipRingWidth : m.edge,

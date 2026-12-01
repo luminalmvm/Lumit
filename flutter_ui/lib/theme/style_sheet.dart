@@ -382,7 +382,8 @@ class StyleSheet {
       final classes = <String>{};
       final states = <String>{};
       for (final s in RegExp(r'([.:])([a-z0-9-]+)').allMatches(m[2]!)) {
-        (s[1] == '.' ? classes : states).add(_key(s[2]!));
+        final k = _key(s[2]!);
+        (s[1] == '.' ? classes : states).add(k == 'selected' ? 'on' : k);
       }
       out.add(_Compound(name, classes, states));
     }
@@ -479,6 +480,10 @@ class StyleSheet {
     return _resolved.putIfAbsent(
         key, () => _resolve(t, _key(part), chain, states, classes));
   }
+
+  PartStyle root(LumitTheme t, String part) => _rules.isEmpty
+      ? PartStyle.none
+      : _resolve(t, _key(part), const [], const {}, const {});
 
   PartStyle _resolve(LumitTheme t, String part, List<String> chain,
       Set<String> states, Set<String> classes) {

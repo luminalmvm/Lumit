@@ -4352,15 +4352,17 @@ class LaneTray extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final look = t.m.timeline;
-    final card = look.trayRadius > 0;
+    final style = t.m.part(context, 'lane');
+    final radius = style.radius ?? look.trayRadius;
+    final card = look.trayInset > 0;
     return Padding(
       padding: EdgeInsets.only(right: look.trayInset, bottom: look.trayInset),
       child: Container(
         key: const ValueKey('tl-tray'),
-        clipBehavior: card ? Clip.antiAlias : Clip.none,
-        decoration: t.m.trayBox(context, radius: look.trayRadius),
+        clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
+        decoration: t.m.trayBox(context, radius: radius, style: style),
         foregroundDecoration: card
-            ? t.m.trayEdge(radius: look.trayRadius)
+            ? t.m.trayEdge(radius: radius, style: style)
             : BoxDecoration(
                 border: Border(
                     left: BorderSide(color: t.m.lineStrong, width: t.m.edge)),
