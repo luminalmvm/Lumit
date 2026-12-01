@@ -22,7 +22,7 @@
     },
     {
      "name": "Rectangle",
-     "body": "<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"9\"/>"
+     "body": "<path d=\"M2.5 3.5h11v9h-11z\"/>"
     },
     {
      "name": "Ellipse",
@@ -120,12 +120,12 @@
     },
     {
      "name": "Vertex convert",
-     "body": "<path d=\"M3 3.5v9h9\"/><circle cx=\"3\" cy=\"12.5\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M3 6.5A6 6 0 0 0 9 12.5\" stroke-dasharray=\"2 1.5\" opacity=\".65\"/>",
+     "body": "<path d=\"M3 3.5v9h9\"/><circle cx=\"3\" cy=\"12.5\" r=\"1.4\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M3 6.5A6 6 0 0 0 9 12.5\" stroke-dasharray=\"2 1.5\" opacity=\".45\"/>",
      "comment": "The dashed arc cutting the corner is what the tool does to it."
     },
     {
      "name": "Mask feather",
-     "body": "<circle cx=\"8\" cy=\"8\" r=\"3\"/><circle cx=\"8\" cy=\"8\" r=\"5.5\" stroke-dasharray=\"2 1.5\" opacity=\".55\"/>",
+     "body": "<circle cx=\"8\" cy=\"8\" r=\"3\"/><circle cx=\"8\" cy=\"8\" r=\"5.5\" stroke-dasharray=\"2 1.5\" opacity=\".45\"/>",
      "comment": "The hard edge inside, the soft one outside. Mask is a frame with a dashed shape in it; this one drops the frame, because feather is about the edge and nothing else."
     },
     {
@@ -145,7 +145,7 @@
     },
     {
      "name": "Refine edge",
-     "body": "<path d=\"M2.5 2.5h4c2 3 2 9 0 11h-4z\" fill=\"currentColor\" opacity=\".28\" stroke=\"none\"/><path d=\"M6.5 2.5c2 3 2 9 0 11\"/><path d=\"M10 2.5c2 3 2 9 0 11\" stroke-dasharray=\"2 1.5\" opacity=\".7\"/>",
+     "body": "<path d=\"M2.5 2.5h4c2 3 2 9 0 11h-4z\" fill=\"currentColor\" opacity=\".45\" stroke=\"none\"/><path d=\"M6.5 2.5c2 3 2 9 0 11\"/><path d=\"M10 2.5c2 3 2 9 0 11\" stroke-dasharray=\"2 1.5\" opacity=\".45\"/>",
      "comment": "A region, the hard edge it has, and the soft one the tool gives it. Mask feather says the same thing with closed rings, where this is an open edge - the two never share a surface, and a roto edge is a boundary rather than a shape."
     },
     {
@@ -180,7 +180,7 @@
     },
     {
      "name": "Camera dolly",
-     "body": "<path d=\"M2 13.5L6.5 3M14 13.5L9.5 3\" opacity=\".55\"/><path d=\"M8 12.5V6M6.2 7.8 8 6l1.8 1.8\"/>",
+     "body": "<path d=\"M2 13.5L6.5 3M14 13.5L9.5 3\" opacity=\".45\"/><path d=\"M8 12.5V6M6.2 7.8 8 6l1.8 1.8\"/>",
      "comment": "Two rails running away to a vanishing point and an arrow up them: the camera moving into the scene, not the picture scaling. Deliberately not a cone with an arrow beside it, which is a loudspeaker."
     },
     {
@@ -190,12 +190,12 @@
     },
     {
      "name": "World axes",
-     "body": "<path d=\"M1.5 13.5h13\" opacity=\".55\"/><path d=\"M5 11h8.5M5 11V2.5M5 11l-2.5 2.5\"/><path d=\"M11.6 9.7 13.5 11l-1.9 1.3M3.7 4.4 5 2.5l1.3 1.9\"/>",
+     "body": "<path d=\"M1.5 13.5h13\" opacity=\".45\"/><path d=\"M5 11h8.5M5 11V2.5M5 11l-2.5 2.5\"/><path d=\"M11.6 9.7 13.5 11l-1.9 1.3M3.7 4.4 5 2.5l1.3 1.9\"/>",
      "comment": "The three axes standing upright over the ground line, the comp's own way round."
     },
     {
      "name": "View axes",
-     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\" rx=\"1\" opacity=\".55\"/><path d=\"M8 8h4.5M8 8V3.5\"/><path d=\"M10.6 6.7 12.5 8l-1.9 1.3M6.7 5.4 8 3.5l1.3 1.9\"/>",
+     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\" opacity=\".45\"/><path d=\"M8 8h4.5M8 8V3.5\"/><path d=\"M10.6 6.7 12.5 8l-1.9 1.3M6.7 5.4 8 3.5l1.3 1.9\"/>",
      "comment": "Right and up inside the frame of the screen."
     }
    ]
@@ -215,17 +215,17 @@
     },
     {
      "name": "Slip",
-     "body": "<rect x=\"2\" y=\"4\" width=\"12\" height=\"8\" rx=\"1\"/><path d=\"M5.5 8h5M6.75 6.75L5.5 8l1.25 1.25M9.25 6.75L10.5 8 9.25 9.25\"/>",
+     "body": "<rect x=\"2\" y=\"4\" width=\"12\" height=\"8\"/><path d=\"M5.5 8h5M6.75 6.75L5.5 8l1.25 1.25M9.25 6.75L10.5 8 9.25 9.25\"/>",
      "comment": "The arrows inside the clip: the box stays and what it shows moves."
     },
     {
      "name": "Slide",
-     "body": "<rect x=\"5\" y=\"4\" width=\"6\" height=\"8\" rx=\"1\"/><path d=\"M3.25 6.75L2 8l1.25 1.25\"/><path d=\"M12.75 6.75L14 8l-1.25 1.25\"/>",
+     "body": "<rect x=\"5\" y=\"4\" width=\"6\" height=\"8\"/><path d=\"M3.25 6.75L2 8l1.25 1.25\"/><path d=\"M12.75 6.75L14 8l-1.25 1.25\"/>",
      "comment": "The arrows outside the clip: the box itself moves. Slip's twin."
     },
     {
      "name": "Auto ripple",
-     "body": "<rect x=\"1.5\" y=\"4\" width=\"3.5\" height=\"8\" rx=\"1\"/><rect x=\"11\" y=\"4\" width=\"3.5\" height=\"8\" rx=\"1\"/><path d=\"M9.5 8H6.5M8 6.5 6.5 8 8 9.5\"/>",
+     "body": "<rect x=\"1.5\" y=\"4\" width=\"3.5\" height=\"8\"/><rect x=\"11\" y=\"4\" width=\"3.5\" height=\"8\"/><path d=\"M9.5 8H6.5M8 6.5 6.5 8 8 9.5\"/>",
      "comment": "Two clips, and the later one coming back to close the gap."
     },
     {
@@ -277,7 +277,7 @@
     },
     {
      "name": "Shy on",
-     "body": "<path d=\"M3 6c3-3 7-3 10 0\" opacity=\".35\"/><path d=\"M2 9c3 3 9 3 12 0\"/>"
+     "body": "<path d=\"M3 6c3-3 7-3 10 0\" opacity=\".45\"/><path d=\"M2 9c3 3 9 3 12 0\"/>"
     },
     {
      "name": "Guide",
@@ -290,7 +290,7 @@
     },
     {
      "name": "Motion blur",
-     "body": "<circle cx=\"11\" cy=\"8\" r=\"3.5\"/><path d=\"M6.2 5A3.5 3.5 0 0 0 6.2 11\"/><path d=\"M3.2 5A3.5 3.5 0 0 0 3.2 11\" opacity=\".55\"/>",
+     "body": "<circle cx=\"11\" cy=\"8\" r=\"3.5\"/><path d=\"M6.2 5A3.5 3.5 0 0 0 6.2 11\"/><path d=\"M3.2 5A3.5 3.5 0 0 0 3.2 11\" opacity=\".45\"/>",
      "comment": "A ball and the two places it has just been, the further one fainter. Three short lines behind a small ring read as an equals sign and a letter O at 16px."
     },
     {
@@ -300,12 +300,12 @@
     {
      "name": "3D",
      "id": "threeD",
-     "body": "<path d=\"M8 2l5 3v6l-5 3-5-3V5z\"/><path d=\"M8 8l5-3M8 8v6M8 8L3 5\" opacity=\".55\"/>",
+     "body": "<path d=\"M8 2l5 3v6l-5 3-5-3V5z\"/><path d=\"M8 8l5-3M8 8v6M8 8L3 5\" opacity=\".45\"/>",
      "comment": "The inner edges are fainter, as the motion blur's ghosts are, so the cube weighs the same as the fx beside it."
     },
     {
      "name": "Adjustment",
-     "body": "<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8 2.5v11\"/><path d=\"M8 2.5a5.5 5.5 0 0 1 0 11z\" fill=\"currentColor\" opacity=\".5\"/>",
+     "body": "<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8 2.5v11\"/><path d=\"M8 2.5a5.5 5.5 0 0 1 0 11z\" fill=\"currentColor\" opacity=\".45\"/>",
      "comment": "The filled half is at half strength, as the matte's is, so a solid blob does not outweigh the line icons beside it."
     },
     {
@@ -330,7 +330,7 @@
     },
     {
      "name": "Matte",
-     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M2.5 2.5l11 11\" /><path d=\"M2.5 13.5L13.5 2.5v11z\" fill=\"currentColor\" opacity=\".4\"/>"
+     "body": "<path d=\"M2.5 2.5h11v11h-11z\"/><path d=\"M2.5 2.5l11 11\"/><path d=\"M2.5 13.5L13.5 2.5v11z\" fill=\"currentColor\" opacity=\".45\"/>"
     },
     {
      "name": "Label",
@@ -338,7 +338,7 @@
     },
     {
      "name": "Collapse transformations",
-     "body": "<path d=\"M2 8h12\" opacity=\".4\"/><path d=\"M8 2v3.5M6 3.7l2 1.8 2-1.8M8 14v-3.5M6 12.3l2-1.8 2 1.8\"/>",
+     "body": "<path d=\"M2 8h12\" opacity=\".45\"/><path d=\"M8 2v3.5M6 3.7l2 1.8 2-1.8M8 14v-3.5M6 12.3l2-1.8 2 1.8\"/>",
      "comment": "Two arrows closing on one line. Not the corner brackets of Fit inverted - Fit is already in the set, and at 16px the inverse of a bracket is a bracket."
     }
    ]
@@ -376,7 +376,7 @@
     },
     {
      "name": "Work area",
-     "body": "<path d=\"M2 4v8M14 4v8\"/><rect x=\"5\" y=\"6\" width=\"6\" height=\"4\" fill=\"currentColor\" opacity=\".5\"/>"
+     "body": "<path d=\"M2 4v8M14 4v8\"/><rect x=\"5\" y=\"6\" width=\"6\" height=\"4\" fill=\"currentColor\" opacity=\".45\"/>"
     }
    ]
   },
@@ -405,7 +405,7 @@
     },
     {
      "name": "Speed",
-     "body": "<path d=\"M2 13.5h12\" opacity=\".55\"/><path d=\"M2 11h3.5l5-7H14\"/>",
+     "body": "<path d=\"M2 13.5h12\" opacity=\".45\"/><path d=\"M2 11h3.5l5-7H14\"/>",
      "comment": "The speed line itself, ramping up over its clip."
     },
     {
@@ -485,11 +485,6 @@
    "glyphs": [
     {
      "name": "Stopwatch",
-     "body": "<rect x=\"3\" y=\"4\" width=\"10\" height=\"10\" rx=\"1\"/><path d=\"M6 2h4M8 9V6\"/>",
-     "comment": "The square-bodied stopwatch, which Desk draws: that style is square throughout. Studio and Lantern draw Stopwatch round."
-    },
-    {
-     "name": "Stopwatch round",
      "body": "<circle cx=\"8\" cy=\"9\" r=\"5\"/><path d=\"M6.5 1.75h3M8 2v2M8 9V6\"/>",
      "comment": "The same watch with a round body and a stem under its crown, for Studio and Lantern."
     },
@@ -519,11 +514,11 @@
     },
     {
      "name": "Invert",
-     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M2.5 2.5h11v11z\" fill=\"currentColor\"/>"
+     "body": "<path d=\"M2.5 2.5h11v11h-11z\"/><path d=\"M2.5 2.5h11v11z\" fill=\"currentColor\"/>"
     },
     {
      "name": "Separate axes",
-     "body": "<path d=\"M8 2v12M2 8h12\"/><path d=\"M5 5l-1 1 1 1M11 5l1 1-1 1\" opacity=\".6\"/>"
+     "body": "<path d=\"M8 2v12M2 8h12\"/><path d=\"M5 5l-1 1 1 1M11 5l1 1-1 1\" opacity=\".45\"/>"
     },
     {
      "name": "Swap",
@@ -570,7 +565,7 @@
    "glyphs": [
     {
      "name": "Fit to view",
-     "body": "<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"9\"/><path d=\"M5 6h6v4H5z\" opacity=\".5\"/>"
+     "body": "<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"9\"/><path d=\"M5 6h6v4H5z\" opacity=\".45\"/>"
     },
     {
      "name": "Actual size",
@@ -578,7 +573,7 @@
     },
     {
      "name": "Transparency",
-     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M2.5 2.5h5.5v5.5H2.5zM8 8h5.5v5.5H8z\" fill=\"currentColor\" opacity=\".4\"/>",
+     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M2.5 2.5h5.5v5.5H2.5zM8 8h5.5v5.5H8z\" fill=\"currentColor\" opacity=\".45\"/>",
      "comment": "A 2x2 checker, not a 3x3 one. This and Grid stand side by side on the Viewer's bottom bar, and both are an 11x11 frame with the inside divided; at the 14 that bar renders them a checker of thirds collapsed into the same lattice the grid draws. Halves keep the checker a block of tone against the grid's lines, which is the whole of the difference at that size."
     },
     {
@@ -616,7 +611,7 @@
     },
     {
      "name": "Tone map",
-     "body": "<path d=\"M2 13h12M2 13V4\" opacity=\".4\"/><path d=\"M3 13C8 13 8 4.5 13.5 4.5\"/>",
+     "body": "<path d=\"M2 13h12M2 13V4\" opacity=\".45\"/><path d=\"M3 13C8 13 8 4.5 13.5 4.5\"/>",
      "comment": "The transfer curve on its axes: values going up the side and coming out flat at the top is the whole of what the switch does to the ones above 1. Value draws a zigzag on the same axes and the two never share a surface."
     },
     {
@@ -653,7 +648,7 @@
     },
     {
      "name": "Fit to comp",
-     "body": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1\"/><rect x=\"5\" y=\"5.5\" width=\"6\" height=\"5\" rx=\".5\"/>"
+     "body": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\"/><rect x=\"5\" y=\"5.5\" width=\"6\" height=\"5\" rx=\".5\"/>"
     },
     {
      "name": "Fit to comp width",
@@ -736,11 +731,11 @@
    "glyphs": [
     {
      "name": "Auto-wire",
-     "body": "<circle cx=\"3.5\" cy=\"8\" r=\"1.5\"/><circle cx=\"12.5\" cy=\"8\" r=\"1.5\"/><path d=\"M5 8h6\" stroke-dasharray=\"2 1.5\"/><path d=\"M8 3l1.5 1.5L8 6\" opacity=\".6\"/>"
+     "body": "<circle cx=\"3.5\" cy=\"8\" r=\"1.5\"/><circle cx=\"12.5\" cy=\"8\" r=\"1.5\"/><path d=\"M5 8h6\" stroke-dasharray=\"2 1.5\"/><path d=\"M8 3l1.5 1.5L8 6\" opacity=\".45\"/>"
     },
     {
      "name": "Heal",
-     "body": "<circle cx=\"3\" cy=\"8\" r=\"1.5\"/><circle cx=\"13\" cy=\"8\" r=\"1.5\"/><path d=\"M4.5 8h7\"/><path d=\"M8 4v8\" stroke-dasharray=\"1.5 1.5\" opacity=\".5\"/>"
+     "body": "<circle cx=\"3\" cy=\"8\" r=\"1.5\"/><circle cx=\"13\" cy=\"8\" r=\"1.5\"/><path d=\"M4.5 8h7\"/><path d=\"M8 4v8\" stroke-dasharray=\"1.5 1.5\" opacity=\".45\"/>"
     },
     {
      "name": "Frame all",
@@ -904,24 +899,6 @@
      "comment": "The window in front and the top and right of the one behind it: maximised, and about to be put back."
     },
     {
-     "name": "Window minimise square",
-     "body": "<path stroke-linecap=\"butt\" stroke-linejoin=\"miter\" d=\"M3.5 12h9\"/>",
-     "comment": "Desk's four: square ends and mitred corners, since that style is square throughout. Minimise is a line on the floor of the box, the place the window goes to."
-    },
-    {
-     "name": "Window maximise square",
-     "body": "<path stroke-linecap=\"butt\" stroke-linejoin=\"miter\" d=\"M3.5 3.5h9v9h-9zM3.5 5.5h9\"/>",
-     "comment": "A plate with a second line under its top edge, the way an instrument's panel is drawn with its own title strip."
-    },
-    {
-     "name": "Window restore square",
-     "body": "<path stroke-linecap=\"butt\" stroke-linejoin=\"miter\" d=\"M3.5 6h6.5v6.5H3.5zM6 6V3.5h6.5V10H10\"/>"
-    },
-    {
-     "name": "Window close square",
-     "body": "<path stroke-linecap=\"butt\" stroke-linejoin=\"miter\" d=\"M4 4l8 8M12 4l-8 8\"/>"
-    },
-    {
      "name": "Window minimise round",
      "body": "<path d=\"M5 8h6\"/>",
      "comment": "Lantern's four, drawn smaller to sit inside the round plate that style lights under the pointer."
@@ -953,7 +930,7 @@
     },
     {
      "name": "Gradient window",
-     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M2.5 8h11\"/><path d=\"M2.5 10.5h11M2.5 13h11\" opacity=\".4\"/>"
+     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M2.5 8h11\"/><path d=\"M2.5 10.5h11M2.5 13h11\" opacity=\".45\"/>"
     },
     {
      "name": "Stop",

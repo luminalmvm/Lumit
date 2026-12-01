@@ -1022,7 +1022,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
       );
     }
     if (control.animated) {
-      return glyph.LumitIcon(LumitIcons.stopwatchRound,
+      return glyph.LumitIcon(LumitIcons.stopwatch,
           key: ValueKey<String>('template-keyed-${control.id}'),
           size: iconSize,
           colour: t.animated);
