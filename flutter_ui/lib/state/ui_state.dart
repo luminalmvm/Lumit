@@ -1933,6 +1933,17 @@ class LumitUiState extends ChangeNotifier {
     _playFrom(comp, frame);
   }
 
+  /// Keep transport position with the edit that just moved it, for undo and redo.
+  void seekAfterEdit(int frame) {
+    final comp = selectedComp;
+    final before = playheadFrame.value;
+    scrubTo(frame);
+    if (comp != null && before != playheadFrame.value) {
+      _app.project?.rememberEditPlayhead(
+          comp: comp.internalid, before: before, after: playheadFrame.value);
+    }
+  }
+
   /// Move the playhead because the user is taking hold of it — a drag on the
   /// time ruler, a click in the lane area.
   ///
@@ -3326,6 +3337,14 @@ class LumitUiState extends ChangeNotifier {
       clearCompTimeCache(rate: event.items);
       model.refreshIfMoved();
       _primeFirstAudio();
+      final restored = _app.project?.takeHistoryPlayhead();
+      if (restored != null) {
+        if (restored.$1 == selectedComp?.internalid) {
+          scrubTo(restored.$2);
+        } else {
+          rememberCompView(restored.$1.toString(), frame: restored.$2);
+        }
+      }
     });
     sub = state.onWorkerResponse.listen((msg) {
       // The opening card waits for the first frame and its bar follows that
@@ -4455,7 +4474,7 @@ class LumitUiState extends ChangeNotifier {
     final placed =
         ((last + 1 - first) * info.rateDen / info.rateNum * model.fps).round();
     final end = model.durationFrames - 1;
-    playheadFrame.value = end <= 0 ? at : (at + placed).clamp(0, end);
+    seekAfterEdit(end <= 0 ? at : (at + placed).clamp(0, end));
   }
 
   /// Each item's markers as its source view last read them, by item id,
@@ -4593,7 +4612,7 @@ class LumitUiState extends ChangeNotifier {
     if (!done) return;
     final placed = (marked.seconds * model.fps).round();
     final end = model.durationFrames - 1;
-    playheadFrame.value = end <= 0 ? at : (at + placed).clamp(0, end);
+    seekAfterEdit(end <= 0 ? at : (at + placed).clamp(0, end));
   }
 
   /// A placing edit made by another panel, the Transcript panel's words going
@@ -4659,7 +4678,7 @@ class LumitUiState extends ChangeNotifier {
         ));
     if (done) {
       final last = model.durationFrames - 1;
-      playheadFrame.value = comp.frameAtTime(time: span.outPoint).clamp(0, last < 0 ? 0 : last);
+      seekAfterEdit(comp.frameAtTime(time: span.outPoint).clamp(0, last < 0 ? 0 : last));
     }
   }
 
