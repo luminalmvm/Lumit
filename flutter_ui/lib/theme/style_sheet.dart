@@ -5,7 +5,7 @@
 // each rule dresses one kind of part, everywhere or only inside one panel:
 //
 //   @base lantern;
-//   :root { --control-radius: 4; }
+//   :root { --radius-sm: 4; }
 //   pane { background: var(--surface1) 60%; radius: 14; }
 //   timeline button:hover { background: #ffffff22; }
 //
@@ -414,9 +414,16 @@ class StyleSheet {
       return _fonts.containsKey(own) ? _families[own] ?? fallback : v;
     }
 
+    double first(List<String> ks, double fallback) =>
+        ks.map((k) => _number(_vars[k], null)).nonNulls.firstOrNull ??
+        fallback;
     return ShapeTokens(
-      controlRadius: num('controlradius', b.controlRadius),
-      floatRadius: num('floatradius', b.floatRadius),
+      rSm: first(['radiussm', 'controlradius', 'wellradius', 'contentradius'],
+          b.rSm),
+      rMd: first(['radiusmd', 'sectionradius'], b.rMd),
+      rLg: first(['radiuslg', 'floatradius'], b.rLg),
+      rAction: num('actionradius', b.rAction),
+      pad: num('pad', b.pad),
       cardRadius: num('cardradius', b.cardRadius),
       cardPadding: num('cardpadding', b.cardPadding),
       tileGap: num('tilegap', b.tileGap),
@@ -429,10 +436,6 @@ class StyleSheet {
       titleCentred: flag('titlecentred', b.titleCentred),
       headerDot: flag('headerdot', b.headerDot),
       strokeWeight: num('strokeweight', b.strokeWeight),
-      sectionRadius: num('sectionradius', b.sectionRadius),
-      actionRadius: num('actionradius', b.actionRadius),
-      wellRadius: num('wellradius', b.wellRadius),
-      contentRadius: num('contentradius', b.contentRadius),
       // A see-through window shows through the room, so it has one unless
       // the style says otherwise.
       roomed: flag('roomed', b.roomed || backdrop != Backdrop.none),

@@ -168,13 +168,23 @@ enum LumitColorScheme {
 }
 
 class ShapeTokens {
-  /// A control's corner radius: button, chip, tab, dropdown, value box.
+  /// The three corners every shape is drawn with, small to large. They nest:
+  /// a shape inside another by [pad] takes the outer corner minus [pad].
   ///
-  /// It is a **corner radius only**. Never use it as a length (a padding, a
-  /// height, an inset). Where a control is a capsule the shape says so
-  /// through [actionRadius], which may be [stadium] rather than a number.
-  final double controlRadius;
-  final double floatRadius;
+  /// Corner radii only. Never use one as a length (a padding, a height, an
+  /// inset). Where a control is a capsule the shape says so through
+  /// [rAction], which may be [stadium] rather than a number.
+  final double rSm;
+  final double rMd;
+  final double rLg;
+
+  /// The corner of an action: buttons, chips, badges and active segments,
+  /// which may be [stadium].
+  final double rAction;
+
+  /// The padding that makes the corners nest.
+  final double pad;
+
   final double cardRadius;
   final double cardPadding;
   final double tileGap;
@@ -190,18 +200,13 @@ class ShapeTokens {
   /// The stroke an icon is drawn with, in logical pixels.
   final double strokeWeight;
 
-  /// The corner of a band inside a pane: a stage, a lane area, an effect's rows.
-  final double sectionRadius;
-
-  /// The corner of an action: buttons, chips, badges and active segments,
-  /// which may be [stadium].
-  final double actionRadius;
-
-  /// The corner of a well: value boxes and text fields.
-  final double wellRadius;
-
-  /// The corner of content on a lane: layer bars and clips.
-  final double contentRadius;
+  /// The older names, each one of the family.
+  double get controlRadius => rSm;
+  double get wellRadius => rSm;
+  double get contentRadius => rSm;
+  double get sectionRadius => rMd;
+  double get floatRadius => rLg;
+  double get actionRadius => rAction;
 
   final bool roomed;
 
@@ -233,8 +238,11 @@ class ShapeTokens {
   final double kickerSize;
   final FontWeight kickerWeight;
   const ShapeTokens({
-    required this.controlRadius,
-    required this.floatRadius,
+    required this.rSm,
+    required this.rMd,
+    required this.rLg,
+    required this.rAction,
+    required this.pad,
     required this.cardRadius,
     required this.cardPadding,
     required this.tileGap,
@@ -244,10 +252,6 @@ class ShapeTokens {
     required this.titleCentred,
     required this.headerDot,
     required this.strokeWeight,
-    required this.sectionRadius,
-    required this.actionRadius,
-    required this.wellRadius,
-    required this.contentRadius,
     required this.roomed,
     this.pillInset = 0,
     this.sansFamily = LumitTheme.fontFamily,
@@ -273,10 +277,11 @@ class ShapeTokens {
   static const double capsuleEnd = 12;
 
   static const studio = ShapeTokens(
-    // The mockups draw 2 on almost every control (measured from the
-    // computed-style manifests); 4 was the original guess.
-    controlRadius: 2,
-    floatRadius: 6,
+    rSm: 4,
+    rMd: 6,
+    rLg: 8,
+    rAction: 4,
+    pad: 2,
     cardRadius: 0,
     cardPadding: 0,
     tileGap: 1.0,
@@ -286,10 +291,6 @@ class ShapeTokens {
     titleCentred: false,
     headerDot: false,
     strokeWeight: 1.5,
-    sectionRadius: 2,
-    actionRadius: 2,
-    wellRadius: 2,
-    contentRadius: 2,
     roomed: false,
     pillInset: 0,
     // Words in the sans, numbers in the mono: a label is a word.
@@ -299,9 +300,12 @@ class ShapeTokens {
   );
 
   static const lantern = ShapeTokens(
-    controlRadius: 7,
-    floatRadius: 12,
-    cardRadius: 16,
+    rSm: 6,
+    rMd: 10,
+    rLg: 14,
+    rAction: stadium,
+    pad: 4,
+    cardRadius: 14,
     cardPadding: 0,
     tileGap: 10.0,
     windowInset: 10.0,
@@ -323,10 +327,6 @@ class ShapeTokens {
     titleCentred: true,
     headerDot: true,
     strokeWeight: 1.5,
-    sectionRadius: 12,
-    actionRadius: stadium,
-    wellRadius: 7,
-    contentRadius: 3,
     roomed: true,
     pillInset: 3,
     kickerMono: true,
