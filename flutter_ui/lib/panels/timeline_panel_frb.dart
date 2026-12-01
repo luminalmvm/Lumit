@@ -1353,7 +1353,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       if (row.height > folded - y + 0.5) out.add((folded, y + row.height + 1));
       y += row.height;
     }
-    return out;
+    return out..add((y, 1e7));
   }
 
   /// What a double-click on a layer opens: a Sequence layer's view,
