@@ -25,6 +25,10 @@
      "body": "<path d=\"M2.5 3.5h11v9h-11z\"/>"
     },
     {
+     "name": "Rounded rectangle",
+     "body": "<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"9\" rx=\"3\"/>"
+    },
+    {
      "name": "Ellipse",
      "body": "<ellipse cx=\"8\" cy=\"8\" rx=\"5.5\" ry=\"4.5\"/>"
     },
@@ -574,6 +578,10 @@
      "body": "<path d=\"M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11\"/>"
     },
     {
+     "name": "Layer controls",
+     "body": "<path d=\"M3.5 3.5h9v9h-9z\"/><path d=\"M2 2h3v3H2zM11 2h3v3h-3zM11 11h3v3h-3zM2 11h3v3H2z\" fill=\"currentColor\" stroke=\"none\"/>"
+    },
+    {
      "name": "Safe zones",
      "body": "<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"9\"/><rect x=\"4.5\" y=\"5.5\" width=\"7\" height=\"5\" stroke-dasharray=\"1.5 1.5\"/>"
     },
@@ -715,6 +723,10 @@
      "name": "Solid",
      "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><rect x=\"4.5\" y=\"4.5\" width=\"7\" height=\"7\" fill=\"currentColor\" stroke=\"none\"/>",
      "comment": "A swatch: a frame with one flat block in it. The block is what keeps it apart from Rectangle, which is an empty frame of a different proportion."
+    },
+    {
+     "name": "Null layer",
+     "body": "<path d=\"M2.5 2.5h11v11h-11z\"/><path d=\"M2.5 2.5l11 11M13.5 2.5l-11 11\"/>"
     }
    ]
   },

@@ -24,6 +24,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4"/><path d="M10 10l4 4M5.5 7h3M7 5.5v3"/></svg>';
   static const String rectangle =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11v9h-11z"/></svg>';
+  static const String roundedRectangle =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9" rx="3"/></svg>';
   static const String ellipse =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="8" cy="8" rx="5.5" ry="4.5"/></svg>';
   static const String polygon =
@@ -296,6 +298,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M4.5 4.5H8V8H4.5zM8 8h3.5v3.5H8z" fill="currentColor" stroke="none" opacity=".45"/></svg>';
   static const String grid =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/></svg>';
+  static const String layerControls =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 3.5h9v9h-9z"/><path d="M2 2h3v3H2zM11 2h3v3h-3zM11 11h3v3h-3zM2 11h3v3H2z" fill="currentColor" stroke="none"/></svg>';
   static const String safeZones =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9"/><rect x="4.5" y="5.5" width="7" height="5" stroke-dasharray="1.5 1.5"/></svg>';
   static const String channels =
@@ -367,6 +371,8 @@ abstract final class LumitIcons {
   /// A swatch: a frame with one flat block in it. The block is what keeps it apart from Rectangle, which is an empty frame of a different proportion.
   static const String solid =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><rect x="4.5" y="4.5" width="7" height="7" fill="currentColor" stroke="none"/></svg>';
+  static const String nullLayer =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h11v11h-11z"/><path d="M2.5 2.5l11 11M13.5 2.5l-11 11"/></svg>';
 
   static const String autoWire =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" cy="8" r="1.5"/><path d="M5 8h6" stroke-dasharray="2 1.5"/><path d="M8 3l1.5 1.5L8 6" opacity=".45"/></svg>';
@@ -474,6 +480,7 @@ abstract final class LumitIcons {
     'Pan': pan,
     'Zoom': zoom,
     'Rectangle': rectangle,
+    'Rounded rectangle': roundedRectangle,
     'Ellipse': ellipse,
     'Polygon': polygon,
     'Sphere': sphere,
@@ -593,6 +600,7 @@ abstract final class LumitIcons {
     'Actual size': actualSize,
     'Transparency': transparency,
     'Grid': grid,
+    'Layer controls': layerControls,
     'Safe zones': safeZones,
     'Channels': channels,
     'Exposure': exposure,
@@ -627,6 +635,7 @@ abstract final class LumitIcons {
     'In use': inUse,
     'Proxy': proxy,
     'Solid': solid,
+    'Null layer': nullLayer,
     'Auto-wire': autoWire,
     'Heal': heal,
     'Frame all': frameAll,
