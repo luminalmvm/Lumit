@@ -247,7 +247,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
           // A shade above the panel's ground, so a band of rows reads as one
           // region without a border round it. `surface_2` is the raised value
           // the mockup gives a grouping strip.
-          color: _hover ? t.surface3 : t.surface2,
+          color: _hover ? t.m.fill : t.m.wash,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
@@ -338,7 +338,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                       LumitIcon.fx,
                       size: iconSize,
                       color: widget.header.fxOpen
-                          ? t.accent
+                          ? t.textPrimary
                           : Color.lerp(t.textMuted, t.textPrimary, lit)!,
                     ),
                   ),

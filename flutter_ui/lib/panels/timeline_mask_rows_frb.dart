@@ -583,7 +583,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
                       t.propertyCase(
                           maskValueLabel(widget.value, widget.vertex)),
                       style: t.body.copyWith(
-                          color: Color.lerp(t.body.color, t.textPrimary, lit)),
+                          color: Color.lerp(t.textMuted, t.textPrimary, lit)),
                       overflow: TextOverflow.ellipsis),
                 ),
                 ControlMark(control),

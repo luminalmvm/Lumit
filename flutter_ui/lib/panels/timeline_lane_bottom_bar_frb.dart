@@ -168,9 +168,7 @@ class LaneBottomBar extends StatelessWidget {
       // whole; every other one is a strip with no handle on it.
       key: const ValueKey('tl-lane-bottom-bar'),
       height: t.density.secondaryRow,
-      // A panel bottom bar, and so `surface_2` — the same value the panel
-      // header wears at the other end of the panel.
-      color: t.surface2,
+      color: t.m.panel,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: LayoutBuilder(
         builder: (context, box) => Row(

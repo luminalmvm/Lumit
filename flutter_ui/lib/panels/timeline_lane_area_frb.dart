@@ -833,8 +833,7 @@ class LayerArea extends StatelessWidget {
                                           null
                                       ? BoxDecoration(
                                           border: Border.all(
-                                            color:
-                                                t.accent.withValues(alpha: 0.5),
+                                            color: t.m.inkAt(0.5),
                                           ),
                                           borderRadius:
                                               BorderRadius.circular(t.tokens.rSm),

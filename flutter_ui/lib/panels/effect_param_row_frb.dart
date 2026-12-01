@@ -436,8 +436,11 @@ class EffectParamRowFrb extends StatelessWidget {
         t.propertyCase(engineLabel(param.label)),
         style: _off || graphColour != null
             ? labelStyle
-            : t.body
-                .copyWith(color: Color.lerp(t.body.color, t.textPrimary, lit)),
+            : t.body.copyWith(
+                color: Color.lerp(
+                    valueColumn == null ? t.body.color : t.textMuted,
+                    t.textPrimary,
+                    lit)),
         overflow: TextOverflow.ellipsis,
       );
       final why = disabledReason;

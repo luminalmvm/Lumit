@@ -1323,6 +1323,7 @@ class FxKeySummaryLane extends StatelessWidget {
         colour: t.animated,
         chosen: t.textPrimary,
         half: laneKeyHalf / 2,
+        corner: t.m.keyCorner / 2,
         shapes: [for (final k in keys) keyShapeOf(k)],
       ),
     );

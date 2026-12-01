@@ -1319,6 +1319,19 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Where each open sequence view sits down the table, as (top, bottom) in
   /// the rows' own coordinates — what the row seams skip over, so an open view
   /// reads as one cell rather than six ruled rows.
+  List<(double, double)> _selectedSpans(List<LayerRow> rows) {
+    final picked = _rowSelection.value.layers;
+    final out = <(double, double)>[];
+    var y = 0.0;
+    for (final row in rows) {
+      if (picked.contains('${row.entry.layer.internallayerId}')) {
+        out.add((y, y + row.rowHeight));
+      }
+      y += row.height;
+    }
+    return out;
+  }
+
   List<(double, double)> _sequenceBlanks(List<LayerRow> rows) {
     final out = <(double, double)>[];
     var y = 0.0;
@@ -1336,6 +1349,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         out.add((row.captions ? y + row.rowHeight : y,
             y + row.rowHeight + extra));
       }
+      final folded = y + row.rowHeight + (extra ?? 0);
+      if (row.height > folded - y + 0.5) out.add((folded, y + row.height + 1));
       y += row.height;
     }
     return out;
@@ -5514,6 +5529,25 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   bottom: 0,
                   child: GutterScrollbar(controller: _vOutline),
                 ),
+              Positioned(
+                top: t.density.navigatorBand + t.density.ruler,
+                right: 0,
+                width: scrollGutterWidth + 1,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: Listenable.merge([_vOutline, _rowSelection]),
+                    builder: (context, _) => CustomPaint(
+                      key: const ValueKey('tl-gutter-fill'),
+                      painter: _GutterFillPainter(
+                        spans: _selectedSpans(rows),
+                        scrolled: positionOf(_vOutline)?.pixels ?? 0,
+                        colour: t.m.fill,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               // The stretch of a lifted layer's card that crosses the gutter.
               // The outline's block draws the card's left end and the lanes'
               // block its right; without this the gutter showed between them
@@ -6027,6 +6061,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 ),
                 // The Hand tool pans the lanes, over everything in them but
                 // the ruler, which still scrubs.
+                LaneEdgeFades(
+                    scroll: _hLane, extent: axis.width, top: t.density.ruler),
                 handPanLayer(ui.tools, t, _panLanes, top: t.density.ruler),
                 ],
                 ),
@@ -6113,3 +6149,32 @@ typedef _DropLanding = ({
   String label,
   SnapTarget? caught,
 });
+
+class _GutterFillPainter extends CustomPainter {
+  final List<(double, double)> spans;
+  final double scrolled;
+  final Color colour;
+
+  const _GutterFillPainter({
+    required this.spans,
+    required this.scrolled,
+    required this.colour,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = colour;
+    canvas.clipRect(Offset.zero & size);
+    for (final (top, bottom) in spans) {
+      canvas.drawRect(
+          Rect.fromLTRB(0, top - scrolled, size.width, bottom - scrolled),
+          paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GutterFillPainter old) =>
+      old.scrolled != scrolled ||
+      old.colour != colour ||
+      !listEquals(old.spans, spans);
+}

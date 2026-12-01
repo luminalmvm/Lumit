@@ -279,7 +279,7 @@ class Toolbar extends StatelessWidget {
 
 Widget _stripRule(LumitTheme t) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Container(width: 1, height: 10, color: t.hairlineStrong),
+      child: Container(width: 1, height: 10, color: t.m.lineStrong),
     );
 
 Widget _compToggleButton(
@@ -568,7 +568,11 @@ class KeyCommandStrip extends StatelessWidget {
     return Container(
       key: const ValueKey('tl-key-commands'),
       height: t.density.secondaryRow,
-      color: t.surface2,
+      color: t.m.panel,
+      foregroundDecoration: BoxDecoration(
+        border: Border(
+            top: BorderSide(color: t.m.timeline.seam, width: t.m.edge)),
+      ),
       padding: const EdgeInsets.only(left: 10),
       child: Align(
         alignment: Alignment.centerLeft,
@@ -725,7 +729,11 @@ class ColumnToggles extends StatelessWidget {
         Provider.of<LumitUiState>(context, listen: false).renderTimings;
     return Container(
       height: t.density.secondaryRow,
-      color: t.surface2,
+      color: t.m.panel,
+      foregroundDecoration: BoxDecoration(
+        border: Border(
+            top: BorderSide(color: t.m.timeline.seam, width: t.m.edge)),
+      ),
       padding: const EdgeInsets.only(right: 10),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,

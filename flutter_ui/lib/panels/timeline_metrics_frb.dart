@@ -43,13 +43,9 @@ const double scrollbarThickness = 7;
 double wholePixelInset(double extent, double size) =>
     ((extent - size) / 2).floorToDouble().clamp(0.0, extent);
 
-/// Half a keyframe's height on a property's own lane — **the same in Layers
-/// mode and in Keys mode**. The drawing measures the key 11px point
-/// to point in both, so this is 5.5. Layers mode used to draw them at 8: a
-/// mark you take hold of should not shrink because there happen to be bars
-/// beside it, and the two modes showing the same key at two sizes made the
-/// switch between them look like a change to the comp.
-const double laneKeyHalf = 5.5;
+/// Half a keyframe's height on a property's own lane, the same in Layers
+/// mode and in Keys mode: a 7px square stood on its point.
+const double laneKeyHalf = 5;
 
 /// How a key is drawn: the shape says its interpolation (§12A.1 — **diamond
 /// linear, hourglass bezier, square hold**), which is what lets a lane of keys

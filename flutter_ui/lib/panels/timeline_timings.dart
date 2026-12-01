@@ -129,7 +129,7 @@ class RenderTimingsToggle extends StatelessWidget {
                   LumitIcon.renderTime,
                   size: iconSize,
                   color: on
-                      ? t.accent
+                      ? t.textPrimary
                       : Color.lerp(t.textMuted, t.textPrimary, lit)!,
                 ),
               ),

@@ -465,7 +465,7 @@ class _OutlineRowState extends State<OutlineRow> {
                   : widget.selected
                       ? t.m.fill
                       : widget.highlighted
-                          ? t.m.fill.withValues(alpha: 0.45)
+                          ? t.m.wash
                           : null,
               // No seam of its own: the overlay draws the seams for the whole
               // outline, and a border here drew a *second* line a fraction of a
@@ -857,6 +857,7 @@ class _OutlineRowState extends State<OutlineRow> {
             all: widget.stack,
             width: matteWidth,
             toggleRoom: widget.matteToggles,
+            resting: _resting,
             onChanged: widget.onChanged,
           ),
         ),
@@ -882,6 +883,7 @@ class _OutlineRowState extends State<OutlineRow> {
           info: info,
           all: widget.stack,
           width: width,
+          resting: _resting,
           onChanged: widget.onChanged,
         ),
       );
@@ -1237,12 +1239,14 @@ class _OutlineRowState extends State<OutlineRow> {
     final value = current < modes.length ? current : 0;
     // The cell's share of its group: a dropdown that overflows its cell is a
     // layout error, not a cosmetic one, and the label ellipsises to fit.
-    return SizedBox(
+    return restingPicker(
+      resting: _resting && value == 0,
+      picker: SizedBox(
       width: width,
       child: BareDropdown<int>(
         key: ValueKey<String>('tl-blend-${layer.internallayerId}'),
         dense: true,
-        plain: true,
+        plain: _resting,
         value: value,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),
@@ -1250,6 +1254,7 @@ class _OutlineRowState extends State<OutlineRow> {
           layer.setBlend(index: i);
           widget.onChanged();
         },
+      ),
       ),
     );
   }

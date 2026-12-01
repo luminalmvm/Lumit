@@ -1019,6 +1019,9 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
 /// Costs no bridge calls at all: the current parent's name and every
 /// other layer's name come from the read model. This used to be one name call
 /// per other layer per row per rebuild — O(layers²) across the outline.
+Widget restingPicker({required bool resting, required Widget picker}) =>
+    Opacity(opacity: resting ? 0 : 1, child: picker);
+
 class ParentPickerFrb extends StatelessWidget {
   final LayerReference layer;
   final BridgeLayerInfo info;
@@ -1035,16 +1038,21 @@ class ParentPickerFrb extends StatelessWidget {
     required this.all,
     required this.onChanged,
     this.width = parentCellWidth,
+    this.resting = false,
   });
+
+  final bool resting;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return restingPicker(
+      resting: resting && info.parent == null,
+      picker: SizedBox(
       width: width,
       child: LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
         dense: true,
-        plain: true,
+        plain: resting,
         layers: all,
         value: info.parent,
         empty: l10n.none,
@@ -1065,6 +1073,7 @@ class ParentPickerFrb extends StatelessWidget {
           }
           onChanged();
         },
+      ),
       ),
     );
   }
@@ -1096,7 +1105,10 @@ class MattePickerFrb extends StatelessWidget {
     required this.onChanged,
     required this.toggleRoom,
     this.width = matteFaceWidth,
+    this.resting = false,
   });
+
+  final bool resting;
 
   void _set(BridgeMatte? matte) {
     try {
@@ -1114,24 +1126,19 @@ class MattePickerFrb extends StatelessWidget {
     final faceWidth =
         toggleRoom ? (width - matteToggleWidth).clamp(40.0, width) : width;
 
-    return SizedBox(
+    return restingPicker(
+      resting: resting && matte == null,
+      picker: SizedBox(
       width: width,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            // **The face is the mockup's 84, matte or no matte** (owner,
-            // 2026-08-24): the two mode toggles are 28px between them, and
-            // that room is theirs on every row of a comp that has a matte
-            // somewhere — including the rows that have none, so the blend
-            // column stays a column. On a comp with no matte at all the cell
-            // is the face and nothing else, and the dropdown still
-            // does not swell into room it is not given.
             width: faceWidth,
             child: LayerPicker(
               key: ValueKey<String>('tl-matte-${layer.internallayerId}'),
               dense: true,
-              plain: true,
+              plain: resting,
               layers: all,
               value: matte?.layer,
               empty: l10n.noMatte,
@@ -1177,6 +1184,7 @@ class MattePickerFrb extends StatelessWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -2321,11 +2329,14 @@ class _TimelineRulerState extends State<TimelineRuler> {
                     borderRadius:
                         BorderRadius.circular(max(0, t.m.rSm - 2)),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Stack(
                     children: [
-                      for (final _ in const [0, 1])
-                        SizedBox(
+                      for (final atStart in const [true, false])
+                        Positioned(
+                          left: atStart ? 0 : null,
+                          right: atStart ? null : 0,
+                          top: 0,
+                          bottom: 0,
                           width: 2,
                           child: ColoredBox(color: workAreaEdgeColour(t)),
                         ),
@@ -2623,7 +2634,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                         : MarkerFlag(
                             label: marker.label,
                             fill: markerColour(t, marker),
-                            pill: t.surface4,
+                            pill: t.m.raised,
                             text: markerLabelStyle(t),
                           ),
                   ),
@@ -2637,7 +2648,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 top: 0,
                 bottom: 0,
                 width: 1,
-                child: IgnorePointer(child: ColoredBox(color: t.accent)),
+                child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
               ),
             if (widget.cache != null)
               Positioned(
@@ -4379,6 +4390,69 @@ class LaneTray extends StatelessWidget {
                     left: BorderSide(color: t.m.lineStrong, width: t.m.edge)),
               ),
         child: child,
+      ),
+    );
+  }
+}
+
+class LaneEdgeFades extends StatelessWidget {
+  const LaneEdgeFades({
+    super.key,
+    required this.scroll,
+    required this.extent,
+    required this.top,
+  });
+
+  final ScrollController scroll;
+  final double extent;
+  final double top;
+
+  static const double width = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    final ground = ThemeScope.of(context).theme.m.timeline.ground;
+    Widget fade(bool shown, bool left) => SizedBox(
+          width: width,
+          child: shown
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: left
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      end: left ? Alignment.centerLeft : Alignment.centerRight,
+                      colors: [ground.withValues(alpha: 0), ground],
+                    ),
+                  ),
+                )
+              : null,
+        );
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: top,
+      bottom: 0,
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: LayoutBuilder(
+            builder: (context, box) => ListenableBuilder(
+              listenable: scroll,
+              builder: (context, _) {
+                final p = positionOf(scroll);
+                final at = p != null && p.hasPixels ? p.pixels : 0.0;
+                return Row(
+                  key: const ValueKey('tl-edge-fades'),
+                  children: [
+                    fade(at > 0.5, true),
+                    const Spacer(),
+                    fade(at < extent - box.maxWidth - 0.5, false),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -1061,7 +1061,7 @@ void main() {
     /// that is what a reader aims at; the shapes off the geometry itself,
     /// because a triangle's tip is a fact about the path and reading it back
     /// out of painted pixels would only be measuring the renderer.
-    testWidgets('a lane key stands 11 tall in Layers mode', (tester) async {
+    testWidgets('a lane key stands 10 tall in Layers mode', (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
       layer.setTransform(
@@ -1085,9 +1085,9 @@ void main() {
       expect(
           find.byKey(const ValueKey<String>('tl-lane-diamonds')), findsWidgets,
           reason: 'a twirled-open property draws its own lane of keys');
-      expect(laneKeyHalf * 2, 11,
-          reason: 'a key stands 11 point to point in Layers mode as it does '
-              'in Keys — Layers used to draw them at 8');
+      expect(laneKeyHalf * 2, 10,
+          reason: 'a key stands 10 point to point in Layers mode as it does '
+              'in Keys');
       expect(
           tester
               .getRect(

@@ -354,7 +354,7 @@ class FoldRow extends StatelessWidget {
             color: selected
                 ? t.m.fill
                 : contains
-                    ? t.m.fill.withValues(alpha: 0.45)
+                    ? t.m.wash
                     : theirs?.withValues(alpha: 0.16),
             borderRadius: BorderRadius.horizontal(
                 left: Radius.circular(t.m.timeline.rowRadius)),
@@ -1787,7 +1787,7 @@ class _FlowRow extends StatelessWidget {
                     child: Text(t.propertyCase(row.kind.label),
                         style: t.body.copyWith(
                             color: Color.lerp(
-                                t.body.color, t.textPrimary, lit)))),
+                                t.textMuted, t.textPrimary, lit)))),
               ]),
             ),
           ),
