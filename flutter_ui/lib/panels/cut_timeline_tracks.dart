@@ -231,13 +231,6 @@ int cutPictureCount(List<CutTrack> tracks) {
 double cutOpacityY(double opacity, double height) =>
     2 + (1 - opacity.clamp(0.0, 1.0)) * max(0.0, height - 4);
 
-/// What a clip's thumbnail is filed under: the source and the frame it opens
-/// on are part of the key, so a take, a head trim, a slip or a re-speed
-/// fetches again, and a move along the comp keeps the pictures it has.
-String cutThumbKey(BridgeClip clip) => '${clip.id}@${clip.source}'
-    '@${clip.angle?.id}'
-    '@${clip.sourceIn.num}/${clip.sourceIn.den}@${clip.retime.hashCode}';
-
 /// Whether the join of [a] and [b] on one row is a through edit: a cut with
 /// nothing changed across it. [b] starts where [a] ends, both play the same
 /// source, [b] carries straight on in it from where [a] stops, and neither
@@ -248,28 +241,6 @@ bool cutThroughEdit(BridgeClip a, BridgeClip b) =>
     a.sourceOut == b.sourceIn &&
     !a.retimed &&
     !b.retimed;
-
-/// How far apart the pictures along a clip are asked for, in pixels. The
-/// painter draws whole frames and takes the nearest one it has.
-const double cutFilmStep = 48;
-
-/// How many comp frames apart the pictures along a clip are at [perFrame]
-/// pixels a frame: a power of two at least [cutFilmStep] wide, so nearby
-/// zooms share their pictures.
-int cutFilmFrames(double perFrame) {
-  if (perFrame <= 0) return 1;
-  var frames = 1;
-  while (frames * perFrame < cutFilmStep && frames < 1 << 20) {
-    frames *= 2;
-  }
-  return frames;
-}
-
-/// How many comp frames into its clip picture [k] along shows.
-int cutFilmOffset(int k, double perFrame) => k * cutFilmFrames(perFrame);
-
-String cutFilmKey(BridgeClip clip, int offset) =>
-    '${cutThumbKey(clip)}+$offset';
 
 /// Where each track's top stands, measured down from the top of the first,
 /// with the foot of the last on the end: one more entry than [heights].

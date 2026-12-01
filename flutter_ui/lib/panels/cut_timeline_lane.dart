@@ -32,6 +32,7 @@ import 'timeline_extras_frb.dart'
 import 'audio_timeline_clips_frb.dart'
     show audioClipGainY, audioClipHeader, clipGainWords, clipHolds;
 import 'source_waveform.dart';
+import 'cut_color_strip.dart';
 
 const double cutClipInset = 2;
 
@@ -94,7 +95,7 @@ class CutTrackPainter extends CustomPainter {
   /// The clip under the pointer, by id: its buttons show while it is, and on
   /// a picked clip. Null over no clip.
   final ValueListenable<String?> overClip;
-  final Map<String, ui.Image?> thumbs;
+  final CutColorStrips strips;
   final SourceWaveViews sourceWaves;
 
   /// The clips on picture tracks that play something with no picture, by
@@ -134,7 +135,7 @@ class CutTrackPainter extends CustomPainter {
     required this.drag,
     required this.hover,
     required this.overClip,
-    required this.thumbs,
+    required this.strips,
     required this.sourceWaves,
     required this.soundOnPicture,
     required this.compGlyph,
@@ -666,59 +667,13 @@ class CutTrackPainter extends CustomPainter {
     }
     final above =
         Rect.fromLTRB(box.left, box.top, box.right, box.bottom - band);
-    // The frame the clip opens on, at the head of the box, then the frames
-    // along it as Vegas draws them, and the name over them at the top.
-    var from = clipEdgeWidth + 4;
-    var strip = false;
-    final image = thumbs[cutThumbKey(clip)];
-    if (image != null && image.height > 0) {
-      final inner = above.height - 2;
-      // The whole frame on a track of the usual height. On a tall one it
-      // would fill the box, so it keeps to the head of it and shows the
-      // middle of the frame, and the name still has its room.
-      final whole = inner * image.width / image.height;
-      final wide = min(whole, box.width * 0.6);
-      final shown = image.width * wide / whole;
-      canvas.save();
-      canvas.clipRect(above.deflate(1));
-      canvas.drawImageRect(
-        image,
-        Rect.fromLTWH((image.width - shown) / 2, 0, shown,
-            image.height.toDouble()),
-        Rect.fromLTWH(box.left + clipEdgeWidth, box.top + 1, wide, inner),
-        Paint()..filterQuality = FilterQuality.low,
-      );
-      // Each later frame is the nearest one fetched, or the one before it
-      // until it arrives, so the strip never shows a hole.
-      var last = image;
-      final step = cutFilmFrames(axis.perFrame) * axis.perFrame;
-      final first = box.left + clipEdgeWidth + wide;
-      strip = first < box.right - 1;
-      // Only the frames on screen are drawn.
-      final view = hScroll.hasClients ? hScroll.offset : box.left;
-      final viewEnd = hScroll.hasClients
-          ? view + hScroll.position.viewportDimension
-          : box.right;
-      final end = min(box.right - 1, viewEnd);
-      for (var x = first + max(0, ((view - first) / wide).floor()) * wide;
-          x < end;
-          x += wide) {
-        final k = step > 0 ? ((x - box.left) / step).round() : 0;
-        final frame = k < 1
-            ? null
-            : thumbs[cutFilmKey(clip, cutFilmOffset(k, axis.perFrame))];
-        if (frame != null && frame.height > 0) last = frame;
-        canvas.drawImageRect(
-          last,
-          Rect.fromLTWH((last.width - shown) / 2, 0, shown,
-              last.height.toDouble()),
-          Rect.fromLTWH(x, box.top + 1, wide, inner),
-          Paint()..filterQuality = FilterQuality.low,
-        );
-      }
-      canvas.restore();
-      if (!strip) from += wide + 2;
-    }
+    final from = clipEdgeWidth + 4;
+    final view = hScroll.hasClients ? hScroll.offset : above.left;
+    final end = hScroll.hasClients ? view + hScroll.position.viewportDimension : above.right;
+    final visible = above.deflate(1).intersect(Rect.fromLTRB(view, above.top, end, above.bottom));
+    final strip = !visible.isEmpty && strips.paint(canvas, clip, above, visible,
+        axis.perFrame * fps,
+        slip: cutSourceShift(clip, held) / fps);
     // The name keeps to the top band whether the buttons show or not, so it
     // stays put as the pointer comes and goes.
     final nameBand = min(above.height, 20.0);
