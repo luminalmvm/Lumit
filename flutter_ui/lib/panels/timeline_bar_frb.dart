@@ -954,7 +954,9 @@ class _BarState extends State<Bar> {
                   child: Container(
                     key: ValueKey<String>(
                         'tl-bar-fill-${widget.entry.layer.internallayerId}'),
-                    decoration: t.m.barBox(context, label,
+                    decoration: t.m.barBox(
+                        context,
+                        Color.lerp(label, t.textPrimary, _hover ? 0.12 : 0)!,
                         selected: widget.selected,
                         muted: muted,
                         style: barStyle),

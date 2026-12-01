@@ -529,10 +529,9 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
                         : (at: drag.at, start: drag.start, end: drag.end),
                     words: _wordsOf,
                     ground: t.surface1,
-                    fill: label.withValues(alpha: t.m.barTint()),
+                    fill: t.m.barColour(label),
                     edge: label,
-                    pickedFill:
-                        label.withValues(alpha: t.m.barTint(selected: true)),
+                    pickedFill: t.m.barColour(label, selected: true),
                     seam: t.surface0,
                     text: t.small.copyWith(color: t.textPrimary, height: 1.2),
                     radius: t.m.timeline.barRadius,

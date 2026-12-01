@@ -14,6 +14,7 @@ class TimelineLook {
   final double trayInset, trayRadius, rowRadius;
   final double barInset, barHeight, barRadius;
   final double barTint, barTintSelected;
+  final double barSolid, barSolidSelected, barInk;
   final double barEdge, barRing;
   final double stem;
   final Size head;
@@ -42,6 +43,9 @@ class TimelineLook {
         barTint = lantern ? (dark ? 0.32 : 0.38) : (dark ? 0.26 : 0.34),
         barTintSelected =
             lantern ? (dark ? 0.50 : 0.56) : (dark ? 0.46 : 0.54),
+        barSolid = lantern ? 0 : (dark ? 0.45 : 0.55),
+        barSolidSelected = lantern ? 0 : (dark ? 0.53 : 0.78),
+        barInk = lantern ? 0.6 : 0.85,
         barEdge = lantern ? 0 : 2,
         barRing = lantern ? 1.5 : 1,
         stem = lantern ? 1.5 : 1,
@@ -495,10 +499,8 @@ class Materials {
   }) =>
       dress(
         BoxDecoration(
-          color: muted
-              ? inkAt(0.055)
-              : label.withValues(
-                  alpha: barTint(selected: selected, strength: strength)),
+          color: barColour(label,
+              selected: selected, muted: muted, strength: strength),
           borderRadius: BorderRadius.circular(radius ?? timeline.barRadius),
           border: Border.all(color: label, width: 0, style: BorderStyle.none),
         ),
@@ -514,17 +516,39 @@ class Materials {
   double barTint({bool selected = false, double strength = 1}) =>
       (selected ? timeline.barTintSelected : timeline.barTint) * strength;
 
+  double _barSolid(bool selected, double strength) => strength < 1
+      ? 0
+      : selected
+          ? timeline.barSolidSelected
+          : timeline.barSolid;
+
+  Color barColour(Color label,
+      {bool selected = false, bool muted = false, double strength = 1}) {
+    final solid = _barSolid(selected, strength);
+    if (solid > 0) {
+      return muted
+          ? Color.alphaBlend(inkAt(0.11), laneGround)
+          : Color.lerp(laneGround, label.withValues(alpha: 1), solid)!;
+    }
+    return muted
+        ? inkAt(0.055)
+        : label.withValues(
+            alpha: barTint(selected: selected, strength: strength));
+  }
+
   Color barStrip(Color label,
       {bool selected = false, bool muted = false, double strength = 1}) {
     if (muted) return inkAt(0.04);
-    final under = barTint(selected: selected, strength: strength);
+    final solid = _barSolid(selected, strength);
+    final under =
+        solid > 0 ? solid : barTint(selected: selected, strength: strength);
     return label.withValues(alpha: 0.14 / (1 - under));
   }
 
   Color barRing({bool selected = false}) =>
       selected ? inkAt(0.75) : lineStrong;
 
-  Color barLabel(Color label) => Color.lerp(label, ink, 0.6)!;
+  Color barLabel(Color label) => Color.lerp(label, ink, timeline.barInk)!;
 
   double nodeRadius(BuildContext context) =>
       part(context, 'node').radius ?? rMd;
