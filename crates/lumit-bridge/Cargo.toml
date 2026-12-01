@@ -124,6 +124,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # A remote export names each file by the hash of what is in it, as the
 # shared-project crates already do with this one.
 blake3 = "1"
+bincode = "1"
 # The key that opens a remote export's link, at the version lumit-share uses.
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }

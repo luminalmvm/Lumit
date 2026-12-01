@@ -2,6 +2,8 @@
 //! The hot pages retain PCM for close zoom. Smaller peak blocks survive eviction
 //! of the PCM and serve wider views without decoding the source again.
 
+mod index;
+
 use crate::api::layer::BridgeAudioPeaks;
 use crate::peaks::PEAK_RATE;
 use lumit_audio::peaks::{WaveformBands, SAMPLE_PREROLL};
@@ -10,6 +12,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const BLOCK: usize = 64;
+const COARSE: usize = 2048;
 const PAGE: usize = 131_072;
 type PageKey = (SoundSource, u64, usize);
 
@@ -55,19 +58,66 @@ impl Envelope {
 }
 
 struct Summary {
+    block: usize,
     blocks: Vec<Envelope>,
     channels: usize,
     duration: Option<u64>,
     eof: Option<u64>,
 }
 
+impl Summary {
+    fn overview(&self, bands: usize) -> Self {
+        let mut blocks =
+            Vec::with_capacity(self.blocks.len().div_ceil(COARSE / BLOCK * bands) * bands);
+        for group in self.blocks.chunks(COARSE / BLOCK * bands) {
+            let mut merged = [Envelope::default(); 3];
+            for block in group.chunks_exact(bands) {
+                for (env, &part) in merged.iter_mut().zip(block) {
+                    env.merge(part);
+                }
+            }
+            blocks.extend_from_slice(&merged[..bands]);
+        }
+        Self {
+            block: COARSE,
+            blocks,
+            channels: self.channels,
+            duration: self.duration,
+            eof: self.eof,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Summaries {
+    pages: HashMap<PageKey, Arc<Summary>>,
+    order: VecDeque<PageKey>,
+    units: usize,
+}
+
+impl Summaries {
+    fn insert(&mut self, key: &PageKey, summary: Arc<Summary>, budget: usize) {
+        if self.pages.contains_key(key) {
+            return;
+        }
+        self.pages.insert(key.clone(), summary);
+        self.order.push_back(key.clone());
+        self.units += key.2;
+        while self.units > budget {
+            if let Some(oldest) = self.order.pop_front() {
+                self.pages.remove(&oldest);
+                self.units -= oldest.2;
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Pages {
     generation: u64,
     readers: VecDeque<(SoundSource, SoundReader)>,
-    summaries: HashMap<PageKey, Arc<Summary>>,
-    order: VecDeque<PageKey>,
-    summary_units: usize,
+    detail: Summaries,
+    overview: Summaries,
     pcm_units: usize,
     pcm: VecDeque<(PageKey, Arc<Vec<f32>>)>,
 }
@@ -114,53 +164,100 @@ fn page_samples(reader: &mut SoundReader, start: u64, bands: usize) -> Option<Ve
     Some(values)
 }
 
+impl Pages {
+    fn find(&self, key: &PageKey, block: usize) -> Option<Page> {
+        let summary = if block == COARSE {
+            self.overview
+                .pages
+                .get(key)
+                .or_else(|| self.detail.pages.get(key))
+        } else {
+            self.detail.pages.get(key)
+        }?;
+        let pcm = if block == 1 {
+            Some(self.pcm.iter().rev().find(|(k, _)| k == key)?.1.clone())
+        } else {
+            None
+        };
+        Some(Page {
+            index: key.1,
+            summary: summary.clone(),
+            pcm,
+        })
+    }
+}
+
 fn load(
     sound: &SoundSource,
     index: u64,
-    fine: bool,
+    block: usize,
     bands: usize,
     reader: &mut Option<SoundReader>,
     generation: u64,
+    file: &mut index::PeakFile,
 ) -> Option<Page> {
     let key = (sound.clone(), index, bands);
     let start = index.checked_mul(PAGE as u64)?;
-    {
+    let cached = || {
+        let cache = pages().lock().ok()?;
+        (cache.generation == generation)
+            .then(|| cache.find(&key, block))
+            .flatten()
+    };
+    if let Some(page) = cached() {
+        return Some(page);
+    }
+    // Adjacent tiles and linked clips often meet on one source page. Recheck
+    // after a concurrent builder finishes, without holding the cache over I/O.
+    static BUILDERS: [Mutex<()>; 64] = [const { Mutex::new(()) }; 64];
+    let _building = BUILDERS[index as usize % BUILDERS.len()].lock().ok()?;
+    if let Some(page) = cached() {
+        return Some(page);
+    }
+    let detail = {
+        let cache = pages().lock().ok()?;
+        if cache.generation != generation {
+            return None;
+        }
+        cache.detail.pages.get(&key).cloned()
+    }
+    .or_else(|| file.read(index).map(Arc::new));
+    if block != 1 {
+        if let Some(detail) = &detail {
+            let coarse = Arc::new(detail.overview(bands));
+            let mut cache = pages().lock().ok()?;
+            if cache.generation != generation {
+                return None;
+            }
+            cache.overview.insert(&key, coarse.clone(), 8192);
+            if block != COARSE {
+                cache.detail.insert(&key, detail.clone(), 384);
+            }
+            return Some(Page {
+                index,
+                summary: if block == COARSE {
+                    coarse
+                } else {
+                    detail.clone()
+                },
+                pcm: None,
+            });
+        }
+    }
+    if reader.is_none() {
         let mut cache = pages().lock().ok()?;
         if cache.generation != generation {
             return None;
         }
-        if let Some(summary) = cache.summaries.get(&key) {
-            let pcm = fine
-                .then(|| {
-                    cache
-                        .pcm
-                        .iter()
-                        .rev()
-                        .find(|(k, _)| k == &key)
-                        .map(|(_, p)| p.clone())
-                })
-                .flatten();
-            if !fine || pcm.is_some() {
-                return Some(Page {
-                    index,
-                    summary: summary.clone(),
-                    pcm,
-                });
-            }
-        }
-        // The demuxer of a long movie can hold millions of packet entries.
-        // Reuse it across tile requests and prefer a reader already nearby.
-        if reader.is_none() {
-            let at = cache
-                .readers
-                .iter()
-                .enumerate()
-                .filter(|(_, (source, _))| source == sound)
-                .min_by_key(|(_, (_, r))| r.reaches(start, false).unwrap_or(u64::MAX))
-                .map(|(i, _)| i);
-            if let Some(i) = at {
-                *reader = cache.readers.remove(i).map(|(_, r)| r);
-            }
+        let at = cache
+            .readers
+            .iter()
+            .enumerate()
+            .filter(|(_, (source, _))| source == sound)
+            .min_by_key(|(_, (_, r))| r.reaches(start, false).unwrap_or(u64::MAX))
+            .map(|(i, _)| i);
+        if let Some(i) = at {
+            *reader = cache.readers.remove(i).map(|(_, r)| r);
         }
     }
     let reader = match reader {
@@ -169,40 +266,36 @@ fn load(
     };
     let channels = if reader.is_mono() { 1 } else { 2 };
     let pcm = Arc::new(page_samples(reader, start, bands)?);
-    let frame_size = 2 * bands;
-    let mut blocks = Vec::with_capacity(pcm.len().div_ceil(BLOCK * frame_size) * bands);
-    for chunk in pcm.chunks(BLOCK * frame_size) {
-        let mut block = [Envelope::default(); 3];
-        for frame in chunk.chunks_exact(frame_size) {
-            for (env, pair) in block.iter_mut().zip(frame.chunks_exact(2)) {
-                env.push(pair);
+    let summary = detail.unwrap_or_else(|| {
+        let frame_size = 2 * bands;
+        let width = BLOCK;
+        let mut blocks = Vec::with_capacity(pcm.len().div_ceil(width * frame_size) * bands);
+        for chunk in pcm.chunks(width * frame_size) {
+            let mut block = [Envelope::default(); 3];
+            for frame in chunk.chunks_exact(frame_size) {
+                for (env, pair) in block.iter_mut().zip(frame.chunks_exact(2)) {
+                    env.push(pair);
+                }
             }
+            blocks.extend_from_slice(&block[..bands]);
         }
-        blocks.extend_from_slice(&block[..bands]);
-    }
-    let summary = Arc::new(Summary {
-        blocks,
-        channels,
-        duration: reader.duration_hint(),
-        eof: (pcm.len() < PAGE * frame_size)
-            .then_some(index * PAGE as u64 + (pcm.len() / frame_size) as u64),
+        let summary = Arc::new(Summary {
+            block: width,
+            blocks,
+            channels,
+            duration: reader.duration_hint(),
+            eof: (pcm.len() < PAGE * frame_size).then_some(start + (pcm.len() / frame_size) as u64),
+        });
+        file.write(index, &summary);
+        summary
     });
+    let coarse = Arc::new(summary.overview(bands));
     let mut cache = pages().lock().ok()?;
     if cache.generation != generation {
         return None;
     }
-    if !cache.summaries.contains_key(&key) {
-        cache.summaries.insert(key.clone(), summary.clone());
-        cache.order.push_back(key.clone());
-        // Bound the shared summary store and retain at most 12 MiB of PCM.
-        cache.summary_units += bands;
-        while cache.summary_units > 640 {
-            if let Some(oldest) = cache.order.pop_front() {
-                cache.summaries.remove(&oldest);
-                cache.summary_units -= oldest.2;
-            }
-        }
-    }
+    cache.overview.insert(&key, coarse.clone(), 8192);
+    cache.detail.insert(&key, summary.clone(), 384);
     if let Some(i) = cache.pcm.iter().position(|(k, _)| k == &key) {
         cache.pcm.remove(i);
         cache.pcm_units -= bands;
@@ -216,7 +309,7 @@ fn load(
     }
     Some(Page {
         index,
-        summary,
+        summary: if block == COARSE { coarse } else { summary },
         pcm: Some(pcm),
     })
 }
@@ -233,6 +326,7 @@ pub(crate) fn read(
     let bands = if multiwave { 3 } else { 1 };
     let generation = pages().lock().ok()?.generation;
     let mut reader = None;
+    let mut file = index::PeakFile::new(sound, bands);
     let mut page: Option<Page> = None;
     let mut columns = Vec::with_capacity(buckets * bands);
     let sample = |i| {
@@ -258,7 +352,8 @@ pub(crate) fn read(
         }
         let mut first = a.min(b).floor().max(0.0) as u64;
         let last = (a.max(b).ceil().max(0.0) as u64).max(first.saturating_add(1));
-        let fine = last - first < (BLOCK * 8) as u64;
+        let aligned = first % BLOCK as u64 == 0 && last % BLOCK as u64 == 0;
+        let fine = last - first < (BLOCK * 8) as u64 && !aligned;
         let mut column = [Envelope::default(); 3];
         while first < last {
             if page
@@ -269,17 +364,36 @@ pub(crate) fn read(
                 break;
             }
             let index = first / PAGE as u64;
-            if page
-                .as_ref()
-                .is_none_or(|p| p.index != index || (fine && p.pcm.is_none()))
-            {
-                page = Some(load(sound, index, fine, bands, &mut reader, generation)?);
-            }
-            let p = page.as_ref()?;
-            channels = p.summary.channels;
             let from = (first % PAGE as u64) as usize;
             let len = (last - first).min((PAGE - from) as u64) as usize;
             let to = from + len;
+            // Only merge coarse blocks when they cover exactly the same
+            // samples as the original 64-sample summaries. Trimmed, retimed
+            // and partial edge buckets keep their original precision.
+            let block = if fine {
+                1
+            } else if (from / BLOCK * BLOCK) % COARSE == 0
+                && (to.div_ceil(BLOCK) * BLOCK) % COARSE == 0
+            {
+                COARSE
+            } else {
+                BLOCK
+            };
+            if page.as_ref().is_none_or(|p| {
+                p.index != index || (fine && p.pcm.is_none()) || (!fine && p.summary.block > block)
+            }) {
+                page = Some(load(
+                    sound,
+                    index,
+                    block,
+                    bands,
+                    &mut reader,
+                    generation,
+                    &mut file,
+                )?);
+            }
+            let p = page.as_ref()?;
+            channels = p.summary.channels;
             if fine {
                 let samples = p.pcm.as_ref()?;
                 let stride = 2 * bands;
@@ -292,9 +406,10 @@ pub(crate) fn read(
                     }
                 }
             } else {
+                let width = p.summary.block;
                 let blocks = &p.summary.blocks;
                 let slice = blocks
-                    .get(from / BLOCK * bands..(to.div_ceil(BLOCK) * bands).min(blocks.len()))
+                    .get(from / width * bands..(to.div_ceil(width) * bands).min(blocks.len()))
                     .unwrap_or_default();
                 for block in slice.chunks_exact(bands) {
                     for (env, &part) in column.iter_mut().zip(block) {
