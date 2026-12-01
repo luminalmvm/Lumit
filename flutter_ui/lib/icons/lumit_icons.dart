@@ -134,19 +134,19 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v10M8 3v10M13 3v10"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
 
   static const String visible =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8c2.5-4.5 10.5-4.5 13 0-2.5 4.5-10.5 4.5-13 0z"/><circle cx="8" cy="8" r="2"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8c2.4-4.8 9.6-4.8 12 0-2.4 4.8-9.6 4.8-12 0z"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>';
   static const String hidden =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8c2.5-4.5 10.5-4.5 13 0-2.5 4.5-10.5 4.5-13 0z"/><path d="M3 13L13 3"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8c2.4-4.8 9.6-4.8 12 0-2.4 4.8-9.6 4.8-12 0z"/><path d="M3.5 12.5l9-9"/></svg>';
   static const String audio =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3l4-3v10l-4-3H3z"/><path d="M12 6a3 3 0 0 1 0 4"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/><path d="M11 5.8a3.2 3.2 0 0 1 0 4.4"/></svg>';
   static const String muted =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3l4-3v10l-4-3H3z"/><path d="M2.5 13.5l11-11"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/><path d="M3.5 12.5l9-9"/></svg>';
   static const String solo =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4.75"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>';
   static const String lock =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="8" height="6.5"/><path d="M6 7V5a2 2 0 0 1 4 0v2"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
   static const String unlocked =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="8" height="6.5"/><path d="M10 7V4.5a2 2 0 0 1 4 0V6"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/></svg>';
   static const String shy =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6c3-3 7-3 10 0"/><path d="M2 9c3 3 9 3 12 0"/></svg>';
   static const String shyOn =
@@ -156,9 +156,8 @@ abstract final class LumitIcons {
   /// The letters fx, upright and as tall as the 3D cube they stand beside in a layer row: the f's bar sits on the x's top, so the pair reads as one word. The x is kept small, as two crossing strokes at 16px darken fast.
   static const String effectsSwitch =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5h-.5a2.5 2.5 0 0 0-2.5 2.5v8.5M3 7h4.5"/><path d="M10 7.5l3.5 5.5M13.5 7.5L10 13"/></svg>';
-  /// A ball and the two places it has just been, the further one fainter. Three short lines behind a small ring read as an equals sign and a letter O at 16px.
   static const String motionBlur =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="8" r="3.5"/><path d="M6.2 5A3.5 3.5 0 0 0 6.2 11"/><path d="M3.2 5A3.5 3.5 0 0 0 3.2 11" opacity=".45"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="8" r="3.5"/><path d="M2 6.5h3.5M2 9.5h3.5"/></svg>';
   static const String flow =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h2.5c2.8 0 4.2 6 7 6H14M2 11h2.5c2.8 0 4.2-6 7-6H14"/><path d="M12.2 9.2L14 11l-1.8 1.8M12.2 3.2L14 5l-1.8 1.8"/></svg>';
   /// The inner edges are fainter, as the motion blur's ghosts are, so the cube weighs the same as the fx beside it.
@@ -356,7 +355,7 @@ abstract final class LumitIcons {
   static const String sequence =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="12" height="8"/><path d="M5 4v8M11 4v8M2 7h3M11 7h3M2 9h3M11 9h3"/></svg>';
   static const String audioFile =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3l4-3v10l-4-3H3z"/><path d="M12 6a3 3 0 0 1 0 4"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/><path d="M11 5.8a3.2 3.2 0 0 1 0 4.4"/></svg>';
   static const String search =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4"/><path d="M10 10l4 4"/></svg>';
   static const String import =

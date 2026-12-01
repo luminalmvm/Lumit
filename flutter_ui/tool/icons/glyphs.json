@@ -243,31 +243,31 @@
    "glyphs": [
     {
      "name": "Visible",
-     "body": "<path d=\"M1.5 8c2.5-4.5 10.5-4.5 13 0-2.5 4.5-10.5 4.5-13 0z\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/>"
+     "body": "<path d=\"M2 8c2.4-4.8 9.6-4.8 12 0-2.4 4.8-9.6 4.8-12 0z\"/><circle cx=\"8\" cy=\"8\" r=\"1.5\" fill=\"currentColor\" stroke=\"none\"/>"
     },
     {
      "name": "Hidden",
-     "body": "<path d=\"M1.5 8c2.5-4.5 10.5-4.5 13 0-2.5 4.5-10.5 4.5-13 0z\"/><path d=\"M3 13L13 3\"/>"
+     "body": "<path d=\"M2 8c2.4-4.8 9.6-4.8 12 0-2.4 4.8-9.6 4.8-12 0z\"/><path d=\"M3.5 12.5l9-9\"/>"
     },
     {
      "name": "Audio",
-     "body": "<path d=\"M3 6h3l4-3v10l-4-3H3z\"/><path d=\"M12 6a3 3 0 0 1 0 4\"/>"
+     "body": "<path d=\"M2.5 6.5H5l3.5-3v9L5 9.5H2.5z\"/><path d=\"M11 5.8a3.2 3.2 0 0 1 0 4.4\"/>"
     },
     {
      "name": "Muted",
-     "body": "<path d=\"M3 6h3l4-3v10l-4-3H3z\"/><path d=\"M2.5 13.5l11-11\"/>"
+     "body": "<path d=\"M2.5 6.5H5l3.5-3v9L5 9.5H2.5z\"/><path d=\"M3.5 12.5l9-9\"/>"
     },
     {
      "name": "Solo",
-     "body": "<circle cx=\"8\" cy=\"8\" r=\"5\"/><circle cx=\"8\" cy=\"8\" r=\"1.5\" fill=\"currentColor\"/>"
+     "body": "<circle cx=\"8\" cy=\"8\" r=\"4.75\"/><circle cx=\"8\" cy=\"8\" r=\"1.5\" fill=\"currentColor\" stroke=\"none\"/>"
     },
     {
      "name": "Lock",
-     "body": "<rect x=\"4\" y=\"7\" width=\"8\" height=\"6.5\"/><path d=\"M6 7V5a2 2 0 0 1 4 0v2\"/>"
+     "body": "<rect x=\"3.5\" y=\"7\" width=\"9\" height=\"6.5\"/><path d=\"M5.5 7V5a2.5 2.5 0 0 1 5 0v2\"/>"
     },
     {
      "name": "Unlocked",
-     "body": "<rect x=\"4\" y=\"7\" width=\"8\" height=\"6.5\"/><path d=\"M10 7V4.5a2 2 0 0 1 4 0V6\"/>"
+     "body": "<rect x=\"3.5\" y=\"7\" width=\"9\" height=\"6.5\"/><path d=\"M5.5 7V5a2.5 2.5 0 0 1 5 0\"/>"
     },
     {
      "name": "Shy",
@@ -288,8 +288,7 @@
     },
     {
      "name": "Motion blur",
-     "body": "<circle cx=\"11\" cy=\"8\" r=\"3.5\"/><path d=\"M6.2 5A3.5 3.5 0 0 0 6.2 11\"/><path d=\"M3.2 5A3.5 3.5 0 0 0 3.2 11\" opacity=\".45\"/>",
-     "comment": "A ball and the two places it has just been, the further one fainter. Three short lines behind a small ring read as an equals sign and a letter O at 16px."
+     "body": "<circle cx=\"10.5\" cy=\"8\" r=\"3.5\"/><path d=\"M2 6.5h3.5M2 9.5h3.5\"/>"
     },
     {
      "name": "Flow",
@@ -690,7 +689,7 @@
     },
     {
      "name": "Audio file",
-     "body": "<path d=\"M3 6h3l4-3v10l-4-3H3z\"/><path d=\"M12 6a3 3 0 0 1 0 4\"/>"
+     "body": "<path d=\"M2.5 6.5H5l3.5-3v9L5 9.5H2.5z\"/><path d=\"M11 5.8a3.2 3.2 0 0 1 0 4.4\"/>"
     },
     {
      "name": "Search",
