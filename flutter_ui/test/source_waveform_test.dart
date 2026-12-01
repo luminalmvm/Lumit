@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/source_waveform.dart';
+import 'package:lumit_flutter/panels/cut_color_strip.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 BridgeAudioPeaks page(int index, bool samples) {
@@ -108,5 +109,37 @@ void main() {
     expect(reads.length, 4);
     expect(b.hasSound('clip'), isTrue);
     b.dispose();
+  });
+
+  test(
+      'the ribbon uses the most prevalent color and excludes transparent pixels',
+      () {
+    final color = dominantFrameColor(Uint8List.fromList([
+      250,
+      8,
+      10,
+      255,
+      248,
+      12,
+      14,
+      255,
+      0,
+      0,
+      255,
+      255,
+      0,
+      0,
+      255,
+      0,
+      0,
+      0,
+      255,
+      0,
+      0,
+      0,
+      255,
+      0,
+    ]));
+    expect(color.toARGB32(), 0xfff90a0c);
   });
 }
