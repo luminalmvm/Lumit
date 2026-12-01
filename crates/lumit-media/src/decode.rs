@@ -501,8 +501,6 @@ impl VideoDecoder {
             }
         }
 
-        let key = self.index.nearest_keyframe_at_or_before(n);
-
         // **Seek only when it actually saves work.** The decoder is already
         // positioned somewhere; a seek costs a backwards jump *and* a
         // `flush_buffers`, after which the frames between the keyframe and `n`
@@ -519,12 +517,15 @@ impl VideoDecoder {
         // times slower. So the first dropped frame made decoding twenty times
         // more expensive, which dropped more frames, which seeked further. The
         // whole collapse followed from one frame arriving late.
-        let need_seek = match self.next_sequential {
-            Some(m) if m == n => false,
-            Some(m) if m <= n && key <= m => false,
-            _ => true,
+        // A contiguous scan already knows exactly where to read. Even looking
+        // up the preceding keyframe walks part of the GOP for every picture.
+        let seek_key = if self.next_sequential == Some(n) {
+            None
+        } else {
+            let key = self.index.nearest_keyframe_at_or_before(n);
+            (!self.next_sequential.is_some_and(|m| key <= m && m <= n)).then_some(key)
         };
-        if need_seek {
+        if let Some(key) = seek_key {
             let key_pts = self
                 .index
                 .pts_of_frame(key)
