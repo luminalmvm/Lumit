@@ -13979,6 +13979,8 @@
   "zoomToRegion": "Zoom to region",
   "selectClipsInRegion": "Select clips in region",
   "cutSelectRegion": "Select region range",
+  "cutRippleRegion": "Ripple cut region",
+  "cutRipplePaste": "Ripple paste",
   "cutLoopRegion": "Loop region",
   "cutExportRegion": "Export region",
   "cutLiftSelection": "Lift time selection",

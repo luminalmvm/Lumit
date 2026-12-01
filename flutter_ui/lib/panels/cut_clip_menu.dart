@@ -173,7 +173,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               : [for (final track in tracks) track.entry.layer],
           ripple: ripple,
         ));
-    if (result == BridgeCutResult.done) ui.scrubTo(from);
+    if (result == BridgeCutResult.done) ui.seekAfterEdit(from);
     _afterCut(result);
   }
 
@@ -407,20 +407,22 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   /// The held clips landed at [frame] on [onto], and the playhead moved to
   /// their end, ready for the next.
   bool _pasteAt(LumitUiState ui, CompositionReference comp, int frame,
-      {LayerReference? onto}) {
+      {LayerReference? onto, bool ripple = false}) {
     if (onto != null && cutIsBusLayer(cutTracks, onto)) {
       cutRefuseOnBus(Provider.of<LumitState>(context, listen: false));
       return true;
     }
     final BridgeCutPaste paste;
     try {
-      paste = comp.cutPaste(atFrame: frame, target: onto);
+      paste = ripple
+          ? comp.cutRipplePaste(atFrame: frame, target: onto)
+          : comp.cutPaste(atFrame: frame, target: onto);
     } catch (_) {
       return false;
     }
     if (paste.result == BridgeCutResult.nothing) return false;
     _afterCut(paste.result);
-    if (paste.result == BridgeCutResult.done) ui.scrubTo(paste.endFrame);
+    if (paste.result == BridgeCutResult.done) ui.seekAfterEdit(paste.endFrame);
     return true;
   }
 

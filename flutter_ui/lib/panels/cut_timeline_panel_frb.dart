@@ -813,6 +813,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     final comp = ui.selectedComp;
     switch (action) {
+      case 'cut.paste.ripple':
+        if (comp != null) {
+          _pasteAt(ui, comp, ui.playheadFrame.value, onto: cutPasteTarget(ui), ripple: true);
+        }
       case 'cut.tool.select':
         _holdTool(ui, CutTool.select, event);
       case 'cut.tool.razor':
@@ -1019,6 +1023,23 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   String? _lastTrack;
 
+  void _rippleCutRegion(LumitUiState ui, CompositionReference comp) {
+    final range = ui.activeCutTimeSelection;
+    if (range == null) return;
+    final project = context.read<LumitState>().project;
+    var result = BridgeCutResult.nothing;
+    asOneUndoStep(project, () {
+      result = _cut(() =>
+          comp.cutRippleRegion(startFrame: range.start, endFrame: range.end));
+    }, name: 'Ripple cut region');
+    if (result == BridgeCutResult.done) {
+      cutClipsCopiedIn = project;
+      ui.cutTimeSelection.value = null;
+      ui.seekAfterEdit(range.start);
+    }
+    _afterCut(result);
+  }
+
   /// Lift or extract the selected time on the picked clips' tracks, or on
   /// all unlocked tracks if no clips are picked.
   void _removeTimeSelection(LumitUiState ui, CompositionReference? comp,
@@ -1036,7 +1057,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             ripple: ripple,
           ));
     }, name: ripple ? 'Extract time selection' : 'Lift time selection');
-    if (ripple && result == BridgeCutResult.done) ui.scrubTo(range.start);
+    if (ripple && result == BridgeCutResult.done) ui.seekAfterEdit(range.start);
     _afterCut(result);
   }
 
@@ -1290,6 +1311,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   bool _cutClaim() {
     // Passed on before the copy, so another panel's answer deletes no clips.
     if (!_keysAreOurs) return _pass(_heldCut);
+    final ui = _ui!;
+    if (ui.activeCutTimeSelection != null && ui.selectedComp != null) {
+      _rippleCutRegion(ui, ui.selectedComp!);
+      return true;
+    }
     if (!_copyClaim()) return false;
     _deleteSelected(ripple: false);
     return true;
@@ -2915,6 +2941,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
     return [
       _row((_) => close(), 'ctl-region-select', l10n.cutSelectRegion, select),
+      _row((_) => close(), 'ctl-region-ripple-cut', l10n.cutRippleRegion, () {
+        ui.cutTimeSelection.value = (comp: comp.internalid, start: start, end: end);
+        _rippleCutRegion(ui, comp);
+      }, action: 'edit.cut'),
       _row((_) => close(), 'ctl-region-clips', l10n.selectClipsInRegion, () {
         setState(() => _selected = {
           for (final track in _tracks)
@@ -2944,6 +2974,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final splits = _tracks.any((track) => track.clips.any(
         (c) => c.startFrame.toInt() < at && at < c.endFrame.toInt()));
     return [
+      _row((_) => close(), 'ctl-ruler-ripple-cut', l10n.cutRippleRegion,
+          () => _rippleCutRegion(ui, comp), action: 'edit.cut', enabled: hasRange),
       _row((_) => close(), 'ctl-ruler-lift', l10n.cutLiftSelection,
           () => _removeTimeSelection(ui, comp, ripple: false),
           action: 'cut.lift', enabled: hasRange),
@@ -2972,6 +3004,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         _row(close, 'ctl-ground-paste', l10n.menuPaste,
             () => _pasteAt(ui, comp, frame ?? ui.playheadFrame.value),
             action: 'edit.paste', enabled: _clipsHeld),
+        _row(close, 'ctl-ground-ripple-paste', l10n.cutRipplePaste,
+            () => _pasteAt(ui, comp, frame ?? ui.playheadFrame.value,ripple:true),
+            action: 'cut.paste.ripple', enabled: _clipsHeld),
         const MenuDivider(),
         ...cutInsertRows(context, ui, comp,
             close: () => close(null),
@@ -3298,6 +3333,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           _lastTrack = track.id;
           _pasteAt(ui, comp, frame, onto: track.entry.layer);
         }, action: 'edit.paste', enabled: _clipsHeld),
+        _row(close, 'ctl-gap-ripple-paste', l10n.cutRipplePaste,
+            () => _pasteAt(ui,comp,frame,onto:track.entry.layer,ripple:true),
+            action:'cut.paste.ripple',enabled:_clipsHeld),
         _row(
             close,
             'ctl-menu-close-gap',
