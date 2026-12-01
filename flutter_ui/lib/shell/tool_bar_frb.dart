@@ -560,11 +560,11 @@ class _SnapButton extends StatelessWidget {
         child: HouseButton(
           key: const ValueKey('tool-snapping'),
           small: true,
-          frameless: !on,
+          frameless: true,
           padding: const EdgeInsets.symmetric(horizontal: 4),
           onPressed: () => tools.snapping = !on,
           child: lumitIcon(LumitIcon.magnet,
-              size: iconSize, color: on ? t.textPrimary : t.textMuted),
+              size: iconSize, color: on ? t.accent : t.textMuted),
         ),
       ),
     );

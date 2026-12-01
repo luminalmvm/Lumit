@@ -3753,9 +3753,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                     overflow: TextOverflow.ellipsis),
               ),
             ),
-            // The controls fold into one mark when the panel is narrow. The
-            // three switches wear the magnet's dress: on is the glyph on the
-            // button's own face, off is frameless and muted.
+            // The controls fold into one mark when the panel is narrow.
             graphToolbarFold(
               markKey: const ValueKey('graph-toolbar-more'),
               [
@@ -4103,11 +4101,11 @@ Widget graphToolSwitch(
       child: HouseButton(
         key: key,
         small: true,
-        frameless: !on,
+        frameless: true,
         padding: const EdgeInsets.symmetric(horizontal: 4),
         onPressed: onPressed,
         child: glyph.LumitIcon(icon,
-            size: graphIconSize, colour: on ? t.textPrimary : t.textMuted),
+            size: graphIconSize, colour: on ? t.accent : t.textMuted),
       ),
     );
 
