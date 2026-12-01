@@ -1575,7 +1575,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     startSeconds: lo, endSeconds: hi, buckets: count)
                 : track.entry.layer.audioPeaks(startSeconds: offset + lo,
                     endSeconds: offset + hi, buckets: count, multiwave: false),
-            retryEmpty: track.bus);
+            navigating: _zoomMotion.moving || _zoomAnchorHeld, retryEmpty: track.bus);
         continue;
       }
       final (lo, hi) = track.window(from, to);
@@ -1618,6 +1618,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           ),
           row: track.id,
           warmOverview: true,
+          navigating: _zoomMotion.moving || _zoomAnchorHeld,
         );
       }
     }
@@ -1753,7 +1754,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _zoomAnchorHeld = true;
   }
 
-  void _zoomDragEnd() => _zoomAnchorHeld = false;
+  void _zoomDragEnd() {
+    _zoomAnchorHeld = false;
+    _queueRefresh();
+  }
 
   void _navigateTo(double start, double span, {required bool pan}) {
     if (_laneFrames <= 0 || span <= 0) return;
@@ -4851,7 +4855,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     );
     final repaint = Listenable.merge([
       _drag, _hover, _overClip, _hLane, _pictures, _dropOn, _gainLive,
-      _clipWaveforms,
     ]);
     final divider = _tops[cutPictureCount(_tracks)];
     final blendNames = _blendLabels;

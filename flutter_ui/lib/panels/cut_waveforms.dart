@@ -146,7 +146,9 @@ class CutWaveTile {
   final double start;
   final double end;
   final channels = <_WaveShapes>[];
-  CutWaveTile(this.start, this.end, BridgeAudioPeaks data, {required bool samples}) {
+  final int cost;
+  CutWaveTile(this.start, this.end, BridgeAudioPeaks data, {required bool samples})
+      : cost = 32 + data.buckets * data.channels {
     final n = data.buckets;
     if (n <= 0 || data.bands < 1 ||
         data.values.length < data.channels * data.bands * n * 3) {
@@ -162,7 +164,61 @@ class _ClipTiles {
   final Object content;
   final ready = <WaveTileKey, CutWaveTile>{};
   final overview = <WaveTileKey>{};
-  _ClipTiles(this.content);
+  final levels = <int>{};
+  String row;
+  CutWaveView? view;
+  Set<WaveTileKey> missing = {};
+  List<MapEntry<WaveTileKey, CutWaveTile>>? fallback;
+
+  _ClipTiles(this.content, this.row);
+
+  // Tiles at one level are consecutive, so full coverage can be checked with
+  // indexed lookups. Skip a finer level when it cannot possibly span the view.
+  List<MapEntry<WaveTileKey, CutWaveTile>>? covering(CutWaveView v) {
+    final candidates = levels.where((level) => level != v.level).toList()
+      ..sort((a, b) => (a - v.level).abs().compareTo((b - v.level).abs()));
+    for (final level in candidates) {
+      final span = _tileSpan(level);
+      final first = (v.start / span).floor();
+      final stop = (v.end / span).ceil();
+      if (stop - first > ready.length) continue;
+      final result = <MapEntry<WaveTileKey, CutWaveTile>>[];
+      for (var i = first; i < stop; i++) {
+        final key = (level: level, index: i);
+        final tile = ready[key];
+        if (tile == null || tile.channels.isEmpty) break;
+        result.add(MapEntry(key, tile));
+      }
+      if (result.isNotEmpty && result.length == stop - first) return result;
+    }
+    return null;
+  }
+
+  bool contains(double start, double end) {
+    final v = view;
+    return v != null && start >= v.start - v.secondsPerPixel &&
+        end <= v.end + v.secondsPerPixel;
+  }
+
+  Iterable<MapEntry<WaveTileKey, CutWaveTile>> drawing(double start, double end) {
+    final v = view;
+    if (v != null && contains(start, end)) {
+      if (fallback case final held?) return held;
+      if (missing.isEmpty) {
+        return v.tiles.map((key) => MapEntry(key, ready[key]!));
+      }
+    }
+    // While the initial overview is arriving, include partially covered
+    // levels too. Give current detail first choice for each uncovered span.
+    return ready.entries.where((e) => e.value.end > start && e.value.start < end)
+        .toList()..sort((a, b) {
+          final exactA = a.key.level == v?.level, exactB = b.key.level == v?.level;
+          if (exactA != exactB) return exactA ? -1 : 1;
+          final byLevel = a.key.level.compareTo(b.key.level);
+          return byLevel != 0 ? byLevel : a.key.index.compareTo(b.key.index);
+        });
+  }
+
 }
 
 typedef _Job = ({String id, _ClipTiles clip, WaveTileKey key});
@@ -227,8 +283,12 @@ class CutWaveforms extends ChangeNotifier {
   set animate(bool value) {
     _animate = value;
     if (value || _builds.isEmpty) return;
+    final rows = _builds.values.map((b) => b.row).toSet();
     _builds.clear();
     _ticker?.stop();
+    for (final row in rows) {
+      _rowTicks[row]?.repaint();
+    }
     notifyListeners();
   }
 
@@ -251,36 +311,53 @@ class CutWaveforms extends ChangeNotifier {
   final _timers = <_Job, Timer>{};
   final _lru = <_Job>{};
   final _visible = <String, Set<WaveTileKey>>{};
+  int _cost = 0;
+  static const _budget = 384 * (32 + 2 * 256);
   bool _disposed = false;
 
   bool hasSound(String id) =>
       _clips[id]?.ready.values.any((tile) => tile.channels.isNotEmpty) ?? false;
 
   void want(String id, Object content, CutWaveView view, WaveTileRead fetch,
-      {String? row, bool retryEmpty = false, bool warmOverview = false}) {
+      {String? row, bool retryEmpty = false, bool warmOverview = false, bool navigating = false}) {
     var clip = _clips[id];
     if (clip == null || clip.content != content) {
       final newClip = clip == null;
       _forget(id);
-      clip = _clips[id] = _ClipTiles(content);
+      clip = _clips[id] = _ClipTiles(content, row ?? id);
       if (newClip && _animate && _ticker != null && view.end > view.start) {
         _builds[id] = _ClipBuild(view, row ?? id);
       }
     } else if (_builds[id] case final build? when !build.matches(view)) {
       _builds.remove(id);
     }
+    clip.row = row ?? id;
+    final previous = clip.view;
+    final changed = previous == null || previous.level != view.level ||
+        previous.first != view.first || previous.last != view.last ||
+        previous.start != view.start || previous.end != view.end;
+    clip.view = view;
     final keys = view.tiles.toSet();
+    if (changed) {
+      clip.missing = {for (final key in keys) if (!clip.ready.containsKey(key)) key};
+      clip.fallback = clip.missing.isEmpty ? null : clip.covering(view);
+    }
+    final defer = navigating && clip.fallback != null;
     _visible[id] = keys;
-    _pending.removeWhere((job, _) => job.id == id && !keys.contains(job.key));
+    _pending.removeWhere((job, _) => job.id == id && (defer || !keys.contains(job.key)));
     for (final key in keys) {
       final job = (id: id, clip: clip, key: key);
       _ahead.remove(job);
       if (clip.ready.containsKey(key)) {
         _lru.remove(job);
         _lru.add(job);
-      } else if (!_running.contains(job) && !_timers.containsKey(job)) {
+      } else if (!defer && !_running.contains(job) && !_timers.containsKey(job)) {
         _pending[job] = (view: view, fetch: fetch, retryEmpty: retryEmpty);
       }
+    }
+    if (navigating) {
+      _ahead.removeWhere((job, _) => job.id == id);
+      return;
     }
     if (!warmOverview || keys.isEmpty) return;
     // For ordinary clips fill a low-resolution overview in short reads so a
@@ -313,7 +390,12 @@ class CutWaveforms extends ChangeNotifier {
     _builds.removeWhere((id, _) => !visible.contains(id));
     _rowTicks.removeWhere((_, row) => !row.attached);
     if (_builds.isEmpty) _ticker?.stop();
-    _visible.removeWhere((id, _) => !visible.contains(id));
+    _visible.removeWhere((id, _) {
+      if (visible.contains(id)) return false;
+      _clips[id]?.view = null;
+      _clips[id]?.fallback = null;
+      return true;
+    });
     _ahead.removeWhere((job, _) => !visible.contains(job.id));
     _pending.removeWhere((job, _) => !visible.contains(job.id));
     _clips
@@ -327,19 +409,23 @@ class CutWaveforms extends ChangeNotifier {
     _clips.remove(id);
     _ahead.removeWhere((job, _) => job.id == id);
     _pending.removeWhere((job, _) => job.id == id);
-    _lru.removeWhere((job) => job.id == id);
+    _lru.removeWhere((job) {
+      if (job.id != id) return false;
+      _cost -= job.clip.ready[job.key]!.cost;
+      return true;
+    });
   }
 
   void _trim() {
-    if (_lru.length <= 384) return;
+    if (_cost <= _budget) return;
     for (final job in _lru.toList()) {
       if (_visible[job.id]?.contains(job.key) ?? false) continue;
-      job.clip.ready.remove(job.key);
+      _cost -= job.clip.ready.remove(job.key)!.cost;
       _lru.remove(job);
       if (job.clip.ready.isEmpty && !_visible.containsKey(job.id)) {
         _clips.remove(job.id);
       }
-      if (_lru.length <= 384) break;
+      if (_cost <= _budget) break;
     }
   }
 
@@ -382,8 +468,12 @@ class CutWaveforms extends ChangeNotifier {
       if (_warming == job && read.view.duration <= 32 * _tileSpan(_overviewLevel)) {
         job.clip.overview.add(job.key);
       }
-      job.clip.ready[job.key] =
-          CutWaveTile(start, end, data, samples: job.key.level == 0);
+      final tile = CutWaveTile(start, end, data, samples: job.key.level == 0);
+      job.clip.ready[job.key] = tile;
+      job.clip.levels.add(job.key.level);
+      _cost += tile.cost;
+      final current = job.clip.missing.remove(job.key);
+      if (job.clip.missing.isEmpty) job.clip.fallback = null;
       _lru.add(job);
       _trim();
       final build = _builds[job.id];
@@ -397,15 +487,15 @@ class CutWaveforms extends ChangeNotifier {
           _ticker!.start();
         }
       }
-      final visible = _visible[job.id];
-      if (visible != null && visible.any((key) {
-        final span = _tileSpan(key.level);
-        return start < (key.index + 1) * span && end > key.index * span;
-      })) {
+      final view = job.clip.view;
+      if (view != null && job.clip.fallback == null &&
+          (current || (job.clip.missing.isNotEmpty && start < view.end && end > view.start))) {
+        _rowTicks[job.clip.row]?.repaint();
         notifyListeners();
       }
     } catch (_) {
-      if (identical(_clips[job.id], job.clip) && _builds.remove(job.id) != null) {
+      if (!_disposed && identical(_clips[job.id], job.clip) && _builds.remove(job.id) != null) {
+        _rowTicks[job.clip.row]?.repaint();
         notifyListeners();
       }
       // A relink or a later viewport request can retry a failed read.
@@ -429,17 +519,10 @@ class CutWaveforms extends ChangeNotifier {
     }
     final start = (left - box.left) * secondsPerPixel + slip;
     final end = (right - box.left) * secondsPerPixel + slip;
-    final visible = clip.ready.entries
-        .where((e) => e.value.end > start && e.value.start < end)
-        .toList();
-    final wanted = _visible[id];
+    final visible = clip.drawing(start, end);
+    final singleLevel = clip.levels.length == 1 || (clip.contains(start, end) &&
+        (clip.fallback != null || clip.missing.isEmpty));
     final build = _builds[id];
-    visible.sort((a, b) {
-      final exactA = wanted?.contains(a.key) ?? false;
-      final exactB = wanted?.contains(b.key) ?? false;
-      if (exactA != exactB) return exactA ? -1 : 1;
-      return a.key.level.compareTo(b.key.level);
-    });
     final gain = math.pow(10, gainDb / 80).toDouble();
     var gaps = [(start, end)];
     final outline = Paint()..color = ink.withValues(alpha: 0.65);
@@ -457,8 +540,10 @@ class CutWaveforms extends ChangeNotifier {
           remaining.add((lo, hi));
           continue;
         }
-        if (a > lo) remaining.add((lo, a));
-        if (b < hi) remaining.add((b, hi));
+        if (!singleLevel) {
+          if (a > lo) remaining.add((lo, a));
+          if (b < hi) remaining.add((b, hi));
+        }
         double x(double t) => box.left + (t - slip) / secondsPerPixel;
         // A picture strip often has fewer than ten pixels per channel. Let
         // both sides draw into one envelope there, preserving a peak on either.
@@ -509,8 +594,10 @@ class CutWaveforms extends ChangeNotifier {
           canvas.restore();
         }
       }
-      gaps = remaining;
-      if (gaps.isEmpty) break;
+      if (!singleLevel) {
+        gaps = remaining;
+        if (gaps.isEmpty) break;
+      }
     }
   }
 

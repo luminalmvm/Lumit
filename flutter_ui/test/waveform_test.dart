@@ -142,6 +142,49 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('a finished five-hour overview stays ready through zoom and detail reads', (tester) async {
+    const duration = 18900.0;
+    final cache = CutWaveforms();
+    addTearDown(cache.dispose);
+    final counts = <int>[];
+    var rowPaints = 0, otherPaints = 0;
+    cache.animationFor('audio').addListener(() => rowPaints++);
+    cache.animationFor('other').addListener(() => otherPaints++);
+    Future<void> visit(double span, {bool moving = false}) async {
+      var reads = 0;
+      cache.want('audio', 'source', CutWaveView(0, span, span / 1400, duration),
+          (a, b, n) async {
+        reads++;
+        return peaks(start: a, end: b, bands: 1, values: loud(n));
+      }, navigating: moving);
+      cache.keep({'audio'});
+      await tester.pump();
+      counts.add(reads);
+    }
+
+    await visit(duration);
+    expect(counts.last, greaterThan(200));
+    rowPaints = 0;
+    await visit(duration / 2, moving: true);
+    expect(counts.last, 0);
+    final canvas = _RecordingCanvas();
+    cache.paint(canvas, 'audio', const Rect.fromLTWH(0, 0, 2800, 40),
+        0, 1400, duration / 2800, 0, 0, const Color(0xffffffff));
+    expect(canvas.paths, greaterThan(0));
+    await visit(duration / 2);
+    expect(counts.last, greaterThan(0));
+    expect(rowPaints, 1);
+    await visit(duration / 4);
+    await visit(duration / 8);
+    rowPaints = 0;
+    await visit(duration);
+    expect(counts.last, 0);
+    await visit(duration / 2);
+    expect(counts.last, 0);
+    expect(rowPaints, 0);
+    expect(otherPaints, 0);
+  });
+
   testWidgets('a busy lane skips superseded scroll positions', (tester) async {
     final reads = WaveformReads();
     final pending = Completer<int>();
