@@ -863,8 +863,19 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       ? delayScale(selectorAt(widget.animator, widget.selector), widget.comp)
       : 1;
 
+  void _live(double stored) => showLiveSelector(
+      widget.layer,
+      widget.index,
+      widget.selector,
+      selectorAt(
+          animatorWithScalar(
+              widget.animator, widget.value, BridgeScalar.static_(stored),
+              selector: widget.selector),
+          widget.selector));
+
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
+    liveSelector.value = null;
     try {
       writeTextAnimatorScalar(
         layer: widget.layer,
@@ -962,9 +973,15 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
         resetTo: textAnimatorDefault(widget.value) * _scale,
         decimals: 1,
         onChanged: _commitStatic,
-        onChangeLive: (v) => setState(() => _staged = v.toDouble()),
+        onChangeLive: (v) {
+          setState(() => _staged = v.toDouble());
+          _live(v.toDouble() / _scale);
+        },
         onChangeEnd: _commitStatic,
-        onDragCancel: () => setState(() => _staged = null),
+        onDragCancel: () {
+          setState(() => _staged = null);
+          liveSelector.value = null;
+        },
       );
     }
     return PlayheadKeyedField(
@@ -975,6 +992,8 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       max: 100000,
       resetTo: textAnimatorDefault(widget.value),
       onWrite: _write,
+      onLive: _live,
+      onEnd: () => liveSelector.value = null,
     );
   }
 }
@@ -1730,6 +1749,7 @@ class AnimatorSettingRow extends StatelessWidget {
   Widget _control(BuildContext context) => animatorSettingControl(
         context,
         layer: layer,
+        index: index,
         s: selectorAt(animator, selector),
         k: selector,
         setting: setting,

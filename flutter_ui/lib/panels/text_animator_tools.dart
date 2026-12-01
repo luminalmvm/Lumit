@@ -388,6 +388,7 @@ bool selectorItemIdle(BridgeRangeSelector s, SelectorItem item) {
 Widget animatorSettingControl(
   BuildContext context, {
   required LayerReference layer,
+  required int index,
   required BridgeRangeSelector s,
   required int k,
   required AnimatorSetting setting,
@@ -474,7 +475,7 @@ Widget animatorSettingControl(
             ),
           ),
           const SizedBox(width: 4),
-          SelectorCurvePreview(selector: s),
+          SelectorCurvePreview(selector: s, layer: layer, index: index, k: k),
         ],
       ),
     AnimatorSetting.randomize =>
@@ -582,23 +583,41 @@ void toggleAdvanced(String key) {
 /// keys) along. Drawn at the playhead for a Range, whose window moves.
 class SelectorCurvePreview extends StatelessWidget {
   final BridgeRangeSelector selector;
-  const SelectorCurvePreview({super.key, required this.selector});
+  final LayerReference? layer;
+  final int index;
+  final int k;
+  const SelectorCurvePreview({
+    super.key,
+    required this.selector,
+    this.layer,
+    this.index = 0,
+    this.k = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final t = ThemeScope.of(context).theme;
-    return ValueListenableBuilder<int>(
-      valueListenable: ui.playheadFrame,
-      builder: (context, frame, _) {
+    final layer = this.layer;
+    return ListenableBuilder(
+      listenable: Listenable.merge([ui.playheadFrame, liveSelector]),
+      builder: (context, _) {
         final comp = ui.selectedComp;
         final seconds = comp == null
             ? 0.0
-            : rationalSeconds(comp.timeOfFrame(frame: frame));
+            : rationalSeconds(
+                comp.timeOfFrame(frame: ui.playheadFrame.value));
+        final live = liveSelector.value;
+        final s = live != null &&
+                live.layer == layer?.internallayerId &&
+                live.index == index &&
+                live.k == k
+            ? live.selector
+            : selector;
         return CustomPaint(
           size: const Size(36, 16),
           painter: _CurvePainter(
-            weights: selectorPreviewWeights(selector, seconds),
+            weights: selectorPreviewWeights(s, seconds),
             ink: t.textSecondary,
             ground: t.hairline,
           ),

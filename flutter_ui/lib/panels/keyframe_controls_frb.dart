@@ -319,6 +319,8 @@ class PlayheadKeyedField extends StatelessWidget {
   final double? resetTo;
 
   final ValueChanged<BridgeScalar> onWrite;
+  final ValueChanged<double>? onLive;
+  final VoidCallback? onEnd;
 
   const PlayheadKeyedField({
     super.key,
@@ -328,6 +330,8 @@ class PlayheadKeyedField extends StatelessWidget {
     required this.min,
     required this.max,
     required this.onWrite,
+    this.onLive,
+    this.onEnd,
     this.decimals = 1,
     this.suffix,
     this.resetTo,
@@ -345,6 +349,8 @@ class PlayheadKeyedField extends StatelessWidget {
           decimals: decimals,
           suffix: suffix,
           resetTo: resetTo,
+          onLive: onLive,
+          onEnd: onEnd,
           onCommit: (v) => onWrite(scalarWithValueAt(scalar, v, comp, frame)),
         ),
       );
