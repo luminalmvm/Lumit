@@ -149,6 +149,33 @@ A `splash.png` in Lumit's settings folder, `%APPDATA%\lumit` on Windows and
 `~/.config/lumit` on macOS and Linux, replaces the picture on the start-up splash. The
 splash is 640 by 500.
 
+### What each Motion level plays
+
+**Motion** is under **Interface**. Studio's motion is quicker and has no spring. Lantern's
+lands a little past its mark and comes back.
+
+| Motion | Full | Minimal | None |
+| --- | --- | --- | --- |
+| A digit changing while a number is dragged | The new digit rises in and the old one leaves, upwards for a rising number and downwards for a falling one. A digit that is spinning is drawn plainly | Changes at once | Changes at once |
+| A menu or dropdown opening | Grows from the corner it opened at | A 50 ms fade | Appears at once |
+| A menu or dropdown closing | Fades back towards its corner | Goes at once | Goes at once |
+| A dialogue opening | Fades and grows into place | A 50 ms fade | Appears at once |
+| A dialogue closing | Fades and shrinks, with the dimming behind it | Goes at once | Goes at once |
+| A tooltip | Fades in after half a second, slides to the next control while the pointer moves along a bar, and goes at once | Appears and goes at once | Appears and goes at once |
+| The chip in a segmented switch and on the workspace names | Slides to the new choice | Moves in 50 ms | Moves at once |
+| A tick box being ticked | The tick is drawn | Ticked at once | Ticked at once |
+| A switch | The knob travels | The knob moves in 50 ms | Moves at once |
+| A layer switch changing its icon | The icons cross-fade and scale | A 50 ms fade | Changes at once |
+| A number that cannot be read | The field shakes and its edge turns red | The edge turns red | The edge turns red |
+| A notice of a finished job, and a finished export in the status bar | A disc pops and its tick is drawn | The mark is there at once | The mark is there at once |
+| A progress bar while work runs | A highlight crosses the fill | No highlight | No highlight |
+| A twirl | The triangle turns and the rows under it rise in | The triangle turns in 50 ms | Changes at once |
+| Reordering layers | The layer is carried and the rows it passes step aside | A line marks the place | A line marks the place |
+| Hover | Fades in, and out more slowly | A 50 ms fade | Lights at once |
+
+The cache meters, the timecode, and values that change during playback do not animate at
+any level.
+
 ### The theme editor
 
 **Customise…** lists every colour of the theme in use, in groups: surfaces, text, lines,
