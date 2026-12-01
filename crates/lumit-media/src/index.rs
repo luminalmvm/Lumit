@@ -1,3 +1,6 @@
+#[cfg(not(target_arch = "wasm32"))]
+mod mov;
+
 use crate::sequence::MediaSource;
 use crate::{Fingerprint, MediaError};
 #[cfg(not(target_arch = "wasm32"))]
@@ -136,8 +139,8 @@ pub(crate) fn load_or_build_with(
     Ok(index)
 }
 
-/// Scan every packet of the primary video stream (no decoding) and build the
-/// index. Seconds for an hour of 4K — run on a background thread. Prefer
+/// Index the primary video stream from its container table when available,
+/// otherwise by scanning packets without decoding. Seconds for an hour of 4K — run on a background thread. Prefer
 /// [`load_or_build_index`], which pays this cost once per file rather than once
 /// per session.
 pub fn build_frame_index(src: impl Into<MediaSource>) -> Result<FrameIndex, MediaError> {
@@ -241,30 +244,10 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
         });
     }
 
-    let mut entries = Vec::new();
-    while let Some(packet) = input.read_packet()? {
-        if packet.stream_index != stream_index {
-            continue;
-        }
-        // A packet the file marks to be decoded and thrown away, as one past
-        // the end of an MP4's edit is, never comes back from the decoder as a
-        // frame. Counting it promises a frame that asking for can only fail.
-        if packet.flags & ffi::AV_PKT_FLAG_DISCARD as i32 != 0 {
-            continue;
-        }
-        let pts = if packet.pts != ffi::AV_NOPTS_VALUE {
-            packet.pts
-        } else {
-            packet.dts
-        };
-        if pts == ffi::AV_NOPTS_VALUE {
-            continue;
-        }
-        entries.push(IndexEntry {
-            pts,
-            keyframe: packet.flags & ffi::AV_PKT_FLAG_KEY as i32 != 0,
-        });
-    }
+    let mut entries = match mov::entries(&input, stream_index, src.on_disk()) {
+        Some(entries) => entries,
+        None => packet_entries(&mut input, stream_index)?,
+    };
     entries.sort_by_key(|e| e.pts);
     entries.dedup_by_key(|e| e.pts);
 
@@ -302,6 +285,38 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
         fingerprint,
         interpret: src.interpret,
     })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn packet_entries(
+    input: &mut rsmpeg::avformat::AVFormatContextInput,
+    stream_index: i32,
+) -> Result<Vec<IndexEntry>, MediaError> {
+    let mut entries = Vec::new();
+    while let Some(packet) = input.read_packet()? {
+        if packet.stream_index != stream_index {
+            continue;
+        }
+        // A packet the file marks to be decoded and thrown away, as one past
+        // the end of an MP4's edit is, never comes back from the decoder as a
+        // frame. Counting it promises a frame that asking for can only fail.
+        if packet.flags & ffi::AV_PKT_FLAG_DISCARD as i32 != 0 {
+            continue;
+        }
+        let pts = if packet.pts != ffi::AV_NOPTS_VALUE {
+            packet.pts
+        } else {
+            packet.dts
+        };
+        if pts == ffi::AV_NOPTS_VALUE {
+            continue;
+        }
+        entries.push(IndexEntry {
+            pts,
+            keyframe: packet.flags & ffi::AV_PKT_FLAG_KEY as i32 != 0,
+        });
+    }
+    Ok(entries)
 }
 
 /// `entries` laid out at a constant `rate`: for each frame of that rate, the
