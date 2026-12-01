@@ -363,7 +363,7 @@ void main() {
     bool hasWave() => tester.widgetList<CustomPaint>(find.byType(CustomPaint))
         .map((paint) => paint.painter)
         .whereType<CutTrackPainter>()
-        .any((painter) => painter.track.id == id && painter.clipWaveforms.hasSound(id));
+        .any((painter) => painter.track.id == id && painter.sourceWaves.hasSound(id));
     await settleFrb(tester, until: hasWave);
     expect(hasWave(), isTrue);
   });

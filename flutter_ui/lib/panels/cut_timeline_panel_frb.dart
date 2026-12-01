@@ -15,7 +15,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show mapEquals, setEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, mapEquals, setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
@@ -94,11 +94,11 @@ import 'cut_timeline_lane.dart';
 import 'cut_timeline_tracks.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
 import 'cut_track_mix.dart';
-import 'cut_waveforms.dart';
+import 'source_waveform.dart';
 import 'waveform_reveal.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
-    show envelopeStretchedOnto, keysOf, rationalSeconds;
+    show envelopeStretchedOnto, evaluateScalar, keysOf, rationalSeconds;
 import 'layer_fold_frb.dart' show asOneUndoStep, timeOfSubframe;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
@@ -323,7 +323,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final _thumbQueue = <String, Future<void> Function()>{};
   final _readingThumbs = <String>{};
   Set<String> _wantedThumbs = {};
-  late final CutWaveforms _clipWaveforms = CutWaveforms(vsync: this);
+  late final SourceWaveViews _sourceWaves = SourceWaveViews(
+    SourceWaveStore.of(_ui!), this);
   bool _waveMotion = false;
   final ValueNotifier<int> _pictures = ValueNotifier<int>(0);
   bool _refreshQueued = false;
@@ -413,8 +414,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   void _syncWaveMotion() {
     final playing = _ui?.playing.value ?? false;
-    _clipWaveforms.playing = playing;
-    _clipWaveforms.animate = _waveMotion;
+    _sourceWaves.paused = playing;
+    _sourceWaves.animate = _waveMotion && !playing;
   }
 
   @override
@@ -439,7 +440,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _releaseKeys();
     _settle.dispose();
     _thumbQueue.clear();
-    _clipWaveforms.dispose();
+    _sourceWaves.dispose();
     _rename?.dispose();
     _edge.dispose();
     _dropOn.dispose();
@@ -1615,6 +1616,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
   }
 
+  final _paths = <FootageReference, String>{};
+  int? _mediaRevision;
+  Object _waveKey(FootageReference footage, List<int> streams) => (
+        footage,
+        _paths.putIfAbsent(footage, footage.filePath),
+        streams.join(',')
+      );
+
   void _refreshPictures() {
     final ui = _ui;
     if (ui == null || _trackHeight <= 0 || _laneViewport <= 0) return;
@@ -1632,6 +1641,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final secondsPerPixel = 1 / (axis.perFrame * fps);
     final clipsInView = <String>{};
     final mediaRevision = context.read<LumitState>().itemsRevision;
+    if (_mediaRevision != mediaRevision) {
+      _paths.clear();
+      _mediaRevision = mediaRevision;
+    }
     final film = <String>{};
     for (var i = first; i < last; i++) {
       final track = _tracks[i];
@@ -1640,20 +1653,51 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (comp == null) continue;
         final info = track.entry.info;
         final start = track.bus ? 0.0 : info.inFrame.toDouble() / fps;
-        final end = track.bus ? comp.durationFrames() / fps : info.outFrame.toDouble() / fps;
+        final end = track.bus
+            ? comp.durationFrames() / fps
+            : info.outFrame.toDouble() / fps;
         final a = max(0.0, axis.frameAtExact(viewLeft) / fps - start);
         final b = min(end - start, axis.frameAtExact(viewRight) / fps - start);
         if (b <= a) continue;
         clipsInView.add(track.id);
-        final offset = track.bus ? 0.0 : start - rationalSeconds(info.span.startOffset);
-        _clipWaveforms.want(track.id, (comp.internalid, ui.model.heldRevision, offset),
-            CutWaveView(a, b, secondsPerPixel, end - start),
-            (lo, hi, count) => track.bus
-                ? busMixPeaks(comp, track.entry.layer.internallayerId,
-                    startSeconds: lo, endSeconds: hi, buckets: count)
-                : track.entry.layer.audioPeaks(startSeconds: offset + lo,
-                    endSeconds: offset + hi, buckets: count, multiwave: false),
-            navigating: _zoomMotion.moving || _zoomAnchorHeld, retryEmpty: track.bus);
+        final offset =
+            track.bus ? 0.0 : start - rationalSeconds(info.span.startOffset);
+        if (info.source case ItemReference_Footage(:final field0)
+            when !kIsWeb && !track.bus && info.retime == null) {
+          final streams = info.waveformStreams ?? const <int>[];
+          _sourceWaves.want(
+              track.id,
+              track.id,
+              _waveKey(field0, streams),
+              (t) => offset + t,
+              a,
+              b,
+              secondsPerPixel,
+              (p, s) =>
+                  field0.waveformPage(page: p, samples: s, streams: streams));
+          continue;
+        }
+        _sourceWaves.want(
+            track.id,
+            track.id,
+            (comp.internalid, track.id, ui.model.heldRevision, offset),
+            (t) => t,
+            a,
+            b,
+            secondsPerPixel,
+            (page, samples) => mappedWavePage(
+                page,
+                samples,
+                end - start,
+                (lo, hi, n) => track.bus
+                    ? busMixPeaks(comp, track.entry.layer.internallayerId,
+                        startSeconds: lo, endSeconds: hi, buckets: n)
+                    : track.entry.layer.audioPeaks(
+                        startSeconds: offset + lo,
+                        endSeconds: offset + hi,
+                        buckets: n,
+                        multiwave: false)),
+            retryEmpty: track.bus);
         continue;
       }
       final (lo, hi) = track.window(from, to);
@@ -1672,11 +1716,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           if (!heard) continue;
         }
         final sound = track.sound || _soundOnPicture.contains(id);
-        final (left, width) = cutClipBox(
-          axis,
-          sound ? clip.startExact : clip.startFrame.toInt(),
-          sound ? clip.endExact : clip.endFrame.toInt(),
-        );
+        final drag = _drag.value;
+        final span = cutDraggedSpan(clip, drag,
+            locked: track.entry.info.switches.locked);
+        final (left, width) =
+            cutPreviewBox(axis, clip, span, drag, sound: sound);
+        final slip = cutSourceShift(clip, drag) / fps;
         final a = max(left, viewLeft);
         final b = min(left + width, viewRight);
         if (b - a < 1) continue;
@@ -1684,23 +1729,66 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (duration <= 0) continue;
         clipsInView.add(id);
         final origin = rationalSeconds(clip.placeStart);
-        _clipWaveforms.want(
-          id,
-          (ui.selectedComp?.internalid, mediaRevision, clip.source, origin, clip.sourceIn, clip.sourceOut, clip.placeDuration,
-              clip.retime, clip.angle, clip.waveformStreams?.join(',')),
-          CutWaveView((a - left) * secondsPerPixel, (b - left) * secondsPerPixel,
-              secondsPerPixel, duration),
-          (start, end, buckets) => track.entry.layer.clipAudioPeaks(
-            clip: clip.id, startSeconds: origin + start, endSeconds: origin + end,
-            buckets: buckets, multiwave: false, stereo: true,
-          ),
-          row: track.id,
-          warmOverview: true,
-          navigating: _zoomMotion.moving || _zoomAnchorHeld,
-        );
+        if (!kIsWeb && !clip.sourceIsComp && !clip.sourceIsSolid) {
+          final footage = FootageReference(
+              internalproject: track.entry.layer.internalprojectId,
+              internalid: clip.source);
+          final streams = clip.waveformStreams ?? const <int>[];
+          final srcIn = rationalSeconds(clip.sourceIn),
+              srcOut = rationalSeconds(clip.sourceOut);
+          double sourceTime(double t) => clip.retimed
+              ? evaluateScalar(clip.retime, t)
+                  .clamp(min(srcIn, srcOut), max(srcIn, srcOut))
+              : srcIn + t;
+          _sourceWaves.want(
+              id,
+              track.id,
+              _waveKey(footage, streams),
+              sourceTime,
+              (a - left) * secondsPerPixel + slip,
+              (b - left) * secondsPerPixel + slip,
+              secondsPerPixel,
+              (p, s) =>
+                  footage.waveformPage(page: p, samples: s, streams: streams),
+              mapping: clip.retimed ? clip.retime : srcIn,
+              warm: (srcIn, srcOut),
+              turns: clip.retimed
+                  ? keysOf(clip.retime).map((k) => rationalSeconds(k.time))
+                  : const []);
+          continue;
+        }
+        _sourceWaves.want(
+            id,
+            track.id,
+            (
+              compId: ui.selectedComp?.internalid,
+              source: clip.source,
+              id: id,
+              map: clip.retime,
+              duration: duration,
+              trim: clip.sourceIn,
+              angle: clip.angle,
+              streams: clip.waveformStreams?.join(','),
+              revision: mediaRevision
+            ),
+            (t) => t,
+            (a - left) * secondsPerPixel + slip,
+            (b - left) * secondsPerPixel + slip,
+            secondsPerPixel,
+            (p, s) => mappedWavePage(
+                p,
+                s,
+                duration,
+                (lo, hi, n) => track.entry.layer.clipAudioPeaks(
+                    clip: clip.id,
+                    startSeconds: origin + lo,
+                    endSeconds: origin + hi,
+                    buckets: n,
+                    multiwave: false,
+                    stereo: true)));
       }
     }
-    _clipWaveforms.keep(clipsInView);
+    _sourceWaves.keep(clipsInView);
     _wantedThumbs = film;
     _thumbQueue.removeWhere((key, _) => !film.contains(key));
     // Keep recently seen film frames when panning back across an edit.
@@ -2367,6 +2455,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final was = _drag.value;
     if (was == null || !_sameDrag(was, drag)) {
       _drag.value = drag;
+      if (held.fade == null) _queueRefresh();
       if (held.fade == null &&
           !held.stretch &&
           held.clip != null &&
@@ -5058,7 +5147,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       hover: _hover,
                                       overClip: _overClip,
                                       thumbs: _thumbs,
-                                      clipWaveforms: _clipWaveforms,
+                                      sourceWaves: _sourceWaves,
                                       soundOnPicture: _soundOnPicture,
                                       compGlyph: _compGlyph,
                                       nameOf: _nameOf,
@@ -5084,7 +5173,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       ),
                                       radius: clipRadius(t),
                                       repaint: Listenable.merge([
-                                        repaint, _clipWaveforms.animationFor(_tracks[i].id),
+                                        repaint, _sourceWaves.animationFor(_tracks[i].id),
                                       ]),
                                     ),
                                   ),

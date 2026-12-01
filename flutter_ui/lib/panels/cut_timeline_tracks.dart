@@ -468,6 +468,40 @@ int cutRippleOf(CutDrag? drag) {
   };
 }
 
+/// Source time consumed at the head of the preview. This also handles the
+/// other clip at a rolling edit and the neighbours of a sliding clip.
+int cutSourceShift(BridgeClip clip, CutDrag? drag) {
+  if (drag == null || drag.fade != null) return 0;
+  final id = clip.id.toString();
+  if (drag.others[id] case (final head, _)) return head;
+  if (!drag.clips.contains(id)) return 0;
+  if (drag.tool == CutTool.roll) {
+    return clip.startFrame == drag.editPoint ? drag.shift : 0;
+  }
+  if (drag.tool == CutTool.slip || drag.grab == BarGrab.trimIn) {
+    return drag.shift;
+  }
+  return 0;
+}
+
+/// A clip's box for its dragged [span]. A sound clip may sit between two
+/// frames, so its box is drawn where it is to the part of a frame, and a
+/// move with Frames off carries the part of a frame the pointer has gone.
+(double, double) cutPreviewBox(TimelineAxis axis, BridgeClip clip, (int, int) span, CutDrag? held,
+    {required bool sound}) {
+  if (!sound) return cutClipBox(axis, span.$1, span.$2);
+  var start = span.$1 + (clip.startExact - clip.startFrame.toInt());
+  var end = span.$2 + (clip.endExact - clip.endFrame.toInt());
+  if (held != null &&
+      held.sub != 0 &&
+      held.grab == BarGrab.move &&
+      held.clips.contains(clip.id.toString())) {
+    start += held.sub;
+    end += held.sub;
+  }
+  return cutClipBox(axis, start, end);
+}
+
 /// Where a clip's box stands while [drag] is on: its own frames shifted by
 /// what the gesture has done to them. A roll moves the edges of its two
 /// clips, and their links, that stand on the edit point; a slip and a fade

@@ -31,7 +31,7 @@ import 'timeline_extras_frb.dart'
         clipFillSelectedAlpha;
 import 'audio_timeline_clips_frb.dart'
     show audioClipGainY, audioClipHeader, clipGainWords, clipHolds;
-import 'cut_waveforms.dart';
+import 'source_waveform.dart';
 
 const double cutClipInset = 2;
 
@@ -95,7 +95,7 @@ class CutTrackPainter extends CustomPainter {
   /// a picked clip. Null over no clip.
   final ValueListenable<String?> overClip;
   final Map<String, ui.Image?> thumbs;
-  final CutWaveforms clipWaveforms;
+  final SourceWaveViews sourceWaves;
 
   /// The clips on picture tracks that play something with no picture, by
   /// id. They draw as sound clips do.
@@ -135,7 +135,7 @@ class CutTrackPainter extends CustomPainter {
     required this.hover,
     required this.overClip,
     required this.thumbs,
-    required this.clipWaveforms,
+    required this.sourceWaves,
     required this.soundOnPicture,
     required this.compGlyph,
     required this.nameOf,
@@ -227,7 +227,7 @@ class CutTrackPainter extends CustomPainter {
           final clip = track.clips[i];
           if (!held.clips.contains(clip.id.toString())) continue;
           final sound = _isSound(track, clip);
-          final (left, width) = _boxOf(
+          final (left, width) = cutPreviewBox(axis,
               clip, (clip.startFrame.toInt(), clip.endFrame.toInt()), null,
               sound: sound);
           if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
@@ -254,7 +254,7 @@ class CutTrackPainter extends CustomPainter {
         final span = spans[i - lo];
         if (span == null) continue;
         final sound = _isSound(track, clip);
-        final (left, width) = _boxOf(clip, span, held, sound: sound);
+        final (left, width) = cutPreviewBox(axis, clip, span, held, sound: sound);
         if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
         final box = Rect.fromLTWH(
             left, cutClipInset, width, size.height - cutClipInset * 2);
@@ -345,7 +345,7 @@ class CutTrackPainter extends CustomPainter {
       if (!held.clips.contains(clip.id.toString())) continue;
       final sound = _isSound(other, clip);
       final (left, width) =
-          _boxOf(clip, cutDraggedSpan(clip, held), held, sound: sound);
+          cutPreviewBox(axis, clip, cutDraggedSpan(clip, held), held, sound: sound);
       if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
       final box = Rect.fromLTWH(
           left, cutClipInset, width, size.height - cutClipInset * 2);
@@ -358,24 +358,6 @@ class CutTrackPainter extends CustomPainter {
   /// and one that plays no picture on a picture track.
   bool _isSound(CutTrack on, BridgeClip clip) =>
       on.sound || soundOnPicture.contains(clip.id.toString());
-
-  /// A clip's box for its dragged [span]. A sound clip may sit between two
-  /// frames, so its box is drawn where it is to the part of a frame, and a
-  /// move with Frames off carries the part of a frame the pointer has gone.
-  (double, double) _boxOf(BridgeClip clip, (int, int) span, CutDrag? held,
-      {required bool sound}) {
-    if (!sound) return cutClipBox(axis, span.$1, span.$2);
-    var start = span.$1 + (clip.startExact - clip.startFrame.toInt());
-    var end = span.$2 + (clip.endExact - clip.endFrame.toInt());
-    if (held != null &&
-        held.sub != 0 &&
-        held.grab == BarGrab.move &&
-        held.clips.contains(clip.id.toString())) {
-      start += held.sub;
-      end += held.sub;
-    }
-    return cutClipBox(axis, start, end);
-  }
 
   /// The fades at the ends nothing overlaps, drawn as the Audio timeline
   /// draws a fade: the ramp the clip follows to transparent or to silence,
@@ -831,7 +813,7 @@ class CutTrackPainter extends CustomPainter {
     if (!track.entry.info.switches.audible || !clip.audible) {
       return 0;
     }
-    if (!clipWaveforms.hasSound(clip.id.toString())) return 0;
+    if (!sourceWaves.hasSound(clip.id.toString())) return 0;
     if (box.height < audioClipHeader * 2) return 0;
     return (box.height * 0.4).roundToDouble();
   }
@@ -982,23 +964,11 @@ class CutTrackPainter extends CustomPainter {
     }
   }
 
-  /// The clip's own sound across its box. The peaks are bucketed on the
-  /// clip's placed clock, which starts at its place start, so a slid clip
-  /// carries its wave along with nothing refetched.
   void _wave(
       Canvas canvas, BridgeClip clip, Rect box, CutDrag? held, Color label,
       {bool header = true}) {
     if (clipHolds(clip)) return;
     if (axis.perFrame <= 0 || fps <= 0) return;
-    // A head being trimmed moves the box over a wave that stays put, and a
-    // slip moves the wave under a box that stays put.
-    final mine = held != null && held.clips.contains(clip.id.toString());
-    final trimIn = mine &&
-        held.grab == BarGrab.trimIn &&
-        held.tool != CutTool.slip &&
-        held.fade == null;
-    final slip = mine && held.tool == CutTool.slip;
-    final offset = trimIn || slip ? held.shift / fps : 0.0;
     // Drawn at the clip's own gain and the layer's, so a clip turned down
     // looks quieter. The line in hand counts before it is let go.
     final live = gain.value;
@@ -1006,7 +976,7 @@ class CutTrackPainter extends CustomPainter {
         ? live.db
         : clip.gainDb;
     _drawWave(canvas, clip.id.toString(), box, label,
-        slip: offset, header: header, gainDb: db + track.entry.info.audioGainDb);
+        slip: cutSourceShift(clip, held) / fps, header: header, gainDb: db + track.entry.info.audioGainDb);
   }
 
   void _drawWave(Canvas canvas, String id, Rect box, Color label,
@@ -1016,7 +986,7 @@ class CutTrackPainter extends CustomPainter {
         box.right, box.bottom - 1);
     final viewport = hScroll.hasClients ? hScroll.offset : 0.0;
     final right = hScroll.hasClients ? viewport + hScroll.position.viewportDimension : box.right;
-    clipWaveforms.paint(canvas, id, area, max(box.left + 1, viewport),
+    sourceWaves.paint(canvas, id, area, max(box.left + 1, viewport),
         min(box.right - 1, right), 1 / (axis.perFrame * fps), slip, gainDb,
         Color.lerp(label, colours.lift, 0.78)!);
   }
