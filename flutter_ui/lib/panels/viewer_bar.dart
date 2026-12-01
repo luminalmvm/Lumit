@@ -1,6 +1,4 @@
 
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -518,7 +516,7 @@ List<Widget> viewerTransportMarks(
   final play = viewerBarMark(
     key: const ValueKey('viewer-play'),
     icon: playing ? LumitIcon.pause : LumitIcon.play,
-    colour: playFilled ? t.surface0 : t.textPrimary,
+    colour: t.textPrimary,
     onPressed: onPlayPause,
     tip: playing ? l10n.tipTransportPause : l10n.tipTransportPlay,
     action: 'playback.toggle',
@@ -553,9 +551,8 @@ List<Widget> viewerTransportMarks(
         margin: EdgeInsets.all(t.tokens.pillInset),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: t.accent,
-          borderRadius: BorderRadius.circular(
-              math.max(0, t.tokens.actionRadius - t.tokens.pillInset)),
+          color: t.m.press,
+          borderRadius: BorderRadius.circular(t.m.rAction),
         ),
         child: play,
       )
@@ -589,10 +586,7 @@ List<Widget> viewerTransportMarks(
         key: const ValueKey('viewer-transport-pill'),
         height: viewerTransportPillHeight,
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: BoxDecoration(
-          color: t.surface3,
-          borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-        ),
+        decoration: t.m.currentMarkBox(),
         child: Row(mainAxisSize: MainAxisSize.min, children: buttons),
       )
     else
@@ -1133,7 +1127,9 @@ class _ViewPicker extends StatelessWidget {
                   LumitIcon.cube3d,
                   size: viewerBarIconSize,
                   color:
-                      view == ViewerView.activeCamera ? t.textMuted : t.accent,
+                      view == ViewerView.activeCamera
+                          ? t.textMuted
+                          : t.textPrimary,
                 ),
               ),
             ),

@@ -165,7 +165,7 @@ class ViewerDeck extends StatelessWidget {
                     key: const ValueKey('viewer-shown-size'),
                     icon: LumitIcon.footage,
                     colour: ui.workspace.performance.decodeAtShownSize
-                        ? t.accent
+                        ? t.textPrimary
                         : t.textMuted,
                     onPressed: () => ui.setDecodeAtShownSize(
                         !ui.workspace.performance.decodeAtShownSize),
@@ -175,7 +175,7 @@ class ViewerDeck extends StatelessWidget {
                     key: const ValueKey('viewer-wireframe-drags'),
                     icon: LumitIcon.wireframe,
                     colour: ui.workspace.performance.wireframeDrags
-                        ? t.accent
+                        ? t.textPrimary
                         : t.textMuted,
                     onPressed: () => ui.setWireframeWhileDragging(
                         !ui.workspace.performance.wireframeDrags),

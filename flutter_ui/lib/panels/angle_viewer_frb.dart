@@ -680,7 +680,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-                boxShadow: t.tokens.cardShadow,
+                boxShadow: t.m.cardShadow,
               ),
               clipBehavior: Clip.antiAlias,
               child: picture,

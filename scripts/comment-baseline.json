@@ -1924,7 +1924,7 @@
   "flutter_ui/lib/panels/viewer_snap.dart": 54,
   "flutter_ui/lib/panels/viewer_stabilise.dart": 46,
   "flutter_ui/lib/panels/viewer_stage.dart": 515,
-  "flutter_ui/lib/panels/viewer_strips.dart": 151,
+  "flutter_ui/lib/panels/viewer_strips.dart": 147,
   "flutter_ui/lib/panels/viewer_texture_controller.dart": 122,
   "flutter_ui/lib/panels/viewer_tool_cursor.dart": 141,
   "flutter_ui/lib/panels/viewer_track.dart": 77,

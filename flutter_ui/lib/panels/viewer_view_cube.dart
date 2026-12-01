@@ -72,12 +72,7 @@ class _ViewLookTagState extends State<ViewLookTag> {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.surface0.withValues(alpha: 0.75),
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-        ),
-        child: Padding(
+      child: GlassChip(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: AnimatedOpacity(
             key: const ValueKey('viewer-look-tag'),
@@ -89,7 +84,6 @@ class _ViewLookTagState extends State<ViewLookTag> {
               style: t.caption.copyWith(color: t.textPrimary),
             ),
           ),
-        ),
       ),
     );
   }
@@ -216,7 +210,7 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
               painter: _AxesPainter(
                 ends: _ends,
                 hover: hover,
-                plate: t.surface0.withValues(alpha: 0.6),
+                plate: t.m.glass,
                 ring: t.textPrimary,
                 letters: [
                   l10n.viewportAxisX,
@@ -236,11 +230,8 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
         ),
         // The switches sit on a plate like the axes', so they read over any
         // picture.
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: t.surface0.withValues(alpha: 0.75),
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-          ),
+        GlassChip(
+          padding: EdgeInsets.zero,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

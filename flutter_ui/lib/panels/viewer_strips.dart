@@ -120,13 +120,10 @@ const double viewerTransportPillHeight = 26;
 /// and a tile of its own — rounded, outlined, shadowed — under Round.
 BoxDecoration viewerStripDecoration(LumitTheme t, bool detached) =>
     BoxDecoration(
-      color: detached ? t.surface2 : t.m.panel,
-      // A detached strip is a pill like every other on the room, so its
-      // ends are semicircles, not the float radius's uneven corners.
-      borderRadius:
-          detached ? BorderRadius.circular(t.tokens.actionRadius) : null,
-      border: detached ? Border.all(color: t.hairline) : null,
-      boxShadow: detached ? t.tokens.cardShadow : null,
+      color: t.m.panel,
+      borderRadius: detached ? BorderRadius.circular(t.m.rLg) : null,
+      border: detached ? Border.all(color: t.m.inkAt(0)) : null,
+      boxShadow: detached ? t.m.cardShadow : null,
     );
 
 /// The corners of the Viewer's pane where it stands on the room, for the
@@ -140,10 +137,8 @@ BorderRadius viewerPaneCorners(BuildContext context, LumitTheme t) {
           .interface
           .viewerBars ??
       ViewerBars.deck;
-  // A strip's corner is the action radius, which a capsule holds to half its
-  // own height.
   Radius strip(double height) =>
-      Radius.circular(math.min(t.tokens.actionRadius, height / 2));
+      Radius.circular(math.min(t.m.rLg, height / 2));
   final bar = strip(viewerStripHeightFor(t));
   final card = Radius.circular(t.tokens.cardRadius);
   return BorderRadius.vertical(
@@ -660,7 +655,8 @@ class _ColourDropdown extends StatelessWidget {
               engaged ? l10n.viewerDisplayTransformPreview(name) : name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: t.small.copyWith(color: engaged ? t.accent : t.textMuted),
+              style: t.small
+                  .copyWith(color: engaged ? t.textPrimary : t.textMuted),
             ),
           ),
         ),
@@ -685,7 +681,7 @@ class _ColourDropdown extends StatelessWidget {
                   engaged ? l10n.viewerDisplayTransformPreview(name) : name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: engaged ? t.accent : null),
+                  style: TextStyle(color: engaged ? t.textPrimary : null),
                 ),
               ),
             ),

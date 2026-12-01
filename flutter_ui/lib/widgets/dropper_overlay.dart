@@ -128,10 +128,10 @@ class DropperViewfinder extends StatelessWidget {
       width: dropperViewfinderSize.width,
       height: dropperViewfinderSize.height,
       decoration: BoxDecoration(
-        color: t.surface3,
-        borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-        border: Border.all(color: t.hairlineStrong, width: _border),
-        boxShadow: t.tokens.cardShadow,
+        color: t.m.overlay,
+        borderRadius: BorderRadius.circular(t.m.rLg),
+        border: Border.all(color: t.m.inkAt(0), width: _border),
+        boxShadow: t.m.popShadow,
       ),
       padding: const EdgeInsets.all(_pad),
       child: Column(
@@ -180,8 +180,8 @@ class DropperViewfinder extends StatelessWidget {
         covered ? sampleFromWindow(held, region, centre.$1, centre.$2) : null;
     return Container(
       decoration: BoxDecoration(
-        color: t.surface2,
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        color: t.m.wash,
+        borderRadius: BorderRadius.circular(t.m.rSm),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
@@ -283,10 +283,10 @@ class _PartTagState extends State<_PartTag> {
       height: dropperPartTagSize.height,
       alignment: AlignmentDirectional.centerStart,
       decoration: BoxDecoration(
-        color: t.surface3,
-        borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-        border: Border.all(color: t.hairlineStrong, width: _border),
-        boxShadow: t.tokens.cardShadow,
+        color: t.m.overlay,
+        borderRadius: BorderRadius.circular(t.m.rLg),
+        border: Border.all(color: t.m.inkAt(0), width: _border),
+        boxShadow: t.m.popShadow,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Text(

@@ -1,6 +1,9 @@
 
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
+import '../../theme/materials.dart';
 import '../../theme/theme.dart';
 import 'base.dart';
 import 'motion.dart';
@@ -111,6 +114,46 @@ class HintPill extends StatelessWidget {
         text,
         style:
             t.mono.copyWith(fontSize: t.caption.fontSize, color: t.textPrimary),
+      ),
+    );
+  }
+}
+
+class GlassChip extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final BoxConstraints? constraints;
+  final Color? ring;
+
+  const GlassChip({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    this.constraints,
+    this.ring,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ThemeScope.of(context).theme.m;
+    final radius = BorderRadius.circular(m.rSm);
+    final box = Container(
+      constraints: constraints,
+      padding: padding,
+      decoration: BoxDecoration(color: m.glass, borderRadius: radius),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: ring ?? m.line, width: m.edge),
+      ),
+      child: child,
+    );
+    if (!m.glassy) return box;
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(
+            sigmaX: Materials.glassBlur, sigmaY: Materials.glassBlur),
+        child: box,
       ),
     );
   }

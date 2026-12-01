@@ -193,7 +193,7 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: ColoredBox(color: t.surface3),
+                          child: ColoredBox(color: t.m.press),
                         ),
                         Positioned.fill(
                           child: Align(
