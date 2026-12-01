@@ -108,22 +108,10 @@ class Toolbar extends StatelessWidget {
     return Container(
       key: const ValueKey('tl-toolbar'),
       height: t.density.timelineChromeRow + t.density.navigatorBand,
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border(bottom: BorderSide(color: t.hairline)),
-      ),
-      padding: const EdgeInsets.only(left: 10, right: 8),
+      color: t.m.panel,
+      padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
       child: Row(
         children: [
-          // The clock face and the frame count, both zero-based: frame 0 is
-          // 00:00:00:00, so three seconds into a 24 fps comp reads f72.
-          //
-          // Both sit in slots wide enough for the longest thing they can say
-          // and both can be typed into: a readout that resized itself
-          // as it counted shoved the search field sideways through every
-          // second of playback, and a time you can read is a time you should
-          // be able to state. Anything outside the composition lands on its
-          // nearest end.
           ValueListenableBuilder<int>(
             valueListenable: playhead,
             builder: (context, frame, _) => Row(
@@ -158,13 +146,11 @@ class Toolbar extends StatelessWidget {
                     TimeReadout(
                       key: const ValueKey('tl-frame'),
                       frame: frame,
-                      format: (f) => 'F${f + start}',
-                      // The `f`, the digits of the last frame, and one spare so a
-                      // comp that grows past a power of ten does not start to
-                      // twitch before the next rebuild.
-                      widthChars: 2 +
+                      format: (f) => '${f + start}',
+                      widthChars:
                           '${lastFrame < 0 ? start : lastFrame + start}'.length,
-                      style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
+                      style:
+                          t.mono.copyWith(fontSize: 10, color: t.textPrimary),
                       parse: (text) => switch (_frameOfTyped(text)) {
                         final f? => f - start,
                         null => null,
@@ -173,11 +159,6 @@ class Toolbar extends StatelessWidget {
                       minFrame: 0,
                       maxFrame: lastFrame,
                       tooltip: l10n.tipFrameNumber,
-                      well: true,
-                      // Rests as `F48`, edits as `48` (capital by owner ruling). The `f` names the
-                      // clock rather than counting in it, so the field holds the
-                      // bare number and wears the letter again on commit — an
-                      // edit that began by stepping over a letter began wrong.
                       editFormat: (f) => '${f + start}',
                     )),
               ],
@@ -194,9 +175,8 @@ class Toolbar extends StatelessWidget {
           // Outside the listener, because a comp's length does not move as the
           // playhead does; outside the well, because the comp's length is not
           // editable and a recess round it would say it was.
-          const SizedBox(width: 4),
           Text(
-            '/${model.durationFrames}',
+            ' / ${model.durationFrames}',
             style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
           ),
           // The search well, stretched between the frame counter and the mode

@@ -17,7 +17,6 @@ import 'package:flutter/widgets.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'timeline_extras_frb.dart' show rowSelectionFill;
 
 /// A layer drag in flight: the index lifted, and the index it would land on.
 ///
@@ -371,7 +370,7 @@ enum LiftSide {
 /// draws that fill to its own edge, rounded under Lantern, and two fills over
 /// one card read as two cards again.
 Color liftGround(LumitTheme t) =>
-    Color.alphaBlend(rowSelectionFill(t), t.surface2);
+    Color.alphaBlend(t.m.fill, t.surface2);
 
 Color liftShadow(LumitTheme t) => t.floatShadow.first.color;
 

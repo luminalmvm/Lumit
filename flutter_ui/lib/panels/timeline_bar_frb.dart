@@ -631,24 +631,16 @@ class _BarState extends State<Bar> {
           // Lantern's selected row: accent_soft behind the bar, rounded as
           // the outline's row is. Not while the layer is in hand, when the
           // lifted card is that fill.
-          if (widget.selected &&
-              t.shape == ThemeShape.lantern &&
-              !LayerLift.of(context))
+          if (widget.selected && !LayerLift.of(context))
             Positioned(
               key: ValueKey<String>(
                   'tl-bar-rowfill-${widget.entry.layer.internallayerId}'),
               left: 0,
               right: 0,
-              top: laneRowGap(t),
-              bottom: laneRowGap(t),
+              top: 0,
+              bottom: 0,
               child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: rowSelectionFill(t),
-                    borderRadius:
-                        BorderRadius.circular(t.tokens.controlRadius),
-                  ),
-                ),
+                child: ColoredBox(color: t.m.fill),
               ),
             ),
           // What the drag landed on, marked while it holds it (docs/07 §4.5) —
@@ -670,8 +662,8 @@ class _BarState extends State<Bar> {
                   'tl-bar-ghost-${widget.entry.layer.internallayerId}'),
               left: ghost.$1,
               width: (ghost.$2 - ghost.$1).clamp(1.0, 1e6),
-              top: clipBarInsetOf(t),
-              height: clipBarHeightOf(t),
+              top: t.m.timeline.barInset,
+              height: t.m.timeline.barHeight,
               child: IgnorePointer(
                 child: Container(
                   decoration: BoxDecoration(
@@ -686,7 +678,7 @@ class _BarState extends State<Bar> {
                     // Follows the bar's own ends: this *is* the bar, drawn as
                     // far as its source goes, and a rectangle round a capsule
                     // would read as a second object rather than the same one.
-                    borderRadius: BorderRadius.circular(clipRadius(t)),
+                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
                   ),
                 ),
               ),
@@ -699,13 +691,13 @@ class _BarState extends State<Bar> {
                   'tl-bar-ring-${widget.entry.layer.internallayerId}'),
               left: left - 2,
               width: width + 4,
-              top: clipBarInsetOf(t) - 2,
-              height: clipBarHeightOf(t) + 4,
+              top: t.m.timeline.barInset - 2,
+              height: t.m.timeline.barHeight + 4,
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     border: Border.all(color: t.accent, width: 2),
-                    borderRadius: BorderRadius.circular(clipRadius(t) + 2),
+                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius + 2),
                   ),
                 ),
               ),
@@ -715,8 +707,8 @@ class _BarState extends State<Bar> {
                 'tl-bar-body-${widget.entry.layer.internallayerId}'),
             left: left,
             width: width,
-            top: clipBarInsetOf(t),
-            height: clipBarHeightOf(t),
+            top: t.m.timeline.barInset,
+            height: t.m.timeline.barHeight,
             // Selection on the raw DOWN, outside the gesture arena: the
             // bar's tap otherwise waits for the move/trim drag recognisers
             // to concede before the Effect controls learn the layer.
@@ -930,18 +922,10 @@ class _BarState extends State<Bar> {
                       // outline: the hue still says which layer this is, and a
                       // lighter bar reads at a glance where a 1px box did not.
                       // Lantern draws the hue at 55 percent.
-                      color: switch (t.shape) {
-                        ThemeShape.lantern => t
-                            .labelColour(info.label)
-                            .withValues(alpha: lanternBarAlpha),
-                        ThemeShape.studio => widget.selected
-                            ? Color.lerp(t.labelColour(info.label),
-                                    t.textPrimary, 0.35)!
-                                .withValues(alpha: clipFillSelectedAlpha)
-                            : t
-                                .labelColour(info.label)
-                                .withValues(alpha: clipFillAlpha),
-                      },
+                      color: t.labelColour(info.label).withValues(
+                          alpha: widget.selected
+                              ? t.m.timeline.barTintSelected
+                              : t.m.timeline.barTint),
                       // Stadium ends under Round (§12.1) — the control
                       // radius is the sentinel that clamps to half the bar's own
                       // height. **The bar's HIT rect is unchanged and stays
@@ -950,7 +934,7 @@ class _BarState extends State<Bar> {
                       // full width and the trim zones keep exactly the grab area
                       // they had. That is deliberate — a curved end would take
                       // pixels off the corner of a target already only 8 px wide.
-                      borderRadius: BorderRadius.circular(clipRadius(t)),
+                      borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
                     ),
                     child: Stack(
                       children: [
@@ -1117,8 +1101,8 @@ class _BarState extends State<Bar> {
           Positioned(
             left: left,
             width: width,
-            top: clipBarInsetOf(t),
-            height: clipBarHeightOf(t),
+            top: t.m.timeline.barInset,
+            height: t.m.timeline.barHeight,
             child: HeldVeil(names: ['${widget.entry.layer.internallayerId}']),
           ),
           // The layer's own markers, over the bar so they take the

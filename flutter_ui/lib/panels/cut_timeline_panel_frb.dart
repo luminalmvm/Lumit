@@ -3741,7 +3741,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           decoration: BoxDecoration(
             color: t.accent.withValues(alpha: 0.16),
             border: Border.all(color: t.accent, width: 1.5),
-            borderRadius: BorderRadius.circular(clipRadius(t)),
+            borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
           ),
           child: Text(landing.label,
               maxLines: 1,
@@ -4330,7 +4330,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                           child: CustomPaint(
                             painter: _SeamsPainter(
                               tops: _tops,
-                              colour: rowSeamColour(t),
+                              colour: t.m.timeline.seam,
                               scrolled: scrolled,
                             ),
                           ),
@@ -4683,7 +4683,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           decoration: BoxDecoration(
             color: picked.any((l) =>
                     l.internallayerId == track.entry.layer.internallayerId)
-                ? rowSelectionFill(t)
+                ? t.m.fill
                 : null,
           ),
           child: child,
@@ -4926,12 +4926,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                 preview: _workPreview,
                                 committed: work,
                                 axis: axis,
-                                inside: Color.alphaBlend(
-                                    t.animated.withValues(
-                                        alpha: workAreaLaneFillAlpha),
-                                    t.surface1),
+                                inside: t.surface1,
                                 outside: t.timelineOutOfRange,
-                                edge: workAreaEdgeColour(t),
+                                edge: t.m.line,
                               ),
                               if (_tracks.isEmpty)
                                 Positioned.fill(
@@ -4988,7 +4985,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         full: colours.full,
                                       ),
                                       style: style,
-                                      radius: clipRadius(t),
+                                      radius: t.m.timeline.barRadius,
                                       repaint: repaint,
                                     ),
                                   ),
@@ -4999,7 +4996,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                   child: CustomPaint(
                                     painter: _SeamsPainter(
                                       tops: _tops,
-                                      colour: rowSeamColour(t),
+                                      colour: t.m.timeline.seam,
                                     ),
                                   ),
                                 ),

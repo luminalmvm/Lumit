@@ -603,7 +603,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   .withValues(alpha: 0.25),
               width: 1,
             ),
-            borderRadius: BorderRadius.circular(clipRadius(t)),
+            borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
           ),
         ),
       ),
@@ -682,13 +682,13 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               // this box and reads localPosition.dx across the full width, so
               // the edge-grab zones are the ones they always were, curve or
               // no curve. Deliberate: the ends are the smallest targets here.
-              borderRadius: BorderRadius.circular(clipRadius(t)),
+              borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
             ),
             // The edge again over the content, which would otherwise cover it where
             // the corner curves.
             foregroundDecoration: BoxDecoration(
               border: Border.all(color: edge, width: picked ? 2 : 1),
-              borderRadius: BorderRadius.circular(clipRadius(t)),
+              borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
             ),
             alignment: Alignment.center,
             clipBehavior: Clip.hardEdge,

@@ -323,6 +323,7 @@ class FoldRow extends StatelessWidget {
     // Empty `onTap`, because the selecting is done on pointer-down above:
     // being in the arena at all is the whole job. The row's own controls sit
     // inside and win their taps ahead of it.
+    final rowInset = t.m.timeline.trayInset;
     final row_ = Listener(
       // **The whole row takes the press, not just the parts with a widget in
       // them**. A `Listener` defers to its children by default, and a
@@ -343,25 +344,22 @@ class FoldRow extends StatelessWidget {
               }
               onEditProperty(path);
             },
-      child: Container(
+      child: SizedBox(
         height: t.density.laneRow,
-        // The pitch outside, the drawn row inside: Lantern leaves a pixel of
-        // ground at each edge of the row and rounds it.
-        padding: EdgeInsets.symmetric(vertical: laneRowGap(t)),
         child: Container(
           // Selected is the full surface; a row that merely *contains* the
           // selection, the effect heading over a picked parameter, is the
           // same at half strength, exactly as a layer row marks itself.
           decoration: BoxDecoration(
             color: selected
-                ? rowSelectionFill(t)
+                ? t.m.fill
                 : contains
-                    ? rowSelectionFill(t).withValues(alpha: 0.45)
+                    ? t.m.fill.withValues(alpha: 0.45)
                     : theirs?.withValues(alpha: 0.16),
-            borderRadius: t.shape == ThemeShape.lantern
-                ? BorderRadius.circular(t.tokens.controlRadius)
-                : null,
+            borderRadius: BorderRadius.horizontal(
+                left: Radius.circular(t.m.timeline.rowRadius)),
           ),
+          margin: EdgeInsets.only(left: eye == null ? rowInset : 0),
           // Someone else's row keeps their bar under this person's own
           // selection too. Painted over the row, so it moves nothing in it.
           foregroundDecoration: theirs == null
@@ -376,7 +374,8 @@ class FoldRow extends StatelessWidget {
           // header's inset added the 2 on top; the effect headings' milliseconds
           // stood 6px right of the layer totals they add up to.
           padding: EdgeInsets.only(
-              left: eye == null ? indent : 0, right: outlineRowTrailing),
+              left: eye == null ? indent - rowInset : 0,
+              right: outlineRowTrailing),
           child: eye == null
               ? body
               // The eye in the layer's switch column, the row indented as

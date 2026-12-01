@@ -9,8 +9,52 @@ enum CurrentMark { underline, chip }
 
 enum SectionMark { rule, pill }
 
+class TimelineLook {
+  final Color ground, outside, seam, grid;
+  final double trayInset, trayRadius, rowRadius;
+  final double barInset, barHeight, barRadius;
+  final double barTint, barTintSelected;
+  final double barEdge, barRing;
+  final double stem;
+  final Size head;
+  final bool headRound;
+  final double markerRadius;
+
+  TimelineLook._(Materials m)
+      : this._of(
+          m,
+          m.t.shape == ThemeShape.lantern,
+          m.t.mode == ThemeMode2.dark,
+          m.t.density.laneRow,
+        );
+
+  TimelineLook._of(Materials m, bool lantern, bool dark, double row)
+      : ground = m.sunk,
+        outside = Color.lerp(m.sunk, m.ground, 0.6)!,
+        seam = lantern ? m.inkAt(0) : m.line,
+        grid = lantern ? m.inkAt(0) : m.line.withValues(alpha: m.line.a * 0.7),
+        trayInset = lantern ? m.pad : 0,
+        trayRadius = lantern ? math.max(0, m.rLg - m.pad) : 0,
+        rowRadius = lantern ? m.rSm : 0,
+        barInset = lantern ? (row - 18) / 2 : 2,
+        barHeight = lantern ? 18 : row - 4,
+        barRadius = m.rSm,
+        barTint = lantern ? (dark ? 0.32 : 0.38) : (dark ? 0.26 : 0.34),
+        barTintSelected =
+            lantern ? (dark ? 0.50 : 0.56) : (dark ? 0.46 : 0.54),
+        barEdge = lantern ? 0 : 2,
+        barRing = lantern ? 1.5 : 1,
+        stem = lantern ? 1.5 : 1,
+        head = lantern ? const Size(11, 11) : const Size(9, 10),
+        headRound = lantern,
+        markerRadius =
+            lantern ? ShapeTokens.stadium : math.max(0, m.rSm - 1);
+}
+
 class Materials {
   static double pixelRatio = 1;
+
+  late final TimelineLook timeline = TimelineLook._(this);
 
   final LumitTheme t;
 
@@ -398,15 +442,41 @@ class Materials {
         _ring(colour, width, rSm, style);
   }
 
-  BoxDecoration trayBox(BuildContext context) => dress(
+  BoxDecoration trayBox(BuildContext context, {double? radius}) => dress(
         BoxDecoration(
           color: sunk,
-          borderRadius: BorderRadius.circular(trayRadius),
+          borderRadius: BorderRadius.circular(radius ?? trayRadius),
         ),
         part(context, 'lane').fill,
       );
 
-  BoxDecoration trayEdge() => _ring(wellLine, edge, trayRadius);
+  BoxDecoration trayEdge({double? radius}) =>
+      _ring(wellLine, edge, radius ?? trayRadius);
+
+  BoxDecoration barBox(
+    BuildContext context,
+    Color label, {
+    bool selected = false,
+    bool muted = false,
+    double? radius,
+    PartStyle? style,
+  }) =>
+      dress(
+        BoxDecoration(
+          color: muted
+              ? inkAt(0.055)
+              : label.withValues(
+                  alpha: selected
+                      ? timeline.barTintSelected
+                      : timeline.barTint),
+          borderRadius: BorderRadius.circular(radius ?? timeline.barRadius),
+        ),
+        style ??
+            part(context, 'bar', {if (selected) WidgetState.selected},
+                {if (muted) 'muted'}),
+      );
+
+  Color barLabel(Color label) => Color.lerp(label, ink, 0.6)!;
 
   BoxDecoration overlayBox(
     BuildContext context, {

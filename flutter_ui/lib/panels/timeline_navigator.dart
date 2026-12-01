@@ -342,7 +342,8 @@ class _TimelineNavigatorState extends State<TimelineNavigator> {
               ],
             ),
           ),
-          SizedBox(height: 1, child: ColoredBox(color: t.hairline)),
+          SizedBox(
+              height: 1, child: ColoredBox(color: t.m.timeline.seam)),
         ],
       ),
     );
@@ -401,18 +402,14 @@ class _TimelineNavigatorState extends State<TimelineNavigator> {
                     start: window.start,
                     end: window.end,
                     playhead: widget.playhead.value.toDouble(),
-                    ground: t.timelineOutOfRange,
-                    // The minimap's window is a step lighter, so it reads
-                    // over the bars it covers.
-                    fill: widget.bars == null
-                        ? t.surface2
-                        : t.surface4.withValues(alpha: 0.5),
+                    ground: t.m.timeline.ground,
+                    fill: t.m.fill,
                     bars: widget.bars,
                     bar: t.textMuted,
-                    edge: t.hairline,
-                    handle: t.hairlineStrong,
+                    edge: t.m.line,
+                    handle: t.m.lineStrong,
                     handleLit: t.textMuted,
-                    accent: t.accent,
+                    accent: t.m.accentLine,
                     lit: _grab ?? _hover,
                   ),
                 );

@@ -871,7 +871,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
               color: picked
                   ? t.textPrimary
                   : t.surface0),
-          borderRadius: BorderRadius.circular(clipRadius(t)),
+          borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
         ),
         // The edge again over the content, which would otherwise cover it where
         // the corner curves.
@@ -880,7 +880,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
               color: picked
                   ? t.textPrimary
                   : t.surface0),
-          borderRadius: BorderRadius.circular(clipRadius(t)),
+          borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
         ),
         clipBehavior: Clip.hardEdge,
         child: Stack(children: [
@@ -1085,7 +1085,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                   ],
                 ),
                 borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(clipRadius(t))),
+                    top: Radius.circular(t.m.timeline.barRadius)),
               ),
             ),
           ),
@@ -1121,7 +1121,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                   padding: const EdgeInsets.symmetric(horizontal: 3),
                   decoration: BoxDecoration(
                     color: t.surface0.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(clipRadius(t)),
+                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
                   ),
                   child: Text(clipGainWords(clip.gainDb),
                       style: t.mono.copyWith(

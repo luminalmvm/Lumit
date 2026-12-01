@@ -26,7 +26,7 @@ import 'layer_fold_frb.dart';
 import 'spectral_lane_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_extras_frb.dart'
-    show TimelineAxis, iconForKind, rowSelectionFill;
+    show TimelineAxis, iconForKind;
 import 'timeline_outline_row_frb.dart' show RowRenameField;
 import 'volume_band_frb.dart' show volumeBandFloorDb;
 
@@ -672,7 +672,7 @@ class _AudioRowGroundState extends State<AudioRowGround> {
         curve: spec.curve,
         decoration: BoxDecoration(
           color: widget.selected
-              ? rowSelectionFill(t)
+              ? t.m.fill
               : hoverTint(t, _over ? 0.5 : 0),
           borderRadius: t.shape == ThemeShape.lantern
               ? BorderRadius.circular(t.tokens.controlRadius)

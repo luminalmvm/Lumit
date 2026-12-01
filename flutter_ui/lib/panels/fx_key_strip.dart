@@ -1085,8 +1085,8 @@ class _FxPlayhead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final half = PlayheadMarker.halfWidthFor(t.shape);
-    final head = PlayheadMarker.headHeightFor(t.shape);
+    final half = PlayheadMarker.halfWidthOf(t);
+    final head = PlayheadMarker.headHeightOf(t);
     return RepaintBoundary(
       child: ValueListenableBuilder<int>(
         valueListenable: playhead,

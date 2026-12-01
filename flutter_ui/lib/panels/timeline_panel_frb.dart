@@ -4539,7 +4539,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             decoration: BoxDecoration(
               color: t.accent.withValues(alpha: 0.16),
               border: Border.all(color: t.accent, width: 1.5),
-              borderRadius: BorderRadius.circular(clipRadius(t)),
+              borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
             ),
             child: Text(landing.label,
                 maxLines: 1,
@@ -5050,7 +5050,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   // bar's scrollbar.
                   final laneViewport = (constraints.maxWidth -
                           outlineViewport -
-                          scrollGutterWidth)
+                          scrollGutterWidth -
+                          t.m.timeline.trayInset)
                       .clamp(1.0, 1e6);
                   _laneFrames = frames;
                   // A different comp is a different ceiling; a zoom already
@@ -5098,6 +5099,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   // editing recognisers over these surfaces exclude the
                   // trackpad in turn, so they cannot take it back
                   // (`dragDevices` in widgets/controls.dart).
+                  final navigator = TimelineNavigator(
+                                trailing: scrollGutterWidth,
+                                pad: _axisPad,
+                                frames: frames,
+                                zoom: _zoomMotion,
+                                hScroll: _hLane,
+                                playhead: ui.playheadFrame,
+                                onWindow: _navigateTo,
+                                onWindowEnd: _zoomDragEnd,
+                              );
+
                   return ScrollConfiguration(
                     behavior: ScrollConfiguration.of(context).copyWith(
                         dragDevices: const {PointerDeviceKind.trackpad},
@@ -5140,44 +5152,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                           },
                         ),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // The time navigator (T5): the
-                              // whole comp as a strip, with the slice
-                              // the lanes are showing drawn on it.
-                              //
-                              // **Over the lane area alone** (the
-                              // owner's ruling): it spanned the whole
-                              // panel and stood blank over the outline,
-                              // which read as a sliver of dead ground
-                              // above the timecode row. That row is now
-                              // taller by exactly this band, so the two
-                              // halves still spend the same height above
-                              // their first layer row. Outside the
-                              // zoom's ListenableBuilder below — the
-                              // strip listens to the zoom, the scroll
-                              // and the playhead for itself.
-                              TimelineNavigator(
-                                trailing: scrollGutterWidth,
-                                pad: _axisPad,
-                                frames: frames,
-                                zoom: _zoomMotion,
-                                hScroll: _hLane,
-                                playhead: ui.playheadFrame,
-                                onWindow: _navigateTo,
-                                onWindowEnd: _zoomDragEnd,
-                              ),
-                              Expanded(
-                                // **Only this half rebuilds when the zoom moves**.
-                                // The zoom is a `Listenable`, and the lane
-                                // side listens to it here rather than the panel
-                                // calling `setState`: nothing left of the seam — the
-                                // toolbar, the column header, every outline row, and
-                                // the work-area and fold reads that come with them —
-                                // depends on the zoom, and rebuilding all of it once
-                                // per animation frame is what made a dragged zoom
-                                // slider crawl.
                                 child: ListenableBuilder(
                                   listenable: _zoomMotion,
                                   builder: (context, _) {
@@ -5191,6 +5165,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                         inset: _axisPad);
                                     final half = _graph
                                         ? _graphHalf(context, ui, comp,
+                                            top: navigator,
                                             axis: axis,
                                             channels: channels,
                                             rows: rows,
@@ -5199,6 +5174,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             fpsNum: fpsNum,
                                             fpsDen: fpsDen)
                                         : _laneHalf(context, ui, comp,
+                                            top: navigator,
                                             axis: axis,
                                             rows: rows,
                                             mixRow: mixRow,
@@ -5215,7 +5191,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                         half,
                                         if (ui.model.layers.isEmpty)
                                           Positioned(
-                                            top: t.density.ruler,
+                                            top: t.density.navigatorBand +
+                                                t.density.ruler,
                                             left: 12,
                                             right: scrollGutterWidth + 12,
                                             bottom: t.density.secondaryRow,
@@ -5235,9 +5212,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     );
                                   },
                                 ),
-                              ),
-                            ],
-                          ),
                         ),
                       ],
                     ),
@@ -5492,7 +5466,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       },
                       painter: RowDividerPainter(
                         step: rows.isEmpty ? 0 : t.density.laneRow,
-                        colour: rowSeamColour(t),
+                        colour: t.m.timeline.seam,
                         phase: -((positionOf(_vOutline)?.pixels ?? 0) %
                             t.density.laneRow),
                         // The grid here repeats from the
@@ -5655,6 +5629,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     BuildContext context,
     LumitUiState ui,
     CompositionReference comp, {
+    required Widget top,
     required TimelineAxis axis,
     required List<GraphChannel> channels,
     required List<LayerRow> rows,
@@ -5682,6 +5657,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
+          child: LaneTray(
+          child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+        top,
+        Expanded(
           child: CustomPaint(
             child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5694,9 +5675,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   // The same clip as the layer view's, so switching views
                   // updates one scroll view in place rather than mounting a
                   // second one on the same controller.
-                  clipBehavior: t.tokens.roomed ? Clip.antiAlias : Clip.none,
-                  borderRadius: BorderRadius.circular(
-                      t.tokens.roomed ? t.tokens.sectionRadius : 0),
+                  clipBehavior: Clip.none,
                   child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   controller: _hLane,
@@ -5744,12 +5723,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     preview: _workPreview,
                                     committed: work,
                                     axis: axis,
-                                    inside: Color.alphaBlend(
-                                        t.animated.withValues(
-                                            alpha: workAreaLaneFillAlpha),
-                                        t.surface1),
-                                    outside: t.timelineOutOfRange,
-                                    edge: workAreaEdgeColour(t),
+                                    inside: t.m.timeline.ground,
+                                    outside: t.m.timeline.outside,
+                                    edge: t.m.line,
                                   ),
                                   MarkerRegionsGround(
                                     key: const ValueKey<String>(
@@ -5892,11 +5868,15 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 header: [
                   Container(
                     height: t.density.ruler,
-                    color: t.timelineOutOfRange,
+                    color: t.m.timeline.ground,
                   ),
                 ],
               ),
             ],
+          ),
+          ),
+        ),
+          ],
           ),
           ),
         ),
@@ -5922,6 +5902,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     BuildContext context,
     LumitUiState ui,
     CompositionReference comp, {
+    required Widget top,
     required TimelineAxis axis,
     required List<LayerRow> rows,
     required List<BridgeLayerEntry> layers,
@@ -5937,21 +5918,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          // Behind the lane card, the lifted layer's card where the lane
-          // card's own rounded corner would otherwise cut it
-          // ([_LiftCornerPainter]). The graph half wears the same wrapper
-          // with nothing to paint, so the two halves keep one shape of tree.
+          child: LaneTray(
+          child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+        top,
+        Expanded(
           child: CustomPaint(
-            painter: t.tokens.roomed
-                ? _LiftCornerPainter(
-                    drag: _layerDrag,
-                    scroll: _vLane,
-                    top: t.density.ruler,
-                    width: t.tokens.sectionRadius,
-                    ground: liftGround(t),
-                    shadow: liftShadow(t),
-                  )
-                : null,
             child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -5963,9 +5936,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   // Lantern's lane area is a sub-card with the section's
                   // corners; the other shapes clip nothing at all, so what a
                   // graph draws past its box still shows.
-                  clipBehavior: t.tokens.roomed ? Clip.antiAlias : Clip.none,
-                  borderRadius: BorderRadius.circular(
-                      t.tokens.roomed ? t.tokens.sectionRadius : 0),
+                  clipBehavior: Clip.none,
                   child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   controller: _hLane,
@@ -6073,7 +6044,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   // playhead's frame.
                   Container(
                     height: t.density.ruler,
-                    color: t.timelineOutOfRange,
+                    color: t.m.timeline.ground,
                     child: CompMarkerBin(
                       comp: comp,
                       playhead: ui.playheadFrame,
@@ -6115,6 +6086,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 ),
             ],
           ),
+          ],
+          ),
+          ),
+        ),
         LaneBottomBar(
           zoom: _zoomMotion.target,
           hScroll: _hLane,
@@ -6129,69 +6104,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       ],
     );
   }
-}
-
-/// The lifted layer's card, where the lane card's rounded corner would cut it.
-///
-/// Lantern stands the lanes in a card with the section's corners, and that
-/// card cuts everything in it to those corners, a layer in hand included. A
-/// card carried across the bottom corner lost a wedge there: the gutter's
-/// stretch ran up to the lane card's edge and the lanes' stretch began past
-/// the curve, with the panel's ground showing between them (owner, desk
-/// test). This paints the card behind the lane card, in a strip as wide as
-/// the corner, so what the curve cuts away from the lanes is the same card
-/// underneath.
-///
-/// It repaints from the drag and the scroll themselves, so it costs no build.
-class _LiftCornerPainter extends CustomPainter {
-  final LayerDragState drag;
-  final ScrollController scroll;
-
-  final double top;
-
-  final double width;
-  final Color ground;
-  final Color shadow;
-
-  _LiftCornerPainter({
-    required this.drag,
-    required this.scroll,
-    required this.top,
-    required this.width,
-    required this.ground,
-    required this.shadow,
-  }) : super(repaint: Listenable.merge([drag.band, scroll]));
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final band = drag.band.value;
-    if (band == null || size.height <= top) return;
-    final scrolled = positionOf(scroll)?.pixels ?? 0;
-    canvas.save();
-    canvas.translate(0, top);
-    LiftBridgePainter(
-      top: band.top - scrolled,
-      bottom: band.bottom - scrolled,
-      amount: band.amount,
-      ground: ground,
-      shadow: shadow,
-    ).paint(canvas, Size(width, size.height - top));
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_LiftCornerPainter old) =>
-      old.drag != drag ||
-      old.scroll != scroll ||
-      old.top != top ||
-      old.width != width ||
-      old.ground != ground ||
-      old.shadow != shadow;
-
-  /// Never a pointer's: it stands behind the lanes and must not answer for
-  /// them.
-  @override
-  bool? hitTest(Offset position) => false;
 }
 
 typedef _DropLanding = ({

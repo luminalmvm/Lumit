@@ -370,10 +370,11 @@ void main() {
       final waist = ruler.top + ruler.height / 2;
 
       final band = tester.getRect(find.byKey(const ValueKey('tl-work-area')));
-      expect(band.top, closeTo(waist, 0.5),
-          reason: 'the highlight starts at the waist');
-      expect(band.bottom, closeTo(ruler.bottom, 0.5),
-          reason: 'and reaches its floor, which the cache bar is drawn on');
+      expect(band.top, greaterThan(waist),
+          reason: 'the band sits in the lower row');
+      expect(band.height, closeTo(workAreaBandHeight, 0.5));
+      expect(band.bottom, lessThan(ruler.bottom),
+          reason: 'and stands clear of the cache line under it');
 
       for (final end in const ['start', 'end']) {
         final handle =
@@ -386,38 +387,15 @@ void main() {
             reason: 'the $end handle stands above the highlight it moves');
       }
 
-      // The tab is drawn, and it is the band's own colour **solid** —
-      // derived, never a second hex (the owner's reference image; a later
-      // change took the alpha off).
-      final tabFinder = find.descendant(
-          of: find.byKey(const ValueKey('tl-work-start')),
-          matching: find.byType(DecoratedBox));
-      final tab = tester.widget<DecoratedBox>(tabFinder);
+      final brackets = find.descendant(
+          of: find.byKey(const ValueKey('tl-work-area')),
+          matching: find.byType(ColoredBox));
+      expect(brackets, findsNWidgets(2));
       final t = LumitTheme.dark();
-      expect((tab.decoration as BoxDecoration).color, workAreaHandleColour(t));
-
-      final drawn = tester.getRect(tabFinder);
-      expect(drawn.width, closeTo(workAreaHandleTabWidth, 0.01));
-      expect(drawn.top, closeTo(ruler.top + workAreaHandleTopInset, 0.5),
-          reason: 'the tab tops out below the time labels');
-      expect(drawn.bottom, closeTo(ruler.bottom, 0.5),
-          reason: 'and still reaches the ruler\'s floor');
-      expect(
-          drawn.top,
-          greaterThan(
-              tester.getRect(find.byKey(const ValueKey('tl-work-start'))).top),
-          reason: 'what is grabbed reaches higher than what is drawn');
-      expect((tab.decoration as BoxDecoration).borderRadius,
-          BorderRadius.circular(workAreaHandleRadius));
-      expect(workAreaHandleRadius, lessThan(workAreaHandleTabWidth / 2),
-          reason: 'a corner taken off, not a pill');
-      expect(workAreaHandleColour(t).a, 1.0,
-          reason: 'solid: a tab drawn through takes its colour from '
-              'whatever it happens to be standing over');
-      expect(workAreaHandleColour(t).a, greaterThan(workAreaEdgeColour(t).a),
-          reason: 'stronger than the band\'s edge, in the same hue');
-      expect(workAreaHandleColour(t), t.animated,
-          reason: 'the band\'s own colour, not a new one');
+      expect(tester.getRect(brackets.first).width, closeTo(2, 0.01));
+      expect(tester.widget<ColoredBox>(brackets.first).color,
+          workAreaEdgeColour(t),
+          reason: 'the brackets are ink, not amber and not the accent');
 
       final cache = tester.getRect(find.byType(TimelineCacheBar).first);
       expect(cache.bottom, closeTo(ruler.bottom, 0.5));
@@ -653,7 +631,7 @@ void main() {
           reason: 'and the filled Export action fits inside it');
     });
 
-    testWidgets('a lane row draws a 16px bar centred in it', (tester) async {
+    testWidgets('a lane row draws its bar centred in it', (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
       p.uiState.model.refresh();
@@ -662,9 +640,9 @@ void main() {
       final row = laneBar(tester, layer);
       final bar = tester
           .getRect(find.byKey(ValueKey<String>('tl-bar-body-${idOf(layer)}')));
-      expect(bar.height, closeTo(clipBarHeight, 0.5),
-          reason: 'a clip bar within a lane row is 16 under either '
-              'density (§12A.6)');
+      expect(bar.height,
+          closeTo(LumitTheme.dark().m.timeline.barHeight, 0.5),
+          reason: 'the bar sits 2 in from the top and bottom of its row');
       expect(bar.center.dy, closeTo(row.center.dy, 0.5),
           reason: 'and is centred in the row, ground above and below');
 
@@ -860,7 +838,7 @@ void main() {
       await mount(tester, p);
 
       final well = tester.getRect(find.byKey(const ValueKey('tl-search')));
-      final counter = tester.getRect(find.text('/${p.comp.durationFrames()}'));
+      final counter = tester.getRect(find.text(' / ${p.comp.durationFrames()}'));
       final tabs = tester.getRect(find.byKey(const ValueKey('tl-view-lanes')));
 
       expect(well.left - counter.right, closeTo(outlineGap, 0.5),

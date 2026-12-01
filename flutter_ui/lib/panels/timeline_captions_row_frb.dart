@@ -535,7 +535,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
                         .withValues(alpha: clipFillSelectedAlpha),
                     seam: t.surface0,
                     text: t.small.copyWith(color: t.textPrimary, height: 1.2),
-                    radius: clipRadius(t),
+                    radius: t.m.timeline.barRadius,
                     repaint: _blocksRepaint,
                   ),
                 ),
@@ -554,7 +554,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
                         ? null
                         : (at: drag.at, start: drag.start, end: drag.end),
                     accent: t.accent,
-                    radius: clipRadius(t),
+                    radius: t.m.timeline.barRadius,
                   ),
                 ),
               ),

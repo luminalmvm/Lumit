@@ -187,6 +187,9 @@ const Widget rowSeam = SizedBox(width: groupDividerWidth);
 /// The header's seam: the hairline that names the grouping, and the handle
 /// that resizes the group to its left (docs/07 §4.2). Everything else keeps
 /// its width, so a drag here widens or narrows the whole outline.
+TextStyle columnHeadingStyle(LumitTheme t) =>
+    t.kicker.copyWith(fontWeight: FontWeight.w400);
+
 class _GroupSeam extends StatefulWidget {
   /// Null for a group whose width is fixed: the rule still draws, but the seam
   /// is not a handle and does not offer a resize cursor.
@@ -226,15 +229,24 @@ class _GroupSeamState extends State<_GroupSeam> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final rule = SizedBox(
-      width: groupDividerWidth,
-      child: Center(
-        child: Container(width: 1, height: 14, color: t.hairlineStrong),
+    final resize = widget.onResize;
+    if (resize == null) return const SizedBox(width: groupDividerWidth);
+    final staged = _staged;
+    final rule = HoverMark(
+      cursor: SystemMouseCursors.resizeColumn,
+      builder: (context, lit) => SizedBox(
+        width: groupDividerWidth,
+        height: t.density.timelineHeaderRow,
+        child: Center(
+          child: Container(
+            width: 1,
+            height: 14,
+            color: t.m.lineStrong.withValues(
+                alpha: t.m.lineStrong.a * (staged == null ? lit : 1)),
+          ),
+        ),
       ),
     );
-    final resize = widget.onResize;
-    if (resize == null) return rule;
-    final staged = _staged;
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
@@ -350,11 +362,8 @@ class ColumnHeader extends StatelessWidget {
       height: t.density.timelineHeaderRow,
       // The panel's own ground with a rule under it, like the timecode row
       // above — the mockup draws no raised strip here.
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border(bottom: BorderSide(color: t.hairline)),
-      ),
-      padding: const EdgeInsets.only(left: 10, right: 8),
+      color: t.m.panel,
+      padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
       child: Row(
         children: [
           for (var i = 0; i < order.length; i++) ...[
@@ -435,7 +444,7 @@ class ColumnHeader extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.only(left: inset),
                 child: Text(t.kickerCase(text),
-                    style: t.kicker,
+                    style: columnHeadingStyle(t),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
               ),
@@ -483,7 +492,7 @@ class ColumnHeader extends StatelessWidget {
             ),
             Expanded(
               child: Text(t.kickerCase(l10n.columnLayer),
-                  style: t.kicker,
+                  style: columnHeadingStyle(t),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis),
             ),

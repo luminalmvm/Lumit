@@ -1486,7 +1486,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                         builder: (context, _) => CustomPaint(
                           painter: RowDividerPainter(
                             step: t.density.laneRow,
-                            colour: rowSeamColour(t),
+                            colour: t.m.timeline.seam,
                             phase: -((positionOf(_vOutline)?.pixels ?? 0) %
                                 t.density.laneRow),
                             // A track is one row of the table, several lane
@@ -3096,12 +3096,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                               preview: _workPreview,
                               committed: work,
                               axis: axis,
-                              inside: Color.alphaBlend(
-                                  t.animated
-                                      .withValues(alpha: workAreaLaneFillAlpha),
-                                  t.surface1),
+                              inside: t.surface1,
                               outside: t.timelineOutOfRange,
-                              edge: workAreaEdgeColour(t),
+                              edge: t.m.line,
                             ),
                             // Behind the lanes: dragging empty ground boxes up
                             // keyframes; the bands and diamonds above still win
@@ -3156,7 +3153,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                                   builder: (context, _) => CustomPaint(
                                     painter: RowDividerPainter(
                                       step: t.density.laneRow,
-                                      colour: rowSeamColour(t),
+                                      colour: t.m.timeline.seam,
                                       // A track is one row of the table,
                                       // several lane rows tall, so the seams
                                       // that would fall inside its wave are
@@ -3431,7 +3428,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                         color: on
                             ? t.textPrimary
                             : t.surface0),
-                    borderRadius: BorderRadius.circular(clipRadius(t)),
+                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
                   ),
                   alignment: Alignment.centerLeft,
                   child: Container(width: clipEdgeWidth, color: label),
