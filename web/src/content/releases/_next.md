@@ -5,5 +5,6 @@ section below, and when the release note is written the lines move into it.
 ## Before you update
 
 - Effects that read other frames on a Sequence layer showing a clip that plays a composition now see the next clip across a cut, a fading clip faded, and both clips inside a dissolve, where they saw nothing.
+- A clip that plays a composition now shows as a matte or as an effect's layer input, where it showed nothing.
 - Accumulation motion blur on a clip that uses Flow now flows its in-between moments, where it crossfaded them.
 - A dissolve into a float picture, such as an OpenEXR, keeps the other clip when the two are different sizes, where it dropped it.

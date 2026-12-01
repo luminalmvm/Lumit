@@ -1922,10 +1922,68 @@ fn comp_walk(
         })
     };
 
+    let clip_source_draw =
+        |src: &lumit_core::model::Layer| -> Option<Box<crate::draw::NestedInputDraw>> {
+            use lumit_core::sequence::Shown;
+            let lumit_core::model::LayerKind::Sequence { clips } = &src.kind else {
+                return None;
+            };
+            let lt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
+            let lp = pixels_by_layer.get(&src.id).copied();
+            let plays = crate::overlap::plays;
+            let (width, height) = match lumit_core::sequence::shown_at(clips, lt) {
+                Shown::One { clip, .. } if plays(clip) => crate::overlap::natural(doc, clip, lp)?,
+                Shown::Two {
+                    outgoing, incoming, ..
+                } if plays(outgoing) || plays(incoming) => {
+                    crate::overlap::natural(doc, incoming, lp)?
+                }
+                _ => return None,
+            };
+            let mut alone = src.clone();
+            (alone.effects, alone.styles, alone.masks) = (Vec::new(), Vec::new(), Vec::new());
+            (alone.transform, alone.matte, alone.parent) = (Default::default(), None, None);
+            (alone.blend, alone.puppet) = (Default::default(), None);
+            alone.switches.visible = true;
+            (alone.switches.solo, alone.switches.three_d) = (false, false);
+            if let lumit_core::model::LayerKind::Sequence { clips } = &mut alone.kind {
+                for clip in clips {
+                    (clip.fx, clip.blend) = (false, None);
+                }
+            }
+            let mut within = comp.clone();
+            (within.width, within.height, within.layers) = (width, height, vec![alone]);
+            (within.groups, within.graph) = (Vec::new(), None);
+            let draws = comp_walk(
+                doc,
+                &within,
+                t_comp,
+                frame_t,
+                pixels_by_layer,
+                &mut visited_path.clone(),
+                None,
+                false,
+                inner,
+                None,
+            );
+            Some(Box::new(crate::draw::NestedInputDraw {
+                width,
+                height,
+                background: [0.0, 0.0, 0.0, 0.0],
+                draws,
+                camera: None,
+                key: None,
+                px_per_metre: within.px_per_metre(t_comp),
+                read: None,
+                trace_layers: false,
+                paint: Vec::new(),
+                paint_time: lt,
+            }))
+        };
     let nested_comp_draw =
         |src: &lumit_core::model::Layer| -> Option<Box<crate::draw::NestedInputDraw>> {
             let lumit_core::model::LayerKind::Precomp { comp: nested_id } = &src.kind else {
-                return None;
+                return clip_source_draw(src);
             };
             if visited_path.contains(nested_id) {
                 return None;
@@ -3639,7 +3697,8 @@ fn comp_walk(
             // (its px@comp radii stay honest under reduced-res preview), the same
             // §1.4 markers and the same resolve export uses. Empty for
             // None / Masks or when the source's fx switch is off.
-            let (fx, colour_tables, flare_lens_files) = if nested.is_some() {
+            let sequence = matches!(src.kind, LayerKind::Sequence { .. });
+            let (fx, colour_tables, flare_lens_files) = if nested.is_some() && !sequence {
                 // The nested render already ran every layer's own stack.
                 Default::default()
             } else if mr.source.folds_effects() && src.switches.fx {

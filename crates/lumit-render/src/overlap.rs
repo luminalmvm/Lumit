@@ -56,6 +56,20 @@ pub(crate) fn plays(clip: &Clip) -> bool {
     matches!(clip.source, ClipSource::Comp(_) | ClipSource::Solid(_))
 }
 
+pub(crate) fn natural(
+    doc: &Document,
+    clip: &Clip,
+    lp: Option<&CompLayerPixels>,
+) -> Option<(u32, u32)> {
+    match clip.source {
+        ClipSource::Footage(_) => lp.map(|p| (p.natural_w, p.natural_h)),
+        ClipSource::Comp(_) => {
+            lumit_core::multicam::nested_for(doc, clip).map(|n| (n.width, n.height))
+        }
+        ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
+    }
+}
+
 pub(crate) fn drawn(doc: &Document, layer: &Layer, shown: Shown<'_>) -> bool {
     match shown {
         Shown::Nothing => false,
