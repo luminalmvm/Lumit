@@ -73,10 +73,32 @@ class CutWaveView {
   }
 }
 
+typedef _Tiles = List<MapEntry<WaveTileKey, CutWaveTile>>;
+
+// References to finished paths stay on the source clock while the viewport
+// moves. Only the region covered by the previous drawing needs a handoff.
+class _DetailFade {
+  final _Tiles from, to;
+  final double since;
+  static const duration = 120.0;
+  _DetailFade(this.from, this.to, this.since);
+  double progress(double now) => ((now - since) / duration).clamp(0.0, 1.0);
+}
+
 class _ClipTiles {
   final Object content;
   final ready = <WaveTileKey, CutWaveTile>{};
   _Read? overviewRead;
+  Timer? detailTimer;
+  int? motionLevel;
+  _Read? motionRead;
+
+  void stopMotionRead() {
+    detailTimer?.cancel();
+    detailTimer = null;
+    motionLevel = null;
+    motionRead = null;
+  }
   int nextOverview = 0;
   int overviewLevel = _overviewLevel;
   bool hasData = false;
@@ -87,6 +109,16 @@ class _ClipTiles {
   List<MapEntry<WaveTileKey, CutWaveTile>>? fallback;
 
   _ClipTiles(this.content, this.row);
+
+  int? get displayLevel => fallback?.first.key.level ??
+      (missing.isEmpty ? view?.level : null);
+
+  _Tiles? fullDrawing() {
+    if (fallback != null) return fallback;
+    final v = view;
+    if (v == null || missing.isNotEmpty || v.last < v.first) return null;
+    return [for (final key in v.tiles) MapEntry(key, ready[key]!)];
+  }
 
   // Tiles at one level are consecutive, so full coverage can be checked with
   // indexed lookups. Skip a finer level when it cannot possibly span the view.
@@ -184,6 +216,7 @@ class _WaveRow extends ChangeNotifier {
 
 class CutWaveforms extends ChangeNotifier {
   final _builds = <String, _ClipBuild>{};
+  final _fades = <String, _DetailFade>{};
   final _rowTicks = <String, _WaveRow>{};
   Ticker? _ticker;
   double _clock = 0;
@@ -198,14 +231,44 @@ class CutWaveforms extends ChangeNotifier {
 
   set animate(bool value) {
     _animate = value;
-    if (value || _builds.isEmpty) return;
+    if (!value) _finishMotion(includeDetail: true);
+  }
+
+  void _finishMotion({required bool includeDetail}) {
+    if (_builds.isEmpty && (!includeDetail || _fades.isEmpty)) return;
     final rows = _builds.values.map((b) => b.row).toSet();
     _builds.clear();
-    _ticker?.stop();
+    if (includeDetail) {
+      rows.addAll(_fades.keys.map((id) => _clips[id]!.row));
+      _fades.clear();
+    }
+    if (_fades.isEmpty) _ticker?.stop();
     for (final row in rows) {
       _rowTicks[row]?.repaint();
     }
     notifyListeners();
+  }
+
+  void _startTicker() {
+    if (_ticker == null || _ticker!.isActive) return;
+    _previousElapsed = 0;
+    _ticker!.start();
+  }
+
+  void _refine(String id, _Tiles from) {
+    if (!_animate || _ticker == null || from.isEmpty || _builds.containsKey(id)) return;
+    final to = _clips[id]?.fullDrawing();
+    if (to == null || to.isEmpty) return;
+    final active = _fades[id];
+    if (active == null) {
+      _fades[id] = _DetailFade(from, to, _clock);
+    } else if (active.from.first.key.level == to.first.key.level) {
+      _fades[id] = _DetailFade(active.to, to, _clock -
+          (1 - active.progress(_clock)) * _DetailFade.duration);
+    }
+    // If a third level arrives during the handoff, finish the current mix.
+    // The next tick takes the latest destination without stacking layers.
+    _startTicker();
   }
 
   void _tick(Duration elapsed) {
@@ -215,7 +278,17 @@ class CutWaveforms extends ChangeNotifier {
     _clock += (now - _previousElapsed).clamp(0.0, 40.0);
     _previousElapsed = now;
     _builds.removeWhere((_, b) => b.next > b.view.last && _clock >= b.lastFrame);
-    if (!_builds.values.any((b) => b.lastFrame > _clock)) _ticker?.stop();
+    for (final entry in _fades.entries.toList()) {
+      final id = entry.key, fade = entry.value;
+      final clip = _clips[id]!;
+      rows.add(clip.row);
+      if (fade.progress(_clock) < 1) continue;
+      _fades.remove(id);
+      if (clip.displayLevel != null && clip.displayLevel != fade.to.first.key.level) {
+        _refine(id, fade.to);
+      }
+    }
+    if (_fades.isEmpty && !_builds.values.any((b) => b.lastFrame > _clock)) _ticker?.stop();
     for (final row in rows) {
       _rowTicks[row]?.repaint();
     }
@@ -229,7 +302,11 @@ class CutWaveforms extends ChangeNotifier {
   set playing(bool value) {
     if (_playing == value) return;
     _playing = value;
-    if (!value) _pump();
+    if (value) {
+      _finishMotion(includeDetail: false);
+    } else {
+      _pump();
+    }
   }
   _Job? _warming;
   final _retries = <_Job, int>{};
@@ -250,7 +327,7 @@ class CutWaveforms extends ChangeNotifier {
       final newClip = clip == null;
       _forget(id);
       clip = _clips[id] = _ClipTiles(content, row ?? id);
-      if (newClip && _animate && _ticker != null && view.end > view.start) {
+      if (newClip && _animate && !_playing && _ticker != null && view.end > view.start) {
         _builds[id] = _ClipBuild(view, row ?? id);
       }
     } else if (_builds[id] case final build? when !build.matches(view)) {
@@ -265,13 +342,51 @@ class CutWaveforms extends ChangeNotifier {
     final changed = previous == null || previous.level != view.level ||
         previous.first != view.first || previous.last != view.last ||
         previous.start != view.start || previous.end != view.end;
+    final previousFallback = clip.fallback;
+    final previousLevel = clip.displayLevel;
     clip.view = view;
     final keys = view.tiles.toSet();
     if (changed) {
       clip.missing = {for (final key in keys) if (clip.ready[key]?.channels.isEmpty ?? true) key};
       clip.fallback = clip.missing.isEmpty ? null : clip.covering(view);
+      final nextLevel = clip.displayLevel;
+      if (_animate && _ticker != null && previous != null && previousLevel != null &&
+          nextLevel != null && previousLevel != nextLevel) {
+        // A trimmed last tile or a large zoom step can put the old and new
+        // columns on different boundaries. Handoff on the same source clock.
+        final old = previousFallback ?? [
+          for (final key in previous.tiles)
+            if (clip.ready[key] case final tile?) MapEntry(key, tile),
+        ];
+        _refine(id, old);
+      }
     }
-    final defer = navigating && clip.fallback != null;
+    // A fast wheel flight may cross several levels in consecutive frames.
+    // A slower scrub can start refining before the pointer is released.
+    final moving = navigating && clip.fallback != null;
+    if (moving) {
+      clip.motionRead = (view: view, fetch: fetch, retryEmpty: retryEmpty);
+      if (clip.motionLevel != view.level) {
+        clip.detailTimer?.cancel();
+        clip.motionLevel = view.level;
+        final held = clip;
+        clip.detailTimer = Timer(const Duration(milliseconds: 55), () {
+          held.detailTimer = null;
+          final read = held.motionRead;
+          if (read == null) return;
+          for (final key in held.missing) {
+            final job = (id: id, clip: held, key: key);
+            if (!held.ready.containsKey(key) && !_running.contains(job) && !_timers.containsKey(job)) {
+              _pending[job] = read;
+            }
+          }
+          _pump();
+        });
+      }
+    } else {
+      clip.stopMotionRead();
+    }
+    final defer = moving && clip.detailTimer != null;
     _visible[id] = keys;
     _pending.removeWhere((job, _) => job.id == id && (defer || !keys.contains(job.key)));
     for (final key in keys) {
@@ -300,9 +415,11 @@ class CutWaveforms extends ChangeNotifier {
   void keep(Set<String> visible) {
     _builds.removeWhere((id, _) => !visible.contains(id));
     _rowTicks.removeWhere((_, row) => !row.attached);
-    if (_builds.isEmpty) _ticker?.stop();
+    _fades.removeWhere((id, _) => !visible.contains(id));
+    if (_builds.isEmpty && _fades.isEmpty) _ticker?.stop();
     _visible.removeWhere((id, _) {
       if (visible.contains(id)) return false;
+      _clips[id]?.stopMotionRead();
       _clips[id]?.overviewRead = null;
       _clips[id]?.view = null;
       _clips[id]?.fallback = null;
@@ -317,8 +434,9 @@ class CutWaveforms extends ChangeNotifier {
   }
 
   void _forget(String id) {
+    _fades.remove(id);
     _builds.remove(id);
-    _clips.remove(id);
+    _clips.remove(id)?.stopMotionRead();
     _warmQueue.remove(id);
     _pending.removeWhere((job, _) => job.id == id);
     _lru.removeWhere((job) {
@@ -411,7 +529,11 @@ class CutWaveforms extends ChangeNotifier {
       job.clip.levels.add(job.key.level);
       _cost += tile.cost;
       final current = tile.channels.isNotEmpty && job.clip.missing.remove(job.key);
-      if (job.clip.missing.isEmpty) job.clip.fallback = null;
+      if (current && job.clip.missing.isEmpty) {
+        final old = job.clip.fallback;
+        job.clip.fallback = null;
+        if (old != null) _refine(job.id, old);
+      }
       _lru.add(job);
       _trim();
       final build = _builds[job.id];
@@ -419,9 +541,8 @@ class CutWaveforms extends ChangeNotifier {
         build.advance(job.clip, _clock);
         if (build.next > build.view.last && build.lastFrame <= _clock) {
           _builds.remove(job.id);
-        } else if (build.lastFrame > _clock && !_ticker!.isActive) {
-          _previousElapsed = 0;
-          _ticker!.start();
+        } else if (build.lastFrame > _clock) {
+          _startTicker();
         }
       }
       final view = job.clip.view;
@@ -454,12 +575,55 @@ class CutWaveforms extends ChangeNotifier {
         box.height <= 1) {
       return;
     }
+    final fade = _fades[id];
+    void draw(double l, double r, [_Tiles? held]) {
+      if (r > l) {
+        _paintTiles(canvas, clip, _builds[id], box, l, r, secondsPerPixel,
+            slip, gainDb, ink, held);
+      }
+    }
+    if (fade == null) {
+      draw(left, right);
+      return;
+    }
+    final old = fade.from;
+    double x(double t) => box.left + (t - slip) / secondsPerPixel;
+    final lo = x(math.max(old.first.value.start, fade.to.first.value.start)).clamp(left, right);
+    final hi = x(math.min(old.last.value.end, fade.to.last.value.end)).clamp(left, right);
+    if (hi <= lo) {
+      draw(left, right);
+      return;
+    }
+    draw(left, lo);
+    draw(hi, right);
+    final t = fade.progress(_clock);
+    if (t == 0) {
+      draw(lo, hi, old);
+      return;
+    }
+    // Interpolate premultiplied colours once for the small visible strip.
+    // Adding the two weighted drawings keeps shared peaks at full opacity.
+    final area = Rect.fromLTRB(lo, box.top, hi, box.bottom);
+    canvas.saveLayer(area, Paint());
+    canvas.saveLayer(area, Paint()..color = Color.fromRGBO(255, 255, 255, 1 - t));
+    draw(lo, hi, old);
+    canvas.restore();
+    canvas.saveLayer(area, Paint()
+      ..color = Color.fromRGBO(255, 255, 255, t)
+      ..blendMode = BlendMode.plus);
+    draw(lo, hi, fade.to);
+    canvas.restore();
+    canvas.restore();
+  }
+
+  void _paintTiles(Canvas canvas, _ClipTiles clip, _ClipBuild? build, Rect box,
+      double left, double right, double secondsPerPixel, double slip,
+      double gainDb, Color ink, _Tiles? held) {
     final start = (left - box.left) * secondsPerPixel + slip;
     final end = (right - box.left) * secondsPerPixel + slip;
-    final visible = clip.drawing(start, end);
-    final singleLevel = clip.levels.length == 1 || (clip.contains(start, end) &&
+    final visible = held ?? clip.drawing(start, end);
+    final singleLevel = held != null || clip.levels.length == 1 || (clip.contains(start, end) &&
         (clip.fallback != null || clip.missing.isEmpty));
-    final build = _builds[id];
     final gain = math.pow(10, gainDb / 80).toDouble();
     var gaps = [(start, end)];
     final outline = Paint()..color = ink.withValues(alpha: 0.65);
@@ -542,6 +706,7 @@ class CutWaveforms extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _ticker?.dispose();
+    _fades.clear();
     _builds.clear();
     for (final row in _rowTicks.values) {
       row.dispose();
@@ -552,6 +717,9 @@ class CutWaveforms extends ChangeNotifier {
     }
     _timers.clear();
     _retries.clear();
+    for (final clip in _clips.values) {
+      clip.stopMotionRead();
+    }
     _clips.clear();
     _pending.clear();
     _warmQueue.clear();

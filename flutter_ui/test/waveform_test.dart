@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show PointMode;
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +13,7 @@ import 'package:lumit_flutter/panels/waveform_view.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 
-/// Peaks shaped as the bridge returns them: `bands Ã— buckets` triples.
+/// Peaks shaped as the bridge returns them: `bands × buckets` triples.
 BridgeAudioPeaks peaks({
   required double start,
   required double end,
@@ -42,7 +43,7 @@ void main() {
           startSeconds: 4, endSeconds: 5, pixels: 800)!;
       expect(close.endSeconds - close.startSeconds,
           lessThan(wide.endSeconds - wide.startSeconds));
-      // Roughly a bucket per pixel either way â€” the detail comes from the
+      // Roughly a bucket per pixel either way — the detail comes from the
       // window shrinking, which is exactly what the old fixed-bucket lane
       // could not do.
       expect(wide.buckets, greaterThanOrEqualTo(800));
@@ -251,6 +252,58 @@ void main() {
     expect(await lineAlpha(1.99), lessThan(.001));
     expect(await lineAlpha(2.01), 0);
     expect(await lineAlpha(math.sqrt2), closeTo(.5, .01));
+  });
+
+  testWidgets('a held zoom refines in place without dimming a shared peak', (tester) async {
+    final cache = CutWaveforms(vsync: tester)..animate = false;
+    addTearDown(cache.dispose);
+    CutWaveView view(int samples) => CutWaveView(0, detailDuration, samples / 48000, detailDuration);
+    cache.want('clip', 'source', view(4), (a,b,n) async => pulses(a,b,n));
+    cache.keep({'clip'});
+    await tester.pump();
+    cache.animate = true;
+    final detail = Completer<BridgeAudioPeaks>();
+    var reads = 0;
+    cache.want('clip', 'source', view(2), (a,b,n) { reads++; return detail.future; }, navigating: true);
+    cache.keep({'clip'});
+    await tester.pump(const Duration(milliseconds: 35));
+    expect(reads, 0);
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(reads, 1);
+    detail.complete(pulses(0, detailDuration, 8));
+    await tester.pump();
+    await tester.pump();
+
+    Future<(int, int)> pixels() async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..scale(16.0, 1.0);
+      cache.paint(canvas, 'clip', const Rect.fromLTWH(0, 0, 8, 40),
+          0, 8, 2 / 48000, 0, 0, const Color(0xffffffff));
+      final picture = recorder.endRecording();
+      return (await tester.runAsync(() async {
+        final image = await picture.toImage(128, 40);
+        final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+        int alpha(int x) => bytes.getUint8(4 * (10 * 128 + x) + 3);
+        final result = (alpha(8), alpha(24));
+        image.dispose();
+        picture.dispose();
+        return result;
+      }))!;
+    }
+    final frames = [await pixels()];
+    cache.playing = true;
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+      frames.add(await pixels());
+    }
+    expect(frames.first.$2, greaterThan(240));
+    expect(frames[2].$2, inInclusiveRange(70, 185));
+    expect(frames.last.$2, 0);
+    expect(frames.every((f) => f.$1 >= 250), isTrue);
+    for (var i = 1; i < frames.length; i++) {
+      expect(frames[i].$2, lessThanOrEqualTo(frames[i - 1].$2));
+    }
+    expect(tester.hasRunningAnimations, isFalse);
   });
 
   testWidgets('idle Cut analysis covers the whole long clip once and pauses during playback', (tester) async {
@@ -581,8 +634,8 @@ void main() {
     });
 
     /// The lane is the widest thing on the table and the Audio workspace opens
-    /// ten of them. A line at a time was a draw call a column a band â€”
-    /// tens of thousands a frame â€” so a band goes down in one call now, and
+    /// ten of them. A line at a time was a draw call a column a band —
+    /// tens of thousands a frame — so a band goes down in one call now, and
     /// the wave it draws is the wave it always drew.
     test('a band is drawn in one call, however many columns it has', () {
       final canvas = _RecordingCanvas();
