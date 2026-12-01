@@ -1880,7 +1880,9 @@ class _WorkspaceStrip extends StatelessWidget {
     final active = ui.workspace.activePreset;
     final moved = active != null &&
         _arrangement(ui.workspace.dock) != _arrangement(presetLayout(active));
-    final row = Row(
+    final row = SlideTray(
+      chip: t.m.currentBox(context, const {WidgetState.selected}),
+      child: Row(
       key: const ValueKey('workspace-strip'),
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1916,6 +1918,7 @@ class _WorkspaceStrip extends StatelessWidget {
                     slot: WorkspacePreset.values.length + i + 1)),
           ),
       ],
+      ),
     );
     if (t.tokens.roomed) return row;
     return Padding(

@@ -129,6 +129,38 @@ class _HouseButtonState extends State<HouseButton> {
     final radius = BorderRadius.circular(m.rAction);
     final step = _hover || _down ? scope.motion.hoverIn : scope.motion.hoverOut;
     final gives = scope.animationLevel == AnimationLevel.all;
+    final slides = SlideTray.around(context);
+    final box = frosted(dressed, radius, insetShadows(dressed, radius, AnimatedContainer(
+          duration: step.duration,
+          curve: step.curve,
+          padding: pad,
+          decoration: widget.current && !slides
+              ? m.currentBox(context, states, style: dressed)
+              : m.raisedBox(
+                  context,
+                  slides
+                      ? states.difference(const {WidgetState.selected})
+                      : states,
+                  primary: widget.primary,
+                  ghost: ghost,
+                  open: widget.open,
+                  style: dressed),
+          foregroundDecoration: m.raisedEdge(
+              widget.current
+                  ? states.difference(const {WidgetState.selected})
+                  : states,
+              primary: widget.primary,
+              style: dressed),
+          child: DefaultTextStyle(
+            style: widget.primary
+                ? capitals
+                : (widget.dropdown ? t.body : t.bodyStrong)
+                    .copyWith(color: label),
+            child: widget.dropdown
+                ? _face(widget.child)
+                : _centred(_capitalised(t, widget.child, widget.primary)),
+          ),
+        )));
     return FocusableActionDetector(
       focusNode: _focusNode,
       enabled: enabled,
@@ -169,33 +201,9 @@ class _HouseButtonState extends State<HouseButton> {
         curve: scope.motion.hoverIn.curve,
         child: Opacity(
           opacity: enabled ? 1 : 0.4,
-          child: frosted(dressed, radius, insetShadows(dressed, radius, AnimatedContainer(
-          duration: step.duration,
-          curve: step.curve,
-          padding: pad,
-          decoration: widget.current
-              ? m.currentBox(context, states, style: dressed)
-              : m.raisedBox(context, states,
-                  primary: widget.primary,
-                  ghost: ghost,
-                  open: widget.open,
-                  style: dressed),
-          foregroundDecoration: m.raisedEdge(
-              widget.current
-                  ? states.difference(const {WidgetState.selected})
-                  : states,
-              primary: widget.primary,
-              style: dressed),
-          child: DefaultTextStyle(
-            style: widget.primary
-                ? capitals
-                : (widget.dropdown ? t.body : t.bodyStrong)
-                    .copyWith(color: label),
-            child: widget.dropdown
-                ? _face(widget.child)
-                : _centred(_capitalised(t, widget.child, widget.primary)),
-          ),
-        ))),
+          child: slides
+              ? SlideTarget(active: widget.current, child: box)
+              : box,
         ),
         ),
         ),
@@ -275,32 +283,6 @@ Color accentInk(LumitTheme t) {
       : t.surface0;
 }
 
-class _TickPainter extends CustomPainter {
-  final Color colour;
-  const _TickPainter(this.colour);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final p = Paint()
-      ..color = colour
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(w * 0.25, h * 0.52)
-        ..lineTo(w * 0.43, h * 0.7)
-        ..lineTo(w * 0.76, h * 0.32),
-      p,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_TickPainter old) => old.colour != colour;
-}
-
 class HouseCheckbox extends StatefulWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -362,13 +344,18 @@ class _HouseCheckboxState extends State<HouseCheckbox> {
               decoration: m.markBox(context, states, style: style),
               foregroundDecoration: m.markEdge(states, style: style),
               child: on
-                  ? Entrance(
+                  ? TweenAnimationBuilder<double>(
                       key: ValueKey<int>(_ticked),
-                      spec:
-                          _ticked == 0 ? MotionSpec.still : scope.motion.pop,
-                      scale: scope.motion.popScale,
-                      child: CustomPaint(
-                          painter: _TickPainter(style.colour ?? m.panel)),
+                      tween: Tween<double>(
+                          begin: _ticked == 0 || scope.motion.check.isStill
+                              ? 1
+                              : 0,
+                          end: 1),
+                      duration: scope.motion.check.duration,
+                      curve: scope.motion.check.curve,
+                      builder: (context, drawn, _) => CustomPaint(
+                          painter: CheckPainter(style.colour ?? m.panel,
+                              drawn: drawn)),
                     )
                   : null,
             ),

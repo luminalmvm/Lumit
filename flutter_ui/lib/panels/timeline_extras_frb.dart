@@ -389,7 +389,11 @@ class Segment extends StatelessWidget {
       padding: EdgeInsets.all(_pad(t)),
       decoration: m.trayBox(context),
       foregroundDecoration: m.trayEdge(),
-      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      child: SlideTray(
+        chip: m.raisedBox(context, const {},
+            radius: max(0.0, m.trayRadius - _pad(t))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      ),
     );
   }
 }
@@ -418,15 +422,20 @@ class _SegmentOptionState extends State<SegmentOption> {
     final t = ThemeScope.of(context).theme;
     final m = t.m;
     final radius = max(0.0, m.trayRadius - Segment._pad(t));
+    final slides = SlideTray.around(context);
     final face = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
-      child: HoverMark(
+      child: SlideTarget(
+        active: widget.active,
+        child: HoverMark(
         builder: (context, lit) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           alignment: Alignment.center,
           decoration: widget.active
-              ? m.raisedBox(context, const {}, radius: radius)
+              ? (slides
+                  ? null
+                  : m.raisedBox(context, const {}, radius: radius))
               : BoxDecoration(
                   color: m.wash.withValues(alpha: m.wash.a * lit),
                   borderRadius: BorderRadius.circular(radius),
@@ -434,6 +443,7 @@ class _SegmentOptionState extends State<SegmentOption> {
           foregroundDecoration:
               _focused ? m.focusRing(radius: radius, inset: true) : null,
           child: widget.child,
+        ),
         ),
       ),
     );

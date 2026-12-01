@@ -55,11 +55,14 @@ class SwitchFace extends StatelessWidget {
                 left: wholePixelInset(switchCellWidth, switchGlyphSize),
                 top: wholePixelInset(height, switchGlyphSize),
               ),
-              child: mark != null
-                  ? glyph.LumitIcon(on || offMark == null ? mark! : offMark!,
-                      size: switchGlyphSize, colour: lifted)
-                  : lumitIcon(on || offIcon == null ? icon! : offIcon!,
-                      size: switchGlyphSize, color: lifted),
+              child: GlyphSwap(
+                glyph: on,
+                child: mark != null
+                    ? glyph.LumitIcon(on || offMark == null ? mark! : offMark!,
+                        size: switchGlyphSize, colour: lifted)
+                    : lumitIcon(on || offIcon == null ? icon! : offIcon!,
+                        size: switchGlyphSize, color: lifted),
+              ),
             ),
           ),
         );
