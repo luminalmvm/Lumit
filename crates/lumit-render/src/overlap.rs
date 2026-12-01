@@ -66,20 +66,18 @@ pub(crate) fn dissolve(
     gain: f64,
 ) {
     use lumit_core::pixels;
-    let below = below.filter(|p| p.format == format).and_then(|p| {
-        if (p.width, p.height) == (width, height) {
-            Some(Arc::clone(&p.rgba))
+    let below = below.filter(|p| p.format == format).map(|p| {
+        let (w, h, fast) = (p.width, p.height, pixels::Resample::Fast);
+        if (w, h) == (width, height) {
+            Arc::clone(&p.rgba)
         } else if format == PixelFormat::Srgb8 {
-            Some(Arc::new(pixels::letterbox_resize(
-                &p.rgba,
-                p.width,
-                p.height,
-                width,
-                height,
-                pixels::Resample::Fast,
-            )))
+            Arc::new(pixels::letterbox_resize(&p.rgba, w, h, width, height, fast))
         } else {
-            None
+            let floats: Vec<f32> = (0..p.rgba.len() / 16)
+                .flat_map(|n| pixels::f32_px(&p.rgba, n))
+                .collect();
+            let fitted = pixels::letterbox_resize(&floats, w, h, width, height, fast);
+            Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
         }
     });
     let below = below.as_ref().map(|p| p.as_slice());
