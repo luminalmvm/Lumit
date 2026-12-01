@@ -351,6 +351,7 @@ extension _PlayerColumn on _VectorWindowState {
           key: const ValueKey<String>('vector-loop'),
           icon: LumitIcon.loop,
           colour: _settings.loopPlayback ? t.textPrimary : t.textMuted,
+          on: _settings.loopPlayback,
           onPressed: () => _setLoop(!_settings.loopPlayback),
           tip: l10n.vectorTipLoop,
         ),
@@ -479,6 +480,7 @@ extension _PlayerColumn on _VectorWindowState {
           key: const ValueKey<String>('vector-ground'),
           icon: LumitIcon.checkerboard,
           colour: _ground == _Ground.board ? t.textMuted : t.textPrimary,
+          on: _ground == _Ground.board,
           onPressed: () => _setGround(
               _Ground.values[(_ground.index + 1) % _Ground.values.length]),
           tip: rows.firstWhere((r) => r.$1 == _ground).$2,

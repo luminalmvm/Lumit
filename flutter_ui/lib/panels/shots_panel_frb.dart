@@ -788,7 +788,8 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
                   const SizedBox(width: 2),
                   GradeIconButton(
                     key: const ValueKey('shots-lightbox'),
-                    glyph: LumitIcons.grid,
+                    glyph: glyphFor(LumitIcons.grid,
+                        on: uiState.grade.lightbox.value),
                     tip: l10n.gradeLightbox,
                     active: uiState.grade.lightbox.value,
                     onPressed: () => toggleLightbox(uiState),

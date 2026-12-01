@@ -87,7 +87,11 @@
     },
     {
      "name": "Paint",
-     "body": "<path d=\"M12 3l1 1-6 6-2 1 1-2zM4 13h8\"/>"
+     "body": "<path d=\"M12 3l1 1-6 6-2 1 1-2z\"/><path d=\"M4 13h8\"/>"
+    },
+    {
+     "name": "Paint off",
+     "body": "<path d=\"M12 3l1 1-6 6-2 1 1-2z\"/>"
     },
     {
      "name": "Point picker",
@@ -418,11 +422,11 @@
     },
     {
      "name": "Play",
-     "body": "<path d=\"M5 3l8.5 5L5 13z\"/>"
+     "body": "<path d=\"M5 3v10M5 3L13.5 8 5 13\"/>"
     },
     {
      "name": "Pause",
-     "body": "<path d=\"M5 3v10M11 3v10\"/>"
+     "body": "<path d=\"M5 3v10M11 3L11 8 11 13\"/>"
     },
     {
      "name": "Next frame",
@@ -439,6 +443,10 @@
     {
      "name": "Ping pong",
      "body": "<path d=\"M3 5.5h9.5M10 3l2.5 2.5L10 8\"/><path d=\"M13 10.5H3.5M6 8l-2.5 2.5L6 13\"/>"
+    },
+    {
+     "name": "Play once",
+     "body": "<path d=\"M2.5 8h8.5M8.5 5.5L11 8l-2.5 2.5\"/><path d=\"M13.5 4.5v7\"/>"
     },
     {
      "name": "Work area",
@@ -659,20 +667,36 @@
      "body": "<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"9\"/><path d=\"M5 6h6v4H5z\" opacity=\".45\"/>"
     },
     {
+     "name": "Fit to view on",
+     "body": "<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"9\"/><path d=\"M5 6h6v4H5z\"/>"
+    },
+    {
      "name": "Actual size",
      "body": "<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"9\"/><path d=\"M6 10V6l1 1M10 10V6\" /><path d=\"M9 6h2\"/>"
     },
     {
      "name": "Transparency",
-     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M4.5 4.5H8V8H4.5zM8 8h3.5v3.5H8z\" fill=\"currentColor\" stroke=\"none\" opacity=\".45\"/>"
+     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M4.5 4.5h3.5v3.5h-3.5zM8 8h3.5v3.5h-3.5z\" fill=\"currentColor\" stroke=\"none\" opacity=\".45\"/>"
+    },
+    {
+     "name": "Transparency off",
+     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M4.5 4.5h7v3.5h-7zM4.5 8h7v3.5h-7z\" fill=\"currentColor\" stroke=\"none\" opacity=\".45\"/>"
     },
     {
      "name": "Grid",
      "body": "<path d=\"M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11\"/>"
     },
     {
+     "name": "Grid off",
+     "body": "<path d=\"M6.5 5v6M9.5 5v6M5 6.5h6M5 9.5h6\"/>"
+    },
+    {
      "name": "Layer controls",
      "body": "<path d=\"M3.5 3.5h9v9h-9z\"/><path d=\"M2 2h3v3H2zM11 2h3v3h-3zM11 11h3v3h-3zM2 11h3v3H2z\" fill=\"currentColor\" stroke=\"none\"/>"
+    },
+    {
+     "name": "Layer controls off",
+     "body": "<path d=\"M3.5 3.5h9v9h-9z\"/>"
     },
     {
      "name": "Safe zones",
@@ -685,6 +709,10 @@
     {
      "name": "Exposure",
      "body": "<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8.00 2.50L6.10 7.11M3.24 5.25L6.28 9.20M3.24 10.75L8.18 10.09M8.00 13.50L9.90 8.89M12.76 10.75L9.72 6.80M12.76 5.25L7.82 5.91\"/>"
+    },
+    {
+     "name": "Exposure off",
+     "body": "<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8.00 2.50L6.10 7.11M3.24 5.25L6.28 9.20M3.24 10.75L8.18 10.09M8.00 13.50L9.90 8.89M12.76 10.75L9.72 6.80M12.76 5.25L7.82 5.91\" opacity=\".45\"/>"
     },
     {
      "name": "Snapshot",
@@ -777,8 +805,16 @@
      "body": "<rect x=\"2.5\" y=\"4\" width=\"11\" height=\"8\"/><path d=\"M5.5 4v8M10.5 4v8\"/>"
     },
     {
+     "name": "Footage off",
+     "body": "<rect x=\"2.5\" y=\"4\" width=\"11\" height=\"8\"/><path d=\"M5.5 4v8M10.5 4v8\" opacity=\".45\"/>"
+    },
+    {
      "name": "Still",
      "body": "<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"10\"/><path d=\"M2.5 11l3.5-3.5 2.5 2.5 2-2 3 3\"/><circle cx=\"10.5\" cy=\"6\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/>"
+    },
+    {
+     "name": "Still off",
+     "body": "<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"10\"/><path d=\"M2.5 11l3.5 0 2.5 0 2 0 3 0\"/>"
     },
     {
      "name": "Sequence",
@@ -811,6 +847,10 @@
     {
      "name": "Proxy",
      "body": "<path d=\"M11 2.5H2.5v8.5\"/><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\"/>"
+    },
+    {
+     "name": "Proxy off",
+     "body": "<path d=\"M11 2.5H2.5v8.5\" opacity=\".45\"/><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\"/>"
     },
     {
      "name": "Solid",
@@ -1030,8 +1070,16 @@
      "body": "<path d=\"M2.5 13.5l.7-2.4 4.3-4.3 1.7 1.7-4.3 4.3z\"/><path d=\"M8.5 3.9a1.5 1.5 0 0 1 2.4 2.4l-1.4 1.4-2.4-2.4z\"/><path d=\"M12 10v4M10 12h4\"/>"
     },
     {
+     "name": "Pick add on",
+     "body": "<path d=\"M2.5 13.5l.7-2.4 4.3-4.3 1.7 1.7-4.3 4.3z\"/><path d=\"M8.5 3.9a1.5 1.5 0 0 1 2.4 2.4l-1.4 1.4-2.4-2.4z\" fill=\"currentColor\"/><path d=\"M12 10v4M10 12h4\"/>"
+    },
+    {
      "name": "Pick subtract",
      "body": "<path d=\"M2.5 13.5l.7-2.4 4.3-4.3 1.7 1.7-4.3 4.3z\"/><path d=\"M8.5 3.9a1.5 1.5 0 0 1 2.4 2.4l-1.4 1.4-2.4-2.4z\"/><path d=\"M10 12h4\"/>"
+    },
+    {
+     "name": "Pick subtract on",
+     "body": "<path d=\"M2.5 13.5l.7-2.4 4.3-4.3 1.7 1.7-4.3 4.3z\"/><path d=\"M8.5 3.9a1.5 1.5 0 0 1 2.4 2.4l-1.4 1.4-2.4-2.4z\" fill=\"currentColor\"/><path d=\"M10 12h4\"/>"
     },
     {
      "name": "Gradient window",

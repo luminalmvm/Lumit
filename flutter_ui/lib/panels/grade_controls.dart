@@ -3,7 +3,6 @@ import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 
 import '../icons/icons.dart' show iconSize;
-import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../theme/theme.dart';
@@ -134,7 +133,7 @@ class GradeIconButton extends StatelessWidget {
         padding: const EdgeInsets.all(2),
         onPressed: onPressed,
         child: HoverMark(
-          builder: (context, lit) => LumitIcon(
+          builder: (context, lit) => ToggleGlyph(
             glyph,
             size: iconSize,
             colour: onPressed == null

@@ -248,6 +248,7 @@ enum LumitIcon {
   /// each other for there and back.
   loop,
   pingPong,
+  playOnce,
 
   /// An Adjustment layer: the set's half-filled circle, the mark for "this
   /// changes what is under it". It had been drawn as [solid], because the set
@@ -346,6 +347,7 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.toEnd => LumitIcons.toEnd,
       LumitIcon.loop => LumitIcons.loop,
       LumitIcon.pingPong => LumitIcons.pingPong,
+      LumitIcon.playOnce => LumitIcons.playOnce,
       LumitIcon.timelineBars => LumitIcons.layers,
       LumitIcon.graphCurve => LumitIcons.scopes,
       LumitIcon.stopwatch => LumitIcons.stopwatch,

@@ -55,7 +55,9 @@ abstract final class LumitIcons {
   static const String mask =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><circle cx="8" cy="8" r="3" stroke-dasharray="2 1.5"/></svg>';
   static const String paint =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1 1-6 6-2 1 1-2zM4 13h8"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1 1-6 6-2 1 1-2z"/><path d="M4 13h8"/></svg>';
+  static const String paintOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1 1-6 6-2 1 1-2z"/></svg>';
   static const String pointPicker =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/></svg>';
   static const String pointPickerOn =
@@ -221,9 +223,9 @@ abstract final class LumitIcons {
   static const String previousFrame =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3L4 8l7 5z"/></svg>';
   static const String play =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l8.5 5L5 13z"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M5 3L13.5 8 5 13"/></svg>';
   static const String pause =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M11 3v10"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M11 3L11 8 11 13"/></svg>';
   static const String nextFrame =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l7 5-7 5z"/></svg>';
   static const String toEnd =
@@ -232,6 +234,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V6a3 3 0 0 1 3-3h6M13 9v1a3 3 0 0 1-3 3H4"/><path d="M10 1.5L12 3l-2 1.5M6 11.5L4 13l2 1.5"/></svg>';
   static const String pingPong =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8"/><path d="M13 10.5H3.5M6 8l-2.5 2.5L6 13"/></svg>';
+  static const String playOnce =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8h8.5M8.5 5.5L11 8l-2.5 2.5"/><path d="M13.5 4.5v7"/></svg>';
   static const String workArea =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4v8M14 4v8"/><rect x="5" y="6" width="6" height="4" fill="currentColor" opacity=".45"/></svg>';
 
@@ -338,20 +342,30 @@ abstract final class LumitIcons {
 
   static const String fitToView =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9"/><path d="M5 6h6v4H5z" opacity=".45"/></svg>';
+  static const String fitToViewOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9"/><path d="M5 6h6v4H5z"/></svg>';
   static const String actualSize =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9"/><path d="M6 10V6l1 1M10 10V6" /><path d="M9 6h2"/></svg>';
   static const String transparency =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M4.5 4.5H8V8H4.5zM8 8h3.5v3.5H8z" fill="currentColor" stroke="none" opacity=".45"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M4.5 4.5h3.5v3.5h-3.5zM8 8h3.5v3.5h-3.5z" fill="currentColor" stroke="none" opacity=".45"/></svg>';
+  static const String transparencyOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M4.5 4.5h7v3.5h-7zM4.5 8h7v3.5h-7z" fill="currentColor" stroke="none" opacity=".45"/></svg>';
   static const String grid =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/></svg>';
+  static const String gridOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 5v6M9.5 5v6M5 6.5h6M5 9.5h6"/></svg>';
   static const String layerControls =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 3.5h9v9h-9z"/><path d="M2 2h3v3H2zM11 2h3v3h-3zM11 11h3v3h-3zM2 11h3v3H2z" fill="currentColor" stroke="none"/></svg>';
+  static const String layerControlsOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 3.5h9v9h-9z"/></svg>';
   static const String safeZones =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9"/><rect x="4.5" y="5.5" width="7" height="5" stroke-dasharray="1.5 1.5"/></svg>';
   static const String channels =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.25" r="3"/><circle cx="5.25" cy="10" r="3"/><circle cx="10.75" cy="10" r="3"/></svg>';
   static const String exposure =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8.00 2.50L6.10 7.11M3.24 5.25L6.28 9.20M3.24 10.75L8.18 10.09M8.00 13.50L9.90 8.89M12.76 10.75L9.72 6.80M12.76 5.25L7.82 5.91"/></svg>';
+  static const String exposureOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8.00 2.50L6.10 7.11M3.24 5.25L6.28 9.20M3.24 10.75L8.18 10.09M8.00 13.50L9.90 8.89M12.76 10.75L9.72 6.80M12.76 5.25L7.82 5.91" opacity=".45"/></svg>';
   static const String snapshot =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="11" height="8"/><path d="M5.5 5l1-1.5h3l1 1.5"/><circle cx="8" cy="9" r="2.25"/></svg>';
   static const String colourSpace =
@@ -396,8 +410,12 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="10"/><path d="M8 6v4M6 8h4"/></svg>';
   static const String footage =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="11" height="8"/><path d="M5.5 4v8M10.5 4v8"/></svg>';
+  static const String footageOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="11" height="8"/><path d="M5.5 4v8M10.5 4v8" opacity=".45"/></svg>';
   static const String still =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="10"/><path d="M2.5 11l3.5-3.5 2.5 2.5 2-2 3 3"/><circle cx="10.5" cy="6" r="1" fill="currentColor" stroke="none"/></svg>';
+  static const String stillOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="10"/><path d="M2.5 11l3.5 0 2.5 0 2 0 3 0"/></svg>';
   static const String sequence =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="11" height="8"/><path d="M5.5 4v8M10.5 4v8M2.5 8h3M10.5 8h3"/></svg>';
   static const String audioFile =
@@ -414,6 +432,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l3 3 7-7"/></svg>';
   static const String proxy =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2.5H2.5v8.5"/><rect x="5.5" y="5.5" width="8" height="8"/></svg>';
+  static const String proxyOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2.5H2.5v8.5" opacity=".45"/><rect x="5.5" y="5.5" width="8" height="8"/></svg>';
   /// A swatch: a frame with one flat block in it. The block is what keeps it apart from Rectangle, which is an empty frame of a different proportion.
   static const String solid =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><rect x="4.5" y="4.5" width="7" height="7" fill="currentColor" stroke="none"/></svg>';
@@ -517,8 +537,12 @@ abstract final class LumitIcons {
 
   static const String pickAdd =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5l.7-2.4 4.3-4.3 1.7 1.7-4.3 4.3z"/><path d="M8.5 3.9a1.5 1.5 0 0 1 2.4 2.4l-1.4 1.4-2.4-2.4z"/><path d="M12 10v4M10 12h4"/></svg>';
+  static const String pickAddOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5l.7-2.4 4.3-4.3 1.7 1.7-4.3 4.3z"/><path d="M8.5 3.9a1.5 1.5 0 0 1 2.4 2.4l-1.4 1.4-2.4-2.4z" fill="currentColor"/><path d="M12 10v4M10 12h4"/></svg>';
   static const String pickSubtract =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5l.7-2.4 4.3-4.3 1.7 1.7-4.3 4.3z"/><path d="M8.5 3.9a1.5 1.5 0 0 1 2.4 2.4l-1.4 1.4-2.4-2.4z"/><path d="M10 12h4"/></svg>';
+  static const String pickSubtractOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5l.7-2.4 4.3-4.3 1.7 1.7-4.3 4.3z"/><path d="M8.5 3.9a1.5 1.5 0 0 1 2.4 2.4l-1.4 1.4-2.4-2.4z" fill="currentColor"/><path d="M10 12h4"/></svg>';
   static const String gradientWindow =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M2.5 8h11"/><path d="M2.5 10.5h11M2.5 13h11" opacity=".45"/></svg>';
   static const String stop =
@@ -546,6 +570,7 @@ abstract final class LumitIcons {
     'Camera': camera,
     'Mask': mask,
     'Paint': paint,
+    'Paint off': paintOff,
     'Point picker': pointPicker,
     'Point picker on': pointPickerOn,
     'Eyedropper': eyedropper,
@@ -622,6 +647,7 @@ abstract final class LumitIcons {
     'To end': toEnd,
     'Loop': loop,
     'Ping pong': pingPong,
+    'Play once': playOnce,
     'Work area': workArea,
     'Layers': layers,
     'Graph': graph,
@@ -670,13 +696,18 @@ abstract final class LumitIcons {
     'Rename': rename,
     'Delete': delete,
     'Fit to view': fitToView,
+    'Fit to view on': fitToViewOn,
     'Actual size': actualSize,
     'Transparency': transparency,
+    'Transparency off': transparencyOff,
     'Grid': grid,
+    'Grid off': gridOff,
     'Layer controls': layerControls,
+    'Layer controls off': layerControlsOff,
     'Safe zones': safeZones,
     'Channels': channels,
     'Exposure': exposure,
+    'Exposure off': exposureOff,
     'Snapshot': snapshot,
     'Colour space': colourSpace,
     'Quality': quality,
@@ -698,7 +729,9 @@ abstract final class LumitIcons {
     'Composition': composition,
     'New composition': newComposition,
     'Footage': footage,
+    'Footage off': footageOff,
     'Still': still,
+    'Still off': stillOff,
     'Sequence': sequence,
     'Audio file': audioFile,
     'Search': search,
@@ -707,6 +740,7 @@ abstract final class LumitIcons {
     'Missing': missing,
     'In use': inUse,
     'Proxy': proxy,
+    'Proxy off': proxyOff,
     'Solid': solid,
     'Null layer': nullLayer,
     'Auto-wire': autoWire,
@@ -752,7 +786,9 @@ abstract final class LumitIcons {
     'Window restore round': windowRestoreRound,
     'Window close round': windowCloseRound,
     'Pick add': pickAdd,
+    'Pick add on': pickAddOn,
     'Pick subtract': pickSubtract,
+    'Pick subtract on': pickSubtractOn,
     'Gradient window': gradientWindow,
     'Stop': stop,
   };

@@ -1080,7 +1080,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           ),
           GradeIconButton(
             key: const ValueKey('grade-nodes-thumbnails'),
-            glyph: LumitIcons.still,
+            glyph: glyphFor(LumitIcons.still, on: _thumbnails),
             tip: l10n.gradeNodeThumbnails,
             active: _thumbnails,
             onPressed: () => ui.grade.nodeThumbnails.value = !_thumbnails,

@@ -244,8 +244,9 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
                   active: widget.wireframe,
                   padding: const EdgeInsets.all(3),
                   onPressed: widget.onWireframe,
-                  child: lumitIcon(
+                  child: lumitToggle(
                     LumitIcon.wireframe,
+                    on: widget.wireframe,
                     size: 14,
                     color: widget.wireframe ? t.textPrimary : t.textSecondary,
                   ),

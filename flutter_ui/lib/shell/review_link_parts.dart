@@ -961,7 +961,8 @@ class _ReviewCommentRowState extends State<ReviewCommentRow> {
               border: Border.all(
                   color: shown ? t.hairlineStrong : t.m.inkAt(0)),
             ),
-            child: glyph.LumitIcon(LumitIcons.paint,
+            child: ToggleGlyph(LumitIcons.paint,
+                on: shown,
                 size: 12,
                 colour: shown ? t.textPrimary : t.textMuted,
                 semanticLabel: l10n.reviewDrawing),

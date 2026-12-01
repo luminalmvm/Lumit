@@ -548,8 +548,8 @@ Widget projectFooter(
                 key: const ValueKey('project-use-proxies'),
                 behavior: HitTestBehavior.opaque,
                 onTap: onToggleProxies,
-                child: glyph.LumitIcon(LumitIcons.proxy,
-                    size: projectFooterIconSize, colour: ink),
+                child: ToggleGlyph(LumitIcons.proxy,
+                    on: useProxies, size: projectFooterIconSize, colour: ink),
               ),
             );
           }),
@@ -846,7 +846,7 @@ Widget _previewSoundButton(LumitTheme t, bool playing, VoidCallback onPress) =>
                 borderRadius: BorderRadius.circular(t.tokens.rSm),
               ),
               child: Center(
-                child: lumitIcon(
+                child: lumitToggle(
                   playing ? LumitIcon.pause : LumitIcon.play,
                   size: iconSizeTransport,
                   color: playing

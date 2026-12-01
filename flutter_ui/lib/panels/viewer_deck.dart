@@ -167,6 +167,7 @@ class ViewerDeck extends StatelessWidget {
                     colour: ui.workspace.performance.decodeAtShownSize
                         ? t.textPrimary
                         : t.textMuted,
+                    on: ui.workspace.performance.decodeAtShownSize,
                     onPressed: () => ui.setDecodeAtShownSize(
                         !ui.workspace.performance.decodeAtShownSize),
                     tip: l10n.tipShownSize,
@@ -177,6 +178,7 @@ class ViewerDeck extends StatelessWidget {
                     colour: ui.workspace.performance.wireframeDrags
                         ? t.textPrimary
                         : t.textMuted,
+                    on: ui.workspace.performance.wireframeDrags,
                     onPressed: () => ui.setWireframeWhileDragging(
                         !ui.workspace.performance.wireframeDrags),
                     tip: l10n.tipWireframeDrags,

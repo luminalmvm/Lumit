@@ -289,12 +289,7 @@ class ViewerBar extends StatelessWidget {
             key: const ValueKey('viewer-grid'),
             icon: LumitIcon.checkerboard,
             colour: grid ? t.textMuted : t.textPrimary,
-            face: CustomPaint(
-              size: const Size.square(viewerBarIconSize),
-              painter: _BoardFacePainter(
-                  board: grid,
-                  colour: grid ? t.textMuted : t.textPrimary),
-            ),
+            on: grid,
             onPressed: onGrid,
             tip: l10n.tipTransparencyGrid,
           ),
@@ -378,43 +373,6 @@ class _BarSeam extends StatelessWidget {
       );
 }
 
-/// What's behind the picture, as a mark: the board in a box while it's the
-/// checkerboard, and the box filled while it's the comp's own flat background.
-/// Painted, for the channel mark's reason: the set's glyph for this reads as a
-/// window at this size, and the mark has to say which of two states it's in.
-class _BoardFacePainter extends CustomPainter {
-  final bool board;
-  final Color colour;
-
-  const _BoardFacePainter({required this.board, required this.colour});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.width / 14;
-    final box = Rect.fromLTWH(1.5 * k, 1.5 * k, 11 * k, 11 * k);
-    final fill = Paint()..color = colour;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(box, Radius.circular(1.5 * k)),
-      Paint()
-        ..color = colour
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = k,
-    );
-    if (!board) {
-      canvas.drawRect(box.deflate(k), fill);
-      return;
-    }
-    final half = box.width / 2;
-    canvas
-      ..drawRect(Rect.fromLTWH(box.left, box.top, half, half), fill)
-      ..drawRect(Rect.fromLTWH(box.center.dx, box.center.dy, half, half), fill);
-  }
-
-  @override
-  bool shouldRepaint(_BoardFacePainter old) =>
-      old.board != board || old.colour != colour;
-}
-
 /// The exposure: the aperture and its number.
 ///
 /// At nought only the aperture stands, and hovering it brings the number up to
@@ -458,6 +416,7 @@ class _ExposureState extends State<_Exposure> {
             key: const ValueKey('viewer-exposure-reset'),
             icon: LumitIcon.aperture,
             colour: engaged ? t.textPrimary : t.textMuted,
+            on: engaged,
             onPressed: engaged ? () => widget.onStops(0) : () {},
             tip: engaged ? l10n.tipViewerExposureReset : l10n.tipViewerExposure,
           ),
@@ -631,9 +590,8 @@ List<Widget> viewerTransportMarks(
   ];
 }
 
-/// The loop mode, one mark cycling through the three (docs/07 §9). The set
-/// has one loop glyph, so the colour tells the modes apart: lit for the
-/// work-area loop, muted for once, accent for ping-pong.
+/// The loop mode, one mark cycling through the three (docs/07 §9), each
+/// with a glyph of its own.
 ///
 /// On the deck, and beside the transport on the bar where there is no deck, so
 /// every arrangement has a way to change it.
@@ -648,7 +606,11 @@ Widget viewerLoopMark(
             Provider.of<LumitUiState>(context, listen: false), close),
         child: viewerBarMark(
           key: const ValueKey('viewer-loop'),
-          icon: loop == LoopMode.pingPong ? LumitIcon.pingPong : LumitIcon.loop,
+          icon: switch (loop) {
+            LoopMode.workArea => LumitIcon.loop,
+            LoopMode.once => LumitIcon.playOnce,
+            LoopMode.pingPong => LumitIcon.pingPong,
+          },
           colour: loop == LoopMode.once ? t.textMuted : t.textPrimary,
           onPressed: () => onLoop(
               LoopMode.values[(loop.index + 1) % LoopMode.values.length]),
