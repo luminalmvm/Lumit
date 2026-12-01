@@ -728,6 +728,15 @@ class FootageReference {
         that: this,
       );
 
+  /// A fixed source-clock waveform page. The disk index has one cell per
+  /// 64 samples. Close inspection can address individual PCM samples.
+  Future<BridgeAudioPeaks> waveformPage(
+          {required int page,
+          required bool samples,
+          required List<int> streams}) =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceWaveformPage(
+          that: this, page: page, samples: samples, streams: streams);
+
   @override
   int get hashCode => internalproject.hashCode ^ internalid.hashCode;
 

@@ -947,6 +947,12 @@ class ProjectReference {
         that: this,
       );
 
+  void rememberEditPlayhead(
+          {required UuidValue comp, required int before, required int after}) =>
+      BridgeLib.instance.api
+          .crateApiProjectProjectReferenceRememberEditPlayhead(
+              that: this, comp: comp, before: before, after: after);
+
   void renameGradeGroup({required UuidValue group, required String name}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRenameGradeGroup(
           that: this, group: group, name: name);
@@ -1585,6 +1591,11 @@ class ProjectReference {
   /// Stop Blender on any file no item of this project names any more.
   void stopUnusedBlenders() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceStopUnusedBlenders(
+        that: this,
+      );
+
+  (UuidValue, int)? takeHistoryPlayhead() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceTakeHistoryPlayhead(
         that: this,
       );
 

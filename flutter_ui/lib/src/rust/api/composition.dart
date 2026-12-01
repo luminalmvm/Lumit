@@ -958,6 +958,11 @@ class CompositionReference {
         that: this,
       );
 
+  /// Open the output and pre-read audio at the restored playhead on a worker.
+  void audioPrime({required double seconds}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioPrime(
+          that: this, seconds: seconds);
+
   /// Hear `frame` without playing: one short burst of this comp's mix from
   /// that frame on, which is what dragging the playhead with Ctrl held
   /// sounds like.
@@ -1621,6 +1626,20 @@ class CompositionReference {
           linked: linked,
           withPicture: withPicture,
           arrival: arrival);
+
+  /// Insert a clipboard selection at the playhead, splitting every unlocked sequence row.
+  BridgeCutPaste cutRipplePaste(
+          {required int atFrame, LayerReference? target}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutRipplePaste(
+              that: this, atFrame: atFrame, target: target);
+
+  /// Cut the selected time to the clipboard and close it across unlocked tracks.
+  BridgeCutResult cutRippleRegion(
+          {required int startFrame, required int endFrame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutRippleRegion(
+              that: this, startFrame: startFrame, endFrame: endFrame);
 
   /// Roll an edit point to `to_frame`: the clip on one side trims as the
   /// clip on the other extends, and nothing else moves.
