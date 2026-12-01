@@ -2634,7 +2634,6 @@ class _TimelineRulerState extends State<TimelineRuler> {
                         : MarkerFlag(
                             label: marker.label,
                             fill: markerColour(t, marker),
-                            pill: t.m.raised,
                             text: markerLabelStyle(t),
                           ),
                   ),
@@ -3005,11 +3004,6 @@ class MarkerFlag extends StatefulWidget {
   final String label;
 
   final Color fill;
-
-  /// The pill behind the label. A surface, not the marker's own colour: the
-  /// writing is read, the triangle is aimed at, and giving them one value made
-  /// the label the louder of the two.
-  final Color pill;
   final TextStyle text;
 
   /// The triangle's footprint. The whole flag is placed at
@@ -3029,7 +3023,6 @@ class MarkerFlag extends StatefulWidget {
     super.key,
     required this.label,
     required this.fill,
-    required this.pill,
     required this.text,
   });
 
@@ -3085,14 +3078,9 @@ class _MarkerFlagState extends State<MarkerFlag> {
               padding: const EdgeInsets.only(
                   left: MarkerFlag.width / 2 + 3, right: 4),
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: _lift(widget.pill, t.textPrimary),
-                borderRadius: BorderRadius.only(
-                  topRight: Radius.circular(t.m.timeline.markerRadius),
-                  bottomRight: Radius.circular(t.m.timeline.markerRadius),
-                  topLeft: Radius.circular(t.m.timeline.markerRadius),
-                ),
-              ),
+              decoration: t.m.raisedBox(
+                  context, {if (_hovered) WidgetState.hovered},
+                  radius: t.m.timeline.markerRadius),
               child: Text(
                 label,
                 maxLines: 1,
@@ -4164,36 +4152,24 @@ Color workAreaEdgeColour(LumitTheme t) => t.m.inkAt(0.5);
 
 const double workAreaBandHeight = 10;
 
-/// What a marker's label is set in: the clock's own face and size, mono at 9.
-/// A marker's label is a cue read at a glance beside the clock, and at 9 with
-/// no leading the pill still fits the ruler's 12px lower row.
-TextStyle markerLabelStyle(LumitTheme t) =>
-    t.mono.copyWith(fontSize: 9, color: t.textPrimary, height: 1);
-
-/// How a layer bar — and every clip inside a Sequence layer — fills, as a
-/// share of its label colour (§12A.1).
-///
-/// The bar is that colour *thinned* over the lane's ground rather than the
-/// colour itself: at full strength a stack of layers is a row of bright slabs
-/// and the eye has nothing left over for the selection or the playhead. Every
-/// value here is applied to the token, never written as a second hex, so a
-/// recoloured layer recolours its bar and its clips in any theme.
-const double clipFillAlpha = 0.38;
+/// What a marker's label is set in: 9.5 with no leading, so the chip still
+/// fits the ruler's 12px lower row.
+TextStyle markerLabelStyle(LumitTheme t) => t.small.copyWith(
+    fontSize: 9.5,
+    fontWeight: FontWeight.w500,
+    color: t.textPrimary,
+    height: 1);
 
 /// The waveform of a clip on the Cut or Audio timeline, in the clip's own
 /// colour: the label lifted toward the text colour, so it reads bright on the
 /// tint the clip is filled with, and dark on a light scheme. The bands keep
 /// the theme's order, a dim body under a bright treble.
 WaveformColours clipWaveColours(Color label, Color text) => WaveformColours(
-      rest: Color.lerp(label, text, 0.5)!,
+      rest: Color.lerp(label, text, 0.55)!,
       low: Color.lerp(label, text, 0.15)!,
       mid: Color.lerp(label, text, 0.45)!,
       high: Color.lerp(label, text, 0.8)!,
     );
-
-/// The same fill on a selected bar. Brighter as well as lighter, so selection
-/// beats every label colour in the palette (§6.1).
-const double clipFillSelectedAlpha = 0.62;
 
 /// The solid mark at a bar's or a clip's start, in the label's full colour:
 /// what makes a desaturated fill still land with a snap.
@@ -4443,6 +4419,7 @@ class LaneEdgeFades extends StatelessWidget {
                 final at = p != null && p.hasPixels ? p.pixels : 0.0;
                 return Row(
                   key: const ValueKey('tl-edge-fades'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     fade(at > 0.5, true),
                     const Spacer(),

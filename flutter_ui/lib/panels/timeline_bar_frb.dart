@@ -261,6 +261,8 @@ class BarMarksPainter extends CustomPainter {
   final double edgeWidth;
   final Color? ring;
   final double ringWidth;
+  final bool squareLeft;
+  final bool squareRight;
 
   const BarMarksPainter({
     required this.radius,
@@ -268,12 +270,19 @@ class BarMarksPainter extends CustomPainter {
     required this.edgeWidth,
     required this.ring,
     required this.ringWidth,
+    this.squareLeft = false,
+    this.squareRight = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final shape =
-        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
+    final shape = RRect.fromRectAndCorners(
+      Offset.zero & size,
+      topLeft: Radius.circular(squareLeft ? 0 : radius),
+      bottomLeft: Radius.circular(squareLeft ? 0 : radius),
+      topRight: Radius.circular(squareRight ? 0 : radius),
+      bottomRight: Radius.circular(squareRight ? 0 : radius),
+    );
     final edge = this.edge;
     if (edge != null && edgeWidth > 0) {
       canvas.save();
@@ -300,7 +309,9 @@ class BarMarksPainter extends CustomPainter {
       old.edge != edge ||
       old.edgeWidth != edgeWidth ||
       old.ring != ring ||
-      old.ringWidth != ringWidth;
+      old.ringWidth != ringWidth ||
+      old.squareLeft != squareLeft ||
+      old.squareRight != squareRight;
 }
 
 class BarEndMarksPainter extends CustomPainter {
@@ -1117,7 +1128,6 @@ class _BarState extends State<Bar> {
                   child: MarkerFlag(
                     label: m.marker.label,
                     fill: markerColour(t, m.marker),
-                    pill: t.m.raised,
                     text: markerLabelStyle(t),
                   ),
                 ),

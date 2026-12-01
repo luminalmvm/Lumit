@@ -39,6 +39,7 @@ import 'cut_timeline_tracks.dart'
     show CutTrack, cutClipsHeld, cutTimelineTracks;
 import 'graph_maths.dart';
 import 'speed_envelope.dart';
+import 'timeline_clip.dart' show clipMarks;
 import 'timeline_extras_frb.dart';
 import 'waveform_frb.dart';
 
@@ -630,7 +631,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final originSeconds = rationalSeconds(clip.placeStart) +
         (moving && drag.grab == _Grab.start ? shift / widget.fps : 0);
     final picked = _pickIsOurs && sequenceClipPick.value?.clip == clip.id;
-    final edge = picked ? t.accent : t.surface0;
 
     return Positioned(
       key: ValueKey<String>('seq-clip-${clip.id}'),
@@ -671,38 +671,13 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           onHorizontalDragEnd: (_) => _commitDrag(),
           onHorizontalDragCancel: () => setState(() => _drag = null),
           child: Container(
-            decoration: BoxDecoration(
-              color: t
-                  .labelColour(widget.entry.info.label)
-                  .withValues(alpha: clipFillAlpha),
-              border: Border.all(color: edge, width: picked ? 2 : 1),
-              // Stadium ends under Round (§12.1), clamped to half the
-              // clip's own height by the control radius sentinel. **The hit
-              // rect stays rectangular** — the gesture detector is outside
-              // this box and reads localPosition.dx across the full width, so
-              // the edge-grab zones are the ones they always were, curve or
-              // no curve. Deliberate: the ends are the smallest targets here.
-              borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
-            ),
-            // The edge again over the content, which would otherwise cover it where
-            // the corner curves.
-            foregroundDecoration: BoxDecoration(
-              border: Border.all(color: edge, width: picked ? 2 : 1),
-              borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
-            ),
+            decoration: t.m.barBox(
+                context, t.labelColour(widget.entry.info.label),
+                selected: picked),
             alignment: Alignment.center,
             clipBehavior: Clip.hardEdge,
             child: Stack(
               children: [
-                Positioned(
-                  key: ValueKey<String>('seq-clip-edge-${clip.id}'),
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: clipEdgeWidth,
-                  child:
-                      ColoredBox(color: t.labelColour(widget.entry.info.label)),
-                ),
                 // The clip's own sound, under its label and thumbnail: a cut
                 // is aimed at what you can see, and on a Sequence layer what
                 // you are cutting is the clip (docs/09 §4). Drawn behind
@@ -746,6 +721,16 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                     padding: const EdgeInsets.all(1),
                     child: RawImage(image: image, fit: BoxFit.contain),
                   ),
+                Positioned.fill(
+                  key: ValueKey<String>('seq-clip-edge-${clip.id}'),
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: clipMarks(
+                          t.m, t.labelColour(widget.entry.info.label),
+                          selected: picked),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

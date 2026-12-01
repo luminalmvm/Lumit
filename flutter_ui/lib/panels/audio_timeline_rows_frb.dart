@@ -24,10 +24,13 @@ import 'automation_mode_chip.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'layer_fold_frb.dart';
 import 'spectral_lane_frb.dart';
+import 'timeline_clip.dart' show TrackEdge;
 import 'timeline_metrics_frb.dart';
 import 'timeline_extras_frb.dart'
     show TimelineAxis, iconForKind;
+import 'timeline_outline_frb.dart' show columnHeadingStyle;
 import 'timeline_outline_row_frb.dart' show RowRenameField;
+import 'timeline_switch.dart';
 import 'volume_band_frb.dart' show volumeBandFloorDb;
 
 const double audioTrackChipWidth = 22;
@@ -304,51 +307,39 @@ class AudioTrackOutlineRow extends StatelessWidget {
     String name,
     bool on,
     BridgeLayerSwitch which, {
+    required bool over,
     String? mark,
     String? offMark,
     LumitIcon? icon,
     required String tip,
-  }) {
-    final usual = which == BridgeLayerSwitch.solo ? !on : on;
-    final ink = usual
-        ? t.textMuted
-        : which == BridgeLayerSwitch.solo
-            ? t.accent
-            : t.warning;
-    return LumitTooltip(
-      message: tip,
-      child: HoverMark(
-        builder: (context, lit) {
-          final lifted = usual ? Color.lerp(ink, t.textPrimary, lit)! : ink;
-          return GestureDetector(
-            key: ValueKey<String>('atl-$name-${track.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              try {
-                comp.setSwitchOnLayers(
-                  clicked: track.entry.layer.internallayerId,
-                  layers: [track.entry.layer.internallayerId],
-                  switch_: which,
-                  on_: !on,
-                );
-              } catch (_) {}
-              onChanged();
-            },
-            child: SizedBox(
-              width: switchCellWidth,
-              height: t.density.laneRow,
-              child: Center(
-                child: mark != null
-                    ? glyph.LumitIcon(on || offMark == null ? mark : offMark,
-                        size: iconSize, colour: lifted)
-                    : lumitIcon(icon!, size: iconSize, color: lifted),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  }) =>
+      LumitTooltip(
+        message: tip,
+        child: GestureDetector(
+          key: ValueKey<String>('atl-$name-${track.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            try {
+              comp.setSwitchOnLayers(
+                clicked: track.entry.layer.internallayerId,
+                layers: [track.entry.layer.internallayerId],
+                switch_: which,
+                on_: !on,
+              );
+            } catch (_) {}
+            onChanged();
+          },
+          child: SwitchFace(
+            on: on,
+            height: t.density.laneRow,
+            loud: which == BridgeLayerSwitch.audible,
+            resting: !over,
+            mark: mark,
+            offMark: offMark,
+            icon: icon,
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -357,16 +348,17 @@ class AudioTrackOutlineRow extends StatelessWidget {
     final switches = info.switches;
     return SizedBox(
       height: track.laneHeight,
-      child: AudioRowGround(
+      child: HoverFill(
         selected: selected && !track.dimmed,
+        inset: true,
         builder: (over) => Stack(children: [
         Positioned(
-          key: ValueKey<String>('atl-label-${track.id}'),
           left: 0,
           top: 0,
           bottom: 0,
-          width: 4,
-          child: ColoredBox(color: t.labelColour(info.label)),
+          child: TrackEdge(
+              key: ValueKey<String>('atl-label-${track.id}'),
+              colour: t.labelColour(info.label)),
         ),
         Positioned.fill(
             child: Padding(
@@ -390,7 +382,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
                   Listener(
                     behavior: HitTestBehavior.opaque,
                     onPointerDown: (e) => onSelect(e.buttons),
-                    child: _head(t, info, switches),
+                    child: _head(t, info, switches, over),
                   ),
                 ),
               ),
@@ -416,18 +408,21 @@ class AudioTrackOutlineRow extends StatelessWidget {
     );
   }
 
-  Widget _head(
-          LumitTheme t, BridgeLayerInfo info, BridgeLayerSwitches switches) =>
+  Widget _head(LumitTheme t, BridgeLayerInfo info,
+          BridgeLayerSwitches switches, bool over) =>
       Row(children: [
         _switch(t, 'audible', switches.audible, BridgeLayerSwitch.audible,
+            over: over,
             mark: LumitIcons.audio,
             offMark: LumitIcons.muted,
             tip: switches.audible ? l10n.switchAudible : l10n.switchMuted),
         _switch(t, 'solo', switches.solo, BridgeLayerSwitch.solo,
+            over: over,
             mark: LumitIcons.solo,
             offMark: LumitIcons.solo,
             tip: switches.solo ? l10n.switchSoloed : l10n.switchSolo),
         _switch(t, 'fx', switches.fx, BridgeLayerSwitch.fx,
+            over: over,
             icon: LumitIcon.fx,
             tip: switches.fx
                 ? l10n.switchEffectsOn
@@ -559,7 +554,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
                   painter: LaneGlyphPainter(
                     spectral: spectral,
                     colour: spectral
-                        ? t.accent
+                        ? t.textPrimary
                         : Color.lerp(t.textMuted, t.textPrimary, lit)!,
                   ),
                 ),
@@ -617,7 +612,9 @@ class AudioTrackHeaderRow extends StatelessWidget {
     Widget kicker(String text) => Align(
           alignment: Alignment.centerLeft,
           child: Text(t.kickerCase(text),
-              style: t.kicker, maxLines: 1, overflow: TextOverflow.ellipsis),
+              style: columnHeadingStyle(t),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
         );
     return Container(
       key: const ValueKey<String>('atl-column-header'),
@@ -634,51 +631,6 @@ class AudioTrackHeaderRow extends StatelessWidget {
           const SizedBox(width: identityGap + 6 + identityGap),
           Expanded(child: kicker(l10n.columnTrack)),
         ],
-      ),
-    );
-  }
-}
-
-class AudioRowGround extends StatefulWidget {
-  final bool selected;
-
-  final Widget Function(bool over) builder;
-
-  const AudioRowGround(
-      {super.key, required this.selected, required this.builder});
-
-  @override
-  State<AudioRowGround> createState() => _AudioRowGroundState();
-}
-
-class _AudioRowGroundState extends State<AudioRowGround> {
-  bool _over = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    final motion = scope.motion;
-    final spec = widget.selected
-        ? motion.mark
-        : _over
-            ? motion.hoverIn
-            : motion.hoverOut;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _over = true),
-      onExit: (_) => setState(() => _over = false),
-      child: AnimatedContainer(
-        duration: spec.duration,
-        curve: spec.curve,
-        decoration: BoxDecoration(
-          color: widget.selected
-              ? t.m.fill
-              : hoverTint(t, _over ? 0.5 : 0),
-          borderRadius: t.shape == ThemeShape.lantern
-              ? BorderRadius.circular(t.tokens.controlRadius)
-              : null,
-        ),
-        child: widget.builder(_over),
       ),
     );
   }

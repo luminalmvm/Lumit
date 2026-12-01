@@ -5691,7 +5691,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: LaneTray(
+          child: Stack(fit: StackFit.passthrough, children: [
+          _liftCorner(t, live: false),
+          LaneTray(
           child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -5913,6 +5915,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           ],
           ),
           ),
+          ]),
         ),
         Builder(
           builder: (bar) => LaneBottomBar(
@@ -5931,6 +5934,35 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       ],
     );
   }
+
+  Widget _liftCorner(LumitTheme t, {required bool live}) => Positioned(
+        left: 0,
+        width: t.m.timeline.trayRadius,
+        top: t.density.navigatorBand + t.density.ruler,
+        bottom: t.m.timeline.trayInset,
+        child: IgnorePointer(
+          child: !live
+              ? const SizedBox.expand()
+              : AnimatedBuilder(
+                  animation: Listenable.merge([_vLane, _layerDrag.band]),
+                  builder: (context, _) {
+                    final band = _layerDrag.band.value;
+                    if (band == null) return const SizedBox.expand();
+                    final scrolled = positionOf(_vLane)?.pixels ?? 0;
+                    return CustomPaint(
+                      key: const ValueKey('tl-lift-corner'),
+                      painter: LiftBridgePainter(
+                        top: band.top - scrolled,
+                        bottom: band.bottom - scrolled,
+                        amount: band.amount,
+                        ground: liftGround(t),
+                        shadow: liftShadow(t),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      );
 
   Widget _laneHalf(
     BuildContext context,
@@ -5952,7 +5984,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: LaneTray(
+          child: Stack(fit: StackFit.passthrough, children: [
+          _liftCorner(t, live: t.m.timeline.trayRadius > 0),
+          LaneTray(
           child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -6125,6 +6159,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           ],
           ),
           ),
+          ]),
         ),
         LaneBottomBar(
           zoom: _zoomMotion.target,

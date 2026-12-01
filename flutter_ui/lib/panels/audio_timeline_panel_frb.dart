@@ -85,6 +85,7 @@ import 'placeholder.dart';
 import 'sound_mix_row_frb.dart' show SoundMixLane;
 import 'spectral_lane_frb.dart';
 import 'timeline_bar_frb.dart' show BarGrab, KeySummary;
+import 'timeline_clip.dart' show clipMarks;
 import 'timeline_extras_frb.dart';
 import 'timeline_key_lane_frb.dart';
 import 'timeline_lane_area_frb.dart' show commitKeyGesture;
@@ -1332,9 +1333,20 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                     audioTimelineOutlineWidth,
                     max(120.0, box.maxWidth - scrollGutterWidth - _laneFloor),
                   );
-                  final laneViewport =
-                      (box.maxWidth - outlineWidth - scrollGutterWidth)
-                          .clamp(1.0, 1e6);
+                  final laneViewport = (box.maxWidth -
+                          outlineWidth -
+                          scrollGutterWidth -
+                          t.m.timeline.trayInset)
+                      .clamp(1.0, 1e6);
+                  final navigator = TimelineNavigator(
+                    trailing: scrollGutterWidth,
+                    frames: frames,
+                    zoom: _zoomMotion,
+                    hScroll: _hLane,
+                    playhead: ui.playheadFrame,
+                    onWindow: _navigateTo,
+                    onWindowEnd: _zoomDragEnd,
+                  );
                   _laneFrames = frames;
                   _zoomMotion.max = _maxZoom;
                   _pullZoomBackToCeiling();
@@ -1366,48 +1378,28 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                             width: outlineWidth,
                             playhead: ui.playheadFrame.value),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // The whole comp as a strip, over the lane area
-                              // alone. Outside the zoom's builder below: it
-                              // listens to the zoom, the scroll and the
-                              // playhead for itself.
-                              TimelineNavigator(
-                                trailing: scrollGutterWidth,
-                                frames: frames,
-                                zoom: _zoomMotion,
-                                hScroll: _hLane,
-                                playhead: ui.playheadFrame,
-                                onWindow: _navigateTo,
-                                onWindowEnd: _zoomDragEnd,
-                              ),
-                              Expanded(
-                                // **Only this half rebuilds when the zoom
-                                // moves.** Nothing left of the seam depends on
-                                // it, and rebuilding the outline once per
-                                // animation frame is what makes a zoom crawl.
-                                child: ListenableBuilder(
-                                  listenable: _zoomMotion,
-                                  builder: (context, _) => _laneHalf(
-                                    t,
-                                    ui,
-                                    comp,
-                                    axis: TimelineAxis(
-                                        frames: frames,
-                                        width: laneViewport * _zoom),
-                                    tracks: tracks,
-                                    heights: heights,
-                                    work: work,
-                                    snap: snap,
-                                    frames: frames,
-                                    fps: fps,
-                                    fpsNum: fpsNum,
-                                    fpsDen: fpsDen,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          // **Only this half rebuilds when the zoom
+                          // moves.** Nothing left of the seam depends on
+                          // it, and rebuilding the outline once per
+                          // animation frame is what makes a zoom crawl.
+                          child: ListenableBuilder(
+                            listenable: _zoomMotion,
+                            builder: (context, _) => _laneHalf(
+                              t,
+                              ui,
+                              comp,
+                              top: navigator,
+                              axis: TimelineAxis(
+                                  frames: frames, width: laneViewport * _zoom),
+                              tracks: tracks,
+                              heights: heights,
+                              work: work,
+                              snap: snap,
+                              frames: frames,
+                              fps: fps,
+                              fpsNum: fpsNum,
+                              fpsDen: fpsDen,
+                            ),
                           ),
                         ),
                       ],
@@ -1526,7 +1518,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             if (_master.open) _masterLaneOutline(t, ui, comp),
             // The room the lane half's bottom bar takes, so both halves give
             // their rows the same viewport and scroll the same distance.
-            SizedBox(height: t.density.secondaryRow),
+            SizedBox(height: t.density.secondaryRow + t.m.timeline.trayInset),
           ],
         ),
       );
@@ -2919,6 +2911,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     LumitTheme t,
     LumitUiState ui,
     CompositionReference comp, {
+    required Widget top,
     required TimelineAxis axis,
     required List<AudioTrackRow> tracks,
     required List<double> heights,
@@ -2933,55 +2926,78 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    controller: _hLane,
-                    child: SizedBox(
-                      width: axis.width,
-                      child: _laneArea(t, ui, comp,
-                          axis: axis,
-                          tracks: tracks,
-                          heights: heights,
-                          work: work,
-                          snap: snap,
-                          frames: frames,
-                          fps: fps,
-                          fpsNum: fpsNum,
-                          fpsDen: fpsDen),
+            child: LaneTray(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  top,
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Stack(fit: StackFit.passthrough, children: [
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              controller: _hLane,
+                              child: SizedBox(
+                                width: axis.width,
+                                child: _laneArea(t, ui, comp,
+                                    axis: axis,
+                                    tracks: tracks,
+                                    heights: heights,
+                                    work: work,
+                                    snap: snap,
+                                    frames: frames,
+                                    fps: fps,
+                                    fpsNum: fpsNum,
+                                    fpsDen: fpsDen),
+                              ),
+                            ),
+                            LaneEdgeFades(
+                                scroll: _hLane,
+                                extent: axis.width,
+                                top: t.density.ruler),
+                          ]),
+                        ),
+                        SizedBox(
+                          width: scrollGutterWidth,
+                          child: Column(
+                            children: [
+                              SizedBox(height: t.density.ruler),
+                              Expanded(
+                                  child: GutterScrollbar(controller: _vLane)),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: scrollGutterWidth,
-                  child: Column(
-                    children: [
-                      Container(
-                          height: t.density.ruler, color: t.timelineOutOfRange),
-                      Expanded(child: GutterScrollbar(controller: _vLane)),
-                    ],
+                  SoundMixLane(
+                    peaks: _master.peaks,
+                    hScroll: _hLane,
+                    secondsPerPixel: axis.perFrame <= 0 || fps <= 0
+                        ? 0.0
+                        : 1 / (axis.perFrame * fps),
+                    style: _waveformStyle,
+                    onMenu: (at) => _masterMenu(comp, at),
                   ),
-                ),
-              ],
+                  if (_master.open)
+                    _master.laneArea(comp, ui.playing,
+                        lane: _master.lane(t.density.laneRow, _trackRows),
+                        hScroll: _hLane,
+                        axis: axis,
+                        fps: fps,
+                        fpsExact: (fpsNum, fpsDen),
+                        picked: _laneKeys,
+                        onSelectKey: _selectKey,
+                        pass: _pass,
+                        style: _waveformStyle,
+                        onChanged: _afterMasterWrite),
+                ],
+              ),
             ),
           ),
-          SoundMixLane(
-            peaks: _master.peaks,
-            hScroll: _hLane,
-            secondsPerPixel:
-                axis.perFrame <= 0 || fps <= 0 ? 0.0 : 1 / (axis.perFrame * fps),
-            style: _waveformStyle,
-            onMenu: (at) => _masterMenu(comp, at),
-          ),
-          if (_master.open)
-            _master.laneArea(comp, ui.playing,
-                lane: _master.lane(t.density.laneRow, _trackRows),
-                hScroll: _hLane, axis: axis, fps: fps, fpsExact: (fpsNum, fpsDen),
-                picked: _laneKeys, onSelectKey: _selectKey, pass: _pass,
-                style: _waveformStyle, onChanged: _afterMasterWrite),
           // The board's own bottom bar: the zoom slider and the scrollbar, and
           // nothing else. No magnet - a clip gesture suspends the snap with
           // Ctrl rather than with a button.
@@ -3026,7 +3042,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       active: razor,
       snapX: (x) => axis.xOf(razorFrameAt(x)),
       mark: t.textPrimary,
-      outline: t.surface0,
+      outline: t.m.sunk,
       child: Stack(
         children: [
           Column(
@@ -3096,10 +3112,12 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                               preview: _workPreview,
                               committed: work,
                               axis: axis,
-                              inside: t.surface1,
-                              outside: t.timelineOutOfRange,
+                              inside: t.m.timeline.ground,
+                              outside: t.m.timeline.outside,
                               edge: t.m.line,
                             ),
+                            if (t.m.timeline.grid.a > 0)
+                              RulerGrid(axis: axis, fps: fps),
                             // Behind the lanes: dragging empty ground boxes up
                             // keyframes; the bands and diamonds above still win
                             // their own gestures.
@@ -3418,20 +3436,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 final on = picked.any((l) =>
                     l.internallayerId == track.entry.layer.internallayerId);
                 final mark = ThemeScope.of(context).motion.mark;
-                final fill = on ? clipFillSelectedAlpha : clipFillAlpha;
                 return AnimatedContainer(
                   duration: mark.duration,
                   curve: mark.curve,
-                  decoration: BoxDecoration(
-                    color: label.withValues(alpha: bus ? fill * 0.3 : fill),
-                    border: Border.all(
-                        color: on
-                            ? t.textPrimary
-                            : t.surface0),
-                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
-                  ),
-                  alignment: Alignment.centerLeft,
-                  child: Container(width: clipEdgeWidth, color: label),
+                  decoration: t.m.barBox(context, label,
+                      selected: on, strength: bus ? 0.25 : 0.5),
+                  child: CustomPaint(
+                      painter: clipMarks(t.m, label, selected: on)),
                 );
               },
             ),
@@ -3463,11 +3474,12 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               secondsPerPixel: secondsPerPixel,
               left: left,
               right: right,
-              colours: bus ? clipWaveColours(label, t.textPrimary) : t.waveform,
+              colours: clipWaveColours(label, t.textPrimary),
               style: bus ? _mixStyle : _waveformStyle,
               height: height,
               gainDb: bus ? 0 : info.audioGainDb,
               full: t.error,
+              centre: t.m.line,
             ),
           ),
         clips,

@@ -458,23 +458,55 @@ class Materials {
     Color label, {
     bool selected = false,
     bool muted = false,
+    double strength = 1,
     double? radius,
     PartStyle? style,
+  }) =>
+      barFace(
+        label,
+        style ?? barPart(context, selected: selected, muted: muted),
+        selected: selected,
+        muted: muted,
+        strength: strength,
+        radius: radius,
+      );
+
+  BoxDecoration barFace(
+    Color label,
+    PartStyle style, {
+    bool selected = false,
+    bool muted = false,
+    double strength = 1,
+    double? radius,
   }) =>
       dress(
         BoxDecoration(
           color: muted
               ? inkAt(0.055)
               : label.withValues(
-                  alpha: selected
-                      ? timeline.barTintSelected
-                      : timeline.barTint),
+                  alpha: barTint(selected: selected, strength: strength)),
           borderRadius: BorderRadius.circular(radius ?? timeline.barRadius),
         ),
-        style ??
-            part(context, 'bar', {if (selected) WidgetState.selected},
-                {if (muted) 'muted'}),
+        style,
       );
+
+  PartStyle barPart(BuildContext context,
+          {bool selected = false, bool muted = false}) =>
+      part(context, 'bar', {if (selected) WidgetState.selected},
+          {if (muted) 'muted'});
+
+  double barTint({bool selected = false, double strength = 1}) =>
+      (selected ? timeline.barTintSelected : timeline.barTint) * strength;
+
+  Color barStrip(Color label,
+      {bool selected = false, bool muted = false, double strength = 1}) {
+    if (muted) return inkAt(0.04);
+    final under = barTint(selected: selected, strength: strength);
+    return label.withValues(alpha: 0.14 / (1 - under));
+  }
+
+  Color barRing({bool selected = false}) =>
+      selected ? inkAt(0.75) : lineStrong;
 
   Color barLabel(Color label) => Color.lerp(label, ink, 0.6)!;
 

@@ -619,7 +619,7 @@ class AutomationLaneArea extends StatelessWidget {
             onChanged: onChanged,
             selected: selected,
             onSelectKey: onSelectKey,
-            line: t.accent,
+            line: t.m.inkAt(0.6),
             flat: t.hairlineStrong,
           ),
         ),

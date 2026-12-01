@@ -30,6 +30,7 @@ import 'timeline_layer_menu_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+import 'timeline_switch.dart';
 import 'transform_rows_frb.dart' show hasThreeDSwitch, hasVisibilitySwitch;
 
 /// The blend-mode names, fetched once per session: the list is static for the
@@ -40,8 +41,6 @@ List<String>? _blendModes;
 /// drawn round whatever the shape is: this is a colour swatch, not a control,
 /// and Sharp's square corners have nothing to say about a bullet.
 const double _labelDotSize = 6;
-
-const double _switchGlyph = 13;
 
 /// A switch being painted down its column: which switch, the layer the drag
 /// started on, and the state that layer took, which every row the pointer
@@ -1124,54 +1123,20 @@ class _OutlineRowState extends State<OutlineRow> {
     // The eye and the speaker are the exception: off, they keep `text_muted`
     // and their struck glyph at rest too. A hidden or silenced layer has to
     // be obvious.
-    final loud = name == 'visible' || name == 'audible';
-    // A mode at its default draws nothing until the pointer is on the row, so
-    // the one row that differs is the one that shows. The cell keeps its
-    // place and its click.
-    final ink = dim
-        ? t.textDisabled
-        : on
-            ? (loud ? t.textSecondary : t.textPrimary)
-            : loud || !_resting
-                ? t.textDisabled
-                : t.textDisabled.withValues(alpha: 0);
-    // The one switch the pointer is on comes up a step further than its
-    // row, so which of the twelve a click would take is plain.
-    Widget face(double lit) {
-      final lifted = on ? ink : Color.lerp(ink, t.textSecondary, lit)!;
-      return mark != null
-          ? glyph.LumitIcon(on || offMark == null ? mark : offMark,
-              size: _switchGlyph, colour: lifted)
-          : lumitIcon(on || offIcon == null ? icon! : offIcon,
-              size: _switchGlyph, color: lifted);
-    }
-
     final cell = GestureDetector(
       key: ValueKey<String>('tl-$name-$id'),
       behavior: HitTestBehavior.opaque,
       onTap: press,
-      child: HoverMark(
-        builder: (context, lit) => SizedBox(
-          width: switchCellWidth,
-          height: t.density.laneRow,
-          // **On whole pixels, not centred** (§6.20). A 16px glyph centred in
-          // a 23px row starts at 3.5, and the icons carry a half-pixel nudge
-          // of their own to land their strokes on pixel centres: the two
-          // halves added up, so the whole switch column drew a pixel down and
-          // to the right of the grid, with the strokes smeared across it. The
-          // cell is the same size and takes the same click; only the paint
-          // moves, and it moves back onto the grid the nudge assumes.
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: wholePixelInset(switchCellWidth, _switchGlyph),
-                top: wholePixelInset(t.density.laneRow, _switchGlyph),
-              ),
-              child: face(lit),
-            ),
-          ),
-        ),
+      child: SwitchFace(
+        on: on,
+        height: t.density.laneRow,
+        loud: name == 'visible' || name == 'audible',
+        resting: _resting,
+        dim: dim,
+        mark: mark,
+        offMark: offMark,
+        icon: icon,
+        offIcon: offIcon,
       ),
     );
     final painted = DragTarget<_SwitchPaint>(

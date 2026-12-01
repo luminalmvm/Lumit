@@ -1947,7 +1947,7 @@ class _VolumeRowState extends State<_VolumeRow> {
                 child: Row(children: [
                   Flexible(
                       child: Text(widget.label ?? t.propertyCase(l10n.volume),
-                          style: t.body)),
+                          style: t.body.copyWith(color: t.textMuted))),
                   ControlMark(control),
                 ]),
               ),
@@ -2048,7 +2048,9 @@ class _GainRowState extends State<_GainRow> {
       children: [
         const SizedBox(width: fxKeyframeGutter + 6),
         const SizedBox(width: 4),
-        Expanded(child: Text(t.propertyCase(l10n.audioGain), style: t.body)),
+        Expanded(
+            child: Text(t.propertyCase(l10n.audioGain),
+                style: t.body.copyWith(color: t.textMuted))),
         SizedBox(
           width: widget.valueColumn.width,
           child: DragValueField(

@@ -224,7 +224,8 @@ class HoverFill extends StatefulWidget {
   final bool inset;
   final BorderRadius? radius;
   final MouseCursor cursor;
-  final Widget child;
+  final Widget? child;
+  final Widget Function(bool over)? builder;
 
   const HoverFill({
     super.key,
@@ -232,8 +233,9 @@ class HoverFill extends StatefulWidget {
     this.inset = false,
     this.radius,
     this.cursor = MouseCursor.defer,
-    required this.child,
-  });
+    this.child,
+    this.builder,
+  }) : assert(child != null || builder != null);
 
   @override
   State<HoverFill> createState() => _HoverFillState();
@@ -247,6 +249,7 @@ class _HoverFillState extends State<HoverFill> {
     final scope = ThemeScope.of(context);
     final m = scope.theme.m;
     final inset = widget.inset ? m.rowInset : 0.0;
+    final child = widget.builder?.call(_over) ?? widget.child!;
     final box = m.rowBox(context, {
       if (_over) WidgetState.hovered,
       if (widget.selected) WidgetState.selected,
@@ -258,7 +261,7 @@ class _HoverFillState extends State<HoverFill> {
         borderRadius: widget.radius ??
             (inset > 0 ? BorderRadius.circular(m.rSm) : null),
       ),
-      child: inset > 0 ? null : widget.child,
+      child: inset > 0 ? null : child,
     );
     return MouseRegion(
       cursor: widget.cursor,
@@ -267,7 +270,7 @@ class _HoverFillState extends State<HoverFill> {
       child: inset > 0
           ? Stack(children: [
               Positioned.fill(left: inset, right: inset, child: fill),
-              widget.child,
+              child,
             ])
           : fill,
     );
