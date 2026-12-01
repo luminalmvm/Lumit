@@ -4950,9 +4950,9 @@ fn render_comp_with_preview(
         let offset = layer.start_offset.0;
         // A restyle moves the anchor when it is written, so the preview moves
         // it too and the words don't jump as the drag ends.
-        let shift = apply_text_preview(&mut layer.kind, document, offset);
-        crate::api::assets::shift_property(&mut layer.transform.anchor_x, shift.0);
-        crate::api::assets::shift_property(&mut layer.transform.anchor_y, shift.1);
+        let (shift, id) = (apply_text_preview(&mut layer.kind, document, offset), layer.id);
+        let moves = lumit_text::restyle::moves(comp, id, shift);
+        lumit_text::restyle::apply(comp, moves);
     }
     if let Some(paint) = req.paint {
         // Keys cross the seam on the comp clock, so the layer's own
