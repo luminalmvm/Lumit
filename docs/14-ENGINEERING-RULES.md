@@ -118,7 +118,6 @@ Same project and inputs, same exported pixels, every run.
 - No logging in per-pixel or per-sample paths.
 - Every degradation step and device reset shows a calm status line. Silent degradation is
   a bug.
-- Lumit never phones home by default.
 
 ## 9. Dependencies
 
