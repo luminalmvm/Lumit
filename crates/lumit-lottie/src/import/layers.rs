@@ -426,7 +426,7 @@ fn precomp(cx: &mut Cx<'_>, id: &str, size: (u32, u32)) -> Result<Option<Uuid>, 
     let made = made?;
     let comp_id = made.id;
     cx.comps.insert(id.to_owned(), Some(comp_id));
-    cx.made.push(ProjectItem::Composition(made));
+    cx.made.push(ProjectItem::Composition(made.into()));
     Ok(Some(comp_id))
 }
 

@@ -361,8 +361,8 @@ fn fixture() -> (Arc<Document>, Uuid) {
     let main_id = main.id;
     let mut doc = Document::new();
     doc.items.push(ProjectItem::Solid(solid_def));
-    doc.items.push(ProjectItem::Composition(inner));
-    doc.items.push(ProjectItem::Composition(main));
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    doc.items.push(ProjectItem::Composition(main.into()));
     (Arc::new(doc), main_id)
 }
 

@@ -142,7 +142,7 @@ pub(crate) fn wireframe_document(document: &mut lumit_core::model::Document) {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in &mut comp.layers {
+        for layer in &mut std::sync::Arc::make_mut(comp).layers {
             for fx in layer.effects.iter_mut().chain(layer.styles.iter_mut()) {
                 fx.enabled = false;
             }
@@ -165,7 +165,7 @@ pub(crate) fn draft_flares(document: &mut lumit_core::model::Document) {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for fx in comp.effects_mut() {
+        for fx in std::sync::Arc::make_mut(comp).effects_mut() {
             if fx.effect.match_name != "lens_flare" {
                 continue;
             }

@@ -126,7 +126,7 @@ fn project(effects: Vec<lumit_core::model::EffectInstance>) -> (Arc<Document>, U
         extra: serde_json::Map::new(),
     };
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), comp_id)
 }
 
@@ -340,6 +340,7 @@ fn a_3d_solid_hides_the_particles_in_the_scene_behind_it() {
     let Some(ProjectItem::Composition(c)) = doc.items.last_mut() else {
         panic!("the comp is the last item");
     };
+    let c = Arc::make_mut(c);
     // In the scene is only for a 3D layer.
     c.layers[0].switches.three_d = true;
     let mut solid = c.layers[0].clone();
@@ -402,7 +403,7 @@ fn a_collapsed_precomp_carries_its_particles_in_the_scene() {
         layer.switches.collapse = true;
         outer.layers = vec![layer];
         let id = outer.id;
-        doc.items.push(ProjectItem::Composition(outer));
+        doc.items.push(ProjectItem::Composition(outer.into()));
         let (px, w, _) = r
             .render_rgba(&Arc::new(doc), id, 60, 1.0)
             .expect("the comp renders");

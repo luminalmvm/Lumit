@@ -700,7 +700,7 @@ fn press_frame(
     let mut doc = lumit_core::model::Document::clone(&state.store.snapshot());
     drop(state);
     let staged = doc.items.iter_mut().find_map(|item| match item {
-        ProjectItem::Composition(c) if c.id == layer.comp_id => Some(c),
+        ProjectItem::Composition(c) if c.id == layer.comp_id => Some(std::sync::Arc::make_mut(c)),
         _ => None,
     });
     if let Some(item) = staged.and_then(|c| c.layers.iter_mut().find(|l| l.id == layer.layer_id)) {

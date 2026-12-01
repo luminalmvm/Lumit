@@ -84,7 +84,7 @@ fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
     };
     let id = comp.id;
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 
@@ -141,7 +141,7 @@ fn driven_layer(name: &str, expression: &str) -> crate::model::Layer {
 #[test]
 fn an_expression_reads_a_graphs_input_by_name() {
     use crate::comp_graph::{CompGraph, GraphInput, GraphNode, InputKind};
-    use crate::model::{EffectValue, ProjectItem};
+    use crate::model::EffectValue;
 
     let declared = |id: &str, kind: InputKind, first: f64| GraphNode::Input {
         id: Uuid::now_v7(),
@@ -174,7 +174,7 @@ fn an_expression_reads_a_graphs_input_by_name() {
     };
     let (document, comp) = doc_with(Vec::new());
     let mut doc = (*document).clone();
-    if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+    if let Some(c) = doc.comp_mut(comp) {
         c.graph = Some(graph);
     }
     let context = |values: Option<Vec<(String, EffectValue)>>| {

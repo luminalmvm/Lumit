@@ -19,7 +19,7 @@ fn a_temporal_effect_on_a_precomp_or_an_adjustment_keys_its_neighbours() {
     let nested = comp_with(vec![mover.clone()]);
     let mut pre = precomp_layer(nested.id);
     pre.effects.push(blur());
-    doc.items.push(ProjectItem::Composition(nested));
+    doc.items.push(ProjectItem::Composition(nested.into()));
     let mut adjust = text_layer("", 0.0, 10.0, 0.0);
     adjust.kind = LayerKind::Adjustment;
     adjust.effects.push(blur());

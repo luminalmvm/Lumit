@@ -191,7 +191,7 @@ impl Headless {
             .items
             .iter()
             .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some(c),
+                ProjectItem::Composition(c) => Some(&**c),
                 _ => None,
             })
             .collect();

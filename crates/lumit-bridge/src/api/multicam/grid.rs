@@ -114,7 +114,7 @@ pub(crate) fn document(
         layer.id = named("/layer");
         // Never heard: the angle viewer has no sound of its own.
         layer.switches.audible = false;
-        doc.items.push(ProjectItem::Composition(seen));
+        doc.items.push(ProjectItem::Composition(seen.into()));
         layers.push(layer);
     }
     let scratch = Composition {
@@ -144,6 +144,6 @@ pub(crate) fn document(
         extra: serde_json::Map::new(),
     };
     // Onto the clone and never through an op, as every scratch composition.
-    doc.items.push(ProjectItem::Composition(scratch));
+    doc.items.push(ProjectItem::Composition(scratch.into()));
     Some(Arc::new(doc))
 }

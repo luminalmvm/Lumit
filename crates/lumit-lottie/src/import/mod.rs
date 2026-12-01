@@ -150,7 +150,7 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
     main.markers = layers::markers(&cx, read::list(&root, "markers"));
     let main_id = main.id;
 
-    let mut items = vec![ProjectItem::Composition(main)];
+    let mut items = vec![ProjectItem::Composition(main.into())];
     let children: Vec<Uuid> = cx.made.iter().map(ProjectItem::id).collect();
     items.append(&mut cx.made);
     if !children.is_empty() {

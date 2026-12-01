@@ -4503,7 +4503,7 @@ mod tests {
             let mut inner = comp_with(vec![held]);
             inner.id = Uuid::from_u128(2);
             let mut doc = Document::new();
-            doc.items.push(ProjectItem::Composition(inner));
+            doc.items.push(ProjectItem::Composition(inner.into()));
             let mut row = text_layer("", 0.0, 10.0, 0.0);
             row.id = Uuid::from_u128(3);
             let plays = ClipSource::Comp(Uuid::from_u128(2));
@@ -4706,7 +4706,7 @@ mod tests {
         let (mut doc, graph_comp, _, fx_id, _) = node_graph_doc();
         let graph_id = graph_comp.id;
         let graph = graph_comp.graph.clone().unwrap();
-        doc.items.push(ProjectItem::Composition(graph_comp));
+        doc.items.push(ProjectItem::Composition(graph_comp.into()));
 
         let mut inst = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
         lumit_core::fx::effects::node_graph::bind(&mut inst, graph_id, &graph);
@@ -4782,7 +4782,7 @@ mod tests {
         };
         let nested = comp_with(vec![mover]);
         let nested_id = nested.id;
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
 
         let plain = comp_with(vec![precomp_layer(nested_id)]);
         let mut halved = precomp_layer(nested_id);

@@ -1468,7 +1468,7 @@ mod tests {
                 },
                 Op::AddItem {
                     index: 1,
-                    item: Box::new(ProjectItem::Composition(comp)),
+                    item: Box::new(ProjectItem::Composition(comp.into())),
                 },
                 Op::AddLayer {
                     comp: comp_id,
@@ -1529,7 +1529,7 @@ mod tests {
         let comp_id = comp.id;
         let ops: Vec<Op> = std::iter::once(Op::AddItem {
             index: 0,
-            item: Box::new(ProjectItem::Composition(comp)),
+            item: Box::new(ProjectItem::Composition(comp.into())),
         })
         .chain((0..(MAX_UNDO_DEPTH + 50)).map(|i| Op::RenameItem {
             id: comp_id,
@@ -1685,7 +1685,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .unwrap();
         let mut ids = Vec::new();
@@ -2469,7 +2469,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .unwrap();
         let r1 = store.revision();
@@ -2601,7 +2601,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .expect("the comp goes in");
         store
@@ -2895,7 +2895,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .unwrap();
         let before = json(&store.snapshot());
@@ -2960,7 +2960,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .unwrap();
         let before = json(&store.snapshot());
@@ -3003,7 +3003,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .expect("the node graph goes in");
         (store, comp_id, seed)
