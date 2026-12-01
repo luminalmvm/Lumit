@@ -4,11 +4,17 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/scheduler.dart' show Ticker, TickerProvider;
+
+import '../src/rust/api/effect.dart' show BridgeSideInterp_Linear;
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
 import 'graph_maths.dart' show evaluateScalar, keysOf, rationalSeconds;
 
 const _frames = 64;
+typedef CutColorRead = Future<(Uint32List, bool)> Function(int page, int pages);
+typedef CutColorLoad = ({int pages, bool built});
+typedef _Range = ({int first, int last});
 
 double _sourceTime(BridgeClip clip, double along) {
   final start = rationalSeconds(clip.sourceIn);
@@ -37,12 +43,43 @@ class CutFrameColors {
   final String key;
   final double fps;
   final int length;
-  Future<Uint32List> Function(int) read;
+  CutColorRead read;
+  // Disjoint inclusive ranges in the single source index. Seeking into a gap
+  // starts another run; filling the gap joins them without copying frames.
+  final _runs = SplayTreeMap<int, int>();
+  int evictions = 0;
   final _pages = SplayTreeMap<int, _ColorPage>();
   CutFrameColors(this.key, this.fps, this.length, this.read);
 
   int frame(double seconds) => (seconds * fps).floor().clamp(0, length - 1);
   bool has(int page) => _pages.containsKey(page);
+
+  Iterable<_Range> _covered(int first, int last) sync* {
+    var key = _runs.lastKeyBefore(first + 1);
+    if (key == null || _runs[key]! < first) {
+      key = _runs.firstKeyAfter(first - 1);
+    }
+    while (key != null && key <= last) {
+      yield (first: math.max(first, key), last: math.min(last, _runs[key]!));
+      key = _runs.firstKeyAfter(key);
+    }
+  }
+
+  void _insert(int page, _ColorPage data) {
+    _pages[page] = data;
+    final before = _runs.lastKeyBefore(page);
+    final start = before != null && _runs[before] == page - 1 ? before : page;
+    _runs[start] = _runs.remove(page + 1) ?? page;
+  }
+
+  void _evict(int page) {
+    _pages.remove(page);
+    final start = _runs.lastKeyBefore(page + 1)!;
+    final end = _runs.remove(start)!;
+    if (start < page) _runs[start] = page - 1;
+    if (page < end) _runs[page + 1] = end;
+    evictions++;
+  }
 
   /// Integrate the frames covered by one screen column. A fine column moves
   /// continuously between its source frames. A wide column retains even a
@@ -55,7 +92,8 @@ class CutFrameColors {
       final at = ((lo + hi) * .5 - .5).clamp(0.0, length - 1.0);
       final first = at.floor();
       final left = _at(first), right = _at(math.min(length - 1, first + 1));
-      if (left == right) return left;
+      if (!has(at.round() ~/ _frames)) return null;
+      if (left == null || right == null || left == right) return left ?? right;
       return Color.lerp(left, right, at - first);
     }
     final acc = [0.0, 0.0, 0.0, 0.0];
@@ -87,7 +125,7 @@ class CutFrameColors {
       }
       index = start + _frames;
     }
-    if (weight <= 0) return _at(((lo + hi) * .5).floor());
+    if (weight <= 0) return null;
     int channel(int i) => (acc[i] / weight).round().clamp(0, 255);
     return Color.fromARGB(channel(3), channel(2), channel(1), channel(0));
   }
@@ -98,15 +136,7 @@ class CutFrameColors {
     if (data != null) {
       return Color(data.frames[math.min(offset, data.frames.length - 1)]);
     }
-    final before = _pages.lastKeyBefore(p), after = _pages.firstKeyAfter(p);
-    if (before == null) {
-      return after == null ? null : Color(_pages[after]!.frames.first);
-    }
-    final left = _pages[before]!.frames;
-    if (after == null) return Color(left.last);
-    final x = before * _frames + left.length - 1;
-    return Color.lerp(Color(left.last), Color(_pages[after]!.frames.first),
-        (n - x) / (after * _frames - x));
+    return null;
   }
 }
 
@@ -115,11 +145,10 @@ class CutColorStore {
   static CutColorStore of(Object session) =>
       _sessions[session] ??= CutColorStore();
   final _assets = <String, CutFrameColors>{};
-  final _requests = <(CutFrameColors, int), Future<bool>>{};
+  final _requests = <(CutFrameColors, int), Future<CutColorLoad>>{};
   final _resident = <(CutFrameColors, int), int>{};
   int _bytes = 0;
-  CutFrameColors source(String key, double fps, int frames,
-      Future<Uint32List> Function(int) read) {
+  CutFrameColors source(String key, double fps, int frames, CutColorRead read) {
     final asset =
         _assets.putIfAbsent(key, () => CutFrameColors(key, fps, frames, read));
     // A relink or a new project can reach the same source through a different
@@ -128,24 +157,31 @@ class CutColorStore {
     return asset;
   }
 
-  Future<bool> fill(CutFrameColors source, int page) {
+  Future<CutColorLoad> fill(CutFrameColors source, int page, [int pages = 1]) {
     final key = (source, page);
-    if (source.has(page)) return Future.value(false);
+    if (source.has(page)) return Future.value((pages: 0, built: false));
     return _requests.putIfAbsent(key, () async {
       try {
-        final frames = await source.read(page);
-        if (frames.isEmpty || frames.length > _frames) return false;
-        final data = _ColorPage(frames);
-        source._pages[page] = data;
-        final size = data.sums.lengthInBytes + frames.lengthInBytes;
-        _bytes += size;
-        _resident[key] = size;
+        final (colors, built) = await source.read(page, pages);
+        if (colors.length > pages * _frames) return (pages: 0, built: false);
+        var count = 0;
+        for (var i = 0; i < colors.length; i += _frames) {
+          final index = page + count++;
+          if (source.has(index)) continue;
+          final frames = Uint32List.sublistView(
+              colors, i, math.min(i + _frames, colors.length));
+          final data = _ColorPage(frames);
+          source._insert(index, data);
+          final size = data.sums.lengthInBytes + frames.lengthInBytes;
+          _bytes += size;
+          _resident[(source, index)] = size;
+        }
         while (_bytes > 96 * 1024 * 1024 && _resident.length > 1) {
           final first = _resident.keys.first;
           _bytes -= _resident.remove(first)!;
-          first.$1._pages.remove(first.$2);
+          first.$1._evict(first.$2);
         }
-        return true;
+        return (pages: count, built: built);
       } finally {
         _requests.remove(key);
       }
@@ -157,7 +193,89 @@ typedef _Part = ({BridgeClip clip, double start, double end});
 typedef _Angle = ({double offset, List<_Part> parts});
 typedef _Media = ({int revision, CutFrameColors? colors});
 typedef _Span = ({CutFrameColors source, int first, int last});
-typedef _Sample = (CutFrameColors, double);
+
+// A monotonic part of a placement. A reverse, freeze or multicam cut has the
+// same source mapping for scheduling, sampling and the moving reveal edge.
+class _Section {
+  final CutFrameColors source;
+  final double start, end;
+  final double Function(double) time;
+  final bool linear;
+  late final double a = time(start), b = time(end);
+  _Section(this.source, this.start, this.end, this.time, this.linear);
+
+  double along(double seconds) =>
+      _inverse(time, start, end, a, b, seconds, linear);
+
+  _Span get span => (
+        source: source,
+        first: source.frame(a) ~/ _frames,
+        last: source.frame(b) ~/ _frames
+      );
+}
+
+double _inverse(double Function(double) time, double start, double end,
+    double a, double b, double target, bool linear) {
+  if (a == b) return start;
+  final u = ((target - a) / (b - a)).clamp(0.0, 1.0);
+  if (linear || u == 0 || u == 1) return start + (end - start) * u;
+  var lo = start, hi = end;
+  for (var i = 0; i < 40; i++) {
+    final m = (lo + hi) * .5;
+    if ((time(m) < target) == (a < b)) {
+      lo = m;
+    } else {
+      hi = m;
+    }
+  }
+  return (lo + hi) * .5;
+}
+
+Iterable<double> _turns(BridgeClip clip) sync* {
+  if (clip.retimed) {
+    for (final k in keysOf(clip.retime)) {
+      yield rationalSeconds(k.time);
+    }
+  }
+}
+
+// A curved time-remap can reverse between keys. Find its visible turns at
+// screen resolution, then refine each extremum before inverting either side.
+Iterable<double> _curveTurns(BridgeClip clip, double from, double to,
+    double pixels, double Function(double) time) sync* {
+  if (!clip.retimed ||
+      !keysOf(clip.retime).any((k) =>
+          k.interpIn is! BridgeSideInterp_Linear ||
+          k.interpOut is! BridgeSideInterp_Linear)) {
+    return;
+  }
+  final n = pixels.ceil().clamp(2, 16384);
+  final step = (to - from) / n;
+  var old = time(from), direction = 0;
+  for (var i = 1; i <= n; i++) {
+    final value = time(from + i * step);
+    final next = value.compareTo(old);
+    if (next != 0 && direction != 0 && next != direction) {
+      var l = from + (i - 2) * step, r = from + i * step;
+      for (var k = 0; k < 18; k++) {
+        final d = (r - l) / 3;
+        if ((time(l + d) < time(r - d)) == (direction > 0)) {
+          l += d;
+        } else {
+          r -= d;
+        }
+      }
+      yield (l + r) * .5;
+    }
+    if (next != 0) direction = next;
+    old = value;
+  }
+}
+
+// A hold jumps at its next key. The strip interval ends immediately before
+// that instant; the following section owns the new value.
+double _interior(double t, double l, double r) =>
+    t == r ? r - math.min((r - l) * .5, math.max(1.0, r.abs()) * 1e-14) : t;
 
 class _View {
   final BridgeClip clip;
@@ -166,28 +284,238 @@ class _View {
   final Map<String, CutFrameColors> sources;
   _View(this.clip, this.direct, this.angle, this.sources);
 
-  _Sample? at(double along) {
-    final time = _sourceTime(clip, along);
-    if (direct case final source?) return (source, time);
-    final map = angle;
-    if (map == null) return null;
-    final t = time - map.offset;
-    var lo = 0, hi = map.parts.length;
-    while (lo < hi) {
-      final m = (lo + hi) ~/ 2;
-      if (map.parts[m].start <= t) {
-        lo = m + 1;
-      } else {
-        hi = m;
+  Iterable<_Section> sections(double from, double to, double width) sync* {
+    final stops = [
+      from,
+      ..._turns(clip).where((t) => t > from && t < to),
+      ..._curveTurns(clip, from, to, width, (t) => _sourceTime(clip, t)),
+      to
+    ]..sort();
+    for (var i = 1; i < stops.length; i++) {
+      final l = stops[i - 1], r = stops[i];
+      if (r <= l) continue;
+      double outer(double t) =>
+          _sourceTime(clip, clip.retimed ? _interior(t, l, r) : t);
+      if (direct case final source?) {
+        yield _Section(source, l, r, outer, !clip.retimed);
+        continue;
+      }
+      final map = angle;
+      if (map == null) continue;
+      final a = outer(l) - map.offset, b = outer(r) - map.offset;
+      double position(double t) => _inverse(outer, l, r, a + map.offset,
+          b + map.offset, t + map.offset, !clip.retimed);
+      for (final part in a <= b ? map.parts : map.parts.reversed) {
+        final source = sources[part.clip.source.toString()];
+        if (source == null) continue;
+        if (math.max(a, b) < part.start || math.min(a, b) >= part.end) continue;
+        double inner(double t) =>
+            _sourceTime(part.clip, outer(t) - map.offset - part.start);
+        if (a == b) {
+          yield _Section(source, l, r, inner, true);
+          continue;
+        }
+        final bounds = [
+          part.start,
+          ..._turns(part.clip)
+              .map((t) => part.start + t)
+              .where((t) => t > part.start && t < part.end),
+          part.end
+        ].map(position).toList()
+          ..sort();
+        for (var j = 1; j < bounds.length; j++) {
+          final begin = bounds[j - 1], end = bounds[j];
+          if (end <= begin) continue;
+          double mapped(double t) =>
+              inner(part.clip.retimed ? _interior(t, begin, end) : t);
+          var previous = begin;
+          for (final stop in [
+            ..._curveTurns(part.clip, begin, end,
+                width * (end - begin) / (to - from), mapped),
+            end
+          ]) {
+            yield _Section(source, previous, stop, mapped,
+                !clip.retimed && !part.clip.retimed);
+            previous = stop;
+          }
+        }
       }
     }
-    if (lo == 0) return null;
-    final part = map.parts[lo - 1];
-    if (t >= part.end) return null;
-    final source = sources[part.clip.source.toString()];
-    return source == null
-        ? null
-        : (source, _sourceTime(part.clip, t - part.start));
+  }
+}
+
+typedef _Arrival = ({CutFrameColors source, int first, int last, double time});
+const _tileWidth = 128.0;
+const _riseMs = 160.0;
+
+class _StripDrawing {
+  final Object geometry;
+  final List<_Section> sections;
+  final Map<CutFrameColors, int> epochs;
+  final double from, scale, width, height;
+  final tiles = <int, (Picture, bool)>{};
+  _StripDrawing(this.geometry, this.sections, this.from, this.scale, this.width,
+      this.height)
+      : epochs = {for (final s in sections) s.source: s.source.evictions};
+
+  bool get valid => epochs.entries.every((e) => e.value == e.key.evictions);
+  double x(double along) => (along - from) * scale;
+
+  // Project a source interval into the viewport, including fractional pixels
+  // at fit-to-timeline zoom. A freeze shows its single real frame.
+  (double, double)? _bounds(_Section s, double lo, double hi) {
+    // A held still, or a placement beyond the source, holds the edge frame.
+    if (lo <= 0) lo = double.negativeInfinity;
+    if (hi >= s.source.length / s.source.fps) hi = double.infinity;
+    if (s.a == s.b) {
+      if (s.a >= lo && s.a < hi) return (x(s.start), x(s.end));
+      return null;
+    }
+    if (math.max(s.a, s.b) <= lo || math.min(s.a, s.b) >= hi) return null;
+    final u = x(s.along(lo)), v = x(s.along(hi));
+    return (math.min(u, v), math.max(u, v));
+  }
+
+  Iterable<(double, double)> _affected(CutFrameColors src, int first, int last,
+      {int padding = 0}) sync* {
+    for (final s in sections) {
+      if (src != s.source) continue;
+      final bounds = _bounds(s, (first * _frames - padding) / src.fps,
+          ((last + 1) * _frames + padding) / src.fps);
+      if (bounds != null) yield bounds;
+    }
+  }
+
+  void invalidate(CutFrameColors src, int first, int last) {
+    for (final (l, r) in _affected(src, first, last, padding: 1)) {
+      for (var i = (l / _tileWidth).floor(); i < (r / _tileWidth).ceil(); i++) {
+        tiles.remove(i)?.$1.dispose();
+      }
+    }
+  }
+
+  Iterable<(_Section, double, double, bool)> _ink(
+      double left, double right) sync* {
+    for (final s in sections) {
+      final l = math.max(left, x(s.start)), r = math.min(right, x(s.end));
+      if (l >= r) continue;
+      final src = s.source;
+      double time(double px) => s.time(from + px / scale);
+      final a = src.frame(time(l)) ~/ _frames,
+          b = src.frame(time(r)) ~/ _frames;
+      for (final run in src._covered(math.min(a, b), math.max(a, b))) {
+        final bounds = _bounds(s, run.first * _frames / src.fps,
+            (run.last + 1) * _frames / src.fps);
+        if (bounds == null) continue;
+        final lo = math.max(l, bounds.$1), hi = math.min(r, bounds.$2);
+        if (hi <= lo) continue;
+        yield (s, lo, hi, lo > l || hi < r);
+      }
+    }
+  }
+
+  (Picture, bool) _record(double left, double right) {
+    final recorder = PictureRecorder(), ink = Paint();
+    final canvas = Canvas(recorder);
+    var drawn = false;
+    for (final (s, lo, hi, exposed) in _ink(left, right)) {
+      double time(double px) => s.time(from + px / scale);
+      final src = s.source;
+      final colors = <Color>[];
+      final count = (hi - lo).ceil();
+      final step = (hi - lo) / count;
+      var t = time(lo);
+      for (var i = 1; i <= count; i++) {
+        final next = time(lo + i * step);
+        colors.add(src.color(t, next) ?? const Color(0x00000000));
+        t = next;
+      }
+      final rect = Rect.fromLTRB(lo, 0, hi, height);
+      if (colors.length == 1) {
+        ink.shader = null;
+        ink.color = colors.first;
+      } else {
+        ink.color = const Color(0xffffffff);
+        ink.shader = Gradient.linear(rect.centerLeft, rect.centerRight, colors,
+            [for (var i = 0; i < count; i++) (i + .5) / count]);
+      }
+      // A whole source page can be a fraction of a pixel on a long VOD.
+      // Antialias its exposed edge as real frames accumulate in that pixel.
+      ink.isAntiAlias = exposed;
+      canvas.drawRect(rect, ink);
+      drawn = true;
+    }
+    return (recorder.endRecording(), drawn);
+  }
+
+  bool draw(Canvas canvas, Iterable<_Arrival> arrivals, double now) {
+    // Clip the cached colors to a moving edge. Only the clip path changes on
+    // animation ticks. Finished sections keep their original pictures.
+    final active = <({double left, double right, double revealed})>[];
+    for (final a in arrivals) {
+      for (final (l, r) in _affected(a.source, a.first, a.last)) {
+        final w = r - l;
+        if (w <= 0) continue;
+        final duration = _riseMs + math.min(240.0, w / 1.8);
+        final t = ((now - a.time) / duration).clamp(0.0, 1.0);
+        active.add((left: l, right: r, revealed: w * t * t * (3 - 2 * t)));
+      }
+    }
+    active.sort((a, b) => a.left.compareTo(b.left));
+    for (var i = 0; i < active.length; i++) {
+      final left = active[i].left;
+      var right = active[i].right, amount = active[i].revealed;
+      // Faster decoders can deliver several adjacent pages between vsyncs.
+      // Their contributions move one continuous front; a new arrival starts
+      // at zero and cannot jump the edge over unfinished frames.
+      while (
+          i + 1 < active.length && (active[i + 1].left - right).abs() < 1e-6) {
+        final next = active[++i];
+        right = next.right;
+        amount += next.revealed;
+      }
+      final remaining = right - left - amount;
+      if (remaining <= 0) continue;
+      final center = left + amount;
+      final radius = math.min(24.0, math.min(amount, remaining));
+      // Two antialiased boundaries on the same fractional column would
+      // leave a colored pinprick ahead of the reveal. Extend the mask into
+      // empty space only, stopping at any already-indexed neighbor.
+      final end = _ink(right, right + 1)
+          .fold(right + 1, (x, part) => math.min(x, part.$2));
+      final hidden = Path();
+      if (radius <= 0) {
+        hidden.addRect(Rect.fromLTRB(center, 0, end, height));
+      } else {
+        hidden
+          ..moveTo(center - radius, 0)
+          ..cubicTo(center, 0, center, height, center + radius, height)
+          ..lineTo(end, height)
+          ..lineTo(end, 0)
+          ..close();
+      }
+      final mask = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(Rect.fromLTWH(0, 0, width, height))
+        ..addPath(hidden, Offset.zero);
+      canvas.clipPath(mask);
+    }
+    var drawn = false;
+    for (var i = 0; i * _tileWidth < width; i++) {
+      final tile = tiles.putIfAbsent(i,
+          () => _record(i * _tileWidth, math.min((i + 1) * _tileWidth, width)));
+      if (tile.$2) {
+        canvas.drawPicture(tile.$1);
+        drawn = true;
+      }
+    }
+    return drawn;
+  }
+
+  void dispose() {
+    for (final tile in tiles.values) {
+      tile.$1.dispose();
+    }
   }
 }
 
@@ -199,16 +527,36 @@ class CutColorStrips {
   final _angles = <LayerReference, (int, _Angle)>{};
   final _views = <String, _View>{};
   final _visible = <String>{};
-  final _priority = <(CutFrameColors, int)>{};
   final _spans = <_Span>[];
   final _warm = <_Span>{};
   final _cursor = <_Span, int>{};
-  final _clipSpans = <String, List<_Span>>{};
-  final _pictures = <String, (Object, Picture)>{};
+  final _pictures = <String, _StripDrawing>{};
+  final _arrivals = <_Arrival>[];
+  late final Ticker _ticker;
+  double _now = 0, _started = 0;
+  bool _animate = false;
+  Timer? _retry;
   final _failures = <(CutFrameColors, int), DateTime>{};
   bool _busy = false, _paused = false, _disposed = false;
 
-  CutColorStrips(this.store, this.refresh, this.repaint);
+  CutColorStrips(this.store, this.refresh, this.repaint, TickerProvider vsync) {
+    _ticker = vsync.createTicker((elapsed) {
+      _now = _started + elapsed.inMicroseconds / 1000;
+      _arrivals.removeWhere((a) => _now - a.time >= _riseMs + 240);
+      if (_arrivals.isEmpty) _ticker.stop();
+      repaint();
+    });
+  }
+
+  set animate(bool enabled) {
+    _animate = enabled;
+    if (!enabled && _arrivals.isNotEmpty) {
+      _arrivals.clear();
+      _ticker.stop();
+      repaint();
+    }
+  }
+
   set paused(bool value) {
     _paused = value;
     if (!value) _pump();
@@ -218,8 +566,6 @@ class CutColorStrips {
     _visible.clear();
     _warm.clear();
     _spans.clear();
-    _priority.clear();
-    _clipSpans.clear();
   }
 
   CutFrameColors? _source(FootageReference file, int revision) {
@@ -230,13 +576,17 @@ class CutColorStrips {
       if (_disposed || _media[file]?.revision != revision) return;
       final asset = info == null
           ? null
-          : store.source(info.$1, info.$2, info.$3,
-              (page) async => (await file.colorStripRun(key: info.$1, page: page, pages: 1)).$1);
+          : store.source(
+              info.$1,
+              info.$2,
+              info.$3,
+              (page, pages) =>
+                  file.colorStripRun(key: info.$1, page: page, pages: pages));
       _media[file] = (revision: revision, colors: asset);
       refresh();
       if (former?.colors != asset) {
         for (final entry in _views.entries) {
-          if (entry.value.angle != null) _pictures.remove(entry.key)?.$2.dispose();
+          if (entry.value.angle != null) _pictures.remove(entry.key)?.dispose();
         }
         repaint();
       }
@@ -304,48 +654,14 @@ class CutColorStrips {
         if (src != null) warm(src, part.clip);
       }
     }
-    // Seed the two ends and successively bisect the visible time range. These
-    // are addresses into the same source index at every zoom.
-    final divisions = (width / 24).ceil().clamp(1, 128);
-    void request(double t) {
-      if (view.at(t) case (final src, final seconds)) {
-        final page = src.frame(seconds) ~/ _frames;
-        if (!src.has(page)) _priority.add((src, page));
-      }
-    }
-
-    request(from);
-    request(to);
-    for (var div = 2; div < 2 * divisions; div *= 2) {
-      for (var i = 1; i < div; i += 2) {
-        request(from + (to - from) * i / div);
-      }
-    }
-    final stops = [
-      from,
-      if (clip.retimed)
-        ...keysOf(clip.retime)
-            .map((k) => rationalSeconds(k.time))
-            .where((t) => t > from && t < to),
-      to
-    ]..sort();
-    for (var i = 1; i < stops.length; i++) {
-      final a = view.at(stops[i - 1]), b = view.at(stops[i]);
-      if (a != null && b != null && a.$1 == b.$1) {
-        final x = a.$1.frame(a.$2) ~/ _frames, y = b.$1.frame(b.$2) ~/ _frames;
-        final span =
-            (source: a.$1, first: math.min(x, y), last: math.max(x, y));
-        _spans.add(span);
-        (_clipSpans[id] ??= []).add(span);
-      }
-    }
+    _spans.addAll(view.sections(from, to, width).map((s) => s.span));
   }
 
   void finish() {
     _views.removeWhere((id, _) => !_visible.contains(id));
     _pictures.removeWhere((id, cached) {
       if (_visible.contains(id)) return false;
-      cached.$2.dispose();
+      cached.dispose();
       return true;
     });
     final live = {..._spans, ..._warm};
@@ -355,53 +671,68 @@ class CutColorStrips {
 
   void _pump() {
     if (_busy || _paused || _disposed) return;
-    (CutFrameColors, int)? request;
-    while (_priority.isNotEmpty && request == null) {
-      final key = _priority.first;
-      _priority.remove(key);
-      if (!key.$1.has(key.$2) &&
-          !(_failures[key]?.isAfter(DateTime.now()) ?? false)) {
-        request = key;
-      }
-    }
-    if (request == null) {
-      for (final span in _spans.followedBy(_warm)) {
-        var page = _cursor[span] ?? span.first;
-        while (page <= span.last &&
-            (span.source.has(page) ||
-                (_failures[(span.source, page)]?.isAfter(DateTime.now()) ??
-                    false))) {
-          page++;
+    for (final span in _spans.followedBy(_warm)) {
+      final direction = span.first <= span.last ? 1 : -1;
+      var page = _cursor[span] ?? span.first;
+      while ((span.last - page) * direction >= 0) {
+        if (span.source.has(page)) {
+          final run = span.source._runs.lastKeyBefore(page + 1)!;
+          page = direction > 0 ? span.source._runs[run]! + 1 : run - 1;
+          continue;
         }
-        _cursor[span] = page + 1;
-        if (page <= span.last) {
-          request = (span.source, page);
-          break;
+        if (_failures.containsKey((span.source, page))) {
+          page += direction;
+          continue;
         }
+        _cursor[span] = page + direction;
+        _load(span.source, page,
+            direction > 0 ? math.min(64, span.last - page + 1) : 1);
+        return;
       }
+      _cursor[span] = page;
     }
-    if (request == null) return;
-    final (src, page) = request;
+  }
+
+  void _failed(CutFrameColors src, int page) {
+    _failures[(src, page)] = DateTime.now().add(const Duration(seconds: 5));
+    _retry ??= Timer.periodic(const Duration(seconds: 5), (timer) {
+      _failures.removeWhere((_, until) => !until.isAfter(DateTime.now()));
+      if (_failures.isEmpty) {
+        timer.cancel();
+        _retry = null;
+      }
+      _cursor.clear();
+      _pump();
+    });
+  }
+
+  void _load(CutFrameColors src, int page, int pages) {
     _busy = true;
-    store.fill(src, page).then((loaded) {
+    store.fill(src, page, pages).then((loaded) {
       if (_disposed) return;
-      if (!loaded && !src.has(page)) {
-        _failures[(src, page)] = DateTime.now().add(const Duration(seconds: 5));
-      } else {
-        var dirty = false;
-        for (final entry in _views.entries) {
-          if ((_clipSpans[entry.key]?.any((s) =>
-                      s.source == src && s.first <= page && page <= s.last) ??
-                  false) ||
-              entry.value.sources.containsValue(src)) {
-            _pictures.remove(entry.key)?.$2.dispose();
-            dirty = true;
-          }
-        }
-        if (dirty) repaint();
+      if (loaded.pages == 0 && !src.has(page)) {
+        _failed(src, page);
+        return;
       }
+      final last = page + math.max<int>(0, loaded.pages - 1);
+      final visible = _spans.any((s) =>
+          s.source == src &&
+          math.max(s.first, s.last) >= page &&
+          math.min(s.first, s.last) <= last);
+      if (!visible) return;
+      for (final drawing in _pictures.values) {
+        drawing.invalidate(src, page, last);
+      }
+      if (_animate && loaded.built) {
+        _arrivals.add((source: src, first: page, last: last, time: _now));
+        if (!_ticker.isActive) {
+          _started = _now;
+          _ticker.start();
+        }
+      }
+      repaint();
     }, onError: (Object _) {
-      _failures[(src, page)] = DateTime.now().add(const Duration(seconds: 5));
+      if (!_disposed) _failed(src, page);
     }).whenComplete(() {
       _busy = false;
       _pump();
@@ -411,92 +742,47 @@ class CutColorStrips {
   bool paint(
       Canvas canvas, BridgeClip clip, Rect box, Rect view, double pxPerSecond,
       {double slip = 0}) {
-    final row = _views[clip.id.toString()];
+    final id = clip.id.toString(), row = _views[id];
     if (row == null || pxPerSecond <= 0 || view.isEmpty) return false;
-    final anchor = (view.left / 256).floorToDouble() * 256;
-    final id = clip.id.toString();
+    final from = (view.left - box.left) / pxPerSecond + slip;
     final geometry = (
       row.direct,
       row.angle,
       clip.sourceIn,
       clip.sourceOut,
       clip.retime,
-      view,
-      box.left,
-      pxPerSecond,
-      slip
+      from,
+      view.size,
+      pxPerSecond
     );
-    final destination = canvas;
-    void draw(Picture picture) {
-      destination.save();
-      destination.translate(anchor, 0);
-      destination.drawPicture(picture);
-      destination.restore();
+    var drawing = _pictures[id];
+    if (drawing == null || drawing.geometry != geometry || !drawing.valid) {
+      drawing?.dispose();
+      drawing = _pictures[id] = _StripDrawing(
+          geometry,
+          row
+              .sections(from, from + view.width / pxPerSecond, view.width)
+              .toList(),
+          from,
+          pxPerSecond,
+          view.width,
+          view.height);
     }
-
-    if (_pictures[id] case final cached? when cached.$1 == geometry) {
-      draw(cached.$2);
-      return true;
-    }
-    final recorder = PictureRecorder();
-    canvas = Canvas(recorder);
-    final width = view.width.ceil().clamp(1, 16384);
-    final step = view.width / width;
-    final colors = <Color>[];
-    var drawn = false;
-    var left = view.left - anchor;
-    _Sample? sample(double x) => row.at((x - box.left) / pxPerSecond + slip);
-    var a = sample(view.left);
-
-    void flush(double end) {
-      if (colors.isEmpty) return;
-      final rect = Rect.fromLTRB(left, view.top, end, view.bottom);
-      final paint = Paint();
-      if (colors.length == 1) {
-        paint.color = colors.first;
-      } else {
-        paint.shader = Gradient.linear(
-            rect.centerLeft,
-            rect.centerRight,
-            colors,
-            [for (var i = 0; i < colors.length; i++) (i + .5) / colors.length]);
-      }
-      canvas.drawRect(rect, paint);
-      colors.clear();
-      drawn = true;
-    }
-
-    for (var i = 0; i < width; i++) {
-      final x = view.left + i * step;
-      final b = sample(x + step);
-      final color = a?.$1.color(a.$2, b?.$1 == a.$1 ? b!.$2 : a.$2);
-      if (color != null) {
-        if (colors.isEmpty) left = x - anchor;
-        colors.add(color);
-      } else {
-        flush(x - anchor);
-      }
-      a = b;
-    }
-    flush(view.right - anchor);
-    final picture = recorder.endRecording();
-    _pictures.remove(id)?.$2.dispose();
-    if (drawn) {
-      draw(picture);
-      _pictures[id] = (geometry, picture);
-    } else {
-      picture.dispose();
-    }
+    canvas.save();
+    canvas.translate(view.left, view.top);
+    final drawn = drawing.draw(canvas, _arrivals, _now);
+    canvas.restore();
     return drawn;
   }
 
   void dispose() {
     _disposed = true;
     for (final cached in _pictures.values) {
-      cached.$2.dispose();
+      cached.dispose();
     }
     _pictures.clear();
-    _priority.clear();
+    _retry?.cancel();
+    _ticker.dispose();
     _views.clear();
   }
 }

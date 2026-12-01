@@ -313,7 +313,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   bool _snap = true;
 
   late final CutColorStrips _strips = CutColorStrips(
-      CutColorStore.of(_ui!), _queueRefresh, () => _pictures.value++);
+      CutColorStore.of(_ui!), _queueRefresh, () => _pictures.value++, this);
   late final SourceWaveViews _sourceWaves = SourceWaveViews(
     SourceWaveStore.of(_ui!), this);
 
@@ -408,6 +408,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final playing = _ui?.playing.value ?? false;
     _sourceWaves.paused = playing;
     _sourceWaves.animate = _waveMotion && !playing;
+    _strips.animate = _waveMotion && !playing;
     _strips.paused = playing;
   }
 

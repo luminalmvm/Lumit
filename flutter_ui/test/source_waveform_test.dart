@@ -152,16 +152,21 @@ void main() {
       () async {
     final store = CutColorStore();
     int reads = 0;
-    Future<Uint32List> read(int page) async {
+    Future<(Uint32List, bool)> read(int page, int pages) async {
       reads++;
-      return Uint32List.fromList([
-        for (var i = 0; i < 64; i++)
-          page == 0 && i == 31 ? 0xffffffff : 0xff000000
-      ]);
+      return (
+        Uint32List.fromList([
+          for (var i = 0; i < 64; i++)
+            page == 0 && i == 31 ? 0xffffffff : 0xff000000
+        ]),
+        true
+      );
     }
 
     final colors = store.source('source', 1, 128, read);
     await Future.wait([store.fill(colors, 0), store.fill(colors, 0)]);
+    expect(colors.color(64, 128), isNull);
+    expect(colors.color(85, 85), isNull);
     await store.fill(colors, 1);
     expect(colors.color(31, 32)?.toARGB32(), 0xffffffff);
     expect(colors.color(0, 64)?.toARGB32(), 0xff040404);
@@ -171,5 +176,22 @@ void main() {
     await store.fill(reopened, 0);
     expect(identical(colors, reopened), isTrue);
     expect(reads, 2);
+  });
+
+  test('persisted color runs can join two sparse portions of a source',
+      () async {
+    final store = CutColorStore();
+    final colors = store.source(
+        'vod',
+        1,
+        64 * 6,
+        (page, pages) async =>
+            (Uint32List.fromList(List.filled(64 * pages, 0xff223344)), false));
+    await store.fill(colors, 0);
+    await store.fill(colors, 4, 2);
+    expect(colors.color(65, 245), isNull);
+    expect((await store.fill(colors, 1, 3)), (pages: 3, built: false));
+    expect(colors.color(0, 384)?.toARGB32(), 0xff223344);
+    expect(colors.color(245, 65)?.toARGB32(), 0xff223344);
   });
 }
