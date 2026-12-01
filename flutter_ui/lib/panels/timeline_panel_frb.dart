@@ -5033,19 +5033,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               }
               ui.model.refresh();
             },
-            builder: (context, candidate, _) => Container(
+            builder: (context, candidate, _) => DropZone(
               key: _dropArea,
               // A live outline while something is over it, so the drop is
               // visibly going to land rather than being taken on faith. Always
-              // a decoration, only its border coming and going: a decoration
-              // that appears adds a box above the lanes, which rebuilds them
-              // and throws the scroll back to the start of the comp.
-              foregroundDecoration: BoxDecoration(
-                border: candidate.isEmpty
-                    ? null
-                    : Border.all(
-                        color: ThemeScope.of(context).theme.m.drop, width: 2),
-              ),
+              // there, lit or not: a box that appears only then adds a box
+              // above the lanes, which rebuilds them and throws the scroll
+              // back to the start of the comp.
+              lit: candidate.isNotEmpty,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   // A panel narrower than the outline's columns shows a

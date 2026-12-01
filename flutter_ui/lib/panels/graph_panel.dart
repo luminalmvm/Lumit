@@ -4064,14 +4064,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
             child: DragTarget<EffectDragData>(
               onAcceptWithDetails: (details) =>
                   _dropped(details.data, details.offset),
-              builder: (context, candidate, _) => candidate.isEmpty
-                  ? const SizedBox.expand()
-                  : IgnorePointer(
-                      child: Container(
-                        decoration: BoxDecoration(
-                            border: Border.all(color: t.accent, width: 2)),
-                      ),
-                    ),
+              builder: (context, candidate, _) => DropZone(
+                lit: candidate.isNotEmpty,
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
           handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),

@@ -924,7 +924,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
                   ).ofScreen(box.globalToLocal(details.offset));
             _dropOnPicture(ui, comp, details.data, at);
           },
-          builder: (context, candidates, rejects) => Listener(
+          builder: (context, candidates, rejects) => DropZone(
+          lit: candidates.isNotEmpty,
+          child: Listener(
           // The middle button pans, like in other software, except where it
           // moves the camera: in a 3D viewport, and with Alt in a 3D scene.
           onPointerMove: (event) {
@@ -1006,7 +1008,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             )),
             menus: _menus,
           ),
-        ),
+        )),
         );
       },
     );

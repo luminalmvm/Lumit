@@ -744,10 +744,9 @@ class _TemplateTileState extends State<_TemplateTile> {
         ),
       ),
     );
-    return Draggable<TemplateDragData>(
+    return LiftDraggable<TemplateDragData>(
       data: TemplateDragData(template.path, template.name,
           seconds: template.seconds),
-      dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

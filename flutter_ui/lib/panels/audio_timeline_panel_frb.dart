@@ -1314,19 +1314,12 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 await _dropFootage(comp, footage, details.offset);
               }
             },
-            builder: (context, candidate, _) => AnimatedContainer(
-              duration: scope.motion.dropZone.duration,
-              curve: scope.motion.dropZone.curve,
+            builder: (context, candidate, _) => DropZone(
               // A live outline while something is over it, so the drop is
               // visibly going to land rather than being taken on faith.
-              // Always a decoration, clear until then: adding one only
+              // Always there, clear until then: adding one only
               // then rebuilt the lanes under it from nothing.
-              foregroundDecoration: BoxDecoration(
-                  border: Border.all(
-                      color: candidate.isEmpty
-                          ? t.m.drop.withValues(alpha: 0)
-                          : t.m.drop,
-                      width: 2)),
+              lit: candidate.isNotEmpty,
               child: LayoutBuilder(
                 builder: (context, box) {
                   final outlineWidth = min(

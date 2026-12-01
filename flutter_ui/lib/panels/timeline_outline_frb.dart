@@ -879,21 +879,14 @@ class _LayerBlockState extends State<LayerBlock> {
     if (dropped == null) return block;
     return DragTarget<EffectDragData>(
       onAcceptWithDetails: (details) => dropped(details.data),
-      builder: (context, candidate, _) {
-        final t = ThemeScope.of(context).theme;
-        // Always there, lit or not: a box that came and went with the drag
-        // would rebuild the row under the pointer from nothing.
-        return DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: candidate.isEmpty
-              ? const BoxDecoration()
-              : BoxDecoration(
-                  border: Border.all(color: t.m.drop),
-                  color: t.m.drop.withValues(alpha: 0.06),
-                ),
-          child: block,
-        );
-      },
+      // Always there, lit or not: a box that came and went with the drag
+      // would rebuild the row under the pointer from nothing.
+      builder: (context, candidate, _) => DropZone(
+        lit: candidate.isNotEmpty,
+        weight: 1,
+        wash: 0.06,
+        child: block,
+      ),
     );
   }
 }

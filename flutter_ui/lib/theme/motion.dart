@@ -181,6 +181,9 @@ class Motion {
 
   final MotionSpec loop;
 
+  final double lean;
+  final double leanDamp;
+
   const Motion._({
     required this.shape,
     required this.level,
@@ -226,6 +229,8 @@ class Motion {
     required this.shake,
     required this.shakeReach,
     required this.loop,
+    required this.lean,
+    required this.leanDamp,
   });
 
   bool get isStill => level == AnimationLevel.none;
@@ -297,6 +302,8 @@ class Motion {
         shake: MotionSpec.still,
         shakeReach: 0,
         loop: MotionSpec.still,
+        lean: 0,
+        leanDamp: 1,
       );
 
   /// Minimal is the same under every shape: what is left is too short to
@@ -351,6 +358,8 @@ class Motion {
       shake: MotionSpec.still,
       shakeReach: 0,
       loop: MotionSpec.still,
+      lean: 0,
+      leanDamp: 1,
     );
   }
 
@@ -399,6 +408,8 @@ class Motion {
     shake: MotionSpec(_ms240, Curves.linear),
     shakeReach: 4,
     loop: MotionSpec(_ms1600, Curves.linear),
+    lean: 0.05,
+    leanDamp: 1,
   );
 
   static const Motion _lantern = Motion._(
@@ -446,5 +457,7 @@ class Motion {
     shake: MotionSpec(_ms280, Curves.linear),
     shakeReach: 5,
     loop: MotionSpec(_ms2000, Curves.linear),
+    lean: 0.09,
+    leanDamp: 0.55,
   );
 }

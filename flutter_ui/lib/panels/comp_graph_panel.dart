@@ -2701,12 +2701,11 @@ class _CompGraphPanelState extends State<CompGraphPanel>
             top: cut.top,
             bottom: cut.bottom,
             child: ClipRect(
-            child: Container(
+            child: DropZone(
+              lit: candidate.isNotEmpty,
+              child: ColoredBox(
               key: const ValueKey('comp-graph-canvas'),
               color: t.surface0,
-              foregroundDecoration: candidate.isEmpty
-                  ? null
-                  : BoxDecoration(border: Border.all(color: t.accent, width: 2)),
               child: Stack(
                 key: _canvasKey,
                 clipBehavior: Clip.hardEdge,
@@ -2810,7 +2809,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                 ],
               ),
             ),
-          ))),
+          )))),
         ),
       ),
       handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),

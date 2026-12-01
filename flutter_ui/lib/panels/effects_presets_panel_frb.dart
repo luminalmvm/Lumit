@@ -1070,9 +1070,8 @@ class _PresetRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return Draggable<EffectDragData>(
+    return LiftDraggable<EffectDragData>(
       data: EffectDragData.preset(preset.path, preset.name),
-      dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1243,9 +1242,8 @@ class _EffectRow extends StatelessWidget {
       ),
     );
 
-    return Draggable<EffectDragData>(
+    return LiftDraggable<EffectDragData>(
       data: EffectDragData(effect.name, engineLabel(effect.label)),
-      dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

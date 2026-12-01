@@ -593,12 +593,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       final dragged = selection.length > 1
           ? List<FootageReference>.from(selection)
           : <FootageReference>[field0];
-      return Draggable<FootageDragData>(
+      return LiftDraggable<FootageDragData>(
         data: FootageDragData(
           dragged,
           dragged.length > 1 ? l10n.projectItemCount(dragged.length) : name,
         ),
-        dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _DragFeedbackFrb(
           name: dragged.length > 1 ? l10n.projectItemCount(dragged.length) : name,
         ),
@@ -606,17 +605,15 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       );
     }
     if (item case ItemReference_Solid(:final field0)) {
-      return Draggable<SolidDragData>(
+      return LiftDraggable<SolidDragData>(
         data: SolidDragData(field0, widget.name),
-        dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _DragFeedbackFrb(name: widget.name, icon: LumitIcon.solid),
         child: row,
       );
     }
     if (item case ItemReference_Composition(:final field0)) {
-      return Draggable<CompDragData>(
+      return LiftDraggable<CompDragData>(
         data: CompDragData(field0, widget.name),
-        dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _DragFeedbackFrb(name: widget.name, icon: LumitIcon.comp),
         child: row,
       );
@@ -630,9 +627,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           ? l10n.projectItemCount(dragged.length)
           : widget.name;
       final drop = widget.onDropItems;
-      return Draggable<ProjectItemsDragData>(
+      return LiftDraggable<ProjectItemsDragData>(
         data: ProjectItemsDragData(dragged, label),
-        dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.folder),
         child: drop == null
             ? row

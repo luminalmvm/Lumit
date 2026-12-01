@@ -3895,25 +3895,20 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   await _dropEffect(effect, details.offset);
               }
             },
-            builder: (context, candidate, _) => Container(
-              // Always a decoration, clear until something is over it:
+            builder: (context, candidate, _) => DropZone(
+              // Always there, clear until something is over it:
               // adding one only then rebuilt the lanes from nothing, which
               // lost their scroll and had two scroll views on one controller
               // for a frame.
               // Footage or a comp lands anywhere on the table, so the table
               // is ringed.
               // An effect lands on one clip, and the clip is.
-              foregroundDecoration: BoxDecoration(
-                  border: Border.all(
-                      color: _filesOver ||
-                              candidate.any((data) =>
-                                  data is FootageDragData ||
-                                  data is CompDragData ||
-                                  data is SolidDragData ||
-                                  data is TemplateDragData)
-                          ? t.m.drop
-                          : t.m.drop.withValues(alpha: 0),
-                      width: 2)),
+              lit: _filesOver ||
+                  candidate.any((data) =>
+                      data is FootageDragData ||
+                      data is CompDragData ||
+                      data is SolidDragData ||
+                      data is TemplateDragData),
               child: LayoutBuilder(
                 builder: (context, box) {
                   final outlineWidth = min(

@@ -110,13 +110,8 @@ class EmptyTimelineDrop extends StatelessWidget {
                 Provider.of<LumitUiState>(context, listen: false), path);
         }
       },
-      builder: (context, candidate, _) => Container(
-        foregroundDecoration: candidate.isEmpty
-            ? null
-            : BoxDecoration(
-                border: Border.all(
-                    color: ThemeScope.of(context).theme.accent, width: 2),
-              ),
+      builder: (context, candidate, _) => DropZone(
+        lit: candidate.isNotEmpty,
         child: PlaceholderPanel(
           icon: LumitIcon.comp,
           title: l10n.panelTimeline,
