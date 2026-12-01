@@ -6,6 +6,8 @@
 
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
+import 'package:lumit_flutter/src/rust/api/text_keys.dart';
 import 'package:uuid/uuid.dart';
 
 /// The size new text is set at, and what the Text panel's Size resets to.
@@ -66,6 +68,8 @@ extension TextDocumentCopy on BridgeTextDocument {
     UuidValue? path,
     bool clearPath = false,
     bool clearKeys = false,
+    BridgeTextKeys? keys,
+    BridgeTextNumber? number,
     BridgeScalar? pathOffset,
     List<BridgeTextAnimator>? animators,
     BridgeTextStyle? style,
@@ -74,8 +78,8 @@ extension TextDocumentCopy on BridgeTextDocument {
       BridgeTextDocument(
         text: text ?? this.text,
         expression: expression ?? this.expression,
-        keys: clearKeys ? null : keys,
-        number: number,
+        keys: clearKeys ? null : (keys ?? this.keys),
+        number: number ?? this.number,
         size: size ?? this.size,
         fill: fill ?? this.fill,
         path: clearPath ? null : (path ?? this.path),
@@ -84,6 +88,28 @@ extension TextDocumentCopy on BridgeTextDocument {
         style: style ?? this.style,
         paragraph: paragraph ?? this.paragraph,
       );
+}
+
+void writeTextSourceScalar(
+    LayerReference layer, bool counts, BridgeScalar next) {
+  final document = layer.getText();
+  final number = document?.number;
+  final keys = document?.keys;
+  if (document == null) return;
+  if (counts && number != null) {
+    layer.setText(
+        document: document.copyWith(
+            number: BridgeTextNumber(
+                value: next,
+                decimals: number.decimals,
+                prefix: number.prefix,
+                suffix: number.suffix,
+                separator: number.separator)));
+  } else if (!counts && keys != null) {
+    layer.setText(
+        document: document.copyWith(
+            keys: BridgeTextKeys(words: keys.words, index: next)));
+  }
 }
 
 extension TextStyleCopy on BridgeTextStyle {
