@@ -7,8 +7,10 @@
 // user's animation level are answered.
 
 import 'dart:math' as math;
+import 'dart:ui' as ui show Image;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
@@ -528,4 +530,491 @@ class _TwirlTurnState extends State<TwirlTurn>
       child: widget.child,
     );
   }
+}
+
+class Shake extends StatefulWidget {
+  final int count;
+  final Widget child;
+
+  const Shake({super.key, required this.count, required this.child});
+
+  @override
+  State<Shake> createState() => _ShakeState();
+}
+
+class _ShakeState extends State<Shake> with SingleTickerProviderStateMixin {
+  AnimationController? _run;
+  double _reach = 0;
+
+  @override
+  void didUpdateWidget(Shake old) {
+    super.didUpdateWidget(old);
+    if (widget.count == old.count) return;
+    final motion = ThemeScope.of(context).motion;
+    if (motion.shake.isStill) return;
+    _reach = motion.shakeReach;
+    (_run ??= AnimationController(vsync: this))
+      ..duration = motion.shake.duration
+      ..forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _run?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _run ?? kAlwaysCompleteAnimation,
+        child: widget.child,
+        builder: (context, child) {
+          final t = _run?.value ?? 1;
+          return Transform.translate(
+            offset:
+                Offset(_reach * math.sin(t * math.pi * 4) * (1 - t), 0),
+            transformHitTests: false,
+            child: child,
+          );
+        },
+      );
+}
+
+VoidCallback? leaveGhost(
+  GlobalKey boundary,
+  OverlayState overlay, {
+  required MotionSpec spec,
+  double scale = 1,
+  Alignment alignment = Alignment.center,
+  Color? scrim,
+}) {
+  if (spec.isStill || !overlay.mounted) return null;
+  final box = boundary.currentContext?.findRenderObject();
+  final ground = overlay.context.findRenderObject();
+  if (box is! RenderRepaintBoundary || ground is! RenderBox || !box.attached) {
+    return null;
+  }
+  final ui.Image image;
+  final Rect rect;
+  try {
+    final at = box.localToGlobal(Offset.zero, ancestor: ground);
+    final far = box.localToGlobal(box.size.bottomRight(Offset.zero),
+        ancestor: ground);
+    rect = Rect.fromPoints(at, far);
+    if (rect.isEmpty) return null;
+    final grown =
+        (box.localToGlobal(const Offset(1, 0)) - box.localToGlobal(Offset.zero))
+            .distance;
+    final ratio = View.maybeOf(overlay.context)?.devicePixelRatio ?? 1;
+    image = box.toImageSync(pixelRatio: ratio * grown);
+  } on Object {
+    return null;
+  }
+  var gone = false;
+  late final OverlayEntry entry;
+  void drop() {
+    if (gone) return;
+    gone = true;
+    entry.remove();
+  }
+
+  entry = OverlayEntry(
+    builder: (_) => _Ghost(
+      image: image,
+      rect: rect,
+      spec: spec,
+      scale: scale,
+      alignment: alignment,
+      scrim: scrim,
+      done: drop,
+    ),
+  );
+  overlay.insert(entry);
+  return drop;
+}
+
+class _Ghost extends StatefulWidget {
+  final ui.Image image;
+  final Rect rect;
+  final MotionSpec spec;
+  final double scale;
+  final Alignment alignment;
+  final Color? scrim;
+  final VoidCallback done;
+
+  const _Ghost({
+    required this.image,
+    required this.rect,
+    required this.spec,
+    required this.scale,
+    required this.alignment,
+    required this.scrim,
+    required this.done,
+  });
+
+  @override
+  State<_Ghost> createState() => _GhostState();
+}
+
+class _GhostState extends State<_Ghost> with SingleTickerProviderStateMixin {
+  late final AnimationController _run =
+      AnimationController(vsync: this, duration: widget.spec.duration)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) widget.done();
+        })
+        ..forward();
+  late final Animation<double> _gone =
+      CurvedAnimation(parent: _run, curve: widget.spec.curve);
+
+  @override
+  void dispose() {
+    _run.dispose();
+    widget.image.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+        child: IgnorePointer(
+          child: FadeTransition(
+            opacity: ReverseAnimation(_gone),
+            child: Stack(
+              children: [
+                if (widget.scrim case final scrim?)
+                  Positioned.fill(child: ColoredBox(color: scrim)),
+                Positioned.fromRect(
+                  rect: widget.rect,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 1, end: widget.scale)
+                        .animate(_gone),
+                    alignment: widget.alignment,
+                    child: RawImage(image: widget.image, fit: BoxFit.fill),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+class SlideTray extends StatefulWidget {
+  final Decoration chip;
+  final Widget child;
+
+  const SlideTray({super.key, required this.chip, required this.child});
+
+  static bool around(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_SlideScope>() != null;
+
+  @override
+  State<SlideTray> createState() => _SlideTrayState();
+}
+
+class _SlideScope extends InheritedWidget {
+  final _SlideTrayState tray;
+
+  const _SlideScope({required this.tray, required super.child});
+
+  @override
+  bool updateShouldNotify(_SlideScope old) => false;
+}
+
+class _SlideTrayState extends State<SlideTray>
+    with SingleTickerProviderStateMixin {
+  final ValueNotifier<int> _turn = ValueNotifier<int>(0);
+  AnimationController? _run;
+  MotionSpec _spec = MotionSpec.still;
+  RenderBox? _target;
+  Rect? _from;
+  Rect? _shown;
+
+  void _aim(RenderBox? box) {
+    if (identical(box, _target)) return;
+    _target = box;
+    final shown = _shown;
+    if (box != null && shown != null && !_spec.isStill) {
+      _from = shown;
+      (_run ??= AnimationController(vsync: this)
+            ..addListener(() => _turn.value++))
+        ..duration = _spec.duration
+        ..forward(from: 0);
+    } else if (box != null) {
+      _from = null;
+    }
+    _turn.value++;
+  }
+
+  Rect? _place() {
+    final target = _target;
+    final tray = context.findRenderObject();
+    if (target == null ||
+        tray is! RenderBox ||
+        !target.attached ||
+        !target.hasSize) {
+      return _shown = null;
+    }
+    final rest = target.localToGlobal(Offset.zero, ancestor: tray) & target.size;
+    final from = _from;
+    final t = _run?.value ?? 1;
+    return _shown = from == null || t >= 1
+        ? rest
+        : Rect.lerp(from, rest, _spec.curve.transform(t));
+  }
+
+  @override
+  void dispose() {
+    _run?.dispose();
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _spec = ThemeScope.of(context).motion.slide;
+    return _SlideScope(
+      tray: this,
+      child: CustomPaint(
+        painter: _SlidePainter(this, widget.chip),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _SlidePainter extends CustomPainter {
+  final _SlideTrayState tray;
+  final Decoration chip;
+
+  _SlidePainter(this.tray, this.chip) : super(repaint: tray._turn);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = tray._place();
+    if (at == null) return;
+    final painter = chip.createBoxPainter();
+    painter.paint(canvas, at.topLeft, ImageConfiguration(size: at.size));
+    painter.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_SlidePainter old) => old.chip != chip;
+}
+
+class SlideTarget extends SingleChildRenderObjectWidget {
+  final bool active;
+
+  const SlideTarget({super.key, required this.active, super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSlideTarget()
+    ..tray = context.getInheritedWidgetOfExactType<_SlideScope>()?.tray
+    ..active = active;
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderSlideTarget)
+      ..tray = context.getInheritedWidgetOfExactType<_SlideScope>()?.tray
+      ..active = active;
+  }
+}
+
+class _RenderSlideTarget extends RenderProxyBox {
+  _SlideTrayState? tray;
+  bool _active = false;
+
+  set active(bool on) {
+    if (on == _active) return;
+    _active = on;
+    if (on) {
+      tray?._aim(this);
+    } else if (identical(tray?._target, this)) {
+      tray?._aim(null);
+    }
+  }
+
+  @override
+  void detach() {
+    if (identical(tray?._target, this)) tray?._aim(null);
+    super.detach();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    if (_active) tray?._aim(this);
+  }
+}
+
+class GlyphSwap extends StatefulWidget {
+  final Object glyph;
+  final Widget child;
+
+  const GlyphSwap({super.key, required this.glyph, required this.child});
+
+  @override
+  State<GlyphSwap> createState() => _GlyphSwapState();
+}
+
+class _GlyphSwapState extends State<GlyphSwap>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _run;
+  Widget? _was;
+  double _small = 1;
+
+  @override
+  void didUpdateWidget(GlyphSwap old) {
+    super.didUpdateWidget(old);
+    if (old.glyph == widget.glyph) return;
+    final motion = ThemeScope.of(context).motion;
+    if (motion.swap.isStill) {
+      _was = null;
+      return;
+    }
+    _was = old.child;
+    _small = motion.popScale < 1 ? 0.6 : 1;
+    (_run ??= AnimationController(vsync: this)
+          ..addStatusListener((status) {
+            if (status == AnimationStatus.completed && mounted) {
+              setState(() => _was = null);
+            }
+          }))
+      ..duration = motion.swap.duration
+      ..forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _run?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final run = _run;
+    final was = _was;
+    if (run == null || was == null) return widget.child;
+    final arrive = CurvedAnimation(parent: run, curve: Curves.easeOut);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        FadeTransition(
+          opacity: arrive,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: _small, end: 1).animate(arrive),
+            child: widget.child,
+          ),
+        ),
+        Positioned.fill(
+          child: Center(
+            child: FadeTransition(
+              opacity: ReverseAnimation(arrive),
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 1, end: _small).animate(arrive),
+                child: was,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class Shimmer extends StatefulWidget {
+  final bool on;
+  final Color base;
+  final Color highlight;
+  final Widget child;
+
+  const Shimmer({
+    super.key,
+    this.on = true,
+    required this.base,
+    required this.highlight,
+    required this.child,
+  });
+
+  @override
+  State<Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
+  AnimationController? _run;
+
+  @override
+  void dispose() {
+    _run?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final spec = ThemeScope.of(context).motion.loop;
+    final runs = widget.on && !spec.isStill;
+    if (!runs) {
+      _run?.stop();
+      return widget.child;
+    }
+    final run = _run ??= AnimationController(vsync: this);
+    if (run.duration != spec.duration || !run.isAnimating) {
+      run
+        ..duration = spec.duration
+        ..repeat();
+    }
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: run,
+        child: widget.child,
+        builder: (context, child) {
+          final at = run.value * 4 - 2;
+          return ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (box) => LinearGradient(
+              begin: Alignment(at - 0.7, 0),
+              end: Alignment(at + 0.7, 0),
+              colors: [widget.base, widget.highlight, widget.base],
+            ).createShader(box),
+            child: child,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class CheckPainter extends CustomPainter {
+  final Color colour;
+  final double drawn;
+  final double weight;
+
+  const CheckPainter(this.colour, {this.drawn = 1, this.weight = 1.5});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (drawn <= 0) return;
+    final w = size.width, h = size.height;
+    final whole = Path()
+      ..moveTo(w * 0.25, h * 0.52)
+      ..lineTo(w * 0.43, h * 0.7)
+      ..lineTo(w * 0.76, h * 0.32);
+    var path = whole;
+    if (drawn < 1) {
+      final metric = whole.computeMetrics().first;
+      path = metric.extractPath(0, metric.length * drawn);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = colour
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = weight
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(CheckPainter old) =>
+      old.colour != colour || old.drawn != drawn || old.weight != weight;
 }

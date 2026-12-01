@@ -14,7 +14,9 @@ import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
 import '../time_readout.dart' show monoSlotWidth;
 import 'base.dart';
+import 'digits.dart';
 import 'menus.dart';
+import 'motion.dart';
 import 'popups.dart';
 import 'text_field.dart' show TextFieldGestures;
 import 'value_arithmetic.dart';
@@ -318,6 +320,10 @@ class _DragValueFieldState extends State<DragValueField>
   ProjectReference? _group;
   final StagedEdit _staged = StagedEdit();
 
+  num get _shown => widget.onChangeLive == null
+      ? _lastDragValue ?? widget.value
+      : widget.value;
+
   void _closeGroup() {
     _group?.endUndoGroup();
     _group = null;
@@ -533,9 +539,14 @@ class _DragValueFieldState extends State<DragValueField>
   bool _refused = false;
   Timer? _refusal;
 
+  int _refusals = 0;
+
   void _refuse() {
     _refusal?.cancel();
-    setState(() => _refused = true);
+    setState(() {
+      _refused = true;
+      _refusals++;
+    });
     _refusal = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _refused = false);
     });
@@ -655,7 +666,9 @@ class _DragValueFieldState extends State<DragValueField>
       // which the owner read as jarring and was right to. It used to be a
       // fixed 72-wide box with the text against its *left* edge, so clicking
       // a well both resized the box and threw the digits across it.
-      return SizedBox(
+      return Shake(
+        count: _refusals,
+        child: SizedBox(
         width: _restingWidth(t),
         height: widget.bare ? null : wellHeight,
         child: Container(
@@ -722,6 +735,7 @@ class _DragValueFieldState extends State<DragValueField>
             ),
           ),
           ),
+        ),
         ),
       );
     }
@@ -864,16 +878,10 @@ class _DragValueFieldState extends State<DragValueField>
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
-              child: Text(
-                _format(
-                    widget.onChangeLive == null
-                        ? _lastDragValue ?? widget.value
-                        : widget.value,
-                    full: _dragging),
-                textAlign: TextAlign.right,
-                textDirection: TextDirection.ltr,
-                maxLines: 1,
-                softWrap: false,
+              child: PopDigits(
+                _format(_shown, full: _dragging),
+                value: _shown,
+                live: _dragging,
                 style: _valueStyle(t).copyWith(
                   color: !widget.bare ||
                           _dragging ||

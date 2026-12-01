@@ -38,6 +38,9 @@ class MotionSpec {
   static const still = MotionSpec(Duration.zero, Curves.linear);
 
   bool get isStill => duration == Duration.zero;
+
+  MotionSpec get exit =>
+      isStill ? still : MotionSpec(duration * 0.6, Curves.easeOut);
 }
 
 const Duration _ms50 = Duration(milliseconds: 50);
@@ -54,7 +57,10 @@ const Duration _ms180 = Duration(milliseconds: 180);
 const Duration _ms200 = Duration(milliseconds: 200);
 const Duration _ms220 = Duration(milliseconds: 220);
 const Duration _ms280 = Duration(milliseconds: 280);
+const Duration _ms240 = Duration(milliseconds: 240);
 const Duration _ms320 = Duration(milliseconds: 320);
+const Duration _ms1600 = Duration(milliseconds: 1600);
+const Duration _ms2000 = Duration(milliseconds: 2000);
 
 const Curve _out = Curves.easeOutCubic;
 
@@ -164,6 +170,17 @@ class Motion {
   /// a settle, since a wire may travel a long way to its place.
   final MotionSpec tie;
 
+  final MotionSpec digit;
+  final double digitRise;
+  final double digitScale;
+
+  final MotionSpec check;
+
+  final MotionSpec shake;
+  final double shakeReach;
+
+  final MotionSpec loop;
+
   const Motion._({
     required this.shape,
     required this.level,
@@ -202,6 +219,13 @@ class Motion {
     required this.swap,
     required this.tour,
     required this.tie,
+    required this.digit,
+    required this.digitRise,
+    required this.digitScale,
+    required this.check,
+    required this.shake,
+    required this.shakeReach,
+    required this.loop,
   });
 
   bool get isStill => level == AnimationLevel.none;
@@ -211,6 +235,8 @@ class Motion {
   /// and a line marks the place a drop would take, which says the same thing
   /// without anything travelling.
   bool get carries => level == AnimationLevel.all;
+
+  bool get leaves => level == AnimationLevel.all;
 
   static final List<Motion?> _table = List<Motion?>.filled(
       ThemeShape.values.length * AnimationLevel.values.length, null);
@@ -264,6 +290,13 @@ class Motion {
         swap: MotionSpec.still,
         tour: MotionSpec.still,
         tie: MotionSpec.still,
+        digit: MotionSpec.still,
+        digitRise: 0,
+        digitScale: 1,
+        check: MotionSpec.still,
+        shake: MotionSpec.still,
+        shakeReach: 0,
+        loop: MotionSpec.still,
       );
 
   /// Minimal is the same under every shape: what is left is too short to
@@ -311,6 +344,13 @@ class Motion {
       swap: snap,
       tour: MotionSpec.still,
       tie: snap,
+      digit: MotionSpec.still,
+      digitRise: 0,
+      digitScale: 1,
+      check: MotionSpec.still,
+      shake: MotionSpec.still,
+      shakeReach: 0,
+      loop: MotionSpec.still,
     );
   }
 
@@ -332,7 +372,7 @@ class Motion {
     toggle: MotionSpec(_ms120, _out),
     popup: MotionSpec(_ms110, _out),
     popupRise: -4,
-    popupScale: 1,
+    popupScale: 0.98,
     content: MotionSpec(_ms120, _out),
     contentRise: 3,
     contentBlur: 0,
@@ -352,6 +392,13 @@ class Motion {
     swap: MotionSpec(_ms150, Curves.easeOut),
     tour: MotionSpec(_ms280, Curves.easeInOutCubic),
     tie: MotionSpec(_ms220, _land),
+    digit: MotionSpec(_ms150, _out),
+    digitRise: 0.34,
+    digitScale: 0.86,
+    check: MotionSpec(_ms140, _out),
+    shake: MotionSpec(_ms240, Curves.linear),
+    shakeReach: 4,
+    loop: MotionSpec(_ms1600, Curves.linear),
   );
 
   static const Motion _lantern = Motion._(
@@ -392,5 +439,12 @@ class Motion {
     swap: MotionSpec(_ms150, Curves.easeOut),
     tour: MotionSpec(_ms320, Curves.easeInOutCubic),
     tie: MotionSpec(_ms280, _landSoft),
+    digit: MotionSpec(_ms220, _landSoft),
+    digitRise: 0.42,
+    digitScale: 0.72,
+    check: MotionSpec(_ms200, _out),
+    shake: MotionSpec(_ms280, Curves.linear),
+    shakeReach: 5,
+    loop: MotionSpec(_ms2000, Curves.linear),
   );
 }
