@@ -461,6 +461,7 @@ class _StripDrawing {
         active.add((left: l, right: r, revealed: w * t * t * (3 - 2 * t)));
       }
     }
+    final feathers = <Rect>[];
     active.sort((a, b) => a.left.compareTo(b.left));
     for (var i = 0; i < active.length; i++) {
       final left = active[i].left;
@@ -477,7 +478,11 @@ class _StripDrawing {
       final remaining = right - left - amount;
       if (remaining <= 0) continue;
       final center = left + amount;
-      final radius = math.min(24.0, math.min(amount, remaining));
+      final radius = math.min(36.0, math.min(amount, remaining));
+      if (radius > 0) {
+        feathers
+            .add(Rect.fromLTRB(center - radius, 0, center + radius, height));
+      }
       // Two antialiased boundaries on the same fractional column would
       // leave a colored pinprick ahead of the reveal. Extend the mask into
       // empty space only, stopping at any already-indexed neighbor.
@@ -489,7 +494,8 @@ class _StripDrawing {
       } else {
         hidden
           ..moveTo(center - radius, 0)
-          ..cubicTo(center, 0, center, height, center + radius, height)
+          ..cubicTo(center + radius * .15, 0, center - radius * .35, height,
+              center + radius, height)
           ..lineTo(end, height)
           ..lineTo(end, 0)
           ..close();
@@ -504,10 +510,54 @@ class _StripDrawing {
     for (var i = 0; i * _tileWidth < width; i++) {
       final tile = tiles.putIfAbsent(i,
           () => _record(i * _tileWidth, math.min((i + 1) * _tileWidth, width)));
-      if (tile.$2) {
+      if (!tile.$2) continue;
+      drawn = true;
+      if (feathers.isEmpty) {
         canvas.drawPicture(tile.$1);
-        drawn = true;
+        continue;
       }
+      final bounds = Rect.fromLTRB(
+          i * _tileWidth, 0, math.min((i + 1) * _tileWidth, width), height);
+      final moving = feathers.where(bounds.overlaps);
+      if (moving.isEmpty) {
+        canvas.drawPicture(tile.$1);
+        continue;
+      }
+      // Feather only the advancing tip. A finished tile draws its original
+      // picture directly, including while another part of the strip arrives.
+      canvas.saveLayer(bounds, Paint());
+      canvas.drawPicture(tile.$1);
+      for (final feather in moving) {
+        final area = feather.intersect(bounds);
+        // A little light along the rising shoulder gives dark footage a
+        // readable edge too. Source-atop preserves the footage's alpha.
+        final ink = Paint()
+          ..blendMode = BlendMode.srcATop
+          ..shader = Gradient.linear(
+              feather.topLeft,
+              feather.bottomRight,
+              const [Color(0x00ffffff), Color(0x1affffff), Color(0x00ffffff)],
+              const [0, .56, 1]);
+        canvas.drawRect(area, ink);
+        ink
+          ..blendMode = BlendMode.dstIn
+          ..shader =
+              Gradient.linear(feather.centerLeft, feather.centerRight, const [
+            Color(0xffffffff),
+            Color(0xffffffff),
+            Color(0xceffffff),
+            Color(0x56ffffff),
+            Color(0x00ffffff)
+          ], const [
+            0,
+            .16,
+            .43,
+            .76,
+            1
+          ]);
+        canvas.drawRect(area, ink);
+      }
+      canvas.restore();
     }
     return drawn;
   }

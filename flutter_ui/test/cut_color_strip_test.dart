@@ -117,6 +117,11 @@ void main() {
     expect(alpha(during, 2, 15), 255);
     expect(alpha(during, 60, 15), 0);
     expect(alpha(during, 128, 15), 0);
+    // Across the moving tip, several columns of source color fade in.
+    // Antialiasing just the outline would only make a single soft column.
+    final translucent = [for (var x = 0; x < 60; x++) alpha(during, x, 15)]
+        .where((a) => a > 12 && a < 242);
+    expect(translucent.length, greaterThan(5));
     // A faster decoder supplies the next page while the first is rising.
     // The pair should share one edge, with no second island to its right.
     api.complete(1, built: true);
