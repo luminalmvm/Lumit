@@ -807,8 +807,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         _groupOpen[path] = !_isGroupOpen(path, collapsedByDefault);
       });
 
+  int _builds = 0;
+
   @override
   Widget build(BuildContext context) {
+    _builds++;
     final ui = Provider.of<LumitUiState>(context);
     final comp = ui.selectedComp;
     if (comp == null) {
@@ -1235,7 +1238,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final name = 'copy-${clip ?? layer.internallayerId}';
     final open = _isOpen(name);
     final playhead = ui.playheadFrame.value;
-    return _SameCard(
+    return SameCard(
       key: ValueKey<String>('fx-card-$name'),
       reading: [
         for (final t in targets) ...[
@@ -1530,8 +1533,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     // an undo, a redo, or the same property dragged in the Timeline.
     return ListenableBuilder(
       listenable: ui.model,
-      builder: (context, _) =>
-          _rows(context, comp, layer, ui.playheadFrame.value),
+      builder: (context, _) => SameCard(
+        reading: [
+          _builds,
+          layer,
+          ui.playheadFrame.value,
+          ui.model.byId(layer.internallayerId),
+          _layersRead(ui.model.layers),
+          if (ui.workspace.interface.transformInEffectControls)
+            ui.model.revision,
+        ],
+        card: () => _rows(context, comp, layer, ui.playheadFrame.value),
+      ),
     );
   }
 
@@ -1567,12 +1580,17 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final layersRead = _layersRead(ui.model.layers);
     void addToLayer(String name) => ui.addEffect(layer, name);
     void stackMenu(Offset at) => _showStackMenu(context, at,
-        effects: info.effects, onAdd: addToLayer, layer: layer);
+        effects:
+            ui.model.byId(layer.internallayerId)?.info.effects ?? info.effects,
+        onAdd: addToLayer,
+        layer: layer);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(
+        SameCard(
+          reading: [_builds, layer, shownLayerName(info)],
+          card: () => _Header(
           layerName: shownLayerName(info),
           onAdd: addToLayer,
           onMenu: stackMenu,
@@ -1580,7 +1598,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           filter: _filter.open
               ? rowFilterWell(context, _filter, key: const ValueKey('fx-filter'))
               : null,
-        ),
+        )),
         Expanded(
           child: FxKeyStripHost(
             spanStart: info.inFrame,
@@ -1987,11 +2005,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     }
     final interface =
         !fixed && (ui.extensions.carrying(fx.name)?.$2.interface_ ?? false);
-    return _SameCard(
+    return SameCard(
       effect: fx.id,
       key: ValueKey<String>(
           'fx-card-${material ? 'material-' : style ? 'style-' : ''}${fx.id}'),
-      // Everything the card draws from. Read [_SameCard] before adding to the
+      // Everything the card draws from. Read [SameCard] before adding to the
       // card below: a fact that is not in here is one the card may not hold.
       reading: [
         fx.id,
@@ -2216,7 +2234,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// Read once per rebuild and **held while it reads the same**, so a card
   /// compares one object instead of walking the comp. Every effect carries a
   /// matte row, so without this every card would follow every edit made
-  /// anywhere in the comp — which is the whole of what [_SameCard] is for.
+  /// anywhere in the comp — which is the whole of what [SameCard] is for.
   ///
   /// Not in here: whether a layer has a picture, which only a bridge call
   /// answers and which the picker asks for itself when it is opened.
@@ -2268,8 +2286,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 /// fact that is missing from [reading]. A position in the stack is the one
 /// that bites — it moves when a neighbour goes — so every command that needs
 /// one reads it at the gesture (`_EffectSection._place`) instead.
-class _SameCard extends StatefulWidget {
-  const _SameCard(
+class SameCard extends StatefulWidget {
+  const SameCard(
       {super.key, required this.reading, required this.card, this.effect});
 
   final List<Object?> reading;
@@ -2281,10 +2299,10 @@ class _SameCard extends StatefulWidget {
   final Widget Function() card;
 
   @override
-  State<_SameCard> createState() => _SameCardState();
+  State<SameCard> createState() => _SameCardState();
 }
 
-class _SameCardState extends State<_SameCard> {
+class _SameCardState extends State<SameCard> {
   Widget? _card;
   bool _staged = false;
 
@@ -2311,7 +2329,7 @@ class _SameCardState extends State<_SameCard> {
   }
 
   @override
-  void didUpdateWidget(covariant _SameCard old) {
+  void didUpdateWidget(covariant SameCard old) {
     super.didUpdateWidget(old);
     if (!_sameReading(widget.reading, old.reading)) _card = null;
   }
