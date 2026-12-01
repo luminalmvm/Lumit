@@ -486,13 +486,13 @@ class _DragValueFieldState extends State<DragValueField>
   TextStyle _valueStyle(LumitTheme t) =>
       t.mono.copyWith(fontSize: widget.bare ? barValueTextSize : wellTextSize);
 
-  /// How wide the resting face draws — the reading's own width plus the well's
+  /// How wide the open editor draws — the full number's width plus the well's
   /// padding and its edge, and never narrower than [_minWidth].
   ///
   /// The reading is monospaced, so a character count is a width; [monoSlotWidth]
   /// is the same measurement the readouts use, and caches by face and length.
   double _restingWidth(LumitTheme t) => math.max(
-      monoSlotWidth(_valueStyle(t), _format(widget.value).length) +
+      monoSlotWidth(_valueStyle(t), _format(widget.value, full: true).length) +
           (widget.bare ? 0 : 12) +
           2,
       _minWidth(t));
@@ -504,10 +504,10 @@ class _DragValueFieldState extends State<DragValueField>
   double _minWidth(LumitTheme t) =>
       widget.bare ? 0 : monoSlotWidth(_valueStyle(t), 6) + 12 + 2;
 
-  String _format(num v) {
+  String _format(num v, {bool full = false}) {
     if (widget.reading case final reading?) return reading(v);
     if (v == 0 && widget.zeroLabel != null) return widget.zeroLabel!;
-    var s = _plain(v);
+    var s = full ? _plain(v) : _short(v);
     // `toStringAsFixed` already carries a minus; only the plus has to be put
     // back, and only where the reading is signed.
     if (widget.signed && !s.startsWith('-')) s = '+$s';
@@ -557,6 +557,15 @@ class _DragValueFieldState extends State<DragValueField>
   String _plain(num v) => widget.decimals == 0
       ? v.round().toString()
       : v.toDouble().toStringAsFixed(widget.decimals);
+
+  String _short(num v) {
+    if (v.abs() < 1) return _plain(v);
+    final whole = v.abs().round().toString().length;
+    final places = math.min(widget.decimals, math.max(0, 3 - whole));
+    return places == 0
+        ? v.round().toString()
+        : v.toDouble().toStringAsFixed(places);
+  }
 
   bool get _atDefault {
     final fallback = widget.resetTo;
@@ -892,9 +901,11 @@ class _DragValueFieldState extends State<DragValueField>
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
               child: Text(
-                _format(widget.onChangeLive == null
-                    ? _lastDragValue ?? widget.value
-                    : widget.value),
+                _format(
+                    widget.onChangeLive == null
+                        ? _lastDragValue ?? widget.value
+                        : widget.value,
+                    full: _dragging),
                 textAlign: TextAlign.right,
                 textDirection: TextDirection.ltr,
                 maxLines: 1,

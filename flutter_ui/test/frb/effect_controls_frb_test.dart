@@ -424,19 +424,21 @@ void main() {
         (tester) async {
       final p = withLayer();
       await mount(tester, p);
-      expect(find.text('100%'), findsOneWidget, reason: 'opacity as it starts');
+      Finder opacity(String s) => find.descendant(
+          of: find.byKey(const ValueKey('tf-opacity')), matching: find.text(s));
+      expect(opacity('100%'), findsOneWidget, reason: 'opacity as it starts');
 
       p.layer.setTransform(
           prop: BridgeTransformProp.opacity, value: BridgeScalar.static_(40));
       await settleFrb(tester,
-          until: () => find.text('40%').evaluate().isNotEmpty);
-      expect(find.text('40%'), findsOneWidget,
+          until: () => opacity('40%').evaluate().isNotEmpty);
+      expect(opacity('40%'), findsOneWidget,
           reason: 'an edit made in the other panel shows here');
 
       p.state.project!.undo();
       await settleFrb(tester,
-          until: () => find.text('100%').evaluate().isNotEmpty);
-      expect(find.text('100%'), findsOneWidget,
+          until: () => opacity('100%').evaluate().isNotEmpty);
+      expect(opacity('100%'), findsOneWidget,
           reason: 'undo puts the number back, not only the picture');
     });
 
