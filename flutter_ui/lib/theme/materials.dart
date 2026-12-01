@@ -442,6 +442,12 @@ class Materials {
         _ring(colour, width, rSm, style);
   }
 
+  BoxDecoration wellFace({bool focused = false}) => BoxDecoration(
+        color: sunk,
+        borderRadius: BorderRadius.circular(rSm),
+        border: Border.all(color: focused ? accentLine : wellLine),
+      );
+
   BoxDecoration trayBox(BuildContext context, {double? radius}) => dress(
         BoxDecoration(
           color: sunk,
@@ -509,6 +515,46 @@ class Materials {
       selected ? inkAt(0.75) : lineStrong;
 
   Color barLabel(Color label) => Color.lerp(label, ink, 0.6)!;
+
+  BoxDecoration nodeBox(
+    BuildContext context, {
+    bool flat = false,
+    double? radius,
+    PartStyle? style,
+  }) =>
+      dress(
+        BoxDecoration(
+          color: raised,
+          borderRadius: BorderRadius.circular(radius ?? rMd),
+          boxShadow: flat ? null : raisedShadow,
+        ),
+        (style ?? part(context, 'node')).fill,
+      );
+
+  BoxDecoration? pickRing({
+    bool selected = false,
+    bool error = false,
+    double? radius,
+  }) =>
+      error || selected
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(radius ?? rMd),
+              border: Border.all(
+                color: error ? t.error : inkAt(0.75),
+                width: 1.5,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              ),
+            )
+          : null;
+
+  static const double glassBlur = 12;
+
+  bool get glassy => !StyleSheet.solid;
+
+  Color get glass => glassy ? overlay.withValues(alpha: 0.72) : overlay;
+
+  Color nodeHead(Color? kind) =>
+      kind == null ? inkAt(0) : kind.withValues(alpha: 0.22);
 
   BoxDecoration overlayBox(
     BuildContext context, {

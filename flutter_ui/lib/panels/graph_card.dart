@@ -1,6 +1,3 @@
-
-import 'dart:math' as math;
-
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
@@ -323,16 +320,14 @@ class GraphNodeCard extends StatelessWidget {
       children: [
         Positioned.fill(
           child: GraphNodeFrame(
-            colour: selected ? t.animated : t.hairline,
+            selected: selected,
             dashed: !_card.enabled,
-            fill: t.surface1,
-            radius: t.tokens.controlRadius,
           ),
         ),
         Positioned(
-          left: 1,
-          top: 1,
-          width: box.rect.width - 2,
+          left: 0,
+          top: 0,
+          width: box.rect.width,
           child: _header(t),
         ),
         if (box.collapsed) ...[
@@ -374,23 +369,17 @@ class GraphNodeCard extends StatelessWidget {
       ports.where((p) => p.wired).firstOrNull ?? ports.first;
 
   Widget _header(LumitTheme t) {
-    final ground = _card.tinted ? graphShaderHeader(t) : t.surface2;
-    return Container(
+    final lead = box.outputs.firstOrNull ?? box.inputs.firstOrNull;
+    return GraphNodeHead(
         key: ValueKey<String>('graph-node-header-$_key'),
-        height: graphNodeHeaderHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: box.colour == 0
-              ? ground
-              : Color.alphaBlend(
-                  t.labelColour(box.colour).withValues(alpha: 0.3), ground),
-          borderRadius: box.collapsed
-              ? BorderRadius.circular(math.max(0.0, t.tokens.controlRadius - 1))
-              : null,
-          border: box.collapsed
-              ? null
-              : Border(bottom: BorderSide(color: t.hairline)),
-        ),
+        kind: box.colour != 0
+            ? t.labelColour(box.colour)
+            : _card.tinted
+                ? graphShaderKind(t)
+                : lead == null
+                    ? null
+                    : portColour(t, lead.portType),
+        whole: box.collapsed,
         child: Row(
           children: [
             // **Enable tick, twirl, name** — the order an Effect controls
@@ -432,7 +421,7 @@ class GraphNodeCard extends StatelessWidget {
                   height: graphBadgeSize,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                    borderRadius: BorderRadius.circular(t.m.rSm),
                     border: Border.all(color: t.warning),
                   ),
                   child: Text('!',
@@ -641,54 +630,118 @@ class GraphNodeCard extends StatelessWidget {
   }
 
   Widget _socket(LumitTheme t, BridgePort port, {required bool isInput}) {
-    final colour = portColour(t, port.portType);
     final lit = snap?.isInput == isInput && snap?.port.id == port.id;
     return LumitTooltip(
       message: graphPortWord(port.portType),
-      child: Container(
+      child: GraphSocketDot(
         key: ValueKey<String>('graph-socket-$_key-${port.id}'),
-        width: graphSocketSize,
-        height: graphSocketSize,
-        decoration: BoxDecoration(
-          color: port.wired || lit ? colour : t.surface1,
-          shape: BoxShape.circle,
-          border: Border.all(
-              color: lit ? t.animated : colour, width: lit ? 2 : 1),
-        ),
+        colour: portColour(t, port.portType),
+        filled: port.wired || lit,
+        lit: lit,
       ),
     );
   }
 }
 
-/// A node's frame, drawn rather than decorated so that a bypassed one can be
-/// dashed — Flutter's `Border` has no dash.
-/// Public because the inner shader graph's cards wear the identical frame
-/// (the canvas is shared, the model is not).
-class GraphNodeFrame extends StatelessWidget {
-  final Color colour;
-  final Color fill;
-  final bool dashed;
-  final double radius;
-  const GraphNodeFrame({
+class GraphNodeHead extends StatelessWidget {
+  final Color? kind;
+  final bool whole;
+  final Widget child;
+  const GraphNodeHead({
     super.key,
-    required this.colour,
-    required this.fill,
-    required this.dashed,
-    required this.radius,
+    required this.kind,
+    required this.child,
+    this.whole = false,
   });
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-        painter: _FramePainter(colour, fill, dashed, radius),
-      );
+  Widget build(BuildContext context) {
+    final m = ThemeScope.of(context).theme.m;
+    final corner = Radius.circular(m.rMd);
+    return Container(
+      height: graphNodeHeaderHeight + (whole ? 2 : 1),
+      padding: const EdgeInsets.fromLTRB(9, 1, 9, 1),
+      decoration: BoxDecoration(
+        color: m.nodeHead(kind),
+        borderRadius: whole
+            ? BorderRadius.all(corner)
+            : BorderRadius.vertical(top: corner),
+      ),
+      foregroundDecoration: whole
+          ? null
+          : BoxDecoration(
+              border: Border(bottom: BorderSide(color: m.line))),
+      child: child,
+    );
+  }
 }
 
-class _FramePainter extends CustomPainter {
+class GraphSocketDot extends StatelessWidget {
   final Color colour;
-  final Color fill;
+  final bool filled;
+  final bool lit;
+  final bool error;
+  const GraphSocketDot({
+    super.key,
+    required this.colour,
+    required this.filled,
+    this.lit = false,
+    this.error = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Container(
+      width: graphSocketSize,
+      height: graphSocketSize,
+      decoration: BoxDecoration(
+        color: filled ? colour : t.m.raised,
+        shape: BoxShape.circle,
+        border: Border.all(
+            color: lit ? t.textPrimary : colour, width: lit ? 2 : 1),
+        boxShadow:
+            error ? [BoxShadow(color: t.error, spreadRadius: 2.5)] : null,
+      ),
+    );
+  }
+}
+
+/// A node's box: the raised face, its ring when picked or refused, and the
+/// dashes of one that is switched off.
+class GraphNodeFrame extends StatelessWidget {
+  final bool selected;
   final bool dashed;
+  final bool error;
+  const GraphNodeFrame({
+    super.key,
+    required this.selected,
+    this.dashed = false,
+    this.error = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ThemeScope.of(context).theme.m;
+    return DecoratedBox(
+      decoration: m.nodeBox(context, flat: dashed),
+      position: DecorationPosition.background,
+      child: DecoratedBox(
+        decoration: m.pickRing(selected: selected, error: error) ??
+            const BoxDecoration(),
+        position: DecorationPosition.foreground,
+        child: dashed && !selected && !error
+            ? CustomPaint(painter: _DashPainter(m.inkAt(0.34), m.rMd))
+            : null,
+      ),
+    );
+  }
+}
+
+class _DashPainter extends CustomPainter {
+  final Color colour;
   final double radius;
-  const _FramePainter(this.colour, this.fill, this.dashed, this.radius);
+  const _DashPainter(this.colour, this.radius);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -696,22 +749,16 @@ class _FramePainter extends CustomPainter {
       Rect.fromLTWH(0.5, 0.5, size.width - 1, size.height - 1),
       Radius.circular(radius),
     );
-    canvas.drawRRect(rect, Paint()..color = fill);
-    final stroke = Paint()
-      ..color = colour
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    if (!dashed) {
-      canvas.drawRRect(rect, stroke);
-      return;
-    }
-    canvas.drawPath(graphDashPath(Path()..addRRect(rect)), stroke);
+    canvas.drawPath(
+      graphDashPath(Path()..addRRect(rect)),
+      Paint()
+        ..color = colour
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
   }
 
   @override
-  bool shouldRepaint(_FramePainter old) =>
-      old.colour != colour ||
-      old.fill != fill ||
-      old.dashed != dashed ||
-      old.radius != radius;
+  bool shouldRepaint(_DashPainter old) =>
+      old.colour != colour || old.radius != radius;
 }

@@ -297,8 +297,7 @@ const double graphDragSlop = 3;
 /// own viz family — `curve[0]`, the household ramp's lead — washed over the
 /// ordinary header ground, so a programmable box reads at a glance without a
 /// third colour system beside the port legend and the label palette.
-Color graphShaderHeader(LumitTheme t) =>
-    Color.alphaBlend(t.curve.first.withValues(alpha: 0.14), t.surface2);
+Color graphShaderKind(LumitTheme t) => t.curve.first;
 
 Color portColour(LumitTheme t, BridgePortType type) => switch (type) {
       BridgePortType.image ||
@@ -3947,8 +3946,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                           painter: GraphGroundPainter(
                             pan: _pan,
                             zoom: _zoom,
-                            grid: t.surface2,
-                            ground: t.surface0,
+                            grid: t.m.line,
+                            ground: t.m.sunk,
                           ),
                         ),
                       ),
@@ -4000,7 +3999,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                                         child: DecoratedBox(
                                           decoration: BoxDecoration(
                                             borderRadius: BorderRadius.circular(
-                                                t.tokens.cardRadius + 3),
+                                                t.m.rMd + 3),
                                             border: Border.all(
                                                 color: t.personColour(colour),
                                                 width: 1.5),
@@ -4362,7 +4361,7 @@ class _GraphPainter extends CustomPainter {
             (
               wire,
               edge != null && edge == dropWire
-                  ? theme.animated
+                  ? theme.textPrimary
                   : portColour(theme, type),
               (edge != null && edge == dropWire) || _lit(wire) ? 2.0 : 1.0,
             ),

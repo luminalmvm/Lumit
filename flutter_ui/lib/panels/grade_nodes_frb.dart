@@ -39,7 +39,8 @@ import '../widgets/controls.dart';
 import 'grade_actions.dart';
 import 'grade_clipboard.dart';
 import 'grade_controls.dart' show GradeIconButton, GradeMenu, gradeInset;
-import 'graph_panel.dart' show GraphNameField, portColour;
+import 'graph_panel.dart'
+    show GraphGroundPainter, GraphNameField, portColour;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'param_row_menu.dart' show menuGroups;
 import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption;
@@ -1020,7 +1021,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
                   focusNode: _focus,
                   onKeyEvent: _key,
                   child: Container(
-                    color: t.surface0,
+                    color: t.m.sunk,
                     child: LayoutBuilder(
                       builder: (context, box) =>
                           _canvas(t, shot, nodes, usable, box.biggest),
@@ -1145,6 +1146,18 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
         child: ClipRect(
           child: Stack(
             children: [
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: GraphGroundPainter(
+                      pan: view.at,
+                      zoom: view.zoom,
+                      grid: t.m.line,
+                      ground: t.m.sunk,
+                    ),
+                  ),
+                ),
+              ),
               Positioned(
                 left: view.at.dx,
                 top: view.at.dy,
@@ -1326,11 +1339,9 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
             width: 20,
             height: 20,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Color.lerp(t.surface1, t.surface2, lit),
-              shape: BoxShape.circle,
-              border: Border.all(color: t.hairlineStrong),
-            ),
+            decoration: t.m.raisedBox(
+                context, {if (lit > 0.5) WidgetState.hovered},
+                radius: ShapeTokens.stadium),
             child: Text('+',
                 style: t.small.copyWith(
                     color: usable ? t.textSecondary : t.textDisabled)),
@@ -1422,14 +1433,9 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
     return CustomPaint(
       foregroundPainter: off ? _SlashPainter(t.textDisabled) : null,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
-        decoration: BoxDecoration(
-          color: t.surface1,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-          border: Border.all(
-              color: current ? t.accent : t.hairlineStrong,
-              width: current ? 1.5 : 1),
-        ),
+        padding: const EdgeInsets.fromLTRB(7, 5, 7, 5),
+        decoration: t.m.nodeBox(context),
+        foregroundDecoration: t.m.pickRing(selected: current),
         child: Opacity(
           opacity: off ? 0.45 : 1,
           child: Column(
@@ -1485,9 +1491,9 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+        borderRadius: BorderRadius.circular(t.m.rSm),
         child: ColoredBox(
-          color: t.surface2,
+          color: t.m.sunk,
           child: image == null
               ? const SizedBox.expand()
               : RawImage(
@@ -1552,7 +1558,7 @@ class _WirePainter extends CustomPainter {
         }
       }
       canvas.drawCircle(split, 3, dot);
-      canvas.drawCircle(mixer, 8, Paint()..color = t.surface2);
+      canvas.drawCircle(mixer, 8, Paint()..color = t.m.raised);
       canvas.drawCircle(mixer, 8, line);
       final g = Paint()
         ..color = colour
@@ -1630,7 +1636,7 @@ class _DotPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final colour =
         enabled ? portColour(t, BridgePortType.matte) : t.textDisabled;
-    final fill = Paint()..color = t.surface1;
+    final fill = Paint()..color = t.m.raised;
     final ring = Paint()
       ..color = colour
       ..strokeWidth = 1.2

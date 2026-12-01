@@ -969,7 +969,7 @@ class GraphGroupWash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final corner = Radius.circular(t.tokens.cardRadius);
+    final corner = Radius.circular(t.m.rLg);
     final head = graphGroupHead * scale;
     return Stack(
       children: [
@@ -1072,9 +1072,9 @@ class GraphNoteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final card = BoxDecoration(
-      color: Color.alphaBlend(colour.withValues(alpha: 0.18), t.surface1),
+      color: Color.alphaBlend(colour.withValues(alpha: 0.18), t.m.raised),
       border: Border(left: BorderSide(color: colour, width: 2)),
-      borderRadius: BorderRadius.circular(t.tokens.cardRadius),
+      borderRadius: BorderRadius.circular(t.m.rLg),
     );
     if (editing) {
       return Listener(

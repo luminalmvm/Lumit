@@ -1571,10 +1571,9 @@ class _CompGraphPanelState extends State<CompGraphPanel>
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: t.accent.withValues(alpha: 0.04),
-                    border: Border.all(color: t.accent.withValues(alpha: 0.45)),
-                    borderRadius:
-                        BorderRadius.all(Radius.circular(t.tokens.cardRadius)),
+                    color: t.m.wash,
+                    border: Border.all(color: t.m.lineStrong),
+                    borderRadius: BorderRadius.circular(t.m.rLg),
                   ),
                 ),
               ),
@@ -2719,8 +2718,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                         painter: GraphGroundPainter(
                           pan: _pan,
                           zoom: _zoom,
-                          grid: t.surface2,
-                          ground: t.surface0,
+                          grid: t.m.line,
+                          ground: t.m.sunk,
                         ),
                       ),
                     ),
@@ -2733,7 +2732,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                             (
                               wire,
                               edge == _dropWire
-                                  ? t.animated
+                                  ? t.textPrimary
                                   : portColour(t, type),
                               // Heavier on a picked box, so what the pick
                               // is joined to reads at a glance.

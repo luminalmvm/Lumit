@@ -51,8 +51,10 @@ import 'graph_panel.dart'
         GraphGroundPainter,
         GraphNameField,
         GraphNodeFrame,
+        GraphNodeHead,
+        GraphSocketDot,
         graphClearSpot,
-        graphShaderHeader,
+        graphShaderKind,
         graphFrame,
         graphFrameAllFold,
         graphToolFold,
@@ -1331,7 +1333,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
       child: Container(
         key: const ValueKey<String>('shader-breadcrumb'),
         height: graphToolbarHeight,
-        color: t.surface1,
+        color: t.m.panel,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Row(
           children: [
@@ -1436,8 +1438,8 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
                       painter: GraphGroundPainter(
                         pan: _pan,
                         zoom: _zoom,
-                        grid: t.surface2,
-                        ground: t.surface0,
+                        grid: t.m.line,
+                        ground: t.m.sunk,
                       ),
                     ),
                   ),
@@ -1577,27 +1579,14 @@ class _ShaderNodeCard extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
-            child: GraphNodeFrame(
-              colour: selected ? t.animated : t.hairline,
-              dashed: false,
-              fill: t.surface1,
-              radius: t.tokens.controlRadius,
-            ),
+            child: GraphNodeFrame(selected: selected),
           ),
           Positioned(
-            left: 1,
-            top: 1,
-            width: box.rect.width - 2,
-            child: Container(
-              height: graphNodeHeaderHeight,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                // Every box in here is shader vocabulary, so every header
-                // wears the same viz tint the Custom shader box wears
-                // outside — one colour, one meaning, both graphs.
-                color: graphShaderHeader(t),
-                border: Border(bottom: BorderSide(color: t.hairline)),
-              ),
+            left: 0,
+            top: 0,
+            width: box.rect.width,
+            child: GraphNodeHead(
+              kind: graphShaderKind(t),
               child: nameEditor ?? Row(
                 children: [
                   Flexible(
@@ -1683,21 +1672,12 @@ class _ShaderNodeCard extends StatelessWidget {
 
   Widget _socket(LumitTheme t, BridgeShaderPort port, int i,
       {required bool isInput}) {
-    final colour = shaderPortColour(t, port.ty);
-    return Container(
+    return GraphSocketDot(
       key: ValueKey<String>(
           'shader-socket-${box.node.id}-${isInput ? 'in' : 'out'}-${port.id}'),
-      width: graphSocketSize,
-      height: graphSocketSize,
-      decoration: BoxDecoration(
-        color: _wired(i, isInput: isInput) ? colour : t.surface1,
-        shape: BoxShape.circle,
-        border: Border.all(color: colour),
-        // A ring, not a glow: drawn hard round the refused input.
-        boxShadow: isInput && i == refusedPort
-            ? [BoxShadow(color: t.error, spreadRadius: 2.5)]
-            : null,
-      ),
+      colour: shaderPortColour(t, port.ty),
+      filled: _wired(i, isInput: isInput),
+      error: isInput && i == refusedPort,
     );
   }
 }
@@ -1838,19 +1818,9 @@ class _ShaderGraphThumbState extends State<ShaderGraphThumb> {
         onTap: widget.onOpen,
         child: Container(
           height: widget.height,
-          decoration: BoxDecoration(
-            color: t.surface0,
-            border: Border.all(
-                color: Color.lerp(t.hairline, t.textPrimary, 0.7 * lit)!),
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-          ),
-          // The edge again over the content, which would otherwise cover it where
-          // the corner curves.
-          foregroundDecoration: BoxDecoration(
-            border: Border.all(
-                color: Color.lerp(t.hairline, t.textPrimary, 0.7 * lit)!),
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-          ),
+          padding: const EdgeInsets.all(1),
+          decoration: t.m.wellBox(context, const {}),
+          foregroundDecoration: t.m.wellEdge({if (lit > 0.5) WidgetState.hovered}),
           clipBehavior: Clip.antiAlias,
           child: drawn == null
               ? Center(
@@ -1927,10 +1897,10 @@ class _ThumbPainter extends CustomPainter {
       );
     }
 
-    final fill = Paint()..color = theme.surface1;
-    final head = Paint()..color = graphShaderHeader(theme);
+    final fill = Paint()..color = theme.m.raised;
+    final head = Paint()..color = theme.m.nodeHead(graphShaderKind(theme));
     final edge = Paint()
-      ..color = theme.hairline
+      ..color = theme.m.lineStrong
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
     for (final box in boxes) {

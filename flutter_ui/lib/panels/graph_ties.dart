@@ -354,7 +354,7 @@ void paintTiedWires(
     canvas.drawPath(
         dashed.contains(w.key) ? graphDashPath(path, dash: 6 * zoom) : path,
         Paint()
-          ..color = lit ? theme.animated : colour
+          ..color = lit ? theme.textPrimary : colour
           ..style = PaintingStyle.stroke
           ..strokeWidth = graphWireWidth * zoom * (lit ? 2 : weight));
   }
@@ -372,14 +372,14 @@ void paintTiedWires(
         c - half,
         c + half,
         Paint()
-          ..color = theme.surface0
+          ..color = theme.m.sunk
           ..strokeWidth = (graphTieWidth + 2) * zoom
           ..strokeCap = StrokeCap.round);
     canvas.drawLine(
         c - half,
         c + half,
         Paint()
-          ..color = lit ? theme.accent : theme.textSecondary
+          ..color = lit ? theme.textPrimary : theme.textSecondary
           ..strokeWidth = graphTieWidth * zoom
           ..strokeCap = StrokeCap.round);
   }
@@ -419,12 +419,12 @@ void paintReroutePoint(Canvas canvas, Offset c, double grown, bool lit,
   final r = graphRerouteSize / 2 * zoom * (0.5 + 0.5 * grown);
   final a = grown.clamp(0.0, 1.0);
   canvas.drawCircle(
-      c, r + zoom, Paint()..color = theme.surface0.withValues(alpha: a));
+      c, r + zoom, Paint()..color = theme.m.sunk.withValues(alpha: a));
   canvas.drawCircle(
       c,
       r,
       Paint()
-        ..color = (lit ? theme.accent : theme.textSecondary)
+        ..color = (lit ? theme.textPrimary : theme.textSecondary)
             .withValues(alpha: a));
 }
 
