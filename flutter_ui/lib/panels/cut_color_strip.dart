@@ -231,7 +231,7 @@ class CutColorStrips {
       final asset = info == null
           ? null
           : store.source(info.$1, info.$2, info.$3,
-              (page) => file.colorStripPage(key: info.$1, page: page));
+              (page) async => (await file.colorStripRun(key: info.$1, page: page, pages: 1)).$1);
       _media[file] = (revision: revision, colors: asset);
       refresh();
       if (former?.colors != asset) {

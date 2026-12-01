@@ -159,7 +159,7 @@ class BridgeLib
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 1756106979;
+  int get rustContentHash => 2086177699;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -2092,8 +2092,11 @@ abstract class BridgeLibApi extends BaseApi {
   Future<(String, double, int)?> crateApiFootageFootageReferenceColorStripInfo(
       {required FootageReference that});
 
-  Future<Uint32List> crateApiFootageFootageReferenceColorStripPage(
-      {required FootageReference that, required String key, required int page});
+  Future<(Uint32List, bool)> crateApiFootageFootageReferenceColorStripRun(
+      {required FootageReference that,
+      required String key,
+      required int page,
+      required int pages});
 
   String? crateApiFootageFootageReferenceColourSpace(
       {required FootageReference that});
@@ -18068,34 +18071,36 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  Future<Uint32List> crateApiFootageFootageReferenceColorStripPage(
+  Future<(Uint32List, bool)> crateApiFootageFootageReferenceColorStripRun(
       {required FootageReference that,
       required String key,
-      required int page}) {
+      required int page,
+      required int pages}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_footage_reference(that, serializer);
         sse_encode_String(key, serializer);
         sse_encode_u_32(page, serializer);
+        sse_encode_u_32(pages, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 449, port: port_);
       },
       codec: SseCodec(
-        decodeSuccessData: sse_decode_list_prim_u_32_strict,
+        decodeSuccessData: sse_decode_record_list_prim_u_32_strict_bool,
         decodeErrorData:
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
-      constMeta: kCrateApiFootageFootageReferenceColorStripPageConstMeta,
-      argValues: [that, key, page],
+      constMeta: kCrateApiFootageFootageReferenceColorStripRunConstMeta,
+      argValues: [that, key, page, pages],
       apiImpl: this,
     ));
   }
 
-  TaskConstMeta get kCrateApiFootageFootageReferenceColorStripPageConstMeta =>
+  TaskConstMeta get kCrateApiFootageFootageReferenceColorStripRunConstMeta =>
       const TaskConstMeta(
-        debugName: "footage_reference_color_strip_page",
-        argNames: ["that", "key", "page"],
+        debugName: "footage_reference_color_strip_run",
+        argNames: ["that", "key", "page", "pages"],
       );
 
   @override
@@ -47015,6 +47020,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (Uint32List, bool) dco_decode_record_list_prim_u_32_strict_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_list_prim_u_32_strict(arr[0]),
+      dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
   (String, double, int) dco_decode_record_string_f_64_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -60037,6 +60055,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (Uint32List, bool) sse_decode_record_list_prim_u_32_strict_bool(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_field1 = sse_decode_bool(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
   (String, double, int) sse_decode_record_string_f_64_u_32(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -70511,6 +70538,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_f_64(self.$1, serializer);
     sse_encode_f_64(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_list_prim_u_32_strict_bool(
+      (Uint32List, bool) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_prim_u_32_strict(self.$1, serializer);
+    sse_encode_bool(self.$2, serializer);
   }
 
   @protected

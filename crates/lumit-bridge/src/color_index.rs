@@ -70,8 +70,13 @@ mod color_tests {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn read(src: MediaSource, key: String, page: u32) -> Option<Vec<u32>> {
-    native::read_impl(src, key, page)
+pub(super) fn read(
+    src: MediaSource,
+    key: String,
+    page: u32,
+    pages: u32,
+) -> Option<(Vec<u32>, bool)> {
+    native::read_impl(src, key, page, pages.clamp(1, 64))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -80,7 +85,7 @@ mod native {
     use lumit_media::decode::VideoDecoder;
     use std::collections::VecDeque;
     use std::fs::{File, OpenOptions};
-    use std::io::{Read, Seek, SeekFrom, Write};
+    use std::io::{BufReader, Read, Seek, SeekFrom, Write};
     use std::path::Path;
     use std::sync::{mpsc, OnceLock};
     use std::time::Duration;
@@ -90,23 +95,33 @@ mod native {
     const BODY: usize = 1 + 4 * FRAMES;
     const SLOT: usize = BODY + 32;
 
-    fn cached(path: &Path, page: u32) -> Option<Vec<u32>> {
+    fn cached(path: &Path, page: u32, pages: u32) -> Option<Vec<u32>> {
         let mut file = File::open(path).ok()?;
         file.seek(SeekFrom::Start(u64::from(page) * SLOT as u64))
             .ok()?;
+        let mut reader = BufReader::with_capacity(pages as usize * SLOT, file);
+        let mut colors = Vec::new();
         let mut slot = [0; SLOT];
-        file.read_exact(&mut slot).ok()?;
-        let count = usize::from(slot[0]);
-        if !(1..=FRAMES).contains(&count) || blake3::hash(&slot[..BODY]).as_bytes() != &slot[BODY..]
-        {
-            return None;
+        for _ in 0..pages {
+            if reader.read_exact(&mut slot).is_err() {
+                break;
+            }
+            let count = usize::from(slot[0]);
+            if !(1..=FRAMES).contains(&count)
+                || blake3::hash(&slot[..BODY]).as_bytes() != &slot[BODY..]
+            {
+                break;
+            }
+            colors.extend(
+                slot[1..1 + 4 * count]
+                    .chunks_exact(4)
+                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])),
+            );
+            if count < FRAMES {
+                break;
+            }
         }
-        Some(
-            slot[1..1 + 4 * count]
-                .chunks_exact(4)
-                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect(),
-        )
+        (!colors.is_empty()).then_some(colors)
     }
 
     fn save(path: &Path, page: u32, colors: &[u32]) -> std::io::Result<()> {
@@ -171,11 +186,12 @@ mod native {
         }
     }
 
-    type Request = (MediaSource, String, u32, mpsc::Sender<Option<Vec<u32>>>);
+    type Run = (Vec<u32>, bool);
+    type Request = (MediaSource, String, u32, u32, mpsc::Sender<Option<Run>>);
     fn worker(rx: mpsc::Receiver<Request>) {
         let mut readers = VecDeque::<Reader>::new();
         loop {
-            let (src, key, page, reply) = match rx.recv_timeout(Duration::from_secs(8)) {
+            let (src, key, page, pages, reply) = match rx.recv_timeout(Duration::from_secs(8)) {
                 Ok(request) => request,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     readers.clear();
@@ -185,22 +201,26 @@ mod native {
             };
             let path =
                 lumit_project::media_index_dir().map(|dir| dir.join("frame-colors-v1").join(key));
-            let colors = path.as_deref().and_then(|p| cached(p, page)).or_else(|| {
-                let mut reader = match readers.iter().position(|r| r.source == src) {
-                    Some(i) => readers.remove(i)?,
-                    None => Reader::open(src)?,
-                };
-                let colors = reader.page(page);
-                readers.push_back(reader);
-                if readers.len() > 2 {
-                    readers.pop_front();
-                }
-                let colors = colors?;
-                if let Some(path) = &path {
-                    let _ = save(path, page, &colors);
-                }
-                Some(colors)
-            });
+            let colors = path
+                .as_deref()
+                .and_then(|p| cached(p, page, pages))
+                .map(|colors| (colors, false))
+                .or_else(|| {
+                    let mut reader = match readers.iter().position(|r| r.source == src) {
+                        Some(i) => readers.remove(i)?,
+                        None => Reader::open(src)?,
+                    };
+                    let colors = reader.page(page);
+                    readers.push_back(reader);
+                    if readers.len() > 2 {
+                        readers.pop_front();
+                    }
+                    let colors = colors?;
+                    if let Some(path) = &path {
+                        let _ = save(path, page, &colors);
+                    }
+                    Some((colors, true))
+                });
             let _ = reply.send(colors);
         }
     }
@@ -209,7 +229,8 @@ mod native {
         src: MediaSource,
         key: String,
         page: u32,
-    ) -> Option<Vec<u32>> {
+        pages: u32,
+    ) -> Option<Run> {
         static TX: OnceLock<Option<mpsc::SyncSender<Request>>> = OnceLock::new();
         let tx = TX
             .get_or_init(|| {
@@ -222,7 +243,7 @@ mod native {
             })
             .as_ref()?;
         let (reply, rx) = mpsc::channel();
-        tx.send((src, key, page, reply)).ok()?;
+        tx.send((src, key, page, pages, reply)).ok()?;
         rx.recv().ok()?
     }
 
@@ -234,19 +255,33 @@ mod native {
             let path = std::env::temp_dir().join(uuid::Uuid::now_v7().to_string());
             let colors = [0xff123456, 0xff888888];
             save(&path, 70, &colors).unwrap();
-            assert_eq!(cached(&path, 0), None);
-            assert_eq!(cached(&path, 70).as_deref(), Some(colors.as_slice()));
+            assert_eq!(cached(&path, 0, 64), None);
+            assert_eq!(cached(&path, 70, 64).as_deref(), Some(colors.as_slice()));
+            let full = vec![0xffabcdef; FRAMES];
+            save(&path, 68, &full).unwrap();
+            assert_eq!(cached(&path, 68, 64), Some(full.clone()));
+            save(&path, 69, &full).unwrap();
+            let mut all = full.repeat(2);
+            all.extend_from_slice(&colors);
+            assert_eq!(cached(&path, 68, 64), Some(all));
+            assert_eq!(cached(&path, 68, 1), Some(full.clone()));
             let mut f = OpenOptions::new().write(true).open(&path).unwrap();
             f.seek(SeekFrom::Start(70 * SLOT as u64 + 1)).unwrap();
             f.write_all(&[0]).unwrap();
-            assert_eq!(cached(&path, 70), None);
+            assert_eq!(cached(&path, 70, 64), None);
+            assert_eq!(cached(&path, 68, 64), Some(full.repeat(2)));
             drop(f);
             std::fs::remove_file(path).unwrap();
         }
     }
 }
 #[cfg(target_arch = "wasm32")]
-pub(super) fn read(src: MediaSource, _key: String, page: u32) -> Option<Vec<u32>> {
+pub(super) fn read(
+    src: MediaSource,
+    _key: String,
+    page: u32,
+    _pages: u32,
+) -> Option<(Vec<u32>, bool)> {
     let start = page.checked_mul(FRAMES as u32)?;
     let frames = info(&src)?.2;
     (start..frames.min(start.saturating_add(FRAMES as u32)))
@@ -254,5 +289,6 @@ pub(super) fn read(src: MediaSource, _key: String, page: u32) -> Option<Vec<u32>
             let (_, _, rgba) = crate::media::thumb_decode(&src, WIDTH, i64::from(n))?;
             Some(prominent(&rgba))
         })
-        .collect()
+        .collect::<Option<Vec<_>>>()
+        .map(|colors| (colors, true))
 }

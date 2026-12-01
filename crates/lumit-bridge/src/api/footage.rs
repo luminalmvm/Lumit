@@ -167,17 +167,23 @@ impl FootageReference {
         Ok(None)
     }
 
-    /// Sixty-four source frames per page, one packed ARGB color per frame.
-    pub fn color_strip_page(&self, key: String, page: u32) -> Result<Vec<u32>, BridgeError> {
+    /// Return consecutive cached colors or build one missing 64-frame page.
+    /// The flag identifies freshly decoded frames for the timeline reveal.
+    pub fn color_strip_run(
+        &self,
+        key: String,
+        page: u32,
+        pages: u32,
+    ) -> Result<(Vec<u32>, bool), BridgeError> {
         #[cfg(feature = "media")]
         if let Some(src) = self.strip_source()? {
             let src = src.stamped();
             if key == crate::color_index::identity(&src) {
-                return Ok(crate::color_index::read(src, key, page).unwrap_or_default());
+                return Ok(crate::color_index::read(src, key, page, pages).unwrap_or_default());
             }
         }
-        let _ = (&key, page);
-        Ok(Vec::new())
+        let _ = (&key, page, pages);
+        Ok((Vec::new(), false))
     }
 
     /// A fixed source-clock waveform page. The disk index has one cell per

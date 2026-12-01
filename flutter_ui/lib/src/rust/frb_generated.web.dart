@@ -3214,6 +3214,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   (double, double) dco_decode_record_f_64_f_64(dynamic raw);
 
   @protected
+  (Uint32List, bool) dco_decode_record_list_prim_u_32_strict_bool(dynamic raw);
+
+  @protected
   (String, double, int) dco_decode_record_string_f_64_u_32(dynamic raw);
 
   @protected
@@ -6894,6 +6897,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, double) sse_decode_record_f_64_f_64(SseDeserializer deserializer);
+
+  @protected
+  (Uint32List, bool) sse_decode_record_list_prim_u_32_strict_bool(
+      SseDeserializer deserializer);
 
   @protected
   (String, double, int) sse_decode_record_string_f_64_u_32(
@@ -10792,6 +10799,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_record_f_64_f_64(
       (double, double) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_list_prim_u_32_strict_bool(
+      (Uint32List, bool) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_string_f_64_u_32(

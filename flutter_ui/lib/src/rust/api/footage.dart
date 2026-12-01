@@ -312,10 +312,12 @@ class FootageReference {
         that: this,
       );
 
-  /// Sixty-four source frames per page, one packed ARGB color per frame.
-  Future<Uint32List> colorStripPage({required String key, required int page}) =>
-      BridgeLib.instance.api.crateApiFootageFootageReferenceColorStripPage(
-          that: this, key: key, page: page);
+  /// Return consecutive cached colors or build one missing 64-frame page.
+  /// The flag identifies freshly decoded frames for the timeline reveal.
+  Future<(Uint32List, bool)> colorStripRun(
+          {required String key, required int page, required int pages}) =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceColorStripRun(
+          that: this, key: key, page: page, pages: pages);
 
   /// The colour space this footage says it arrives in, by the config's own
   /// name, or `None` for the built-in interpretation defaults (video is
