@@ -69,6 +69,21 @@ void main() {
       expect(r.buckets, lessThanOrEqualTo(maxPeakBuckets));
     });
 
+    test('fit zoom on a five-hour VOD yields between short source windows', () {
+      const duration = 18900.0;
+      final view = CutWaveView(0, duration, duration / 1200, duration);
+      double end = 0;
+      for (final key in view.tiles) {
+        final (a, b, columns) = view.window(key);
+        expect(a, closeTo(end, .000001));
+        expect(b - a, lessThan(90));
+        expect(columns, greaterThan(0));
+        end = b;
+      }
+      expect(end, duration);
+      expect(view.tiles.length, lessThan(260));
+    });
+
     test('a two-hour clip at fit zoom is decoded in small contiguous sections', () {
       final view = CutWaveView(0, 7200, 7200 / 1200, 7200);
       var end = 0.0;

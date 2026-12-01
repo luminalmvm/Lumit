@@ -63,6 +63,8 @@ struct Summary {
 
 #[derive(Default)]
 struct Pages {
+    generation: u64,
+    readers: VecDeque<(SoundSource, SoundReader)>,
     summaries: HashMap<PageKey, Arc<Summary>>,
     order: VecDeque<PageKey>,
     summary_units: usize,
@@ -77,7 +79,10 @@ fn pages() -> &'static Mutex<Pages> {
 
 pub(crate) fn clear() {
     if let Ok(mut cache) = pages().lock() {
-        *cache = Pages::default();
+        *cache = Pages {
+            generation: cache.generation.wrapping_add(1),
+            ..Pages::default()
+        };
     }
 }
 
@@ -115,10 +120,15 @@ fn load(
     fine: bool,
     bands: usize,
     reader: &mut Option<SoundReader>,
+    generation: u64,
 ) -> Option<Page> {
     let key = (sound.clone(), index, bands);
+    let start = index.checked_mul(PAGE as u64)?;
     {
-        let cache = pages().lock().ok()?;
+        let mut cache = pages().lock().ok()?;
+        if cache.generation != generation {
+            return None;
+        }
         if let Some(summary) = cache.summaries.get(&key) {
             let pcm = fine
                 .then(|| {
@@ -138,17 +148,27 @@ fn load(
                 });
             }
         }
+        // The demuxer of a long movie can hold millions of packet entries.
+        // Reuse it across tile requests and prefer a reader already nearby.
+        if reader.is_none() {
+            let at = cache
+                .readers
+                .iter()
+                .enumerate()
+                .filter(|(_, (source, _))| source == sound)
+                .min_by_key(|(_, (_, r))| r.reaches(start, false).unwrap_or(u64::MAX))
+                .map(|(i, _)| i);
+            if let Some(i) = at {
+                *reader = cache.readers.remove(i).map(|(_, r)| r);
+            }
+        }
     }
     let reader = match reader {
         Some(reader) => reader,
         slot => slot.insert(SoundReader::open(sound, PEAK_RATE).ok()?),
     };
     let channels = if reader.is_mono() { 1 } else { 2 };
-    let pcm = Arc::new(page_samples(
-        reader,
-        index.checked_mul(PAGE as u64)?,
-        bands,
-    )?);
+    let pcm = Arc::new(page_samples(reader, start, bands)?);
     let frame_size = 2 * bands;
     let mut blocks = Vec::with_capacity(pcm.len().div_ceil(BLOCK * frame_size) * bands);
     for chunk in pcm.chunks(BLOCK * frame_size) {
@@ -168,6 +188,9 @@ fn load(
             .then_some(index * PAGE as u64 + (pcm.len() / frame_size) as u64),
     });
     let mut cache = pages().lock().ok()?;
+    if cache.generation != generation {
+        return None;
+    }
     if !cache.summaries.contains_key(&key) {
         cache.summaries.insert(key.clone(), summary.clone());
         cache.order.push_back(key.clone());
@@ -208,6 +231,7 @@ pub(crate) fn read(
     source_time: impl Fn(f64) -> f64,
 ) -> Option<BridgeAudioPeaks> {
     let bands = if multiwave { 3 } else { 1 };
+    let generation = pages().lock().ok()?.generation;
     let mut reader = None;
     let mut page: Option<Page> = None;
     let mut columns = Vec::with_capacity(buckets * bands);
@@ -249,7 +273,7 @@ pub(crate) fn read(
                 .as_ref()
                 .is_none_or(|p| p.index != index || (fine && p.pcm.is_none()))
             {
-                page = Some(load(sound, index, fine, bands, &mut reader)?);
+                page = Some(load(sound, index, fine, bands, &mut reader, generation)?);
             }
             let p = page.as_ref()?;
             channels = p.summary.channels;
@@ -282,6 +306,15 @@ pub(crate) fn read(
         }
         columns.extend_from_slice(&column[..bands]);
         a = b;
+    }
+    if let Some(reader) = reader {
+        let mut cache = pages().lock().ok()?;
+        if cache.generation == generation {
+            cache.readers.push_back((sound.clone(), reader));
+            if cache.readers.len() > 2 {
+                cache.readers.pop_front();
+            }
+        }
     }
     let channels = if stereo { channels } else { 1 };
     let mut values = Vec::with_capacity(channels * bands * buckets * 3);

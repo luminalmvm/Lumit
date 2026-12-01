@@ -18,10 +18,14 @@ typedef WaveTileRead = Future<BridgeAudioPeaks> Function(
 
 double _columnSeconds(int level) => math.pow(2, level) / _rate;
 
-// On a long recording at fit zoom, 256 columns can represent many minutes
-// of decoding before the first paint. Keep reads near eleven source seconds
-// until a tile is just 32 columns wide. The floor bounds jobs per viewport.
-int _tileColumns(int level) => 256 >> (level - _overviewLevel).clamp(0, 3);
+// A tile stays wide enough to amortize a bridge call. At multi-hour fit
+// zoom, subdivide again so a single obsolete read holds up the next viewport
+// for at most a few dozen seconds of source audio on typical recordings.
+int _tileColumns(int level) {
+  if (level >= 19) return 8;
+  if (level == 18) return 16;
+  return 256 >> (level - _overviewLevel).clamp(0, 3);
+}
 double _tileSpan(int level) => _tileColumns(level) * _columnSeconds(level);
 
 /// Tile coordinates stay fixed on the clip clock when the viewport moves.
