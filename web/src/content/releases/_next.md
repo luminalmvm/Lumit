@@ -3,3 +3,5 @@ project or a setting does adds its line here. Each nightly's GitHub release carr
 section below, and when the release note is written the lines move into it.
 
 ## Before you update
+
+- Accumulation motion blur on a clip that uses Flow now flows its in-between moments, where it crossfaded them.

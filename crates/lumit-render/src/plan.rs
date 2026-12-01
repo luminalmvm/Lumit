@@ -584,7 +584,7 @@ pub fn collect_comp_jobs(
                 // The job for one clip at layer time `lt`, alone (a clip
                 // whose source is a comp has no job). `pick` stands in for
                 // the clip's policy: Nearest is one real frame, as a neighbour
-                // is picked, and Blend the pair a shutter moment falls between.
+                // is picked, and Blend a shutter moment, flowed on a Flow clip.
                 let footage_job = |clip: &Clip, lt: f64, pick: Option<&Interpolation>| {
                     let ClipSource::Footage(item) = clip.source else {
                         return None;
@@ -599,8 +599,11 @@ pub fn collect_comp_jobs(
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
                     let comp_fps = comp.frame_rate.fps();
-                    let flow = match interpolation {
-                        Interpolation::Flow(p) => {
+                    let flow = match (interpolation, &clip.interpolation) {
+                        (Interpolation::Blend, Interpolation::Flow(p)) if pick.is_some() => {
+                            Some(p.clone())
+                        }
+                        (Interpolation::Flow(p), _) => {
                             let retime = clip.retime.as_ref();
                             let speed = lumit_core::retime::property_speed_at(retime, lt);
                             p.engages(p.read_fps_at(lt, fps), comp_fps, speed)
