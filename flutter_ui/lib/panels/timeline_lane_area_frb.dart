@@ -740,8 +740,6 @@ class LayerArea extends StatelessWidget {
                               outside: t.m.timeline.outside,
                               edge: t.m.line,
                             ),
-                            if (t.m.timeline.grid.a > 0)
-                              RulerGrid(axis: axis, fps: fps),
                             // Behind the bars: dragging empty lane space boxes up
                             // keyframes (docs/07 §4.3); bars and key handles above
                             // still win their own gestures.

@@ -3109,8 +3109,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                               outside: t.m.timeline.outside,
                               edge: t.m.line,
                             ),
-                            if (t.m.timeline.grid.a > 0)
-                              RulerGrid(axis: axis, fps: fps),
                             // Behind the lanes: dragging empty ground boxes up
                             // keyframes; the bands and diamonds above still win
                             // their own gestures.

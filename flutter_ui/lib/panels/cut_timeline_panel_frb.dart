@@ -4925,8 +4925,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                 outside: t.m.timeline.outside,
                                 edge: t.m.line,
                               ),
-                              if (t.m.timeline.grid.a > 0)
-                                RulerGrid(axis: axis, fps: fps),
                               if (_tracks.isEmpty)
                                 Positioned.fill(
                                   child: Center(

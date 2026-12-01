@@ -4274,7 +4274,7 @@ class _RulerTicksPainter extends CustomPainter {
   final TimelineAxis axis;
   final double fps;
   final Color tick;
-  final TextStyle? label;
+  final TextStyle label;
 
   final ScrollPosition? scroll;
 
@@ -4340,14 +4340,6 @@ class _RulerTicksPainter extends CustomPainter {
       ..color = tick
       ..strokeWidth = 1;
     final (from, to) = _span(seconds);
-    final label = this.label;
-    if (label == null) {
-      for (var d = _first(step, from); d <= start + to + 1e-9; d += step) {
-        final x = axis.xOf((d - start) * fps);
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-      }
-      return;
-    }
     final mid = (size.height / 2).floorToDouble();
     final minor = rulerMinorStepSeconds(
         pixelsPerSecond: pxPerSec, labelStep: step, fps: fps);
@@ -4468,40 +4460,6 @@ class LaneEdgeFades extends StatelessWidget {
                   ],
                 );
               },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class RulerGrid extends StatelessWidget {
-  const RulerGrid({super.key, required this.axis, required this.fps});
-
-  final TimelineAxis axis;
-  final double fps;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    final model = Provider.of<LumitUiState>(context, listen: false).model;
-    return Positioned.fill(
-      child: IgnorePointer(
-        child: RepaintBoundary(
-          child: CustomPaint(
-            painter: _RulerTicksPainter(
-              axis: axis,
-              fps: fps,
-              start: fps <= 0 ? 0 : model.startFrame / fps,
-              tick: t.m.timeline.grid,
-              label: null,
-              scroll: rulerLabelStepSeconds(
-                          pixelsPerSecond: axis.perFrame * fps) <
-                      0.5
-                  ? Scrollable.maybeOf(context, axis: Axis.horizontal)
-                      ?.position
-                  : null,
             ),
           ),
         ),

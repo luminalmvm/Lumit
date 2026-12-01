@@ -10,7 +10,7 @@ enum CurrentMark { underline, chip }
 enum SectionMark { rule, pill }
 
 class TimelineLook {
-  final Color ground, outside, seam, grid;
+  final Color ground, outside, seam;
   final double trayInset, trayRadius, rowRadius;
   final double barInset, barHeight, barRadius;
   final double barTint, barTintSelected;
@@ -33,7 +33,6 @@ class TimelineLook {
       : ground = m.laneGround,
         outside = Color.lerp(m.laneGround, m.ground, 0.6)!,
         seam = lantern ? m.inkAt(0) : m.line,
-        grid = lantern ? m.inkAt(0) : m.line.withValues(alpha: m.line.a * 0.7),
         trayInset = lantern ? m.pad : 0,
         trayRadius = lantern ? math.max(0, m.rLg - m.pad) : 0,
         rowRadius = lantern ? m.rSm : 0,
