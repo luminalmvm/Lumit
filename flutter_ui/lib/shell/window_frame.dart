@@ -530,7 +530,7 @@ class _WindowButtonState extends State<_WindowButton> {
                 color: closing
                     ? t.error
                     : hover
-                        ? t.surface3
+                        ? t.m.fill
                         : null,
                 borderRadius:
                     round ? BorderRadius.circular(t.tokens.actionRadius) : null,

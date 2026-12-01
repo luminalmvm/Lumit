@@ -56,6 +56,8 @@ class HouseButton extends StatefulWidget {
   /// which of several is currently in force.
   final bool active;
 
+  final bool current;
+
   const HouseButton({
     super.key,
     required this.child,
@@ -67,6 +69,7 @@ class HouseButton extends StatefulWidget {
     this.dropdown = false,
     this.autofocus = false,
     this.active = false,
+    this.current = false,
   });
 
   @override
@@ -95,7 +98,7 @@ class _HouseButtonState extends State<HouseButton> {
     final states = {
       if (enabled && _hover) WidgetState.hovered,
       if (enabled && _down) WidgetState.pressed,
-      if (widget.active) WidgetState.selected,
+      if (widget.active || widget.current) WidgetState.selected,
       if (!enabled) WidgetState.disabled,
       if (_focused) WidgetState.focused,
     };
@@ -107,7 +110,7 @@ class _HouseButtonState extends State<HouseButton> {
     final label = dressed.colour ??
         (widget.primary
             ? accentInk(t)
-            : ghost && !widget.active && !lit
+            : ghost && !widget.active && !widget.current && !lit
                 ? t.textSecondary
                 : t.textPrimary);
     final capitals = t.kicker.copyWith(
@@ -167,10 +170,16 @@ class _HouseButtonState extends State<HouseButton> {
           duration: step.duration,
           curve: step.curve,
           padding: pad,
-          decoration: m.raisedBox(context, states,
-              primary: widget.primary, ghost: ghost, style: dressed),
-          foregroundDecoration: m.raisedEdge(states,
-              primary: widget.primary, style: dressed),
+          decoration: widget.current
+              ? m.currentBox(context, states, style: dressed)
+              : m.raisedBox(context, states,
+                  primary: widget.primary, ghost: ghost, style: dressed),
+          foregroundDecoration: m.raisedEdge(
+              widget.current
+                  ? states.difference(const {WidgetState.selected})
+                  : states,
+              primary: widget.primary,
+              style: dressed),
           child: DefaultTextStyle(
             style: widget.primary
                 ? capitals

@@ -551,6 +551,7 @@ class _CommandBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final m = t.m;
     final pill = t.tokens.roomed;
     return LumitTooltip(
       message: l10n.menuCommandPalette,
@@ -565,19 +566,17 @@ class _CommandBox extends StatelessWidget {
           width: 220,
           height: pill ? 28 : 20,
           padding: EdgeInsets.symmetric(
-              horizontal: pill ? ShapeTokens.capsuleEnd : 8),
-          decoration: BoxDecoration(
-            color: pill
-                ? Color.lerp(t.surface1, t.surface2, lit)
-                : t.surface0,
-            borderRadius: BorderRadius.circular(
-                pill ? t.tokens.actionRadius : t.tokens.wellRadius),
-            border: pill
-                ? null
-                : Border.all(
-                    color: Color.lerp(t.hairline, t.textMuted, lit)!),
-            boxShadow: pill ? t.tokens.cardShadow : null,
-          ),
+              horizontal: pill ? ShapeTokens.capsuleEnd : 9),
+          decoration: pill
+              ? BoxDecoration(
+                  color: Color.lerp(m.panel, m.raised, lit),
+                  borderRadius: BorderRadius.circular(m.rAction),
+                  boxShadow: m.cardShadow,
+                )
+              : m.wellBox(context, const {}),
+          foregroundDecoration: pill
+              ? null
+              : m.wellEdge({if (lit > 0.5) WidgetState.hovered}),
           child: Row(
             children: [
               glyph.LumitIcon(
@@ -706,8 +705,8 @@ class LumitMenuBarFrb extends StatelessWidget {
       // The same hairline the toolbar draws under itself, so the two bars read
       // as two bands of chrome rather than one 52px slab of surface2.
       decoration: BoxDecoration(
-        color: roomed ? t.room : t.surface2,
-        border: roomed ? null : Border(bottom: BorderSide(color: t.hairline)),
+        color: roomed ? t.m.ground : t.m.panel,
+        border: roomed ? null : Border(bottom: BorderSide(color: t.m.line)),
       ),
       // With the tools on the rail this line also carries the tool options
       // and the workspace strip. The headings take the width they need and
@@ -3746,8 +3745,7 @@ class _MenuButtonState extends State<_MenuButton> {
     return DecoratedBox(
       decoration: _up
           ? BoxDecoration(
-              color: t.surface3,
-              border: Border.all(color: t.hairlineStrong),
+              color: t.m.fill,
               borderRadius: BorderRadius.circular(t.tokens.actionRadius),
             )
           : const BoxDecoration(),

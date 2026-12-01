@@ -84,6 +84,7 @@ double toolBarHeightFor(ThemeShape shape) => switch (shape) {
     };
 
 const double _lanternPill = 32;
+const Size _toolMark = Size(26, 24);
 const double _workspacePill = 28;
 
 const ToolGroup _seamAfter = ToolGroup.razor;
@@ -131,7 +132,7 @@ FoldItem _foldedTool(LumitTheme t, ToolGroup group, ToolsState tools,
         color: !enabled
             ? t.textDisabled
             : armed
-                ? t.accent
+                ? t.textPrimary
                 : t.textSecondary),
     selected: armed,
     onPressed: enabled ? () => tools.select(member) : null,
@@ -172,8 +173,8 @@ class LumitToolBarFrb extends StatelessWidget {
       child: Container(
       height: toolBarHeightFor(t.shape),
       decoration: BoxDecoration(
-        color: pills ? t.room : t.surface2,
-        border: pills ? null : Border(bottom: BorderSide(color: t.hairline)),
+        color: pills ? t.m.ground : t.m.panel,
+        border: pills ? null : Border(bottom: BorderSide(color: t.m.ground)),
       ),
       child: ListenableBuilder(
         // The model too: the axes only show once the comp has something
@@ -443,9 +444,9 @@ Widget _pill(
     height: height,
     padding: padding,
     decoration: BoxDecoration(
-      color: t.surface1,
+      color: t.m.panel,
       borderRadius: BorderRadius.circular(ShapeTokens.stadium),
-      boxShadow: t.tokens.cardShadow,
+      boxShadow: t.m.cardShadow,
     ),
     child: child,
   );
@@ -465,8 +466,8 @@ class LumitToolRailFrb extends StatelessWidget {
       child: Container(
       width: toolRailWidth,
       decoration: BoxDecoration(
-        color: pills ? t.room : t.surface2,
-        border: pills ? null : Border(right: BorderSide(color: t.hairline)),
+        color: pills ? t.m.ground : t.m.panel,
+        border: pills ? null : Border(right: BorderSide(color: t.m.ground)),
       ),
       padding: EdgeInsets.symmetric(vertical: t.tokens.windowInset),
       child: ListenableBuilder(
@@ -549,7 +550,8 @@ class _SnapButton extends StatelessWidget {
         child: HouseButton(
           key: const ValueKey('tool-snapping'),
           small: true,
-          frameless: !on,
+          frameless: true,
+          active: on,
           padding: const EdgeInsets.symmetric(horizontal: 4),
           onPressed: () => tools.snapping = !on,
           child: lumitIcon(LumitIcon.magnet,
@@ -1020,7 +1022,7 @@ class _Number extends StatelessWidget {
 
 /// A colour well that opens the picker. [onPicked] null draws it inert.
 ///
-/// With [onToggle] the label is a control of its own, in the accent: a click
+/// With [onToggle] the label is a control of its own: a click
 /// on it picks Solid colour or None, as After Effects' Fill and Stroke labels
 /// do, and a well that is off wears the None slash.
 class _Swatch extends StatelessWidget {
@@ -1104,7 +1106,7 @@ class _Swatch extends StatelessWidget {
           ),
           child: Text(label,
               style: t.small.copyWith(
-                  color: Color.lerp(t.accent, t.accentHover, lit))),
+                  color: Color.lerp(t.textSecondary, t.textPrimary, lit))),
         ),
       ),
     );
@@ -1191,12 +1193,12 @@ class _ToolBarDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return Container(
-      width: vertical ? 20 : 1,
-      height: vertical ? 1 : 20,
+      width: vertical ? 14 : 1,
+      height: vertical ? 1 : 14,
       margin: vertical
           ? const EdgeInsets.symmetric(vertical: 6)
           : const EdgeInsets.symmetric(horizontal: 6),
-      color: t.hairline,
+      color: t.m.lineStrong,
     );
   }
 }
@@ -1242,11 +1244,8 @@ class _ToolStripState extends State<_ToolStrip>
 
   void _tune() {
     final scope = ThemeScope.of(context);
-    final t = scope.theme;
     _slide
-      ..shape = t.shape
       ..rail = widget.axis == Axis.vertical
-      ..disc = _lanternPill - 2 * t.tokens.pillInset
       ..spec = scope.motion.slide
       ..lead = scope.motion.slideLead;
   }
@@ -1318,9 +1317,7 @@ class _Slide extends ChangeNotifier {
   final Map<ToolGroup, GlobalKey> _cells = {};
 
   ToolGroup? active;
-  ThemeShape shape = ThemeShape.studio;
   bool rail = false;
-  double disc = 26;
   Curve lead = Curves.easeOutCubic;
   MotionSpec _spec = MotionSpec.still;
   Rect? _from;
@@ -1343,12 +1340,11 @@ class _Slide extends ChangeNotifier {
     final item = group == null ? null : _box(cellKey(group));
     if (strip == null || item == null) return null;
     final rect = item.localToGlobal(Offset.zero, ancestor: strip) & item.size;
-    if (shape != ThemeShape.lantern) return rect;
     final cell =
         Rect.fromLTWH(rect.left, rect.top, _toolButtonWidth, rect.height);
-    final head =
-        Rect.fromCenter(center: cell.center, width: disc, height: disc);
-    final inset = (_toolButtonWidth - disc) / 2;
+    final head = Rect.fromCenter(
+        center: cell.center, width: _toolMark.width, height: _toolMark.height);
+    final inset = (_toolButtonWidth - _toolMark.width) / 2;
     final grown = rect.right - cell.right;
     final right = rect.right -
         inset * (1 - (grown / (2 * inset)).clamp(0.0, 1.0).toDouble());
@@ -1381,10 +1377,6 @@ class _Slide extends ChangeNotifier {
             mix(from.bottom, to.bottom, behind));
   }
 
-  Rect ink(Rect tray) => shape == ThemeShape.lantern
-      ? Rect.fromLTWH(tray.left, tray.top, disc, disc)
-      : tray;
-
   void moveTo(ToolGroup group) {
     if (group == active) return;
     _from = tray();
@@ -1408,7 +1400,7 @@ class _Slide extends ChangeNotifier {
     var hi = 0.0;
     if (tray != null && box is RenderBox && box.attached) {
       final at = box.localToGlobal(Offset.zero, ancestor: strip);
-      final covered = ink(tray).shift(-at);
+      final covered = tray.shift(-at);
       lo = ((rail ? covered.top : covered.left) / length)
           .clamp(0.0, 1.0)
           .toDouble();
@@ -1444,20 +1436,9 @@ class _TrayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final tray = slide.tray();
     if (tray == null) return;
-    switch (t.shape) {
-      case ThemeShape.studio:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-              tray, Radius.circular(t.tokens.actionRadius)),
-          Paint()..color = t.accent.withValues(alpha: 0.16),
-        );
-      case ThemeShape.lantern:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(tray, Radius.circular(tray.height / 2)),
-          Paint()..color = t.accent.withValues(alpha: 0.18),
-        );
-        canvas.drawOval(slide.ink(tray), Paint()..color = t.accent);
-    }
+    final mark = t.m.currentMarkBox().createBoxPainter();
+    mark.paint(canvas, tray.topLeft, ImageConfiguration(size: tray.size));
+    mark.dispose();
   }
 
   @override
@@ -1657,19 +1638,11 @@ class _ToolButtonState extends State<_ToolButton> {
 
     // 15-DESIGN §5's icon states: secondary at rest, primary on hover, muted
     // for a group that cannot be armed. The armed look is the highlight's.
-    final filled = t.tokens.roomed;
     final colour = !enabled
         ? t.textDisabled
         : _hover
             ? t.textPrimary
-            : t.textSecondary;
-    final ink = filled ? t.surface0 : t.accent;
-    final Color? fill = !filled && !active && _hover ? t.surface4 : null;
-    final disc = _lanternPill - 2 * t.tokens.pillInset;
-    final decoration = BoxDecoration(
-      color: fill,
-      borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-    );
+            : t.textMuted;
     final height = widget.rail ? 36.0 : _toolButtonHeight;
     // Arming a tool is a key press, many times an hour, so the hover light
     // goes at once from the tool armed and the one let go.
@@ -1694,32 +1667,28 @@ class _ToolButtonState extends State<_ToolButton> {
           onLongPress:
               enabled && members.length > 1 ? () => _openFlyout(context) : null,
           onSecondaryTapUp: (d) => _openMenu(context, d.globalPosition),
-          child: AnimatedContainer(
+          child: SizedBox(
             key: ValueKey<String>('tool-${widget.group.name}'),
-            duration: step.duration,
-            curve: step.curve,
             width: _toolButtonWidth,
             height: height,
-            decoration: decoration,
             child: Stack(
               children: [
-                if (filled)
-                  Center(
-                    child: AnimatedContainer(
-                      key: ValueKey<String>('tool-disc-${widget.group.name}'),
-                      duration: step.duration,
-                      curve: step.curve,
-                      width: disc,
-                      height: disc,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: !active && _hover ? t.surface4 : null,
-                      ),
+                Center(
+                  child: AnimatedContainer(
+                    key: ValueKey<String>('tool-disc-${widget.group.name}'),
+                    duration: step.duration,
+                    curve: step.curve,
+                    width: _toolMark.width,
+                    height: _toolMark.height,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(t.m.rAction),
+                      color: !active && _hover ? t.m.wash : t.m.inkAt(0),
                     ),
                   ),
+                ),
                 _Inked(
                   slide: _StripScope.of(context).slide,
-                  ink: ink,
+                  ink: t.textPrimary,
                   child: Stack(
                     children: [
                       Center(
@@ -1844,7 +1813,7 @@ class _ToolFlyout extends StatelessWidget {
                       color: !member.ready
                           ? t.textDisabled
                           : member == armed
-                              ? t.accent
+                              ? t.textPrimary
                               : t.textSecondary),
                   const SizedBox(width: 8),
                   Expanded(
@@ -1948,18 +1917,10 @@ class _WorkspaceStrip extends StatelessWidget {
           ),
       ],
     );
-    // Lantern's pill already makes the names a set of places. On the flat
-    // strips they sat as bare words beside the menu headings, so they stand
-    // in a track of their own, the fronted one filled.
     if (t.tokens.roomed) return row;
-    return Container(
+    return Padding(
       key: const ValueKey('workspace-track'),
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: t.surface0,
-        borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-        border: Border.all(color: t.hairline),
-      ),
+      padding: const EdgeInsets.all(3),
       child: row,
     );
   }
@@ -1968,13 +1929,8 @@ class _WorkspaceStrip extends StatelessWidget {
 /// One name on the workspace strip — a shipped preset or one of the user's
 /// own, drawn identically because they are the same kind of thing.
 ///
-/// Studio: mono-caps kickers with an **accent tick under the one in force**
-/// (docs/15 §12A.1, §3.1: the workspace tabs are what "the active tab tick"
-/// means). The word itself stays grey: the tick is the state, so the strip
-/// reads as names with one underlined rather than as one coloured word.
-/// Lantern: the fronted name is the
-/// accent-filled capsule of a segmented pill, and there is no tick to draw
-/// under a fill.
+/// Studio: words, the one in force on a fill. Lantern: the one in force is
+/// a raised chip in the pill tray.
 ///
 /// The padding is what fits the name into the strip, and the strip is 14px
 /// shorter than it was: at 12 above and below, 24px of padding in a
@@ -2021,7 +1977,7 @@ class _StripEntry extends StatelessWidget {
           height: _workspacePill - 2 * t.tokens.pillInset,
           child: HouseButton(
             frameless: true,
-            active: active,
+            current: active,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             onPressed: onPressed,
             // The word's optical centre sits above its box's, so it is
@@ -2047,7 +2003,7 @@ class _StripEntry extends StatelessWidget {
         ),
       ThemeShape.studio => HouseButton(
           frameless: true,
-          active: active,
+          current: active,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           onPressed: onPressed,
           child: _name(t.kickerCase(label), active ? t.kickerOn : t.kicker),

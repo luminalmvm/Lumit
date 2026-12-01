@@ -349,7 +349,7 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
     final roomed = t.tokens.roomed;
     return Container(
       height: roomed ? 32 : 20,
-      color: roomed ? t.room : t.surface1,
+      color: roomed ? t.m.ground : t.m.panel,
       padding: EdgeInsets.symmetric(horizontal: roomed ? 10 : 8),
       child: _line(
         t,
@@ -515,11 +515,9 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
             key: const ValueKey('status-bubble'),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             decoration: BoxDecoration(
-              color: t.surface1,
+              color: t.m.panel,
               borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-              // The shadow every pill on the room wears. A menu's float
-              // shadow fell 15 below a 26 pill and off the window's edge.
-              boxShadow: t.tokens.cardShadow,
+              boxShadow: t.m.cardShadow,
             ),
             child: child,
           ),

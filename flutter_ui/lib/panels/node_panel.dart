@@ -1219,7 +1219,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     padding: const EdgeInsets.all(1),
                     onPressed: () => ui.setAtSelectedEffect(!on),
                     child: glyph.LumitIcon(LumitIcons.visible,
-                        size: iconSize, colour: on ? t.accent : t.textMuted),
+                        size: iconSize, colour: on ? t.textPrimary : t.textMuted),
                   ),
                 ),
               ),

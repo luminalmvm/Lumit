@@ -298,6 +298,35 @@ class Materials {
     );
   }
 
+  BoxDecoration currentBox(
+    BuildContext context,
+    Set<WidgetState> states, {
+    PartStyle? style,
+  }) =>
+      currentMark == CurrentMark.chip
+          ? raisedBox(context,
+              states.difference(const {WidgetState.selected}),
+              style: style)
+          : dress(
+              BoxDecoration(
+                color: states.contains(WidgetState.pressed) ? press : fill,
+                borderRadius: BorderRadius.circular(rAction),
+              ),
+              (style ?? part(context, 'button', states)).fill,
+            );
+
+  BoxDecoration currentMarkBox() => currentMark == CurrentMark.chip
+      ? BoxDecoration(
+          color: raised,
+          borderRadius: BorderRadius.circular(rAction),
+          boxShadow: raisedShadow,
+        )
+      : BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(rAction),
+          border: Border.all(color: line, width: edge),
+        );
+
   BoxDecoration? raisedEdge(
     Set<WidgetState> states, {
     bool primary = false,
