@@ -1973,6 +1973,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.layerNamesOnBars = on;
             ui.workspace.settingsChanged();
           }),
+          _flag(t, 'settings-layer-pickers-always',
+              l10n.settingsLayerPickersAlways,
+              value: settings.layerPickersAlways, set: (on) {
+            settings.layerPickersAlways = on;
+            ui.workspace.settingsChanged();
+          }),
           _flag(t, 'settings-marker-lines', l10n.settingsMarkerLines,
               value: settings.markerLines, set: (on) {
             settings.markerLines = on;

@@ -557,6 +557,8 @@ class InterfaceSettings {
   /// Whether the minimap of the bars is drawn under the Timeline's lanes.
   bool timelineMinimap;
 
+  bool layerPickersAlways;
+
   /// Whether rows are drawn a pixel or two tighter than the approved mockups
   /// render them (`DensityTokens` in `theme/theme.dart`).
   ///
@@ -686,6 +688,7 @@ class InterfaceSettings {
     this.markerLines = true,
     this.projectThumbnails = false,
     this.timelineMinimap = false,
+    this.layerPickersAlways = false,
     this.compact = false,
     this.viewerBars = ViewerBars.split,
     this.toolBarPosition = ToolBarPosition.top,
@@ -761,6 +764,7 @@ class InterfaceSettings {
         'marker_lines': markerLines,
         'project_thumbnails': projectThumbnails,
         'timeline_minimap': timelineMinimap,
+        'layer_pickers_always': layerPickersAlways,
         'compact': compact,
         'viewer_bars': viewerBars.name,
         'tool_bar_position': toolBarPosition.name,
@@ -897,6 +901,7 @@ class InterfaceSettings {
         // field existed was drawing.
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,
         timelineMinimap: j['timeline_minimap'] as bool? ?? false,
+        layerPickersAlways: j['layer_pickers_always'] as bool? ?? false,
         // Absent means off, which is the roomy default — and every settings
         // file written before this field existed was written by a build that
         // drew the tight rows. Those users get the extra pixel or two back,

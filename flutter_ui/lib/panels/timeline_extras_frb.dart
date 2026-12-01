@@ -1029,8 +1029,17 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   }
 }
 
-Widget restingPicker({required bool resting, required Widget picker}) =>
-    Opacity(opacity: resting ? 0 : 1, child: picker);
+Widget restingPicker(BuildContext context,
+    {required bool resting,
+    required bool unset,
+    required Widget Function(bool plain) picker}) {
+  final quiet = resting &&
+      !Provider.of<LumitUiState>(context, listen: false)
+          .workspace
+          .interface
+          .layerPickersAlways;
+  return Opacity(opacity: quiet && unset ? 0 : 1, child: picker(quiet));
+}
 
 /// The parent picker: every *other* layer in the comp, plus None.
 ///
@@ -1065,13 +1074,15 @@ class ParentPickerFrb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return restingPicker(
-      resting: resting && info.parent == null,
-      picker: SizedBox(
+      context,
+      resting: resting,
+      unset: info.parent == null,
+      picker: (plain) => SizedBox(
       width: width,
       child: LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
         dense: true,
-        plain: resting,
+        plain: plain,
         layers: all,
         value: info.parent,
         empty: l10n.none,
@@ -1146,8 +1157,10 @@ class MattePickerFrb extends StatelessWidget {
         toggleRoom ? (width - matteToggleWidth).clamp(40.0, width) : width;
 
     return restingPicker(
-      resting: resting && matte == null,
-      picker: SizedBox(
+      context,
+      resting: resting,
+      unset: matte == null,
+      picker: (plain) => SizedBox(
       width: width,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1157,7 +1170,7 @@ class MattePickerFrb extends StatelessWidget {
             child: LayerPicker(
               key: ValueKey<String>('tl-matte-${layer.internallayerId}'),
               dense: true,
-              plain: resting,
+              plain: plain,
               layers: all,
               value: matte?.layer,
               empty: l10n.noMatte,

@@ -1205,13 +1205,15 @@ class _OutlineRowState extends State<OutlineRow> {
     // The cell's share of its group: a dropdown that overflows its cell is a
     // layout error, not a cosmetic one, and the label ellipsises to fit.
     return restingPicker(
-      resting: _resting && value == 0,
-      picker: SizedBox(
+      context,
+      resting: _resting,
+      unset: value == 0,
+      picker: (plain) => SizedBox(
       width: width,
       child: BareDropdown<int>(
         key: ValueKey<String>('tl-blend-${layer.internallayerId}'),
         dense: true,
-        plain: _resting,
+        plain: plain,
         value: value,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),

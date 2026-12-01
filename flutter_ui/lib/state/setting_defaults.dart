@@ -56,6 +56,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-icon-set': i.iconSet,
     'settings-project-thumbnails': i.projectThumbnails,
     'settings-layer-names-on-bars': i.layerNamesOnBars,
+    'settings-layer-pickers-always': i.layerPickersAlways,
     'settings-marker-lines': i.markerLines,
     'settings-wire-style': i.wireStyle,
     'settings-multiwave': i.multiwaveWaveforms,
