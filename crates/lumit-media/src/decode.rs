@@ -41,6 +41,10 @@ mod hw;
 use fields::{field_planes, weave_planes};
 #[cfg(not(target_arch = "wasm32"))]
 mod scaler;
+#[cfg(not(target_arch = "wasm32"))]
+mod thumbnail;
+#[cfg(not(target_arch = "wasm32"))]
+pub use thumbnail::ThumbnailDecoder;
 
 /// How wide a decoded frame's samples are, and what they already mean.
 ///
@@ -246,23 +250,26 @@ impl VideoDecoder {
         index: FrameIndex,
         device: Option<hw::HwKind>,
     ) -> Result<Self, MediaError> {
+        Self::open_reader(src, index, device, None).map(|(reader, _)| reader)
+    }
+
+    fn open_reader(
+        src: impl Into<MediaSource>,
+        index: FrameIndex,
+        device: Option<hw::HwKind>,
+        thumbnail_width: Option<u32>,
+    ) -> Result<(Self, bool), MediaError> {
         let src = src.into();
         // The source says how its frames are read, whoever built the index.
         let mut index = index;
         index.interpret = src.interpret;
         let input = crate::probe::open_input(&src)?;
-        let (stream_index, par) = input
+        let (stream_index, time_base, par) = input
             .streams()
             .iter()
             .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
-            .map(|s| (s.index, s.codecpar().clone()))
+            .map(|s| (s.index, s.time_base, s.codecpar().clone()))
             .ok_or(MediaError::NoStreams)?;
-        let codec = rsmpeg::avcodec::AVCodec::find_decoder(par.codec_id)
-            .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        // Hardware first; a context that fails to open with the device attached
-        // is rebuilt fresh in software (fallback, not error — §4).
-        let decoder =
-            open_codec_ctx(&codec, &par, device).or_else(|_| open_codec_ctx(&codec, &par, None))?;
         let coded = (
             u32::try_from(par.width).unwrap_or(0),
             u32::try_from(par.height).unwrap_or(0),
@@ -270,23 +277,41 @@ impl VideoDecoder {
         let own = crate::probe::stand_in_size(input.metadata(), coded);
         let turns = crate::probe::quarter_turns(&par);
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
-        Ok(Self {
-            input,
-            decoder,
-            stream_index,
-            index,
-            next_sequential: Some(0),
-            last: None,
-            seeks: 0,
-            hardware: false,
-            own,
-            turns,
-            stored: own.unwrap_or(coded),
-            run,
-            src,
-            spare: Vec::new(),
-            scalers: Default::default(),
-        })
+        let small = thumbnail_width
+            .filter(|_| {
+                device.is_some() && src.interpret.is_plain() && own.is_none() && run.is_none()
+            })
+            .and_then(|width| thumbnail::reduced_decoder(&par, time_base, width));
+        let reduced = small.is_some();
+        let decoder = match small {
+            Some(decoder) => decoder,
+            None => {
+                let codec = AVCodec::find_decoder(par.codec_id)
+                    .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+                open_codec_ctx(&codec, &par, device)
+                    .or_else(|_| open_codec_ctx(&codec, &par, None))?
+            }
+        };
+        Ok((
+            Self {
+                input,
+                decoder,
+                stream_index,
+                index,
+                next_sequential: Some(0),
+                last: None,
+                seeks: 0,
+                hardware: false,
+                own,
+                turns,
+                stored: own.unwrap_or(coded),
+                run,
+                src,
+                spare: Vec::new(),
+                scalers: Default::default(),
+            },
+            reduced,
+        ))
     }
 
     pub fn frame_count(&self) -> usize {

@@ -82,7 +82,7 @@ pub(super) fn read(
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::*;
-    use lumit_media::decode::VideoDecoder;
+    use lumit_media::decode::ThumbnailDecoder;
     use std::collections::VecDeque;
     use std::fs::{File, OpenOptions};
     use std::io::{BufReader, Read, Seek, SeekFrom, Write};
@@ -146,7 +146,7 @@ mod native {
 
     struct Reader {
         source: MediaSource,
-        decoder: Option<VideoDecoder>,
+        decoder: Option<ThumbnailDecoder>,
         frames: usize,
     }
 
@@ -156,7 +156,7 @@ mod native {
                 None
             } else {
                 let index = lumit_render::media_index::load_or_build_index(&source).ok()?;
-                Some(VideoDecoder::open(&source, index).ok()?)
+                Some(ThumbnailDecoder::open(&source, index, WIDTH).ok()?)
             };
             let frames = match &decoder {
                 Some(d) => d.frame_count(),
@@ -177,7 +177,7 @@ mod native {
             (start..self.frames.min(start.saturating_add(FRAMES)))
                 .map(|frame| {
                     let image = match &mut self.decoder {
-                        Some(reader) => reader.frame_rgba(frame, Some(WIDTH)).ok()?,
+                        Some(reader) => reader.frame(frame).ok()?,
                         None => lumit_media::read_own(&self.source, frame, Some(WIDTH))?.ok()?,
                     };
                     Some(prominent(&crate::media::srgb8(image)))

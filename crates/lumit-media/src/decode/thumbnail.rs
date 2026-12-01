@@ -1,0 +1,153 @@
+//! A small RGBA tap used for source analysis. The NVDEC decoder can resize
+//! before transferring its output, avoiding a full-size download and repack.
+use super::{DecodedFrame, FrameIndex, MediaError, MediaSource, VideoDecoder, HARDWARE_DECODE};
+use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters};
+use rsmpeg::avutil::AVDictionary;
+use rsmpeg::ffi;
+use std::ffi::CString;
+use std::sync::atomic::Ordering;
+
+pub struct ThumbnailDecoder {
+    reader: VideoDecoder,
+    width: u32,
+    reduced: bool,
+}
+
+impl ThumbnailDecoder {
+    pub fn open(src: &MediaSource, index: FrameIndex, width: u32) -> Result<Self, MediaError> {
+        let device = HARDWARE_DECODE
+            .load(Ordering::Relaxed)
+            .then_some(super::hw::HwKind::Platform);
+        let (reader, reduced) = VideoDecoder::open_reader(src, index, device, Some(width))?;
+        Ok(Self {
+            reader,
+            width,
+            reduced,
+        })
+    }
+
+    pub fn frame_count(&self) -> usize {
+        self.reader.frame_count()
+    }
+
+    pub fn frame(&mut self, n: usize) -> Result<DecodedFrame, MediaError> {
+        match self.reader.frame_rgba(n, Some(self.width)) {
+            Err(_) if self.reduced => {
+                // A codec may open before the driver's capabilities, or a new
+                // sequence header, are known. Retry the same indexed timestamp.
+                self.reader = VideoDecoder::open(&self.reader.src, self.reader.index.clone())?;
+                self.reduced = false;
+                self.reader.frame_rgba(n, Some(self.width))
+            }
+            result => result,
+        }
+    }
+}
+
+pub(super) fn reduced_decoder(
+    par: &AVCodecParameters,
+    time_base: ffi::AVRational,
+    target: u32,
+) -> Option<AVCodecContext> {
+    let name = match par.codec_id {
+        ffi::AV_CODEC_ID_HEVC => c"hevc_cuvid",
+        ffi::AV_CODEC_ID_H264 => c"h264_cuvid",
+        _ => return None,
+    };
+    if !matches!(
+        par.field_order,
+        ffi::AV_FIELD_UNKNOWN | ffi::AV_FIELD_PROGRESSIVE
+    ) || !matches!(
+        par.format,
+        ffi::AV_PIX_FMT_YUV420P | ffi::AV_PIX_FMT_YUV420P10LE
+    ) || par.color_range == ffi::AVCOL_RANGE_JPEG
+    {
+        return None;
+    }
+    // Keep an oversampled image for the histogram. Exact halves preserve the
+    // aspect ratio and chroma alignment. Keep HD above the scaler's BT.709
+    // fallback threshold when the stream doesn't name its matrix.
+    let (mut w, mut h) = (par.width, par.height);
+    while w.max(h) >= 1536
+        && w % 4 == 0
+        && h % 4 == 0
+        && w.min(h) / 2 >= 64
+        && (w.min(h) / 2) as u32 >= target
+        && (par.color_space != ffi::AVCOL_SPC_UNSPECIFIED || par.height < 720 || h / 2 >= 720)
+    {
+        w /= 2;
+        h /= 2;
+    }
+    if w == par.width {
+        return None;
+    }
+    let codec = AVCodec::find_decoder_by_name(name)?;
+    let mut ctx = AVCodecContext::new(&codec);
+    ctx.apply_codecpar(par).ok()?;
+    ctx.set_pkt_timebase(time_base);
+    let dimensions = CString::new(format!("{w}x{h}")).ok()?;
+    let options = AVDictionary::new(c"resize", &dimensions, 0);
+    if ctx.open(Some(options)).ok()?.is_some() {
+        return None;
+    }
+    Some(ctx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::{build_frame_index, tests_support::ffmpeg_bin};
+
+    #[test]
+    fn small_analysis_frames_follow_indexed_pts_across_b_frames_and_seeks() {
+        let Some(ffmpeg) = ffmpeg_bin() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("frame-colors.mp4");
+        // Each picture has a different luma, including consecutive B frames.
+        let status = std::process::Command::new(ffmpeg)
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "nullsrc=s=32x18:r=24,geq=lum='16+mod(N*53,216)':cb=128:cr=128,scale=1920:1080",
+                "-frames:v",
+                "36",
+                "-c:v",
+                "libx264",
+                "-g",
+                "12",
+                "-bf",
+                "3",
+                "-colorspace",
+                "bt709",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&file)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let index = build_frame_index(&file).unwrap();
+        let src = MediaSource::from(&file);
+        let mut reference = VideoDecoder::open_with(&src, index.clone(), false).unwrap();
+        let mut small = ThumbnailDecoder::open(&src, index, 24).unwrap();
+        for n in [0, 1, 2, 3, 25, 26, 13, 35, 9] {
+            let frame = small.frame(n).unwrap();
+            let original = reference.frame_rgba(n, Some(24)).unwrap();
+            assert_eq!(
+                (frame.width, frame.height),
+                (original.width, original.height)
+            );
+            assert!(
+                frame
+                    .rgba
+                    .iter()
+                    .zip(&original.rgba)
+                    .all(|(a, b)| a.abs_diff(*b) <= 2),
+                "analysis color belongs to the wrong frame at {n}"
+            );
+        }
+    }
+}
