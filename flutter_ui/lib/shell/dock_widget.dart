@@ -2941,10 +2941,13 @@ class _StackHeaderState extends State<_StackHeader> {
       ),
       child: Row(
         children: [
-          lumitIcon(
-            widget.open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
-            size: iconSize,
-            color: ink,
+          TwirlTurn(
+            open: widget.open,
+            child: lumitIcon(
+              widget.open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
+              size: iconSize,
+              color: ink,
+            ),
           ),
           const SizedBox(width: 4),
           Expanded(

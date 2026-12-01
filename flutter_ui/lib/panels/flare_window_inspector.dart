@@ -98,8 +98,13 @@ extension _Inspector on _FlareWindowState {
             height: 26,
             child: Row(
               children: [
-                glyph.LumitIcon(open ? LumitIcons.collapse : LumitIcons.expand,
-                    size: 8, colour: t.textMuted),
+                TwirlTurn(
+                  open: open,
+                  child: glyph.LumitIcon(
+                      open ? LumitIcons.collapse : LumitIcons.expand,
+                      size: 8,
+                      colour: t.textMuted),
+                ),
                 const SizedBox(width: 6),
                 Text(engineLabel(group), style: t.bodyStrong),
               ],
