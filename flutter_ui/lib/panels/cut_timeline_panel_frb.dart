@@ -143,9 +143,6 @@ const int _framesAtFullZoom = 20;
 
 const double _clickSlop = 3;
 
-/// The longest edge of a clip's thumbnail, which is a track's own height.
-const int _thumbEdge = 24;
-
 typedef _Press = ({
   Offset from,
   Offset at,
@@ -315,16 +312,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The strip's Snap. Ctrl held suspends it for the length of a gesture.
   bool _snap = true;
 
-  /// Each visible clip's picture, by thumbnail key or clip id, and what the
-  /// peaks were fetched for. A key is claimed before its fetch starts, so a
-  /// rebuild mid-decode asks nothing twice; an arrival bumps [_pictures], and
-  /// only the lanes repaint.
-  late final CutColorStrips _strips = CutColorStrips.of(_ui!);
+  late final CutColorStrips _strips = CutColorStrips(
+      CutColorStore.of(_ui!), _queueRefresh, () => _pictures.value++);
   late final SourceWaveViews _sourceWaves = SourceWaveViews(
     SourceWaveStore.of(_ui!), this);
 
-  final _thumbQueue = <String, Future<void> Function()>{};
-  final _readingThumbs = <String>{};
   bool _waveMotion = false;
   final ValueNotifier<int> _pictures = ValueNotifier<int>(0);
   bool _refreshQueued = false;
@@ -416,7 +408,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final playing = _ui?.playing.value ?? false;
     _sourceWaves.paused = playing;
     _sourceWaves.animate = _waveMotion && !playing;
-    if (!playing) _pumpThumbs();
+    _strips.paused = playing;
   }
 
   @override
@@ -440,7 +432,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         .addPostFrameCallback((_) => ui?.cutClip.value = null);
     _releaseKeys();
     _settle.dispose();
-    _thumbQueue.clear();
+    _strips.dispose();
     _sourceWaves.dispose();
     _rename?.dispose();
     _edge.dispose();
@@ -1639,7 +1631,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _paths.clear();
       _mediaRevision = mediaRevision;
     }
-    final film = <String>{};
+    _strips.begin();
     for (var i = first; i < last; i++) {
       final track = _tracks[i];
       if (track.layerWave || track.bus) {
@@ -1698,16 +1690,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       for (var k = lo; k < hi; k++) {
         final clip = track.clips[k];
         final id = clip.id.toString();
-        if (!track.sound && !_soundOnPicture.contains(id)) {
-          _wantFilm(track, clip, axis, fps, viewLeft, viewRight, film);
-          // A picture clip that is heard brings its sound as well, for the
-          // band along the foot of its box.
-          final heard = track.entry.info.switches.audible &&
-              clip.audible &&
-              (!clip.sourceIsComp || clip.angle != null) &&
-              !clip.sourceIsSolid;
-          if (!heard) continue;
-        }
         final sound = track.sound || _soundOnPicture.contains(id);
         final drag = _drag.value;
         final span = cutDraggedSpan(clip, drag,
@@ -1718,6 +1700,18 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         final a = max(left, viewLeft);
         final b = min(left + width, viewRight);
         if (b - a < 1) continue;
+        if (!sound) {
+          _strips.want(track.entry.layer, clip, mediaRevision, ui.model.heldRevision ?? 0,
+              (a - left) * secondsPerPixel + slip,
+              (b - left) * secondsPerPixel + slip, b - a);
+          // A picture clip that is heard brings its sound as well, for the
+          // band along the foot of its box.
+          final heard = track.entry.info.switches.audible &&
+              clip.audible &&
+              (!clip.sourceIsComp || clip.angle != null) &&
+              !clip.sourceIsSolid;
+          if (!heard) continue;
+        }
         final duration = rationalSeconds(clip.placeDuration);
         if (duration <= 0) continue;
         clipsInView.add(id);
@@ -1782,76 +1776,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       }
     }
     _sourceWaves.keep(clipsInView);
-    _thumbQueue.removeWhere((key, _) => !film.contains(key));
-    _pumpThumbs();
-  }
-
-  void _wantFilm(CutTrack track, BridgeClip clip, TimelineAxis axis, double fps,
-      double viewLeft, double viewRight, Set<String> wanted) {
-    if ((clip.sourceIsComp && clip.angle == null) || clip.sourceIsSolid) return;
-    final start = clip.startFrame.toInt(), end = clip.endFrame.toInt();
-    if (start >= end) return;
-    final source = cutColorSource(clip);
-    if (!clip.sourceIsComp) {
-      final footage = FootageReference(
-          internalproject: track.entry.layer.internalprojectId,
-          internalid: clip.source);
-      _strips.bind(source, _paths.putIfAbsent(footage, footage.filePath));
-    }
-    final path = _strips.pathOf(source);
-    final step = cutColorStep(axis.perFrame);
-    final first =
-        (axis.frameAtExact(viewLeft) - start).floor().clamp(0, end - start - 1);
-    final last = (axis.frameAtExact(viewRight) - start)
-        .ceil()
-        .clamp(first, end - start - 1);
-    void request(int offset) {
-      final t = offset / fps;
-      final stamp = cutColorTime(clip, t);
-      final key = '$source/$path/$stamp';
-      wanted.add(key);
-      if (_strips.contains(source, stamp) || _readingThumbs.contains(key)) {
-        return;
-      }
-      _thumbQueue.putIfAbsent(
-          key,
-          () => () async {
-                final frame = await track.entry.layer.clipThumbnail(
-                    clip: clip.id, maxEdge: _thumbEdge, along: t);
-                if (!mounted ||
-                    _strips.pathOf(source) != path ||
-                    frame == null ||
-                    frame.width == 0) {
-                  return;
-                }
-                _strips.put(source, stamp, dominantFrameColor(frame.rgba));
-                _pictures.value++;
-              });
-    }
-
-    // Source-aligned for ordinary footage: splitting the clip reuses the ribbon.
-    final origin =
-        clip.retimed ? 0 : (rationalSeconds(clip.sourceIn) * fps).round();
-    for (final stride in [step * 8, step]) {
-      final head = (first + origin) ~/ stride * stride - origin;
-      for (var i = head; i <= last + stride; i += stride) {
-        request(i.clamp(0, end - start - 1));
-      }
-    }
-  }
-
-  /// Seeking compressed video competes with reading sound in the bridge pool.
-  /// Dispatch after the visible waveforms and discard film requests left behind.
-  void _pumpThumbs() {
-    while (mounted && _ui?.playing.value != true && _readingThumbs.length < 2 && _thumbQueue.isNotEmpty) {
-      final key = _thumbQueue.keys.first;
-      final read = _thumbQueue.remove(key)!;
-      _readingThumbs.add(key);
-      read().catchError((Object _) {}).whenComplete(() {
-        _readingThumbs.remove(key);
-        _pumpThumbs();
-      });
-    }
+    _strips.finish();
   }
 
   void _followScroll(ScrollController from, ScrollController to) {

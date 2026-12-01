@@ -148,35 +148,28 @@ void main() {
     b.dispose();
   });
 
-  test(
-      'the ribbon uses the most prevalent color and excludes transparent pixels',
-      () {
-    final color = dominantFrameColor(Uint8List.fromList([
-      250,
-      8,
-      10,
-      255,
-      248,
-      12,
-      14,
-      255,
-      0,
-      0,
-      255,
-      255,
-      0,
-      0,
-      255,
-      0,
-      0,
-      0,
-      255,
-      0,
-      0,
-      0,
-      255,
-      0,
-    ]));
-    expect(color.toARGB32(), 0xfff90a0c);
+  test('one source color array serves frame inspection and wide intervals',
+      () async {
+    final store = CutColorStore();
+    int reads = 0;
+    Future<Uint32List> read(int page) async {
+      reads++;
+      return Uint32List.fromList([
+        for (var i = 0; i < 64; i++)
+          page == 0 && i == 31 ? 0xffffffff : 0xff000000
+      ]);
+    }
+
+    final colors = store.source('source', 1, 128, read);
+    await Future.wait([store.fill(colors, 0), store.fill(colors, 0)]);
+    await store.fill(colors, 1);
+    expect(colors.color(31, 32)?.toARGB32(), 0xffffffff);
+    expect(colors.color(0, 64)?.toARGB32(), 0xff040404);
+    expect(colors.color(64, 0)?.toARGB32(), 0xff040404);
+    expect(colors.color(30.9, 31.1)?.r, closeTo(.5, .001));
+    final reopened = store.source('source', 1, 128, read);
+    await store.fill(reopened, 0);
+    expect(identical(colors, reopened), isTrue);
+    expect(reads, 2);
   });
 }
