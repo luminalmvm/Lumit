@@ -706,10 +706,17 @@ pub fn collect_comp_jobs(
                     (off, tau, Some(&Interpolation::Blend))
                 });
                 let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
-                let moments: Vec<_> = shutter
+                let mut moments: Vec<_> = shutter
                     .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
                     .collect();
                 let shown = lumit_core::sequence::shown_at(clips, lt);
+                let seen = lumit_core::grade::groups::worn_at(doc, &comp.layers[idx], lt);
+                let seen = seen.as_ref().unwrap_or(&comp.layers[idx]);
+                let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
+                let drawn_now = drawn && sample_times[idx] == t;
+                let own = crate::overlap::neighbours(doc, seen, t, comp_dt);
+                let own = own.into_iter().filter(|_| drawn_now);
+                moments.extend(own.map(|(o, _)| (f64::from(o), t + f64::from(o) * comp_dt, whole)));
                 let showing = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
                     Shown::Nothing => [None, None],
                     Shown::One { clip, .. } => [Some(clip), None],
@@ -751,6 +758,7 @@ pub fn collect_comp_jobs(
                 let other =
                     |at| lumit_core::fx::temporal::denoise_cut(&flow_neighbours, clips, lt, at);
                 if !in_gap
+                    && !drawn
                     && lumit_core::fx::temporal::stack_is_temporal(
                         &layer.effects,
                         layer.switches.fx,
