@@ -242,6 +242,10 @@ class _TimeReadoutState extends State<TimeReadout>
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final states = {
+      if (_editing) WidgetState.focused,
+      if (_hovered) WidgetState.hovered,
+    };
     // The well's hairline insets its own child, so a welled readout is two
     // pixels wider than a bare one and its slot holds the same digits.
     // Never narrower than the far ends it can reach: a comp of a hundred
@@ -360,31 +364,17 @@ class _TimeReadoutState extends State<TimeReadout>
         child: Container(
           width: width,
           height: widget.well ? widget.wellFaceHeight : null,
-          padding: readoutPadding,
+          padding: widget.well
+              ? readoutPadding + const EdgeInsets.all(1)
+              : readoutPadding,
           alignment: Alignment.centerRight,
-          decoration: BoxDecoration(
-            // A well keeps its recess in every state — it does not lift under
-            // the pointer, or it would stop being a recess (§2.1). Hover and
-            // the open editor speak through the edge instead, exactly as the
-            // value wells in the panels do.
-            color: widget.well || _editing
-                ? t.surface0
-                : _hovered
-                    ? t.surface2
-                    : null,
-            borderRadius: BorderRadius.circular(t.tokens.wellRadius),
-            border: widget.well
-                ? Border.all(
-                    color: _editing
-                        // The one focus ring that is `animated` rather than
-                        // `accent`: it means "you are about to change a
-                        // value" (§3.1, §6.5).
-                        ? t.animated
-                        : _hovered
-                            ? t.hairlineStrong
-                            : t.hairline)
-                : null,
-          ),
+          decoration: widget.well || _editing
+              ? t.m.wellBox(context, states)
+              : BoxDecoration(
+                  color: _hovered ? t.m.wash : null,
+                  borderRadius: BorderRadius.circular(t.m.rSm),
+                ),
+          foregroundDecoration: widget.well ? t.m.wellEdge(states) : null,
           child: inner,
         ),
       ),

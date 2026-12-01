@@ -144,18 +144,16 @@ void main() {
   group('The floating ladder', () {
     List<String> boxed(WidgetTester tester) => [
           for (final label in ScrubLadder.labels)
-            if ((((tester
-                            .widget<Container>(find
-                                .ancestor(
-                                  of: find.text(label),
-                                  matching: find.byType(Container),
-                                )
-                                .first)
-                            .decoration! as BoxDecoration)
-                        .border! as Border)
-                    .top
-                    .color ==
-                LumitTheme.dark().textPrimary))
+            if ((tester
+                        .widget<Container>(find
+                            .ancestor(
+                              of: find.text(label),
+                              matching: find.byType(Container),
+                            )
+                            .first)
+                        .decoration! as BoxDecoration)
+                    .color !=
+                null)
               label,
         ];
 

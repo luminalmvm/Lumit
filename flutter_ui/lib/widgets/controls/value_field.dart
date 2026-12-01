@@ -68,15 +68,11 @@ class ScrubLadder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    // The hint pill's own ground and face (§4.2): every readout a gesture
-    // summons in this application is 9px mono on `surface_4`.
+    final m = t.m;
     return IgnorePointer(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-        decoration: BoxDecoration(
-          color: t.surface4,
-          borderRadius: BorderRadius.circular(t.tokens.rSm),
-        ),
+        decoration: m.raisedBox(context, const {}, radius: m.rSm),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -86,16 +82,11 @@ class ScrubLadder extends StatelessWidget {
             for (var i = scrubLadder.length - 1; i >= 0; i--)
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 1),
-                padding: const EdgeInsets.symmetric(horizontal: 3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(
-                  // The box is the whole mark: no fill, no colour beyond the
-                  // one selection speaks in (P4).
-                  border: Border.all(
-                    color: factor == scrubLadder[i]
-                        ? t.textPrimary
-                        : const Color(0x00000000),
-                  ),
-                  borderRadius: BorderRadius.circular(t.tokens.rSm - t.tokens.pad),
+                  color: factor == scrubLadder[i] ? m.press : null,
+                  borderRadius: BorderRadius.circular(m.rSm - m.pad),
                 ),
                 child: Text(
                   labels[i],
@@ -179,12 +170,10 @@ class ValueMenuScope extends InheritedWidget {
 /// to adjust, click to type, right-click for Reset / Copy / Paste.
 ///
 /// In plain terms, a number you can edit is drawn as a *recess* rather than as
-/// a raised box — a `surface0` fill, darker than the panel around it, inside a
-/// hairline. The well is what says "editable", so a resting panel keeps to its
-/// three greys however many numbers it carries, and no colour has to be spent
-/// saying it. The number itself is mono at [wellTextSize] (§7.1's absolute
-/// rule, and its property-value row) and turns `accent` while it is actually
-/// being dragged, `animated` when the property is keyed ([keyed]).
+/// a raised box: the sunk surface, darker than the panel around it, inside an
+/// ink ring. The well is what says "editable". The number itself is mono at
+/// [wellTextSize]. The ring firms under the pointer and while it is dragged,
+/// and the number takes `animated` when the property is keyed ([keyed]).
 ///
 /// [resetTo] is the field's known default — Reset appears only when a call site
 /// supplies one.
@@ -658,6 +647,7 @@ class _DragValueFieldState extends State<DragValueField>
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final motion = scope.motion;
+    final m = t.m;
     if (_editing) {
       // **The editor is the resting face, with a caret in it.** Same box, same
       // padding, same border, same type, same right-hand anchor — because
@@ -668,15 +658,14 @@ class _DragValueFieldState extends State<DragValueField>
       return SizedBox(
         width: _restingWidth(t),
         height: widget.bare ? null : wellHeight,
-        child: DecoratedBox(
-          decoration: dress(BoxDecoration(
-            color: widget.bare ? null : widget.fill ?? t.surface0,
-            borderRadius: BorderRadius.circular(t.tokens.wellRadius),
-            border:
-                Border.all(color: _refused ? t.error : t.accent, width: 1),
-          ), widget.bare
-              ? PartStyle.none
-              : partStyle(context, t, 'well', states: const {'focus'})),
+        child: Container(
+          decoration: widget.bare
+              ? null
+              : m.wellBox(context, const {WidgetState.focused},
+                  fill: widget.fill),
+          foregroundDecoration: m.wellEdge({
+            _refused ? WidgetState.error : WidgetState.focused
+          }, style: widget.bare ? PartStyle.none : m.part(context, 'well')),
           // The selection gestures, so a press puts the caret down and a drag
           // highlights — without this the editor took keys but a drag over the
           // text selected nothing. The I-beam says it can be typed in, and a
@@ -718,7 +707,7 @@ class _DragValueFieldState extends State<DragValueField>
                       textAlign: TextAlign.right,
                       // A number reads left to right in every language.
                       textDirection: TextDirection.ltr,
-                      cursorColor: t.accent,
+                      cursorColor: m.accentLine,
                       backgroundCursorColor: t.surface2,
                       selectionColor: t.accent.withValues(alpha: 0.5),
                       selectionControls: desktopTextSelectionHandleControls,
@@ -736,6 +725,14 @@ class _DragValueFieldState extends State<DragValueField>
         ),
       );
     }
+    final states = {
+      if (_refused) WidgetState.error,
+      if (_hover) WidgetState.hovered,
+      if (_focused) WidgetState.focused,
+      if (_dragging) WidgetState.pressed,
+    };
+    final well =
+        widget.bare ? PartStyle.none : m.part(context, 'well', states);
     return FocusableActionDetector(
       focusNode: _idleFocus,
       autofocus: _autofocus,
@@ -850,43 +847,14 @@ class _DragValueFieldState extends State<DragValueField>
           height: widget.bare ? null : wellHeight,
           constraints: BoxConstraints(minWidth: _minWidth(t)),
           padding: widget.bare
-              ? EdgeInsets.zero
-              : const EdgeInsets.symmetric(horizontal: 6),
-          foregroundDecoration: widget.bare
+              ? const EdgeInsets.all(1)
+              : const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+          decoration: widget.bare
               ? null
-              : insetDecoration(
-                  partStyle(context, t, 'well'),
-                  BorderRadius.circular(
-                      partStyle(context, t, 'well').radius ??
-                          t.tokens.wellRadius)),
-          decoration: dress(BoxDecoration(
-            // The inset stays the inset in every state: a well does not lift
-            // under the pointer, because then it would stop being a recess
-            // (§2.1). Hover and scrub speak through the edge instead.
-            color: widget.bare ? null : widget.fill ?? t.surface0,
-            borderRadius: BorderRadius.circular(t.tokens.wellRadius),
-            border: widget.bare
-                ? Border.all(
-                    color: _refused ? t.error : const Color(0x00000000),
-                    width: 1)
-                : Border.all(
-                    color: _refused
-                        ? t.error
-                        : _dragging
-                            ? t.accent
-                            : _focused
-                                ? t.accent
-                                : _hover
-                                    ? t.hairlineStrong
-                                    : t.hairline,
-                  ),
-          ), widget.bare
-              ? PartStyle.none
-              : partStyle(context, t, 'well', states: {
-                  if (_hover) 'hover',
-                  if (_focused) 'focus',
-                  if (_dragging) 'pressed',
-                })),
+              : m.wellBox(context, states, fill: widget.fill, style: well),
+          foregroundDecoration: widget.bare && !_refused
+              ? null
+              : m.wellEdge(states, style: well),
           child: Align(
             alignment: Alignment.centerRight,
             widthFactor: 1,
@@ -908,7 +876,7 @@ class _DragValueFieldState extends State<DragValueField>
                 softWrap: false,
                 style: _valueStyle(t).copyWith(
                   color: _dragging
-                      ? t.accent
+                      ? t.textPrimary
                       : widget.keyed
                           ? t.animated
                           // A bare number has no well to say "editable", so it

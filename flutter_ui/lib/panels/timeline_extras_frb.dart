@@ -334,25 +334,25 @@ class CompTabsFrb extends StatelessWidget {
   }
 }
 
-/// A segmented pill: a well track with the options inside it, the one in
-/// force filled a step lighter and inset by the pill margin. Its corners are
-/// the shape's action corners, so it is a capsule only under Lantern.
+/// A segmented switch: a sunk tray with the options inside it, the one in
+/// force a raised chip. Its corners nest by the padding.
 class Segment extends StatelessWidget {
   final List<Widget> children;
   const Segment({super.key, required this.children});
 
   static const double height = 22;
 
+  static double _pad(LumitTheme t) => min(t.m.pad, 3);
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final m = t.m;
     return Container(
       height: height,
-      padding: EdgeInsets.all(t.tokens.pillInset),
-      decoration: BoxDecoration(
-        color: t.surface0,
-        borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-      ),
+      padding: EdgeInsets.all(_pad(t)),
+      decoration: m.trayBox(context),
+      foregroundDecoration: m.trayEdge(),
       child: Row(mainAxisSize: MainAxisSize.min, children: children),
     );
   }
@@ -371,6 +371,8 @@ class SegmentOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final m = t.m;
+    final radius = max(0.0, m.trayRadius - Segment._pad(t));
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -378,11 +380,12 @@ class SegmentOption extends StatelessWidget {
         builder: (context, lit) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? t.surface2 : t.surface2.withValues(alpha: 0.5 * lit),
-            borderRadius: BorderRadius.circular(
-                max(0.0, t.tokens.actionRadius - t.tokens.pillInset)),
-          ),
+          decoration: active
+              ? m.raisedBox(context, const {}, radius: radius)
+              : BoxDecoration(
+                  color: m.wash.withValues(alpha: m.wash.a * lit),
+                  borderRadius: BorderRadius.circular(radius),
+                ),
           child: child,
         ),
       ),

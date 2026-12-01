@@ -1,0 +1,408 @@
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+import 'style_sheet.dart';
+import 'theme.dart';
+
+enum CurrentMark { underline, chip }
+
+enum SectionMark { rule, pill }
+
+class Materials {
+  static double pixelRatio = 1;
+
+  final LumitTheme t;
+
+  final Color ground, sunk, panel, raised, overlay, surround;
+  final Color ink, line, lineStrong, wash, fill, press;
+  final Color accentLine;
+  final Color wellLine, separator;
+
+  final double rSm, rMd, rLg, rAction, pad;
+  final double edge;
+
+  final List<BoxShadow> cardShadow;
+  final List<BoxShadow> raisedShadow;
+  final List<BoxShadow> raisedHoverShadow;
+  final List<BoxShadow> primaryShadow;
+  final List<BoxShadow> popShadow;
+  final List<BoxShadow> dialogShadow;
+  final List<BoxShadow> tipShadow;
+
+  final CurrentMark currentMark;
+  final SectionMark sectionMark;
+
+  Materials._({
+    required this.t,
+    required this.ground,
+    required this.wash,
+    required this.fill,
+    required this.press,
+    required this.accentLine,
+    required this.wellLine,
+    required this.separator,
+    required this.edge,
+    required this.cardShadow,
+    required this.raisedShadow,
+    required this.raisedHoverShadow,
+    required this.primaryShadow,
+    required this.popShadow,
+    required this.dialogShadow,
+    required this.currentMark,
+    required this.sectionMark,
+  })  : sunk = t.surface0,
+        panel = t.surface1,
+        raised = t.surface2,
+        overlay = t.surface3,
+        surround = t.viewerSurround,
+        ink = t.textPrimary,
+        line = t.hairline,
+        lineStrong = t.hairlineStrong,
+        rSm = t.tokens.rSm,
+        rMd = t.tokens.rMd,
+        rLg = t.tokens.rLg,
+        rAction = t.tokens.rAction,
+        pad = t.tokens.pad,
+        tipShadow = [_drop(4, 12, -4, 0.5)];
+
+  factory Materials(LumitTheme t) {
+    final dark = t.mode == ThemeMode2.dark;
+    final lantern = t.shape == ThemeShape.lantern;
+    final edge = lantern ? 1.0 : (1 / pixelRatio).clamp(0.5, 1.0).toDouble();
+    Color ink(double a) => t.textPrimary.withValues(alpha: a);
+    BoxShadow ring(Color c) => BoxShadow(color: c, spreadRadius: edge);
+    List<BoxShadow> cast(Color rim, List<BoxShadow> drops) =>
+        [...drops.reversed, ring(rim)];
+    final ground = t.tokens.roomed
+        ? t.room
+        : _shift(t.surface0, dark ? -6 : -20);
+    final hsl = HSLColor.fromColor(t.accent);
+    final lift = (0.5 - hsl.lightness).clamp(0.0, 0.2);
+    final accentLine = dark
+        ? hsl
+            .withLightness(hsl.lightness + lift)
+            .withSaturation(hsl.saturation * (1 - 1.5 * lift))
+            .toColor()
+        : Color.lerp(t.accent, _black(1), 0.07)!;
+    Materials of({
+      required double well,
+      required Color separator,
+      List<BoxShadow> card = const [],
+      required List<BoxShadow> raised,
+      required List<BoxShadow> raisedHover,
+      List<BoxShadow> primary = const [],
+      required List<BoxShadow> pop,
+      required List<BoxShadow> dialog,
+    }) =>
+        Materials._(
+          t: t,
+          ground: ground,
+          wash: ink(dark ? 0.045 : 0.04),
+          fill: ink(dark ? 0.09 : 0.075),
+          press: ink(dark ? 0.13 : 0.12),
+          accentLine: accentLine,
+          wellLine: ink(well),
+          separator: separator,
+          edge: edge,
+          cardShadow: card,
+          raisedShadow: raised,
+          raisedHoverShadow: raisedHover,
+          primaryShadow: primary,
+          popShadow: pop,
+          dialogShadow: dialog,
+          currentMark: lantern ? CurrentMark.chip : CurrentMark.underline,
+          sectionMark: lantern ? SectionMark.pill : SectionMark.rule,
+        );
+    return switch ((lantern, dark)) {
+      (false, true) => of(
+          well: 0.10,
+          separator: t.hairlineStrong,
+          raised: cast(ink(0.14), [_drop(1, 2, 0, 0.35)]),
+          raisedHover: cast(ink(0.24), [_drop(1, 2, 0, 0.35)]),
+          pop: cast(ink(0.16), [_drop(12, 28, -8, 0.6), _drop(2, 6, -2, 0.4)]),
+          dialog: cast(ink(0.16), [_drop(24, 48, -12, 0.6)]),
+        ),
+      (false, false) => of(
+          well: 0.14,
+          separator: t.hairlineStrong,
+          raised:
+              cast(ink(0.16), [_drop(1, 1, -1, 0.12), _drop(1, 2, 0, 0.06)]),
+          raisedHover:
+              cast(ink(0.28), [_drop(1, 1, -1, 0.12), _drop(1, 3, 0, 0.08)]),
+          pop:
+              cast(ink(0.14), [_drop(12, 28, -8, 0.2), _drop(2, 6, -2, 0.08)]),
+          dialog: cast(ink(0.14), [_drop(24, 48, -12, 0.24)]),
+        ),
+      (true, true) => of(
+          well: 0.07,
+          separator: t.hairline,
+          card: cast(ink(0.06), [_drop(1, 2, 0, 0.5), _drop(12, 28, -12, 0.7)]),
+          raised:
+              cast(ink(0.08), [_drop(1, 2, 0, 0.45), _drop(2, 6, -2, 0.35)]),
+          raisedHover:
+              cast(ink(0.14), [_drop(1, 2, 0, 0.45), _drop(4, 10, -2, 0.4)]),
+          primary: [_drop(1, 2, 0, 0.4)],
+          pop:
+              cast(ink(0.10), [_drop(18, 40, -12, 0.7), _drop(4, 12, -4, 0.4)]),
+          dialog: cast(ink(0.10), [_drop(24, 56, -12, 0.7)]),
+        ),
+      (true, false) => of(
+          well: 0.09,
+          separator: t.hairline,
+          card: cast(
+              _black(0.05), [_drop(1, 2, 0, 0.06), _drop(10, 24, -12, 0.18)]),
+          raised: cast(
+              _black(0.07), [_drop(1, 2, 0, 0.08), _drop(2, 8, -2, 0.06)]),
+          raisedHover: cast(
+              _black(0.11), [_drop(1, 2, 0, 0.08), _drop(4, 10, -2, 0.10)]),
+          primary: [_drop(1, 2, 0, 0.18)],
+          pop: cast(
+              _black(0.06), [_drop(18, 40, -12, 0.22), _drop(4, 12, -4, 0.08)]),
+          dialog: cast(_black(0.05), [_drop(24, 56, -12, 0.28)]),
+        ),
+    };
+  }
+
+  static Color _black(double a) => Color.fromRGBO(0, 0, 0, a);
+
+  static Color _shift(Color c, int by) => Color.fromARGB(
+        0xff,
+        ((c.r * 255).round() + by).clamp(0, 255),
+        ((c.g * 255).round() + by).clamp(0, 255),
+        ((c.b * 255).round() + by).clamp(0, 255),
+      );
+
+  static BoxShadow _drop(double y, double blur, double spread, double a) =>
+      BoxShadow(
+        color: _black(a),
+        offset: Offset(0, y),
+        blurRadius: math.max(0, (blur / 2 - 0.5) / 0.57735),
+        spreadRadius: spread,
+      );
+
+  Color inkAt(double a) => ink.withValues(alpha: a);
+
+  Color over(Color ground, double a) => Color.alphaBlend(inkAt(a), ground);
+
+  double get trayRadius => math.max(rSm + pad, rAction);
+
+  double get rowRadius => math.max(0, rLg - pad);
+
+  static Set<String> _names(Set<WidgetState> s) => {
+        if (s.contains(WidgetState.hovered)) 'hover',
+        if (s.contains(WidgetState.pressed)) 'pressed',
+        if (s.contains(WidgetState.selected)) 'on',
+        if (s.contains(WidgetState.disabled)) 'disabled',
+        if (s.contains(WidgetState.focused)) 'focus',
+      };
+
+  PartStyle part(
+    BuildContext context,
+    String name, [
+    Set<WidgetState> states = const {},
+    Set<String> classes = const {},
+  ]) =>
+      partStyle(context, t, name, states: _names(states), classes: classes);
+
+  static PartStyle _edgeOf(PartStyle s) => identical(s, PartStyle.none)
+      ? s
+      : PartStyle(
+          borderColour: s.borderColour,
+          borderWidth: s.borderWidth,
+          radius: s.radius,
+        );
+
+  BoxDecoration _ring(Color colour, double width, double radius,
+          [PartStyle style = PartStyle.none]) =>
+      dress(
+        BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: colour, width: width),
+        ),
+        _edgeOf(style),
+      );
+
+  BoxDecoration focusRing({double? radius, bool inset = false}) =>
+      BoxDecoration(
+        borderRadius: BorderRadius.circular(radius ?? rAction),
+        border: Border.all(
+          color: accentLine,
+          width: 1.5,
+          strokeAlign: inset ? BorderSide.strokeAlignInside : 3,
+        ),
+      );
+
+  BoxDecoration raisedBox(
+    BuildContext context,
+    Set<WidgetState> states, {
+    bool primary = false,
+    bool ghost = false,
+    double? radius,
+    PartStyle? style,
+  }) {
+    final hover = states.contains(WidgetState.hovered);
+    final held = states.contains(WidgetState.pressed);
+    final on = states.contains(WidgetState.selected);
+    final Color colour;
+    var shadow = const <BoxShadow>[];
+    if (primary) {
+      colour = held
+          ? over(t.accentHover, 0.13)
+          : hover
+              ? t.accentHover
+              : t.accent;
+      shadow = primaryShadow;
+    } else if (on) {
+      colour = held || hover ? inkAt(0.17) : press;
+    } else if (ghost) {
+      colour = held
+          ? press
+          : hover
+              ? wash
+              : inkAt(0);
+    } else {
+      colour = over(
+          raised,
+          held
+              ? 0.09
+              : hover
+                  ? 0.05
+                  : 0);
+      shadow = held || hover ? raisedHoverShadow : raisedShadow;
+    }
+    return dress(
+      BoxDecoration(
+        color: colour,
+        borderRadius: BorderRadius.circular(radius ?? rAction),
+        boxShadow: shadow,
+      ),
+      (style ??
+              part(context, 'button', states, {if (primary) 'primary'}))
+          .fill,
+    );
+  }
+
+  BoxDecoration? raisedEdge(
+    Set<WidgetState> states, {
+    bool primary = false,
+    double? radius,
+    PartStyle style = PartStyle.none,
+  }) {
+    if (states.contains(WidgetState.focused) &&
+        !states.contains(WidgetState.disabled)) {
+      return focusRing(radius: radius);
+    }
+    if (states.contains(WidgetState.selected) && !primary) {
+      return _ring(lineStrong, edge, radius ?? rAction, style);
+    }
+    return style.edge(BorderRadius.circular(radius ?? rAction));
+  }
+
+  BoxDecoration wellBox(
+    BuildContext context,
+    Set<WidgetState> states, {
+    Color? fill,
+    PartStyle? style,
+  }) =>
+      dress(
+        BoxDecoration(
+          color: fill ?? sunk,
+          borderRadius: BorderRadius.circular(rSm),
+        ),
+        (style ?? part(context, 'well', states)).fill,
+      );
+
+  Decoration wellEdge(
+    Set<WidgetState> states, {
+    PartStyle style = PartStyle.none,
+  }) {
+    final (colour, width) = states.contains(WidgetState.error)
+        ? (t.error, 1.0)
+        : states.contains(WidgetState.focused)
+            ? (accentLine, 1.0)
+            : states.contains(WidgetState.pressed)
+                ? (inkAt(0.34), edge)
+                : states.contains(WidgetState.hovered)
+                    ? (lineStrong, edge)
+                    : (wellLine, edge);
+    return insetDecoration(
+            style, BorderRadius.circular(style.radius ?? rSm)) ??
+        _ring(colour, width, rSm, style);
+  }
+
+  BoxDecoration trayBox(BuildContext context) => dress(
+        BoxDecoration(
+          color: sunk,
+          borderRadius: BorderRadius.circular(trayRadius),
+        ),
+        part(context, 'lane').fill,
+      );
+
+  BoxDecoration trayEdge() => _ring(wellLine, edge, trayRadius);
+
+  BoxDecoration overlayBox(
+    BuildContext context, {
+    bool shadow = true,
+    PartStyle? style,
+  }) {
+    final s = style ?? part(context, 'menu');
+    return dress(
+      BoxDecoration(
+        color: overlay,
+        borderRadius: BorderRadius.circular(rLg),
+        boxShadow: shadow ? popShadow : null,
+      ),
+      shadow ? s.fill : s.fill.withoutShadows(),
+    );
+  }
+
+  BoxDecoration dialogBox(
+    BuildContext context, {
+    bool shadow = true,
+    PartStyle? style,
+  }) {
+    final s = style ?? part(context, 'dialog');
+    return dress(
+      BoxDecoration(
+        color: overlay,
+        borderRadius: BorderRadius.circular(rLg),
+        boxShadow: shadow ? dialogShadow : null,
+      ),
+      shadow ? s.fill : s.fill.withoutShadows(),
+    );
+  }
+
+  BoxDecoration tipBox(BuildContext context, {PartStyle? style}) => dress(
+        BoxDecoration(
+          color: ink,
+          borderRadius: BorderRadius.circular(rMd),
+          boxShadow: tipShadow,
+        ),
+        style ?? part(context, 'tooltip'),
+      );
+
+  BoxDecoration rowBox(
+    BuildContext context,
+    Set<WidgetState> states, {
+    double? radius,
+    bool menu = false,
+    PartStyle? style,
+  }) {
+    final hover = states.contains(WidgetState.hovered);
+    final on = states.contains(WidgetState.selected);
+    return dress(
+      BoxDecoration(
+        color: states.contains(WidgetState.pressed) || on && hover
+            ? press
+            : on || menu && hover
+                ? fill
+                : hover
+                    ? wash
+                    : inkAt(0),
+        borderRadius: radius == null ? null : BorderRadius.circular(radius),
+      ),
+      style ?? part(context, 'row', states),
+    );
+  }
+}

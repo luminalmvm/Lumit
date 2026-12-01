@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 
+import 'materials.dart';
+
 Color _rgb(int r, int g, int b) => Color.fromARGB(0xff, r, g, b);
 
 enum ThemeMode2 { dark, light }
@@ -721,6 +723,8 @@ class LumitTheme {
   /// or a custom theme says otherwise. Studio never draws it.
   final Color room;
 
+  late final Materials m = Materials(this);
+
   /// The three Timeline tokens default from the mode rather than being spelled
   /// out by every scheme: they are a *relationship* to the surface ramp (a
   /// shade beyond `surface1`, a fill that out-contrasts it, a grey that reads
@@ -847,7 +851,7 @@ class LumitTheme {
   /// hush (§calm voice: the window in front is louder, the app behind is not
   /// being punished).
   static Color defaultScrim(ThemeMode2 mode) => Color.fromARGB(
-        mode == ThemeMode2.dark ? 0x99 : 0x66,
+        mode == ThemeMode2.dark ? 0x80 : 0x38,
         0,
         0,
         0,
@@ -2389,12 +2393,6 @@ extension LumitMaterialTheme on ThemeData {
     return ThemeData(
         brightness:
             theme.mode == ThemeMode2.dark ? Brightness.dark : Brightness.light,
-        tooltipTheme: TooltipThemeData(
-            textStyle: theme.small,
-            decoration: BoxDecoration(
-                color: theme.surface1,
-                borderRadius: BorderRadius.circular(5),
-                border: BoxBorder.all(color: theme.surface2, width: 1))),
         colorScheme: ColorScheme.fromSeed(
           seedColor: theme.accent,
           surface: theme.surface3,

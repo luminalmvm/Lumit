@@ -14,6 +14,7 @@ import 'package:lumit_flutter/src/rust/api/library.dart' show libraryUseHome;
 
 import '../l10n/strings.dart';
 import '../theme/custom_theme.dart';
+import '../theme/materials.dart';
 import '../theme/style_sheet.dart';
 import '../theme/theme_file.dart';
 import 'window_backdrop.dart';
@@ -1583,6 +1584,14 @@ class Workspace extends ChangeNotifier {
     if (_lookingAccent == accent) return;
     _lookingAccent = accent;
     recompose();
+  }
+
+  LumitTheme themeAt(double pixelRatio) {
+    if (Materials.pixelRatio != pixelRatio) {
+      Materials.pixelRatio = pixelRatio;
+      _theme = _theme.copyWith();
+    }
+    return _theme;
   }
 
   void recompose() {

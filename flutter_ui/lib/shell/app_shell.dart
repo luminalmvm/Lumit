@@ -73,7 +73,7 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
 import 'package:lumit_flutter/state/keymap.dart' show chordText;
 import 'package:lumit_flutter/state/settings.dart'
-    show LoopMode, ToolBarPosition;
+    show LoopMode, ToolBarPosition, effectiveUiScale;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/state/app_state.dart';
@@ -139,7 +139,9 @@ class LumitAppNew extends StatelessWidget {
           child: ListenableBuilder(
             listenable: uiState,
             builder: (context, _) => ThemeScope(
-              theme: uiState.theme,
+              theme: uiState.workspace.themeAt(
+                  MediaQuery.devicePixelRatioOf(context) *
+                      effectiveUiScale(uiState.workspace.interface.uiScale)),
               // The system's own "reduce motion" setting brings Lumit down to
               // Minimal, which keeps the short fades that say what happened.
               // Only Lumit's own None stills everything.
