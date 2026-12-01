@@ -52,72 +52,79 @@ impl LayerReference {
                 return Ok(BridgeAudioPeaks::empty());
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if !multiwave {
-                return Ok(
-                    crate::wave_tiles::read(&sound, start, end, buckets, stereo, |t| {
-                        clip.held_source_time(t)
-                    })
-                    .unwrap_or_else(BridgeAudioPeaks::empty),
-                );
+            {
+                return Ok(crate::wave_tiles::read(
+                    &sound,
+                    start,
+                    end,
+                    buckets,
+                    stereo,
+                    multiwave,
+                    |t| clip.held_source_time(t),
+                )
+                .unwrap_or_else(BridgeAudioPeaks::empty));
             }
             #[cfg(target_arch = "wasm32")]
-            if !multiwave && clip.constant_speed().is_some() {
-                if let Some(peaks) = fine_clip_peaks(&sound, clip, start, end, buckets, stereo) {
-                    return Ok(peaks);
+            {
+                if !multiwave && clip.constant_speed().is_some() {
+                    if let Some(peaks) = fine_clip_peaks(&sound, clip, start, end, buckets, stereo)
+                    {
+                        return Ok(peaks);
+                    }
                 }
-            }
-            let channels = stereo
-                .then(|| crate::peaks::channel_pyramids_for(&sound))
-                .flatten();
-            let mono;
-            let summaries: &[lumit_audio::peaks::PeakPyramid] = if let Some(pair) = &channels {
-                pair.as_slice()
-            } else {
-                let Some(pyramid) = crate::peaks::pyramid_for(&sound) else {
-                    return Ok(BridgeAudioPeaks::empty());
+                let channels = stereo
+                    .then(|| crate::peaks::channel_pyramids_for(&sound))
+                    .flatten();
+                let mono;
+                let summaries: &[lumit_audio::peaks::PeakPyramid] = if let Some(pair) = &channels {
+                    pair.as_slice()
+                } else {
+                    let Some(pyramid) = crate::peaks::pyramid_for(&sound) else {
+                        return Ok(BridgeAudioPeaks::empty());
+                    };
+                    mono = pyramid;
+                    std::slice::from_ref(&*mono)
                 };
-                mono = pyramid;
-                std::slice::from_ref(&*mono)
-            };
-            let bands = BridgeAudioPeaks::bands_of(multiwave);
-            let mut values = Vec::with_capacity(summaries.len() * bands.len() * buckets * 3);
-            // Ordinary trims are a continuous source window. Read its columns
-            // in one pass so decoding sample blocks or warming band filters
-            // does not restart for every displayed column.
-            let edges = clip.retime.as_ref().map(|_| {
-                let step = (end - start) / buckets as f64;
-                (0..=buckets)
-                    .map(|i| clip.source_time(start + step * i as f64))
-                    .collect::<Vec<_>>()
-            });
-            for summary in summaries {
-                for &band in &bands {
-                    if let Some(edges) = &edges {
-                        for edge in edges.windows(2) {
-                            let block = summary.window(band, edge[0], edge[1]);
-                            values.extend_from_slice(&[block.min, block.max, block.rms]);
-                        }
-                    } else {
-                        for block in summary.range(
-                            band,
-                            clip.source_time(start),
-                            clip.source_time(end),
-                            buckets,
-                        ) {
-                            values.extend_from_slice(&[block.min, block.max, block.rms]);
+                let bands = BridgeAudioPeaks::bands_of(multiwave);
+                let mut values = Vec::with_capacity(summaries.len() * bands.len() * buckets * 3);
+                // Ordinary trims are a continuous source window. Read its columns
+                // in one pass so decoding sample blocks or warming band filters
+                // does not restart for every displayed column.
+                let edges = clip.retime.as_ref().map(|_| {
+                    let step = (end - start) / buckets as f64;
+                    (0..=buckets)
+                        .map(|i| clip.source_time(start + step * i as f64))
+                        .collect::<Vec<_>>()
+                });
+                for summary in summaries {
+                    for &band in &bands {
+                        if let Some(edges) = &edges {
+                            for edge in edges.windows(2) {
+                                let block = summary.window(band, edge[0], edge[1]);
+                                values.extend_from_slice(&[block.min, block.max, block.rms]);
+                            }
+                        } else {
+                            for block in summary.range(
+                                band,
+                                clip.source_time(start),
+                                clip.source_time(end),
+                                buckets,
+                            ) {
+                                values.extend_from_slice(&[block.min, block.max, block.rms]);
+                            }
                         }
                     }
                 }
+                Ok(BridgeAudioPeaks {
+                    duration_seconds: summaries[0].duration_seconds(),
+                    start_seconds: start,
+                    end_seconds: end,
+                    bands: bands.len() as u32,
+                    buckets: buckets as u32,
+                    values,
+                    channels: summaries.len() as u32,
+                })
             }
-            Ok(BridgeAudioPeaks {
-                duration_seconds: summaries[0].duration_seconds(),
-                start_seconds: start,
-                end_seconds: end,
-                bands: bands.len() as u32,
-                buckets: buckets as u32,
-                values,
-                channels: summaries.len() as u32,
-            })
         }
 
         #[cfg(not(feature = "media"))]
@@ -279,10 +286,8 @@ impl LayerReference {
         end_seconds: f64,
         stereo: bool,
     ) -> Result<BridgeAudioSamples, BridgeError> {
-        let (clips, index) = self.clips_and_index(clip)?;
-        let Some(clip) = clips.get(index) else {
-            return Ok(BridgeAudioSamples::empty());
-        };
+        let doc = self.document()?;
+        let clip = self.clip_in(&doc, clip)?;
         let lumit_core::sequence::ClipSource::Footage(item) = clip.source else {
             return Ok(BridgeAudioSamples::empty());
         };
@@ -347,6 +352,9 @@ impl LayerReference {
             let n = frames as usize;
             read.resize(n * 2, 0.0);
             // Two channels where the wave draws two, as the peaks decide it.
+            #[cfg(not(target_arch = "wasm32"))]
+            let two = stereo && !reader.is_mono();
+            #[cfg(target_arch = "wasm32")]
             let two = stereo && crate::peaks::channel_pyramids_for(&sound).is_some();
             let mut values: Vec<f32> = if two {
                 let left = read.chunks_exact(2).map(|f| f[0]);

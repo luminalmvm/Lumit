@@ -1602,13 +1602,49 @@ fn cut_waveform_places_a_one_sample_transient_on_the_trimmed_clip_clock() {
         at(48_000),
         at(4),
     );
-    let peaks = crate::wave_tiles::read(&source, 1.0, 1.0 + 4.0 / f64::from(rate), 4, true, |t| {
-        clip.held_source_time(t)
-    })
+    let peaks = crate::wave_tiles::read(
+        &source,
+        1.0,
+        1.0 + 4.0 / f64::from(rate),
+        4,
+        true,
+        false,
+        |t| clip.held_source_time(t),
+    )
     .unwrap();
     assert_eq!((peaks.channels, peaks.buckets), (1, 4));
     let loud: Vec<_> = peaks.values.chunks_exact(3).map(|p| p[1] > 0.1).collect();
     assert_eq!(loud, [false, false, true, false]);
+}
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+#[test]
+fn waveform_crossover_keeps_its_tail_across_a_page_seek() {
+    use lumit_media::audio::SoundSource;
+    let rate = crate::peaks::PEAK_RATE;
+    let edge = 131_072;
+    let mut samples = vec![0_i16; edge + 1024];
+    samples[edge - 1] = 24_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("band-tail.wav");
+    std::fs::write(&path, wav(rate, &samples)).unwrap();
+    let source = SoundSource::file(path);
+    let at = |frame: usize| frame as f64 / f64::from(rate);
+    let after =
+        crate::wave_tiles::read(&source, at(edge), at(edge + 8), 8, true, true, |t| t).unwrap();
+    assert_eq!((after.channels, after.bands, after.buckets), (1, 3, 8));
+    for band in after.values.chunks_exact(8 * 3) {
+        assert!(band.chunks_exact(3).any(|p| p[2] > 1e-6));
+    }
+    let reverse =
+        crate::wave_tiles::read(&source, 0.0, at(8), 8, true, true, |t| at(edge + 8) - t).unwrap();
+    for (forward, backward) in after
+        .values
+        .chunks_exact(24)
+        .zip(reverse.values.chunks_exact(24))
+    {
+        assert!(forward.chunks_exact(3).eq(backward.chunks_exact(3).rev()));
+    }
 }
 
 /// Sixteen-bit mono PCM, a tenth of a second of silence: enough of a file for

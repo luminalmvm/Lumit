@@ -4653,6 +4653,29 @@ impl LayerReference {
         })
     }
 
+    /// Look up the selected clip in the immutable snapshot. Waveform and film
+    /// reads can run several times per viewport without copying the entire edit.
+    #[frb(ignore)]
+    fn clip_in<'a>(
+        &self,
+        doc: &'a lumit_core::model::Document,
+        id: Uuid,
+    ) -> Result<&'a lumit_core::sequence::Clip, BridgeError> {
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
+        let layer = comp
+            .layers
+            .iter()
+            .find(|l| l.id == self.layer_id)
+            .ok_or(BridgeError::InvalidLayer)?;
+        let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
+            return Err(BridgeError::NotSequence);
+        };
+        clips
+            .iter()
+            .find(|clip| clip.id == id)
+            .ok_or(BridgeError::InvalidLayer)
+    }
+
     /// This layer's clips and the index of `clip` among them.
     #[frb(ignore)]
     pub(crate) fn clips_and_index(
@@ -4689,8 +4712,8 @@ impl LayerReference {
         max_edge: u32,
         along: Option<f64>,
     ) -> Result<Option<crate::api::state::BridgeRenderedFrame>, BridgeError> {
-        let (clips, index) = self.clips_and_index(clip)?;
-        let clip = &clips[index];
+        let doc = self.document()?;
+        let clip = self.clip_in(&doc, clip)?;
         // The clip's own source moment, through whatever map it plays by —
         // which is the identity when it has none of its own. A multicam clip
         // shows its angle's footage there.
@@ -5824,9 +5847,8 @@ impl LayerReference {
     /// `multiwave` asks for the three-band stack (bass, middle, treble) instead
     /// of the single full-range wave.
     ///
-    /// Deliberately not `#[frb(sync)]`: the first ask for a file decodes it.
-    /// Every later ask, at every zoom, is served from the session's peak cache
-    /// ([`crate::peaks`]) and costs a walk over a few thousand summaries.
+    /// Runs asynchronously because a window may need to decode media. Native
+    /// readers share cached source pages across layers, clips and zoom levels.
     /// Empty when the layer has no decodable audio.
     pub fn audio_peaks(
         &self,
@@ -5862,13 +5884,14 @@ impl LayerReference {
             let sound =
                 lumit_media::audio::SoundSource::streams_of(path, layer.audio_streams.places());
             #[cfg(not(target_arch = "wasm32"))]
-            if !multiwave && end_seconds > start_seconds && buckets > 0 {
+            if end_seconds > start_seconds && buckets > 0 {
                 return Ok(crate::wave_tiles::read(
                     &sound,
                     start_seconds,
                     end_seconds,
                     buckets.min(MAX_PEAK_BUCKETS) as usize,
                     false,
+                    multiwave,
                     |t| layer.source_time_at(t),
                 )
                 .unwrap_or_else(BridgeAudioPeaks::empty));
@@ -6040,10 +6063,8 @@ impl LayerReference {
         multiwave: bool,
         stereo: bool,
     ) -> Result<BridgeAudioPeaks, BridgeError> {
-        let (clips, index) = self.clips_and_index(clip)?;
-        let Some(clip) = clips.get(index) else {
-            return Ok(BridgeAudioPeaks::empty());
-        };
+        let doc = self.document()?;
+        let clip = self.clip_in(&doc, clip)?;
         // A multicam clip's wave is its angle's files', one after another.
         if let (lumit_core::sequence::ClipSource::Comp(_), Some(_)) = (clip.source, clip.angle) {
             let (a, b) = (start_seconds, end_seconds);
@@ -6071,10 +6092,8 @@ impl LayerReference {
         end_seconds: f64,
         columns: u32,
     ) -> Result<BridgeSpectrogram, BridgeError> {
-        let (clips, index) = self.clips_and_index(clip)?;
-        let Some(clip) = clips.get(index) else {
-            return Ok(BridgeSpectrogram::empty());
-        };
+        let doc = self.document()?;
+        let clip = self.clip_in(&doc, clip)?;
         let lumit_core::sequence::ClipSource::Footage(item) = clip.source else {
             return Ok(BridgeSpectrogram::empty());
         };
@@ -6144,10 +6163,8 @@ impl LayerReference {
     /// as sound. Probing costs an FFmpeg open the first time, so the Cut
     /// timeline asks once a clip, off the build, and remembers.
     pub fn clip_has_picture(&self, clip: Uuid) -> Result<bool, BridgeError> {
-        let (clips, index) = self.clips_and_index(clip)?;
-        let Some(clip) = clips.get(index) else {
-            return Ok(true);
-        };
+        let doc = self.document()?;
+        let clip = self.clip_in(&doc, clip)?;
         let lumit_core::sequence::ClipSource::Footage(item) = clip.source else {
             return Ok(true);
         };
