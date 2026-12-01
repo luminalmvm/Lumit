@@ -913,7 +913,7 @@ class FoldRow extends StatelessWidget {
                           horizontal: 5, vertical: 1),
                       decoration: BoxDecoration(
                         border: Border.all(color: t.hairlineStrong),
-                        borderRadius: BorderRadius.circular(2),
+                        borderRadius: BorderRadius.circular(t.tokens.rSm),
                       ),
                       child: Text(
                         switch (mode) {

@@ -353,7 +353,7 @@ class _MixBarState extends State<_MixBar> {
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: t.surface2.withValues(alpha: t.surface2.a * bar),
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
             child: Stack(fit: StackFit.expand, children: [
               // At rest the bar is a hairline with its value drawn along it,

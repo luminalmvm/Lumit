@@ -911,7 +911,7 @@ class _Seam extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: Color.lerp(t.hairlineStrong, t.textMuted, lit),
-                    borderRadius: BorderRadius.circular(1),
+                    borderRadius: BorderRadius.circular(ShapeTokens.stadium),
                   ),
                 ),
               ),

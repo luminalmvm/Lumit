@@ -75,7 +75,7 @@ class ScrubLadder extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
         decoration: BoxDecoration(
           color: t.surface4,
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -95,7 +95,7 @@ class ScrubLadder extends StatelessWidget {
                         ? t.textPrimary
                         : const Color(0x00000000),
                   ),
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(t.tokens.rSm - t.tokens.pad),
                 ),
                 child: Text(
                   labels[i],

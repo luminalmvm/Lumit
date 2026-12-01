@@ -1936,7 +1936,7 @@ class _ThumbPainter extends CustomPainter {
     for (final box in boxes) {
       final rect =
           Rect.fromPoints(at(box.rect.topLeft), at(box.rect.bottomRight));
-      final shape = RRect.fromRectAndRadius(rect, const Radius.circular(2));
+      final shape = RRect.fromRectAndRadius(rect, Radius.circular(theme.tokens.rSm));
       canvas.drawRRect(shape, fill);
       canvas.save();
       canvas.clipRRect(shape);

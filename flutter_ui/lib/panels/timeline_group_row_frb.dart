@@ -404,7 +404,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
               height: 11 + 2 * lit,
               decoration: BoxDecoration(
                 color: t.labelColour(_group.label),
-                borderRadius: BorderRadius.circular(2.5),
+                borderRadius: BorderRadius.circular(ShapeTokens.stadium),
               ),
             ),
           ),

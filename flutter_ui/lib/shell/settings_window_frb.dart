@@ -922,7 +922,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final marked = _marked(page);
     final lantern = shape == ThemeShape.lantern;
     final corner = lantern
-        ? BorderRadius.circular(20)
+        ? BorderRadius.circular(t.tokens.rAction)
         : BorderRadius.circular(_navCorner(t));
     final height = switch (shape) {
       ThemeShape.studio => settingsNavRow,

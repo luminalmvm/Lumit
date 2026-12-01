@@ -568,7 +568,7 @@ class LibraryStorage extends StatelessWidget {
           width: 120,
           height: 4,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: BorderRadius.circular(ShapeTokens.stadium),
             child: Stack(
               children: [
                 Positioned.fill(child: ColoredBox(color: t.hairline)),

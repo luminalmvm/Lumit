@@ -40,7 +40,7 @@ class HouseScrollbar extends RawScrollbar {
     super.padding,
     super.crossAxisMargin,
     super.notificationPredicate,
-  }) : super(radius: const Radius.circular(3), minThumbLength: 20);
+  }) : super(radius: const Radius.circular(ShapeTokens.stadium), minThumbLength: 20);
 
   @override
   RawScrollbarState<HouseScrollbar> createState() => _HouseScrollbarState();
@@ -61,7 +61,7 @@ class _HouseScrollbarState extends RawScrollbarState<HouseScrollbar> {
       ..color = scrollThumbColour(t, _glow.light, held: _glow.held)
       ..thickness = (widget.thickness ?? t.density.scrollbar) +
           scrollbarSwell * _glow.swell(scope.motion)
-      ..trackRadius = const Radius.circular(3)
+      ..trackRadius = const Radius.circular(ShapeTokens.stadium)
       ..trackColor = widget.trackVisibility ?? false
           ? t.surface2
           : const Color(0x00000000)

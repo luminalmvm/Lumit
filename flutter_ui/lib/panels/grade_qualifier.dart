@@ -199,7 +199,7 @@ mixin _GradeQualifier on _GradeModel, _GradePrimaries {
                           decoration: BoxDecoration(
                             color: swatch(i),
                             border: Border.all(color: t.hairlineStrong),
-                            borderRadius: BorderRadius.circular(2),
+                            borderRadius: BorderRadius.circular(t.tokens.rSm - t.tokens.pad),
                           ),
                         ),
                   ],

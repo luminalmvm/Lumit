@@ -1124,7 +1124,7 @@ class _Swatch extends StatelessWidget {
             border: Border.all(
                 color:
                     Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
           ),
           child: on ? null : CustomPaint(painter: _NoneSlash(t.error)),
         );

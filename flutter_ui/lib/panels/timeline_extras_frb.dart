@@ -2576,7 +2576,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                                 decoration: BoxDecoration(
                                   color: markerColour(t, marker),
                                   borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(1)),
+                                      top: Radius.circular(ShapeTokens.stadium)),
                                 ),
                               ),
                             ),
@@ -3971,8 +3971,8 @@ class ShareNotes extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: t.personColour(
                                 share.colourOf(note.name, mine: note.mine)),
-                            borderRadius: const BorderRadius.only(
-                                topRight: Radius.circular(2),
+                            borderRadius: BorderRadius.only(
+                                topRight: Radius.circular(t.tokens.rSm - t.tokens.pad),
                                 bottomRight: Radius.circular(_flag)),
                           ),
                         ),

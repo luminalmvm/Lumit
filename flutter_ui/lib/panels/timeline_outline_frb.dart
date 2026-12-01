@@ -122,7 +122,7 @@ class _GutterScrollbarState extends State<GutterScrollbar>
                     // block, not a rule. `hairline_strong` is for lines.
                     color:
                         scrollThumbColour(t, _glow.light, held: _glow.held),
-                    borderRadius: BorderRadius.circular(3),
+                    borderRadius: BorderRadius.circular(ShapeTokens.stadium),
                   ),
                 ),
               ),

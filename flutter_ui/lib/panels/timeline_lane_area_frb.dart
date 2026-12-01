@@ -841,7 +841,7 @@ class LayerArea extends StatelessWidget {
                                                 t.accent.withValues(alpha: 0.5),
                                           ),
                                           borderRadius:
-                                              BorderRadius.circular(3),
+                                              BorderRadius.circular(t.tokens.rSm),
                                         )
                                       : null,
                                   child: Column(

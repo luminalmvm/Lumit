@@ -13,6 +13,7 @@ import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart' show FittedText;
+import '../theme/theme.dart' show ShapeTokens;
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import 'audio_meters_feed.dart';
@@ -229,7 +230,7 @@ class ClipLamp extends StatelessWidget {
             decoration: BoxDecoration(
               color: lit ? t.error : t.surface0,
               border: Border.all(color: lit ? t.error : t.hairline),
-              borderRadius: BorderRadius.circular(1),
+              borderRadius: BorderRadius.circular(ShapeTokens.stadium),
             ),
           ),
         );
@@ -398,7 +399,7 @@ class _FaderPainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(x - 6.5, y - _knobHeight / 2, 13, _knobHeight),
-        const Radius.circular(1),
+        const Radius.circular(ShapeTokens.stadium),
       ),
       Paint()..color = knob,
     );
@@ -687,7 +688,7 @@ class SoloChip extends StatelessWidget {
             decoration: BoxDecoration(
               border: Border.all(
                   color: safe ? t.accent : t.accent.withValues(alpha: 0)),
-              borderRadius: BorderRadius.circular(3),
+              borderRadius: BorderRadius.circular(t.tokens.rAction + 1),
             ),
             child: AnimatedContainer(
               duration: scope.motion.mark.duration,
@@ -698,7 +699,7 @@ class SoloChip extends StatelessWidget {
                     ? t.accent.withValues(alpha: 0.25)
                     : t.accent.withValues(alpha: 0),
                 border: Border.all(color: on ? t.accent : t.hairlineStrong),
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(t.tokens.rAction),
               ),
               child: Text(
                 'S',

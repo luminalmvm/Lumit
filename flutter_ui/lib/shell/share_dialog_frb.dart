@@ -3352,7 +3352,7 @@ class _ScrollListState extends State<_ScrollList> {
             interactive: false,
             thumbVisibility: true,
             thickness: 3,
-            radius: const Radius.circular(2),
+            radius: const Radius.circular(ShapeTokens.stadium),
             thumbColor: t.surface4,
             child: ScrollConfiguration(
               behavior:

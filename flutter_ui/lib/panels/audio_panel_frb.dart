@@ -596,7 +596,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
               padding: const EdgeInsets.symmetric(horizontal: 5),
               decoration: BoxDecoration(
                 border: Border.all(color: t.hairlineStrong),
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
               ),
               child: Text(glyphText,
                   style: t.mono.copyWith(

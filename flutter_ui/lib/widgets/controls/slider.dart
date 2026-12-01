@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../theme/theme.dart' show ShapeTokens;
 import 'base.dart';
 import 'motion.dart';
 
@@ -186,14 +187,14 @@ class _SliderPainter extends CustomPainter {
     final y = size.height / 2;
     final trackRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(0, y - 2, size.width, 4),
-      const Radius.circular(2),
+      const Radius.circular(ShapeTokens.stadium),
     );
     canvas.drawRRect(trackRect, Paint()..color = track);
     final x = inset + (size.width - 2 * inset) * frac;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(0, y - 2, x, 4),
-        const Radius.circular(2),
+        const Radius.circular(ShapeTokens.stadium),
       ),
       Paint()..color = fill,
     );

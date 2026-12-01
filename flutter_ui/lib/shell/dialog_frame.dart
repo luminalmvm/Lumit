@@ -660,10 +660,10 @@ Widget dialogGutter(
         thumbVisibility: true,
         trackVisibility: true,
         thickness: thickness,
-        radius: const Radius.circular(3),
+        radius: const Radius.circular(ShapeTokens.stadium),
         thumbColor: t.surface4,
         trackColor: t.surface2,
-        trackRadius: const Radius.circular(3),
+        trackRadius: const Radius.circular(ShapeTokens.stadium),
         padding: EdgeInsetsDirectional.fromSTEB(0, top + ends, inset, ends),
         child: ScrollConfiguration(
           behavior:
@@ -771,7 +771,7 @@ Widget dialogScroller(
       thumbVisibility: true,
       interactive: false,
       thickness: 3,
-      radius: const Radius.circular(2),
+      radius: const Radius.circular(ShapeTokens.stadium),
       thumbColor: t.surface4,
       padding: EdgeInsets.fromLTRB(2, top + 2, 2, 2),
       child: ScrollConfiguration(

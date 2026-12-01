@@ -693,13 +693,13 @@ class _WorkspacePainter extends CustomPainter {
           canvas.drawRRect(
               RRect.fromRectAndRadius(
                   Rect.fromCenter(center: at, width: w, height: h),
-                  const Radius.circular(1.5)),
+                  Radius.circular(theme.tokens.rSm - theme.tokens.pad)),
               clip);
         }
         canvas.drawRRect(
             RRect.fromRectAndRadius(
                 Rect.fromCenter(center: out, width: w, height: h),
-                const Radius.circular(1.5)),
+                Radius.circular(theme.tokens.rSm - theme.tokens.pad)),
             lit);
       case Panel.mixer:
         for (var i = 0; i < 2; i++) {

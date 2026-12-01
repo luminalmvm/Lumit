@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../widgets/controls.dart';
+import '../theme/theme.dart' show ShapeTokens;
 import 'grade_wheel.dart' show wheelMaster;
 
 class GradeBars extends StatefulWidget {
@@ -205,7 +206,7 @@ class _BarPainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(
           Rect.fromCenter(center: Offset(x, y), width: 10, height: 3),
-          const Radius.circular(1.5)),
+          const Radius.circular(ShapeTokens.stadium)),
       Paint()..color = fill,
     );
   }

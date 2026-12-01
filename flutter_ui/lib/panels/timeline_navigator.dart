@@ -528,7 +528,7 @@ class _NavigatorPainter extends CustomPainter {
           RRect.fromRectAndRadius(
             Rect.fromLTRB(axis.xOf(inFrame), 1 + i * pitch, axis.xOf(outFrame),
                 1 + i * pitch + thick),
-            const Radius.circular(1),
+            const Radius.circular(ShapeTokens.stadium),
           ),
           paint,
         );
@@ -539,7 +539,7 @@ class _NavigatorPainter extends CustomPainter {
     final x1 = axis.xOf(end);
     final window = RRect.fromRectAndRadius(
       Rect.fromLTRB(x0, 0.5, x1, size.height - 0.5),
-      const Radius.circular(2),
+      const Radius.circular(ShapeTokens.stadium),
     );
     canvas.drawRRect(window, Paint()..color = fill);
     canvas.drawRRect(
@@ -557,7 +557,7 @@ class _NavigatorPainter extends CustomPainter {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(at - _tab / 2, 1, _tab, size.height - 2),
-          const Radius.circular(1.5),
+          const Radius.circular(ShapeTokens.stadium),
         ),
         Paint()..color = lit == which ? handleLit : handle,
       );

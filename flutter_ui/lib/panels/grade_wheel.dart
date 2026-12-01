@@ -16,6 +16,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../widgets/controls.dart';
+import '../theme/theme.dart' show ShapeTokens;
 import '../widgets/colour_picker.dart' show hsvToRgb;
 
 /// Where red, green and blue point on the disc, in degrees anticlockwise from
@@ -421,7 +422,7 @@ class _BarPainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(
           Rect.fromCenter(center: Offset(x, y), width: 8, height: 4),
-          const Radius.circular(2)),
+          const Radius.circular(ShapeTokens.stadium)),
       Paint()..color = knob,
     );
   }

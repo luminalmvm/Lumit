@@ -41,6 +41,7 @@ import '../state/comp_time.dart';
 import '../state/staged_edit.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
+import '../theme/theme.dart' show ShapeTokens;
 import '../widgets/angle_dial.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -857,7 +858,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                   height: 5,
                   decoration: BoxDecoration(
                     color: colour,
-                    borderRadius: BorderRadius.circular(3),
+                    borderRadius: BorderRadius.circular(ShapeTokens.stadium),
                   ),
                 ),
               ),
