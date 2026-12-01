@@ -4950,8 +4950,8 @@ fn render_comp_with_preview(
         let offset = layer.start_offset.0;
         // A restyle moves the anchor when it is written, so the preview moves
         // it too and the words don't jump as the drag ends.
-        let (shift, id) = (apply_text_preview(&mut layer.kind, document, offset), layer.id);
-        let moves = lumit_text::restyle::moves(comp, id, shift);
+        let shift = apply_text_preview(&mut layer.kind, document, offset);
+        let moves = lumit_text::restyle::moves(comp, comp.layers[index].id, shift);
         lumit_text::restyle::apply(comp, moves);
     }
     if let Some(paint) = req.paint {

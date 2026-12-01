@@ -253,16 +253,28 @@ fn a_layer_written_in_file_form_keeps_its_id_place_and_links() {
         "fields": { "parent": text["id"] } }),
     );
     let read = |layer: &str, prop: &str| {
-        call(&host, "layer.read", json!({ "comp": "Main", "layer": layer }))["transform"][prop]
-            ["animation"]["Static"]
+        call(
+            &host,
+            "layer.read",
+            json!({ "comp": "Main", "layer": layer }),
+        )["transform"][prop]["animation"]["Static"]
             .as_f64()
             .unwrap()
     };
-    let centred = json!({ "kind": { "Text": { "document": { "paragraph": { "align": "Centre" } } } } });
-    call(&host, "layer.write", json!({ "comp": "Main", "layer": "Title", "fields": centred }));
+    let centred =
+        json!({ "kind": { "Text": { "document": { "paragraph": { "align": "Centre" } } } } });
+    call(
+        &host,
+        "layer.write",
+        json!({ "comp": "Main", "layer": "Title", "fields": centred }),
+    );
     let (anchor, badge) = (read("Title", "anchor_x"), read("Badge", "position_x"));
     let retyped = json!({ "kind": { "Text": { "document": { "text": "Hello there" } } } });
-    call(&host, "layer.write", json!({ "comp": "Main", "layer": "Title", "fields": retyped }));
+    call(
+        &host,
+        "layer.write",
+        json!({ "comp": "Main", "layer": "Title", "fields": retyped }),
+    );
     let moved = read("Title", "anchor_x") - anchor;
     assert!(moved > 1.0, "centred words grow both ways");
     assert!((read("Badge", "position_x") - badge - moved).abs() < 1e-9);

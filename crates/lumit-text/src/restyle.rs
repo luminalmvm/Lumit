@@ -42,7 +42,11 @@ pub fn moves(
     comp: &lumit_core::model::Composition,
     layer: uuid::Uuid,
     (dx, dy): (f64, f64),
-) -> Vec<(uuid::Uuid, lumit_core::model::TransformProp, lumit_core::anim::Property)> {
+) -> Vec<(
+    uuid::Uuid,
+    lumit_core::model::TransformProp,
+    lumit_core::anim::Property,
+)> {
     use lumit_core::anim::Animation;
     use lumit_core::model::TransformProp::{AnchorX, AnchorY, PositionX, PositionY};
     let mut out = Vec::new();
@@ -71,7 +75,11 @@ pub fn moves(
 
 pub fn apply(
     comp: &mut lumit_core::model::Composition,
-    moves: Vec<(uuid::Uuid, lumit_core::model::TransformProp, lumit_core::anim::Property)>,
+    moves: Vec<(
+        uuid::Uuid,
+        lumit_core::model::TransformProp,
+        lumit_core::anim::Property,
+    )>,
 ) {
     for (id, prop, p) in moves {
         let layer = comp.layers.iter_mut().find(|l| l.id == id);

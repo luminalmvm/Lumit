@@ -72,7 +72,10 @@ pub fn shapes(
         if moved == [0.0; 2] {
             return it;
         }
-        it.push(identity(json!({"a": 0, "k": 100}), c.fmt.nums(&moved, Class::Px)));
+        it.push(identity(
+            json!({"a": 0, "k": 100}),
+            c.fmt.nums(&moved, Class::Px),
+        ));
         return vec![json!({"ty": "gr", "it": it})];
     }
     let times = c.times();
@@ -99,7 +102,10 @@ pub fn shapes(
         }
         let moved = lumit_core::captions::show::typed_side(document, words);
         let at = c.fmt.nums(&moved, Class::Px);
-        it.push(identity(c.write(&Track { keys }, Class::Px, false, &[]), at));
+        it.push(identity(
+            c.write(&Track { keys }, Class::Px, false, &[]),
+            at,
+        ));
         out.push(json!({"ty": "gr", "it": it}));
     }
     out.reverse();
