@@ -30,6 +30,7 @@ use media_source::media_source;
 use uuid::Uuid;
 pub(crate) mod comp_clips;
 mod media_source;
+mod moments;
 pub(crate) mod puppet_reference;
 mod synthesis_key;
 
@@ -268,79 +269,6 @@ pub(crate) fn moment_offset(tau: f64, t: f64, comp_dt: f64) -> f64 {
     (tau - t) / comp_dt
 }
 
-/// The other moments a Clone to points shows its clone layers at, as the
-/// layer and the comp time. It is the list the builder renders, asked of the
-/// same code, so the footage fetched is the footage drawn. `lt` is the time of
-/// the layer the effect is on. Empty for any other effect, and with Time
-/// offset off.
-fn clone_moments_of(
-    e: &lumit_core::model::EffectInstance,
-    doc: &Document,
-    comp: &Composition,
-    t: f64,
-    lt: f64,
-) -> Vec<(Uuid, f64)> {
-    use lumit_core::fx::effects::clone_to_points::CloneToPoints;
-    if e.effect.match_name == "time_loop" {
-        return lumit_core::fx::effects::time_loop::TimeLoop::planned(e, comp, t, lt)
-            .into_iter()
-            .filter(|(_, at)| at.to_bits() != t.to_bits())
-            .collect();
-    }
-    if e.effect.match_name == "particulate" {
-        return lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt)
-            .map_or_else(Vec::new, |plan| {
-                plan.times
-                    .into_iter()
-                    .filter(|at| at.to_bits() != t.to_bits())
-                    .map(|at| (plan.layer, at))
-                    .collect()
-            });
-    }
-    if e.effect.match_name != "clone_to_points" {
-        return Vec::new();
-    }
-    CloneToPoints::planned(e, doc, comp, t, lt, None)
-        .into_iter()
-        .flatten()
-        .filter(|p| p.time.to_bits() != t.to_bits())
-        .map(|p| (p.layer, p.time))
-        .collect()
-}
-
-/// File a clip's picture at each of `moments` on its job, so a neighbour of
-/// a Precomp or an adjustment layer above shows the footage a frame away and
-/// not this one. One real frame each, picked the way a layer's own
-/// neighbours are. `source_at` is the source time the clip shows at a comp
-/// time.
-fn push_moments(
-    shutter: &mut Vec<crate::decode::ShutterSample>,
-    moments: &[f64],
-    t: f64,
-    comp_dt: f64,
-    fps: f64,
-    src_frames: usize,
-    source_at: impl Fn(f64) -> f64,
-) {
-    for &tau in moments {
-        let offset = moment_offset(tau, t, comp_dt);
-        if offset == 0.0
-            || shutter
-                .iter()
-                .any(|s| s.offset.to_bits() == offset.to_bits())
-        {
-            continue;
-        }
-        let (source_frame, _) =
-            lumit_core::pixels::frame_pick(source_at(tau), fps, src_frames, false, None);
-        shutter.push(crate::decode::ShutterSample {
-            offset,
-            source_frame,
-            blend: None,
-        });
-    }
-}
-
 /// Recursively collect the decode jobs comp `comp` needs at comp time `t`
 /// (docs/06-RENDER-PIPELINE.md: Precomp evaluation). Cycle-guarded through
 /// `visited`, which must already contain `comp.id`.
@@ -430,7 +358,7 @@ pub fn collect_comp_jobs(
             l.effects
                 .iter()
                 .filter(|e| e.enabled)
-                .flat_map(move |e| clone_moments_of(e, doc, comp, t, lt))
+                .flat_map(move |e| moments::clone_moments_of(e, doc, comp, t, lt))
                 .chain(lumit_core::model_material::held_moments(l, comp, lt))
         })
         .collect();
@@ -1346,7 +1274,7 @@ fn collect_graph_jobs(
                 // A Read plays its file at comp time, at every moment too.
                 let mut shutter = Vec::new();
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                push_moments(&mut shutter, moments, t, comp_dt, fps, src_frames, |tau| {
+                moments::push_moments(&mut shutter, moments, t, comp_dt, fps, src_frames, |tau| {
                     tau
                 });
                 jobs.push(CompJob {

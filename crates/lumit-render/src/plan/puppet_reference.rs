@@ -30,5 +30,5 @@ pub(super) fn push_layer_moments(
         whole != Some(frame)
     });
     let moments: Vec<f64> = rebuilt.iter().copied().chain(wanted).collect();
-    super::push_moments(shutter, &moments, t, comp_dt, fps, src_frames, source_at);
+    super::moments::push_moments(shutter, &moments, t, comp_dt, fps, src_frames, source_at);
 }
