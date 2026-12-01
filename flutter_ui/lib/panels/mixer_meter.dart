@@ -10,7 +10,6 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../icons/icons.dart';
-import '../icons/lumit_icon.dart' as glyph;
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart' show FittedText;
 import '../theme/theme.dart' show ShapeTokens;
@@ -650,9 +649,8 @@ class SwitchGlyph extends StatelessWidget {
             curve: scope.motion.mark.curve,
             builder: (context, ink, _) {
               final colour = Color.lerp(ink, t.textPrimary, on ? lit : 0)!;
-              return mark != null
-                  ? glyph.LumitIcon(mark!, size: 12, colour: colour)
-                  : lumitIcon(icon!, size: 12, color: colour);
+              return ToggleGlyph(mark ?? glyphOf(icon!)!,
+                  on: on, size: 12, colour: colour);
             },
           ),
         ),

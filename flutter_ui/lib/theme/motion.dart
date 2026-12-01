@@ -159,6 +159,7 @@ class Motion {
   final double revealRise;
 
   final MotionSpec swap;
+  final MotionSpec glyph;
 
   /// The guided tour going from one step to the next: the hole crossing the
   /// window and the card going with it. Much the longest movement,
@@ -220,6 +221,7 @@ class Motion {
     required this.reveal,
     required this.revealRise,
     required this.swap,
+    required this.glyph,
     required this.tour,
     required this.tie,
     required this.digit,
@@ -293,6 +295,7 @@ class Motion {
         reveal: MotionSpec.still,
         revealRise: 0,
         swap: MotionSpec.still,
+        glyph: MotionSpec.still,
         tour: MotionSpec.still,
         tie: MotionSpec.still,
         digit: MotionSpec.still,
@@ -349,6 +352,7 @@ class Motion {
       reveal: MotionSpec.still,
       revealRise: 0,
       swap: snap,
+      glyph: MotionSpec.still,
       tour: MotionSpec.still,
       tie: snap,
       digit: MotionSpec.still,
@@ -399,6 +403,7 @@ class Motion {
     reveal: MotionSpec(_ms120, _out),
     revealRise: 4,
     swap: MotionSpec(_ms150, Curves.easeOut),
+    glyph: MotionSpec(_ms180, _out),
     tour: MotionSpec(_ms280, Curves.easeInOutCubic),
     tie: MotionSpec(_ms220, _land),
     digit: MotionSpec(_ms150, _out),
@@ -448,6 +453,7 @@ class Motion {
     reveal: MotionSpec(_ms150, _out),
     revealRise: 6,
     swap: MotionSpec(_ms150, Curves.easeOut),
+    glyph: MotionSpec(_ms240, _landSoft),
     tour: MotionSpec(_ms320, Curves.easeInOutCubic),
     tie: MotionSpec(_ms280, _landSoft),
     digit: MotionSpec(_ms220, _landSoft),

@@ -13,8 +13,14 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../icons/glyph_morph.dart';
+import '../../icons/glyph_pairs.dart';
+import '../../icons/icon_style.dart';
+import '../../icons/lumit_icon.dart';
 import '../../theme/motion.dart';
 import 'base.dart';
+
+export '../../icons/glyph_pairs.dart' show glyphFor;
 
 /// Plays [child] in once, when it is first put on screen: a fade, and with it
 /// a short travel from [rise] and a growth from [scale] where those are given.
@@ -857,8 +863,18 @@ class _RenderSlideTarget extends RenderProxyBox {
 class GlyphSwap extends StatefulWidget {
   final Object glyph;
   final Widget child;
+  final String? drawn;
+  final double size;
+  final Color? colour;
 
-  const GlyphSwap({super.key, required this.glyph, required this.child});
+  const GlyphSwap({
+    super.key,
+    required this.glyph,
+    required this.child,
+    this.drawn,
+    this.size = 16,
+    this.colour,
+  });
 
   @override
   State<GlyphSwap> createState() => _GlyphSwapState();
@@ -870,24 +886,66 @@ class _GlyphSwapState extends State<GlyphSwap>
   CurvedAnimation? _arrive;
   Widget? _was;
   double _small = 1;
+  GlyphMorph? _morph;
+  String? _from;
+  Color? _fromColour;
+  Curve _curve = Curves.easeOut;
+
+  AnimationController _controller() =>
+      _run ??= AnimationController(vsync: this)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              _was = null;
+              _morph = null;
+            });
+          }
+        });
+
+  Color? _tint(Color? colour) =>
+      colour ?? DefaultTextStyle.of(context).style.color;
 
   @override
   void didUpdateWidget(GlyphSwap old) {
     super.didUpdateWidget(old);
     if (old.glyph == widget.glyph) return;
-    final motion = ThemeScope.of(context).motion;
+    final scope = ThemeScope.of(context);
+    final motion = scope.motion;
+    final before = old.drawn, after = widget.drawn;
+    if (!motion.glyph.isStill && before != null && after != null) {
+      final run = _controller();
+      final running = _morph;
+      if (running != null && run.isAnimating && _from == after) {
+        _morph = running.back;
+        _from = before;
+        _fromColour = _tint(old.colour);
+        run.forward(from: 1 - run.value);
+        return;
+      }
+      final morph = GlyphMorph.between(
+        IconStyle.resolve(before, scope.theme, widget.size),
+        IconStyle.resolve(after, scope.theme, widget.size),
+      );
+      if (morph != null) {
+        _was = null;
+        _morph = morph;
+        _from = before;
+        _fromColour = _tint(old.colour);
+        _curve = motion.glyph.curve;
+        run
+          ..duration = motion.glyph.duration
+          ..forward(from: 0);
+        return;
+      }
+    }
+    _morph = null;
     if (motion.swap.isStill) {
       _was = null;
       return;
     }
     _was = old.child;
     _small = motion.popScale < 1 ? 0.6 : 1;
-    final run = _run ??= AnimationController(vsync: this)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() => _was = null);
-        }
-      });
+    final run = _controller();
     _arrive ??= CurvedAnimation(parent: run, curve: Curves.easeOut);
     run
       ..duration = motion.swap.duration
@@ -903,6 +961,18 @@ class _GlyphSwapState extends State<GlyphSwap>
 
   @override
   Widget build(BuildContext context) {
+    final morph = _morph;
+    final run = _run;
+    if (morph != null && run != null) {
+      final to = _tint(widget.colour);
+      return RepaintBoundary(
+        child: CustomPaint(
+          size: Size.square(widget.size),
+          painter: _MorphPainter(
+              morph, run, _curve, _fromColour ?? to, to, widget.size),
+        ),
+      );
+    }
     final arrive = _arrive;
     final was = _was;
     if (arrive == null || was == null) return widget.child;
@@ -928,6 +998,59 @@ class _GlyphSwapState extends State<GlyphSwap>
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MorphPainter extends CustomPainter {
+  final GlyphMorph morph;
+  final Animation<double> run;
+  final Curve curve;
+  final Color? from;
+  final Color? to;
+  final double size;
+
+  _MorphPainter(this.morph, this.run, this.curve, this.from, this.to, this.size)
+      : super(repaint: run);
+
+  @override
+  void paint(Canvas canvas, Size _) {
+    final colour = Color.lerp(from, to, run.value);
+    if (colour == null) return;
+    morph.paint(canvas, size, colour, run.value, curve);
+  }
+
+  @override
+  bool shouldRepaint(_MorphPainter old) =>
+      old.morph != morph || old.from != from || old.to != to;
+}
+
+class ToggleGlyph extends StatelessWidget {
+  final String glyph;
+  final bool? on;
+  final double size;
+  final Color? colour;
+  final String? semanticLabel;
+
+  const ToggleGlyph(
+    this.glyph, {
+    super.key,
+    this.on,
+    this.size = 16,
+    this.colour,
+    this.semanticLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final drawn = on == null ? glyph : glyphFor(glyph, on: on!);
+    return GlyphSwap(
+      glyph: drawn,
+      drawn: drawn,
+      size: size,
+      colour: colour,
+      child: LumitIcon(drawn,
+          size: size, colour: colour, semanticLabel: semanticLabel),
     );
   }
 }

@@ -88,6 +88,7 @@ Widget viewerBarMark({
   required String tip,
   String? action,
   Widget? face,
+  bool? on,
 }) =>
     LumitTooltip(
       message: tip,
@@ -103,7 +104,8 @@ Widget viewerBarMark({
             height: viewerStripHeight - 2 * viewerMarkEdge,
             child: Center(
               child: face ??
-                  lumitIcon(icon, size: viewerBarIconSize, color: colour),
+                  lumitToggle(icon,
+                      on: on, size: viewerBarIconSize, color: colour),
             ),
           ),
         ),

@@ -42,6 +42,13 @@ class SwitchFace extends StatelessWidget {
             : loud || !resting
                 ? t.textDisabled
                 : t.textDisabled.withValues(alpha: 0);
+    final base = mark ?? (icon == null ? null : glyphOf(icon!));
+    final off = offMark ?? (offIcon == null ? null : glyphOf(offIcon!));
+    final drawn = base == null
+        ? null
+        : on || off == null || off == base
+            ? glyphFor(base, on: on)
+            : off;
     return HoverMark(
       builder: (context, lit) {
         final lifted = on ? ink : Color.lerp(ink, t.textSecondary, lit)!;
@@ -57,11 +64,13 @@ class SwitchFace extends StatelessWidget {
               ),
               child: GlyphSwap(
                 glyph: on,
-                child: mark != null
-                    ? glyph.LumitIcon(on || offMark == null ? mark! : offMark!,
+                drawn: drawn,
+                size: switchGlyphSize,
+                colour: lifted,
+                child: drawn != null
+                    ? glyph.LumitIcon(drawn,
                         size: switchGlyphSize, colour: lifted)
-                    : lumitIcon(on || offIcon == null ? icon! : offIcon!,
-                        size: switchGlyphSize, color: lifted),
+                    : lumitIcon(icon!, size: switchGlyphSize, color: lifted),
               ),
             ),
           ),

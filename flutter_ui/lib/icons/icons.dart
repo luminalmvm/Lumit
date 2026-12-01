@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart';
 
 // Prefixed: the widget that draws one glyph of the new set is also called
 // `LumitIcon`, and the enum below owns that name here.
+import '../widgets/controls/motion.dart' show ToggleGlyph;
 import 'icon_style.dart';
 import 'lumit_icon.dart' as glyph;
 import 'lumit_icons.dart';
@@ -289,6 +290,14 @@ Widget lumitIcon(LumitIcon icon, {required double size, required Color color}) {
     size: Size.square(size),
     painter: ZoomExtentPainter(color),
   );
+}
+
+Widget lumitToggle(LumitIcon icon,
+    {bool? on, required double size, required Color color}) {
+  final own = _ownGlyph(icon);
+  return own == null
+      ? lumitIcon(icon, size: size, color: color)
+      : ToggleGlyph(own, on: on, size: size, colour: color);
 }
 
 String? glyphOf(LumitIcon icon) => _ownGlyph(icon);
