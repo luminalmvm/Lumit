@@ -23,6 +23,15 @@ impl Edit<'_> {
         spans: &[(Rational, Rational)],
         points: &[Rational],
     ) -> Cut {
+        self.convert_for_clipboard(spans, points, true)
+    }
+
+    pub(in crate::api::cut) fn convert_for_clipboard(
+        &mut self,
+        spans: &[(Rational, Rational)],
+        points: &[Rational],
+        spoken_only: bool,
+    ) -> Cut {
         let doc = self.of.document()?;
         let inside = |a: Rational, b: Rational| spans.iter().any(|(s, e)| a < *e && *s < b);
         let mut converting: Vec<Uuid> = Vec::new();
@@ -30,15 +39,20 @@ impl Edit<'_> {
             let LayerKind::Footage { item } = &layer.kind else {
                 continue;
             };
-            if layer.retime.is_some() || layer.switches.locked || !layer.switches.audible {
+            if layer.switches.locked
+                || (spoken_only && (layer.retime.is_some() || !layer.switches.audible))
+            {
                 continue;
             }
-            let says =
-                doc.transcripts.contains_key(item) && inside(layer.in_point.0, layer.out_point.0);
+            let says = (!spoken_only || doc.transcripts.contains_key(item))
+                && inside(layer.in_point.0, layer.out_point.0);
             let across = points
                 .iter()
                 .any(|p| layer.in_point.0 < *p && *p < layer.out_point.0);
             if says || across {
+                if layer.retime.is_some() {
+                    return Err(BridgeCutResult::Uncuttable.into());
+                }
                 converting.push(layer.id);
             }
         }
@@ -134,7 +148,7 @@ impl Edit<'_> {
     /// its start, and the next span starts where it ends. A locked row is left
     /// as it is, as a ripple leaves it, so its pieces neither move nor land.
     /// `Nothing` when no row holds anything there.
-    pub(super) fn held_spans(&self, spans: &[(Rational, Rational)]) -> Cut<Vec<Held>> {
+    pub(in crate::api::cut) fn held_spans(&self, spans: &[(Rational, Rational)]) -> Cut<Vec<Held>> {
         let mut held: Vec<Held> = Vec::new();
         let mut at = Rational::ZERO;
         for (start, end) in spans {
@@ -172,24 +186,8 @@ impl Edit<'_> {
     /// Insert `held` at `at`: every unlocked row cut there and opened by its
     /// length, and each piece on the row it came from, counted among rows of
     /// its kind, as a paste with a target lands them.
-    pub(super) fn insert_held(mut self, held: Vec<Held>, at: Rational, end_frame: &mut i64) -> Cut {
-        let length = held.iter().map(|h| h.clip.place_end()).max();
-        let lead = held.iter().map(|h| (h.sound, h.lane)).min();
-        let (Some(length), Some((sound, lane))) = (length, lead) else {
-            return Err(BridgeCutResult::Nothing.into());
-        };
-        let open: Vec<usize> = (0..self.rows.len())
-            .filter(|r| !self.rows[*r].locked)
-            .collect();
-        self.razor(&open, at, false)?;
-        self.ripple(at, length)?;
-        let of_kind: Vec<usize> = (0..self.rows.len())
-            .filter(|r| self.rows[*r].audio_only == sound)
-            .collect();
-        let target = of_kind
-            .get(lane)
-            .map(|r| LayerReference::new(self.of.project_id(), self.comp.id, self.rows[*r].id));
-        self.paste_held(held, at, target, end_frame)
+    pub(super) fn insert_held(self, held: Vec<Held>, at: Rational, end_frame: &mut i64) -> Cut {
+        self.insert_clipboard(held, at, None, None, end_frame)
     }
 
     /// A drag of words to `to_frame`, as

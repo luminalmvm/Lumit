@@ -135,13 +135,13 @@ struct Held {
 /// ponytail: one slot for the whole process, and a paste into another project
 /// finds nothing. Carrying clips between projects wants their footage items
 /// brought across with them.
-static COPIED: Mutex<Option<(Uuid, Vec<Held>)>> = Mutex::new(None);
+static COPIED: Mutex<Option<(Uuid, Vec<Held>, Option<Rational>)>> = Mutex::new(None);
 
 /// Empty the copied clips if they came from `project`, which is closing.
 #[frb(ignore)]
 pub(crate) fn forget_copied(project: Uuid) {
     if let Ok(mut copied) = COPIED.lock() {
-        if copied.as_ref().is_some_and(|(from, _)| *from == project) {
+        if copied.as_ref().is_some_and(|(from, _, _)| *from == project) {
             *copied = None;
         }
     }
@@ -1379,7 +1379,7 @@ impl<'a> Edit<'a> {
             h.clip.place_start = h.clip.place_start.checked_sub(first)?;
         }
         let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
-        *copied = Some((self.of.project_id(), held));
+        *copied = Some((self.of.project_id(), held, None));
         Ok(())
     }
 }
@@ -1834,6 +1834,57 @@ impl CompositionReference {
                 at_frame
             },
         })
+    }
+
+    /// Cut the selected time to the clipboard and close it across unlocked tracks.
+    #[frb(sync)]
+    pub fn cut_ripple_region(
+        &self,
+        start_frame: i64,
+        end_frame: i64,
+    ) -> Result<BridgeCutResult, BridgeError> {
+        cut(self, |mut edit| {
+            let start = edit.time(start_frame.max(0))?;
+            let end = edit.time(end_frame)?;
+            if end <= start {
+                return Err(BridgeCutResult::Nothing.into());
+            }
+            let length = end.checked_sub(start)?;
+            edit.convert_for_clipboard(&[(start, end)], &[], false)?;
+            let held = edit.held_spans(&[(start, end)])?;
+            let rows = (0..edit.rows.len())
+                .filter(|&r| !edit.rows[r].locked)
+                .collect::<Vec<_>>();
+            edit.take_span(start, end, &rows, true)?;
+            edit.commit()?;
+            let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
+            *copied = Some((self.project_id(), held, Some(length)));
+            Ok(())
+        })
+    }
+
+    /// Insert a clipboard selection at the playhead, splitting every unlocked sequence row.
+    #[frb(sync)]
+    pub fn cut_ripple_paste(
+        &self,
+        at_frame: i64,
+        target: Option<LayerReference>,
+    ) -> Result<BridgeCutPaste, BridgeError> {
+        let mut end_frame = at_frame;
+        let result = cut(self, |mut edit| {
+            let (held, length) = {
+                let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?;
+                let (_, held, length) = copied
+                    .as_ref()
+                    .filter(|(project, _, _)| *project == self.project_id())
+                    .ok_or(BridgeCutResult::Nothing)?;
+                (held.clone(), *length)
+            };
+            let at = edit.time(at_frame.max(0))?;
+            edit.convert_for_clipboard(&[], &[at], false)?;
+            edit.insert_clipboard(held, at, target, length, &mut end_frame)
+        })?;
+        Ok(BridgeCutPaste { result, end_frame })
     }
 
     /// **Paste attributes**: give each of `clips` the effects, fx switch,

@@ -4648,6 +4648,37 @@ fn extracting_a_span_cuts_both_ends_and_closes_it_in_one_step() {
     assert_eq!(row_frames(&top), [(0, from), (to, 2 * join)]);
 }
 
+#[test]
+fn region_clipboard_preserves_trailing_space_and_restores_the_playhead() {
+    use crate::api::cut::BridgeCutResult;
+    let (project, comp, row, len) = cut_row(2);
+    let before = row_frames(&row);
+    let (start, end) = (len / 2, 2 * len + 10);
+    assert_eq!(
+        comp.cut_ripple_region(start, end).unwrap(),
+        BridgeCutResult::Done
+    );
+    assert_eq!(row_frames(&row), [(0, start)]);
+    project.remember_edit_playhead(comp.id, len, start).unwrap();
+    project.undo().unwrap();
+    assert_eq!(row_frames(&row), before);
+    assert_eq!(
+        project.take_history_playhead().unwrap(),
+        Some((comp.id, len))
+    );
+    project.redo().unwrap();
+    assert_eq!(
+        project.take_history_playhead().unwrap(),
+        Some((comp.id, start))
+    );
+    let pasted = comp.cut_ripple_paste(start / 2, Some(row.clone())).unwrap();
+    assert_eq!(pasted.result, BridgeCutResult::Done);
+    assert_eq!(pasted.end_frame, start / 2 + end - start);
+    assert_eq!(row_frames(&row).last().unwrap().0, pasted.end_frame);
+    project.undo().unwrap();
+    assert_eq!(row_frames(&row), [(0, start)]);
+}
+
 /// A move follows the timeline's three switches. With overlap a clip dragged
 /// across the end of another keeps both, and one that would cover another
 /// overwrites it. With ripple everything after the moved clip goes as far. A part

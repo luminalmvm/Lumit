@@ -4,6 +4,38 @@
 use super::*;
 
 impl Edit<'_> {
+    pub(super) fn insert_clipboard(
+        mut self,
+        held: Vec<Held>,
+        at: Rational,
+        target: Option<LayerReference>,
+        duration: Option<Rational>,
+        end_frame: &mut i64,
+    ) -> Cut {
+        let length = duration.or_else(|| held.iter().map(|h| h.clip.place_end()).max());
+        let lead = held.iter().map(|h| (h.sound, h.lane)).min();
+        let (Some(length), Some((sound, lane))) = (length, lead) else {
+            return Err(BridgeCutResult::Nothing.into());
+        };
+        let open: Vec<usize> = (0..self.rows.len())
+            .filter(|r| !self.rows[*r].locked)
+            .collect();
+        self.razor(&open, at, false)?;
+        self.ripple(at, length)?;
+        let of_kind: Vec<usize> = (0..self.rows.len())
+            .filter(|r| self.rows[*r].audio_only == sound)
+            .collect();
+        let end = self.frame_up(at.checked_add(length)?)?;
+        let target = target.or_else(|| {
+            of_kind
+                .get(lane)
+                .map(|r| LayerReference::new(self.of.project_id(), self.comp.id, self.rows[*r].id))
+        });
+        self.paste_held(held, at, target, end_frame)?;
+        *end_frame = end;
+        Ok(())
+    }
+
     pub(super) fn paste(
         self,
         at_frame: i64,
@@ -19,7 +51,7 @@ impl Edit<'_> {
     pub(super) fn copied(&self) -> Cut<Vec<Held>> {
         let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?;
         match copied.as_ref() {
-            Some((project, held)) if *project == self.of.project_id() => Ok(held.clone()),
+            Some((project, held, _)) if *project == self.of.project_id() => Ok(held.clone()),
             _ => Err(BridgeCutResult::Nothing.into()),
         }
     }

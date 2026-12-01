@@ -74,7 +74,7 @@ impl Edit<'_> {
         let from = {
             let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?;
             match copied.as_ref() {
-                Some((project, held)) if *project == self.of.project_id() => {
+                Some((project, held, _)) if *project == self.of.project_id() => {
                     held.first().map(|h| h.clip.clone())
                 }
                 _ => None,

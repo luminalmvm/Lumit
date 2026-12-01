@@ -563,7 +563,7 @@ impl CompositionReference {
             edit.convert_heard(&spans, &[])?;
             let held = edit.held_spans(&spans)?;
             let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
-            *copied = Some((edit.of.project_id(), held));
+            *copied = Some((edit.of.project_id(), held, None));
             Ok(())
         })
     }
