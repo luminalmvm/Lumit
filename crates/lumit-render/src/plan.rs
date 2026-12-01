@@ -603,12 +603,9 @@ pub fn collect_comp_jobs(
                         (Interpolation::Blend, Interpolation::Flow(p)) if pick.is_some() => {
                             Some(p.clone())
                         }
-                        (Interpolation::Flow(p), _) => {
-                            let retime = clip.retime.as_ref();
-                            let speed = lumit_core::retime::property_speed_at(retime, lt);
-                            p.engages(p.read_fps_at(lt, fps), comp_fps, speed)
-                                .then(|| p.clone())
-                        }
+                        (Interpolation::Flow(p), _) => p
+                            .engages(p.read_fps_at(lt, fps), comp_fps, clip.speed_at(lt))
+                            .then(|| p.clone()),
                         _ => None,
                     };
                     let blend_on = matches!(interpolation, Interpolation::Blend) || flow.is_some();

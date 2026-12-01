@@ -336,6 +336,7 @@ impl ActionId {
             "graph.ease" => "Easy ease",
             "graph.ease.in" => "Easy ease in",
             "graph.ease.out" => "Easy ease out",
+            "graph.reverse" => "Reverse the selected keyframes",
             "graph.fit" => "Fit the curves to the pane",
             "graph.frame.all" => "Fit every curve to the pane",
             "nodes.frame.selected" => "Frame the picked boxes",
