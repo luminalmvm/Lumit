@@ -1,5 +1,6 @@
 ---
 import SectionHead from "../SectionHead.astro";
+import { releasesNewestFirst } from "../../scripts/releases";
 
 // Four stages. The next release is already built, so it is drawn as done. The
 // last one is drawn dashed and hollow: past the near work the order is a guess
@@ -7,11 +8,14 @@ import SectionHead from "../SectionHead.astro";
 // biggest, and the rest are a click away.
 const SHOWN = 12;
 
+// Released takes its version from the newest release note. The items move by hand.
+const [latest] = await releasesNewestFirst();
+
 const roadmap = [
   {
     label: "Released",
     state: "done",
-    count: "in 0.11.2",
+    count: `in ${latest.data.versionNumber}`,
     items: [
       "Multi-edit with friends",
       "Lumit in the browser",
