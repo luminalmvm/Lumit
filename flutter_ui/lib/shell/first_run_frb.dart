@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 
 import '../l10n/strings.dart';
+import '../panels/timeline_extras_frb.dart' show Segment, SegmentOption;
 import '../state/dock.dart';
 import '../state/keymap.dart';
 import '../state/usage_data.dart';
@@ -670,38 +671,28 @@ class _Chips<T extends Enum> extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        children: [
-          for (final option in options)
-            SizedBox(
-              height: _rowControl,
-              child: HouseButton(
-                key: ValueKey<String>('$id-${option.name}'),
-                small: true,
-                active: option == value,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                onPressed: () => onChanged(option),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(label(option)),
-                    if (option == recommended) ...[
-                      const SizedBox(width: 6),
-                      Builder(builder: (context) {
-                        final style = DefaultTextStyle.of(context).style;
-                        return Text(
-                          l10n.firstRunRecommended,
-                          style: style.copyWith(
-                              color: style.color?.withValues(alpha: 0.6)),
-                        );
-                      }),
-                    ],
-                  ],
-                ),
-              ),
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Segment(
+      tall: _rowControl,
+      children: [
+        for (final option in options)
+          SegmentOption(
+            key: ValueKey<String>('$id-${option.name}'),
+            active: option == value,
+            focusable: true,
+            onTap: () => onChanged(option),
+            child: Text.rich(
+              TextSpan(text: label(option), children: [
+                if (option == recommended)
+                  TextSpan(
+                      text: '  ${l10n.firstRunRecommended}',
+                      style: TextStyle(color: t.textMuted)),
+              ]),
+              style: option == value ? t.kickerOn : t.kicker,
             ),
-        ],
-      );
+          ),
+      ],
+    );
+  }
 }

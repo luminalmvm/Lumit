@@ -394,37 +394,59 @@ class Segment extends StatelessWidget {
   }
 }
 
-class SegmentOption extends StatelessWidget {
+class SegmentOption extends StatefulWidget {
   final bool active;
   final VoidCallback onTap;
   final Widget child;
+  final bool focusable;
   const SegmentOption(
       {super.key,
       required this.active,
       required this.onTap,
-      required this.child});
+      required this.child,
+      this.focusable = false});
+
+  @override
+  State<SegmentOption> createState() => _SegmentOptionState();
+}
+
+class _SegmentOptionState extends State<SegmentOption> {
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final m = t.m;
     final radius = max(0.0, m.trayRadius - Segment._pad(t));
-    return GestureDetector(
+    final face = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: onTap,
+      onTap: widget.onTap,
       child: HoverMark(
         builder: (context, lit) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           alignment: Alignment.center,
-          decoration: active
+          decoration: widget.active
               ? m.raisedBox(context, const {}, radius: radius)
               : BoxDecoration(
                   color: m.wash.withValues(alpha: m.wash.a * lit),
                   borderRadius: BorderRadius.circular(radius),
                 ),
-          child: child,
+          foregroundDecoration:
+              _focused ? m.focusRing(radius: radius, inset: true) : null,
+          child: widget.child,
         ),
       ),
+    );
+    if (!widget.focusable) return face;
+    return FocusableActionDetector(
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap();
+          return null;
+        }),
+      },
+      onShowFocusHighlight: (on) => setState(() => _focused = on),
+      child: face,
     );
   }
 }
