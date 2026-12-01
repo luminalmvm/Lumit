@@ -3325,6 +3325,7 @@ class LumitUiState extends ChangeNotifier {
     _changes = state.onChange.listen((event) {
       clearCompTimeCache(rate: event.items);
       model.refreshIfMoved();
+      _primeFirstAudio();
     });
     sub = state.onWorkerResponse.listen((msg) {
       // The opening card waits for the first frame and its bar follows that
@@ -3759,6 +3760,18 @@ class LumitUiState extends ChangeNotifier {
   /// when the comp is left.
   VoidCallback? noteTimelineView;
 
+  bool _audioPrimed = false;
+
+  void _primeFirstAudio() {
+    final comp = selectedComp;
+    if (_audioPrimed || comp == null || model.fps <= 0 || !model.layers.any((l) =>
+        l.info.switches.audible && (l.info.source != null || l.info.clips.any((c) => c.audible)))) {
+      return;
+    }
+    _audioPrimed = true;
+    comp.audioPrime(seconds: playheadFrame.value / model.fps);
+  }
+
   /// Front a composition, landing the playhead where the user left it.
   ///
   /// [atFrame] overrides that: opening a **Precomp layer** enters the nested
@@ -3810,6 +3823,8 @@ class LumitUiState extends ChangeNotifier {
       // A comp shortened since it was last left must not open past its end.
       final last = model.durationFrames - 1;
       playheadFrame.value = last <= 0 ? 0 : want.clamp(0, last);
+      _audioPrimed = false;
+      _primeFirstAudio();
     }
     // Each comp is looked at its own way, so fronting one is what puts
     // its exposure and tone map back on the engine's renderer — which holds
