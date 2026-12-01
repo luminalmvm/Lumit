@@ -4094,11 +4094,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final clockFace = t.mono.copyWith(fontSize: 11, color: t.textPrimary);
     final cell = t.density.timelineChromeControl ?? t.density.timelineChromeRow;
     Widget button(_StripRow row, {bool seam = false}) {
-      final face = !row.on
-          ? t.textSecondary
-          : t.shape == ThemeShape.lantern
-              ? accentInk(t)
-              : t.textPrimary;
+      final face = row.on ? t.textPrimary : t.textSecondary;
       final pressable = LumitTooltip(
         message: row.label,
         action: row.action,

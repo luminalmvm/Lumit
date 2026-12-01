@@ -61,11 +61,8 @@ const double dialogFoldRow = 28;
 
 const double dialogMonoSize = 10;
 
-/// The frame itself: the drawing's `surface_1` out to a hairline edge.
-///
-/// The edge is a foreground decoration so it is painted *over* the outermost
-/// pixel rather than insetting everything by one — the drawing's 640 is the
-/// room inside the frame, not the room inside the frame less its border.
+/// The frame itself: the overlay surface, with its ring and shadow outside
+/// it, so the drawing's 640 is the room inside the frame.
 class DialogFrame extends StatelessWidget {
   /// The frame's own width, or null to take the width it is given.
   ///
@@ -111,34 +108,14 @@ class DialogFrame extends StatelessWidget {
 
 Widget dialogSurface(BuildContext context, LumitTheme t, Widget child,
     {bool shadow = true}) {
-  final style = partStyle(context, t, 'dialog');
-  final radius = BorderRadius.circular(style.radius ?? t.tokens.floatRadius);
+  final style = t.m.part(context, 'dialog');
+  final radius = BorderRadius.circular(style.radius ?? t.m.rLg);
   return frosted(
     style,
     radius,
     Container(
-      decoration: dress(
-        BoxDecoration(
-          color: t.surface1,
-          borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-          boxShadow: shadow ? t.floatShadow : null,
-        ),
-        PartStyle(
-            background: style.background,
-            radius: style.radius,
-            shadows: shadow ? style.shadows : null,
-            blur: style.blur),
-      ),
-      foregroundDecoration: dress(
-        BoxDecoration(
-          borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-          border: Border.all(color: t.hairline),
-        ),
-        PartStyle(
-            borderColour: style.borderColour,
-            borderWidth: style.borderWidth,
-            radius: style.radius),
-      ),
+      decoration: t.m.dialogBox(context, shadow: shadow, style: style),
+      foregroundDecoration: style.edge(radius),
       child: ClipRRect(
         borderRadius: radius,
         child: StylePart(name: 'dialog', child: child),
@@ -235,7 +212,6 @@ Widget dialogTitleBar(
     key: ValueKey<String>('$keyPrefix-title-strip'),
     height: dialogTitleStrip + 1,
     decoration: BoxDecoration(
-      color: t.surface2,
       border: Border(bottom: BorderSide(color: t.hairline)),
     ),
     // 14 either side, as the drawing computes it: the mark's own inset from
@@ -335,15 +311,10 @@ Widget dialogTabs<T>(
       ),
     );
 
-/// A titled group: a hairline box with its name notched into the top edge.
+/// A titled group: a washed box with its name on the top edge.
 ///
-/// The drawing puts a *box* round each group here rather than the rule the
-/// Settings pages use — a dialog read once wants its areas fenced, a settings
-/// page lived in wants them separated. Each drawing decides its own.
-/// [highlighted] lights the box's edge for a moment — what a section tab does
-/// to the section it jumps to on a dialog that scrolls rather than paging. The
-/// accent is doing here exactly what it does in the tab strip: saying
-/// *this is the one you asked for*, and only while you are asking.
+/// [highlighted] rings the box for a moment, which is what a section tab does
+/// to the section it jumps to on a dialog that scrolls rather than paging.
 ///
 /// [dimmed] is a whole group the chosen output has no use for — the Audio group
 /// of a folder of stills, the picture groups of a sound file. Its name goes to
@@ -366,10 +337,16 @@ Widget dialogGroup(
         children: [
           Container(
             decoration: BoxDecoration(
-              border: Border.all(color: highlighted ? t.accent : t.hairline),
-              borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+              color: t.m.wash,
+              borderRadius: BorderRadius.circular(t.m.rMd),
             ),
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            foregroundDecoration: highlighted
+                ? BoxDecoration(
+                    border: Border.all(color: t.m.accentLine),
+                    borderRadius: BorderRadius.circular(t.m.rMd),
+                  )
+                : null,
+            padding: const EdgeInsets.fromLTRB(13, 9, 13, 7),
             child: IgnorePointer(
               ignoring: dimmed,
               child: Column(
@@ -379,13 +356,10 @@ Widget dialogGroup(
               ),
             ),
           ),
-          // The kicker sits *on* the edge, its own background cutting the line
-          // behind it — the group names itself without spending a row on it.
           Positioned(
             top: -6,
             left: 10,
             child: Container(
-              color: t.surface1,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(t.kickerCase(title),
                   style: t.kicker.copyWith(
@@ -583,7 +557,6 @@ Widget dialogFooter(
       key: ValueKey<String>('$keyPrefix-footer'),
       height: stacked ? null : dialogFooterHeight,
       decoration: BoxDecoration(
-        color: t.surface2,
         border: Border(top: BorderSide(color: t.hairline)),
       ),
       padding: stacked
@@ -696,9 +669,7 @@ Widget dialogGutter(
   );
 }
 
-/// A footer's filled action. With nothing to do it keeps its box, a hairline
-/// round its dimmed word, so the row of buttons holds its shape as the
-/// action comes and goes.
+/// A footer's filled action.
 Widget dialogFilledAction(
   LumitTheme t, {
   required Key key,
@@ -706,52 +677,28 @@ Widget dialogFilledAction(
   required VoidCallback? onPressed,
   bool autofocus = false,
 }) =>
-    _boxedWhenDead(
-      t,
-      dead: onPressed == null,
-      HouseButton(
-        key: key,
-        primary: true,
-        frameless: onPressed == null,
-        autofocus: autofocus,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        onPressed: onPressed,
-        child: Text(label),
-      ),
+    HouseButton(
+      key: key,
+      primary: true,
+      autofocus: autofocus,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      onPressed: onPressed,
+      child: Text(label),
     );
 
-/// A footer's outlined action, which keeps its box the same way: a footer
-/// whose buttons all go dead for a moment, while something is fetched, does
-/// not change shape as it does.
+/// A footer's plain action.
 Widget dialogPlainAction(
   LumitTheme t, {
   required Key key,
   required String label,
   required VoidCallback? onPressed,
 }) =>
-    _boxedWhenDead(
-      t,
-      dead: onPressed == null,
-      HouseButton(
-        key: key,
-        frameless: onPressed == null,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        onPressed: onPressed,
-        child: Text(label),
-      ),
+    HouseButton(
+      key: key,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      onPressed: onPressed,
+      child: Text(label),
     );
-
-Widget _boxedWhenDead(LumitTheme t, Widget button, {required bool dead}) =>
-    dead
-        ? DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: Border.all(color: t.hairline),
-              borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-            ),
-            child: button,
-          )
-        : button;
 
 /// A factual line — the footer's summary, a group's own reading. Mono, small,
 /// quiet: it reports rather than labels.

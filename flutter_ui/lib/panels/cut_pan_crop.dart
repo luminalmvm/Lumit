@@ -610,7 +610,7 @@ class _PanCropState extends State<_PanCrop> {
     // Wide enough that the title, the picture, the fields and the foot all
     // stand on one left edge.
     return FloatSurface(
-      width: _view.width + 2 * (menuInset + 1) + 12,
+      width: _view.width + 2 * t.m.pad + 12,
       child: Padding(
         padding: const EdgeInsets.all(6),
         child: Column(

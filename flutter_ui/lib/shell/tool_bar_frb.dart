@@ -2038,7 +2038,7 @@ class _StripEntry extends StatelessWidget {
                   color: active
                       ? partStyle(context, t, 'button', states: const {'on'})
                               .colour ??
-                          accentInk(t)
+                          t.textPrimary
                       : t.textMuted,
                 ),
               ),
@@ -2071,7 +2071,7 @@ class _StripEntry extends StatelessWidget {
                 width: 4,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: t.shape == ThemeShape.lantern ? accentInk(t) : t.accent,
+                  color: t.accent,
                   shape: BoxShape.circle,
                 ),
               ),

@@ -549,9 +549,9 @@ class _HoverTipState extends State<_HoverTip> {
     // In the overlay's own space, or the UI scale puts the tip further from
     // its control the further the control is from the window's corner.
     final origin = overlayLocal(
-        context, box.localToGlobal(Offset(0, box.size.height + 4)));
+        context, box.localToGlobal(Offset(0, box.size.height + 6)));
     final above =
-        overlayLocal(context, box.localToGlobal(const Offset(0, -4))).dy;
+        overlayLocal(context, box.localToGlobal(const Offset(0, -6))).dy;
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     // Null outside the shell (a bare widget test), where there is no keymap.
@@ -568,16 +568,24 @@ class _HoverTipState extends State<_HoverTip> {
       final body = widget.body;
       // The chord reads as a menu row's does: small and muted. Isolated left
       // to right, so a right to left tip keeps Shift+= as it is.
+      final words = body == null
+          ? t.body.copyWith(
+              color: t.surface1, fontSize: 10.5, fontWeight: FontWeight.w500)
+          : t.bodyPrimary;
       final says = chord == null
-          ? Text(widget.message, style: t.body)
+          ? Text(widget.message, style: words)
           : Text.rich(
               TextSpan(text: widget.message, children: [
                 TextSpan(
                   text: '  \u2066$chord\u2069',
-                  style: t.small.copyWith(color: t.textMuted),
+                  style: words.copyWith(
+                    fontSize: t.small.fontSize,
+                    fontWeight: FontWeight.w400,
+                    color: words.color!.withValues(alpha: 0.55),
+                  ),
                 ),
               ]),
-              style: t.body,
+              style: words,
             );
       return Positioned.fill(
         child: IgnorePointer(
@@ -596,21 +604,14 @@ class _HoverTipState extends State<_HoverTip> {
                       : scope.motion.tooltipRise,
                   child: child!,
                 ),
-                child: frosted(tip, BorderRadius.circular(tip.radius ?? t.tokens.floatRadius), Container(
+                child: frosted(tip, BorderRadius.circular(tip.radius ?? t.m.rMd), Container(
                   constraints: BoxConstraints(
                       maxWidth: widget.maxWidth ?? double.infinity),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: dress(
-                    BoxDecoration(
-                      color: t.surface3,
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.floatRadius),
-                      border: Border.all(color: t.hairline),
-                      boxShadow: t.tipShadow,
-                    ),
-                    tip,
-                  ),
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: body == null
+                      ? t.m.tipBox(context, style: tip)
+                      : t.m.overlayBox(context, style: tip),
                   child: body == null
                       ? says
                       : Column(

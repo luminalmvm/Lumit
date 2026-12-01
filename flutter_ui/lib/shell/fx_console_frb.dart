@@ -481,12 +481,8 @@ class _FxConsoleState extends State<_FxConsole> {
 
   Widget _popover(LumitTheme t, List<FxConsoleEntry> matches, double room) =>
       Container(
-        decoration: BoxDecoration(
-          color: t.surface1,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-          border: Border.all(color: t.hairline, width: 1),
-          boxShadow: t.floatShadow,
-        ),
+        padding: const EdgeInsets.all(1),
+        decoration: t.m.overlayBox(context),
         child: Entrance.content(
           spec: ThemeScope.of(context).motion.content,
           rise: ThemeScope.of(context).motion.contentRise,
@@ -766,7 +762,7 @@ class _FxConsoleState extends State<_FxConsole> {
           child: Container(
             height: _rowHeight,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            color: hot ? t.surface2 : null,
+            color: hot ? t.m.fill : null,
             child: Row(
               children: [
                 Expanded(
