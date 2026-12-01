@@ -2481,7 +2481,7 @@ fn feed_source(
                     ClipSource::Footage(item) => {
                         let seq_interp = flow_effective_at(
                             &clip.interpolation,
-                            || lumit_core::retime::property_speed_at(clip.retime.as_ref(), lt),
+                            || clip.speed_at(lt),
                             item,
                             lt,
                             comp_fps,
