@@ -252,6 +252,50 @@ fn a_stored_keymap_keeps_the_defaults_for_actions_it_never_heard_of() {
 }
 
 #[test]
+fn cut_cursor_migration_keeps_custom_chords_and_recognizes_the_old_vegas_preset() {
+    let mut old = vegas_preset();
+    old.bindings.retain(|b| {
+        !matches!(
+            b.action.0.as_str(),
+            "cut.playhead.cursor" | "cut.paste.ripple"
+        )
+    });
+    old.bind(KeyContext::Cut, chord("C"), "cut.tool.razor".into());
+    old.bind(
+        KeyContext::Cut,
+        chord("Mod+Shift+V"),
+        "cut.paste.attributes".into(),
+    );
+    let migrated = with_new_defaults(old.clone());
+    assert_eq!(
+        migrated.lookup(KeyContext::Cut, &chord("C")),
+        Some(&"cut.playhead.cursor".into())
+    );
+    assert_eq!(
+        migrated.lookup(KeyContext::Cut, &chord("Mod+Shift+V")),
+        Some(&"cut.paste.ripple".into())
+    );
+    assert!(migrated.conflicts().is_empty());
+
+    old.bind(KeyContext::Cut, chord("C"), "cut.group".into());
+    old.bind(KeyContext::Cut, chord("Alt+J"), "cut.tool.razor".into());
+    let migrated = with_new_defaults(old);
+    assert_eq!(
+        migrated.lookup(KeyContext::Cut, &chord("C")),
+        Some(&"cut.group".into())
+    );
+    assert_eq!(
+        migrated.lookup(KeyContext::Cut, &chord("Alt+J")),
+        Some(&"cut.tool.razor".into())
+    );
+    assert_eq!(
+        migrated.binding_for(KeyContext::Cut, &"cut.playhead.cursor".into()),
+        None
+    );
+    assert_eq!(with_new_defaults(migrated.clone()), migrated);
+}
+
+#[test]
 fn the_default_keymap_is_conflict_free() {
     assert!(
         default_keymap().conflicts().is_empty(),

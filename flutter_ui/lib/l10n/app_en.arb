@@ -13981,6 +13981,8 @@
   "cutSelectRegion": "Select region range",
   "cutRippleRegion": "Ripple cut region",
   "cutRipplePaste": "Ripple paste",
+  "cutTrackHeightWheel": "Track height (Shift + wheel)",
+  "cutHoldPlayheadCursor": "Hold to scrub the playhead with the cursor",
   "cutLoopRegion": "Loop region",
   "cutExportRegion": "Export region",
   "cutLiftSelection": "Lift time selection",

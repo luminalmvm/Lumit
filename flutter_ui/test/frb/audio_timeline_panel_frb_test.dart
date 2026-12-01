@@ -368,6 +368,68 @@ void main() {
     expect(hasWave(), isTrue);
   });
 
+  testWidgets(
+      'Cut scrubs while C is held, scales track height, and inserts a cut region',
+      (tester) async {
+    final p = freshProject(), project = p.state.project!;
+    final comp = project.newComposition(name: 'Cut controls');
+    final footage = project.importFootage(path: _toneWavFile());
+    comp.addFootageLayer(footage: footage, asSequence: false);
+    final layer = comp.getLayers().single;
+    layer.convertToSequenced();
+    p.uiState.setSelectedComp(comp);
+    p.uiState.activePane.value = Panel.cutTimeline.pane();
+    await tester.pumpWidget(hostPanel(
+        child: const CutTimelinePanelFrb(),
+        state: p.state,
+        uiState: p.uiState));
+    await settleFrb(tester);
+    final lane = tester.getRect(find.byKey(const ValueKey('ctl-lane-pointer')));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: lane.topLeft + const Offset(20, 10));
+    await mouse.moveTo(lane.topLeft + const Offset(70, 10));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
+    final first = p.uiState.playheadFrame.value;
+    await mouse.moveTo(lane.topLeft + const Offset(170, 10));
+    expect(p.uiState.playheadFrame.value, greaterThan(first));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
+    final released = p.uiState.playheadFrame.value;
+    await mouse.moveTo(lane.topLeft + const Offset(190, 10));
+    expect(p.uiState.playheadFrame.value, released);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendEventToBinding(PointerScrollEvent(
+        position: lane.topLeft + const Offset(50, 10),
+        scrollDelta: const Offset(0, -100)));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(p.uiState.cutTrackHeights[comp.internalid.toString()]!.values,
+        isNotEmpty);
+    final end = layer.getClips().single.endFrame;
+    final a = end ~/ 4, b = end ~/ 2;
+    p.uiState.scrubTo(1);
+    p.uiState.cutTimeSelection.value =
+        (comp: comp.internalid, start: a, end: b);
+    expect(p.uiState.cutClaim!(), isTrue);
+    expect(p.uiState.playheadFrame.value, a);
+    expect(layer.getClips().last.endFrame, end - (b - a));
+    project.undo();
+    await settleFrb(tester);
+    expect(p.uiState.playheadFrame.value, 1);
+    project.redo();
+    await settleFrb(tester);
+    expect(p.uiState.playheadFrame.value, a);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(layer.getClips().map((c) => (c.startFrame, c.endFrame)),
+        unorderedEquals([(0, a), (a, b), (b, end)]));
+    expect(p.uiState.playheadFrame.value, b);
+    await mouse.removePointer();
+    await settleFrb(tester);
+  });
+
   /// A point on a clip's box that is the clip's own: below the header strip,
   /// and clear of the gain line, which lies at the top of the box until it is
   /// pulled down.

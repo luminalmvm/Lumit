@@ -617,6 +617,35 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _queueRefresh();
   }
 
+  double get _heightScale => _tracks.isEmpty || _trackHeight == 0
+      ? 1
+      : _tracks.map(_heightOf).reduce(max) / _trackHeight;
+
+  void _zoomTracks(double scale) {
+    final heights = _heightsHere;
+    if (heights == null || _tracks.isEmpty) return;
+    final delta = _trackHeight *
+        (scale.clamp(cutTrackMinScale, cutTrackMaxScale) - _heightScale);
+    _settle.stop();
+    _settling = null;
+    setState(() {
+      for (final t in _tracks) {
+        heights[t.id] = (_heightOf(t) + delta).clamp(
+            _trackHeight * cutTrackMinScale, _trackHeight * cutTrackMaxScale);
+      }
+    });
+    _ui!.rememberSession();
+    _queueRefresh();
+  }
+
+  bool get _heightWheel {
+    final kb = HardwareKeyboard.instance;
+    return kb.isShiftPressed &&
+        !kb.isControlPressed &&
+        !kb.isAltPressed &&
+        !kb.isMetaPressed;
+  }
+
   Map<String, double>? get _heightsHere {
     final ui = _ui;
     final comp = ui?.selectedComp?.internalid.toString();
@@ -813,6 +842,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     final comp = ui.selectedComp;
     switch (action) {
+      case 'cut.playhead.cursor':
+        _scrubKey = event.physicalKey;
+        _scrubAtCursor(ui);
       case 'cut.paste.ripple':
         if (comp != null) {
           _pasteAt(ui, comp, ui.playheadFrame.value, onto: cutPasteTarget(ui), ripple: true);
@@ -961,7 +993,25 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _armTool(ui, tool);
   }
 
+  PhysicalKeyboardKey? _scrubKey;
+  double? _cursorX;
+
+  void _scrubAtCursor(LumitUiState ui) {
+    final x = _cursorX;
+    if (_scrubKey == null || x == null ||
+        ui.activePanel != Panel.cutTimeline || lumitModalOpen) {
+      return;
+    }
+    final frame = _laneAxis.frameAt(x)
+        .clamp(0, max<int>(0, ui.model.durationFrames - 1)).toInt();
+    if (frame != ui.playheadFrame.value) ui.scrubTo(frame);
+  }
+
   bool _onKeyUp(KeyUpEvent event, LumitUiState ui) {
+    if (event.physicalKey == _scrubKey) {
+      _scrubKey = null;
+      return true;
+    }
     final held = _heldTool;
     if (held == null || held.key != event.physicalKey) return false;
     _heldTool = null;
@@ -1872,6 +1922,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
     final keymap = Provider.of<LumitUiState>(context, listen: false).keymap;
+    if (_heightWheel) {
+      _zoomTracks(_heightScale * exp(-wheelDelta(event).clamp(-240.0, 240.0) / 560));
+      return;
+    }
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
       _zoomAnchorViewportX = contentX - (_hLane.hasClients ? _hLane.offset : 0);
       _zoomAnchorFrame = axis.frameAtExact(contentX);
@@ -4208,6 +4262,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   )),
             ),
             const SizedBox(width: outlineGap),
+            LumitTooltip(
+              message: l10n.cutTrackHeightWheel,
+              child: HouseSlider(key: const ValueKey('ctl-track-height'),
+                width: 62, showValue: false, value: _heightScale,
+                min: cutTrackMinScale, max: cutTrackMaxScale, onChanged: _zoomTracks),
+            ),
+            const SizedBox(width: outlineGap),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) => FoldingRow(
@@ -4898,7 +4959,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     ]);
     final divider = _tops[cutPictureCount(_tracks)];
     final blendNames = _blendLabels;
-    return RazorOverlay(
+    final lanes = RazorOverlay(
       active: razor,
       snapX: (x) => axis.xOf(_razorFrameAt(x)),
       mark: t.textPrimary,
@@ -4945,7 +5006,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                           onPointerSignal: (event) {
                             if (event is! PointerScrollEvent) return;
                             final keymap = ui.keymap;
-                            if (!keymap.wheelHeld(BridgeWheelAction.zoomTime) &&
+                            if (!_heightWheel && !keymap.wheelHeld(BridgeWheelAction.zoomTime) &&
                                 !keymap.wheelHeld(
                                     BridgeWheelAction.scrollSideways)) {
                               return;
@@ -5280,6 +5341,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           PlayheadOverlay(playhead: ui.playheadFrame, xOf: axis.xOf),
         ],
       ),
+    );
+    return MouseRegion(
+      onHover: (event) {
+        _cursorX = event.localPosition.dx;
+        if (!HardwareKeyboard.instance.physicalKeysPressed.contains(_scrubKey)) {
+          _scrubKey = null;
+        }
+        _scrubAtCursor(ui);
+      },
+      onExit: (_) => _cursorX = null,
+      child: lanes,
     );
   }
 }

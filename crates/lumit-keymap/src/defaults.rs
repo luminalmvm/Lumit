@@ -188,7 +188,6 @@ pub fn default_keymap() -> Keymap {
         row(Tools, "H", "tool.hand"),
         row(Tools, "Z", "tool.zoom"),
         row(Tools, "Y", "tool.anchor"),
-        row(Tools, "C", "tool.razor"),
         row(Tools, "Q", "tool.shape"),
         row(Tools, "G", "tool.pen"),
         // The rest of the toolbar. After Effects' own chords wherever
@@ -343,7 +342,8 @@ pub fn default_keymap() -> Keymap {
         // letters editors already have under their fingers. Each shadows an
         // app-wide key inside the Cut timeline alone.
         row(Cut, "V", "cut.tool.select"),
-        row(Cut, "C", "cut.tool.razor"),
+        row(Cut, "C", "cut.playhead.cursor"),
+        row(Cut, "Mod+Shift+V", "cut.paste.ripple"),
         row(Cut, "B", "cut.tool.ripple"),
         row(Cut, "N", "cut.tool.roll"),
         row(Cut, "Y", "cut.tool.slip"),
@@ -517,6 +517,8 @@ pub fn default_keymap() -> Keymap {
 }
 
 const UNBOUND: &[(KeyContext, &str)] = &[
+    (KeyContext::Cut, "cut.tool.razor"),
+    (KeyContext::Tools, "tool.razor"),
     (KeyContext::Viewer, "viewer.look.final"),
     (KeyContext::Viewer, "viewer.look.shaded"),
     (KeyContext::Viewer, "viewer.look.wireframe"),
@@ -576,6 +578,37 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
             !(b.context == KeyContext::Cut && b.chord == chord && b.action.0 == "marker.add.region")
         });
     }
+    let knows_cursor = out
+        .bindings
+        .iter()
+        .any(|b| b.action.0 == "cut.playhead.cursor")
+        || out
+            .unbound
+            .iter()
+            .any(|(_, a)| a.0 == "cut.playhead.cursor");
+    if !knows_cursor {
+        let c: Chord = "C".parse().unwrap();
+        out.bindings.retain(|b| {
+            !(b.chord == c
+                && matches!(
+                    (b.context, b.action.0.as_str()),
+                    (KeyContext::Cut, "cut.tool.razor") | (KeyContext::Tools, "tool.razor")
+                ))
+        });
+    }
+    // Old Vegas maps put Paste Attributes on the chord now used by Ripple Paste.
+    let ripple: ActionId = "cut.paste.ripple".into();
+    let paste: Chord = "Mod+Shift+V".parse().unwrap();
+    if out.lookup(KeyContext::Cut, &"Shift+V".parse().unwrap()) == Some(&"cut.tool.select".into())
+        && out.binding_for(KeyContext::Cut, &ripple).is_none()
+        && !out.unbound.contains(&(KeyContext::Cut, ripple))
+    {
+        out.bindings.retain(|b| {
+            !(b.context == KeyContext::Cut
+                && b.chord == paste
+                && b.action.0 == "cut.paste.attributes")
+        });
+    }
     for (context, action) in UNBOUND {
         let known = out.bindings.iter().any(|b| b.action.0 == *action)
             || out.unbound.iter().any(|(_, a)| a.0 == *action);
@@ -597,7 +630,18 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
                 .iter()
                 .any(|(c, a)| *c == binding.context && *a == binding.action);
         if !known {
-            out.bindings.push(binding);
+            if matches!(
+                binding.action.0.as_str(),
+                "cut.playhead.cursor" | "cut.paste.ripple"
+            ) && out
+                .bindings
+                .iter()
+                .any(|b| b.context == binding.context && b.chord == binding.chord)
+            {
+                out.unbound.push((binding.context, binding.action));
+            } else {
+                out.bindings.push(binding);
+            }
         }
     }
     out
@@ -687,7 +731,7 @@ pub fn after_effects_preset() -> Keymap {
 ///   speed lines on the clips, Vegas's chord for its envelopes.
 /// - **V** and **P** show and hide a track's volume and pan envelopes, and
 ///   the select tool moves to **Shift+V**. Vegas's own Ctrl+D duplicates here.
-/// - **Mod+Shift+V** pastes a clip's attributes. Takes and regions agree already.
+/// - Ripple paste, takes and regions share the standard Cut bindings.
 /// - The wheel zooms time with no key held, and Ctrl with it scrolls the
 ///   tracks.
 /// - **G** groups the picked clips and **U** takes them out of their group.
@@ -735,7 +779,6 @@ pub fn vegas_preset() -> Keymap {
         (Cut, "V", "cut.envelope.volume"),
         (Cut, "P", "cut.envelope.pan"),
         (Cut, "Shift+V", "cut.tool.select"),
-        (Cut, "Mod+Shift+V", "cut.paste.attributes"),
         (Cut, "Q", "playback.loop.toggle"),
         (Cut, "G", "cut.group"),
         (Cut, "U", "cut.ungroup"),

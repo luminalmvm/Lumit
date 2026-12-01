@@ -126,6 +126,8 @@ impl ActionId {
             "cut.fit.fill" => "Fit to fill the work area",
             "cut.delete.ripple" => "Ripple delete",
             "cut.tool.select" => "Select clips",
+            "cut.playhead.cursor" => "Hold to scrub the playhead with the cursor",
+            "cut.paste.ripple" => "Ripple paste",
             "cut.tool.razor" => "Cut clips with the razor",
             "cut.tool.ripple" => "Ripple trim",
             "cut.tool.roll" => "Roll an edit point",
