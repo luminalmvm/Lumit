@@ -2365,16 +2365,7 @@ fn feed_source(
                     doc, owner, layer, document, words, comp_time, &spoken,
                 )
             }) {
-                let lone = [x.rotation, x.opacity, x.depth];
-                let pairs = x.position.into_iter().chain(x.scale).chain(x.turn);
-                for v in pairs.chain(lone).chain(x.fill).chain(x.plate) {
-                    h.update(&v.to_le_bytes());
-                }
-                for i in 0..usize::from(x.axes.len) {
-                    h.update(&x.axes.tags[i]);
-                    h.update(&x.axes.keep[i].to_le_bytes());
-                    h.update(&x.axes.add[i].to_le_bytes());
-                }
+                h.update(&x.key_bytes());
             }
         }
         LayerKind::Precomp { comp } => {
@@ -4201,6 +4192,18 @@ mod tests {
         assert_ne!(tracked, bold);
         assert_ne!(plain, centred, "alignment left the name alone");
         assert_eq!(plain, styled(&|d| d.style.scale_x = 100.0));
+        let offset = |by: f64| {
+            styled(&move |d| {
+                let mut a = lumit_core::text::TextAnimator::new("A");
+                a.character_offset = lumit_core::anim::Property::fixed(by);
+                d.animators = vec![a];
+            })
+        };
+        assert_ne!(
+            offset(1.0),
+            offset(2.0),
+            "character offset left the name alone"
+        );
     }
 
     #[test]
