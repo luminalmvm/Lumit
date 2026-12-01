@@ -11,7 +11,7 @@ import 'package:lumit_flutter/panels/waveform_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 
-/// Peaks shaped as the bridge returns them: `bands × buckets` triples.
+/// Peaks shaped as the bridge returns them: `bands Ã— buckets` triples.
 BridgeAudioPeaks peaks({
   required double start,
   required double end,
@@ -41,7 +41,7 @@ void main() {
           startSeconds: 4, endSeconds: 5, pixels: 800)!;
       expect(close.endSeconds - close.startSeconds,
           lessThan(wide.endSeconds - wide.startSeconds));
-      // Roughly a bucket per pixel either way — the detail comes from the
+      // Roughly a bucket per pixel either way â€” the detail comes from the
       // window shrinking, which is exactly what the old fixed-bucket lane
       // could not do.
       expect(wide.buckets, greaterThanOrEqualTo(800));
@@ -66,6 +66,22 @@ void main() {
       final r = WaveformRequest.forView(
           startSeconds: 0, endSeconds: 1, pixels: 100000)!;
       expect(r.buckets, lessThanOrEqualTo(maxPeakBuckets));
+    });
+
+    test('a two-hour clip at fit zoom is decoded in small contiguous sections', () {
+      final view = CutWaveView(0, 7200, 7200 / 1200, 7200);
+      var end = 0.0;
+      var totalColumns = 0;
+      for (final key in view.tiles) {
+        final (a, b, columns) = view.window(key);
+        expect(a, closeTo(end, .000001));
+        expect(b - a, lessThan(180));
+        totalColumns += columns;
+        end = b;
+      }
+      expect(end, 7200);
+      expect(totalColumns, greaterThanOrEqualTo(1200));
+      expect(view.tiles.length, lessThan(100));
     });
   });
 
@@ -129,6 +145,52 @@ void main() {
     expect(started, [0, 49]);
   });
 
+  testWidgets('the Cut build follows decoded tiles in order and rises at the edge', (tester) async {
+    final cache = CutWaveforms(vsync: tester);
+    addTearDown(cache.dispose);
+    final view = CutWaveView(0, .512, .001, .512);
+    final reads = <Completer<BridgeAudioPeaks>>[];
+    cache.want('audio', 'source', view, (start, end, buckets) {
+      final read = Completer<BridgeAudioPeaks>();
+      reads.add(read);
+      return read.future;
+    });
+    cache.keep({'audio'});
+    final wave = peaks(start: 0, end: 1, bands: 1, values: loud(256));
+    _RecordingCanvas paint() {
+      final canvas = _RecordingCanvas();
+      cache.paint(canvas, 'audio', const Rect.fromLTWH(0, 0, 512, 40),
+          0, 512, .001, 0, 0, const Color(0xffffffff));
+      return canvas;
+    }
+
+    reads[1].complete(wave);
+    await tester.pump(Duration.zero);
+    await tester.pump();
+    expect(paint().paths, 0);
+    reads[0].complete(wave);
+    await tester.pump(Duration.zero);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    final edge = paint().masks.single;
+    expect(edge.contains(const Offset(63, 35)), isTrue);
+    expect(edge.contains(const Offset(63, 5)), isFalse);
+    expect(edge.contains(const Offset(150, 35)), isFalse);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(paint().paths, 4);
+    expect(tester.hasRunningAnimations, isFalse);
+    reads[2].complete(wave);
+    await tester.pump(Duration.zero);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 15));
+    expect(paint().masks, hasLength(1));
+    cache.animate = false;
+    expect(paint().paths, 6);
+    expect(paint().masks, isEmpty);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
   testWidgets('an overview already covers a distant pan while its detail is pending', (tester) async {
     final cache = CutWaveforms();
     addTearDown(cache.dispose);
@@ -148,6 +210,26 @@ void main() {
     expect(canvas.paths, greaterThan(0));
     detail.complete(await read(19, 19.4, 256));
     await tester.pump();
+  });
+
+  testWidgets('moving the Cut viewport exposes cached audio during a build', (tester) async {
+    final cache = CutWaveforms(vsync: tester);
+    addTearDown(cache.dispose);
+    Future<BridgeAudioPeaks> read(double a, double b, int n) async =>
+        peaks(start: a, end: b, bands: 1, values: loud(n));
+    cache.want('audio', 'source', CutWaveView(0, .4, .001, 2), read);
+    cache.keep({'audio'});
+    await tester.pump(Duration.zero);
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isTrue);
+    cache.want('audio', 'source', CutWaveView(.1, .4, .001, 2), read);
+    cache.keep({'audio'});
+    final canvas = _RecordingCanvas();
+    cache.paint(canvas, 'audio', const Rect.fromLTWH(0, 0, 2000, 40),
+        100, 400, .001, 0, 0, const Color(0xffffffff));
+    expect(canvas.paths, greaterThan(0));
+    expect(canvas.masks, isEmpty);
+    expect(tester.hasRunningAnimations, isFalse);
   });
 
   group('what a lane draws', () {
@@ -247,8 +329,8 @@ void main() {
     });
 
     /// The lane is the widest thing on the table and the Audio workspace opens
-    /// ten of them. A line at a time was a draw call a column a band —
-    /// tens of thousands a frame — so a band goes down in one call now, and
+    /// ten of them. A line at a time was a draw call a column a band â€”
+    /// tens of thousands a frame â€” so a band goes down in one call now, and
     /// the wave it draws is the wave it always drew.
     test('a band is drawn in one call, however many columns it has', () {
       final canvas = _RecordingCanvas();
@@ -311,6 +393,10 @@ class _Stroke {
 
 class _RecordingCanvas implements Canvas {
   final List<_Stroke> lines = [];
+  final List<Path> masks = [];
+
+  @override
+  void clipPath(Path path, {bool doAntiAlias = true}) => masks.add(path);
 
   @override
   Rect getLocalClipBounds() => Rect.largest;

@@ -3,12 +3,14 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import 'waveform_frb.dart' show waveMixRetry;
+import 'waveform_reveal.dart';
 
-const _columns = 256;
 const _rate = 48000.0;
+const _overviewLevel = 11;
 
 typedef WaveTileKey = ({int level, int index});
 typedef WaveTileRead = Future<BridgeAudioPeaks> Function(
@@ -16,22 +18,35 @@ typedef WaveTileRead = Future<BridgeAudioPeaks> Function(
 
 double _columnSeconds(int level) => math.pow(2, level) / _rate;
 
+// On a long recording at fit zoom, 256 columns can represent many minutes
+// of decoding before the first paint. Keep reads near eleven source seconds
+// until a tile is just 32 columns wide. The floor bounds jobs per viewport.
+int _tileColumns(int level) => 256 >> (level - _overviewLevel).clamp(0, 3);
+double _tileSpan(int level) => _tileColumns(level) * _columnSeconds(level);
+
 /// Tile coordinates stay fixed on the clip clock when the viewport moves.
 class CutWaveView {
   final double duration;
+  final double start;
+  final double end;
+  final double secondsPerPixel;
   final int level;
   final int first;
   final int last;
 
-  CutWaveView._(this.duration, this.level, this.first, this.last);
+  CutWaveView._(this.duration, this.start, this.end, this.secondsPerPixel,
+      this.level, this.first, this.last);
 
   factory CutWaveView(
       double start, double end, double secondsPerPixel, double duration) {
     final level =
         (math.log(secondsPerPixel * _rate) / math.ln2).floor().clamp(0, 40);
-    final span = _columns * _columnSeconds(level);
+    final span = _tileSpan(level);
     return CutWaveView._(
         duration,
+        start.clamp(0.0, duration),
+        end.clamp(0.0, duration),
+        secondsPerPixel,
         level,
         (start.clamp(0.0, duration) / span).floor(),
         (end.clamp(0.0, duration) / span).ceil() - 1);
@@ -45,9 +60,10 @@ class CutWaveView {
 
   (double, double, int) window(WaveTileKey key) {
     final column = _columnSeconds(key.level);
-    final start = key.index * _columns * column;
-    final end = math.min(duration, start + _columns * column);
-    return (start, end, ((end - start) / column).ceil().clamp(1, _columns));
+    final span = _tileSpan(key.level);
+    final start = key.index * span;
+    final end = math.min(duration, start + span);
+    return (start, end, ((end - start) / column).ceil().clamp(1, _tileColumns(key.level)));
   }
 }
 
@@ -124,7 +140,79 @@ class _ClipTiles {
 typedef _Job = ({String id, _ClipTiles clip, WaveTileKey key});
 typedef _Read = ({CutWaveView view, WaveTileRead fetch, bool retryEmpty});
 
+/// Reads can finish out of order. Give each newly contiguous tile a place
+/// along one sweep, and let its trailing edge finish while the next begins.
+class _ClipBuild {
+  final CutWaveView view;
+  final String row;
+  final starts = <WaveTileKey, double>{};
+  late int next = view.first;
+  late final double pixels = (view.end - view.start) / view.secondsPerPixel;
+  late final double speed = (view.end - view.start) / waveSweepMs(pixels);
+  late final double feather = waveFeather(pixels) * view.secondsPerPixel;
+  double scheduledUntil = 0;
+  double lastFrame = 0;
+
+  _ClipBuild(this.view, this.row);
+
+  bool matches(CutWaveView other) =>
+      view.start == other.start && view.end == other.end &&
+      view.secondsPerPixel == other.secondsPerPixel;
+
+  void advance(_ClipTiles clip, double now) {
+    while (next <= view.last) {
+      final key = (level: view.level, index: next);
+      final tile = clip.ready[key];
+      if (tile == null) break;
+      next++;
+      if (tile.channels.isEmpty) continue;
+      final lo = math.max(view.start, tile.start);
+      final hi = math.min(view.end, tile.end);
+      final begin = math.max(now, scheduledUntil);
+      starts[key] = begin;
+      scheduledUntil = begin + (hi - lo) / speed;
+      lastFrame = scheduledUntil + feather / speed;
+    }
+  }
+}
+
+class _WaveRow extends ChangeNotifier {
+  bool get attached => hasListeners;
+  void repaint() => notifyListeners();
+}
+
 class CutWaveforms extends ChangeNotifier {
+  final _builds = <String, _ClipBuild>{};
+  final _rowTicks = <String, _WaveRow>{};
+  Ticker? _ticker;
+  double _clock = 0;
+  double _epoch = 0;
+  bool _animate = true;
+
+  CutWaveforms({TickerProvider? vsync}) {
+    _ticker = vsync?.createTicker(_tick);
+  }
+
+  Listenable animationFor(String row) => _rowTicks.putIfAbsent(row, _WaveRow.new);
+
+  set animate(bool value) {
+    _animate = value;
+    if (value || _builds.isEmpty) return;
+    _builds.clear();
+    _ticker?.stop();
+    notifyListeners();
+  }
+
+  void _tick(Duration elapsed) {
+    final rows = {for (final b in _builds.values) if (b.lastFrame > _clock) b.row};
+    _clock = _epoch + elapsed.inMicroseconds / 1000;
+    _builds.removeWhere((_, b) => b.next > b.view.last && _clock >= b.lastFrame);
+    if (!_builds.values.any((b) => b.lastFrame > _clock)) _ticker?.stop();
+    for (final row in rows) {
+      _rowTicks[row]?.repaint();
+    }
+  }
+
   final _clips = <String, _ClipTiles>{};
   final _pending = <_Job, _Read>{};
   final _running = <_Job>{};
@@ -140,11 +228,17 @@ class CutWaveforms extends ChangeNotifier {
       _clips[id]?.ready.values.any((tile) => tile.channels.isNotEmpty) ?? false;
 
   void want(String id, Object content, CutWaveView view, WaveTileRead fetch,
-      {bool retryEmpty = false, bool warmOverview = false}) {
+      {String? row, bool retryEmpty = false, bool warmOverview = false}) {
     var clip = _clips[id];
     if (clip == null || clip.content != content) {
+      final newClip = clip == null;
       _forget(id);
       clip = _clips[id] = _ClipTiles(content);
+      if (newClip && _animate && _ticker != null && view.end > view.start) {
+        _builds[id] = _ClipBuild(view, row ?? id);
+      }
+    } else if (_builds[id] case final build? when !build.matches(view)) {
+      _builds.remove(id);
     }
     final keys = view.tiles.toSet();
     _visible[id] = keys;
@@ -163,18 +257,17 @@ class CutWaveforms extends ChangeNotifier {
     // For ordinary clips fill a low-resolution overview in short reads so a
     // jump to another part can immediately reuse its shape. On long media
     // speculate only beside the viewport, with the same bound on each read.
-    const overviewLevel = 11;
-    final span = _columns * _columnSeconds(overviewLevel);
+    final span = _tileSpan(_overviewLevel);
     final count = (view.duration / span).ceil();
     final indices = count <= 32
         ? Iterable<int>.generate(count)
         : [
-            (view.first * _columns * _columnSeconds(view.level) / span).floor() - 1,
-            ((view.last + 1) * _columns * _columnSeconds(view.level) / span).ceil(),
+            (view.first * _tileSpan(view.level) / span).floor() - 1,
+            ((view.last + 1) * _tileSpan(view.level) / span).ceil(),
           ];
     final wanted = <WaveTileKey>{
       for (final index in indices)
-        if (index >= 0 && index < count) (level: overviewLevel, index: index),
+        if (index >= 0 && index < count) (level: _overviewLevel, index: index),
     };
     _ahead.removeWhere((job, _) => job.id == id && !wanted.contains(job.key));
     for (final key in wanted) {
@@ -188,6 +281,9 @@ class CutWaveforms extends ChangeNotifier {
   }
 
   void keep(Set<String> visible) {
+    _builds.removeWhere((id, _) => !visible.contains(id));
+    _rowTicks.removeWhere((_, row) => !row.attached);
+    if (_builds.isEmpty) _ticker?.stop();
     _visible.removeWhere((id, _) => !visible.contains(id));
     _ahead.removeWhere((job, _) => !visible.contains(job.id));
     _pending.removeWhere((job, _) => !visible.contains(job.id));
@@ -198,6 +294,7 @@ class CutWaveforms extends ChangeNotifier {
   }
 
   void _forget(String id) {
+    _builds.remove(id);
     _clips.remove(id);
     _ahead.removeWhere((job, _) => job.id == id);
     _pending.removeWhere((job, _) => job.id == id);
@@ -253,21 +350,34 @@ class CutWaveforms extends ChangeNotifier {
         return;
       }
       _retries.remove(job);
-      if (_warming == job && read.view.duration <= 32 * _columns * _columnSeconds(11)) {
+      if (_warming == job && read.view.duration <= 32 * _tileSpan(_overviewLevel)) {
         job.clip.overview.add(job.key);
       }
       job.clip.ready[job.key] =
           CutWaveTile(start, end, data, samples: job.key.level == 0);
       _lru.add(job);
       _trim();
+      final build = _builds[job.id];
+      if (build != null && job.key.level == build.view.level) {
+        build.advance(job.clip, _clock);
+        if (build.next > build.view.last && build.lastFrame <= _clock) {
+          _builds.remove(job.id);
+        } else if (build.lastFrame > _clock && !_ticker!.isActive) {
+          _epoch = _clock;
+          _ticker!.start();
+        }
+      }
       final visible = _visible[job.id];
       if (visible != null && visible.any((key) {
-        final span = _columns * _columnSeconds(key.level);
+        final span = _tileSpan(key.level);
         return start < (key.index + 1) * span && end > key.index * span;
       })) {
         notifyListeners();
       }
     } catch (_) {
+      if (identical(_clips[job.id], job.clip) && _builds.remove(job.id) != null) {
+        notifyListeners();
+      }
       // A relink or a later viewport request can retry a failed read.
     } finally {
       _running.remove(job);
@@ -293,6 +403,7 @@ class CutWaveforms extends ChangeNotifier {
         .where((e) => e.value.end > start && e.value.start < end)
         .toList();
     final wanted = _visible[id];
+    final build = _builds[id];
     visible.sort((a, b) {
       final exactA = wanted?.contains(a.key) ?? false;
       final exactB = wanted?.contains(b.key) ?? false;
@@ -306,6 +417,8 @@ class CutWaveforms extends ChangeNotifier {
     for (final entry in visible) {
       final tile = entry.value;
       if (tile.channels.isEmpty) continue;
+      final begin = build?.starts[entry.key];
+      if (build != null && (begin == null || begin > _clock)) continue;
       final remaining = <(double, double)>[];
       for (final (lo, hi) in gaps) {
         final a = math.max(lo, tile.start);
@@ -324,7 +437,16 @@ class CutWaveforms extends ChangeNotifier {
         for (var c = 0; c < tile.channels.length; c++) {
           final top = box.top + (separate ? c * h : 0);
           canvas.save();
-          canvas.clipRect(Rect.fromLTRB(x(a), top, x(b), top + h));
+          final area = Rect.fromLTRB(x(a), top, x(b), top + h);
+          canvas.clipRect(area);
+          if (build != null) {
+            final head = math.max(tile.start, build.view.start) +
+                (_clock - begin!) * build.speed;
+            if (!clipWavefront(canvas, area, x(head), build.feather / secondsPerPixel)) {
+              canvas.restore();
+              continue;
+            }
+          }
           canvas.translate(x(tile.start), top + h / 2);
           canvas.scale(
               (tile.end - tile.start) / secondsPerPixel, gain * h * 0.47);
@@ -351,6 +473,12 @@ class CutWaveforms extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _ticker?.dispose();
+    _builds.clear();
+    for (final row in _rowTicks.values) {
+      row.dispose();
+    }
+    _rowTicks.clear();
     for (final timer in _timers.values) {
       timer.cancel();
     }

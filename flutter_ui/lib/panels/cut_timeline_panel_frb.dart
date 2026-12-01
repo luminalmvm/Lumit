@@ -95,6 +95,7 @@ import 'cut_timeline_tracks.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
 import 'cut_track_mix.dart';
 import 'cut_waveforms.dart';
+import 'waveform_reveal.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, keysOf, rationalSeconds;
@@ -322,7 +323,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final _thumbQueue = <String, Future<void> Function()>{};
   final _readingThumbs = <String>{};
   Set<String> _wantedThumbs = {};
-  final CutWaveforms _clipWaveforms = CutWaveforms();
+  late final CutWaveforms _clipWaveforms = CutWaveforms(vsync: this);
+  bool _waveMotion = false;
   final ValueNotifier<int> _pictures = ValueNotifier<int>(0);
   bool _refreshQueued = false;
 
@@ -387,6 +389,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _hLane.addListener(_queueRefresh);
     _vLane.addListener(_queueRefresh);
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    _ui!.playing.addListener(_syncWaveMotion);
     _cacheRevision = Listenable.merge([_ui!.frameArrived, _ui!.cacheChanged]);
     _ui!.cutLinked.addListener(_onToolChanged);
     _ui!.workspace.addListener(_onToolChanged);
@@ -402,6 +405,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _waveMotion = waveRevealEnabled(context);
+    _syncWaveMotion();
+  }
+
+  void _syncWaveMotion() {
+    _clipWaveforms.animate = _waveMotion && !(_ui?.playing.value ?? false);
+  }
+
+  @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
@@ -414,6 +428,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui?.cutPickRequest.removeListener(_onPickRequest);
     _ui?.multicam.divided.removeListener(_onAngleCut);
     _ui?.playheadFrame.removeListener(_edgeFollow);
+    _ui?.playing.removeListener(_syncWaveMotion);
     // After the frame: letting go of the clip tells Effect controls, which
     // must not be told to rebuild while the tree is being taken down.
     final ui = _ui;
@@ -1601,6 +1616,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             clip: clip.id, startSeconds: origin + start, endSeconds: origin + end,
             buckets: buckets, multiwave: false, stereo: true,
           ),
+          row: track.id,
           warmOverview: true,
         );
       }
@@ -4963,7 +4979,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         full: colours.full,
                                       ),
                                       radius: clipRadius(t),
-                                      repaint: repaint,
+                                      repaint: Listenable.merge([
+                                        repaint, _clipWaveforms.animationFor(_tracks[i].id),
+                                      ]),
                                     ),
                                   ),
                                 ),
