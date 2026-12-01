@@ -657,31 +657,31 @@
    "glyphs": [
     {
      "name": "Folder",
-     "body": "<path d=\"M2 4h5l1 1h6v8H2z\"/>"
+     "body": "<path d=\"M2.5 5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z\"/>"
     },
     {
      "name": "New folder",
-     "body": "<path d=\"M2 4h5l1 1h6v8H2z\"/><path d=\"M8 7v4M6 9h4\"/>"
+     "body": "<path d=\"M2.5 5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z\"/><path d=\"M8 7.25v3.5M6.25 9h3.5\"/>"
     },
     {
      "name": "Composition",
-     "body": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\"/><path d=\"M2 6h12\"/>"
+     "body": "<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"10\"/><path d=\"M2.5 6h11\"/>"
     },
     {
      "name": "New composition",
-     "body": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\"/><path d=\"M8 6v4M6 8h4\"/>"
+     "body": "<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"10\"/><path d=\"M8 6v4M6 8h4\"/>"
     },
     {
      "name": "Footage",
-     "body": "<rect x=\"2\" y=\"4\" width=\"12\" height=\"8\"/><path d=\"M5 4v8M11 4v8\"/>"
+     "body": "<rect x=\"2.5\" y=\"4\" width=\"11\" height=\"8\"/><path d=\"M5.5 4v8M10.5 4v8\"/>"
     },
     {
      "name": "Still",
-     "body": "<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"10\"/><path d=\"M2.5 11l3-3 2 2 3-4 3 4\"/><circle cx=\"11\" cy=\"6\" r=\"1\" fill=\"currentColor\"/>"
+     "body": "<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"10\"/><path d=\"M2.5 11l3.5-3.5 2.5 2.5 2-2 3 3\"/><circle cx=\"10.5\" cy=\"6\" r=\"1\" fill=\"currentColor\" stroke=\"none\"/>"
     },
     {
      "name": "Sequence",
-     "body": "<rect x=\"2\" y=\"4\" width=\"12\" height=\"8\"/><path d=\"M5 4v8M11 4v8M2 7h3M11 7h3M2 9h3M11 9h3\"/>"
+     "body": "<rect x=\"2.5\" y=\"4\" width=\"11\" height=\"8\"/><path d=\"M5.5 4v8M10.5 4v8M2.5 8h3M10.5 8h3\"/>"
     },
     {
      "name": "Audio file",
@@ -765,7 +765,7 @@
     },
     {
      "name": "Settings",
-     "body": "<circle cx=\"8\" cy=\"8\" r=\"4.2\"/><circle cx=\"8\" cy=\"8\" r=\"1.6\"/><path d=\"M8 3.8V1.6M12 6.7l2-.65M10.47 11.4l1.23 1.7M5.53 11.4l-1.23 1.7M4 6.7l-2-.65\" stroke-width=\"3\" stroke-linecap=\"butt\"/>"
+     "body": "<path d=\"M6.5 4 6.9 2.1H9.1L9.5 4 10.7 4.7 12.5 4.1 13.7 6 12.3 7.3V8.7L13.7 10 12.5 11.9 10.7 11.3 9.5 12 9.1 13.9H6.9L6.5 12 5.3 11.3 3.5 11.9 2.3 10 3.7 8.7V7.3L2.3 6 3.5 4.1 5.3 4.7z\"/><circle cx=\"8\" cy=\"8\" r=\"1.75\"/>"
     },
     {
      "name": "Undo",
