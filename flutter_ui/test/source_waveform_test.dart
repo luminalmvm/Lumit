@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/source_waveform.dart';
 import 'package:lumit_flutter/panels/cut_color_strip.dart';
@@ -74,6 +75,42 @@ void main() {
     await tester.pump();
     expect(reads, [(0, false)]);
     expect(views.hasSound('clip'), isTrue);
+    views.dispose();
+  });
+
+  testWidgets(
+      'the same signal rasterizes identically at a distant timeline position',
+      (tester) async {
+    const width = 256;
+    final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    views.want('clip', 'track', 'file', (t) => t, 0, 1, .004,
+        (p, s) async => page(p, s));
+    views.keep({'clip'});
+    await tester.pump();
+    Future<Uint8List?> raster(double origin) => tester.runAsync(() async {
+          final r = PictureRecorder();
+          final canvas = Canvas(r)..translate(-origin, 0);
+          views.paint(
+              canvas,
+              'clip',
+              Rect.fromLTWH(origin, 0, width.toDouble(), 64),
+              origin,
+              origin + width,
+              .004,
+              0,
+              0,
+              const Color(0xffffffff));
+          final picture = r.endRecording();
+          final img = await picture.toImage(width, 64);
+          final pixels = await img.toByteData(format: ImageByteFormat.rawRgba);
+          img.dispose();
+          picture.dispose();
+          return pixels!.buffer.asUint8List();
+        });
+    final start = await raster(0);
+    final end = await raster(64000000);
+    expect(start!.any((v) => v != 0), isTrue);
+    expect(listEquals(start, end), isTrue);
     views.dispose();
   });
 

@@ -380,16 +380,27 @@ class SourceWaveViews {
         !store.hasSound(v.source)) {
       return;
     }
+    // Skia's path vertices are floats. At the far end of a long zoomed lane
+    // adjacent columns can round to the same coordinate. Keep the path near
+    // zero and position its picture with an exactly representable origin.
+    final origin = (left / 256).floorToDouble() * 256;
+    final destination = canvas;
+    void draw(Picture picture) {
+      destination.save();
+      destination.translate(origin, 0);
+      destination.drawPicture(picture);
+      destination.restore();
+    }
+
     final geometry =
         (v.source, v.mapping, box, left, right, spp, slip, gainDb, ink);
     final moving = animate && _arrived.keys.any(v.includes);
     if (_pictures[id] case final cached?
         when !moving && cached.$1 == geometry) {
-      canvas.drawPicture(cached.$2);
+      draw(cached.$2);
       return;
     }
     final recorder = PictureRecorder();
-    final destination = canvas;
     canvas = Canvas(recorder);
     final now = _clock.elapsedMicroseconds / 1000;
     final gain = math.pow(10, gainDb / 80).toDouble();
@@ -443,7 +454,7 @@ class SourceWaveViews {
         double y(double val) =>
             top + h * (.86 + growth * (-.36 - .47 * display(val) * gain));
         final rms = math.sqrt(e.squares / e.count);
-        final mid = (l + r) * .5;
+        final mid = ((l - origin) + (r - origin)) * .5;
         final peak = y(e.high), floor = y(e.low);
         outlines[c].add(Offset(mid, peak));
         bottoms[c].add(Offset(mid, floor));
@@ -456,7 +467,8 @@ class SourceWaveViews {
       close(c);
     }
     canvas.save();
-    canvas.clipRect(Rect.fromLTRB(left, box.top, right, box.bottom));
+    canvas.clipRect(
+        Rect.fromLTRB(left - origin, box.top, right - origin, box.bottom));
     canvas.drawPath(outer, Paint()..color = ink.withValues(alpha: ink.a * .58));
     canvas.drawPath(inner, Paint()..color = ink);
     // The same perimeter remains visible when the envelope narrows to a single sample.
@@ -468,7 +480,7 @@ class SourceWaveViews {
           ..strokeWidth = .7);
     canvas.restore();
     final picture = recorder.endRecording();
-    destination.drawPicture(picture);
+    draw(picture);
     _pictures.remove(id)?.$2.dispose();
     if (moving) {
       picture.dispose();
