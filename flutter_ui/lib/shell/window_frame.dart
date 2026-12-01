@@ -469,12 +469,6 @@ enum _Mark {
             LumitIcons.windowRestore,
             LumitIcons.close,
           ],
-        ThemeShape.desk => const [
-            LumitIcons.windowMinimiseSquare,
-            LumitIcons.windowMaximiseSquare,
-            LumitIcons.windowRestoreSquare,
-            LumitIcons.windowCloseSquare,
-          ],
         ThemeShape.lantern => const [
             LumitIcons.windowMinimiseRound,
             LumitIcons.windowMaximiseRound,

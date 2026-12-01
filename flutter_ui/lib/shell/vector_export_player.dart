@@ -482,7 +482,6 @@ extension _PlayerColumn on _VectorWindowState {
           onPressed: () => _setGround(
               _Ground.values[(_ground.index + 1) % _Ground.values.length]),
           tip: rows.firstWhere((r) => r.$1 == _ground).$2,
-          keyed: false,
         ),
       ),
     );

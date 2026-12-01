@@ -864,16 +864,13 @@ class _DragValueFieldState extends State<DragValueField>
             // under the pointer, because then it would stop being a recess
             // (§2.1). Hover and scrub speak through the edge instead.
             color: widget.bare ? null : widget.fill ?? t.surface0,
-            borderRadius: widget.bare
-                ? BorderRadius.circular(t.tokens.wellRadius)
-                : wellCorners(t),
+            borderRadius: BorderRadius.circular(t.tokens.wellRadius),
             border: widget.bare
                 ? Border.all(
                     color: _refused ? t.error : const Color(0x00000000),
                     width: 1)
-                : wellBorder(
-                    t,
-                    _refused
+                : Border.all(
+                    color: _refused
                         ? t.error
                         : _dragging
                             ? t.accent
@@ -882,7 +879,6 @@ class _DragValueFieldState extends State<DragValueField>
                                 : _hover
                                     ? t.hairlineStrong
                                     : t.hairline,
-                    lit: _refused || _dragging || _focused || _hover,
                   ),
           ), widget.bare
               ? PartStyle.none

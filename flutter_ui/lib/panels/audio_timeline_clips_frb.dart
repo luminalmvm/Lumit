@@ -869,7 +869,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
               alpha: picked ? clipFillSelectedAlpha : clipFillAlpha),
           border: Border.all(
               color: picked
-                  ? (t.shape == ThemeShape.desk ? t.accent : t.textPrimary)
+                  ? t.textPrimary
                   : t.surface0),
           borderRadius: BorderRadius.circular(clipRadius(t)),
         ),
@@ -878,7 +878,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         foregroundDecoration: BoxDecoration(
           border: Border.all(
               color: picked
-                  ? (t.shape == ThemeShape.desk ? t.accent : t.textPrimary)
+                  ? t.textPrimary
                   : t.surface0),
           borderRadius: BorderRadius.circular(clipRadius(t)),
         ),

@@ -8,14 +8,11 @@ Color _rgb(int r, int g, int b) => Color.fromARGB(0xff, r, g, b);
 
 enum ThemeMode2 { dark, light }
 
-/// The three arrangements the chrome can be laid out in. A shape names an
+/// The two arrangements the chrome can be laid out in. A shape names an
 /// arrangement; a scheme names a palette, and the two are chosen apart.
 enum ThemeShape {
   /// Panels meeting flush, hairlines between them: the default.
   studio,
-
-  /// The same flush panels on a four-pixel module, with lowercase labels.
-  desk,
 
   /// Panes as cards standing in a room, with a gap and a shadow round each.
   lantern,
@@ -214,17 +211,16 @@ class ShapeTokens {
   final double pillInset;
 
   /// The face for words, and the face for text that is machine output (a
-  /// path, an expression, the boot log). Desk sets one face for everything
-  /// and keeps its mono cut for the machine's text only.
+  /// path, an expression, the boot log). A style file can set either.
   final String sansFamily;
   final String monoFamily;
 
-  /// Whether numbers stand in the sans with tabular figures, the way Desk
-  /// sets timecode and values, rather than in the mono face.
+  /// Whether numbers stand in the sans with tabular figures rather than
+  /// in the mono face. Only a style file turns it on.
   final bool tabularNumbers;
 
   /// The kicker's tracking in logical pixels: 1.08 for Lantern's caps label
-  /// (+0.12em), 0.36 for Desk's lowercase one (+0.04em), 0.2 for Studio's.
+  /// (+0.12em), 0.2 for Studio's.
   final double kickerTracking;
 
   /// Whether a container label is set in the mono face, the way Lantern's
@@ -302,32 +298,6 @@ class ShapeTokens {
     kickerTracking: 0.2,
   );
 
-  static const desk = ShapeTokens(
-    // Square everywhere: an instrument's plates and wells have no radius,
-    // and the panels sit as plates in a 4px chassis of the ground.
-    controlRadius: 0,
-    floatRadius: 0,
-    cardRadius: 0,
-    cardPadding: 0,
-    tileGap: 4.0,
-    windowInset: 4.0,
-    cardShadow: [],
-    labelCase: LabelCase.lower,
-    titleCentred: false,
-    headerDot: false,
-    strokeWeight: 1.25,
-    sectionRadius: 0,
-    actionRadius: 0,
-    wellRadius: 0,
-    contentRadius: 0,
-    roomed: false,
-    pillInset: 0,
-    sansFamily: 'IBM Plex Sans',
-    monoFamily: 'IBM Plex Mono',
-    tabularNumbers: true,
-    kickerTracking: 0.36,
-  );
-
   static const lantern = ShapeTokens(
     controlRadius: 7,
     floatRadius: 12,
@@ -364,7 +334,6 @@ class ShapeTokens {
 
   static ShapeTokens of(ThemeShape shape) => switch (shape) {
         ThemeShape.studio => studio,
-        ThemeShape.desk => desk,
         ThemeShape.lantern => lantern,
       };
 }
@@ -443,7 +412,7 @@ class DensityTokens {
 
   final double scrollbar;
 
-  /// The top line's height: the menu bar under Studio and Desk, the room's
+  /// The top line's height: the menu bar under Studio, the room's
   /// own band under Lantern.
   final double menuBar;
 
@@ -513,42 +482,6 @@ class DensityTokens {
 
   static DensityTokens of(bool isCompact) => isCompact ? compact : regular;
 
-  /// Desk's module: every row a multiple of four
-  /// (docs/design-alt/15-DESIGN-DESK.md §7.1).
-  static const deskRegular = DensityTokens(
-    laneRow: 24,
-    secondaryRow: 20,
-    timelineChromeRow: 24,
-    timelineHeaderRow: 24,
-    timelineChromeControl: 20,
-    inRowPicker: 16,
-    dropdownFace: 20,
-    propertyRow: 28,
-    headerStrip: 24,
-    cacheBar: 4,
-    navigatorBand: 16,
-    scrollbar: 8,
-    menuBar: 28,
-  );
-
-  /// Desk compact: the row and the property row each drop one module, and
-  /// nothing else moves.
-  static const deskCompact = DensityTokens(
-    laneRow: 20,
-    secondaryRow: 20,
-    timelineChromeRow: 24,
-    timelineHeaderRow: 24,
-    timelineChromeControl: 20,
-    inRowPicker: 16,
-    dropdownFace: 20,
-    propertyRow: 24,
-    headerStrip: 24,
-    cacheBar: 4,
-    navigatorBand: 16,
-    scrollbar: 8,
-    menuBar: 28,
-  );
-
   /// Lantern's rows: the surveyed set with a 28 row pitch (26 drawn and a 2px
   /// gap) and a 36 card title line. The band is 40 rather than the 44 the
   /// document draws (docs/design-alt/15-DESIGN-LANTERN.md 12B.2), so the band
@@ -588,7 +521,6 @@ class DensityTokens {
   static DensityTokens forShape(ThemeShape shape, bool isCompact) =>
       switch (shape) {
         ThemeShape.studio => of(isCompact),
-        ThemeShape.desk => isCompact ? deskCompact : deskRegular,
         ThemeShape.lantern => isCompact ? lanternCompact : lanternRegular,
       };
 }
@@ -785,8 +717,8 @@ class LumitTheme {
   final Color scrim;
 
   /// The ground panes stand on when the shape is roomed: the night room
-  /// unless the Room setting or a custom theme says otherwise. Studio and
-  /// Desk never draw it.
+  /// unless the Room setting or a custom theme says otherwise. Studio never
+  /// draws it.
   final Color room;
 
   /// The three Timeline tokens default from the mode rather than being spelled
@@ -2183,8 +2115,7 @@ class LumitTheme {
         ),
       );
 
-  /// Grey room, the lighter of Desk's two rooms
-  /// (docs/design-alt/15-DESIGN-DESK.md 2 and 3). One signal colour does the
+  /// Grey room, the lighter of the two grey rooms. One signal colour does the
   /// accent's job and the animated one: the document dissolves amber into it.
   /// The curve hues are the layer family read at the same lightness.
   factory LumitTheme.greyRoom() => LumitTheme(
@@ -2224,7 +2155,7 @@ class LumitTheme {
         ),
       );
 
-  /// Graphite, the darker of Desk's two rooms. The same ramp as the grey room
+  /// Graphite, the darker of the two grey rooms. The same ramp as the grey room
   /// at the other lightness, and the same one signal.
   factory LumitTheme.graphite() => LumitTheme(
         mode: ThemeMode2.dark,
@@ -2285,12 +2216,12 @@ class LumitTheme {
   ];
 
   /// Tabular figures in the sans under every shape, so a number set in it
-  /// keeps its width as it changes, and not only under Desk.
+  /// keeps its width as it changes.
   List<FontFeature> get _figures => const [FontFeature.tabularFigures()];
 
   /// The same for the two mono styles. Paper Mono draws a plain zero unless
   /// it is asked for the slashed one, and a frame readout of "F0" must not
-  /// read as "FO". Desk's Plex keeps its own dotted zero.
+  /// read as "FO".
   List<FontFeature>? get _monoFigures => tokens.tabularNumbers
       ? _figures
       : const [FontFeature.slashedZero()];
@@ -2335,7 +2266,7 @@ class LumitTheme {
   ///
   /// In plain terms, a kicker is the small quiet word above a thing that says
   /// what the thing is. The shape says how it is set: Lantern in tracked mono
-  /// capitals, Studio and Desk in the sans, so the mono is for numbers there.
+  /// capitals, Studio in the sans, so the mono is for numbers there.
   /// Everything the application names still reads apart from everything the
   /// user names, which is body size and bright.
   ///

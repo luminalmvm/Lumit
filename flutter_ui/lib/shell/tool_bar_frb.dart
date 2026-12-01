@@ -80,7 +80,6 @@ const double toolRailWidth = 44;
 
 double toolBarHeightFor(ThemeShape shape) => switch (shape) {
       ThemeShape.studio => toolBarHeight,
-      ThemeShape.desk => 32,
       ThemeShape.lantern => 44,
     };
 
@@ -173,11 +172,7 @@ class LumitToolBarFrb extends StatelessWidget {
       child: Container(
       height: toolBarHeightFor(t.shape),
       decoration: BoxDecoration(
-        color: pills
-            ? t.room
-            : t.shape == ThemeShape.desk
-                ? t.surface1
-                : t.surface2,
+        color: pills ? t.room : t.surface2,
         border: pills ? null : Border(bottom: BorderSide(color: t.hairline)),
       ),
       child: ListenableBuilder(
@@ -471,11 +466,7 @@ class LumitToolRailFrb extends StatelessWidget {
       child: Container(
       width: toolRailWidth,
       decoration: BoxDecoration(
-        color: pills
-            ? t.room
-            : t.shape == ThemeShape.desk
-                ? t.surface1
-                : t.surface2,
+        color: pills ? t.room : t.surface2,
         border: pills ? null : Border(right: BorderSide(color: t.hairline)),
       ),
       padding: EdgeInsets.symmetric(vertical: t.tokens.windowInset),
@@ -499,8 +490,7 @@ class LumitToolRailFrb extends StatelessWidget {
                       axis: Axis.vertical,
                       markKey: const ValueKey('tool-bar-overflow'),
                       markWidth: _toolButtonWidth,
-                      markHeight:
-                          t.shape == ThemeShape.desk ? toolRailWidth : 36,
+                      markHeight: 36,
                       items: [
                         for (final group in toolBarOrder)
                           _foldedTool(t, group, ui.tools,
@@ -1329,7 +1319,6 @@ class _Slide extends ChangeNotifier {
   final Map<ToolGroup, GlobalKey> _cells = {};
 
   ToolGroup? active;
-  ToolGroup? _prev;
   ThemeShape shape = ThemeShape.studio;
   bool rail = false;
   double disc = 26;
@@ -1349,12 +1338,6 @@ class _Slide extends ChangeNotifier {
     final box = key.currentContext?.findRenderObject();
     return box is RenderBox && box.attached && box.hasSize ? box : null;
   }
-
-  bool get fades => shape == ThemeShape.desk;
-
-  double get shown => fades && controller.value < 1
-      ? _spec.curve.transform(controller.value)
-      : 1;
 
   Rect? _target(ToolGroup? group) {
     final strip = _box(stripKey);
@@ -1379,7 +1362,7 @@ class _Slide extends ChangeNotifier {
     final from = _from;
     final v = controller.value;
     if (to == null) return from;
-    if (fades || from == null || v >= 1) return to;
+    if (from == null || v >= 1) return to;
     final behind = _spec.curve.transform(v);
     final ahead = lead.transform(v);
     final onward = rail ? to.top >= from.top : to.left >= from.left;
@@ -1403,14 +1386,9 @@ class _Slide extends ChangeNotifier {
       ? Rect.fromLTWH(tray.left, tray.top, disc, disc)
       : tray;
 
-  Rect? faded() => !fades || controller.value >= 1 || _prev == null
-      ? null
-      : _target(_prev) ?? _from;
-
   void moveTo(ToolGroup group) {
     if (group == active) return;
     _from = tray();
-    _prev = active;
     active = group;
     if (_from != null) controller.forward(from: 0);
   }
@@ -1418,7 +1396,6 @@ class _Slide extends ChangeNotifier {
   void follow() {
     if (controller.isAnimating) return;
     _from = null;
-    _prev = null;
     controller.forward(from: 0);
   }
 
@@ -1426,36 +1403,27 @@ class _Slide extends ChangeNotifier {
     final box = context.findRenderObject();
     final strip = _box(stripKey);
     final tray = strip == null ? null : this.tray();
-    final old = strip == null ? null : faded();
     final clear = colour.withValues(alpha: 0);
     final length = rail ? bounds.height : bounds.width;
     var lo = 0.0;
     var hi = 0.0;
-    var lit = colour;
-    if (strip != null && box is RenderBox && box.attached) {
+    if (tray != null && box is RenderBox && box.attached) {
       final at = box.localToGlobal(Offset.zero, ancestor: strip);
-      for (final (rect, weight) in [
-        if (tray != null) (ink(tray), shown),
-        if (old != null) (old, 1 - shown),
-      ]) {
-        final covered = rect.shift(-at);
-        lo = ((rail ? covered.top : covered.left) / length)
-            .clamp(0.0, 1.0)
-            .toDouble();
-        hi = ((rail ? covered.bottom : covered.right) / length)
-            .clamp(0.0, 1.0)
-            .toDouble();
-        if (hi > lo) {
-          lit = colour.withValues(alpha: colour.a * weight);
-          break;
-        }
-      }
+      final covered = ink(tray).shift(-at);
+      lo = ((rail ? covered.top : covered.left) / length)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      hi = ((rail ? covered.bottom : covered.right) / length)
+          .clamp(0.0, 1.0)
+          .toDouble();
     }
     final none = hi <= lo;
     return LinearGradient(
       begin: rail ? Alignment.topCenter : Alignment.centerLeft,
       end: rail ? Alignment.bottomCenter : Alignment.centerRight,
-      colors: none ? [clear, clear] : [clear, clear, lit, lit, clear, clear],
+      colors: none
+          ? [clear, clear]
+          : [clear, clear, colour, colour, clear, clear],
       stops: none ? null : [0, lo, lo, hi, hi, 1],
     ).createShader(bounds);
   }
@@ -1484,16 +1452,6 @@ class _TrayPainter extends CustomPainter {
               tray, Radius.circular(t.tokens.actionRadius)),
           Paint()..color = t.accent.withValues(alpha: 0.16),
         );
-      case ThemeShape.desk:
-        void rule(Rect at, double weight) => canvas.drawRect(
-              slide.rail
-                  ? Rect.fromLTWH(at.left, at.top, 2, at.height)
-                  : Rect.fromLTWH(at.left, at.top, at.width, 2),
-              Paint()..color = t.accent.withValues(alpha: t.accent.a * weight),
-            );
-        rule(tray, slide.shown);
-        final old = slide.faded();
-        if (old != null) rule(old, 1 - slide.shown);
       case ThemeShape.lantern:
         canvas.drawRRect(
           RRect.fromRectAndRadius(tray, Radius.circular(tray.height / 2)),
@@ -1701,7 +1659,6 @@ class _ToolButtonState extends State<_ToolButton> {
     // 15-DESIGN §5's icon states: secondary at rest, primary on hover, muted
     // for a group that cannot be armed. The armed look is the highlight's.
     final filled = t.tokens.roomed;
-    final desk = t.shape == ThemeShape.desk;
     final colour = !enabled
         ? t.textDisabled
         : _hover
@@ -1710,17 +1667,11 @@ class _ToolButtonState extends State<_ToolButton> {
     final ink = filled ? t.surface0 : t.accent;
     final Color? fill = !filled && !active && _hover ? t.surface4 : null;
     final disc = _lanternPill - 2 * t.tokens.pillInset;
-    final decoration = desk
-        ? BoxDecoration(color: fill)
-        : BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-          );
-    final height = !widget.rail
-        ? _toolButtonHeight
-        : desk
-            ? toolRailWidth
-            : 36.0;
+    final decoration = BoxDecoration(
+      color: fill,
+      borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+    );
+    final height = widget.rail ? 36.0 : _toolButtonHeight;
     // Arming a tool is a key press, many times an hour, so the hover light
     // goes at once from the tool armed and the one let go.
     final switched = _wasActive != null && _wasActive != active;
@@ -2006,7 +1957,7 @@ class _WorkspaceStrip extends StatelessWidget {
       key: const ValueKey('workspace-track'),
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: t.shape == ThemeShape.desk ? t.surface2 : t.surface0,
+        color: t.surface0,
         borderRadius: BorderRadius.circular(t.tokens.actionRadius),
         border: Border.all(color: t.hairline),
       ),
@@ -2022,8 +1973,7 @@ class _WorkspaceStrip extends StatelessWidget {
 /// (docs/15 §12A.1, §3.1: the workspace tabs are what "the active tab tick"
 /// means). The word itself stays grey: the tick is the state, so the strip
 /// reads as names with one underlined rather than as one coloured word.
-/// Desk: lowercase words in the body face, the fronted one over a 2px accent
-/// rule, the top line of its mockup. Lantern: the fronted name is the
+/// Lantern: the fronted name is the
 /// accent-filled capsule of a segmented pill, and there is no tick to draw
 /// under a fill.
 ///
@@ -2093,25 +2043,6 @@ class _StripEntry extends StatelessWidget {
                       : t.textMuted,
                 ),
               ),
-            ),
-          ),
-        ),
-      ThemeShape.desk => HouseButton(
-          frameless: true,
-          padding: const EdgeInsets.fromLTRB(9, 2, 9, 0),
-          onPressed: onPressed,
-          // The rule is painted over the foot of the padding, so it takes no
-          // room of its own and the fronted word stays level with the rest.
-          child: Container(
-            padding: const EdgeInsets.only(bottom: 4),
-            foregroundDecoration: active
-                ? BoxDecoration(
-                    border: Border(
-                        bottom: BorderSide(color: t.accent, width: 2)))
-                : null,
-            child: _name(
-              t.kickerCase(label),
-              t.body.copyWith(color: active ? t.textPrimary : t.textMuted),
             ),
           ),
         ),

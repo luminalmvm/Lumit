@@ -350,10 +350,6 @@ class PlayheadKeyedField extends StatelessWidget {
       );
 }
 
-String stopwatchGlyph(LumitTheme t) => t.shape == ThemeShape.desk
-    ? LumitIcons.stopwatch
-    : LumitIcons.stopwatchRound;
-
 abstract interface class RowKeys {
   bool get animated;
   bool hasKeyAt(int frame);
@@ -547,7 +543,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
         // The one place the stopwatch has colour of its own: `animated` says
         // the property is keyed (§3.1's closed job list), never the accent,
         // which the redesign spends on the filled action and the playhead.
-        child: LumitIcon(stopwatchGlyph(t),
+        child: LumitIcon(LumitIcons.stopwatchRound,
             size: iconSize, colour: _animated ? t.animated : t.textMuted),
         onPressed: () {
           if (onExpression != null && HardwareKeyboard.instance.isAltPressed) {
@@ -865,7 +861,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
             message: _animated ? l10n.tipStopAnimating : l10n.tipAnimate,
             child: button(
               keyName: 'kf-stopwatch-$rowKey',
-              child: LumitIcon(stopwatchGlyph(t),
+              child: LumitIcon(LumitIcons.stopwatchRound,
                   size: iconSize,
                   colour: _animated ? t.animated : t.textMuted),
               onPressed: () => _toggleAnimated(playhead.value),

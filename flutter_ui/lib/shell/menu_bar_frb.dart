@@ -689,8 +689,8 @@ class LumitMenuBarFrb extends StatelessWidget {
         ],
       ),
     );
-    // Lantern's band stands in the room with no hairline; Desk's top line is
-    // on its own surface, the mockup's; Studio keeps its band of chrome.
+    // Lantern's band stands in the room with no hairline; Studio keeps its
+    // band of chrome.
     final roomed = t.tokens.roomed;
     final onRail = ui.workspace.interface.toolBarPositionFor(ui.theme.shape) ==
         ToolBarPosition.left;
@@ -706,11 +706,7 @@ class LumitMenuBarFrb extends StatelessWidget {
       // The same hairline the toolbar draws under itself, so the two bars read
       // as two bands of chrome rather than one 52px slab of surface2.
       decoration: BoxDecoration(
-        color: roomed
-            ? t.room
-            : t.shape == ThemeShape.desk
-                ? t.surface1
-                : t.surface2,
+        color: roomed ? t.room : t.surface2,
         border: roomed ? null : Border(bottom: BorderSide(color: t.hairline)),
       ),
       // With the tools on the rail this line also carries the tool options
@@ -3739,11 +3735,7 @@ class _MenuButtonState extends State<_MenuButton> {
         frameless: true,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         onPressed: () => _open(context),
-        // Desk's top line reads its menus as lowercase words a size up from
-        // the body, its mockup's; the other shapes keep the sentence-case word.
         child: switch (t.shape) {
-          ThemeShape.desk =>
-            Text(t.kickerCase(title), style: t.body.copyWith(fontSize: 12)),
           // On the room, so the ink is the room's and not the scheme's.
           ThemeShape.lantern =>
             Text(title, style: t.bodyPrimary.copyWith(color: t.roomInk)),

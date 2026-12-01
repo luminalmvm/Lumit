@@ -516,12 +516,11 @@ class _HouseTextFieldState extends State<HouseTextField>
           ? null
           : dress(BoxDecoration(
               color: widget.fill ?? t.surface0,
-              borderRadius: wellCorners(t),
+              borderRadius: BorderRadius.circular(t.tokens.wellRadius),
               // The accent, as every field: `animated` is the keyed colour,
               // and a well edged in it read as a keyed value.
-              border: wellBorder(
-                  t, _focus.hasFocus ? t.accent : t.hairline,
-                  lit: _focus.hasFocus),
+              border: Border.all(
+                  color: _focus.hasFocus ? t.accent : t.hairline),
             ), partStyle(context, t, 'well',
                 states: {if (_focus.hasFocus) 'focus'})),
       child: _withLeading(

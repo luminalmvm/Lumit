@@ -1,6 +1,6 @@
-// The Timeline under its three shapes: what each one draws differently, as
+// The Timeline under its two shapes: what each one draws differently, as
 // geometry a user could point at. Studio's own numbers are pinned by
-// timeline_alignment_test; this file is for what Desk and Lantern change.
+// timeline_alignment_test; this file is for what Lantern changes.
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +8,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/timeline_zoom_dial.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -59,38 +58,6 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
     }
-
-    testWidgets('Desk turns the zoom on a dial and reads a tick in frames',
-        (tester) async {
-      final p = withComp();
-      final layer = p.comp.addSolidLayer();
-      p.uiState.model.refresh();
-      await mount(tester, p, ThemeShape.desk);
-
-      expect(find.byKey(const ValueKey('tl-zoom-slider')), findsNothing);
-      final dial = find.byKey(const ValueKey('tl-zoom-dial'));
-      expect(dial, findsOneWidget);
-      expect(tester.getSize(dial), const Size.square(TimelineZoomDial.size));
-      final readout =
-          tester.widget<Text>(find.byKey(const ValueKey('tl-zoom-readout')));
-      expect(readout.data, matches(RegExp(r'^1 tick = \d+ f$')),
-          reason: 'the reading says what one ruler tick spans');
-
-      final centre = tester.getCenter(dial);
-      final before = laneBar(tester, layer).width;
-      final gesture = await tester.startGesture(centre + const Offset(-5, 5));
-      await tester.pump();
-      await gesture.moveTo(centre + const Offset(0, -7));
-      await tester.pump();
-      await gesture.moveTo(centre + const Offset(5, 5));
-      await tester.pump();
-      await gesture.up();
-      await tester.pump();
-      expect(laneBar(tester, layer).width, greaterThan(before * 2),
-          reason: 'the bar grew with the zoom the dial wrote');
-      expect(TimelineZoomDial.valueAt(const Offset(-5, 5)), closeTo(0, 0.01));
-      expect(TimelineZoomDial.valueAt(const Offset(5, 5)), closeTo(1, 0.01));
-    });
 
     testWidgets('Lantern draws a minimap that scrolls the lanes',
         (tester) async {

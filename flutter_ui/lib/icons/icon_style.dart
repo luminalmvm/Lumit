@@ -27,7 +27,7 @@ import 'icons.dart' show LumitIcon, glyphOf;
 import 'lumit_icons.dart';
 
 enum IconSet {
-  /// The style's own weight: Desk's 1.25, the others' 1.5.
+  /// The style's own weight, 1.5.
   styleChoice,
 
   regular,

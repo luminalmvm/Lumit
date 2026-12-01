@@ -372,21 +372,17 @@ class _TimeReadoutState extends State<TimeReadout>
                 : _hovered
                     ? t.surface2
                     : null,
-            borderRadius: widget.well
-                ? wellCorners(t)
-                : BorderRadius.circular(t.tokens.wellRadius),
+            borderRadius: BorderRadius.circular(t.tokens.wellRadius),
             border: widget.well
-                ? wellBorder(
-                    t,
-                    _editing
+                ? Border.all(
+                    color: _editing
                         // The one focus ring that is `animated` rather than
                         // `accent`: it means "you are about to change a
                         // value" (§3.1, §6.5).
                         ? t.animated
                         : _hovered
                             ? t.hairlineStrong
-                            : t.hairline,
-                    lit: _editing || _hovered)
+                            : t.hairline)
                 : null,
           ),
           child: inner,

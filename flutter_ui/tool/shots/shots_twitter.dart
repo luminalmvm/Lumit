@@ -147,8 +147,6 @@ Future<void> main() async {
 
   await look(ThemeShape.studio, LumitColorScheme.mallowDark);
   await captureUi('1-studio-edit.png', scale: 2);
-  await look(ThemeShape.desk, LumitColorScheme.vellumLight);
-  await captureUi('2-desk-edit.png', scale: 2);
   await look(ThemeShape.lantern, LumitColorScheme.neonDark);
   await captureUi('3-lantern-edit.png', scale: 2);
   await look(ThemeShape.lantern, LumitColorScheme.canopyLight,
@@ -243,8 +241,6 @@ Future<void> main() async {
 
   await look(ThemeShape.studio, LumitColorScheme.nocturneDark);
   await mixing('5-studio-audio.png');
-  await look(ThemeShape.desk, LumitColorScheme.hearthDark);
-  await mixing('6-desk-audio.png');
   await look(ThemeShape.lantern, LumitColorScheme.tavernDark);
   await mixing('7-lantern-audio.png');
   await look(ThemeShape.lantern, LumitColorScheme.arcaneDark,

@@ -368,10 +368,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settings-shape')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Desk').last);
+      await tester.tap(find.text('Lantern').last);
       await tester.pumpAndSettle();
       expect(p.uiState.scheme, LumitColorScheme.light,
-          reason: 'picking Desk never changes the scheme by itself');
+          reason: 'picking Lantern never changes the scheme by itself');
     });
   }, skip: !engineAvailable);
 

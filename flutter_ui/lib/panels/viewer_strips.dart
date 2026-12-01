@@ -86,9 +86,6 @@ Widget viewerBarMark({
   required String tip,
   String? action,
   Widget? face,
-  // Whether Desk draws it as a round key, as it does the deck's. The ways of
-  // looking stay bare marks, like the pickers among them.
-  bool keyed = true,
 }) =>
     LumitTooltip(
       message: tip,
@@ -98,35 +95,18 @@ Widget viewerBarMark({
         frameless: true,
         padding: EdgeInsets.zero,
         onPressed: onPressed,
-        // The button's own hover fill is hidden behind Desk's round key, so
-        // the key lights itself.
         child: HoverMark(
-          builder: (context, lit) {
-            final t = ThemeScope.of(context).theme;
-            final key = keyed && t.shape == ThemeShape.desk;
-            return Container(
-              width: key ? viewerDeskKey : viewerBarIconSize,
-              height: key ? viewerDeskKey : viewerStripHeight - 2 * viewerMarkEdge,
-              decoration: key
-                  ? BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color.lerp(t.surface2, t.surface4, lit),
-                      border: Border.all(
-                          color:
-                              Color.lerp(t.hairlineStrong, t.textMuted, lit)!),
-                    )
-                  : null,
-              child: Center(
-                child: face ??
-                    lumitIcon(icon, size: viewerBarIconSize, color: colour),
-              ),
-            );
-          },
+          builder: (context, lit) => SizedBox(
+            width: viewerBarIconSize,
+            height: viewerStripHeight - 2 * viewerMarkEdge,
+            child: Center(
+              child: face ??
+                  lumitIcon(icon, size: viewerBarIconSize, color: colour),
+            ),
+          ),
         ),
       ),
     );
-
-const double viewerDeskKey = 24;
 
 /// The room between two marks' boxes that leaves [glyphGap] between the glyphs
 /// themselves — the number the drawing states.

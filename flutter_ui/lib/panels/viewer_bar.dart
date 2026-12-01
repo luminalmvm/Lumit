@@ -176,10 +176,7 @@ class ViewerBar extends StatelessWidget {
   Widget _body(BuildContext context, LumitTheme t) => LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
-          // Desk's round keys are wider than the bare marks, so its bar
-          // needs more room before it can spread.
-          final loose = width >=
-              _barMinimum + (t.shape == ThemeShape.desk ? 60 : 0);
+          final loose = width >= _barMinimum;
           final keepsReading = width >= _barKeepsReading;
           final keepsLoop = width >= _barKeepsLoop;
           final keepsLooking = width >= _barKeepsLooking;
@@ -302,7 +299,6 @@ class ViewerBar extends StatelessWidget {
             ),
             onPressed: onGrid,
             tip: l10n.tipTransparencyGrid,
-            keyed: false,
           ),
         ),
         viewerBarGapBox(viewerBarGap),
@@ -342,7 +338,6 @@ class ViewerBar extends StatelessWidget {
               colour: t.textMuted,
               onPressed: onSnapshotTake,
               tip: l10n.tipViewerSnapshotTake,
-              keyed: false,
             ),
             if (hasSnapshot) ...[
               viewerBarGapBox(viewerBarGap),
@@ -467,7 +462,6 @@ class _ExposureState extends State<_Exposure> {
             colour: engaged ? t.textPrimary : t.textMuted,
             onPressed: engaged ? () => widget.onStops(0) : () {},
             tip: engaged ? l10n.tipViewerExposureReset : l10n.tipViewerExposure,
-            keyed: false,
           ),
         ),
         if (engaged || _hover || widget.always) ...[
@@ -555,21 +549,14 @@ List<Widget> viewerTransportMarks(
       // inset, the same concentric rule as every other filled state.
       Container(
         key: const ValueKey('viewer-play-capsule'),
-        // Desk's play is a round key like its neighbours, only in the
-        // signal; the other shapes draw the capsule.
-        width: t.shape == ThemeShape.desk
-            ? viewerDeskKey
-            : viewerPlayCapsuleWidth,
-        height: t.shape == ThemeShape.desk ? viewerDeskKey : null,
+        width: viewerPlayCapsuleWidth,
         margin: EdgeInsets.all(t.tokens.pillInset),
         alignment: Alignment.center,
-        decoration: t.shape == ThemeShape.desk
-            ? BoxDecoration(shape: BoxShape.circle, color: t.accent)
-            : BoxDecoration(
-                color: t.accent,
-                borderRadius: BorderRadius.circular(
-                    math.max(0, t.tokens.actionRadius - t.tokens.pillInset)),
-              ),
+        decoration: BoxDecoration(
+          color: t.accent,
+          borderRadius: BorderRadius.circular(
+              math.max(0, t.tokens.actionRadius - t.tokens.pillInset)),
+        ),
         child: play,
       )
     else
@@ -1307,7 +1294,6 @@ class _SnapshotShowButton extends StatelessWidget {
         // The press is the Listener's. This only says the control is live.
         onPressed: () {},
         tip: l10n.tipViewerSnapshotShow,
-        keyed: false,
       ),
     );
   }

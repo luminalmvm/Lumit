@@ -33,7 +33,6 @@ import '../widgets/escape_ladder.dart';
 import 'captions_states_frb.dart' show captionsMark;
 import 'captions_tools_frb.dart' show popupBelow;
 import 'fx_section.dart';
-import 'keyframe_controls_frb.dart' show stopwatchGlyph;
 import 'placeholder.dart';
 import 'template_foot.dart';
 import 'template_reveal.dart';
@@ -1023,7 +1022,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
       );
     }
     if (control.animated) {
-      return glyph.LumitIcon(stopwatchGlyph(t),
+      return glyph.LumitIcon(LumitIcons.stopwatchRound,
           key: ValueKey<String>('template-keyed-${control.id}'),
           size: iconSize,
           colour: t.animated);

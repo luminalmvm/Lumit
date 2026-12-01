@@ -61,9 +61,7 @@ class HouseButton extends StatefulWidget {
   /// The chosen one of a set — a tab, a mode chip, a segmented option.
   ///
   /// Each shape says it its own way. Lantern fills the pill with the accent
-  /// and puts the label in `text_primary` on it. Desk keeps the accent tint
-  /// and adds a 2px accent index on the leading edge, the mark on a switch.
-  /// Studio stays the accent tint the tool bar already arms a tool with, in
+  /// and puts the label in `text_primary` on it. Studio stays the accent tint the tool bar already arms a tool with, in
   /// an accent outline. Whatever the shape, the fill stands off the button's
   /// edge by `ShapeTokens.pillInset` on every side.
   ///
@@ -113,14 +111,6 @@ class _HouseButtonState extends State<HouseButton> {
         fontSize: t.body.fontSize,
         letterSpacing:
             t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!);
-    var index = false;
-    // Desk: a button is a flat plate with a shade line under it, and a
-    // dropdown an underlined word; nothing is boxed.
-    final plate = t.shape == ThemeShape.desk &&
-        enabled &&
-        !widget.primary &&
-        !widget.active &&
-        !widget.frameless;
     Color pressedAccent() => Color.alphaBlend(hoverTint(t, 2), t.accentHover);
     if (!enabled) {
       // No fill and a plain hairline, so a dead button reads lighter than a
@@ -148,9 +138,6 @@ class _HouseButtonState extends State<HouseButton> {
         case ThemeShape.studio:
           fill = t.accent.withValues(alpha: lifted ? 0.24 : 0.16);
           edge = t.accent;
-        case ThemeShape.desk:
-          fill = t.accent.withValues(alpha: lifted ? 0.24 : 0.16);
-          index = true;
         case ThemeShape.lantern:
           fill = _down
               ? pressedAccent()
@@ -160,16 +147,10 @@ class _HouseButtonState extends State<HouseButton> {
           label = accentInk(t);
       }
     } else if (_down || _hover) {
-      // Over the face's own ground where it has one, the dropdown's well and
-      // Desk's plate, so hover lightens what is there.
-      final ground = (widget.dropdown && !plate) || (plate && !widget.dropdown)
-          ? t.surface2
-          : null;
+      // Over the dropdown's own well, so hover lightens what is there.
+      final ground = widget.dropdown ? t.surface2 : null;
       final tint = hoverTint(t, _down ? 2 : 1);
       fill = ground == null ? tint : Color.alphaBlend(tint, ground);
-      edge = t.hairlineStrong;
-    } else if (plate) {
-      fill = widget.dropdown ? null : t.surface2;
       edge = t.hairlineStrong;
     } else if (widget.dropdown) {
       fill = t.surface2;
@@ -194,7 +175,7 @@ class _HouseButtonState extends State<HouseButton> {
     // shape's pill inset, the same margin the whole way round, so a filled
     // segment never sits flush with the pill it is in. The inset is taken out
     // of the padding, so the label and the button's size do not move when the
-    // state flips; Studio and Desk have an inset of 0 and draw as before.
+    // state flips; Studio has an inset of 0 and draws as before.
     final inset = widget.active && enabled ? t.tokens.pillInset : 0.0;
     final margin = EdgeInsets.all(inset);
     final innerPad =
@@ -206,10 +187,9 @@ class _HouseButtonState extends State<HouseButton> {
     final radius = BorderRadius.circular(
         math.max(0, t.tokens.actionRadius - inset).toDouble());
     final step = _hover || _down ? scope.motion.hoverIn : scope.motion.hoverOut;
-    // A press gives a little under the finger, at Full only: Desk's
-    // controls stop dead, and Minimal keeps no manner.
-    final gives = scope.animationLevel == AnimationLevel.all &&
-        t.shape != ThemeShape.desk;
+    // A press gives a little under the finger, at Full only: Minimal keeps
+    // no manner.
+    final gives = scope.animationLevel == AnimationLevel.all;
     final dressed = partStyle(context, t, 'button', classes: {
       if (widget.primary) 'primary',
       if (widget.dropdown) 'dropdown',
@@ -264,41 +244,27 @@ class _HouseButtonState extends State<HouseButton> {
         curve: scope.motion.hoverIn.curve,
         child: Padding(
           padding: margin,
-          // The index and the focus ring are painted over the box, so they
-          // inset nothing and the control is the same size as its neighbours.
-          // They change at once rather than easing, as a rounded ring cannot
-          // ease into a one-sided edge.
+          // The focus ring is painted over the box, so it insets nothing and
+          // the control is the same size as its neighbours.
           child: DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: ring != null
               ? BoxDecoration(
                   borderRadius: radius, border: Border.all(color: ring))
-              : index
-                  ? BoxDecoration(
-                      border:
-                          Border(left: BorderSide(color: t.accent, width: 2)))
-                  : const BoxDecoration(),
+              : const BoxDecoration(),
           child: frosted(dressed, radius, insetShadows(dressed, radius, AnimatedContainer(
-          // A plate's one-sided edge cannot ease into a rounded box either, so
-          // a change of shape swaps the box.
-          key: ValueKey(plate),
           duration: step.duration,
           curve: step.curve,
           padding: innerPad,
           decoration: dress(BoxDecoration(
             color: fill,
-            // A one-sided border cannot carry a radius, and Desk's is nought.
-            borderRadius: plate ? null : radius,
+            borderRadius: radius,
             // Always a border, transparent when there is nothing to show. A
             // BoxDecoration's border insets its child, so appearing on hover
             // grew the control by 2 px each way and nudged everything beside
             // it — the whole row visibly shifting as the pointer crossed it.
-            border: plate
-                ? Border(
-                    bottom: BorderSide(
-                        color: edge ?? const Color(0x00000000), width: 1))
-                : Border.all(
-                    color: edge ?? const Color(0x00000000), width: 1),
+            border: Border.all(
+                color: edge ?? const Color(0x00000000), width: 1),
           ), dressed),
           child: DefaultTextStyle(
             // A dropdown's closed face reads in the secondary text colour —
@@ -394,8 +360,8 @@ Color accentInk(LumitTheme t) {
       : t.surface0;
 }
 
-/// A mark's corner: a 10px box takes half a well's corner, and none under
-/// Desk, where nothing is rounded.
+/// A mark's corner: a 10px box takes half a well's corner, and none when
+/// wells are square.
 double markCorner(LumitTheme t) => t.tokens.wellRadius == 0
     ? 0
     : (t.tokens.wellRadius / 2).clamp(2.0, 3.5).toDouble();

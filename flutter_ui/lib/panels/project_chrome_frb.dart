@@ -637,11 +637,11 @@ Widget _footerAction(
   Widget body(double lit) => glyph.LumitIcon(icon,
       size: projectFooterIconSize,
       colour: Color.lerp(t.textMuted, t.textPrimary, lit)!);
-  // Studio and Desk draw the bare glyph on the bar; Lantern's bottom line
+  // Studio draws the bare glyph on the bar; Lantern's bottom line
   // carries it as a ghost pill, which is the house button's resting face
   // under that shape.
   return switch (t.shape) {
-    ThemeShape.studio || ThemeShape.desk => HoverMark(
+    ThemeShape.studio => HoverMark(
         builder: (context, lit) => GestureDetector(
           key: key,
           behavior: HitTestBehavior.opaque,

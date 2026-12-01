@@ -29,7 +29,7 @@ const double numberCellWidth = 19;
 /// view, for no reason beyond the two being written in different units. The
 /// gutter keeps its width; the thumb is centred in it. That is the Studio
 /// literal the tests measure against; the gutter itself reads
-/// `density.scrollbar`, which Desk sets to 8.
+/// `density.scrollbar`.
 const double scrollbarThickness = 7;
 
 /// Where something [size] across starts when it is centred in [extent] **on

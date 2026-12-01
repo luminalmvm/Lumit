@@ -214,8 +214,8 @@ BridgeCacheLocation cacheLocationFromName(String name) =>
 /// the bar below it. The other two gather the lot into one strip, for anyone
 /// who would rather spend 22 pixels once than twice.
 enum ViewerBars {
-  /// The style's own arrangement: split under Studio, the deck under Desk
-  /// and Lantern. What a fresh install has.
+  /// The style's own arrangement: split under Studio, the deck under
+  /// Lantern. What a fresh install has.
   auto,
 
   split,
@@ -565,7 +565,7 @@ class InterfaceSettings {
 
   /// Whether the minimap of the bars is drawn under the Timeline's lanes.
   ///
-  /// Null follows the style: Lantern draws it, Studio and Desk do not.
+  /// Null follows the style: Lantern draws it, Studio does not.
   bool? timelineMinimap;
 
   /// Whether rows are drawn a pixel or two tighter than the approved mockups
@@ -597,9 +597,7 @@ class InterfaceSettings {
 
   ToolBarPosition toolBarPositionFor(ThemeShape shape) =>
       switch (toolBarPosition) {
-        ToolBarPosition.auto => shape == ThemeShape.desk
-            ? ToolBarPosition.left
-            : ToolBarPosition.top,
+        ToolBarPosition.auto => ToolBarPosition.top,
         final position => position,
       };
 
@@ -637,7 +635,7 @@ class InterfaceSettings {
   LanternRoom room;
 
   /// How labels are cased, or null to leave it to the style: Studio as
-  /// written, Desk lower case, Lantern capitals.
+  /// written, Lantern capitals.
   LabelCase? labelCase;
 
   /// What the chrome says: words, or the icon set's glyphs.

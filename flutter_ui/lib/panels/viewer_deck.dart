@@ -19,13 +19,8 @@ import 'viewer_menus.dart';
 import 'viewer_progress_bar.dart';
 import 'viewer_strips.dart';
 
-/// The deck's height under Desk, a fixed 32 instrument strip
-/// (docs/design-alt/15-DESIGN-DESK.md 12B.4). Desk's header strip is 24, so
-/// the deck states its own number rather than borrowing that one.
-const double _deskDeckHeight = 32;
-
-/// The clock on the deck: the one large number in the application under Desk
-/// and Lantern; Studio keeps the bar's 11.
+/// The clock on the deck: the one large number in the application under
+/// Lantern; Studio keeps the bar's 11.
 const double _deckClockSize = 15;
 
 /// Below this the deck stops spreading and slides sideways instead. Nothing is
@@ -46,7 +41,7 @@ class ViewerDeck extends StatelessWidget {
   final bool muted;
 
   /// Drawn as a tile of its own under Lantern, welded to the panel edge under
-  /// Studio and Desk.
+  /// Studio.
   final bool detached;
 
   const ViewerDeck({
@@ -66,11 +61,10 @@ class ViewerDeck extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final ui = Provider.of<LumitUiState>(context);
-    final desk = t.shape == ThemeShape.desk;
     final duration = durationFramesOf(settings);
     final valueStyle =
         t.mono.copyWith(fontSize: barValueTextSize, color: t.textMuted);
-    final height = desk ? _deskDeckHeight : t.density.headerStrip;
+    final height = t.density.headerStrip;
     // Under Lantern the transport pill sits in from the deck's rounded end
     // by the difference of the two radii, so the curves are concentric;
     // never less than nought, since a test can mount Lantern on a density
@@ -94,11 +88,8 @@ class ViewerDeck extends StatelessWidget {
         rows: (close) => viewerBarRows(ui, close),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // Desk's round keys are wider than the bare marks, so its deck
-            // needs more room before it can spread; below that the row keeps
-            // its own width and the deck scrolls.
-            final loose =
-                constraints.maxWidth >= _deckMinimum + (desk ? 60 : 0);
+            // Below this the row keeps its own width and the deck scrolls.
+            final loose = constraints.maxWidth >= _deckMinimum;
             final row = Row(
                 mainAxisSize: loose ? MainAxisSize.max : MainAxisSize.min,
                 children: [

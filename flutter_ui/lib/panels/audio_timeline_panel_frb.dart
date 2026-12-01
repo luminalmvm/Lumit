@@ -2993,8 +2993,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             onZoomLive: (z) => _setZoom(z, fly: false),
             onZoomDragStart: _zoomDragStart,
             onZoomDragEnd: _zoomDragEnd,
-            perFrame: axis.perFrame,
-            fps: fps,
           ),
         ],
       );
@@ -3431,9 +3429,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                     color: label.withValues(alpha: bus ? fill * 0.3 : fill),
                     border: Border.all(
                         color: on
-                            ? (t.shape == ThemeShape.desk
-                                ? t.accent
-                                : t.textPrimary)
+                            ? t.textPrimary
                             : t.surface0),
                     borderRadius: BorderRadius.circular(clipRadius(t)),
                   ),

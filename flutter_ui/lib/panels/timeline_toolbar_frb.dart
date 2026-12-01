@@ -275,11 +275,10 @@ class Toolbar extends StatelessWidget {
     required VoidCallback onPressed,
   }) {
     final t = ThemeScope.of(context).theme;
-    final desk = t.shape == ThemeShape.desk;
     final button = HouseButton(
       key: ValueKey<String>(keyName),
       small: true,
-      frameless: desk || !active,
+      frameless: !active,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       onPressed: onPressed,
       child: Text(t.kickerCase(label), style: active ? t.kickerOn : t.kicker),
@@ -289,22 +288,7 @@ class Toolbar extends StatelessWidget {
       action: 'graph.toggle',
       child: timelineChromeControl(
         t,
-        !desk
-            ? button
-            : Stack(
-                children: [
-                  button,
-                  if (active)
-                    Positioned(
-                      key: const ValueKey('tl-mode-rule'),
-                      left: 6,
-                      right: 6,
-                      bottom: 0,
-                      height: 2,
-                      child: IgnorePointer(child: ColoredBox(color: t.accent)),
-                    ),
-                ],
-              ),
+        button,
       ),
     );
   }

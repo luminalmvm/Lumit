@@ -200,7 +200,6 @@ class _FirstRunState extends State<_FirstRun> {
                             recommended: ThemeShape.studio,
                             label: (shape) => switch (shape) {
                               ThemeShape.studio => l10n.shapeStudio,
-                              ThemeShape.desk => l10n.shapeDesk,
                               ThemeShape.lantern => l10n.shapeLantern,
                             },
                             onChanged: workspace.setShape,
@@ -392,10 +391,8 @@ class _CardState extends State<_Card> {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final step = _hover ? scope.motion.hoverIn : scope.motion.hoverOut;
-    // A press gives a little, as the house button's does: at Full only, and
-    // never in Desk, whose controls stop dead.
-    final gives = scope.animationLevel == AnimationLevel.all &&
-        t.shape != ThemeShape.desk;
+    // A press gives a little, as the house button's does: at Full only.
+    final gives = scope.animationLevel == AnimationLevel.all;
     return Semantics(
       button: true,
       selected: widget.chosen,
@@ -515,7 +512,6 @@ class _WorkspacePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final t = theme;
     final lantern = t.shape == ThemeShape.lantern;
-    final desk = t.shape == ThemeShape.desk;
     final window =
         RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(corner));
     canvas.save();
@@ -538,17 +534,7 @@ class _WorkspacePainter extends CustomPainter {
     }
 
     var top = menu;
-    var left = 0.0;
-    if (desk) {
-      const rail = 10.0;
-      canvas.drawRect(Rect.fromLTWH(0, menu, rail, full.height - menu), pane);
-      canvas.drawRect(Rect.fromLTWH(rail, menu, 1, full.height - menu), seam);
-      for (var i = 0; i < 6; i++) {
-        canvas.drawRect(
-            Rect.fromLTWH(3.5, menu + 4 + i * 8.0, 3, 3), i == 0 ? lit : mark);
-      }
-      left = rail + 1;
-    } else if (lantern) {
+    if (lantern) {
       const pill = 9.0;
       canvas.drawRRect(
           RRect.fromRectAndRadius(Rect.fromLTWH(3, menu + 2, 56, pill),
@@ -579,7 +565,7 @@ class _WorkspacePainter extends CustomPainter {
     final gap = lantern ? 3.0 : 1.0;
     final edge = lantern ? 3.0 : 0.0;
     final area = Rect.fromLTRB(
-        left + edge, top + edge, full.width - edge, full.height - edge);
+        edge, top + edge, full.width - edge, full.height - edge);
     if (!lantern) canvas.drawRect(area, seam);
     _lay(presetLayout(preset), area, gap, (panel, rect) {
       canvas.drawRRect(

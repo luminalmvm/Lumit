@@ -344,7 +344,7 @@ class LayerDragState extends ValueNotifier<LayerDrag?> {
 
 /// How much smaller than its slot a lifted block is drawn, on each side, in
 /// pixels. Small enough that an in-row picker still fits the tightest row
-/// (16 in Desk's compact 20), and enough for the slot to show round it.
+/// (16 in a compact row), and enough for the slot to show round it.
 const double layerLiftInsetX = 4;
 const double layerLiftInsetY = 1.5;
 

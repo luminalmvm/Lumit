@@ -784,7 +784,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   double _sidebarWidth(LumitTheme t) => switch (t.shape) {
         ThemeShape.studio => settingsSidebarWidth,
-        ThemeShape.desk => settingsSidebarWidth - 28,
         ThemeShape.lantern => settingsSidebarWidth + 8,
       };
 
@@ -877,16 +876,15 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   Widget _sidebar(LumitTheme t) {
     final shape = t.shape;
-    final desk = shape == ThemeShape.desk;
     final searchEdge = shape == ThemeShape.lantern ? 12.0 : settingsNavInset + 2;
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding:
-              EdgeInsets.fromLTRB(searchEdge, desk ? 10 : 14, searchEdge, 8),
+              EdgeInsets.fromLTRB(searchEdge, 14, searchEdge, 8),
           child: SizedBox(
-            height: desk ? 26 : settingsSearchHeight,
+            height: settingsSearchHeight,
             child: HouseTextField(
               key: const ValueKey('settings-search'),
               controller: _searchController(),
@@ -923,13 +921,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final shape = t.shape;
     final marked = _marked(page);
     final lantern = shape == ThemeShape.lantern;
-    final desk = shape == ThemeShape.desk;
     final corner = lantern
         ? BorderRadius.circular(20)
-        : (desk ? BorderRadius.zero : BorderRadius.circular(_navCorner(t)));
+        : BorderRadius.circular(_navCorner(t));
     final height = switch (shape) {
       ThemeShape.studio => settingsNavRow,
-      ThemeShape.desk => settingsNavRow - 4,
       ThemeShape.lantern => settingsNavRow + 4,
     };
     final Color? fill = marked
@@ -937,8 +933,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         : null;
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: desk ? 0 : (lantern ? 8 : settingsNavInset),
-          vertical: lantern ? 2 : (desk ? 0 : 1)),
+          horizontal: lantern ? 8 : settingsNavInset,
+          vertical: lantern ? 2 : 1),
       child: pageMenu(
         _resettable(page) ? () => _resetPage(page) : null,
         changed: () => _pageChanged(page),
@@ -958,18 +954,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 height: height,
                 alignment: AlignmentDirectional.centerStart,
                 padding: EdgeInsetsDirectional.only(
-                    start: lantern ? 18 : (desk ? 16 : 14), end: 10),
+                    start: lantern ? 18 : 14, end: 10),
                 decoration: BoxDecoration(color: fill, borderRadius: corner),
                 child: Row(
                   children: [
-                    if (desk) ...[
-                      Container(
-                        width: 4,
-                        height: 4,
-                        color: marked ? t.accent : const Color(0x00000000),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
                     Expanded(
                       child: Text(page.label,
                           maxLines: 1,
@@ -1645,7 +1633,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               ],
               label: (v) => switch (v) {
                 'studio' => l10n.shapeStudio,
-                'desk' => l10n.shapeDesk,
                 'lantern' => l10n.shapeLantern,
                 _ => v.substring('style:'.length),
               },

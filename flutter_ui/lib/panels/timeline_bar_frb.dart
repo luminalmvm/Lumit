@@ -628,16 +628,6 @@ class _BarState extends State<Bar> {
       // there are.
       child: Stack(
         children: [
-          if (t.shape == ThemeShape.desk)
-            Positioned(
-              key: ValueKey<String>(
-                  'tl-bar-band-${widget.entry.layer.internallayerId}'),
-              left: 0,
-              right: 0,
-              top: 1,
-              bottom: 1,
-              child: IgnorePointer(child: ColoredBox(color: t.surface2)),
-            ),
           // Lantern's selected row: accent_soft behind the bar, rounded as
           // the outline's row is. Not while the layer is in hand, when the
           // lifted card is that fill.
@@ -939,14 +929,8 @@ class _BarState extends State<Bar> {
                       // Selected bars brighten that fill rather than growing an
                       // outline: the hue still says which layer this is, and a
                       // lighter bar reads at a glance where a 1px box did not.
-                      // Desk mixes the hue into the row's band and keeps that
-                      // fill when selected; Lantern draws the hue at 55 percent.
+                      // Lantern draws the hue at 55 percent.
                       color: switch (t.shape) {
-                        ThemeShape.desk => Color.alphaBlend(
-                            t
-                                .labelColour(info.label)
-                                .withValues(alpha: deskBarMix),
-                            t.surface2),
                         ThemeShape.lantern => t
                             .labelColour(info.label)
                             .withValues(alpha: lanternBarAlpha),
@@ -958,13 +942,6 @@ class _BarState extends State<Bar> {
                                 .labelColour(info.label)
                                 .withValues(alpha: clipFillAlpha),
                       },
-                      border: t.shape == ThemeShape.desk
-                          ? Border.all(
-                              color: widget.selected
-                                  ? t.accent
-                                  : t.labelColour(info.label),
-                              width: 1)
-                          : null,
                       // Stadium ends under Round (§12.1) — the control
                       // radius is the sentinel that clamps to half the bar's own
                       // height. **The bar's HIT rect is unchanged and stays
@@ -1409,8 +1386,7 @@ class KeySummary extends StatelessWidget {
     return IgnorePointer(
       child: CustomPaint(
         // Lantern draws the marks as outlined diamonds in the secondary
-        // text colour. Desk's were the same, and too faint on its bar to
-        // find, so it fills them as Studio does.
+        // text colour.
         painter: t.shape != ThemeShape.lantern
             ? LaneKeysPainter(
                 frames: frames,

@@ -45,7 +45,7 @@ import 'timeline_snap.dart';
 /// Clicking a tab fronts it; its × closes the tab (docs/07 §4: one tab per
 /// *open* comp — the comp itself stays in the project, and fronting it from the
 /// Project panel opens it again).
-/// A composition tab under Studio and Desk: the height of a project row,
+/// A composition tab under Studio: the height of a project row,
 /// centred in the strip, so the tab is a chip and not the strip itself.
 const double compTabHeight = 18;
 
@@ -825,7 +825,6 @@ class _CompTabState extends State<_CompTab> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final round = t.tokens.actionRadius == ShapeTokens.stadium;
-    final desk = t.shape == ThemeShape.desk;
     final name = widget.name;
     final active = widget.active;
     final dropping = widget.dropping;
@@ -851,7 +850,7 @@ class _CompTabState extends State<_CompTab> {
           decoration: BoxDecoration(
             color: dropping
                 ? t.accent.withValues(alpha: 0.18)
-                : (active && !desk ? (round ? t.surface2 : t.surface1) : null),
+                : (active ? (round ? t.surface2 : t.surface1) : null),
             // **No accent tick, and no seams** (§12A.1): the seated surface
             // colour alone marks the open composition, exactly as the mockup
             // draws it — it computes no border on any tab. The accent's "active
@@ -924,22 +923,7 @@ class _CompTabState extends State<_CompTab> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
-        child: !desk
-            ? tab
-            : Stack(
-                children: [
-                  tab,
-                  if (active)
-                    Positioned(
-                      key: const ValueKey('tl-tab-rule'),
-                      left: 10,
-                      right: 10,
-                      bottom: 0,
-                      height: 2,
-                      child: IgnorePointer(child: ColoredBox(color: t.accent)),
-                    ),
-                ],
-              ),
+        child: tab,
       ),
     );
   }
@@ -1482,8 +1466,8 @@ class TimelineCacheBar extends StatefulWidget {
   /// own below it: the mockup draws the cached segments on the band, and a
   /// separate strip cut the band three pixels short of the lanes.
   ///
-  /// The widget itself draws at `density.cacheBar`, which Desk and Lantern
-  /// set to 4; this number is the Studio literal the tests measure against.
+  /// The widget itself draws at `density.cacheBar`, which Lantern sets
+  /// to 4; this number is the Studio literal the tests measure against.
   static const double height = 3;
 
   const TimelineCacheBar({
@@ -1662,8 +1646,6 @@ class RulerStyle {
 
   RulerStyle.of(LumitTheme t)
       : this(shape: t.shape, cacheBar: t.density.cacheBar);
-
-  bool get engraved => shape == ThemeShape.desk;
 
   bool get round => shape == ThemeShape.lantern;
 
@@ -2341,19 +2323,15 @@ class _TimelineRulerState extends State<TimelineRuler> {
               child: IgnorePointer(
                 child: Container(
                   key: const ValueKey('tl-work-area'),
-                  // Desk paints no band here: the ground dimming outside the
-                  // work area says it, and the widget stays so its gestures
-                  // and keys do. Lantern fills it accent-soft and keeps its
-                  // ends square, so the band runs into its two handles
-                  // rather than curling away short of them.
-                  decoration: style.engraved
-                      ? const BoxDecoration()
-                      : style.round
-                          ? BoxDecoration(
-                              color: t.accent
-                                  .withValues(alpha: workAreaSoftFillAlpha),
-                            )
-                          : workAreaBand(t, fillAlpha: workAreaRulerFillAlpha),
+                  // Lantern fills it accent-soft and keeps its ends square,
+                  // so the band runs into its two handles rather than curling
+                  // away short of them.
+                  decoration: style.round
+                      ? BoxDecoration(
+                          color:
+                              t.accent.withValues(alpha: workAreaSoftFillAlpha),
+                        )
+                      : workAreaBand(t, fillAlpha: workAreaRulerFillAlpha),
                 ),
               ),
             ),
@@ -3808,18 +3786,16 @@ class PlayheadMarker extends StatelessWidget {
   /// would sit over it.
   static const double headHeight = 6;
 
-  /// Half the head's width per shape: Studio's 10 wide, Desk's 11 by 8 and
-  /// Lantern's 12px round pin. A caller positions the marker at
+  /// Half the head's width per shape: Studio's 10 wide and Lantern's 12px
+  /// round pin. A caller positions the marker at
   /// `xOf(frame) - halfWidthFor(shape)` so the stem lands on the frame.
   static double halfWidthFor(ThemeShape shape) => switch (shape) {
         ThemeShape.studio => halfWidth,
-        ThemeShape.desk => 5,
         ThemeShape.lantern => 6,
       };
 
   static double headHeightFor(ThemeShape shape) => switch (shape) {
         ThemeShape.studio => headHeight,
-        ThemeShape.desk => 10,
         ThemeShape.lantern => 12,
       };
 
@@ -4110,12 +4086,6 @@ class _PlayheadHeadPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final mid = size.width / 2;
-    if (shape == ThemeShape.desk) {
-      final centre = Offset(mid, size.height / 2);
-      canvas.drawCircle(centre, mid, Paint()..color = head);
-      canvas.drawCircle(centre, 1.5, Paint()..color = notch);
-      return;
-    }
     if (shape == ThemeShape.lantern) {
       final centre = Offset(mid, size.height / 2);
       canvas.drawCircle(centre, mid, Paint()..color = head);
@@ -4197,19 +4167,6 @@ double rulerLabelStepSeconds({required double pixelsPerSecond}) {
 /// and widths, so every zoom it reaches is labelled as it always was.
 const double rulerFineFrom = 6000;
 
-/// The finest tick Desk's engraved scale draws at this zoom, in seconds: four
-/// frames when they stand 30px apart, else one second when seconds do, else
-/// the labelled step. The dial's reading says this in frames.
-double engravedTickSeconds(
-    {required double pixelsPerSecond, required double fps}) {
-  const minPixels = 30.0;
-  if (fps <= 0 || pixelsPerSecond <= 0) return 0;
-  final fourFrames = 4 / fps;
-  if (fourFrames * pixelsPerSecond >= minPixels) return fourFrames;
-  if (pixelsPerSecond >= minPixels) return 1;
-  return rulerLabelStepSeconds(pixelsPerSecond: pixelsPerSecond);
-}
-
 /// The minor-tick step for a ruler, in seconds: the finest division that still
 /// gives each tick room to be read, and **never finer than one frame** — so
 /// zooming in subdivides the ruler step by step until one tick is one frame,
@@ -4286,7 +4243,6 @@ Color workAreaEdgeColour(LumitTheme t) => t.animated.withValues(alpha: 0.5);
 /// says the handle is live by turning into the resize cursor.
 Color workAreaHandleColour(LumitTheme t) => switch (t.shape) {
       ThemeShape.studio => t.animated,
-      ThemeShape.desk => t.hairlineStrong,
       ThemeShape.lantern => t.accent,
     };
 
@@ -4333,13 +4289,10 @@ double markerPillRadius(LumitTheme t) =>
 
 Color rowSelectionFill(LumitTheme t) => switch (t.shape) {
       ThemeShape.lantern => t.accent.withValues(alpha: accentSoftAlpha),
-      ThemeShape.desk => t.accent.withValues(alpha: 0.14),
       ThemeShape.studio => t.selectionFill,
     };
 
 const double accentSoftAlpha = 0.26;
-
-const double deskBarMix = 0.30;
 
 const double lanternBarAlpha = 0.55;
 
@@ -4375,7 +4328,7 @@ const double sharpClipRadius = 0;
 /// The corner a layer bar or clip wears: the shape's content radius, except
 /// that Studio draws square ends on purpose, whatever its token says.
 double clipRadius(LumitTheme t) => switch (t.shape) {
-      ThemeShape.desk || ThemeShape.lantern => t.tokens.contentRadius,
+      ThemeShape.lantern => t.tokens.contentRadius,
       ThemeShape.studio => sharpClipRadius,
     };
 
@@ -4553,39 +4506,6 @@ class _RulerTicksPainter extends CustomPainter {
     );
   }
 
-  /// Desk's engraved scale: a tick every four frames at 4, every second at 8
-  /// and every labelled step at 14, all rising from the waist into the upper
-  /// half, and none drawn closer than 30px to its neighbour.
-  void _paintEngraved(Canvas canvas, Size size, double mid, double seconds,
-      double pxPerSec, double step, Paint paint, Paint quiet) {
-    final (from, to) = _span(seconds);
-    final fourFrames = 4 / fps;
-    final finest = engravedTickSeconds(pixelsPerSecond: pxPerSec, fps: fps);
-    if (finest <= fourFrames && fourFrames < 1) {
-      for (var d = _first(fourFrames, from);
-          d <= start + to + 1e-9;
-          d += fourFrames) {
-        final x = axis.xOf((d - start) * fps);
-        canvas.drawLine(Offset(x, mid - 4), Offset(x, mid), quiet);
-      }
-    }
-    if (finest <= 1 && step > 1) {
-      for (var d = _first(1, from);
-          d <= start + to + 1e-9;
-          d += 1) {
-        final x = axis.xOf((d - start) * fps);
-        canvas.drawLine(Offset(x, mid - 8), Offset(x, mid), quiet);
-      }
-    }
-    for (var d = _first(step, from);
-        d <= start + to + 1e-9;
-        d += step) {
-      final x = axis.xOf((d - start) * fps);
-      canvas.drawLine(Offset(x, mid - 14), Offset(x, mid), paint);
-      _labelAt(d).paint(canvas, Offset(x + 4, 4));
-    }
-  }
-
   @override
   void paint(Canvas canvas, Size size) {
     // The waist is still where the ticks are hung from and where the labels
@@ -4603,11 +4523,6 @@ class _RulerTicksPainter extends CustomPainter {
     final paint = Paint()
       ..color = tick
       ..strokeWidth = 1;
-    if (style.engraved) {
-      _paintEngraved(canvas, size, mid, seconds, pxPerSec, step, paint, quiet);
-      return;
-    }
-
     final minor = rulerMinorStepSeconds(
         pixelsPerSecond: pxPerSec, labelStep: step, fps: fps);
     final (from, to) = _span(seconds);

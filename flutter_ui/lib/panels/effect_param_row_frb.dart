@@ -4771,9 +4771,9 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
                           horizontal: 6, vertical: 3),
                       decoration: BoxDecoration(
                         color: t.surface0,
-                        borderRadius: wellCorners(t),
-                        border: wellBorder(t,
-                            Color.lerp(t.hairline, t.hairlineStrong, lit)!),
+                        borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                        border: Border.all(
+                            color: Color.lerp(t.hairline, t.hairlineStrong, lit)!),
                       ),
                       child: Text.rich(
                         expressionLine(context, widget.value),

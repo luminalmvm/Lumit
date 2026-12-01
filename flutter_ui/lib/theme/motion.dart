@@ -1,7 +1,7 @@
 // How the chrome moves (docs/15-DESIGN.md §8).
 //
 // In plain terms: every animation in the interface has a name here, and the
-// name answers two questions. Which shape is drawn, because Studio, Desk and
+// name answers two questions. Which shape is drawn, because Studio and
 // Lantern do not move alike any more than they look alike. And how much motion
 // the user asked for in Settings, because Full, Minimal and None are decided
 // one animation at a time rather than by scaling everything down together.
@@ -22,9 +22,7 @@
 // a manner: Minimal fades it in 50ms and None shows it at once. Only the
 // swell that goes with it at Full is motion.
 //
-// **What the three shapes change.** Studio is quick and quiet. Desk is an
-// instrument, so its movements are shorter, stop dead and never bounce, and a
-// menu only fades. Lantern's cards are soft, so things grow from where they
+// **What the two shapes change.** Studio is quick and quiet. Lantern's cards are soft, so things grow from where they
 // came, take the whole 150ms budget and land with a small overshoot.
 
 import 'package:flutter/animation.dart';
@@ -52,7 +50,6 @@ const Duration _ms120 = Duration(milliseconds: 120);
 const Duration _ms130 = Duration(milliseconds: 130);
 const Duration _ms140 = Duration(milliseconds: 140);
 const Duration _ms150 = Duration(milliseconds: 150);
-const Duration _ms160 = Duration(milliseconds: 160);
 const Duration _ms180 = Duration(milliseconds: 180);
 const Duration _ms200 = Duration(milliseconds: 200);
 const Duration _ms220 = Duration(milliseconds: 220);
@@ -60,8 +57,6 @@ const Duration _ms280 = Duration(milliseconds: 280);
 const Duration _ms320 = Duration(milliseconds: 320);
 
 const Curve _out = Curves.easeOutCubic;
-
-const Curve _detent = Curves.easeOutQuart;
 
 const Curve _glide = Cubic(0.22, 1, 0.36, 1);
 
@@ -227,7 +222,6 @@ class Motion {
         AnimationLevel.minimal => _minimal(shape),
         AnimationLevel.all => switch (shape) {
             ThemeShape.studio => _studio,
-            ThemeShape.desk => _desk,
             ThemeShape.lantern => _lantern,
           },
       };
@@ -358,46 +352,6 @@ class Motion {
     swap: MotionSpec(_ms150, Curves.easeOut),
     tour: MotionSpec(_ms280, Curves.easeInOutCubic),
     tie: MotionSpec(_ms220, _land),
-  );
-
-  static const Motion _desk = Motion._(
-    shape: ThemeShape.desk,
-    level: AnimationLevel.all,
-    hoverIn: MotionSpec(_ms50, _detent),
-    hoverOut: MotionSpec(_ms90, _detent),
-    rowTrail: MotionSpec(_ms60, Curves.easeOut),
-    swell: MotionSpec(_ms80, _detent),
-    swellScale: 1.04,
-    scroll: MotionSpec(_ms90, _detent),
-    zoom: MotionSpec(_ms80, _detent),
-    mark: MotionSpec(_ms80, _detent),
-    slide: MotionSpec(_ms160, _detent),
-    slideLead: _detent,
-    pop: MotionSpec.still,
-    popScale: 1,
-    toggle: MotionSpec(_ms80, Curves.linear),
-    popup: MotionSpec(_ms80, _detent),
-    popupRise: 0,
-    popupScale: 1,
-    content: MotionSpec.still,
-    contentRise: 0,
-    contentBlur: 0,
-    flyout: MotionSpec(_ms60, Curves.easeOut),
-    tooltip: MotionSpec(_ms60, Curves.easeOut),
-    tooltipRise: 0,
-    modal: MotionSpec(_ms100, _detent),
-    modalRise: 0,
-    modalScale: 1,
-    scrim: MotionSpec(_ms100, Curves.easeOut),
-    makeWay: MotionSpec(_ms90, _detent),
-    lift: MotionSpec(_ms60, Curves.easeOut),
-    settle: MotionSpec(_ms90, _detent),
-    dropZone: MotionSpec(_ms60, _detent),
-    reveal: MotionSpec(_ms80, Curves.easeOut),
-    revealRise: 0,
-    swap: MotionSpec(_ms100, Curves.easeOut),
-    tour: MotionSpec(_ms200, _detent),
-    tie: MotionSpec(_ms120, _detent),
   );
 
   static const Motion _lantern = Motion._(

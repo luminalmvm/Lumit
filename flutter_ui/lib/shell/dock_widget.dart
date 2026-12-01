@@ -1660,14 +1660,11 @@ class _DividerState extends State<_Divider> {
     final t = scope.theme;
     final step =
         _hover || _dragging ? scope.motion.hoverIn : scope.motion.hoverOut;
-    // Flush panes (Studio and Desk): hairline-toned gap, brighter on hover
+    // Flush panes (Studio): hairline-toned gap, brighter on hover
     // and drag. Cards: the room shows between them with no hairline, a
     // hairline on hover, accent while dragging (dock.rs::resize_stroke).
     final sharp = !t.tokens.roomed;
-    // Desk's seams are the chassis showing between plates: the ground.
-    final idle = sharp
-        ? (t.shape == ThemeShape.desk ? t.surface0 : t.surface2)
-        : t.room;
+    final idle = sharp ? t.surface2 : t.room;
     final colour = _dragging
         ? (sharp ? t.textPrimary : t.accent)
         : _hover
@@ -1747,7 +1744,7 @@ class _DividerState extends State<_Divider> {
 }
 
 /// The title line a pane wears: a tab group's strip of tabs, or a bare pane's
-/// own name. Studio and Desk draw it as a strip of `surface2` above the body
+/// own name. Studio draws it as a strip of `surface2` above the body
 /// (docs/15-DESIGN.md §2.1, "faint surfaces: tab bars, bottom bars, panel
 /// headers"), the words at the left. Lantern draws it inside the card on
 /// `surface1`, with the accent dot at the left corner and the words centred.
@@ -1920,8 +1917,7 @@ double _tabChrome(LumitTheme t) {
   if (t.tokens.actionRadius == ShapeTokens.stadium) {
     return t.tokens.pillInset * 2 + 16 + border;
   }
-  // Desk's 10 of margin either side, or the flush shapes' 2 of margin and 8
-  // of padding.
+  // The flush shape's 2 of margin and 8 of padding.
   return 20 + border;
 }
 
@@ -2313,7 +2309,6 @@ class _TabPillState extends State<_TabPill> {
             ? scope.motion.hoverIn
             : scope.motion.hoverOut;
     final round = t.tokens.actionRadius == ShapeTokens.stadium;
-    final ruled = t.shape == ThemeShape.desk;
     final Color fill;
     final Color textColour;
     if (widget.active) {
@@ -2326,7 +2321,7 @@ class _TabPillState extends State<_TabPill> {
       fill = round ? t.surface2 : const Color(0x00000000);
       textColour = t.textPrimary;
     } else if (_hover) {
-      fill = ruled ? const Color(0x00000000) : t.surface3;
+      fill = t.surface3;
       textColour = t.textPrimary;
     } else {
       fill = const Color(0x00000000);
@@ -2336,7 +2331,7 @@ class _TabPillState extends State<_TabPill> {
     // border insets its child, so letting one appear would shrink the pill by
     // 2 px and shuffle every tab beside it as the pointer crossed the strip.
     final border = Border.all(
-      color: _hover && !widget.active && !ruled
+      color: _hover && !widget.active
           ? t.hairlineStrong
           : const Color(0x00000000),
       width: 1,
@@ -2364,9 +2359,7 @@ class _TabPillState extends State<_TabPill> {
           );
     // The fill stands off the tab's slot by the shape's pill inset on every
     // side, its corner the outer one less the inset, so the margin is the
-    // same the whole way round. Desk's rule spans the word alone, so the word
-    // takes the mockup's 10 of air as margin rather than padding, and the
-    // box under the rule is the word's own.
+    // same the whole way round.
     // Only the fill and its edge are eased, so the pill keeps one size and one
     // place while the colour under the word changes.
     final pill = TweenAnimationBuilder<Decoration>(
@@ -2391,19 +2384,10 @@ class _TabPillState extends State<_TabPill> {
         key: ValueKey<String>('dock-tab-fill-${widget.pane.panel.name}'),
         margin: round
             ? EdgeInsets.all(t.tokens.pillInset)
-            : ruled
-                ? const EdgeInsets.symmetric(horizontal: 10)
-                : const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-        padding:
-            ruled ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 8),
+            : const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         alignment: Alignment.center,
         decoration: decoration,
-        // Painted over the box, so the rule insets nothing and the fronted
-        // word sits on the same line as its neighbours.
-        foregroundDecoration: ruled && widget.active
-            ? BoxDecoration(
-                border: Border(bottom: BorderSide(color: t.accent, width: 2)))
-            : null,
         child: label,
       ),
     );

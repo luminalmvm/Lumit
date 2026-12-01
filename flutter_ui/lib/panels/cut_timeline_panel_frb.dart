@@ -4787,8 +4787,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             onZoomLive: (z) => _setZoom(z, fly: false),
             onZoomDragStart: _zoomDragStart,
             onZoomDragEnd: _zoomDragEnd,
-            perFrame: axis.perFrame,
-            fps: fps,
           ),
         ],
       );
@@ -4837,7 +4835,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final razor = _toolOf(ui) == CutTool.razor;
     final colours = (
       edge: t.surface0,
-      picked: t.shape == ThemeShape.desk ? t.accent : t.textPrimary,
+      picked: t.textPrimary,
       cross: t.textSecondary,
       lift: t.textPrimary,
       // A fade's ramp in the curve colours the Audio timeline draws it in,

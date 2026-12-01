@@ -5911,8 +5911,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             onZoomDragStart: _zoomDragStart,
             onZoomDragEnd: _zoomDragEnd,
             maxZoom: _maxZoom,
-            perFrame: axis.perFrame,
-            fps: ui.model.fps,
             viewButtons: _graphViewButtons(bar),
           ),
         ),
@@ -6128,8 +6126,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           onZoomDragStart: _zoomDragStart,
           onZoomDragEnd: _zoomDragEnd,
           maxZoom: _maxZoom,
-          perFrame: axis.perFrame,
-          fps: ui.model.fps,
         ),
       ],
     );
