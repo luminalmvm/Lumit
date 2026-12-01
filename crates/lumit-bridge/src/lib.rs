@@ -105,6 +105,8 @@ mod layered;
 mod light_settings;
 mod live;
 mod mask_shape;
+#[cfg(feature = "media")]
+mod color_index;
 mod media;
 mod motion_path;
 mod names;

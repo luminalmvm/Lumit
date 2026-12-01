@@ -132,7 +132,14 @@ pub(crate) fn thumb_decode(
     // frame never lands in memory at full size. Portrait media comes back
     // taller than `max_edge`, which the box filter below still trims.
     let decoded = decode_frame(src, frame.max(0).unsigned_abs(), Some(max_edge))?;
-    let rgba = match decoded.format {
+    let (width, height) = (decoded.width, decoded.height);
+    let rgba = srgb8(decoded);
+    Some(downscale_to_max_edge(width, height, &rgba, max_edge))
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn srgb8(decoded: lumit_media::decode::DecodedFrame) -> Vec<u8> {
+    match decoded.format {
         lumit_media::decode::PixelFormat::Srgb8 => decoded.rgba,
         lumit_media::decode::PixelFormat::LinearF32 => (0..decoded.rgba.len() / 16)
             .flat_map(|n| {
@@ -140,13 +147,7 @@ pub(crate) fn thumb_decode(
                 lumit_core::pixels::solid_rgba(lumit_core::model::LinearColour(px))
             })
             .collect(),
-    };
-    Some(downscale_to_max_edge(
-        decoded.width,
-        decoded.height,
-        &rgba,
-        max_edge,
-    ))
+    }
 }
 
 #[cfg(feature = "media")]

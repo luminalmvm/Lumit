@@ -1,0 +1,258 @@
+//! One color per interpreted source frame. Timeline placement and zoom never
+//! enter the cache key. Pages may be filled out of order after a seek.
+use lumit_media::sequence::MediaSource;
+
+const FRAMES: usize = 64;
+const WIDTH: u32 = 24;
+
+pub(super) fn identity(src: &MediaSource) -> String {
+    // Includes the resolved path, file stamp, image run, render pass, layer
+    // and interpretation. A change of encoding can safely start a new cache.
+    blake3::hash(format!("{src:?}").as_bytes())
+        .to_hex()
+        .to_string()
+}
+
+pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
+    let probe = crate::probe::ensure_probed(src)?;
+    let rate = probe.video.as_ref()?.fps();
+    let rate = if rate.is_finite() && rate > 0.0 {
+        rate
+    } else {
+        1.0
+    };
+    let frames = if probe.runs_as_video() {
+        (probe.duration_seconds * rate).round().max(1.0) as u32
+    } else {
+        1
+    };
+    Some((identity(src), rate, frames))
+}
+
+fn prominent(rgba: &[u8]) -> u32 {
+    let mut bins = [[0u32; 4]; 512];
+    let mut best = 0;
+    for pixel in rgba.chunks_exact(4).filter(|p| p[3] >= 128) {
+        let [r, g, b] = [
+            u32::from(pixel[0]),
+            u32::from(pixel[1]),
+            u32::from(pixel[2]),
+        ];
+        let index = (((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)) as usize;
+        let bin = &mut bins[index];
+        bin[0] += 1;
+        bin[1] += r;
+        bin[2] += g;
+        bin[3] += b;
+        if bins[index][0] > bins[best][0] {
+            best = index;
+        }
+    }
+    let [n, r, g, b] = bins[best];
+    if n == 0 {
+        return 0;
+    }
+    let mean = |sum| (sum + n / 2) / n;
+    0xff000000 | (mean(r) << 16) | (mean(g) << 8) | mean(b)
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::prominent;
+    #[test]
+    fn the_dominant_bin_ignores_transparent_pixels() {
+        let rgba = [
+            250, 8, 10, 255, 248, 12, 14, 255, 0, 0, 255, 255, 0, 0, 255, 0,
+        ];
+        assert_eq!(prominent(&rgba), 0xfff90a0c);
+        assert_eq!(prominent(&[0, 255, 0, 0]), 0);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn read(src: MediaSource, key: String, page: u32) -> Option<Vec<u32>> {
+    native::read_impl(src, key, page)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use lumit_media::decode::VideoDecoder;
+    use std::collections::VecDeque;
+    use std::fs::{File, OpenOptions};
+    use std::io::{Read, Seek, SeekFrom, Write};
+    use std::path::Path;
+    use std::sync::{mpsc, OnceLock};
+    use std::time::Duration;
+
+    // Fixed slots also permit independent processes to fill different pages.
+    // A partial or interleaved write fails the digest and is rebuilt.
+    const BODY: usize = 1 + 4 * FRAMES;
+    const SLOT: usize = BODY + 32;
+
+    fn cached(path: &Path, page: u32) -> Option<Vec<u32>> {
+        let mut file = File::open(path).ok()?;
+        file.seek(SeekFrom::Start(u64::from(page) * SLOT as u64))
+            .ok()?;
+        let mut slot = [0; SLOT];
+        file.read_exact(&mut slot).ok()?;
+        let count = usize::from(slot[0]);
+        if !(1..=FRAMES).contains(&count) || blake3::hash(&slot[..BODY]).as_bytes() != &slot[BODY..]
+        {
+            return None;
+        }
+        Some(
+            slot[1..1 + 4 * count]
+                .chunks_exact(4)
+                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect(),
+        )
+    }
+
+    fn save(path: &Path, page: u32, colors: &[u32]) -> std::io::Result<()> {
+        let mut slot = [0; SLOT];
+        slot[0] = colors.len() as u8;
+        for (dest, color) in slot[1..BODY].chunks_exact_mut(4).zip(colors) {
+            dest.copy_from_slice(&color.to_le_bytes());
+        }
+        let hash = blake3::hash(&slot[..BODY]);
+        slot[BODY..].copy_from_slice(hash.as_bytes());
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        file.seek(SeekFrom::Start(u64::from(page) * SLOT as u64))?;
+        file.write_all(&slot)
+    }
+
+    struct Reader {
+        source: MediaSource,
+        decoder: Option<VideoDecoder>,
+        frames: usize,
+    }
+
+    impl Reader {
+        fn open(source: MediaSource) -> Option<Self> {
+            let decoder = if lumit_media::reads_own(&source) {
+                None
+            } else {
+                let index = lumit_render::media_index::load_or_build_index(&source).ok()?;
+                Some(VideoDecoder::open(&source, index).ok()?)
+            };
+            let frames = match &decoder {
+                Some(d) => d.frame_count(),
+                None => info(&source)?.2 as usize,
+            };
+            Some(Self {
+                source,
+                decoder,
+                frames,
+            })
+        }
+
+        fn page(&mut self, page: u32) -> Option<Vec<u32>> {
+            let start = (page as usize).checked_mul(FRAMES)?;
+            if start >= self.frames {
+                return None;
+            }
+            (start..self.frames.min(start.saturating_add(FRAMES)))
+                .map(|frame| {
+                    let image = match &mut self.decoder {
+                        Some(reader) => reader.frame_rgba(frame, Some(WIDTH)).ok()?,
+                        None => lumit_media::read_own(&self.source, frame, Some(WIDTH))?.ok()?,
+                    };
+                    Some(prominent(&crate::media::srgb8(image)))
+                })
+                .collect()
+        }
+    }
+
+    type Request = (MediaSource, String, u32, mpsc::Sender<Option<Vec<u32>>>);
+    fn worker(rx: mpsc::Receiver<Request>) {
+        let mut readers = VecDeque::<Reader>::new();
+        loop {
+            let (src, key, page, reply) = match rx.recv_timeout(Duration::from_secs(8)) {
+                Ok(request) => request,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    readers.clear();
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            };
+            let path =
+                lumit_project::media_index_dir().map(|dir| dir.join("frame-colors-v1").join(key));
+            let colors = path.as_deref().and_then(|p| cached(p, page)).or_else(|| {
+                let mut reader = match readers.iter().position(|r| r.source == src) {
+                    Some(i) => readers.remove(i)?,
+                    None => Reader::open(src)?,
+                };
+                let colors = reader.page(page);
+                readers.push_back(reader);
+                if readers.len() > 2 {
+                    readers.pop_front();
+                }
+                let colors = colors?;
+                if let Some(path) = &path {
+                    let _ = save(path, page, &colors);
+                }
+                Some(colors)
+            });
+            let _ = reply.send(colors);
+        }
+    }
+
+    pub(in crate::color_index) fn read_impl(
+        src: MediaSource,
+        key: String,
+        page: u32,
+    ) -> Option<Vec<u32>> {
+        static TX: OnceLock<Option<mpsc::SyncSender<Request>>> = OnceLock::new();
+        let tx = TX
+            .get_or_init(|| {
+                let (tx, rx) = mpsc::sync_channel(4);
+                std::thread::Builder::new()
+                    .name("frame colors".into())
+                    .spawn(move || worker(rx))
+                    .ok()?;
+                Some(tx)
+            })
+            .as_ref()?;
+        let (reply, rx) = mpsc::channel();
+        tx.send((src, key, page, reply)).ok()?;
+        rx.recv().ok()?
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn sparse_cache_preserves_frames_and_rejects_interrupted_writes() {
+            let path = std::env::temp_dir().join(uuid::Uuid::now_v7().to_string());
+            let colors = [0xff123456, 0xff888888];
+            save(&path, 70, &colors).unwrap();
+            assert_eq!(cached(&path, 0), None);
+            assert_eq!(cached(&path, 70).as_deref(), Some(colors.as_slice()));
+            let mut f = OpenOptions::new().write(true).open(&path).unwrap();
+            f.seek(SeekFrom::Start(70 * SLOT as u64 + 1)).unwrap();
+            f.write_all(&[0]).unwrap();
+            assert_eq!(cached(&path, 70), None);
+            drop(f);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+}
+#[cfg(target_arch = "wasm32")]
+pub(super) fn read(src: MediaSource, _key: String, page: u32) -> Option<Vec<u32>> {
+    let start = page.checked_mul(FRAMES as u32)?;
+    let frames = info(&src)?.2;
+    (start..frames.min(start.saturating_add(FRAMES as u32)))
+        .map(|n| {
+            let (_, _, rgba) = crate::media::thumb_decode(&src, WIDTH, i64::from(n))?;
+            Some(prominent(&rgba))
+        })
+        .collect()
+}

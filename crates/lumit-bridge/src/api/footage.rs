@@ -144,6 +144,42 @@ impl FootageReference {
         }
     }
 
+    #[cfg(feature = "media")]
+    #[frb(ignore)]
+    fn strip_source(&self) -> Result<Option<lumit_media::sequence::MediaSource>, BridgeError> {
+        let project = self.project()?;
+        let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = state.store.snapshot();
+        Ok(match doc.item(self.id) {
+            Some(lumit_core::model::ProjectItem::Footage(item)) => {
+                Self::resolve_source(&state, item)
+            }
+            _ => None,
+        })
+    }
+
+    /// Identity, interpreted frame rate and frame count of the source color strip.
+    pub fn color_strip_info(&self) -> Result<Option<(String, f64, u32)>, BridgeError> {
+        #[cfg(feature = "media")]
+        if let Some(src) = self.strip_source()? {
+            return Ok(crate::color_index::info(&src.stamped()));
+        }
+        Ok(None)
+    }
+
+    /// Sixty-four source frames per page, one packed ARGB color per frame.
+    pub fn color_strip_page(&self, key: String, page: u32) -> Result<Vec<u32>, BridgeError> {
+        #[cfg(feature = "media")]
+        if let Some(src) = self.strip_source()? {
+            let src = src.stamped();
+            if key == crate::color_index::identity(&src) {
+                return Ok(crate::color_index::read(src, key, page).unwrap_or_default());
+            }
+        }
+        let _ = (&key, page);
+        Ok(Vec::new())
+    }
+
     /// A fixed source-clock waveform page. The disk index has one cell per
     /// 64 samples. Close inspection can address individual PCM samples.
     pub fn waveform_page(

@@ -696,6 +696,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   ProjectReference dco_decode_box_autoadd_project_reference(dynamic raw);
 
   @protected
+  (String, double, int) dco_decode_box_autoadd_record_string_f_64_u_32(
+      dynamic raw);
+
+  @protected
   (int, int) dco_decode_box_autoadd_record_u_32_u_32(dynamic raw);
 
   @protected
@@ -3140,6 +3144,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   ProjectReference? dco_decode_opt_box_autoadd_project_reference(dynamic raw);
 
   @protected
+  (String, double, int)? dco_decode_opt_box_autoadd_record_string_f_64_u_32(
+      dynamic raw);
+
+  @protected
   (UuidValue, int)?
       dco_decode_opt_box_autoadd_record_uuid_casted_primitive_i_64(dynamic raw);
 
@@ -3204,6 +3212,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, double) dco_decode_record_f_64_f_64(dynamic raw);
+
+  @protected
+  (String, double, int) dco_decode_record_string_f_64_u_32(dynamic raw);
 
   @protected
   (String, String) dco_decode_record_string_string(dynamic raw);
@@ -3919,6 +3930,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   ProjectReference sse_decode_box_autoadd_project_reference(
+      SseDeserializer deserializer);
+
+  @protected
+  (String, double, int) sse_decode_box_autoadd_record_string_f_64_u_32(
       SseDeserializer deserializer);
 
   @protected
@@ -6801,6 +6816,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  (String, double, int)? sse_decode_opt_box_autoadd_record_string_f_64_u_32(
+      SseDeserializer deserializer);
+
+  @protected
   (UuidValue, int)?
       sse_decode_opt_box_autoadd_record_uuid_casted_primitive_i_64(
           SseDeserializer deserializer);
@@ -6875,6 +6894,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, double) sse_decode_record_f_64_f_64(SseDeserializer deserializer);
+
+  @protected
+  (String, double, int) sse_decode_record_string_f_64_u_32(
+      SseDeserializer deserializer);
 
   @protected
   (String, String) sse_decode_record_string_string(
@@ -7596,6 +7619,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_project_reference(
       ProjectReference self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_record_string_f_64_u_32(
+      (String, double, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_record_u_32_u_32(
@@ -10685,6 +10712,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       ProjectReference? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_record_string_f_64_u_32(
+      (String, double, int)? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_record_uuid_casted_primitive_i_64(
       (UuidValue, int)? self, SseSerializer serializer);
 
@@ -10761,6 +10792,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_record_f_64_f_64(
       (double, double) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_string_f_64_u_32(
+      (String, double, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_string_string(
