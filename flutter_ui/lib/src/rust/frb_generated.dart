@@ -41775,41 +41775,42 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeRangeSelector dco_decode_bridge_range_selector(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 32)
-      throw Exception('unexpected arr length: expect 32 but see ${arr.length}');
+    if (arr.length != 33)
+      throw Exception('unexpected arr length: expect 33 but see ${arr.length}');
     return BridgeRangeSelector(
       start: dco_decode_bridge_scalar(arr[0]),
       end: dco_decode_bridge_scalar(arr[1]),
       offset: dco_decode_bridge_scalar(arr[2]),
       basis: dco_decode_bridge_selector_basis(arr[3]),
       shape: dco_decode_bridge_selector_shape(arr[4]),
-      mode: dco_decode_bridge_selector_mode(arr[5]),
-      ease: dco_decode_f_64(arr[6]),
-      kind: dco_decode_bridge_selector_kind(arr[7]),
-      target: dco_decode_opt_Uuid(arr[8]),
-      radius: dco_decode_bridge_scalar(arr[9]),
-      invert: dco_decode_bool(arr[10]),
-      easeHigh: dco_decode_bridge_scalar(arr[11]),
-      easeLow: dco_decode_bridge_scalar(arr[12]),
-      amount: dco_decode_bridge_scalar(arr[13]),
-      delay: dco_decode_bridge_scalar(arr[14]),
-      delayEase: dco_decode_bridge_scalar(arr[15]),
-      order: dco_decode_bridge_stagger_order(arr[16]),
-      bounceAmplitude: dco_decode_bridge_scalar(arr[17]),
-      bounceFrequency: dco_decode_bridge_scalar(arr[18]),
-      bounceDecay: dco_decode_bridge_scalar(arr[19]),
-      minAmount: dco_decode_bridge_scalar(arr[20]),
-      maxAmount: dco_decode_bridge_scalar(arr[21]),
-      wiggles: dco_decode_bridge_scalar(arr[22]),
-      correlation: dco_decode_bridge_scalar(arr[23]),
-      seed: dco_decode_u_32(arr[24]),
-      combine: dco_decode_bridge_selector_combine(arr[25]),
-      units: dco_decode_bridge_selector_units(arr[26]),
-      randomize: dco_decode_bool(arr[27]),
-      delayFrames: dco_decode_bool(arr[28]),
-      total: dco_decode_bool(arr[29]),
-      repeat: dco_decode_bridge_stagger_repeat(arr[30]),
-      bounceLast: dco_decode_bool(arr[31]),
+      curve: dco_decode_list_list_prim_f_32_strict(arr[5]),
+      mode: dco_decode_bridge_selector_mode(arr[6]),
+      ease: dco_decode_f_64(arr[7]),
+      kind: dco_decode_bridge_selector_kind(arr[8]),
+      target: dco_decode_opt_Uuid(arr[9]),
+      radius: dco_decode_bridge_scalar(arr[10]),
+      invert: dco_decode_bool(arr[11]),
+      easeHigh: dco_decode_bridge_scalar(arr[12]),
+      easeLow: dco_decode_bridge_scalar(arr[13]),
+      amount: dco_decode_bridge_scalar(arr[14]),
+      delay: dco_decode_bridge_scalar(arr[15]),
+      delayEase: dco_decode_bridge_scalar(arr[16]),
+      order: dco_decode_bridge_stagger_order(arr[17]),
+      bounceAmplitude: dco_decode_bridge_scalar(arr[18]),
+      bounceFrequency: dco_decode_bridge_scalar(arr[19]),
+      bounceDecay: dco_decode_bridge_scalar(arr[20]),
+      minAmount: dco_decode_bridge_scalar(arr[21]),
+      maxAmount: dco_decode_bridge_scalar(arr[22]),
+      wiggles: dco_decode_bridge_scalar(arr[23]),
+      correlation: dco_decode_bridge_scalar(arr[24]),
+      seed: dco_decode_u_32(arr[25]),
+      combine: dco_decode_bridge_selector_combine(arr[26]),
+      units: dco_decode_bridge_selector_units(arr[27]),
+      randomize: dco_decode_bool(arr[28]),
+      delayFrames: dco_decode_bool(arr[29]),
+      total: dco_decode_bool(arr[30]),
+      repeat: dco_decode_bridge_stagger_repeat(arr[31]),
+      bounceLast: dco_decode_bool(arr[32]),
     );
   }
 
@@ -52844,6 +52845,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_offset = sse_decode_bridge_scalar(deserializer);
     var var_basis = sse_decode_bridge_selector_basis(deserializer);
     var var_shape = sse_decode_bridge_selector_shape(deserializer);
+    var var_curve = sse_decode_list_list_prim_f_32_strict(deserializer);
     var var_mode = sse_decode_bridge_selector_mode(deserializer);
     var var_ease = sse_decode_f_64(deserializer);
     var var_kind = sse_decode_bridge_selector_kind(deserializer);
@@ -52877,6 +52879,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         offset: var_offset,
         basis: var_basis,
         shape: var_shape,
+        curve: var_curve,
         mode: var_mode,
         ease: var_ease,
         kind: var_kind,
@@ -64709,6 +64712,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_scalar(self.offset, serializer);
     sse_encode_bridge_selector_basis(self.basis, serializer);
     sse_encode_bridge_selector_shape(self.shape, serializer);
+    sse_encode_list_list_prim_f_32_strict(self.curve, serializer);
     sse_encode_bridge_selector_mode(self.mode, serializer);
     sse_encode_f_64(self.ease, serializer);
     sse_encode_bridge_selector_kind(self.kind, serializer);

@@ -14,6 +14,8 @@
 // from one at a time. So Add animator gives the rows, and four of them are
 // usually left alone.
 
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -1517,6 +1519,7 @@ BridgeRangeSelector selectorWith(
   BridgeScalar? offset,
   BridgeSelectorBasis? basis,
   BridgeSelectorShape? shape,
+  List<Float32List>? curve,
   BridgeSelectorMode? mode,
   double? ease,
   BridgeSelectorKind? kind,
@@ -1564,6 +1567,7 @@ BridgeRangeSelector selectorWith(
       offset: offset ?? s.offset,
       basis: basis ?? s.basis,
       shape: shape ?? s.shape,
+      curve: curve ?? s.curve,
       mode: mode ?? s.mode,
       ease: ease ?? s.ease,
       kind: kind ?? s.kind,
