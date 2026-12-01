@@ -67,65 +67,89 @@ class CutWaveView {
   }
 }
 
-/// Geometry is made once when a tile arrives. Both tracks and picture strips
-/// can repaint it at a different scale or gain without walking its samples.
+typedef _WaveShapes = ({Path peaks, Path energy, Path? signal});
+
+/// Trace the real peak and energy envelopes. A settled tile uses unit
+/// coordinates. The moving edge only traces the columns it is passing.
+_WaveShapes _traceChannel(BridgeAudioPeaks data, int channel, bool samples,
+    int first, int end, double Function(int boundary) xAt,
+    double Function(double x, double level) yAt) {
+  final offset = channel * data.bands * data.buckets * 3;
+  final peaks = Path();
+  final energy = Path();
+  final signal = samples ? Path() : null;
+  // A fixed fourth-root scale keeps quiet sound readable at every zoom.
+  double level(double v) => -v.sign * math.sqrt(math.sqrt(v.abs()));
+  for (var i = first; i < end; i++) {
+    final v = offset + i * 3;
+    final left = xAt(i), right = xAt(i + 1);
+    final lo = data.values[v], hi = data.values[v + 1];
+    if (signal != null) {
+      final mid = (left + right) * .5;
+      final sample = level((lo + hi) * .5);
+      if (i == first) {
+        final x = i == 0 ? left : mid;
+        signal.moveTo(x, yAt(x, sample));
+      }
+      signal.lineTo(mid, yAt(mid, sample));
+      if (i == data.buckets - 1) signal.lineTo(right, yAt(right, sample));
+      continue;
+    }
+    final y = level(hi);
+    final rms = level(data.values[v + 2].clamp(lo, hi));
+    if (i == first) {
+      peaks.moveTo(left, yAt(left, y));
+      energy.moveTo(left, yAt(left, rms));
+    } else {
+      peaks.lineTo(left, yAt(left, y));
+      energy.lineTo(left, yAt(left, rms));
+    }
+    peaks.lineTo(right, yAt(right, y));
+    energy.lineTo(right, yAt(right, rms));
+  }
+  if (signal == null) {
+    for (var i = end - 1; i >= first; i--) {
+      final v = offset + i * 3;
+      final left = xAt(i), right = xAt(i + 1);
+      final lo = data.values[v], hi = data.values[v + 1];
+      final y = level(lo);
+      final rms = level((-data.values[v + 2]).clamp(lo, hi));
+      peaks.lineTo(right, yAt(right, y));
+      peaks.lineTo(left, yAt(left, y));
+      energy.lineTo(right, yAt(right, rms));
+      energy.lineTo(left, yAt(left, rms));
+    }
+    peaks.close();
+    energy.close();
+  }
+  return (peaks: peaks, energy: energy, signal: signal);
+}
+
+void _drawChannel(Canvas canvas, _WaveShapes shapes, Paint outline, Paint core) {
+  if (shapes.signal case final signal?) {
+    core.style = PaintingStyle.stroke;
+    core.strokeWidth = 0;
+    canvas.drawPath(signal, core);
+    core.style = PaintingStyle.fill;
+  } else {
+    canvas.drawPath(shapes.peaks, outline);
+    canvas.drawPath(shapes.energy, core);
+  }
+}
+
+/// Finished paths are shared between the track and its picture strip.
 class CutWaveTile {
   final double start;
   final double end;
-  final List<({Path peaks, Path energy, Path? signal})> channels;
-  CutWaveTile(this.start, this.end, BridgeAudioPeaks data,
-      {required bool samples})
-      : channels = [] {
+  final channels = <_WaveShapes>[];
+  CutWaveTile(this.start, this.end, BridgeAudioPeaks data, {required bool samples}) {
     final n = data.buckets;
-    if (n <= 0 ||
-        data.bands < 1 ||
+    if (n <= 0 || data.bands < 1 ||
         data.values.length < data.channels * data.bands * n * 3) {
       return;
     }
-    // A fourth-root amplitude scale reserves twelve percent of each side for
-    // a -72 dBFS signal. The scale is fixed across tiles and clips, so scroll
-    // and zoom never change the apparent level of a quiet recording.
-    double level(double v) => v.sign * math.sqrt(math.sqrt(v.abs()));
-    for (var ch = 0; ch < data.channels; ch++) {
-      final offset = ch * data.bands * n * 3;
-      final peaks = Path();
-      final energy = Path();
-      final signal = samples ? Path() : null;
-      // A column holds the extrema of its whole interval, including impulses.
-      // Step boundaries meet the next tile exactly.
-      for (var i = 0; i < n; i++) {
-        final v = offset + i * 3;
-        final y = -level(data.values[v + 1]);
-        final rms = -level(
-            data.values[v + 2].clamp(data.values[v], data.values[v + 1]));
-        if (signal != null) {
-          final sample = -level((data.values[v] + data.values[v + 1]) / 2);
-          if (i == 0) signal.moveTo(0, sample);
-          signal.lineTo((i + 0.5) / n, sample);
-          if (i == n - 1) signal.lineTo(1, sample);
-        }
-        if (i == 0) {
-          peaks.moveTo(0, y);
-          energy.moveTo(0, rms);
-        } else {
-          peaks.lineTo(i / n, y);
-          energy.lineTo(i / n, rms);
-        }
-        peaks.lineTo((i + 1) / n, y);
-        energy.lineTo((i + 1) / n, rms);
-      }
-      for (var i = n - 1; i >= 0; i--) {
-        final v = offset + i * 3;
-        final y = -level(data.values[v]);
-        final rms = -level(
-            (-data.values[v + 2]).clamp(data.values[v], data.values[v + 1]));
-        peaks.lineTo((i + 1) / n, y);
-        peaks.lineTo(i / n, y);
-        energy.lineTo((i + 1) / n, rms);
-        energy.lineTo(i / n, rms);
-      }
-      channels.add(
-          (peaks: peaks..close(), energy: energy..close(), signal: signal));
+    for (var c = 0; c < data.channels; c++) {
+      channels.add(_traceChannel(data, c, samples, 0, n, (i) => i / n, (_, y) => y));
     }
   }
 }
@@ -146,6 +170,7 @@ class _ClipBuild {
   final CutWaveView view;
   final String row;
   final starts = <WaveTileKey, double>{};
+  final source = <WaveTileKey, BridgeAudioPeaks>{};
   late int next = view.first;
   late final double pixels = (view.end - view.start) / view.secondsPerPixel;
   late final double speed = (view.end - view.start) / waveSweepMs(pixels);
@@ -359,6 +384,7 @@ class CutWaveforms extends ChangeNotifier {
       _trim();
       final build = _builds[job.id];
       if (build != null && job.key.level == build.view.level) {
+        build.source[job.key] = data;
         build.advance(job.clip, _clock);
         if (build.next > build.view.last && build.lastFrame <= _clock) {
           _builds.remove(job.id);
@@ -434,34 +460,48 @@ class CutWaveforms extends ChangeNotifier {
         // both sides draw into one envelope there, preserving a peak on either.
         final separate = box.height >= 36;
         final h = separate ? box.height / tile.channels.length : box.height;
+        final left = x(a), right = x(b);
+        final tileLeft = x(tile.start);
+        final tileWidth = (tile.end - tile.start) / secondsPerPixel;
+        Wavefront? front;
+        if (build != null) {
+          final head = x(math.max(tile.start, build.view.start) +
+              (_clock - begin!) * build.speed);
+          if (head <= left) continue;
+          final feather = build.feather / secondsPerPixel;
+          if (head - feather < right) front = Wavefront(head, feather);
+        }
+        final settled = front == null ? right : math.min(right, front.tail);
         for (var c = 0; c < tile.channels.length; c++) {
           final top = box.top + (separate ? c * h : 0);
+          final centre = top + h / 2;
+          final amplitude = gain * h * .47;
+          if (settled > left) {
+            canvas.save();
+            canvas.clipRect(Rect.fromLTRB(left, top, settled, top + h),
+                doAntiAlias: front == null);
+            canvas.translate(tileLeft, centre);
+            canvas.scale(tileWidth, amplitude);
+            _drawChannel(canvas, tile.channels[c], outline, core);
+            canvas.restore();
+          }
+          final edge = front;
+          if (edge == null) continue;
+          final data = build!.source[entry.key]!;
+          final lo = math.max(left, edge.tail), hi = math.min(right, edge.head);
+          final step = tileWidth / data.buckets;
+          final samples = tile.channels[c].signal != null;
+          // A sample line interpolates between adjacent bucket centres.
+          final pad = samples ? 1 : 0;
+          final first = (((lo - tileLeft) / step).floor() - pad).clamp(0, data.buckets - 1);
+          final end = (((hi - tileLeft) / step).ceil() + pad).clamp(first + 1, data.buckets);
+          final anchor = top + h * .86;
+          final shapes = _traceChannel(data, c, samples, first, end,
+              (i) => tileLeft + i * step,
+              (x, y) => anchor + (centre + amplitude * y - anchor) * edge.growthAt(x));
           canvas.save();
-          final area = Rect.fromLTRB(x(a), top, x(b), top + h);
-          canvas.clipRect(area);
-          if (build != null) {
-            final head = math.max(tile.start, build.view.start) +
-                (_clock - begin!) * build.speed;
-            if (!clipWavefront(canvas, area, x(head), build.feather / secondsPerPixel)) {
-              canvas.restore();
-              continue;
-            }
-          }
-          canvas.translate(x(tile.start), top + h / 2);
-          canvas.scale(
-              (tile.end - tile.start) / secondsPerPixel, gain * h * 0.47);
-          final channel = tile.channels[c];
-          if (channel.signal case final signal?) {
-            canvas.drawPath(
-                signal,
-                Paint()
-                  ..color = ink
-                  ..style = PaintingStyle.stroke
-                  ..strokeWidth = 0);
-          } else {
-            canvas.drawPath(channel.peaks, outline);
-            canvas.drawPath(channel.energy, core);
-          }
+          canvas.clipRect(Rect.fromLTRB(lo, top, hi, top + h), doAntiAlias: false);
+          _drawChannel(canvas, shapes, edge.ink(outline.color), edge.ink(ink));
           canvas.restore();
         }
       }

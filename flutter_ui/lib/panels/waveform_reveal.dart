@@ -12,33 +12,30 @@ bool waveRevealEnabled(BuildContext context) =>
     !MediaQuery.disableAnimationsOf(context) &&
     TickerMode.valuesOf(context).enabled;
 
-/// The leading edge rises from the floor of each channel. Only the small
-/// moving edge needs a clip path; the geometry behind it is drawn as usual.
-/// Coordinates are local to the painter, so the finished waveform keeps its
-/// original levels and stereo layout.
-bool clipWavefront(Canvas canvas, Rect area, double head, double feather,
-    {int channels = 1}) {
-  if (head <= area.left) return false;
-  final tail = head - feather;
-  if (tail >= area.right || feather <= 0) return true;
-  final path = Path();
-  final left = math.min(area.left, tail);
-  final middle = (tail + head) * .5;
-  final h = area.height / channels;
-  for (var i = 0; i < channels; i++) {
-    final top = area.top + i * h;
-    final floor = top + h;
-    path.moveTo(left, floor);
-    path.lineTo(left, top);
-    path.lineTo(tail, top);
-    path.cubicTo(middle, top, middle, floor, head, floor);
-    path.close();
+/// Each column unfolds from a low point in its channel into its real signal.
+/// The ends of the rise have zero velocity, including where the moving
+/// geometry meets the cached, full-height waveform.
+class Wavefront {
+  final double head;
+  final double width;
+
+  const Wavefront(this.head, this.width);
+
+  double get tail => head - width;
+
+  double growthAt(double x) {
+    final t = ((head - x) / width).clamp(0.0, 1.0);
+    return t * t * (3 - 2 * t);
   }
-  canvas.clipPath(path);
-  return true;
+
+  Paint ink(Color color) => Paint()
+    ..shader = Gradient.linear(Offset(tail, 0), Offset(head, 0), [
+      color, color, color.withValues(alpha: color.a * .55),
+      color.withValues(alpha: 0),
+    ], const [0, .35, .76, 1]);
 }
 
 /// Keep the build legible on a short clip and limit the extra presentation
 /// time on a full-width timeline. Media reads run independently of this clock.
-double waveSweepMs(double pixels) => (pixels / 3.5).clamp(90.0, 300.0);
-double waveFeather(double pixels) => math.min(84.0, pixels * .25);
+double waveSweepMs(double pixels) => (pixels / 2.9).clamp(110.0, 330.0);
+double waveFeather(double pixels) => math.min(148.0, pixels * .40);

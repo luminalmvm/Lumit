@@ -300,7 +300,48 @@ class WaveformStyle {
 /// canvas x to that clock: `time(x) = originSeconds + x * secondsPerPixel`.
 /// Both callers are straight lines in x, which is what lets a bar be dragged
 /// or a clip slid with the wave following it and nothing refetched.
-typedef _WaveStroke = ({Float32List points, Paint paint});
+typedef _WaveStroke = ({Float32List points, Paint paint, double anchor});
+
+/// The cached vertical lines are ordered by x, including sparse peak and
+/// overload bands. Only copy the handful of lines still unfolding.
+void _drawGrowingStroke(Canvas canvas, _WaveStroke stroke, Wavefront front) {
+  final points = stroke.points;
+  if (front.head <= points.first) return;
+  if (front.tail >= points[points.length - 4]) {
+    canvas.drawRawPoints(ui.PointMode.lines, points, stroke.paint);
+    return;
+  }
+  final count = points.length ~/ 4;
+  int firstAt(double x) {
+    var low = 0, high = count;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (points[mid * 4] < x) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low * 4;
+  }
+
+  final first = firstAt(front.tail);
+  if (first > 0) {
+    canvas.drawRawPoints(ui.PointMode.lines,
+        Float32List.sublistView(points, 0, first), stroke.paint);
+  }
+  final end = firstAt(front.head);
+  if (end <= first) return;
+  final growing = points.sublist(first, end);
+  final anchor = stroke.anchor;
+  for (var i = 0; i < growing.length; i += 4) {
+    final growth = front.growthAt(growing[i]);
+    growing[i + 1] = anchor + (growing[i + 1] - anchor) * growth;
+    growing[i + 3] = anchor + (growing[i + 3] - anchor) * growth;
+  }
+  canvas.drawRawPoints(ui.PointMode.lines, growing,
+      front.ink(stroke.paint.color)..strokeWidth = stroke.paint.strokeWidth);
+}
 
 /// A playhead or hover repaint commonly carries the same peaks and geometry.
 /// The cache belongs to the peaks, so replacing a window releases its drawing.
@@ -422,14 +463,14 @@ class WaveformPainter extends CustomPainter {
     final progress = reveal?.value ?? 1;
     if (progress < 1) {
       final feather = waveFeather(area.width);
-      if (!clipWavefront(canvas, area, from + (area.width + feather) * progress,
-          feather, channels: held.channels == 2 ? 2 : 1)) {
-        canvas.restore();
-        return;
+      final front = Wavefront(from + (area.width + feather) * progress, feather);
+      for (final stroke in drawing.strokes) {
+        _drawGrowingStroke(canvas, stroke, front);
       }
-    }
-    for (final stroke in drawing.strokes) {
-      canvas.drawRawPoints(ui.PointMode.lines, stroke.points, stroke.paint);
+    } else {
+      for (final stroke in drawing.strokes) {
+        canvas.drawRawPoints(ui.PointMode.lines, stroke.points, stroke.paint);
+      }
     }
     canvas.restore();
   }
@@ -484,6 +525,7 @@ class WaveformPainter extends CustomPainter {
       final band = bands[drawn].band;
       final colour = bands[drawn].colour;
       final floor = baseline - step * drawn;
+      final anchor = style.fromBottom ? floor : top + tall * .86;
       // The single wave keeps its softened envelope and its solid energy core
       // — the shape people already read. A band in the stack is drawn solid
       // and coreless instead: three softened envelopes over one another blend
@@ -554,14 +596,14 @@ class WaveformPainter extends CustomPainter {
         }
       }
       if (bodyAt > 0) {
-        strokes.add((points: Float32List.sublistView(bodyLines, 0, bodyAt), paint: body));
+        strokes.add((points: Float32List.sublistView(bodyLines, 0, bodyAt), paint: body, anchor: anchor));
       }
       if (coreLines != null && coreAt > 0) {
-        strokes.add((points: Float32List.sublistView(coreLines, 0, coreAt), paint: core));
+        strokes.add((points: Float32List.sublistView(coreLines, 0, coreAt), paint: core, anchor: anchor));
       }
       if (fullLines != null && fullColour != null && fullAt > 0) {
         strokes.add((points: Float32List.sublistView(fullLines, 0, fullAt),
-            paint: Paint()..color = fullColour..strokeWidth = width));
+            paint: Paint()..color = fullColour..strokeWidth = width, anchor: anchor));
       }
     }
   }

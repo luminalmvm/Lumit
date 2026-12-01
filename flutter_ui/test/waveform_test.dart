@@ -173,10 +173,11 @@ void main() {
     await tester.pump(Duration.zero);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
-    final edge = paint().masks.single;
-    expect(edge.contains(const Offset(63, 35)), isTrue);
-    expect(edge.contains(const Offset(63, 5)), isFalse);
-    expect(edge.contains(const Offset(150, 35)), isFalse);
+    final edge = paint().growingPaths.first;
+    expect(edge.contains(const Offset(20, 26)), isTrue);
+    expect(edge.contains(const Offset(63, 26)), isFalse);
+    expect(edge.contains(const Offset(63, 34)), isTrue);
+    expect(edge.contains(const Offset(150, 34)), isFalse);
 
     await tester.pump(const Duration(seconds: 1));
     expect(paint().paths, 4);
@@ -185,10 +186,10 @@ void main() {
     await tester.pump(Duration.zero);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 15));
-    expect(paint().masks, hasLength(1));
+    expect(paint().growingPaths, hasLength(2));
     cache.animate = false;
     expect(paint().paths, 6);
-    expect(paint().masks, isEmpty);
+    expect(paint().growingPaths, isEmpty);
     expect(tester.hasRunningAnimations, isFalse);
   });
 
@@ -262,7 +263,7 @@ void main() {
     cache.paint(canvas, 'audio', const Rect.fromLTWH(0, 0, 2000, 40),
         100, 400, .001, 0, 0, const Color(0xffffffff));
     expect(canvas.paths, greaterThan(0));
-    expect(canvas.masks, isEmpty);
+    expect(canvas.growingPaths, isEmpty);
     expect(tester.hasRunningAnimations, isFalse);
   });
 
@@ -316,6 +317,34 @@ void main() {
           values: [0, 0.8, 0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0]), samples: false);
       expect(tile.channels.single.peaks.contains(const Offset(0.125, -0.5)), isTrue);
       expect(tile.channels.single.peaks.contains(const Offset(0.375, -0.5)), isFalse);
+    });
+
+    test('a growing stereo waveform unfolds each channel from its own floor', () {
+      final held = BridgeAudioPeaks(
+        durationSeconds: 1, startSeconds: 0, endSeconds: 1,
+        bands: 1, buckets: 100, channels: 2,
+        values: Float32List.fromList([...loud(100), ...loud(100)]),
+      );
+      List<_Stroke> draw(double progress) => strokes(WaveformPainter(
+        peaks: held, reveal: AlwaysStoppedAnimation(progress), originSeconds: 0,
+        secondsPerPixel: .01, left: 0, right: 100, colours: colours,
+      ), const Size(100, 40));
+      final settled = draw(1);
+      final growing = draw(.5);
+      // The leading edge is at x=70 and its full-height tail is at 30.
+      for (final top in [0.0, 20.0]) {
+        _Stroke at(List<_Stroke> wave, double x) =>
+            wave.firstWhere((s) => s.a.dx == x && s.a.dy >= top);
+        final left = at(settled, 10.5), same = at(growing, 10.5);
+        expect((same.a, same.b), (left.a, left.b));
+        final full = at(settled, 50.5), rising = at(growing, 50.5);
+        expect(rising.a.dy, greaterThan(full.a.dy));
+        expect(rising.b.dy, lessThan(full.b.dy));
+        expect(rising.b.dy - rising.a.dy, greaterThan(0));
+      }
+      expect(growing.every((s) => s.a.dx < 70), isTrue);
+      final finished = draw(1);
+      expect(finished.map((s) => (s.a, s.b)), settled.map((s) => (s.a, s.b)));
     });
 
     /// The stack is drawn *through* the wave, not beside it: every band shares
@@ -427,10 +456,7 @@ class _Stroke {
 
 class _RecordingCanvas implements Canvas {
   final List<_Stroke> lines = [];
-  final List<Path> masks = [];
-
-  @override
-  void clipPath(Path path, {bool doAntiAlias = true}) => masks.add(path);
+  final List<Path> growingPaths = [];
 
   @override
   Rect getLocalClipBounds() => Rect.largest;
@@ -440,7 +466,10 @@ class _RecordingCanvas implements Canvas {
   int paths = 0;
 
   @override
-  void drawPath(Path path, Paint paint) => paths++;
+  void drawPath(Path path, Paint paint) {
+    paths++;
+    if (paint.shader != null) growingPaths.add(path);
+  }
 
   @override
   void drawLine(Offset p1, Offset p2, Paint paint) {
