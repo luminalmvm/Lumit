@@ -22,7 +22,8 @@ import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'fx_section.dart' show fxKeyColumnWidth, fxTwoColumnRow;
+import 'fx_section.dart'
+    show fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
 import 'text_animation_presets.dart' show textPresetRows;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
@@ -291,6 +292,9 @@ List<Widget> textRows(bool flat, List<Widget> cells) =>
     flat ? cells : [textGrid(cells)];
 
 double textInset(bool flat) => flat ? fxKeyColumnWidth + 4 : 10;
+
+double textRowHeight(LumitTheme t, bool flat) =>
+    flat ? fxRowHeight(t) : t.density.propertyRow;
 
 Widget textBody(LumitTheme t, Widget Function(List<Widget> rows)? section,
         {required String? heading, required List<Widget> children}) =>
