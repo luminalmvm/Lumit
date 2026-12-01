@@ -1386,7 +1386,7 @@
   "crates/lumit-render/src/build/energy_line_path.rs": 7,
   "crates/lumit-render/src/build/follow.rs": 35,
   "crates/lumit-render/src/build/fx_key.rs": 18,
-  "crates/lumit-render/src/build/kept_raster.rs": 84,
+  "crates/lumit-render/src/build/kept_raster.rs": 83,
   "crates/lumit-render/src/build/moments.rs": 13,
   "crates/lumit-render/src/build/motion_blur.rs": 26,
   "crates/lumit-render/src/build/parent_placement_tests.rs": 3,
