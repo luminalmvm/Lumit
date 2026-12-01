@@ -91,6 +91,11 @@ It installs the OFX bundle and creation menu command and adds its Resolve folder
 the user's `OFX_PLUGIN_PATH`, preserving other entries. Restart Resolve after
 installing. Uninstalling removes this installation's menu entries and plugin path.
 
+On macOS, `packaging/macos/make-dmg.sh` builds the plugin into `Lumit.app/Contents/Resources/Resolve`.
+The **DaVinci Resolve link** switch in Settings, Addons copies it to `/Library/OFX/Plugins`, which asks
+for the Mac's password, and writes the menu command. Frames come over the same loopback socket with no
+shared memory or GPU delivery. It builds but hasn't been tested in Resolve on a Mac yet.
+
 Lumit edits do not run scripts in Resolve or toggle effects. When Resolve asks
 for a frame, OFX reads the current Lumit preview. Resolve can keep showing its
 own cached picture until it decides to request another frame.
