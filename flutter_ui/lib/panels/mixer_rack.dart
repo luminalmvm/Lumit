@@ -173,7 +173,7 @@ class _RackRow extends StatelessWidget {
                     // Strong enough to stand on a picked strip's fill too.
                     border: Border.all(
                         color: t.hairlineStrong
-                            .withValues(alpha: 0.55 + 0.45 * lit)),
+                            .withValues(alpha: t.hairlineStrong.a * (0.55 + 0.45 * lit))),
                     borderRadius: radius,
                   )
                 : BoxDecoration(

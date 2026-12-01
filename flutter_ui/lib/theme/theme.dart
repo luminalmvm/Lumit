@@ -716,9 +716,9 @@ class LumitTheme {
   /// pale scrim over pale panels would say nothing.
   final Color scrim;
 
-  /// The ground panes stand on when the shape is roomed: the night room
-  /// unless the Room setting or a custom theme says otherwise. Studio never
-  /// draws it.
+  /// The ground panes stand on when the shape is roomed: the night room under
+  /// a dark theme and the day room under a light one, unless the Room setting
+  /// or a custom theme says otherwise. Studio never draws it.
   final Color room;
 
   /// The three Timeline tokens default from the mode rather than being spelled
@@ -766,16 +766,16 @@ class LumitTheme {
         selectionFill = selectionFill ?? defaultSelectionFill(mode, surface2),
         marker = marker ?? defaultMarker(mode),
         scrim = scrim ?? defaultScrim(mode),
-        room = room ?? nightRoom,
+        room = room ??
+            (mode == ThemeMode2.light ? _shift(surface0, -0x18) : nightRoom),
         waveform = waveform ?? defaultWaveform(mode);
 
-  /// The two rooms Lantern's cards can stand in: a near-black every scheme
-  /// gets when nobody has chosen, and a light neutral that is there to be
-  /// chosen. A dark scheme used to get the light one, which put a bright frame
-  /// round the picture, the very thing the neutral Viewer surround is there to
-  /// prevent.
-  static Color get dayRoom => _rgb(0xd9, 0xd9, 0xd6);
-  static Color get nightRoom => _rgb(0x0b, 0x0c, 0x0e);
+  /// The two rooms Lantern's cards can stand in. A dark theme stands in the
+  /// near-black night room and a light one in a day room a step below its
+  /// sunk surface, so cards never sit white on black. Day under a dark theme
+  /// is there to be chosen, never given.
+  static Color get dayRoom => _rgb(0xcf, 0xcd, 0xc7);
+  static Color get nightRoom => _rgb(0x08, 0x09, 0x0a);
 
   /// Words that stand on the room itself (the menus of Lantern's top band)
   /// take their ink from the room, not from the scheme: dark on a light
@@ -861,13 +861,10 @@ class LumitTheme {
   }
 
   /// **Spruce** — THE default accent (after the brand went green with it; clay
-  /// is one click away). The stock dark and light schemes both build their
-  /// accent pair from it, so a single edit here moves the whole family. Hover
-  /// derives by the same ±0x12 step [withAccent] gives a user-picked accent,
-  /// which is what makes `withAccent(defaultAccent)` reproduce each stock
-  /// scheme's pair exactly rather than approximately — now in **both** schemes,
-  /// since spruce clears the contrast floor on white and Light no longer needs
-  /// a hand-darkened accent of its own.
+  /// is one click away). The stock dark scheme builds its accent pair from it.
+  /// Hover derives by the same ±0x12 step [withAccent] gives a user-picked
+  /// accent, so `withAccent(defaultAccent)` reproduces the dark pair exactly.
+  /// Light takes a step darker spruce, so it holds against the off-white panel.
   static const defaultAccent = Color(0xff35785e);
 
   /// The layer-label palette (TL2): bright, clearly distinct chips. A layer's
@@ -974,18 +971,18 @@ class LumitTheme {
 
   factory LumitTheme.dark() => LumitTheme(
         mode: ThemeMode2.dark,
-        surface0: _rgb(0x0b, 0x0c, 0x0e),
-        surface1: _rgb(0x13, 0x15, 0x17),
-        surface2: _rgb(0x1a, 0x1d, 0x20),
-        surface3: _rgb(0x21, 0x25, 0x28),
+        surface0: _rgb(0x0e, 0x0f, 0x11),
+        surface1: _rgb(0x17, 0x19, 0x1c),
+        surface2: _rgb(0x20, 0x23, 0x27),
+        surface3: _rgb(0x24, 0x27, 0x2b),
         surface4: _rgb(0x2b, 0x30, 0x34),
-        viewerSurround: _rgb(0x12, 0x12, 0x12),
+        viewerSurround: _rgb(0x0f, 0x0f, 0x0f),
         textPrimary: _rgb(0xee, 0xf1, 0xf2),
         textSecondary: _rgb(0xc2, 0xc8, 0xcb),
-        textMuted: _rgb(0x8b, 0x92, 0x96),
-        textDisabled: _rgb(0x5e, 0x66, 0x6b),
-        hairline: _rgb(0x26, 0x29, 0x2c),
-        hairlineStrong: _rgb(0x3c, 0x41, 0x45),
+        textMuted: _rgb(0x94, 0x9b, 0xa0),
+        textDisabled: _rgb(0x64, 0x6c, 0x71),
+        hairline: const Color(0x14eef1f2),
+        hairlineStrong: const Color(0x29eef1f2),
         accent: defaultAccent,
         accentHover: _shift(defaultAccent, 0x12), // #478a70, derived - which is
         // what keeps withAccent(defaultAccent) reproducing this pair
@@ -1040,22 +1037,23 @@ class LumitTheme {
 
   factory LumitTheme.light() => LumitTheme(
         mode: ThemeMode2.light,
-        surface0: _rgb(0xee, 0xec, 0xe9),
-        surface1: _rgb(0xff, 0xff, 0xff),
-        surface2: _rgb(0xf6, 0xf5, 0xf3),
+        surface0: _rgb(0xe7, 0xe5, 0xe0),
+        surface1: _rgb(0xf6, 0xf5, 0xf2),
+        surface2: _rgb(0xff, 0xff, 0xff),
         surface3: _rgb(0xff, 0xff, 0xff),
         surface4: _rgb(0xe9, 0xe7, 0xe4),
-        viewerSurround: _rgb(0xa8, 0xa8, 0xa8),
+        viewerSurround: _rgb(0x8f, 0x8f, 0x8f),
         textPrimary: _rgb(0x1a, 0x1a, 0x18),
-        textSecondary: _rgb(0x45, 0x45, 0x42),
-        // Muted at 5:1 on white and disabled at 3:1, so a label still reads.
-        textMuted: _rgb(0x6c, 0x6c, 0x68),
-        textDisabled: _rgb(0x98, 0x98, 0x94),
-        hairline: _rgb(0xd8, 0xd6, 0xd2),
-        hairlineStrong: _rgb(0xc4, 0xc1, 0xbc),
-        accent: defaultAccent,
-        accentHover: _shift(defaultAccent, -0x12),
-        animated: _rgb(0x91, 0x62, 0x0e),
+        textSecondary: _rgb(0x42, 0x42, 0x3f),
+        // Muted at 5:1 on the panel and disabled at 3:1, so a label still reads.
+        textMuted: _rgb(0x6a, 0x6a, 0x66),
+        textDisabled: _rgb(0x9b, 0x9b, 0x96),
+        hairline: const Color(0x1a1a1a18),
+        hairlineStrong: const Color(0x301a1a18),
+        accent: _rgb(0x2f, 0x72, 0x59),
+        accentHover: _rgb(0x1d, 0x60, 0x47),
+        animated: _rgb(0x9a, 0x6a, 0x10),
+        room: _rgb(0xcf, 0xcd, 0xc7),
         success: _rgb(0x2f, 0x8f, 0x71),
         warning: _rgb(0xb5, 0x5f, 0x46),
         error: _rgb(0x9c, 0x3f, 0x66),
@@ -1192,7 +1190,7 @@ class LumitTheme {
         mode: ThemeMode2.light,
         surface0: _rgb(0xe6, 0xe9, 0xef),
         surface1: _rgb(0xef, 0xf1, 0xf5),
-        surface2: _rgb(0xea, 0xed, 0xf2),
+        surface2: _rgb(0xfa, 0xfb, 0xfc),
         surface3: _rgb(0xef, 0xf1, 0xf5),
         surface4: _rgb(0xdc, 0xe0, 0xe8),
         viewerSurround: _rgb(0xa8, 0xa8, 0xa8),
@@ -1304,9 +1302,9 @@ class LumitTheme {
   factory LumitTheme.glacierDark() => LumitTheme(
         mode: ThemeMode2.dark,
         surface0: _rgb(0x0c, 0x10, 0x14),
-        surface1: _rgb(0x12, 0x18, 0x1e),
-        surface2: _rgb(0x18, 0x20, 0x27),
-        surface3: _rgb(0x1e, 0x28, 0x30),
+        surface1: _rgb(0x15, 0x1c, 0x23),
+        surface2: _rgb(0x1e, 0x27, 0x30),
+        surface3: _rgb(0x23, 0x2d, 0x37),
         surface4: _rgb(0x28, 0x34, 0x3e),
         viewerSurround: _rgb(0x1c, 0x1c, 0x1c),
         textPrimary: _rgb(0xe9, 0xf0, 0xf5),
@@ -1342,7 +1340,7 @@ class LumitTheme {
         mode: ThemeMode2.light,
         surface0: _rgb(0xe3, 0xe8, 0xec),
         surface1: _rgb(0xf7, 0xf9, 0xfb),
-        surface2: _rgb(0xee, 0xf2, 0xf5),
+        surface2: _rgb(0xff, 0xff, 0xff),
         surface3: _rgb(0xfb, 0xfc, 0xfd),
         surface4: _rgb(0xd9, 0xe0, 0xe6),
         viewerSurround: _rgb(0xa8, 0xa8, 0xa8),
@@ -2156,7 +2154,7 @@ class LumitTheme {
       );
 
   /// Graphite, the darker of the two grey rooms. The same ramp as the grey room
-  /// at the other lightness, and the same one signal.
+  /// at the other lightness, with amber for keyed beside the orange signal.
   factory LumitTheme.graphite() => LumitTheme(
         mode: ThemeMode2.dark,
         surface0: _rgb(0x1c, 0x1c, 0x1b),
@@ -2175,7 +2173,7 @@ class LumitTheme {
         hairlineStrong: _rgb(0x4e, 0x4e, 0x4a),
         accent: _rgb(0xe8, 0x71, 0x2a),
         accentHover: _shift(_rgb(0xe8, 0x71, 0x2a), 0x12),
-        animated: _rgb(0xe8, 0x71, 0x2a),
+        animated: _rgb(0xe2, 0xb9, 0x3b),
         success: _rgb(0x5c, 0xb0, 0x83),
         warning: _rgb(0xd2, 0xa2, 0x3f),
         error: _rgb(0xe5, 0x83, 0x67),

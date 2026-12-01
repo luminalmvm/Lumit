@@ -2596,6 +2596,10 @@
   "@roomNight": {
     "description": "Settings window, Appearance: the dark room for the Lantern shape's cards."
   },
+  "roomByTheme": "By theme",
+  "@roomByTheme": {
+    "description": "Settings window, Appearance, Room dropdown: the default option. The room follows the colour theme: night under a dark theme, day under a light one."
+  },
   "rotoAddTheEffect": "No Roto brush on this layer",
   "@rotoAddTheEffect": {
     "description": "Status-area line when the Refine edge tool is used on a layer that carries no Roto brush effect. (The Roto brush tool itself adds the effect with the first stroke.)"

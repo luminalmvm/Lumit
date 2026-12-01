@@ -278,8 +278,7 @@ enum WaveformScale {
 }
 
 enum LanternRoom {
-  /// The style's own room, which is the night room for every scheme. A dark
-  /// scheme used to get the day room here, a bright frame round the picture.
+  /// The theme's own room: night under a dark theme, day under a light one.
   auto,
 
   day,

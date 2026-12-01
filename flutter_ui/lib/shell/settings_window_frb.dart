@@ -1724,8 +1724,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               }),
             ),
           ),
-          // Only Lantern has a room to choose; the other two shapes never
-          // draw one, so the row would be a dial wired to nothing.
+          // Only Lantern has a room to choose; Studio never draws one, so the
+          // row would be a dial wired to nothing.
           if (ui.shape == ThemeShape.lantern)
             _row(
               t,
@@ -1735,7 +1735,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 value: settings.room,
                 options: LanternRoom.values,
                 label: (room) => switch (room) {
-                  LanternRoom.auto => l10n.styleChoice,
+                  LanternRoom.auto => l10n.roomByTheme,
                   LanternRoom.day => l10n.roomDay,
                   LanternRoom.night => l10n.roomNight,
                 },

@@ -405,6 +405,7 @@ class _TrackPainter extends CustomPainter {
       ..strokeWidth = 1;
     if (tint case final tint?) {
       line
+        ..color = track.withValues(alpha: 1)
         ..strokeWidth = 2
         ..shader = LinearGradient(colors: tint).createShader(
             Rect.fromLTWH(inset, y - 1, w, 2));

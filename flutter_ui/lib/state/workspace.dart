@@ -1670,12 +1670,14 @@ class Workspace extends ChangeNotifier {
   }
 
   /// The room Lantern's cards stand in, from the setting: the theme's own
-  /// (the night room, unless a custom theme names another), the light neutral
-  /// by day, the canvas by night. Studio is never roomed, so the
+  /// (night for a dark theme, day for a light one, unless a custom theme names
+  /// another), day, or night. Studio is never roomed, so the
   /// colour is carried and never drawn.
   LumitTheme _withRoom(LumitTheme t) => switch (interface.room) {
         LanternRoom.auto => t,
-        LanternRoom.day => t.copyWith(room: LumitTheme.dayRoom),
+        LanternRoom.day => t.mode == ThemeMode2.light
+            ? t
+            : t.copyWith(room: LumitTheme.dayRoom),
         LanternRoom.night => t.copyWith(room: LumitTheme.nightRoom),
       };
 

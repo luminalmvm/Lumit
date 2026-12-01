@@ -316,7 +316,7 @@ Widget dialogTabs<T>(
                         // (§7.1).
                         color: page == current
                             ? t.accent
-                            : t.hairlineStrong.withValues(alpha: lit),
+                            : t.hairlineStrong.withValues(alpha: t.hairlineStrong.a * lit),
                       ),
                     ),
                   ),
