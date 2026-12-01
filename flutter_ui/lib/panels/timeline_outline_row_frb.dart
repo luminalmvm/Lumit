@@ -578,12 +578,9 @@ class _OutlineRowState extends State<OutlineRow> {
                   offMark: LumitIcons.muted,
                   tip: switches.audible ? l10n.switchAudible : l10n.switchMuted)
               : blank,
-          // A ringed dot, dimmed until soloed — the set has one solo mark, so
-          // this pair is told apart by strength rather than by shape.
           SwitchCell.solo => _switch(
               context, id, 'solo', null, switches.solo, BridgeLayerSwitch.solo,
               mark: LumitIcons.solo,
-              offMark: LumitIcons.solo,
               tip: l10n.switchSoloAlone(
                   switches.solo ? l10n.switchSoloed : l10n.switchSolo)),
           SwitchCell.locked => _switch(context, id, 'locked', null,

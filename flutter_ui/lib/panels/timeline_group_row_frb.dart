@@ -289,10 +289,13 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                 width: 16,
                 height: t.density.laneRow,
                 child: Center(
-                  child: glyph.LumitIcon(
-                    folded ? LumitIcons.expand : LumitIcons.collapse,
-                    size: iconSize,
-                    colour: t.textPrimary,
+                  child: TwirlTurn(
+                    open: !folded,
+                    child: glyph.LumitIcon(
+                      folded ? LumitIcons.expand : LumitIcons.collapse,
+                      size: iconSize,
+                      colour: t.textPrimary,
+                    ),
                   ),
                 ),
               ),
@@ -334,8 +337,9 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                   width: 16,
                   height: t.density.laneRow,
                   child: Center(
-                    child: lumitIcon(
+                    child: lumitToggle(
                       LumitIcon.fx,
+                      on: widget.header.fxOpen,
                       size: iconSize,
                       color: widget.header.fxOpen
                           ? t.textPrimary
@@ -442,7 +446,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         SwitchCell.locked => (
             _group.locked,
             BridgeGroupSwitch.locked,
-            _group.locked ? LumitIcons.lock : LumitIcons.unlocked,
+            LumitIcons.lock,
             l10n.tipGroupLocked
           ),
         // Shy and the grid mark are per-layer filters, not things a band over
@@ -474,8 +478,9 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                   ),
                   // A layer row's own rule: off rests dim and comes up under
                   // the pointer, and the eye and the speaker never go dim.
-                  child: glyph.LumitIcon(
+                  child: ToggleGlyph(
                     icon!,
+                    on: on,
                     size: iconSize,
                     colour: on
                         ? t.textPrimary

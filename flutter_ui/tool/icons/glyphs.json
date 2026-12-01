@@ -251,7 +251,7 @@
     },
     {
      "name": "Hidden",
-     "body": "<path d=\"M2 8c2.4-4.8 9.6-4.8 12 0-2.4 4.8-9.6 4.8-12 0z\"/><path d=\"M3.5 12.5l9-9\"/>"
+     "body": "<path d=\"M2 7c2.4 4.8 9.6 4.8 12 0-2.4 4.8-9.6 4.8-12 0z\"/><path d=\"M4.55 9.7 3.5 11.3M8 10.6v1.9M11.45 9.7l1.05 1.6\"/>"
     },
     {
      "name": "Audio",
@@ -259,19 +259,23 @@
     },
     {
      "name": "Muted",
-     "body": "<path d=\"M2.5 6.5H5l3.5-3v9L5 9.5H2.5z\"/><path d=\"M3.5 12.5l9-9\"/>"
+     "body": "<path d=\"M2.5 6.5H5l3.5-3v9L5 9.5H2.5z\"/><path d=\"M11 6.25l3 3.5M14 6.25l-3 3.5\"/>"
     },
     {
      "name": "Solo",
      "body": "<circle cx=\"8\" cy=\"8\" r=\"4.75\"/><circle cx=\"8\" cy=\"8\" r=\"1.5\" fill=\"currentColor\" stroke=\"none\"/>"
     },
     {
+     "name": "Solo off",
+     "body": "<circle cx=\"8\" cy=\"8\" r=\"4.75\"/>"
+    },
+    {
      "name": "Lock",
-     "body": "<rect x=\"3.5\" y=\"7\" width=\"9\" height=\"6.5\"/><path d=\"M5.5 7V5a2.5 2.5 0 0 1 5 0v2\"/>"
+     "body": "<rect x=\"3.5\" y=\"7\" width=\"9\" height=\"6.5\"/><path d=\"M5.5 7V5a2.5 2.5 0 0 1 5 0V7\"/>"
     },
     {
      "name": "Unlocked",
-     "body": "<rect x=\"3.5\" y=\"7\" width=\"9\" height=\"6.5\"/><path d=\"M5.5 7V5a2.5 2.5 0 0 1 5 0\"/>"
+     "body": "<rect x=\"3.5\" y=\"7\" width=\"9\" height=\"6.5\"/><path d=\"M5.5 7V4.5a2.5 2.5 0 0 1 5 0V5\"/>"
     },
     {
      "name": "Shy",
@@ -279,11 +283,15 @@
     },
     {
      "name": "Shy on",
-     "body": "<path d=\"M3 6c3-3 7-3 10 0\" opacity=\".45\"/><path d=\"M2 9c3 3 9 3 12 0\"/>"
+     "body": "<path d=\"M3 7.5c3-1.5 7-1.5 10 0\" opacity=\".45\"/><path d=\"M2 9c3 3 9 3 12 0\"/>"
     },
     {
      "name": "Guide",
      "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M6 1v14M1 10h14\" stroke-dasharray=\"2 1.5\"/>"
+    },
+    {
+     "name": "Guide off",
+     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M6 1v1.5M6 13.5V15M1 10h1.5M13.5 10H15\"/>"
     },
     {
      "name": "Effects switch",
@@ -291,12 +299,24 @@
      "comment": "The letters fx, upright and as tall as the 3D cube they stand beside in a layer row: the f's bar sits on the x's top, so the pair reads as one word. The x is kept small, as two crossing strokes at 16px darken fast."
     },
     {
+     "name": "Effects switch off",
+     "body": "<path d=\"M8 2.5h-.5a2.5 2.5 0 0 0-2.5 2.5v8.5M3 7h4.5\"/><path d=\"M10 10.25l3.5 0M13.5 10.25L10 10.25\"/>"
+    },
+    {
      "name": "Motion blur",
-     "body": "<circle cx=\"10.5\" cy=\"8\" r=\"3.5\"/><path d=\"M2 6.5h3.5M2 9.5h3.5\"/>"
+     "body": "<circle cx=\"10.5\" cy=\"8\" r=\"3.5\"/><path d=\"M5.5 6.5H2M5.5 9.5H2\"/>"
+    },
+    {
+     "name": "Motion blur off",
+     "body": "<circle cx=\"8\" cy=\"8\" r=\"3.5\"/>"
     },
     {
      "name": "Flow",
      "body": "<path d=\"M2 5h2.5c2.8 0 4.2 6 7 6H14M2 11h2.5c2.8 0 4.2-6 7-6H14\"/><path d=\"M12.2 9.2L14 11l-1.8 1.8M12.2 3.2L14 5l-1.8 1.8\"/>"
+    },
+    {
+     "name": "Flow off",
+     "body": "<path d=\"M2 5h2.5c2.8 0 4.2 0 7 0H14M2 11h2.5c2.8 0 4.2 0 7 0H14\"/><path d=\"M12.2 9.2L14 11l-1.8 1.8M12.2 3.2L14 5l-1.8 1.8\"/>"
     },
     {
      "name": "3D",
@@ -305,9 +325,18 @@
      "comment": "The inner edges are fainter, as the motion blur's ghosts are, so the cube weighs the same as the fx beside it."
     },
     {
+     "name": "3D off",
+     "id": "threeDOff",
+     "body": "<path d=\"M8 2.5l5.5 0v11l-5.5 0-5.5 0V2.5z\"/>"
+    },
+    {
      "name": "Adjustment",
      "body": "<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8 2.5v11\"/><path d=\"M8 2.5a5.5 5.5 0 0 1 0 11z\" fill=\"currentColor\" opacity=\".45\"/>",
      "comment": "The filled half is at half strength, as the matte's is, so a solid blob does not outweigh the line icons beside it."
+    },
+    {
+     "name": "Adjustment off",
+     "body": "<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8 2.5v11\"/>"
     },
     {
      "name": "Collapse",
@@ -339,8 +368,12 @@
     },
     {
      "name": "Collapse transformations",
-     "body": "<path d=\"M2 8h12\" opacity=\".45\"/><path d=\"M8 2v3.5M6 3.7l2 1.8 2-1.8M8 14v-3.5M6 12.3l2-1.8 2 1.8\"/>",
+     "body": "<path d=\"M2 8h12\"/><path d=\"M8 2v4M6 4.2l2 1.8 2-1.8M8 14v-4M6 11.8l2-1.8 2 1.8\"/>",
      "comment": "Two arrows closing on one line. Not the corner brackets of Fit inverted - Fit is already in the set, and at 16px the inverse of a bracket is a bracket."
+    },
+    {
+     "name": "Collapse transformations off",
+     "body": "<path d=\"M2 8h12\" opacity=\".45\"/><path d=\"M8 1.5v2.5M6 2.2l2 1.8 2-1.8M8 14.5v-2.5M6 13.8l2-1.8 2 1.8\"/>"
     }
    ]
   },

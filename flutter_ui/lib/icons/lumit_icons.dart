@@ -138,36 +138,50 @@ abstract final class LumitIcons {
   static const String visible =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8c2.4-4.8 9.6-4.8 12 0-2.4 4.8-9.6 4.8-12 0z"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>';
   static const String hidden =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8c2.4-4.8 9.6-4.8 12 0-2.4 4.8-9.6 4.8-12 0z"/><path d="M3.5 12.5l9-9"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7c2.4 4.8 9.6 4.8 12 0-2.4 4.8-9.6 4.8-12 0z"/><path d="M4.55 9.7 3.5 11.3M8 10.6v1.9M11.45 9.7l1.05 1.6"/></svg>';
   static const String audio =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/><path d="M11 5.8a3.2 3.2 0 0 1 0 4.4"/></svg>';
   static const String muted =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/><path d="M3.5 12.5l9-9"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/><path d="M11 6.25l3 3.5M14 6.25l-3 3.5"/></svg>';
   static const String solo =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4.75"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>';
+  static const String soloOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4.75"/></svg>';
   static const String lock =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0V7"/></svg>';
   static const String unlocked =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5"/><path d="M5.5 7V4.5a2.5 2.5 0 0 1 5 0V5"/></svg>';
   static const String shy =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6c3-3 7-3 10 0"/><path d="M2 9c3 3 9 3 12 0"/></svg>';
   static const String shyOn =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6c3-3 7-3 10 0" opacity=".45"/><path d="M2 9c3 3 9 3 12 0"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5c3-1.5 7-1.5 10 0" opacity=".45"/><path d="M2 9c3 3 9 3 12 0"/></svg>';
   static const String guide =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M6 1v14M1 10h14" stroke-dasharray="2 1.5"/></svg>';
+  static const String guideOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M6 1v1.5M6 13.5V15M1 10h1.5M13.5 10H15"/></svg>';
   /// The letters fx, upright and as tall as the 3D cube they stand beside in a layer row: the f's bar sits on the x's top, so the pair reads as one word. The x is kept small, as two crossing strokes at 16px darken fast.
   static const String effectsSwitch =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5h-.5a2.5 2.5 0 0 0-2.5 2.5v8.5M3 7h4.5"/><path d="M10 7.5l3.5 5.5M13.5 7.5L10 13"/></svg>';
+  static const String effectsSwitchOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5h-.5a2.5 2.5 0 0 0-2.5 2.5v8.5M3 7h4.5"/><path d="M10 10.25l3.5 0M13.5 10.25L10 10.25"/></svg>';
   static const String motionBlur =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="8" r="3.5"/><path d="M2 6.5h3.5M2 9.5h3.5"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="8" r="3.5"/><path d="M5.5 6.5H2M5.5 9.5H2"/></svg>';
+  static const String motionBlurOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.5"/></svg>';
   static const String flow =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h2.5c2.8 0 4.2 6 7 6H14M2 11h2.5c2.8 0 4.2-6 7-6H14"/><path d="M12.2 9.2L14 11l-1.8 1.8M12.2 3.2L14 5l-1.8 1.8"/></svg>';
+  static const String flowOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h2.5c2.8 0 4.2 0 7 0H14M2 11h2.5c2.8 0 4.2 0 7 0H14"/><path d="M12.2 9.2L14 11l-1.8 1.8M12.2 3.2L14 5l-1.8 1.8"/></svg>';
   /// The inner edges are fainter, as the motion blur's ghosts are, so the cube weighs the same as the fx beside it.
   static const String threeD =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l5 3v6l-5 3-5-3V5z"/><path d="M8 8l5-3M8 8v6M8 8L3 5" opacity=".45"/></svg>';
+  static const String threeDOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5l5.5 0v11l-5.5 0-5.5 0V2.5z"/></svg>';
   /// The filled half is at half strength, as the matte's is, so a solid blob does not outweigh the line icons beside it.
   static const String adjustment =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" opacity=".45"/></svg>';
+  static const String adjustmentOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11"/></svg>';
   static const String collapse =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6L8 11l3.5-5z" fill="currentColor" stroke="none"/></svg>';
   static const String expand =
@@ -184,7 +198,9 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2.5h-5l-6 6 5 5 6-6z"/><circle cx="11" cy="5" r="1"/></svg>';
   /// Two arrows closing on one line. Not the corner brackets of Fit inverted - Fit is already in the set, and at 16px the inverse of a bracket is a bracket.
   static const String collapseTransformations =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h12" opacity=".45"/><path d="M8 2v3.5M6 3.7l2 1.8 2-1.8M8 14v-3.5M6 12.3l2-1.8 2 1.8"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h12"/><path d="M8 2v4M6 4.2l2 1.8 2-1.8M8 14v-4M6 11.8l2-1.8 2 1.8"/></svg>';
+  static const String collapseTransformationsOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h12" opacity=".45"/><path d="M8 1.5v2.5M6 2.2l2 1.8 2-1.8M8 14.5v-2.5M6 13.8l2-1.8 2 1.8"/></svg>';
 
   static const String toStart =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v10M13 3L6 8l7 5z"/></svg>';
@@ -533,16 +549,23 @@ abstract final class LumitIcons {
     'Audio': audio,
     'Muted': muted,
     'Solo': solo,
+    'Solo off': soloOff,
     'Lock': lock,
     'Unlocked': unlocked,
     'Shy': shy,
     'Shy on': shyOn,
     'Guide': guide,
+    'Guide off': guideOff,
     'Effects switch': effectsSwitch,
+    'Effects switch off': effectsSwitchOff,
     'Motion blur': motionBlur,
+    'Motion blur off': motionBlurOff,
     'Flow': flow,
+    'Flow off': flowOff,
     '3D': threeD,
+    '3D off': threeDOff,
     'Adjustment': adjustment,
+    'Adjustment off': adjustmentOff,
     'Collapse': collapse,
     'Expand': expand,
     'Switches': switches,
@@ -551,6 +574,7 @@ abstract final class LumitIcons {
     'Matte': matte,
     'Label': label,
     'Collapse transformations': collapseTransformations,
+    'Collapse transformations off': collapseTransformationsOff,
     'To start': toStart,
     'Previous frame': previousFrame,
     'Play': play,

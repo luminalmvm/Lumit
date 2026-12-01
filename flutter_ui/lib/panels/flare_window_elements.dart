@@ -169,10 +169,9 @@ extension _Elements on _FlareWindowState {
                     width: 20,
                     height: _rowHeight,
                     child: Center(
-                      child: glyph.LumitIcon(
-                        visible
-                            ? LumitIcons.visible
-                            : LumitIcons.hidden,
+                      child: ToggleGlyph(
+                        LumitIcons.visible,
+                        on: visible,
                         size: 11,
                         colour: Color.lerp(
                             _solo == i ? t.textPrimary : ink, t.textPrimary, lit),

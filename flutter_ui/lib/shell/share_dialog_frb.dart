@@ -2130,7 +2130,7 @@ class _ShareDialogState extends State<_ShareDialog> {
               height: _listRow - 2,
               child: Center(
                 child: icon != null
-                    ? lumitIcon(icon,
+                    ? lumitToggle(icon,
                         size: 13,
                         color: Color.lerp(
                             colour ?? t.textMuted, t.textPrimary, lit)!)
@@ -3236,8 +3236,9 @@ class _PersonRowState extends State<_PersonRow> {
                                 height: _listRow,
                                 child: Align(
                                   alignment: AlignmentDirectional.centerEnd,
-                                  child: lumitIcon(
+                                  child: lumitToggle(
                                     LumitIcon.eye,
+                                    on: widget.followed,
                                     size: 14,
                                     color: widget.followed || _hover
                                         ? colour

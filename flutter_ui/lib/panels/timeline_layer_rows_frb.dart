@@ -446,8 +446,8 @@ class FoldRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => writeShapeEntries(layer, onChanged, flip),
         child: Center(
-          child: glyph.LumitIcon(
-              shown ? LumitIcons.visible : LumitIcons.hidden,
+          child: ToggleGlyph(LumitIcons.visible,
+              on: shown,
               size: iconSize,
               colour: shown ? t.textPrimary : t.textMuted),
         ),

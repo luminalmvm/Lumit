@@ -1154,12 +1154,16 @@ class AnimatorHeading extends StatelessWidget {
             onTap: () => toggleAnimatorFold(animatorFoldKey(layer, index)),
             child: SizedBox(
               width: iconSize + 2,
-              child: glyph.LumitIcon(
-                  animatorFolded.value.contains(animatorFoldKey(layer, index))
-                      ? LumitIcons.expand
-                      : LumitIcons.collapse,
-                  size: iconSize,
-                  colour: t.textSecondary),
+              child: TwirlTurn(
+                open: !animatorFolded.value
+                    .contains(animatorFoldKey(layer, index)),
+                child: glyph.LumitIcon(
+                    animatorFolded.value.contains(animatorFoldKey(layer, index))
+                        ? LumitIcons.expand
+                        : LumitIcons.collapse,
+                    size: iconSize,
+                    colour: t.textSecondary),
+              ),
             ),
           ),
           animatorSwitch(context,
@@ -1485,12 +1489,8 @@ Widget animatorSwitch(BuildContext context,
       child: SizedBox(
         width: iconSize + 4,
         child: Center(
-          child: glyph.LumitIcon(
-              solo
-                  ? LumitIcons.solo
-                  : on
-                      ? LumitIcons.visible
-                      : LumitIcons.hidden,
+          child: ToggleGlyph(solo ? LumitIcons.solo : LumitIcons.visible,
+              on: on,
               size: iconSize,
               colour: on
                   ? t.textPrimary
