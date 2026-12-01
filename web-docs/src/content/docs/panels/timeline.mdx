@@ -108,7 +108,7 @@ A twirl pressed on a selected layer twirls every selected layer with it.
 | **Markers ribbon** | Composition markers. |
 | **Layer markers** | Markers sitting on a layer. |
 | **Beat markers** | Markers placed by **Composition ▸ Detect beats**. |
-| **Cache bar** | Which frames are cached, coloured by which tier they are in. |
+| **Cache bar** | Which frames are cached. Frames cached on disk take a colour of their own. |
 
 - Click or drag on the ruler to move the playhead. Dragging it past either end of the lanes
   scrolls them.
@@ -148,6 +148,11 @@ columns are kept between launches.
 **Switches** is what the Timeline keeps about a layer, and **Modes** is how the layer is
 rendered. See [Layers](/use/layers/#switches).
 
+A blend, matte or parent picker left as it shipped is not drawn until the pointer is over
+its row or the row has the keyboard. Its cell keeps its width, and a click on the empty
+cell opens it. One that is set shows its choice as a word, and takes its box under the
+pointer.
+
 A matte or parent picker shows the number and name of the layer it points at, and its list
 numbers every layer the same way. A layer's number is its place in the composition, and it
 keeps that number while a search or the shy filter hides other layers.
@@ -176,7 +181,7 @@ keeps that number while a search or the shy filter hides other layers.
 - Click empty ground in either half to select nothing.
 
 A property row carries a stopwatch, a previous-keyframe and a next-keyframe arrow, a
-keyframe button, and its value. See [Keyframes](/use/keyframes/). A row whose expression
+keyframe button, and its value. The stopwatch is lit while the property is keyframed. See [Keyframes](/use/keyframes/). A row whose expression
 sits over keyframes has an **Expression** line under it. See
 [Expressions](/use/expressions/#keyframes-under-an-expression).
 
@@ -317,7 +322,7 @@ With it off, nothing snaps and a keyframe can sit between frames.
   drag either end of it to zoom, and press outside it to bring the window there.
 - **Minimap under the lanes**, in **Settings ▸ Appearance ▸ Panels**, draws every layer's
   bar as a thin line in a strip under the lanes. The part in view is a window on it, and
-  dragging the window scrolls. It is on by default in the Lantern shape.
+  dragging the window scrolls.
 
 During playback the lanes jump on a page when the playhead leaves the view.
 
@@ -339,7 +344,7 @@ Under the lanes:
 
 | Item | Does |
 | --- | --- |
-| **Zoom** | A slider from the whole composition at the left to twenty frames across the lanes at the right. The mark at each end steps the zoom, and pointing at the slider gives the zoom in per cent. The Desk shape draws a dial in its place, with the number of frames one ruler tick spans beside it. |
+| **Zoom** | A slider from the whole composition at the left to twenty frames across the lanes at the right. The mark at each end steps the zoom, and pointing at the slider gives the zoom in per cent. |
 | **Magnet** | Turns [snapping](#snapping) on and off. |
 | **Linear**, **Easy ease**, **Hold**, **Easing…**, **Auto**, **Clamp**, **Free**, **Break handles** | In Graph mode. See [the graph editor](/panels/graph-editor/#controls). |
 | **Scope**, **Auto fit**, **Fit selection** | In Graph mode. See [the graph editor](/panels/graph-editor/#controls). |

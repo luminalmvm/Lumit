@@ -159,8 +159,14 @@ They run on every push and on pull requests into `main`. A change that only touc
 
 Dark-first. Every colour comes from `LumitTheme` in `flutter_ui/lib/theme/`. A hex literal,
 `Colors.*` or `Color.fromARGB` anywhere else fails CI, so add a token instead. Row heights
-come from `DensityTokens`, corners and insets from `ShapeTokens`. Mono type for numbers,
-hairlines not shadows, one accent. Lumit's own widgets over Material ones.
+come from `DensityTokens`, corners and insets from `ShapeTokens`. Mono type for numbers.
+Surfaces, ink strengths, rings and shadows come from the materials in `t.m`. One radius
+family that nests, rings not borders, and a shadow only where something stands off the
+panel or floats over it. The accent has three jobs: the playhead, the one main action, and
+keyboard focus. Selected and on are ink, keyed is amber. Lumit's own widgets over Material
+ones. Build from the
+shared controls in `widgets/`: when one is close but can't do something, give it that option
+rather than making a new control.
 
 Voice: British English, sentence case, calm. No exclamation marks, no emoji.
 
