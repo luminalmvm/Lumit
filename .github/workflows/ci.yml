@@ -1240,7 +1240,7 @@ jobs:
       # The upstream action rather than `cargo install cargo-deny`: it ships the
       # binary and caches the advisory database, so this job is seconds rather
       # than a three-minute build of a tool that checks a lock file.
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check
 
