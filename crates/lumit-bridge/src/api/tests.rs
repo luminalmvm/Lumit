@@ -159,7 +159,7 @@ fn add_comp(project: &ProjectReference, name: &str) -> CompositionReference {
         .store
         .commit(Op::AddItem {
             index: 0,
-            item: Box::new(ProjectItem::Composition(comp)),
+            item: Box::new(ProjectItem::Composition(comp.into())),
         })
         .expect("comp added");
 

@@ -279,7 +279,7 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (doc, shots)
     }
 

@@ -967,6 +967,7 @@ fn apply_overrides(doc: &Arc<Document>, opts: &RenderOptions) -> Option<Arc<Docu
         let ProjectItem::Composition(comp) = item else {
             continue;
         };
+        let comp = Arc::make_mut(comp);
         // The master switch is a comp setting, so it is set here rather than in
         // the layer loop — and in *every* comp, nested ones included, because
         // "on for checked layers" that stopped at the top comp would leave a
@@ -1956,7 +1957,7 @@ mod tests {
             extra: serde_json::Map::new(),
         }));
         let comp_id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -2015,7 +2016,8 @@ mod tests {
             markers: Vec::new(),
             motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), comp_id)
     }
 
@@ -2035,12 +2037,8 @@ mod tests {
             };
             p.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(set));
         }
-        for item in &mut doc.items {
-            if let ProjectItem::Composition(comp) = item {
-                if comp.id == comp_id {
-                    comp.layers[0].effects.push(fx.clone());
-                }
-            }
+        if let Some(comp) = doc.comp_mut(comp_id) {
+            comp.layers[0].effects.push(fx.clone());
         }
         (Arc::new(doc), comp_id)
     }
@@ -2431,6 +2429,7 @@ mod tests {
         let mut seeded = Document::clone(&doc);
         for item in &mut seeded.items {
             if let ProjectItem::Composition(c) = item {
+                let c = Arc::make_mut(c);
                 for l in &mut c.layers {
                     l.switches.fx = true;
                     l.switches.solo = true;
@@ -2476,16 +2475,12 @@ mod tests {
         let mut template = doc.comp(inner_id).unwrap().layers[0].clone();
         template.transform.opacity = lumit_core::anim::Property::fixed(50.0);
         let template = template;
-        for item in &mut doc.items {
-            if let ProjectItem::Composition(c) = item {
-                if c.id == inner_id {
-                    let mut g = template.clone();
-                    g.id = inner_guide;
-                    g.name = "Inner guide".into();
-                    g.switches.guide = true;
-                    c.layers.insert(0, g);
-                }
-            }
+        if let Some(c) = doc.comp_mut(inner_id) {
+            let mut g = template.clone();
+            g.id = inner_guide;
+            g.name = "Inner guide".into();
+            g.switches.guide = true;
+            c.layers.insert(0, g);
         }
 
         let outer_guide = Uuid::now_v7();
@@ -2499,7 +2494,7 @@ mod tests {
         guide.name = "Outer guide".into();
         guide.switches.guide = true;
         let outer_id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -2522,7 +2517,8 @@ mod tests {
             markers: Vec::new(),
             motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), outer_id, outer_guide, inner_guide)
     }
 
@@ -2554,6 +2550,7 @@ mod tests {
         for item in &mut doc.items {
             if let ProjectItem::Composition(c) = item {
                 if c.id == inner_id {
+                    let c = Arc::make_mut(c);
                     for l in &mut c.layers {
                         l.switches.motion_blur = true;
                         // A layer standing still smears into itself, which no
@@ -2579,7 +2576,7 @@ mod tests {
         precomp.name = "Nested".into();
         precomp.kind = LayerKind::Precomp { comp: inner_id };
         let outer_id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -2604,7 +2601,8 @@ mod tests {
             // is that it reaches a master that is off at every depth.
             motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), outer_id, inner_id)
     }
 
@@ -2650,7 +2648,7 @@ mod tests {
         let mut seeded = Document::clone(&delivery);
         for item in &mut seeded.items {
             if let ProjectItem::Composition(c) = item {
-                c.motion_blur.enabled = true;
+                Arc::make_mut(c).motion_blur.enabled = true;
             }
         }
         let seeded = Arc::new(seeded);
@@ -2707,7 +2705,7 @@ mod tests {
         layer.interpolation = Interpolation::Blend;
         layer.switches = Switches::default();
         let comp_id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -2730,7 +2728,8 @@ mod tests {
             markers: Vec::new(),
             motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         let mut probes = std::collections::HashMap::new();
         probes.insert(
             item,
@@ -2793,21 +2792,19 @@ mod tests {
         let (doc, comp_id) = solid_doc(32, 16);
         let with_dof = |zebra: bool| {
             let mut copy = Document::clone(&doc);
-            for item in &mut copy.items {
-                if let ProjectItem::Composition(c) = item {
-                    // Its own picture as the depth, so the whole layer is in
-                    // focus and the stripes, when on, cover it.
-                    let id = c.layers[0].id;
-                    let mut dof = lumit_core::fx::builtins::instantiate("dof").unwrap();
-                    for p in &mut dof.params {
-                        match p.id.as_str() {
-                            "zebra" => p.value = lumit_core::model::EffectValue::Bool(zebra),
-                            "depth" => p.value = lumit_core::model::EffectValue::Layer(Some(id)),
-                            _ => {}
-                        }
+            if let Some(c) = copy.comp_mut(comp_id) {
+                // Its own picture as the depth, so the whole layer is in
+                // focus and the stripes, when on, cover it.
+                let id = c.layers[0].id;
+                let mut dof = lumit_core::fx::builtins::instantiate("dof").unwrap();
+                for p in &mut dof.params {
+                    match p.id.as_str() {
+                        "zebra" => p.value = lumit_core::model::EffectValue::Bool(zebra),
+                        "depth" => p.value = lumit_core::model::EffectValue::Layer(Some(id)),
+                        _ => {}
                     }
-                    c.layers[0].effects.push(dof);
                 }
+                c.layers[0].effects.push(dof);
             }
             Arc::new(copy)
         };
@@ -2839,6 +2836,7 @@ mod tests {
         let mut without = Document::clone(&with_guides);
         for item in &mut without.items {
             if let ProjectItem::Composition(c) = item {
+                let c = Arc::make_mut(c);
                 c.layers
                     .retain(|l| l.id != outer_guide && l.id != inner_guide);
             }
@@ -2886,6 +2884,7 @@ mod tests {
         let mut seeded = Document::clone(&doc);
         for item in &mut seeded.items {
             if let ProjectItem::Composition(c) = item {
+                let c = Arc::make_mut(c);
                 for l in &mut c.layers {
                     l.switches.solo = true;
                 }

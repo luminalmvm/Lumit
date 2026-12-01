@@ -2655,7 +2655,7 @@ mod tests {
         let layer_id = layer.id;
         comp.layers.push(layer.clone());
         doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp));
+            .push(lumit_core::model::ProjectItem::Composition(comp.into()));
 
         let a = dir.path().join("a.lum");
         save(&doc, &a).unwrap();
@@ -2731,7 +2731,7 @@ mod tests {
         let mut wired = doc.clone();
         for item in &mut wired.items {
             if let lumit_core::model::ProjectItem::Composition(c) = item {
-                c.layers = vec![layer.clone()];
+                std::sync::Arc::make_mut(c).layers = vec![layer.clone()];
             }
         }
         let c = dir.path().join("c.lum");
@@ -2761,6 +2761,7 @@ mod tests {
         let mut mixed = back.clone();
         for item in &mut mixed.items {
             if let lumit_core::model::ProjectItem::Composition(c) = item {
+                let c = std::sync::Arc::make_mut(c);
                 c.master_keys = Some(lumit_core::anim::Animation::Static(-3.0));
                 c.master_automation = lumit_core::mixer::AutomationMode::Touch;
                 c.loudness_target = Some(lumit_core::mixer::LoudnessTarget {
@@ -2829,8 +2830,9 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let comp_id = comp.id;
-        doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp.clone()));
+        doc.items.push(lumit_core::model::ProjectItem::Composition(
+            comp.clone().into(),
+        ));
 
         let a = dir.path().join("a.lum");
         save(&doc, &a).unwrap();
@@ -2924,11 +2926,7 @@ mod tests {
         };
         comp.graph = Some(wanted.clone());
         let mut graphed = doc.clone();
-        for item in &mut graphed.items {
-            if let lumit_core::model::ProjectItem::Composition(c) = item {
-                *c = comp.clone();
-            }
-        }
+        *graphed.comp_mut(comp_id).expect("the comp") = comp.clone();
         let c = dir.path().join("c.lum");
         save(&graphed, &c).unwrap();
         let (back, _) = open(&c).unwrap();
@@ -3177,7 +3175,7 @@ mod tests {
         };
         comp.layers.push(layer.clone());
         doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp));
+            .push(lumit_core::model::ProjectItem::Composition(comp.into()));
 
         let path = dir.path().join("chain.lum");
         save(&doc, &path).unwrap();
@@ -3214,7 +3212,7 @@ mod tests {
         layer.effects = vec![clap("com.nobody.eq", 0.0, None)];
         let mut plain = doc.clone();
         if let Some(lumit_core::model::ProjectItem::Composition(c)) = plain.items.last_mut() {
-            c.layers = vec![layer];
+            std::sync::Arc::make_mut(c).layers = vec![layer];
         }
         let bare = dir.path().join("bare.lum");
         save(&plain, &bare).unwrap();

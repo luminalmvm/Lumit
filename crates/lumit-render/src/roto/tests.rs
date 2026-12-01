@@ -643,7 +643,8 @@ fn a_document(
             motion_blur: Default::default(),
             extra: serde_json::Map::new(),
         };
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         (std::sync::Arc::new(doc), comp, item)
     }
 }

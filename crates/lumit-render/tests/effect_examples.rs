@@ -886,7 +886,7 @@ fn example_doc(
     layers.extend(chord);
 
     let comp_id = id("Example");
-    doc.items.push(ProjectItem::Composition(Composition {
+    let comp = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -912,8 +912,8 @@ fn example_doc(
         layers,
         markers: Vec::new(),
         extra: serde_json::Map::new(),
-    }));
-
+    };
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (doc, comp_id)
 }
 

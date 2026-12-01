@@ -101,7 +101,7 @@ fn comp_of(path: &str, records: &[u32]) -> (Arc<Document>, Uuid) {
         });
     }
     let comp = Uuid::now_v7();
-    doc.items.push(ProjectItem::Composition(Composition {
+    let made = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -124,7 +124,8 @@ fn comp_of(path: &str, records: &[u32]) -> (Arc<Document>, Uuid) {
         markers: Vec::new(),
         motion_blur: lumit_core::model::MotionBlur::default(),
         extra: serde_json::Map::new(),
-    }));
+    };
+    doc.items.push(ProjectItem::Composition(made.into()));
     (Arc::new(doc), comp)
 }
 

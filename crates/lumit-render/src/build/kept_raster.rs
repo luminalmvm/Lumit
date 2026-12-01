@@ -521,7 +521,8 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         let doc = Arc::new(doc);
         let context = Arc::new(ExpressionContext {
             document: doc.clone(),

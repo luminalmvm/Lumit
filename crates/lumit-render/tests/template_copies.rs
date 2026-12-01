@@ -134,7 +134,7 @@ fn project(left: Copy, right: Option<Copy>, as_clip: bool) -> (Arc<Document>, Uu
     let mut inner = comp_of("template", CARD, vec![plate]);
     inner.set_template(Some(&template));
     let inner_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
 
     let values_of = |copy: Copy| {
         (copy == Copy::Hidden).then(|| {
@@ -168,7 +168,7 @@ fn project(left: Copy, right: Option<Copy>, as_clip: bool) -> (Arc<Document>, Uu
     };
     let parent = comp_of("parent", CARD * 2, layers);
     let parent_id = parent.id;
-    doc.items.push(ProjectItem::Composition(parent));
+    doc.items.push(ProjectItem::Composition(parent.into()));
     (Arc::new(doc), parent_id)
 }
 

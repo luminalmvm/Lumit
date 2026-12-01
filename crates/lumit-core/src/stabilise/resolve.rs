@@ -345,7 +345,8 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         let doc = Arc::new(doc);
         let steps = (0..9)
             .map(|i| Step {
@@ -429,7 +430,8 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         let doc = Arc::new(doc);
         let steps = (0..9)
             .map(|i| Step {

@@ -105,7 +105,7 @@ fn a_comp_shown_at_two_times_draws_each_from_its_own_frame() {
     };
     let nested = comp_with(10, vec![footage]);
     let id = nested.id;
-    doc.items.push(ProjectItem::Composition(nested));
+    doc.items.push(ProjectItem::Composition(nested.into()));
 
     let one = placed(id, 0);
     let (jobs, _) = built(&doc, &comp_with(10, vec![one]), 1.0, &probes);
@@ -197,7 +197,7 @@ fn a_comp_shown_at_two_times_draws_each_from_its_own_frame() {
     };
     graph.graph = Some(wired.clone());
     let graph_id = graph.id;
-    doc.items.push(ProjectItem::Composition(graph));
+    doc.items.push(ProjectItem::Composition(graph.into()));
     let (g1, g2) = (placed(graph_id, 0), placed(graph_id, 2));
     let ids = [g1.id, g2.id];
     let (_, draws) = built(&doc, &comp_with(10, vec![g1, g2]), 1.0, &probes);

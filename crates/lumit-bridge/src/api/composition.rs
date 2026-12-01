@@ -1126,7 +1126,7 @@ impl CompositionReference {
             children.push(built.id);
             ops.push(Op::AddItem {
                 index: doc.items.len() + queued + n,
-                item: Box::new(ProjectItem::Composition(built)),
+                item: Box::new(ProjectItem::Composition(built.into())),
             });
         }
         ops.push(Op::SetFolderChildren { folder, children });
@@ -1853,7 +1853,7 @@ impl CompositionReference {
             .enumerate()
             .map(|(n, comp)| Op::AddItem {
                 index: doc.items.len() + n,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .collect();
         for (id, copy) in &copies {

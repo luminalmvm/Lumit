@@ -5462,7 +5462,7 @@ mod tests {
         let mut other = two.comp(comp).expect("comp").clone();
         other.id = Uuid::now_v7();
         let (other_id, other_layers) = (other.id, other.layers.len());
-        two.items.push(ProjectItem::Composition(other));
+        two.items.push(ProjectItem::Composition(other.into()));
         let two = std::sync::Arc::new(two);
 
         let pose = CameraPose {
@@ -5907,7 +5907,7 @@ mod tests {
                 .store
                 .commit(lumit_core::ops::Op::AddItem {
                     index: 0,
-                    item: Box::new(ProjectItem::Composition(comp)),
+                    item: Box::new(ProjectItem::Composition(comp.into())),
                 })
                 .expect("comp added");
         }

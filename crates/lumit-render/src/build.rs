@@ -8319,7 +8319,7 @@ mod render_below_at_tests {
         ]
         .map(|(what, clip_id, before, nested)| {
             let nested_id = nested.id;
-            doc.items.push(ProjectItem::Composition(nested));
+            doc.items.push(ProjectItem::Composition(nested.into()));
             (what, clip_id, before, nested_id)
         });
         let rig = FlowRig::new();
@@ -8435,7 +8435,7 @@ mod render_below_at_tests {
         let alone_id = alone.id;
         let nested = comp_with(10, vec![alone]);
         let outer = precomp(nested.id, vec![previous_frame_effect()]);
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
         let jobs = crate::plan::plan_comp_frame(
             &doc,
             &outer,
@@ -8597,7 +8597,7 @@ mod render_below_at_tests {
         let mut clip_layer = footage.clone();
         let nested = comp_with(10, vec![footage]);
         let nested_id = nested.id;
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
         let precomp = |names: &[&str]| {
             let mut l = text_layer(0.0);
             l.kind = LayerKind::Precomp { comp: nested_id };
@@ -8702,7 +8702,7 @@ mod render_below_at_tests {
         let footage_id = footage.id;
         let nested = comp_with(10, vec![footage]);
         let nested_id = nested.id;
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
         let precomp = |percent: f64| {
             let mut l = text_layer(0.0);
             l.kind = LayerKind::Precomp { comp: nested_id };
@@ -8750,7 +8750,7 @@ mod render_below_at_tests {
         let nested = comp_with(10, vec![sweeping_text(400.0)]);
         let nested_id = nested.id;
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
         let precomp = |names: &[&str]| {
             let mut l = text_layer(0.0);
             l.kind = LayerKind::Precomp { comp: nested_id };

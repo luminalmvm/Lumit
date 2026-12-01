@@ -144,7 +144,7 @@ fn project() -> (Arc<Document>, Uuid, Uuid) {
 
     let comp = comp_of("Comp", vec![base]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), comp_id, instance)
 }
 
@@ -204,6 +204,7 @@ fn a_propagated_matte_cuts_the_layer_it_sits_on_and_passes_through_outside_its_s
     let mut undone = (*doc).clone();
     for item in &mut undone.items {
         if let ProjectItem::Composition(c) = item {
+            let c = Arc::make_mut(c);
             c.layers[0].effects[0].roto = None;
         }
     }
@@ -428,7 +429,7 @@ fn a_brush_box_in_a_node_graph_cuts_by_the_matte_filed_under_it() {
         groups: Vec::new(),
     });
     let comp = graph.id;
-    doc.items.push(ProjectItem::Composition(graph));
+    doc.items.push(ProjectItem::Composition(graph.into()));
     let doc = Arc::new(doc);
 
     let (before, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the plain render");

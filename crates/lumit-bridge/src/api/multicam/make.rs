@@ -391,6 +391,7 @@ impl ProjectReference {
             if let Op::AddItem { item, .. } = op {
                 if let ProjectItem::Composition(c) = item.as_mut() {
                     if c.id == comp_id {
+                        let c = Arc::make_mut(c);
                         c.layers = std::mem::take(&mut layers);
                         c.set_multicam(Some(&Multicam {
                             sound,

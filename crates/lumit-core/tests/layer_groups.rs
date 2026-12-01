@@ -92,7 +92,7 @@ fn doc_with_four() -> (Document, Uuid, Vec<Uuid>) {
     };
     let comp_id = comp.id;
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (doc, comp_id, ids)
 }
 

@@ -12,7 +12,7 @@ fn comp(fixture: &str) -> Composition {
     let text = std::fs::read_to_string(path).unwrap();
     let imported = import(&text, "fallback").unwrap();
     match imported.items.as_slice() {
-        [ProjectItem::Composition(comp)] if comp.id == imported.comp => comp.clone(),
+        [ProjectItem::Composition(comp)] if comp.id == imported.comp => (**comp).clone(),
         other => panic!("expected one composition, got {other:?}"),
     }
 }
