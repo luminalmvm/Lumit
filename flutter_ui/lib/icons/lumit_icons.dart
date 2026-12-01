@@ -189,7 +189,7 @@ abstract final class LumitIcons {
   static const String previousFrame =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3L4 8l7 5z"/></svg>';
   static const String play =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3l9 5-9 5z"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l8.5 5L5 13z"/></svg>';
   static const String pause =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M11 3v10"/></svg>';
   static const String nextFrame =
@@ -292,20 +292,18 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9"/><path d="M5 6h6v4H5z" opacity=".45"/></svg>';
   static const String actualSize =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9"/><path d="M6 10V6l1 1M10 10V6" /><path d="M9 6h2"/></svg>';
-  /// A 2x2 checker, not a 3x3 one. This and Grid stand side by side on the Viewer's bottom bar, and both are an 11x11 frame with the inside divided; at the 14 that bar renders them a checker of thirds collapsed into the same lattice the grid draws. Halves keep the checker a block of tone against the grid's lines, which is the whole of the difference at that size.
   static const String transparency =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M2.5 2.5h5.5v5.5H2.5zM8 8h5.5v5.5H8z" fill="currentColor" opacity=".45"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M4.5 4.5H8V8H4.5zM8 8h3.5v3.5H8z" fill="currentColor" stroke="none" opacity=".45"/></svg>';
   static const String grid =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/></svg>';
   static const String safeZones =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="11" height="9"/><rect x="4.5" y="5.5" width="7" height="5" stroke-dasharray="1.5 1.5"/></svg>';
-  /// Monochrome here; the Viewer colours the circles per viewed channel at runtime.
   static const String channels =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="9.5" r="3.8"/><circle cx="10" cy="9.5" r="3.8"/><circle cx="8" cy="5.5" r="3.8"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.25" r="3"/><circle cx="5.25" cy="10" r="3"/><circle cx="10.75" cy="10" r="3"/></svg>';
   static const String exposure =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8.00 2.50L6.10 7.11M3.24 5.25L6.28 9.20M3.24 10.75L8.18 10.09M8.00 13.50L9.90 8.89M12.76 10.75L9.72 6.80M12.76 5.25L7.82 5.91"/></svg>';
   static const String snapshot =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h3l1.5-2h3L11 5h3v8H2z"/><circle cx="8" cy="9" r="2.5"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="11" height="8"/><path d="M5.5 5l1-1.5h3l1 1.5"/><circle cx="8" cy="9" r="2.25"/></svg>';
   static const String colourSpace =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2a6 6 0 1 0 0 12 2 2 0 0 1 0-4h2a4 4 0 0 0 0-8z"/><circle cx="5.5" cy="7" r="1" fill="currentColor"/><circle cx="8" cy="4.5" r="1" fill="currentColor"/><circle cx="11" cy="6" r="1" fill="currentColor"/></svg>';
   static const String quality =

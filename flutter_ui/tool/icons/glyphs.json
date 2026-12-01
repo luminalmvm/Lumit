@@ -353,7 +353,7 @@
     },
     {
      "name": "Play",
-     "body": "<path d=\"M4 3l9 5-9 5z\"/>"
+     "body": "<path d=\"M5 3l8.5 5L5 13z\"/>"
     },
     {
      "name": "Pause",
@@ -567,12 +567,11 @@
     },
     {
      "name": "Transparency",
-     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M2.5 2.5h5.5v5.5H2.5zM8 8h5.5v5.5H8z\" fill=\"currentColor\" opacity=\".45\"/>",
-     "comment": "A 2x2 checker, not a 3x3 one. This and Grid stand side by side on the Viewer's bottom bar, and both are an 11x11 frame with the inside divided; at the 14 that bar renders them a checker of thirds collapsed into the same lattice the grid draws. Halves keep the checker a block of tone against the grid's lines, which is the whole of the difference at that size."
+     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M4.5 4.5H8V8H4.5zM8 8h3.5v3.5H8z\" fill=\"currentColor\" stroke=\"none\" opacity=\".45\"/>"
     },
     {
      "name": "Grid",
-     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\"/><path d=\"M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11\"/>"
+     "body": "<path d=\"M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11\"/>"
     },
     {
      "name": "Safe zones",
@@ -580,8 +579,7 @@
     },
     {
      "name": "Channels",
-     "body": "<circle cx=\"6\" cy=\"9.5\" r=\"3.8\"/><circle cx=\"10\" cy=\"9.5\" r=\"3.8\"/><circle cx=\"8\" cy=\"5.5\" r=\"3.8\"/><circle cx=\"8\" cy=\"8\" r=\"1.2\" fill=\"currentColor\" stroke=\"none\"/>",
-     "comment": "Monochrome here; the Viewer colours the circles per viewed channel at runtime."
+     "body": "<circle cx=\"8\" cy=\"5.25\" r=\"3\"/><circle cx=\"5.25\" cy=\"10\" r=\"3\"/><circle cx=\"10.75\" cy=\"10\" r=\"3\"/>"
     },
     {
      "name": "Exposure",
@@ -589,7 +587,7 @@
     },
     {
      "name": "Snapshot",
-     "body": "<path d=\"M2 5h3l1.5-2h3L11 5h3v8H2z\"/><circle cx=\"8\" cy=\"9\" r=\"2.5\"/>"
+     "body": "<rect x=\"2.5\" y=\"5\" width=\"11\" height=\"8\"/><path d=\"M5.5 5l1-1.5h3l1 1.5\"/><circle cx=\"8\" cy=\"9\" r=\"2.25\"/>"
     },
     {
      "name": "Colour space",
