@@ -15,6 +15,16 @@ import 'question_window.dart';
 bool _identity(String value) =>
     RegExp(r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$').hasMatch(value);
 
+String? get _previewFolder {
+  final env = Platform.environment;
+  final base = Platform.isMacOS
+      ? env['HOME'] == null
+          ? null
+          : '${env['HOME']}/Library/Application Support'
+      : env['LOCALAPPDATA'];
+  return base == null ? null : '$base/Lumit/Resolve Preview';
+}
+
 bool sameResolveProject(String? actual, String expected) =>
     actual != null &&
     actual.replaceAll('\\', '/').toLowerCase() ==
@@ -59,9 +69,9 @@ String resolveErrorText(Object error) => switch (error) {
     };
 
 Future<String> _rememberLocation(String path, String? hint, String id) async {
-  final local = Platform.environment['LOCALAPPDATA'];
+  final local = _previewFolder;
   if (local != null) {
-    final file = File('$local/Lumit/Resolve Preview/$id.location');
+    final file = File('$local/$id.location');
     final paths = <String>{path};
     if (await file.exists()) paths.addAll(await file.readAsLines());
     if (hint != null && hint.isNotEmpty) paths.add(hint);
@@ -82,9 +92,9 @@ Future<String?> locateResolveProject(LumitState app, String? hint, String? id,
     return _rememberLocation(hint, hint, actual);
   }
   String? remembered;
-  final local = Platform.environment['LOCALAPPDATA'];
+  final local = _previewFolder;
   if (id == null && hint != null && local != null) {
-    final folder = Directory('$local/Lumit/Resolve Preview');
+    final folder = Directory(local);
     if (await folder.exists()) {
       await for (final entry in folder.list()) {
         if (entry is! File || !entry.path.endsWith('.location')) continue;
@@ -102,7 +112,7 @@ Future<String?> locateResolveProject(LumitState app, String? hint, String? id,
     }
   }
   if (id != null && local != null) {
-    final file = File('$local/Lumit/Resolve Preview/$id.location');
+    final file = File('$local/$id.location');
     if (await file.exists()) {
       remembered = (await file.readAsLines()).firstOrNull;
     }
