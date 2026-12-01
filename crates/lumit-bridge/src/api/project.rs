@@ -1613,6 +1613,31 @@ impl ProjectReference {
         Ok(())
     }
 
+    #[frb(sync)]
+    pub fn remember_edit_playhead(
+        &self,
+        comp: Uuid,
+        before: i64,
+        after: i64,
+    ) -> Result<(), BridgeError> {
+        self.state()?
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .remember_playhead(comp, before, after);
+        Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn take_history_playhead(&self) -> Result<Option<(Uuid, i64)>, BridgeError> {
+        Ok(self
+            .state()?
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .take_history_playhead())
+    }
+
     /// Whether there is anything to undo or redo, for greying the menu items.
     #[frb(sync)]
     pub fn history(&self) -> Result<BridgeHistory, BridgeError> {

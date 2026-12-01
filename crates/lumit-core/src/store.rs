@@ -37,6 +37,8 @@ pub struct JournalEntry {
     /// with when someone else last changed the same part of the document.
     #[serde(skip)]
     pub at: u64,
+    #[serde(skip)]
+    pub playhead: Option<(uuid::Uuid, i64, i64)>,
 }
 
 /// Who a remote edit came from, as whoever delivered it names them.
@@ -152,6 +154,7 @@ pub const MAX_UNDO_DEPTH: usize = 500;
 /// op to an on-disk journal as it is committed, independently of the cap.
 #[derive(Default)]
 struct Journal {
+    restore_playhead: Option<(uuid::Uuid, i64)>,
     undo: Vec<JournalEntry>,
     redo: Vec<JournalEntry>,
     /// The **undo group** in flight, if one is open: the entries committed
@@ -470,7 +473,19 @@ impl DocumentStore {
                     .first()
                     .map_or(Cow::Borrowed("Several changes"), |e| e.name.clone());
                 let at = held.first().map_or(0, |e| e.at);
+                let mut moves = held.iter().filter_map(|entry| entry.playhead);
+                let playhead = moves.next().map(|(comp, before, after)| {
+                    (
+                        comp,
+                        before,
+                        moves
+                            .filter(|(id, _, _)| *id == comp)
+                            .last()
+                            .map_or(after, |m| m.2),
+                    )
+                });
                 JournalEntry {
+                    playhead,
                     op: Op::Batch {
                         ops: held.into_iter().map(|e| e.op).collect(),
                     },
@@ -584,6 +599,7 @@ impl DocumentStore {
         journal.moved_locally(&op, &inverse);
         let at = self.revision() + 1;
         let entry = JournalEntry {
+            playhead: None,
             op,
             inverse,
             name,
@@ -608,6 +624,22 @@ impl DocumentStore {
         self.notify(observed, true);
 
         Ok(arc)
+    }
+
+    pub fn remember_playhead(&self, comp: uuid::Uuid, before: i64, after: i64) {
+        let mut journal = self.journal.lock();
+        let entry = if let Some(group) = journal.group.as_mut() {
+            group.last_mut()
+        } else {
+            journal.undo.last_mut()
+        };
+        if let Some(entry) = entry {
+            entry.playhead = Some((comp, before, after));
+        }
+    }
+
+    pub fn take_history_playhead(&self) -> Option<(uuid::Uuid, i64)> {
+        self.journal.lock().restore_playhead.take()
     }
 
     pub fn undo(&self) -> Result<Option<Arc<Document>>, OpError> {
@@ -640,7 +672,11 @@ impl DocumentStore {
         };
         let observed = applied.clone();
         journal.moved_locally(&applied, &op);
+        if let Some((comp, before, _)) = entry.playhead {
+            journal.restore_playhead = Some((comp, before));
+        }
         journal.redo.push(JournalEntry {
+            playhead: entry.playhead,
             op,
             inverse: applied,
             name: entry.name,
@@ -680,7 +716,11 @@ impl DocumentStore {
         };
         let observed = applied.clone();
         journal.moved_locally(&applied, &inverse);
+        if let Some((comp, _, after)) = entry.playhead {
+            journal.restore_playhead = Some((comp, after));
+        }
         journal.undo.push(JournalEntry {
+            playhead: entry.playhead,
             op: applied,
             inverse,
             name: entry.name,
