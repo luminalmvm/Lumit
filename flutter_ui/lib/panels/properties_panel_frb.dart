@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -10,6 +11,7 @@ import '../state/copies.dart' show shownLayerName;
 import '../state/dock.dart';
 import '../state/layer_bounds.dart' show meshKindOf;
 import '../widgets/controls.dart';
+import '../widgets/share_marks.dart';
 import 'effect_controls_panel_frb.dart' show AtPlayhead, TransformCard;
 import 'flow_rows_frb.dart';
 import 'fx_key_strip.dart';
@@ -31,6 +33,7 @@ class PropertiesPanelFrb extends StatefulWidget {
 class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
   late final Set<String> _shut =
       Provider.of<LumitUiState>(context, listen: false).folds.effectsShut;
+  Map<String, List<int>> _marks = const {};
 
   bool _isOpen(String card) => !_shut.contains('properties/$card');
   void _toggle(String card) => setState(() {
@@ -47,14 +50,29 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
   Widget build(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context);
     final comp = ui.selectedComp;
-    return ValueListenableBuilder<LayerReference?>(
-      valueListenable: ui.selectedLayer,
-      builder: (context, layer, _) => comp == null || layer == null
-          ? _empty
-          : ListenableBuilder(
-              listenable: ui.model,
-              builder: (context, _) => _rows(context, ui, comp, layer),
-            ),
+    final share = Provider.of<LumitState>(context, listen: false).share;
+    return ListenableBuilder(
+      listenable: share.roster,
+      builder: (context, _) {
+        final marks = share.inHand(comp);
+        if (marks.length != _marks.length ||
+            !marks.entries.every((e) => listEquals(e.value, _marks[e.key]))) {
+          _marks = marks;
+        }
+        return ShareRows(
+          marks: _marks,
+          onTouch: share.active ? ui.touchProperty : null,
+          child: ValueListenableBuilder<LayerReference?>(
+            valueListenable: ui.selectedLayer,
+            builder: (context, layer, _) => comp == null || layer == null
+                ? _empty
+                : ListenableBuilder(
+                    listenable: ui.model,
+                    builder: (context, _) => _rows(context, ui, comp, layer),
+                  ),
+          ),
+        );
+      },
     );
   }
 
@@ -114,6 +132,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                   TextPanelFrb(
                     section: (rows) => FxSection(
                       title: l10n.panelText,
+                      scope: '$id/text',
                       open: _isOpen('text'),
                       onToggle: () => _toggle('text'),
                       rows: rows,
@@ -122,6 +141,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                   ParagraphPanelFrb(
                     section: (rows) => FxSection(
                       title: l10n.panelParagraph,
+                      scope: '$id/paragraph',
                       open: _isOpen('paragraph'),
                       onToggle: () => _toggle('paragraph'),
                       rows: rows,
