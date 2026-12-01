@@ -26,6 +26,11 @@ impl ThumbnailDecoder {
         })
     }
 
+    /// Whether this analysis reader is using the fixed-function resize path.
+    pub fn hardware_resized(&self) -> bool {
+        self.reduced
+    }
+
     pub fn frame_count(&self) -> usize {
         self.reader.frame_count()
     }

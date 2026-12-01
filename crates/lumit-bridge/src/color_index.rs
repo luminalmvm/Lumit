@@ -169,6 +169,12 @@ mod native {
             })
         }
 
+        fn accelerated(&self) -> bool {
+            self.decoder
+                .as_ref()
+                .is_some_and(ThumbnailDecoder::hardware_resized)
+        }
+
         fn page(&mut self, page: u32) -> Option<Vec<u32>> {
             let start = (page as usize).checked_mul(FRAMES)?;
             if start >= self.frames {
@@ -187,20 +193,29 @@ mod native {
     }
 
     type Run = (Vec<u32>, bool);
+    mod read_ahead;
+    use read_ahead::ReadAhead;
+
     type Request = (MediaSource, String, u32, u32, mpsc::Sender<Option<Run>>);
     fn worker(rx: mpsc::Receiver<Request>) {
         let mut readers = VecDeque::<Reader>::new();
+        let mut ahead = ReadAhead::default();
         loop {
             let (src, key, page, pages, reply) = match rx.recv_timeout(Duration::from_secs(8)) {
                 Ok(request) => request,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                    ahead = ReadAhead::default();
                     readers.clear();
                     continue;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             };
             let path =
-                lumit_project::media_index_dir().map(|dir| dir.join("frame-colors-v1").join(key));
+                lumit_project::media_index_dir().map(|dir| dir.join("frame-colors-v1").join(&key));
+            if let Some(run) = ahead.take(&key, page, pages) {
+                let _ = reply.send(Some(run));
+                continue;
+            }
             let colors = path
                 .as_deref()
                 .and_then(|p| cached(p, page, pages))
@@ -210,6 +225,7 @@ mod native {
                         Some(i) => readers.remove(i)?,
                         None => Reader::open(src)?,
                     };
+                    ahead.start(&reader, &key, path.as_deref(), page, pages);
                     let colors = reader.page(page);
                     readers.push_back(reader);
                     if readers.len() > 2 {
