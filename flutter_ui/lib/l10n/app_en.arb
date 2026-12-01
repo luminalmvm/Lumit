@@ -7275,6 +7275,10 @@
   "@keyEasyEaseOut": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
+  "keyReverseTheSelectedKeyframes": "Reverse the selected keyframes",
+  "@keyReverseTheSelectedKeyframes": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Plays the selected keyframes backwards in time over the same stretch."
+  },
   "keyEffectControls": "Effect controls",
   "@keyEffectControls": {
     "description": "Settings → Keymap: a heading saying where these shortcuts are live."

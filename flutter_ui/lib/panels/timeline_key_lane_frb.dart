@@ -1002,7 +1002,8 @@ List<Widget> keyMenuRows({
       row('join', l10n.keyMenuJoinHandles,
           canJoinHandles ? onJoinHandles : null),
     if (onReverse != null)
-      row('reverse', l10n.easingReverse, many ? onReverse : null),
+      row('reverse', l10n.easingReverse, many ? onReverse : null,
+          action: 'graph.reverse'),
     const MenuDivider(),
     if (onCopy != null) row('copy', l10n.menuCopy, onCopy, action: 'edit.copy'),
     if (onPaste != null)
