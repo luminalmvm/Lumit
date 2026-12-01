@@ -28,7 +28,7 @@ mod host;
 mod interrupt;
 mod job;
 mod relay;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod resolve_link;
 mod rows;
 mod vector;
@@ -110,7 +110,7 @@ Exit status: 0 done, 1 failed, 2 the arguments were wrong.
 
 #[derive(Debug, PartialEq)]
 enum Command {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     ResolveSetup {
         directory: PathBuf,
     },
@@ -189,7 +189,7 @@ fn main() -> i32 {
         }
     };
     let done = match command {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         Command::ResolveSetup { directory } => resolve_link::run(&directory),
         Command::Help => {
             out!("{}", HELP.trim_end());
@@ -298,7 +298,7 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
     };
     let first = text(first)?;
     let mut rest: Vec<OsString> = args.collect();
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if first == "resolve-setup" && rest.len() == 1 {
         return Ok(Command::ResolveSetup {
             directory: PathBuf::from(&rest[0]),

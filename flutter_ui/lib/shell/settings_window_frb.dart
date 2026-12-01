@@ -89,6 +89,7 @@ import 'export_dialog_frb.dart'
         exportTokenDate;
 import 'keymap_keyboard.dart';
 import 'menu_bar_frb.dart';
+import 'resolve_install.dart';
 import 'run_script_frb.dart' show scriptsFolderIn;
 import 'settings_account.dart';
 import 'settings_rows.dart';
@@ -258,6 +259,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// "Render plugins on the graphics card", read once as the window opens.
   bool _pluginsOnCard = true;
+  bool _resolveLink = Platform.isMacOS && resolveLinkInstalled();
 
   /// The largest picture and the sizes this machine can take, read once as
   /// the window opens.
@@ -3356,6 +3358,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               child: Text(l10n.chooseEllipsis, style: t.small),
             ),
           ),
+          if (Platform.isMacOS)
+            _flag(t, 'settings-resolve-link', l10n.settingsResolveLink,
+                value: _resolveLink,
+                set: (on) => unawaited(setResolveLink(on).then((done) {
+                      if (done && mounted) setState(() => _resolveLink = on);
+                    }))),
           _row(
             t,
             l10n.settingsAddonsFolder,
