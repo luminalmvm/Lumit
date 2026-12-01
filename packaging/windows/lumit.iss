@@ -52,17 +52,6 @@ Compression=lzma2
 ; the rest (flutter_ui/lib/state/blockmap.dart). Costs about 0.5% in size.
 SolidCompression=no
 
-[Types]
-; The first type is the default, and what a silent update picks over an install
-; made before these types existed. Resolve linking stays a choice.
-Name: "compact"; Description: "Lumit only"
-Name: "full"; Description: "Lumit with DaVinci Resolve linking"
-Name: "custom"; Description: "Custom installation"; Flags: iscustom
-
-[Components]
-Name: "core"; Description: "Lumit"; Types: full compact custom; Flags: fixed
-Name: "resolvelink"; Description: "DaVinci Resolve Linking"; Types: full
-
 [Files]
 ; The whole runner directory, recursively, which is how `lumit-ofx-broker.exe`,
 ; `lumit-aplug-broker.exe` and `lumit-media-broker.exe` ship without rules of
@@ -74,15 +63,12 @@ Name: "resolvelink"; Description: "DaVinci Resolve Linking"; Types: full
 ; The two exports that ask a laptop for its discrete card make the linker write
 ; lumit.lib and lumit.exp beside the exe. Neither is any use to a user.
 Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*"; DestDir: "{app}"; \
-  Excludes: "lumit.lib,lumit.exp,Resolve\*"; Flags: recursesubdirs ignoreversion
-Source: "..\..\flutter_ui\build\windows\x64\runner\Release\Resolve\*"; DestDir: "{app}\Resolve"; \
-  Flags: recursesubdirs ignoreversion; Components: resolvelink
+  Excludes: "lumit.lib,lumit.exp"; Flags: recursesubdirs ignoreversion
 Source: "..\..\assets\brand\lumit-project.ico"; DestDir: "{app}\icons"
 Source: "..\..\assets\brand\lumit-preset.ico"; DestDir: "{app}\icons"
 Source: "..\..\assets\brand\lumit-theme.ico"; DestDir: "{app}\icons"
 
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\Resolve"; Check: not WizardIsComponentSelected('resolvelink')
 ; The runner was lumit_flutter.exe up to 0.3.2. An update over one of those
 ; installs would leave the old name beside the new one without this.
 Type: files; Name: "{app}\lumit_flutter.exe"
@@ -295,17 +281,7 @@ begin
       DeleteFile(ResolveMenuFile(Name));
 end;
 
-procedure InstallResolveMenu(Name: String);
-var Content: String;
-begin
-  ForceDirectories(ExtractFileDir(ResolveMenuFile(Name)));
-  Content := 'local root = ' + LuaQuote(ExpandConstant('{app}')) + #13#10 +
-    'assert(loadfile(root .. ''/Resolve/link.lua''))(root)' + #13#10;
-  if not SaveStringToFile(ResolveMenuFile(Name), UTF8Encode(Content), False) then
-    RaiseException('Could not install the Resolve menu command: ' + Name);
-end;
-
-procedure ResolvePath(Enabled: Boolean);
+procedure RemoveResolvePath;
 var Existing, Updated, Item, Own: String; Split: Integer;
 begin
   Own := ExpandConstant('{app}\Resolve');
@@ -321,33 +297,21 @@ begin
       Updated := Updated + Item;
     end;
   end;
-  if Enabled then begin
-    if Updated <> '' then Updated := Updated + ';';
-    Updated := Updated + Own;
-  end;
   if Updated = '' then RegDeleteValue(HKCU, 'Environment', 'OFX_PLUGIN_PATH')
   else if not RegWriteExpandStringValue(HKCU, 'Environment', 'OFX_PLUGIN_PATH', Updated) then
     RaiseException('Could not register the Resolve plugin folder.');
 end;
 
-procedure ConfigureResolveLinking(Enabled: Boolean);
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  ResolvePath(Enabled);
-  if Enabled then begin
-    InstallResolveMenu('Create Lumit Composition');
-  end else begin
+  if CurUninstallStep = usUninstall then begin
+    RemoveResolvePath;
     RemoveResolveMenu('Create Lumit Composition');
   end;
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-begin
-  if CurUninstallStep = usUninstall then ConfigureResolveLinking(False);
-end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssPostInstall then ConfigureResolveLinking(WizardIsComponentSelected('resolvelink'));
   if CurStep <> ssInstall then exit;
   MoveAside(ExpandConstant('{app}'));
   MoveAside(ExpandConstant('{app}\lib'));

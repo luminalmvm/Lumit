@@ -360,17 +360,24 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
     }
 }
 
-// Whether the Resolve plugin sits beside Lumit, where the installer's Resolve
-// linking component and ofx/build.ps1 put it. Without it nothing can connect.
+// Whether the Settings switch has added the Resolve menu command, which it does
+// with the plugin. Without it nothing can connect.
 fn installed() -> bool {
     #[cfg(windows)]
-    let plugin =
-        std::env::current_exe().map(|exe| exe.with_file_name("Resolve/LumitPreview.ofx.bundle"));
-    #[cfg(target_os = "macos")]
-    let plugin = std::io::Result::Ok(std::path::PathBuf::from(
-        "/Library/OFX/Plugins/LumitPreview.ofx.bundle",
-    ));
-    plugin.is_ok_and(|plugin| plugin.is_dir())
+    let scripts = std::env::var_os("APPDATA").map(|folder| {
+        std::path::PathBuf::from(folder)
+            .join("Blackmagic Design/DaVinci Resolve/Support/Fusion/Scripts")
+    });
+    #[cfg(not(windows))]
+    let scripts = std::env::var_os("HOME").map(|folder| {
+        std::path::PathBuf::from(folder)
+            .join("Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts")
+    });
+    scripts.is_some_and(|scripts| {
+        scripts
+            .join("Utility/Create Lumit Composition.lua")
+            .is_file()
+    })
 }
 
 fn folder() -> std::io::Result<std::path::PathBuf> {

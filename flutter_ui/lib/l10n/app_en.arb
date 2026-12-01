@@ -22377,7 +22377,7 @@
   },
   "settingsResolveLink": "DaVinci Resolve link",
   "@settingsResolveLink": {
-    "description": "Settings window, Addons, macOS only: the switch that installs the plugin and Workspace > Scripts command that link DaVinci Resolve to Lumit. DaVinci Resolve is a product name."
+    "description": "Settings window, Addons: the switch that installs the plugin and Workspace > Scripts command that link DaVinci Resolve to Lumit. DaVinci Resolve is a product name."
   },
   "settingsAddonsFolder": "Where they are kept",
   "@settingsAddonsFolder": {
