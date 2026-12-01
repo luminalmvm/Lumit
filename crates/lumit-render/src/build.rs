@@ -4009,6 +4009,30 @@ fn comp_walk(
                                 lp.map(|lp| crate::overlap::pixels_of(lp, clip.id, outgoing_id));
                             let frame = lp.map_or((0, None), |p| (p.source_frame, p.blend));
                             extras(own, lt, Some(own), frame).onto(d, resolve(own, lt));
+                            if let Some(lp) = lp {
+                                let (w, h) = (lp.width, lp.height);
+                                let temporal = lp.temporal.iter();
+                                d.neighbours =
+                                    temporal.map(|(o, px)| (*o, Arc::clone(px), w, h)).collect();
+                                d.flow_fields = lp.flow_fields.clone();
+                                return;
+                            }
+                            let offsets =
+                                crate::overlap::own_neighbours(doc, layer, clip, t_comp, dt);
+                            d.flow_below = offsets
+                                .into_iter()
+                                .filter(|_| !with.rebuild)
+                                .filter_map(|(o, measure)| {
+                                    let at = t_comp + f64::from(o) * dt;
+                                    let lt = lumit_core::time::layer_time(at, layer.start_offset.0);
+                                    match picture(clip, (lt, at), None, true)? {
+                                        (DrawSource::Nested { draws, camera, .. }, _) => {
+                                            Some((o, draws, camera, measure))
+                                        }
+                                        _ => None,
+                                    }
+                                })
+                                .collect();
                         },
                     ),
                 };

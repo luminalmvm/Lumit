@@ -717,6 +717,21 @@ pub fn collect_comp_jobs(
                 let own = crate::overlap::neighbours(doc, seen, t, comp_dt);
                 let own = own.into_iter().filter(|_| drawn_now);
                 moments.extend(own.map(|(o, _)| (f64::from(o), t + f64::from(o) * comp_dt, whole)));
+                let apart = match shown {
+                    Shown::Two {
+                        outgoing, incoming, ..
+                    } if drawn_now => [Some(outgoing), Some(incoming)],
+                    _ => [None, None],
+                };
+                let own_of =
+                    |clip: &Clip| crate::overlap::own_neighbours(doc, seen, clip, t, comp_dt);
+                let own_at = |clip: &Clip| {
+                    let own = apart.into_iter().flatten().filter(|c| c.id == clip.id);
+                    let own = own
+                        .flat_map(own_of)
+                        .map(|(o, _)| t + f64::from(o) * comp_dt);
+                    own.collect::<Vec<f64>>()
+                };
                 let showing = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
                     Shown::Nothing => [None, None],
                     Shown::One { clip, .. } => [Some(clip), None],
@@ -731,10 +746,33 @@ pub fn collect_comp_jobs(
                     if !planned.contains(&clip.id) {
                         planned.push(clip.id);
                         let times = (t, sample_times[idx], comp_dt);
+                        let taus = [&taus[..], &own_at(clip)].concat();
                         comp_clips::plan(ctx, comp, layer, clip, times, &taus, jobs, visited);
                     }
                 }
-                let live = shown_job(shown, lt, None);
+                let mut live = shown_job(shown, lt, None);
+                if let (Some(job), [Some(outgoing), Some(incoming)]) = (live.as_mut(), apart) {
+                    let own = |job: &mut CompJob, clip: &Clip| {
+                        for (o, _) in own_of(clip) {
+                            let at = lt_of(t + f64::from(o) * comp_dt);
+                            if let Some(n) = footage_job(clip, at, whole) {
+                                job.temporal.push((o, n.source_frame));
+                            }
+                        }
+                        let stack = lumit_core::sequence::transition::stack_of(doc, seen, clip);
+                        job.flow_neighbours =
+                            lumit_core::fx::temporal::stack_flow_wants(&stack, true);
+                    };
+                    let footage = matches!(incoming.source, ClipSource::Footage(_));
+                    own(job, if footage { incoming } else { outgoing });
+                    for cut in &mut job.cuts {
+                        if let Cut::Moment(at, Some(under)) = cut {
+                            if at.is_infinite() {
+                                own(under, outgoing);
+                            }
+                        }
+                    }
+                }
                 let in_gap = live.is_none();
                 // A layer with no footage now may show a clip at one of those
                 // moments, and a job is the only thing its pixels travel in. So

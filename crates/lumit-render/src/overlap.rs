@@ -117,6 +117,22 @@ fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
     })
 }
 
+pub(crate) fn own_neighbours(
+    doc: &Document,
+    layer: &Layer,
+    clip: &Clip,
+    t: f64,
+    dt: f64,
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let mut own = layer.clone();
+    (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
+    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
+    let mut offsets = crate::plan::rebuild_offsets(&own, lt(0), dt, crosses);
+    offsets.retain(|(o, _)| clip.contains(lt(*o)));
+    offsets
+}
+
 pub(crate) fn under(job: &CompJob) -> Option<&CompJob> {
     job.cuts.iter().find_map(|cut| match cut {
         Cut::Under(_, under) => under.as_ref(),
