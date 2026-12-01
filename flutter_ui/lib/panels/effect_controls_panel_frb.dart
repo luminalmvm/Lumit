@@ -807,8 +807,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         _groupOpen[path] = !_isGroupOpen(path, collapsedByDefault);
       });
 
+  int _builds = 0;
+
   @override
   Widget build(BuildContext context) {
+    _builds++;
     final ui = Provider.of<LumitUiState>(context);
     final comp = ui.selectedComp;
     if (comp == null) {
@@ -1530,8 +1533,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     // an undo, a redo, or the same property dragged in the Timeline.
     return ListenableBuilder(
       listenable: ui.model,
-      builder: (context, _) =>
-          _rows(context, comp, layer, ui.playheadFrame.value),
+      builder: (context, _) => SameCard(
+        reading: [
+          _builds,
+          layer,
+          ui.playheadFrame.value,
+          ui.model.byId(layer.internallayerId),
+          _layersRead(ui.model.layers),
+          if (ui.workspace.interface.transformInEffectControls)
+            ui.model.revision,
+        ],
+        card: () => _rows(context, comp, layer, ui.playheadFrame.value),
+      ),
     );
   }
 
@@ -1567,12 +1580,17 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final layersRead = _layersRead(ui.model.layers);
     void addToLayer(String name) => ui.addEffect(layer, name);
     void stackMenu(Offset at) => _showStackMenu(context, at,
-        effects: info.effects, onAdd: addToLayer, layer: layer);
+        effects:
+            ui.model.byId(layer.internallayerId)?.info.effects ?? info.effects,
+        onAdd: addToLayer,
+        layer: layer);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(
+        SameCard(
+          reading: [_builds, layer, shownLayerName(info)],
+          card: () => _Header(
           layerName: shownLayerName(info),
           onAdd: addToLayer,
           onMenu: stackMenu,
@@ -1580,7 +1598,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           filter: _filter.open
               ? rowFilterWell(context, _filter, key: const ValueKey('fx-filter'))
               : null,
-        ),
+        )),
         Expanded(
           child: FxKeyStripHost(
             spanStart: info.inFrame,
