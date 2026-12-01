@@ -47,7 +47,7 @@ abstract final class LumitIcons {
   static const String text =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3.5h10M8 3.5V13M6 13h4"/></svg>';
   static const String razor =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H5"/><path d="M10 12h2.5a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H11"/><path d="M10 2 6 14"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.25" cy="4.75" r="1.75"/><circle cx="4.25" cy="11.25" r="1.75"/><path d="M5.7 5.8l7.8 5.7M5.7 10.2l7.8-5.7"/></svg>';
   static const String anchor =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2"/><path d="M8 2v3M8 11v3M2 8h3M11 8h3"/></svg>';
   static const String camera =
@@ -67,7 +67,7 @@ abstract final class LumitIcons {
   static const String eyedropperOn =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l.8-2.8 5-5 2 2-5 5z"/><path d="M10 3.2a1.7 1.7 0 0 1 2.8 2.8l-1.6 1.6-2.8-2.8z" fill="currentColor"/></svg>';
   static const String rotate =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="7" height="6.5"/><path d="M6 5.5A5 5 0 0 1 13.5 6"/><path d="M11.5 4.2 13.9 6.1 12 8.2"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.1 4.8l6.1 2.3-2.3 6.1-6.1-2.3z"/><path d="M9 2.5a4 4 0 0 1 4 4"/><path d="M11.6 5.2 13 6.6l1.3-1.5"/></svg>';
   /// Five points, where Polygon has five flat sides. The pair are neighbours on the toolbar and the count is what tells them apart at 16px, so the star keeps the same five.
   static const String star =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2L9.53 6.1 13.71 6.35 10.47 9 11.53 13.05 8 10.8 4.47 13.05 5.53 9 2.29 6.35 6.47 6.1Z"/></svg>';
@@ -485,7 +485,7 @@ abstract final class LumitIcons {
   static const String help =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M6.2 6.5a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.8.6-.8 1.2M8 11.5v.3"/></svg>';
   static const String manual =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h5a2 2 0 0 1 2 2v8a2 2 0 0 0-2-1H3zM13 3H8"/><path d="M13 3v9H8"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.5C6.5 3.5 4.5 3.2 2.5 3.5v9c2-.3 4 0 5.5 1 1.5-1 3.5-1.3 5.5-1v-9c-2-.3-4 0-5.5 1z"/><path d="M8 4.5v9"/></svg>';
   static const String workspace =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11"/><path d="M2 6h12M7 6v7.5"/></svg>';
   /// The mark every ticked menu row carries. In use draws the same check over a Project item; the two are one shape with two jobs, and naming them apart is what keeps a call site honest about which it means.
