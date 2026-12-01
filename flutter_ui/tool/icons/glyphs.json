@@ -251,14 +251,26 @@
      "comment": "Two clips, and the later one coming back to close the gap."
     },
     {
+     "name": "Auto ripple off",
+     "body": "<rect x=\"1.5\" y=\"4\" width=\"3.5\" height=\"8\"/><rect x=\"11\" y=\"4\" width=\"3.5\" height=\"8\"/>"
+    },
+    {
      "name": "Crossfade",
      "body": "<path d=\"M2 12C6 12 10 4 14 4\"/><path d=\"M2 4C6 4 10 12 14 12\"/>",
      "comment": "One ramp falling through one rising. Curved, so it is never read as Close."
     },
     {
+     "name": "Crossfade off",
+     "body": "<path d=\"M8 12C10 12 11 4 14 4\"/><path d=\"M2 4C5 4 6 12 8 12\"/>"
+    },
+    {
      "name": "Quantise",
      "body": "<path d=\"M3 3v10M8 3v10M13 3v10\"/><circle cx=\"8\" cy=\"8\" r=\"2\" fill=\"currentColor\"/>",
      "comment": "A beat grid, with a point sat on one of its lines."
+    },
+    {
+     "name": "Quantise off",
+     "body": "<path d=\"M3 3v10M8 3v10M13 3v10\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/>"
     }
    ]
   },
@@ -485,6 +497,10 @@
      "name": "Speed",
      "body": "<path d=\"M2 13.5h12\" opacity=\".45\"/><path d=\"M2 11h3.5l5-7H14\"/>",
      "comment": "The speed line itself, ramping up over its clip."
+    },
+    {
+     "name": "Speed off",
+     "body": "<path d=\"M2 13.5h12\" opacity=\".45\"/><path d=\"M2 8h3.5l5 0H14\"/>"
     },
     {
      "name": "Auto",

@@ -139,11 +139,17 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="6" height="8"/><path d="M3.25 6.75L2 8l1.25 1.25"/><path d="M12.75 6.75L14 8l-1.25 1.25"/></svg>';
   static const String autoRipple =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="4" width="3.5" height="8"/><rect x="11" y="4" width="3.5" height="8"/><path d="M9.5 8H6.5M8 6.5 6.5 8 8 9.5"/></svg>';
+  static const String autoRippleOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="4" width="3.5" height="8"/><rect x="11" y="4" width="3.5" height="8"/></svg>';
   /// One ramp falling through one rising. Curved, so it is never read as Close.
   static const String crossfade =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12C6 12 10 4 14 4"/><path d="M2 4C6 4 10 12 14 12"/></svg>';
+  static const String crossfadeOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12C10 12 11 4 14 4"/><path d="M2 4C5 4 6 12 8 12"/></svg>';
   static const String quantise =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v10M8 3v10M13 3v10"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
+  static const String quantiseOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v10M8 3v10M13 3v10"/><circle cx="8" cy="8" r="2"/></svg>';
 
   static const String visible =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8c2.4-4.8 9.6-4.8 12 0-2.4 4.8-9.6 4.8-12 0z"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>';
@@ -253,6 +259,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12V4M2 12h12"/><path d="M4 9l3-3 3 2 3-4"/></svg>';
   static const String speed =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13.5h12" opacity=".45"/><path d="M2 11h3.5l5-7H14"/></svg>';
+  static const String speedOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13.5h12" opacity=".45"/><path d="M2 8h3.5l5 0H14"/></svg>';
   static const String auto =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2"/><path d="M3 8h3M10 8h3"/></svg>';
   static const String clamp =
@@ -603,8 +611,11 @@ abstract final class LumitIcons {
     'Slip': slip,
     'Slide': slide,
     'Auto ripple': autoRipple,
+    'Auto ripple off': autoRippleOff,
     'Crossfade': crossfade,
+    'Crossfade off': crossfadeOff,
     'Quantise': quantise,
+    'Quantise off': quantiseOff,
     'Visible': visible,
     'Hidden': hidden,
     'Audio': audio,
@@ -656,6 +667,7 @@ abstract final class LumitIcons {
     'All': all,
     'Value': value,
     'Speed': speed,
+    'Speed off': speedOff,
     'Auto': auto,
     'Clamp': clamp,
     'Free': free,

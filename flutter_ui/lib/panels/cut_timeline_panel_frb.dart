@@ -4099,7 +4099,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             active: row.on,
             padding: EdgeInsets.zero,
             onPressed: row.press,
-            child: Center(child: glyph.LumitIcon(row.mark, colour: face)),
+            child: Center(
+                child: ToggleGlyph(row.mark, on: row.on, colour: face)),
           ),
         ),
       );

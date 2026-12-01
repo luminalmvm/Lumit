@@ -1133,8 +1133,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                       ? l10n.switchEffectsOn
                       : l10n.switchEffectsBypassed,
                   on: bypassed,
-                  icon: (ink) =>
-                      lumitIcon(LumitIcon.fx, size: _headerIcon, color: ink),
+                  icon: (ink) => lumitToggle(LumitIcon.fx,
+                      on: clip.fx, size: _headerIcon, color: ink),
                   onPressed: widget.onToggleFx,
                 ),
               ),
