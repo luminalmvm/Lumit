@@ -179,6 +179,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     _ui = Provider.of<LumitUiState>(context, listen: false);
     _ui!.selectedLayers.addListener(_onLayersPicked);
     sequenceClipPick.addListener(_onPick);
+    widget.hScroll?.addListener(_queueWaves);
     _escapeRelease = EscapeLadder.register(EscapeRung.selection, () {
       if (!_pickIsOurs) return false;
       sequenceClipPick.value = null;
@@ -227,8 +228,36 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// asks nothing.
   final Map<String, String> _peakKeys = {};
 
+  final _waveReads = WaveformReads();
+  bool _waveFrame = false;
+
+  void _queueWaves() {
+    if (_waveFrame) return;
+    _waveFrame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _waveFrame = false;
+      if (!mounted) return;
+      for (final clip in _clips) {
+        final (left, width) = _place(clip);
+        _wantPeaks(clip, left, width);
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void didUpdateWidget(covariant SequenceViewFrb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.hScroll != oldWidget.hScroll) {
+      oldWidget.hScroll?.removeListener(_queueWaves);
+      widget.hScroll?.addListener(_queueWaves);
+    }
+  }
+
   @override
   void dispose() {
+    widget.hScroll?.removeListener(_queueWaves);
+    _waveReads.clear();
     _ui?.selectedLayers.removeListener(_onLayersPicked);
     sequenceClipPick.removeListener(_onPick);
     _escapeRelease?.call();
@@ -290,7 +319,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final viewWidth = laid ? scroll.position.viewportDimension : axis.width;
     final from = math.max(left, viewLeft);
     final to = math.min(left + width, viewLeft + viewWidth);
-    if (!(to > from)) return;
+    if (!(to > from)) {
+      if (_waveReads.forget(id)) _peakKeys.remove(id);
+      return;
+    }
     // Clip-local placed seconds start at the clip's own place_start, which is
     // the clock `clipAudioPeaks` buckets in.
     final localStart = rationalSeconds(clip.placeStart);
@@ -303,21 +335,18 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // The trim and the map are part of the key: both change which source
     // moments the buckets stand for, and neither moves the clip's box.
     final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
-        '|${clip.retimed}|${widget.style.needsBands}';
+        '|${clip.source}|${rationalSeconds(clip.sourceIn)}|${rationalSeconds(clip.sourceOut)}'
+        '|${clip.retime.hashCode}|${clip.angle}|${clip.waveformStreams?.join(',')}|${widget.style.needsBands}';
+    _wantThumb(clip);
     if (_peakKeys[id] == key) return;
     _peakKeys[id] = key;
-    widget.entry.layer
-        .clipAudioPeaks(
-      clip: clip.id,
-      startSeconds: request.startSeconds,
-      endSeconds: request.endSeconds,
-      buckets: request.buckets,
-      multiwave: widget.style.needsBands,
-      stereo: false,
-    )
-        .then((peaks) {
-      if (!mounted || _peakKeys[id] != key) return;
-      setState(() => _peaks[id] = peaks);
+    _waveReads.request(id, () => widget.entry.layer.clipAudioPeaks(
+      clip: clip.id, startSeconds: request.startSeconds, endSeconds: request.endSeconds,
+      buckets: request.buckets, multiwave: widget.style.needsBands, stereo: false,
+    ), (peaks) {
+      if (mounted && _peakKeys[id] == key) setState(() => _peaks[id] = peaks);
+    }, onError: () {
+      if (_peakKeys[id] == key) _peakKeys.remove(id);
     });
   }
 
@@ -338,6 +367,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
 
   @override
   Widget build(BuildContext context) {
+    _queueWaves();
     final t = ThemeScope.of(context).theme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -616,8 +646,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     );
   }
 
-  Widget _clip(LumitTheme t, BridgeClip clip) {
-    _wantThumb(clip);
+  (double, double) _place(BridgeClip clip) {
     final drag = _drag;
     final moving = drag != null && drag.clip.id == clip.id;
     final shift = moving ? _draggedFrames(drag.dx) : 0;
@@ -627,7 +656,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         (moving && drag.grab != _Grab.start ? shift : 0);
     final left = _xOf(start);
     final width = (_xOf(end) - left).clamp(2.0, double.infinity);
-    _wantPeaks(clip, left, width);
+    return (left, width);
+  }
+
+  Widget _clip(LumitTheme t, BridgeClip clip) {
+    final drag = _drag;
+    final moving = drag != null && drag.clip.id == clip.id;
+    final shift = moving ? _draggedFrames(drag.dx) : 0;
+    final (left, width) = _place(clip);
     // The clip's own placed clock at its left edge. Sliding the whole clip
     // moves box and content together, so this does not change and the wave
     // rides along; dragging the *start* edge moves the box over content that

@@ -110,6 +110,25 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('a busy lane skips superseded scroll positions', (tester) async {
+    final reads = WaveformReads();
+    final pending = Completer<int>();
+    final started = <int>[];
+    void want(int index) {
+      reads.request('clip', () {
+        started.add(index);
+        return index == 0 ? pending.future : Future.value(index);
+      }, (_) {}, onError: () => fail('read failed'));
+    }
+    for (var i = 0; i < 50; i++) {
+      want(i);
+    }
+    expect(started, [0]);
+    pending.complete(0);
+    await tester.pump();
+    expect(started, [0, 49]);
+  });
+
   group('what a lane draws', () {
     /// A canvas that records the strokes rather than rasterising them: what a
     /// waveform *is* is a column of lines per bucket, so counting those says
@@ -230,6 +249,19 @@ void main() {
       expect(canvas.calls, 3, reason: 'one call a band');
     });
 
+    test('an old overview at deep zoom stays bounded and reuses its drawing', () {
+      final canvas = _RecordingCanvas();
+      final painter = WaveformPainter(
+        peaks: peaks(start: 0, end: 1, bands: 1, values: loud(32)),
+        originSeconds: 0, secondsPerPixel: 1e-8, left: 0, right: 1e8, colours: colours,
+      );
+      painter.paint(canvas, const Size(1e8, 24));
+      expect(canvas.lines.length, 64);
+      final geometry = canvas.lastPoints;
+      painter.paint(canvas, const Size(1e8, 24));
+      expect(identical(canvas.lastPoints, geometry), isTrue);
+    });
+
     test('no peaks, or empty peaks, draw nothing at all', () {
       for (final held in [
         null,
@@ -259,6 +291,10 @@ class _Stroke {
 class _RecordingCanvas implements Canvas {
   final List<_Stroke> lines = [];
 
+  @override
+  Rect getLocalClipBounds() => Rect.largest;
+
+  Float32List? lastPoints;
   int calls = 0;
   int paths = 0;
 
@@ -277,6 +313,7 @@ class _RecordingCanvas implements Canvas {
   @override
   void drawRawPoints(PointMode pointMode, Float32List points, Paint paint) {
     calls++;
+    lastPoints = points;
     for (var i = 0; i + 3 < points.length; i += 4) {
       lines.add(_Stroke(Offset(points[i], points[i + 1]),
           Offset(points[i + 2], points[i + 3]), paint.color));

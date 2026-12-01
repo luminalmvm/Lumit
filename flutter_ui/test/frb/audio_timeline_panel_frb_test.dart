@@ -13,6 +13,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/audio_timeline_fades_frb.dart'
     show ClipFadePainter;
 import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
+import 'package:lumit_flutter/panels/waveform_frb.dart' show WaveformPainter;
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
     show clipFillAlpha;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
@@ -318,6 +320,30 @@ void main() {
     await settleFrb(tester, minRounds: 8);
     return (ui: p.uiState, top: layers.first, bottom: layers.last, wav: wav);
   }
+
+  testWidgets('scrolling fetches the newly visible part of an audio clip',
+      (tester) async {
+    final session = await mountClips(tester);
+    final id = session.top.getClips().single.id;
+    final wave = find.byKey(ValueKey<String>('atl-clip-wave-$id'));
+    WaveformPainter picture() => tester.widget<CustomPaint>(wave).painter! as WaveformPainter;
+    final bar = tester.widget<LaneBottomBar>(find.byType(LaneBottomBar));
+    bar.onZoomLive(32);
+    await tester.pump();
+    await settleFrb(tester, until: () => (picture().peaks?.endSeconds ?? 1) < .20);
+
+    const target = .30;
+    expect(picture().peaks!.endSeconds, lessThan(target));
+    bar.hScroll.jumpTo(target / picture().secondsPerPixel);
+    await tester.pump();
+    bool coversTarget() {
+      final window = picture().peaks;
+      return window != null && window.startSeconds > 0 &&
+          window.startSeconds <= target && window.endSeconds > target;
+    }
+    await settleFrb(tester, until: coversTarget);
+    expect(coversTarget(), isTrue);
+  });
 
   /// A point on a clip's box that is the clip's own: below the header strip,
   /// and clear of the gain line, which lies at the top of the box until it is

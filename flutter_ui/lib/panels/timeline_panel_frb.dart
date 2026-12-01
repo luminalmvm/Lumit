@@ -332,6 +332,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     );
   }
 
+  final _waveReads = WaveformReads();
+
   /// Fetch peaks for every layer whose Waveform twirl is open, over the stretch
   /// of audio the lanes are showing right now.
   ///
@@ -371,6 +373,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       if (!_open.contains(waveformPath(id))) {
         // A shut lane keeps nothing: the window it was fetched for is stale by
         // the time it opens again, and the memory is a whole track's summary.
+        _waveReads.forget(id);
         _summaries.peaks.remove(id);
         _peakKeys.remove(id);
         _summaries.spectra.remove(id);
@@ -401,16 +404,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         final key = '${request.key}$retimed';
         if (_spectraKeys[id] == key) continue;
         _spectraKeys[id] = key;
-        entry.layer
-            .audioSpectrogram(
-          startSeconds: request.startSeconds,
-          endSeconds: request.endSeconds,
-          columns: request.buckets,
-        )
-            .then((grid) {
+        _waveReads.request(id, () => entry.layer.audioSpectrogram(
+            startSeconds: request.startSeconds, endSeconds: request.endSeconds,
+            columns: request.buckets), (grid) {
           if (!mounted || _spectraKeys[id] != key) return;
           _summaries.spectra[id] = grid;
           _summaries.changed();
+        }, onError: () {
+          if (_spectraKeys[id] == key) _spectraKeys.remove(id);
         });
         continue;
       }
@@ -422,22 +423,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // twice for the same window.
       if (_peakKeys[id] == key) continue;
       _peakKeys[id] = key;
-      entry.layer
-          .audioPeaks(
-        startSeconds: request.startSeconds,
-        endSeconds: request.endSeconds,
-        buckets: request.buckets,
-        multiwave: bands,
-      )
-          .then((peaks) => withSamples(peaks, secondsPerPixel, request,
-              (a, b) => entry.layer.audioSamples(startSeconds: a, endSeconds: b)))
-          .then((peaks) {
-        // A later window may already have been asked for while this one was
-        // decoding; the newest ask wins, so an old answer is dropped rather
-        // than drawn over a lane that has moved on.
+      _waveReads.request(id, () => entry.layer.audioPeaks(
+        startSeconds: request.startSeconds, endSeconds: request.endSeconds,
+        buckets: request.buckets, multiwave: bands,
+      ).then((peaks) => withSamples(peaks, secondsPerPixel, request,
+          (a, b) => entry.layer.audioSamples(startSeconds: a, endSeconds: b))), (peaks) {
         if (!mounted || _peakKeys[id] != key) return;
         _summaries.peaks[id] = peaks;
         _summaries.changed();
+      }, onError: () {
+        if (_peakKeys[id] == key) _peakKeys.remove(id);
       });
     }
     _refreshMixPeaks(ui, viewStart, viewEnd);
@@ -454,6 +449,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (!_mixRowShown) {
       _mixPeaks = null;
       _mixPeakKey = null;
+      _mixRetry?.cancel();
+      _waveReads.forget('mix');
       return;
     }
     final comp = ui.selectedComp;
@@ -468,19 +465,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _mixAskKey = key;
     }
     _mixPeakKey = key;
-    comp
-        .audioMixPeaks(
+    _waveReads.request('mix', () => comp.audioMixPeaks(
       startSeconds: request.startSeconds,
       endSeconds: request.endSeconds,
       buckets: request.buckets,
-    )
-        .then((peaks) {
+    ), (peaks) {
       if (!mounted || _mixPeakKey != key) return;
       if (peaks.buckets == 0) {
-        if (_mixAsks >= 8) return;
+        if (_mixAsks >= 12) return;
         _mixAsks += 1;
         _mixRetry?.cancel();
-        _mixRetry = Timer(const Duration(milliseconds: 400), () {
+        _mixRetry = Timer(waveMixRetry(_mixAsks), () {
           _mixRetry = null;
           if (!mounted || _mixPeakKey != key) return;
           _mixPeakKey = null;
@@ -489,6 +484,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         return;
       }
       setState(() => _mixPeaks = peaks);
+    }, onError: () {
+      if (_mixPeakKey == key) _mixPeakKey = null;
     });
   }
 
@@ -3900,6 +3897,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   @override
   void dispose() {
+    _waveReads.clear();
     if (renameLayerInView == _renameInView) renameLayerInView = null;
     animatorsMovedNote.removeListener(_onAnimatorsMoved);
     _mixRetry?.cancel();

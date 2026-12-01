@@ -322,6 +322,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   @override
   void dispose() {
+    _waveReads.clear();
     _share?.roster.removeListener(_onRoster);
     _share?.keys(const {}, from: 'audio');
     _escapeRelease?.call();
@@ -962,6 +963,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       scale: _waveformStyle.scale,
       fromBottom: _waveformStyle.fromBottom);
 
+  final _waveReads = WaveformReads();
+
   /// Fetch each track's picture over the stretch of audio the lanes are showing
   /// right now, so the detail follows the zoom rather than stretching one
   /// coarse summary.
@@ -1008,15 +1011,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         _peakKeys.remove(id);
         if (_spectraKeys[id] == key) continue;
         _spectraKeys[id] = key;
-        track.entry.layer
-            .audioSpectrogram(
-          startSeconds: request.startSeconds,
-          endSeconds: request.endSeconds,
-          columns: request.buckets,
-        )
-            .then((grid) {
+        _waveReads.request(id, () => track.entry.layer.audioSpectrogram(
+            startSeconds: request.startSeconds, endSeconds: request.endSeconds,
+            columns: request.buckets), (grid) {
           if (!mounted || _spectraKeys[id] != key) return;
           setState(() => _spectra[id] = grid);
+        }, onError: () {
+          if (_spectraKeys[id] == key) _spectraKeys.remove(id);
         });
         continue;
       }
@@ -1026,11 +1027,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       // twice for the same window.
       if (_peakKeys[id] == key) continue;
       _peakKeys[id] = key;
-      trackPeaks(track.entry.layer, request, secondsPerPixel).then((peaks) {
+      _waveReads.request(id, () => trackPeaks(track.entry.layer, request, secondsPerPixel), (peaks) {
         // A later window may already have been asked for while this one was
         // decoding; the newest ask wins.
         if (!mounted || _peakKeys[id] != key) return;
         setState(() => _peaks[id] = peaks);
+      }, onError: () {
+        if (_peakKeys[id] == key) _peakKeys.remove(id);
       });
     }
     // A track that has left the list keeps nothing: the window it was fetched

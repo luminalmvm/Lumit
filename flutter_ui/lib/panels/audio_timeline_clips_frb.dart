@@ -343,7 +343,41 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   ({String clip, double db, double grabbedAt, double travelled})? _gain;
 
   @override
+  void initState() {
+    super.initState();
+    widget.hScroll?.addListener(_queueWaves);
+  }
+
+  final _waveReads = WaveformReads();
+  bool _waveFrame = false;
+
+  void _queueWaves() {
+    if (_waveFrame) return;
+    _waveFrame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _waveFrame = false;
+      if (!mounted) return;
+      for (final clip in _clips) {
+        final (left, width) = _place(clip);
+        _wantPicture(clip, left, width);
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void didUpdateWidget(covariant AudioClipStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.hScroll != oldWidget.hScroll) {
+      oldWidget.hScroll?.removeListener(_queueWaves);
+      widget.hScroll?.addListener(_queueWaves);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.hScroll?.removeListener(_queueWaves);
+    _waveReads.clear();
     _escape.dispose();
     _over.dispose();
     super.dispose();
@@ -646,7 +680,10 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         : axis.width;
     final from = math.max(left, viewLeft);
     final to = math.min(left + width, viewLeft + viewWidth);
-    if (!(to > from)) return;
+    if (!(to > from)) {
+      if (_waveReads.forget(id)) _keys.remove(id);
+      return;
+    }
     // A clip's own placed clock, which is the clock both engine calls bucket
     // in, and the clock the picture is painted from.
     final localStart = _originOf(clip);
@@ -661,47 +698,40 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // Close in the bands are the filtered signal, so the full wave is asked.
     final bands = widget.style.needsBands && waveBandsResolve(secondsPerPixel);
     final key = '${widget.mode.name}|${request.key}|${clip.startFrame}'
-        '|${clip.endFrame}|${clip.retimed}|$bands';
+        '|${clip.endFrame}|${clip.source}|${rationalSeconds(clip.sourceIn)}|${rationalSeconds(clip.sourceOut)}'
+        '|${clip.retime.hashCode}|${clip.angle}|${clip.waveformStreams?.join(',')}|$bands';
     if (_keys[id] == key) return;
     _keys[id] = key;
     final layer = widget.track.entry.layer;
+    void retry() {
+      if (_keys[id] == key) _keys.remove(id);
+    }
     if (widget.mode == LaneMode.spectral) {
       _peaks.remove(id);
-      layer
-          .clipAudioSpectrogram(
-        clip: clip.id,
-        startSeconds: request.startSeconds,
-        endSeconds: request.endSeconds,
-        columns: request.buckets,
-      )
-          .then((grid) {
-        if (!mounted || _keys[id] != key) return;
-        setState(() => _spectra[id] = grid);
-      });
+      _waveReads.request(id, () => layer.clipAudioSpectrogram(
+        clip: clip.id, startSeconds: request.startSeconds,
+        endSeconds: request.endSeconds, columns: request.buckets,
+      ), (grid) {
+        if (mounted && _keys[id] == key) setState(() => _spectra[id] = grid);
+      }, onError: retry);
       return;
     }
     _spectra.remove(id);
-    layer
-        .clipAudioPeaks(
-      clip: clip.id,
-      startSeconds: request.startSeconds,
-      endSeconds: request.endSeconds,
-      buckets: waveBuckets(request),
-      multiwave: bands,
-      stereo: true,
-    )
-        .then((peaks) => withSamples(peaks, secondsPerPixel, request,
-            (a, b) => layer.clipAudioSamples(
-                clip: clip.id, startSeconds: a, endSeconds: b, stereo: true)))
-        .then((peaks) {
+    _waveReads.request(id, () => layer.clipAudioPeaks(
+      clip: clip.id, startSeconds: request.startSeconds, endSeconds: request.endSeconds,
+      buckets: waveBuckets(request), multiwave: bands, stereo: true,
+    ).then((peaks) => withSamples(peaks, secondsPerPixel, request,
+        (a, b) => layer.clipAudioSamples(
+            clip: clip.id, startSeconds: a, endSeconds: b, stereo: true))), (peaks) {
       if (!mounted || _keys[id] != key) return;
       setState(() => _peaks[id] = peaks);
       widget.waves?.value = Map.of(_peaks);
-    });
+    }, onError: retry);
   }
 
   @override
   Widget build(BuildContext context) {
+    _queueWaves();
     final t = ThemeScope.of(context).theme;
     final info = widget.track.entry.info;
     if (_clips.isEmpty) {
@@ -817,11 +847,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   Widget _clip(LumitTheme t, BridgeClip clip) {
     final label = t.labelColour(clip.label ?? widget.track.entry.info.label);
     final (left, width) = _place(clip);
-    // After layout, since a zoom only moves the scroll there and the offset
-    // read during build is the last frame's.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _wantPicture(clip, left, width);
-    });
     final picked = widget.selected.contains(clip.id.toString());
     return Positioned(
       key: ValueKey<String>('atl-clip-${clip.id}'),

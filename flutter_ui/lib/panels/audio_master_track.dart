@@ -250,6 +250,7 @@ class MixPeaks {
   String? _peakKey;
   String? _askKey;
   int _asks = 0;
+  final _reads = WaveformReads();
   Timer? _retry;
 
   /// An empty answer is the engine still preparing the mix, or a machine with
@@ -275,19 +276,19 @@ class MixPeaks {
       _askKey = key;
     }
     _peakKey = key;
-    busPeaks(
-      comp,
-      bus: bus,
-      startSeconds: request.startSeconds,
-      endSeconds: request.endSeconds,
-      buckets: waveBuckets(request),
-    ).then((got) async {
+    _reads.request<BridgeAudioPeaks?>('mix', () async {
+      final got = await busPeaks(comp,
+          bus: bus, startSeconds: request.startSeconds,
+          endSeconds: request.endSeconds, buckets: waveBuckets(request));
+      if (got == null || got.buckets == 0) return got;
+      return mixAsSamples(got, request, (viewEnd - viewStart) / pixels);
+    }, (got) {
       if (_peakKey != key || got == null) return;
       if (got.buckets == 0) {
-        if (_asks >= 8) return;
+        if (_asks >= 12) return;
         _asks += 1;
         _retry?.cancel();
-        _retry = Timer(const Duration(milliseconds: 400), () {
+        _retry = Timer(waveMixRetry(_asks), () {
           _retry = null;
           if (_peakKey != key) return;
           _peakKey = null;
@@ -295,16 +296,16 @@ class MixPeaks {
         });
         return;
       }
-      final drawn =
-          await mixAsSamples(got, request, (viewEnd - viewStart) / pixels);
-      if (_peakKey != key) return;
-      peaks = drawn;
+      peaks = got;
       onPeaks();
+    }, onError: () {
+      if (_peakKey == key) _peakKey = null;
     });
   }
 
   void dispose() {
     _retry?.cancel();
+    _reads.clear();
     _peakKey = 'closed';
   }
 }
