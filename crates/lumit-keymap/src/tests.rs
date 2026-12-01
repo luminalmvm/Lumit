@@ -119,6 +119,7 @@ fn the_default_gives_the_timeline_l_and_leaves_the_shuttle_elsewhere() {
         "O",
         ",",
         ".",
+        "Mod+X", // Region ripple cut in Cut, ordinary cut elsewhere.
         "B",
         "N",
         "Mod+K",
@@ -293,6 +294,26 @@ fn cut_cursor_migration_keeps_custom_chords_and_recognizes_the_old_vegas_preset(
         None
     );
     assert_eq!(with_new_defaults(migrated.clone()), migrated);
+}
+
+#[test]
+fn region_ripple_cut_is_independent_of_global_cut_and_survives_rebinding() {
+    let mut km = default_keymap();
+    let action: ActionId = "cut.region.ripple_cut".into();
+    assert_eq!(km.lookup(KeyContext::Cut, &chord("Mod+X")), Some(&action));
+    km.rebind_action(KeyContext::Cut, &action, chord("Alt+F8"));
+    let km = with_new_defaults(km);
+    assert_eq!(
+        km.lookup(KeyContext::Cut, &chord("Mod+X")),
+        Some(&"edit.cut".into())
+    );
+    assert_eq!(km.lookup(KeyContext::Cut, &chord("Alt+F8")), Some(&action));
+    let mut km = km;
+    km.unbind_action(KeyContext::Cut, &action);
+    assert_eq!(
+        with_new_defaults(km).binding_for(KeyContext::Cut, &action),
+        None
+    );
 }
 
 #[test]

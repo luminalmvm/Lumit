@@ -344,6 +344,7 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "V", "cut.tool.select"),
         row(Cut, "C", "cut.playhead.cursor"),
         row(Cut, "Mod+Shift+V", "cut.paste.ripple"),
+        row(Cut, "Mod+X", "cut.region.ripple_cut"),
         row(Cut, "B", "cut.tool.ripple"),
         row(Cut, "N", "cut.tool.roll"),
         row(Cut, "Y", "cut.tool.slip"),
@@ -632,7 +633,7 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         if !known {
             if matches!(
                 binding.action.0.as_str(),
-                "cut.playhead.cursor" | "cut.paste.ripple"
+                "cut.playhead.cursor" | "cut.paste.ripple" | "cut.region.ripple_cut"
             ) && out
                 .bindings
                 .iter()

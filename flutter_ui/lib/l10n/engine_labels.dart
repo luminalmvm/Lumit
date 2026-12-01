@@ -2769,6 +2769,7 @@ Map<String, String> get _built => {
       "Anchor point tool": l10n.keyAnchorPointTool,
       "Razor tool": l10n.keyRazorTool,
       "Ripple paste": l10n.cutRipplePaste,
+      "Ripple cut region": l10n.cutRippleRegion,
       "Hold to scrub the playhead with the cursor": l10n.cutHoldPlayheadCursor,
       "Shape tool": l10n.keyShapeTool,
       "Pen tool": l10n.keyPenTool,

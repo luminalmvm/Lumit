@@ -48,7 +48,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart'
-    show exportFrb, insertEmptyLayer, newLayerRow;
+    show cutSelectionFrb, exportFrb, insertEmptyLayer, newLayerRow;
 import 'cut_buses.dart';
 import 'cut_insert.dart';
 import 'cut_kinds.dart';
@@ -844,6 +844,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       case 'cut.playhead.cursor':
         _scrubKey = event.physicalKey;
         _scrubAtCursor(ui);
+      case 'cut.region.ripple_cut':
+        if (comp != null && ui.activeCutTimeSelection != null) {
+          _rippleCutRegion(ui, comp);
+        } else if (ui.keymap.actionFor(BridgeKeyContext.global, event) == 'edit.cut') {
+          return cutSelectionFrb(context.read<LumitState>(), ui);
+        } else {
+          return false;
+        }
       case 'cut.paste.ripple':
         if (comp != null) {
           _pasteAt(ui, comp, ui.playheadFrame.value, onto: cutPasteTarget(ui), ripple: true);
@@ -1360,11 +1368,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   bool _cutClaim() {
     // Passed on before the copy, so another panel's answer deletes no clips.
     if (!_keysAreOurs) return _pass(_heldCut);
-    final ui = _ui!;
-    if (ui.activeCutTimeSelection != null && ui.selectedComp != null) {
-      _rippleCutRegion(ui, ui.selectedComp!);
-      return true;
-    }
     if (!_copyClaim()) return false;
     _deleteSelected(ripple: false);
     return true;
@@ -3069,7 +3072,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _row((_) => close(), 'ctl-region-ripple-cut', l10n.cutRippleRegion, () {
         ui.cutTimeSelection.value = (comp: comp.internalid, start: start, end: end);
         _rippleCutRegion(ui, comp);
-      }, action: 'edit.cut'),
+      }, action: 'cut.region.ripple_cut'),
       _row((_) => close(), 'ctl-region-clips', l10n.selectClipsInRegion, () {
         setState(() => _selected = {
           for (final track in _tracks)
@@ -3100,7 +3103,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         (c) => c.startFrame.toInt() < at && at < c.endFrame.toInt()));
     return [
       _row((_) => close(), 'ctl-ruler-ripple-cut', l10n.cutRippleRegion,
-          () => _rippleCutRegion(ui, comp), action: 'edit.cut', enabled: hasRange),
+          () => _rippleCutRegion(ui, comp), action: 'cut.region.ripple_cut', enabled: hasRange),
       _row((_) => close(), 'ctl-ruler-lift', l10n.cutLiftSelection,
           () => _removeTimeSelection(ui, comp, ripple: false),
           action: 'cut.lift', enabled: hasRange),
