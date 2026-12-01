@@ -1081,8 +1081,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         // Always a decoration, only its look changing: one that appears adds
         // a box above the list, which rebuilds it and scrolls it to the top.
         foregroundDecoration: BoxDecoration(
-          border: lit ? Border.all(color: t.accent, width: 1.5) : null,
-          color: lit ? t.accent.withValues(alpha: 0.1) : null,
+          border: lit ? Border.all(color: t.m.drop, width: 1.5) : null,
+          color: lit ? t.m.drop.withValues(alpha: 0.1) : null,
         ),
         child: LayoutBuilder(
           builder: (context, box) => _build(context, box.maxWidth, box.maxHeight),

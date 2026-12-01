@@ -289,7 +289,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   void _outline(Rect? bounds) {
     if (bounds == _outlined) return;
     _outlined = bounds;
-    unawaited(NativeWindows.ghost(bounds, _drag.theme?.accent));
+    unawaited(NativeWindows.ghost(bounds, _drag.theme?.m.drop));
   }
 
   /// The pill that follows a drag, one in each window, each drawing it only
@@ -1553,10 +1553,10 @@ class _GhostLayer extends StatelessWidget {
                       spec: ThemeScope.of(context).motion.dropZone,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: t.accent.withValues(alpha: 0.12),
+                          color: t.m.drop.withValues(alpha: 0.12),
                           borderRadius:
                               BorderRadius.circular(t.tokens.cardRadius),
-                          border: Border.all(color: t.accent),
+                          border: Border.all(color: t.m.drop),
                         ),
                       ),
                     ),
@@ -1594,7 +1594,7 @@ class _GhostPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.m.raised,
         borderRadius: BorderRadius.circular(theme.m.rSm),
-        border: Border.all(color: theme.accent, width: 1),
+        border: Border.all(color: theme.m.drop, width: 1),
         boxShadow: theme.m.popShadow,
       ),
       child: Text(theme.kickerCase(title), style: theme.paneTitleOn),
@@ -1670,7 +1670,7 @@ class _DividerState extends State<_Divider> {
     final sharp = !t.tokens.roomed;
     final idle = t.m.ground;
     final colour = _dragging
-        ? (sharp ? t.textPrimary : t.accent)
+        ? t.m.drop
         : _hover
             ? (sharp ? t.textPrimary : t.hairlineStrong)
             : idle;
@@ -2944,7 +2944,7 @@ class _StackHeaderState extends State<_StackHeader> {
               return DecoratedBox(
                 position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
-                  color: t.accent.withValues(alpha: target ? 0.22 : 0),
+                  color: t.m.drop.withValues(alpha: target ? 0.13 : 0),
                 ),
                 child: child,
               );
@@ -3328,7 +3328,7 @@ class _DropPreview extends StatelessWidget {
                 curve: zone.curve,
                 builder: (context, region, _) => CustomPaint(
                   painter: _DropPainter(
-                      region: region!, accent: scope.theme.accent),
+                      region: region!, accent: scope.theme.m.drop),
                 ),
               ),
             ),
@@ -3358,7 +3358,7 @@ class _DropPainter extends CustomPainter {
       this.region.right * size.width,
       this.region.bottom * size.height,
     );
-    canvas.drawRect(region, Paint()..color = accent.withValues(alpha: 0.35));
+    canvas.drawRect(region, Paint()..color = accent.withValues(alpha: 0.14));
     canvas.drawRect(
       region,
       Paint()

@@ -1131,7 +1131,7 @@ class LayerArea extends StatelessWidget {
                                     foregroundPainter:
                                         switch (layerDrag.mark.value) {
                                       final y? => DropMarkPainter(
-                                          y: y, colour: t.accent),
+                                          y: y, colour: t.m.drop),
                                       null => null,
                                     },
                                     painter: RowDividerPainter(

@@ -376,7 +376,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     bool Function(Offset global)? below,
     required Widget child,
   }) {
-    final edge = BorderSide(color: t.accent, width: fxDropLineWidth);
+    final edge = BorderSide(color: t.m.drop, width: fxDropLineWidth);
     return DragTarget<TemplateControlsDrag>(
       onWillAcceptWithDetails: (d) => accepts?.call(d.data.ids) ?? true,
       // A line that would turn the drop down hears the move too, and shows
@@ -1068,7 +1068,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
           decoration: BoxDecoration(
             color: t.surface2,
             borderRadius: BorderRadius.circular(t.tokens.rSm),
-            border: Border.all(color: t.accent),
+            border: Border.all(color: t.m.drop),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

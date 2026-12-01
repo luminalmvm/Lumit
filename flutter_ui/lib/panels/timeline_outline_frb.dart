@@ -294,7 +294,7 @@ class _GroupSeamState extends State<_GroupSeam> {
                   child: Container(
                     key: const ValueKey('tl-seam-preview'),
                     width: 1,
-                    color: t.accent,
+                    color: t.m.drop,
                   ),
                 ),
               ),
@@ -418,7 +418,7 @@ class ColumnHeader extends StatelessWidget {
         ),
         childWhenDragging: Opacity(opacity: 0.4, child: content),
         child: Container(
-          color: candidate.isEmpty ? null : t.accent.withValues(alpha: 0.18),
+          color: candidate.isEmpty ? null : t.m.drop.withValues(alpha: 0.18),
           child: content,
         ),
       ),
@@ -888,8 +888,8 @@ class _LayerBlockState extends State<LayerBlock> {
           decoration: candidate.isEmpty
               ? const BoxDecoration()
               : BoxDecoration(
-                  border: Border.all(color: t.accent),
-                  color: t.accent.withValues(alpha: 0.06),
+                  border: Border.all(color: t.m.drop),
+                  color: t.m.drop.withValues(alpha: 0.06),
                 ),
           child: block,
         );

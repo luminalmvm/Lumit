@@ -2027,7 +2027,7 @@ class _StripEntry extends StatelessWidget {
                 width: 4,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: t.accent,
+                  color: t.textSecondary,
                   shape: BoxShape.circle,
                 ),
               ),

@@ -240,6 +240,8 @@ class Materials {
 
   Color inkAt(double a) => ink.withValues(alpha: a);
 
+  Color get drop => ink;
+
   Color over(Color ground, double a) => Color.alphaBlend(inkAt(a), ground);
 
   double get trayRadius => math.max(rSm + pad, rAction);

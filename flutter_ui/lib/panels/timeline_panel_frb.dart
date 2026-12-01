@@ -4552,8 +4552,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             padding: const EdgeInsets.symmetric(horizontal: 6),
             alignment: Alignment.centerLeft,
             decoration: BoxDecoration(
-              color: t.accent.withValues(alpha: 0.16),
-              border: Border.all(color: t.accent, width: 1.5),
+              color: t.m.drop.withValues(alpha: 0.16),
+              border: Border.all(color: t.m.drop, width: 1.5),
               borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
             ),
             child: Text(landing.label,
@@ -4568,7 +4568,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             top: 0,
             bottom: 0,
             width: 1,
-            child: ColoredBox(color: t.accent),
+            child: ColoredBox(color: t.m.drop),
           ),
       ],
     );
@@ -5044,7 +5044,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 border: candidate.isEmpty
                     ? null
                     : Border.all(
-                        color: ThemeScope.of(context).theme.accent, width: 2),
+                        color: ThemeScope.of(context).theme.m.drop, width: 2),
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -5476,7 +5476,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       foregroundPainter: switch (_layerDrag.mark.value) {
                         final y? => DropMarkPainter(
                             y: y - (positionOf(_vOutline)?.pixels ?? 0),
-                            colour: t.accent),
+                            colour: t.m.drop),
                         null => null,
                       },
                       painter: RowDividerPainter(

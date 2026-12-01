@@ -834,7 +834,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
                         borderRadius:
                             BorderRadius.circular(t.tokens.rLg),
                         border: Border.all(
-                            color: t.accent.withValues(alpha: _dragging ? 1 : 0),
+                            color: t.m.drop.withValues(alpha: _dragging ? 1 : 0),
                             width: 1.5),
                       ),
                     ),

@@ -3728,7 +3728,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         top: top + 1,
         width: 2,
         height: max(2.0, height - 2),
-        child: IgnorePointer(child: ColoredBox(color: t.accent)),
+        child: IgnorePointer(child: ColoredBox(color: t.m.drop)),
       );
     }
     return Positioned(
@@ -3742,8 +3742,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           padding: const EdgeInsets.symmetric(horizontal: 6),
           alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
-            color: t.accent.withValues(alpha: 0.16),
-            border: Border.all(color: t.accent, width: 1.5),
+            color: t.m.drop.withValues(alpha: 0.16),
+            border: Border.all(color: t.m.drop, width: 1.5),
             borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
           ),
           child: Text(landing.label,
@@ -3911,8 +3911,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                   data is CompDragData ||
                                   data is SolidDragData ||
                                   data is TemplateDragData)
-                          ? t.accent
-                          : t.accent.withValues(alpha: 0),
+                          ? t.m.drop
+                          : t.m.drop.withValues(alpha: 0),
                       width: 2)),
               child: LayoutBuilder(
                 builder: (context, box) {
@@ -4253,7 +4253,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               child: Align(
                 alignment: Alignment.centerRight,
                 child: Container(
-                    width: 2, color: t.accent.withValues(alpha: lit)),
+                    width: 2, color: t.m.drop.withValues(alpha: lit)),
               ),
             ),
           ),
@@ -4347,7 +4347,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               right: 0,
                               top: y - scrolled - 1,
                               height: 2,
-                              child: ColoredBox(color: t.accent),
+                              child: ColoredBox(color: t.m.drop),
                             );
                           },
                         ),
@@ -4519,7 +4519,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                       Curves.linear,
                   child: Align(
                     alignment: Alignment.bottomCenter,
-                    child: Container(height: 2, color: t.accent),
+                    child: Container(height: 2, color: t.m.drop),
                   ),
                 ),
               ),
@@ -4984,7 +4984,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         handleFill: m.sunk,
                                         plate: m.raised,
                                         quiet: t.textDisabled,
-                                        drop: t.accent,
+                                        drop: t.m.drop,
                                         full: t.error,
                                       ),
                                       look: look,

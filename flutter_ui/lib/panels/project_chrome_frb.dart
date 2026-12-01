@@ -512,7 +512,7 @@ Widget projectFooter(
           builder: (context, candidate, _) => Container(
             foregroundDecoration: candidate.isEmpty
                 ? null
-                : BoxDecoration(border: Border.all(color: t.accent)),
+                : BoxDecoration(border: Border.all(color: t.m.drop)),
             child: LumitTooltip(
               message: l10n.newComposition,
               child: _footerAction(

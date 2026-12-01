@@ -2374,7 +2374,7 @@ class _DropGround extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
-    final accent = scope.theme.accent;
+    final accent = scope.theme.m.drop;
     final step = scope.motion.dropZone;
     return AnimatedContainer(
       duration: step.duration,

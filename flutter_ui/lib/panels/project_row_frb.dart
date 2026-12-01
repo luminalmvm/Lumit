@@ -646,8 +646,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                   foregroundDecoration: over.isEmpty
                       ? null
                       : BoxDecoration(
-                          border: Border.all(color: t.accent, width: 1.5),
-                          color: t.accent.withValues(alpha: 0.1),
+                          border: Border.all(color: t.m.drop, width: 1.5),
+                          color: t.m.drop.withValues(alpha: 0.1),
                         ),
                   child: row,
                 ),

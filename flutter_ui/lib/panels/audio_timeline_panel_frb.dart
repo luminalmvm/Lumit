@@ -1324,8 +1324,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               foregroundDecoration: BoxDecoration(
                   border: Border.all(
                       color: candidate.isEmpty
-                          ? t.accent.withValues(alpha: 0)
-                          : t.accent,
+                          ? t.m.drop.withValues(alpha: 0)
+                          : t.m.drop,
                       width: 2)),
               child: LayoutBuilder(
                 builder: (context, box) {

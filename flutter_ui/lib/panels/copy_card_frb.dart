@@ -1164,7 +1164,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
           decoration: BoxDecoration(
             color: t.surface0,
             borderRadius: BorderRadius.circular(t.tokens.rSm),
-            border: Border.all(color: lit ? t.accent : t.hairline),
+            border: Border.all(color: lit ? t.m.drop : t.hairline),
           ),
           child: LayoutBuilder(
             builder: (context, room) => Row(

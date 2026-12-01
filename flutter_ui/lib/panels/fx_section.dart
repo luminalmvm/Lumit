@@ -359,7 +359,7 @@ class _FxDropZoneState<T extends Object> extends State<FxDropZone<T>> {
               top: _after! ? null : 0,
               bottom: _after! ? 0 : null,
               height: fxDropLineWidth,
-              child: IgnorePointer(child: ColoredBox(color: t.accent)),
+              child: IgnorePointer(child: ColoredBox(color: t.m.drop)),
             ),
         ],
       ),
