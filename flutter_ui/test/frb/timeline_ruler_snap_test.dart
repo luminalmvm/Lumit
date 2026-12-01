@@ -16,6 +16,22 @@ import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
+class _TickCounter implements Canvas {
+  int ticks = 0;
+  double left = double.infinity;
+  double right = double.negativeInfinity;
+
+  @override
+  void drawLine(Offset a, Offset b, Paint paint) {
+    ticks++;
+    if (a.dx < left) left = a.dx;
+    if (a.dx > right) right = a.dx;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 void main() {
   setUpAll(initEngineForTests);
 
@@ -84,6 +100,38 @@ void main() {
       }
       return gesture;
     }
+
+    testWidgets('a deep zoom paints ticks around the scrolled window',
+        (tester) async {
+      final p = withComp();
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      const axis = TimelineAxis(frames: 1134000, width: 32130000);
+      await tester.pumpWidget(hostPanel(
+        child: SingleChildScrollView(
+          controller: scroll,
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: axis.width,
+            child: TimelineRuler(
+                comp: p.comp, axis: axis, fps: 60, height: 40, onSeek: (_) {}),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      scroll.jumpTo(axis.width * .8);
+      await tester.pump();
+      final painter = tester
+          .widget<CustomPaint>(find.byKey(const ValueKey('tl-ruler-ticks')))
+          .painter!;
+      final canvas = _TickCounter();
+      painter.paint(canvas, Size(axis.width, 40));
+      expect(canvas.ticks, inInclusiveRange(1, 200));
+      final view = scroll.position.viewportDimension;
+      expect(canvas.left, greaterThanOrEqualTo(scroll.offset - view - 1));
+      expect(canvas.right, lessThanOrEqualTo(scroll.offset + view * 2 + 1));
+    });
 
     testWidgets('a saved region can set the compositing work area', (tester) async {
       final p = withComp();

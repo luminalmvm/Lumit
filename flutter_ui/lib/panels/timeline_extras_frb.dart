@@ -1504,7 +1504,7 @@ class TimelineCacheBar extends StatefulWidget {
 }
 
 class _TimelineCacheBarState extends State<TimelineCacheBar> {
-  Uint8List _tiers = Uint8List(0);
+  List<(int, int, int)> _runs = const [];
 
   int? _readFrames;
   double? _readScale;
@@ -1568,12 +1568,12 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
     final frames = widget.axis.frames;
     final scale = Provider.of<LumitUiState>(context, listen: false).viewerScale;
     if (_readFrames != frames || _readScale != scale) {
-      _tiers = frames <= 0
-          ? Uint8List(0)
-          : widget.comp.cachedFrames(
+      _runs = frames <= 0
+          ? const []
+          : cacheBarRuns(widget.comp.cachedFrames(
               frames: frames,
               scale: scale,
-            );
+            ));
       _readFrames = frames;
       _readScale = scale;
     }
@@ -1582,7 +1582,7 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
       child: CustomPaint(
         key: const ValueKey('tl-cache-bar'),
         painter: _CacheBarPainter(
-          tiers: _tiers,
+          runs: _runs,
           axis: widget.axis,
           held: t.success,
           onDisk: t.cacheDisk,
@@ -2346,6 +2346,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 // label again.
                 child: RepaintBoundary(
                   child: CustomPaint(
+                    key: const ValueKey('tl-ruler-ticks'),
                     painter: _RulerTicksPainter(
                       axis: axis,
                       fps: widget.fps,
@@ -2363,12 +2364,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
                       // in the interface does.
                       label:
                           t.mono.copyWith(fontSize: 9, color: t.textMuted),
-                      scroll: rulerLabelStepSeconds(
-                                  pixelsPerSecond: axis.perFrame * widget.fps) <
-                              0.5
-                          ? Scrollable.maybeOf(context, axis: Axis.horizontal)
-                              ?.position
-                          : null,
+                      scroll: Scrollable.maybeOf(context, axis: Axis.horizontal)
+                          ?.position,
                     ),
                   ),
                 ),
@@ -4562,10 +4559,7 @@ class _RulerTicksPainter extends CustomPainter {
 
   final RulerStyle style;
 
-  /// The lanes' scroll, given only while the labels are finer than half a
-  /// second: the ruler then draws the stretch about the view and follows
-  /// the scroll, rather than laying out a label every few pixels of a lane
-  /// millions wide.
+  /// Keep ticks and text layout inside the scroll window at every zoom.
   final ScrollPosition? scroll;
 
   /// The time the comp's clock reads at its first frame, in seconds: its
@@ -4608,20 +4602,21 @@ class _RulerTicksPainter extends CustomPainter {
   }
 
   TextPainter _labelAt(double seconds) {
-    if (_laidOutIn != label || _laidOut.length > 2000) {
+    if (_laidOutIn != label) {
       for (final text in _laidOut.values) {
         text.dispose();
       }
       _laidOut.clear();
       _laidOutIn = label;
     }
-    return _laidOut.putIfAbsent(
-      rulerLabelOf(seconds),
-      () => TextPainter(
-        text: TextSpan(text: rulerLabelOf(seconds), style: label),
-        textDirection: TextDirection.ltr,
-      )..layout(),
-    );
+    final text = rulerLabelOf(seconds);
+    final hit = _laidOut[text];
+    if (hit != null) return hit;
+    if (_laidOut.length >= 256) _laidOut.remove(_laidOut.keys.first)?.dispose();
+    return _laidOut[text] = TextPainter(
+      text: TextSpan(text: text, style: label),
+      textDirection: TextDirection.ltr,
+    )..layout();
   }
 
   /// Desk's engraved scale: a tick every four frames at 4, every second at 8
@@ -4790,7 +4785,7 @@ double cacheTierHeight(int divisor) => switch (divisor) {
     };
 
 class _CacheBarPainter extends CustomPainter {
-  final Uint8List tiers;
+  final List<(int, int, int)> runs;
   final CacheBarAxis axis;
 
   /// The two **families**: mint for a frame in memory or on the card, steel
@@ -4802,7 +4797,7 @@ class _CacheBarPainter extends CustomPainter {
   final bool rounded;
 
   const _CacheBarPainter({
-    required this.tiers,
+    required this.runs,
     required this.axis,
     required this.held,
     required this.onDisk,
@@ -4812,7 +4807,7 @@ class _CacheBarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint();
-    for (final (start, end, byte) in cacheBarRuns(tiers)) {
+    for (final (start, end, byte) in runs) {
       // Two nibbles. The low one is the storage state the bar has
       // always drawn: 1 held coarser, 2 held at this resolution, 3 on disk
       // coarser, 4 on disk at this resolution. The high one is the preview
@@ -4851,14 +4846,14 @@ class _CacheBarPainter extends CustomPainter {
     }
   }
 
-  /// The bytes are compared by identity on purpose: the bar holds one read
+  /// The runs are compared by identity: the bar holds one read
   /// until a frame arrives (see [TimelineCacheBar]), so a new list *is* new
   /// news, and comparing a byte per frame of the composition every rebuild
   /// would cost more than the paint it saves. The mapping is compared by value,
   /// because a zoom hands the same bytes a different width.
   @override
   bool shouldRepaint(_CacheBarPainter old) =>
-      !identical(old.tiers, tiers) ||
+      !identical(old.runs, runs) ||
       old.axis.frames != axis.frames ||
       old.axis.xOf(axis.frames) != axis.xOf(axis.frames) ||
       old.held != held ||
