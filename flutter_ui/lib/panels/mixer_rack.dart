@@ -152,7 +152,7 @@ class _RackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(t.tokens.controlRadius);
+    final radius = BorderRadius.circular(t.tokens.rSm);
     final row = HoverMark(
       cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
       builder: (context, lit) => GestureDetector(

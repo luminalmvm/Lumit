@@ -122,7 +122,7 @@ class ProBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final radius = BorderRadius.circular(
-        t.tokens.actionRadius == 0 ? 0 : math.max(3, t.tokens.controlRadius));
+        t.tokens.rAction == 0 ? 0 : math.max(3, t.tokens.rSm));
     return Container(
       padding: const EdgeInsets.all(1),
       decoration: BoxDecoration(gradient: proSweep, borderRadius: radius),
@@ -424,7 +424,7 @@ class _ProInviteState extends State<_ProInvite> {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final radius = BorderRadius.circular(
-        math.max(t.tokens.controlRadius, t.tokens.sectionRadius));
+        math.max(t.tokens.rSm, t.tokens.rMd));
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -517,7 +517,7 @@ class _SyncLine extends StatelessWidget {
         final well = !libraryLeads && status == SyncStatus.idle;
         return HoverFill(
           cursor: SystemMouseCursors.click,
-          radius: BorderRadius.circular(t.tokens.controlRadius),
+          radius: BorderRadius.circular(t.tokens.rSm),
           child: GestureDetector(
             key: const ValueKey('profile-sync-open'),
             behavior: HitTestBehavior.opaque,

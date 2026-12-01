@@ -377,7 +377,7 @@ class _BackupStillState extends State<BackupStill> {
     final t = ThemeScope.of(context).theme;
     final small = (widget.height ?? 100) < 60;
     final radius = BorderRadius.circular(
-        small ? t.tokens.controlRadius : t.tokens.sectionRadius);
+        small ? t.tokens.rSm : t.tokens.rMd);
     final nothing = Center(
       child: glyph.LumitIcon(LumitIcons.composition,
           size: small ? 14 : 24, colour: t.textDisabled),

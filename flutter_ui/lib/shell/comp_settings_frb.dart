@@ -858,7 +858,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                   color: _backgroundColour,
                   border: Border.all(
                       color: Color.lerp(t.hairline, t.textPrimary, 0.7 * lit)!),
-                  borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rMd),
                 ),
               ),
             ),

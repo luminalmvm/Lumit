@@ -372,9 +372,9 @@ enum LiftSide {
 Color liftGround(LumitTheme t) =>
     Color.alphaBlend(t.m.fill, t.surface2);
 
-Color liftShadow(LumitTheme t) => t.floatShadow.first.color;
+Color liftShadow(LumitTheme t) => t.m.popShadow.first.color;
 
-double liftRadius(LumitTheme t) => t.tokens.contentRadius * 2;
+double liftRadius(LumitTheme t) => t.tokens.rSm * 2;
 
 /// A number that eases to wherever it is sent, from wherever it has reached.
 ///

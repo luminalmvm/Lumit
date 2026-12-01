@@ -725,7 +725,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                     decoration: BoxDecoration(
                       color: t.labelColour(picked.info.label),
                       borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
+                          BorderRadius.circular(t.tokens.rSm),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -1283,7 +1283,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
         Container(
           decoration: BoxDecoration(
             border: Border.all(color: t.hairline),
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
           ),
           clipBehavior: Clip.antiAlias,
           child: Row(mainAxisSize: MainAxisSize.min, children: [

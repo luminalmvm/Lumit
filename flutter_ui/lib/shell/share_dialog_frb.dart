@@ -1376,7 +1376,7 @@ class _ShareDialogState extends State<_ShareDialog> {
         clipBehavior: Clip.hardEdge,
         decoration: BoxDecoration(
           color: t.surface0,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
         ),
         child: _Veil(
           shown: shown,

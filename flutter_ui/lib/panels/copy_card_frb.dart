@@ -1163,7 +1163,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 3),
           decoration: BoxDecoration(
             color: t.surface0,
-            borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             border: Border.all(color: lit ? t.accent : t.hairline),
           ),
           child: LayoutBuilder(
@@ -1171,7 +1171,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
               children: [
                 if (room.maxWidth >= 72) ...[
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rSm),
                     child: SizedBox(
                       width: 34,
                       height: 20,

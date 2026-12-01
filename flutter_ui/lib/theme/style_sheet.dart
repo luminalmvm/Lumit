@@ -431,6 +431,7 @@ class StyleSheet {
       cardShadow: _vars.containsKey('cardshadow')
           ? _shadows(_vars['cardshadow']!, null).$1
           : b.cardShadow,
+      edge: _number(_vars['edge'], null) ?? b.edge,
       labelCase: LabelCase.values.asNameMap()[_vars['labelcase']?.trim()] ??
           b.labelCase,
       titleCentred: flag('titlecentred', b.titleCentred),

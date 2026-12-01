@@ -314,7 +314,7 @@ class _CacheMeterState extends State<_CacheMeter> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     if ((_fraction * 100).round() == 0) return const SizedBox.shrink();
-    final radius = BorderRadius.circular(t.tokens.actionRadius);
+    final radius = BorderRadius.circular(t.tokens.rAction);
     return LumitTooltip(
       message: l10n.tipViewerCacheReady,
       child: Row(

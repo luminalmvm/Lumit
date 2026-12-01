@@ -173,7 +173,7 @@ class _ShortcutBodyState extends State<_ShortcutBody> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               border: Border.all(color: t.hairlineStrong),
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
             child: Text(
               chord == null ? l10n.keymapPressAShortcut : chordLabel(chord),

@@ -516,7 +516,7 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             decoration: BoxDecoration(
               color: t.m.panel,
-              borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rAction),
               boxShadow: t.m.cardShadow,
             ),
             child: child,
@@ -653,7 +653,7 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: BoxDecoration(
           border: Border.all(color: t.warning),
-          borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rAction),
         ),
         child: Text(
           l10n.statusNightly,

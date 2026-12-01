@@ -188,7 +188,7 @@ class _ScreenDropperState extends State<_ScreenDropper> {
                       decoration: BoxDecoration(
                         color: colour,
                         borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
+                            BorderRadius.circular(t.tokens.rSm),
                         border: Border.all(color: t.hairlineStrong),
                       ),
                     ),

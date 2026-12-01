@@ -2244,11 +2244,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         final layout = _layoutFor(t, width);
         final colours = TranscriptPaint(
           accent: t.accent,
-          selectionFill: t.selectionFill,
+          selectionFill: t.m.fill,
           marker: t.marker,
           surface3: t.surface3,
           hairlineStrong: t.hairlineStrong,
-          radius: t.tokens.controlRadius,
+          radius: t.tokens.rSm,
         );
         return Listener(
           onPointerDown: _onPointerDown,
@@ -2322,7 +2322,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       final picked = marks.selection.contains(block.from);
       return Container(
         key: ValueKey<String>('transcript-break-${block.from}'),
-        color: picked ? t.selectionFill : null,
+        color: picked ? t.m.fill : null,
         child: Row(children: [
           Expanded(child: Container(height: 1, color: t.hairline)),
           Padding(

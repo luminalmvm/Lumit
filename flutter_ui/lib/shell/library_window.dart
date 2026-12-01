@@ -832,7 +832,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
                       curve: scope.motion.dropZone.curve,
                       decoration: BoxDecoration(
                         borderRadius:
-                            BorderRadius.circular(t.tokens.floatRadius),
+                            BorderRadius.circular(t.tokens.rLg),
                         border: Border.all(
                             color: t.accent.withValues(alpha: _dragging ? 1 : 0),
                             width: 1.5),
@@ -933,7 +933,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
     }
     final pressable = HoverFill(
       cursor: SystemMouseCursors.click,
-      radius: BorderRadius.circular(t.tokens.controlRadius),
+      radius: BorderRadius.circular(t.tokens.rSm),
       child: GestureDetector(
         key: const ValueKey('library-status-press'),
         behavior: HitTestBehavior.opaque,
@@ -1789,11 +1789,11 @@ class _DetailState extends State<_Detail> {
       face = Container(
         height: 28,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           border: Border.all(color: t.hairlineStrong),
         ),
         foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           border: Border.all(color: t.hairlineStrong),
         ),
         clipBehavior: Clip.antiAlias,
@@ -1801,7 +1801,7 @@ class _DetailState extends State<_Detail> {
       );
     } else if (e.kind == LibraryKind.templates && e.pathHere != null) {
       face = ClipRRect(
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
         child: SizedBox(
           height: 72,
           child: AspectRatio(
@@ -2069,7 +2069,7 @@ class _ConflictBlock extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rMd),
       ),
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       child: Column(
@@ -2102,7 +2102,7 @@ class _ConflictBlock extends StatelessWidget {
                             (!differs && other.indexOf(line) != i)
                         ? t.m.inkAt(0.75)
                         : t.hairline),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
               ),
               child: Text(line,
                   style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis),

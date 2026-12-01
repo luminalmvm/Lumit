@@ -762,7 +762,7 @@ class MixChip extends StatelessWidget {
                       (colour ?? ink).withValues(alpha: quiet ? 0 : 0.15),
                       t.m.fill,
                       lit * 0.6),
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
             child: Align(
               widthFactor: well ? null : 1,

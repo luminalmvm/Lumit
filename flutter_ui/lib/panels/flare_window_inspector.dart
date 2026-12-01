@@ -358,7 +358,7 @@ extension _Inspector on _FlareWindowState {
                         height: 18,
                         decoration: BoxDecoration(
                           borderRadius:
-                              BorderRadius.circular(t.tokens.controlRadius),
+                              BorderRadius.circular(t.tokens.rSm),
                           border: Border.all(color: swatchEdge(t, lit)),
                         ),
                         child: Center(

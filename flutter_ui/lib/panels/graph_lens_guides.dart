@@ -300,7 +300,7 @@ class GraphLensSwitch extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: t.surface0,
                     borderRadius:
-                        BorderRadius.circular(t.tokens.actionRadius),
+                        BorderRadius.circular(t.tokens.rAction),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

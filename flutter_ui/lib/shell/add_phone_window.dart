@@ -138,7 +138,7 @@ class _AddPhoneState extends State<_AddPhone> {
                     ),
                   ]),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rMd),
                     child: SizedBox.square(
                       dimension: _square,
                       child: live

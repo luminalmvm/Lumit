@@ -735,7 +735,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         blur: ThemeScope.of(context).motion.contentBlur,
         child: lantern
             ? ColoredBox(
-                color: t.room,
+                color: t.m.ground,
                 child: Padding(
                   padding: EdgeInsets.all(t.tokens.tileGap),
                   child: Row(
@@ -912,9 +912,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final shape = t.shape;
     final marked = _marked(page);
     final lantern = shape == ThemeShape.lantern;
-    final corner = lantern
-        ? BorderRadius.circular(t.tokens.rAction)
-        : BorderRadius.circular(_navCorner(t));
+    final corner = BorderRadius.circular(t.m.rowRadius);
     final height = switch (shape) {
       ThemeShape.studio => settingsNavRow,
       ThemeShape.lantern => settingsNavRow + 4,

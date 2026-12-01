@@ -534,7 +534,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                                   decoration: BoxDecoration(
                                     color: t.scrim,
                                     borderRadius: BorderRadius.circular(
-                                        t.tokens.controlRadius),
+                                        t.tokens.rSm),
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.all(3),
@@ -808,12 +808,12 @@ class _AngleGridPainter extends CustomPainter {
           _bandHeight - 6);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            cap, Radius.circular(t.tokens.controlRadius)),
+            cap, Radius.circular(t.tokens.rSm)),
         Paint()..color = t.surface2,
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            cap, Radius.circular(t.tokens.controlRadius)),
+            cap, Radius.circular(t.tokens.rSm)),
         Paint()
           ..color = t.hairlineStrong
           ..style = PaintingStyle.stroke,
@@ -868,7 +868,7 @@ class _AngleGridPainter extends CustomPainter {
         _outline(canvas, box, t.accent.withValues(alpha: flash), 2 + 2 * flash);
       }
       if (i == hover.value) {
-        canvas.drawRect(cell, Paint()..color = hoverTint(t));
+        canvas.drawRect(cell, Paint()..color = t.m.wash);
       }
     }
   }

@@ -430,14 +430,14 @@ class _WorkspacePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = theme;
-    final lantern = t.shape == ThemeShape.lantern;
+    final lantern = t.tokens.roomed;
     final window =
         RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(corner));
     canvas.save();
     canvas.clipRRect(window);
     canvas.scale(size.width / _drawing.width, size.height / _drawing.height);
     final full = Offset.zero & _drawing;
-    canvas.drawRect(full, Paint()..color = lantern ? t.room : t.surface0);
+    canvas.drawRect(full, Paint()..color = t.m.ground);
 
     final pane = Paint()..color = t.surface1;
     final seam = Paint()..color = t.hairlineStrong;
@@ -532,7 +532,7 @@ class _WorkspacePainter extends CustomPainter {
     final t = theme;
     final mark = Paint()..color = t.textMuted;
     final lit = Paint()..color = t.accent;
-    final clip = Paint()..color = t.surface4;
+    final clip = Paint()..color = t.m.lineStrong;
     final seam = Paint()..color = t.hairlineStrong;
     final round = Radius.circular(lantern ? 1.5 : 0);
     switch (panel) {

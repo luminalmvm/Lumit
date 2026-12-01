@@ -310,7 +310,7 @@ Widget projectSearchRow(
 /// and a row's own label square wears it always; both open the shared
 /// eight-colour picker.
 Widget projectHueSquare(LumitTheme t, {required double size}) => ClipRRect(
-      borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rSm),
       child: SizedBox(
         width: size,
         height: size,
@@ -366,7 +366,7 @@ Widget _labelFilterSquare(
             child: DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 border: Border.all(
                     color: t.textPrimary.withValues(alpha: 0.7 * lit)),
               ),
@@ -378,7 +378,7 @@ Widget _labelFilterSquare(
                       decoration: BoxDecoration(
                         color: t.labelColour(labelFilter),
                         borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
+                            BorderRadius.circular(t.tokens.rSm),
                       ),
                     ),
             ),
@@ -625,21 +625,14 @@ Widget _footerAction(
   Widget body(double lit) => glyph.LumitIcon(icon,
       size: projectFooterIconSize,
       colour: Color.lerp(t.textMuted, t.textPrimary, lit)!);
-  // Studio draws the bare glyph on the bar; Lantern's bottom line
-  // carries it as a ghost pill, which is the house button's resting face
-  // under that shape.
-  return switch (t.shape) {
-    ThemeShape.studio => HoverMark(
-        builder: (context, lit) => GestureDetector(
-          key: key,
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: body(lit),
-        ),
-      ),
-    ThemeShape.lantern =>
-      HouseButton(key: key, small: true, onPressed: onPressed, child: body(0)),
-  };
+  return HoverMark(
+    builder: (context, lit) => GestureDetector(
+      key: key,
+      behavior: HitTestBehavior.opaque,
+      onTap: onPressed,
+      child: body(lit),
+    ),
+  );
 }
 
 /// The picked item's readout (docs/07 §3.1): its picture, its name, and the
@@ -739,7 +732,7 @@ Widget _previewContent(
   // switching the selection redraws it in the same frame. Anything with no
   // picture to give wears its row's mark instead, so the card keeps its shape.
   Widget face = ClipRRect(
-    borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+    borderRadius: BorderRadius.circular(t.tokens.rSm),
     child: Container(
       color: t.surface0,
       alignment: Alignment.center,
@@ -850,7 +843,7 @@ Widget _previewSoundButton(LumitTheme t, bool playing, VoidCallback onPress) =>
             builder: (context, lit) => Container(
               decoration: BoxDecoration(
                 color: t.surface0,
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
               ),
               child: Center(
                 child: lumitIcon(

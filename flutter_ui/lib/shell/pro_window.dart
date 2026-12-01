@@ -557,7 +557,7 @@ class _Feature extends StatelessWidget {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final radius = BorderRadius.circular(
-        math.max(t.tokens.controlRadius, t.tokens.sectionRadius / 2));
+        math.max(t.tokens.rSm, t.tokens.rMd / 2));
     final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -649,7 +649,7 @@ class _PlanState extends State<_Plan> {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final radius = BorderRadius.circular(
-        math.max(t.tokens.controlRadius, t.tokens.sectionRadius));
+        math.max(t.tokens.rSm, t.tokens.rMd));
     final edge = widget.chosen
         ? brandProSweep
         : [

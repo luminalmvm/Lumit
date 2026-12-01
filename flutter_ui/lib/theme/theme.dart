@@ -191,7 +191,8 @@ class ShapeTokens {
   final double cardPadding;
   final double tileGap;
   final double windowInset;
-  final List<BoxShadow> cardShadow;
+  final List<BoxShadow>? cardShadow;
+  final double? edge;
 
   final LabelCase? labelCase;
 
@@ -201,14 +202,6 @@ class ShapeTokens {
 
   /// The stroke an icon is drawn with, in logical pixels.
   final double strokeWeight;
-
-  /// The older names, each one of the family.
-  double get controlRadius => rSm;
-  double get wellRadius => rSm;
-  double get contentRadius => rSm;
-  double get sectionRadius => rMd;
-  double get floatRadius => rLg;
-  double get actionRadius => rAction;
 
   final bool roomed;
 
@@ -249,7 +242,8 @@ class ShapeTokens {
     required this.cardPadding,
     required this.tileGap,
     required this.windowInset,
-    required this.cardShadow,
+    this.cardShadow,
+    this.edge,
     this.labelCase,
     required this.titleCentred,
     required this.headerDot,
@@ -288,7 +282,6 @@ class ShapeTokens {
     cardPadding: 0,
     tileGap: 1.0,
     windowInset: 0.0,
-    cardShadow: [],
     titleCentred: false,
     headerDot: false,
     strokeWeight: 1.5,
@@ -310,20 +303,6 @@ class ShapeTokens {
     cardPadding: 0,
     tileGap: 10.0,
     windowInset: 10.0,
-    cardShadow: [
-      // Wide and faint, so the shadow fades round the corner instead of
-      // stopping where the straight edge does.
-      BoxShadow(
-        offset: Offset(0, 3),
-        blurRadius: 12,
-        color: Color(0x1A000000),
-      ),
-      BoxShadow(
-        offset: Offset(0, 1),
-        blurRadius: 2,
-        color: Color(0x10000000),
-      ),
-    ],
     titleCentred: true,
     headerDot: true,
     strokeWeight: 1.5,
@@ -2335,32 +2314,6 @@ class LumitTheme {
       fontSize: 12,
       color: textSecondary,
       decoration: TextDecoration.none);
-
-  /// The float shadow (menus, dialogs): a wide soft one for the lift and a
-  /// tight one for the edge. Lighter on a light scheme, where black as strong
-  /// as a dark one's reads as a smudge.
-  List<BoxShadow> get floatShadow => [
-        BoxShadow(
-            offset: const Offset(0, 8),
-            blurRadius: 24,
-            color: mode == ThemeMode2.dark
-                ? const Color(0x66000000)
-                : const Color(0x24000000)),
-        ...tipShadow,
-      ];
-
-  /// The tight one alone, for a tooltip: one line over its control, not a
-  /// menu standing off the window.
-  List<BoxShadow> get tipShadow => [
-        BoxShadow(
-            offset: const Offset(0, 1),
-            blurRadius: 2,
-            color: mode == ThemeMode2.dark
-                ? const Color(0x40000000)
-                : const Color(0x14000000)),
-      ];
-
-  Color get modalBackdrop => const Color(0x59000000);
 
   /// The one-click presets on the comp background swatch.
   ///

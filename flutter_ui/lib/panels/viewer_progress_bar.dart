@@ -186,7 +186,7 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
               // transport round it.
               RepaintBoundary(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rSm),
                   child: SizedBox(
                     width: _trackWidth,
                     height: _trackHeight,

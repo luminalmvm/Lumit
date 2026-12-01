@@ -745,7 +745,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       padding: const EdgeInsets.symmetric(vertical: 1),
                       child: ClipRRect(
                         borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
+                            BorderRadius.circular(t.tokens.rSm),
                         child: Container(
                           color: t.surface0,
                           child: RawImage(image: thumb, fit: BoxFit.cover),

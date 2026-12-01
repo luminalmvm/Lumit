@@ -641,7 +641,7 @@ class _TemplateTileState extends State<_TemplateTile> {
               child: Container(
                 decoration: BoxDecoration(
                   color: t.surface0,
-                  borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rSm),
                   border: Border.all(
                     color: widget.picked
                         ? t.m.inkAt(0.75)

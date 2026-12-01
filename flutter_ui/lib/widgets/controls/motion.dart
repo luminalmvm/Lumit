@@ -12,7 +12,6 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
-import '../../theme/theme.dart';
 import 'base.dart';
 
 /// Plays [child] in once, when it is first put on screen: a fade, and with it
@@ -208,15 +207,6 @@ class _EntranceScope extends InheritedWidget {
   @override
   bool updateShouldNotify(_EntranceScope old) => false;
 }
-
-/// The wash a ground takes under the pointer, [lit] of the way there.
-///
-/// A little of the text colour laid over whatever is beneath, and not a step
-/// up the surface ramp: the light schemes' ramps do not run one way, so a
-/// step that lifts a row in one scheme is the ground's own colour in another.
-Color hoverTint(LumitTheme t, [double lit = 1]) =>
-    t.m.wash.withValues(alpha: t.m.wash.a * lit);
-
 
 class HoverFill extends StatefulWidget {
   final bool selected;

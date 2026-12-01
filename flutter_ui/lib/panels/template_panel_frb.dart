@@ -854,7 +854,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
               key: const ValueKey('template-changed'),
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 border: Border.all(color: t.hairlineStrong),
               ),
               child: Text(l10n.templateChanged,
@@ -1067,7 +1067,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: t.surface2,
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             border: Border.all(color: t.accent),
           ),
           child: Row(

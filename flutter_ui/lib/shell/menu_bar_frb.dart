@@ -3734,19 +3734,16 @@ class _MenuButtonState extends State<_MenuButton> {
         frameless: true,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         onPressed: () => _open(context),
-        child: switch (t.shape) {
-          // On the room, so the ink is the room's and not the scheme's.
-          ThemeShape.lantern =>
-            Text(title, style: t.bodyPrimary.copyWith(color: t.roomInk)),
-          ThemeShape.studio => Text(title),
-        },
+        child: t.tokens.roomed
+            ? Text(title, style: t.bodyPrimary.copyWith(color: t.roomInk))
+            : Text(title),
       ),
     );
     return DecoratedBox(
       decoration: _up
           ? BoxDecoration(
               color: t.m.fill,
-              borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rAction),
             )
           : const BoxDecoration(),
       child: button,

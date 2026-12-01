@@ -166,7 +166,7 @@ Widget templateSwatch(LumitTheme t, List<double> colour, {double lit = 0}) {
     height: 18,
     decoration: BoxDecoration(
       color: documentColour(byte(0), byte(1), byte(2), 255),
-      borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rSm),
       border: Border.all(
           color: Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
     ),
@@ -186,7 +186,7 @@ Widget templateWell(LumitTheme t, String name) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
         color: t.surface0,
-        borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
         border: Border.all(color: t.hairline),
       ),
       child: Row(

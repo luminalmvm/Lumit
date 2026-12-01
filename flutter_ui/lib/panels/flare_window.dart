@@ -772,7 +772,7 @@ class _FlareWindowState extends State<FlareWindow>
       Container(
         decoration: BoxDecoration(
           color: t.surface0,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
         ),
         padding: const EdgeInsets.all(2),
         child: Row(
@@ -801,7 +801,7 @@ class _FlareWindowState extends State<FlareWindow>
           scheduleMicrotask(_requestPreview);
         }
         return ClipRRect(
-          borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           child: GestureDetector(
             key: const ValueKey('flare-preview'),
             behavior: HitTestBehavior.opaque,

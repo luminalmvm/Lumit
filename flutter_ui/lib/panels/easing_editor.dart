@@ -160,7 +160,7 @@ Future<void> showEasingPopup({
         return Container(
           decoration: BoxDecoration(
             color: t.surface2,
-            borderRadius: BorderRadius.circular(t.tokens.floatRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rLg),
             border: Border.all(color: t.hairlineStrong),
           ),
           child: SizedBox(

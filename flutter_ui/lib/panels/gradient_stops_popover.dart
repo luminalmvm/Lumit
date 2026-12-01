@@ -82,8 +82,8 @@ class GradientRampPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(box);
     const cell = 5.0;
-    canvas.drawRect(box, Paint()..color = theme.surface0);
-    final check = Paint()..color = theme.surface4;
+    canvas.drawRect(box, Paint()..color = theme.m.sunk);
+    final check = Paint()..color = theme.m.lineStrong;
     for (var row = 0; row * cell < box.height; row++) {
       for (var col = row.isEven ? 0 : 1; col * cell < box.width; col += 2) {
         canvas.drawRect(

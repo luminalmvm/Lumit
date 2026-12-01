@@ -1285,7 +1285,7 @@ class _GroupDetailsFormState extends State<_GroupDetailsForm> {
                           decoration: BoxDecoration(
                             color: t.labelColour(i),
                             borderRadius:
-                                BorderRadius.circular(t.tokens.controlRadius),
+                                BorderRadius.circular(t.tokens.rSm),
                           ),
                           foregroundDecoration:
                               chipRing(t, i == _colour ? 1 : lit),

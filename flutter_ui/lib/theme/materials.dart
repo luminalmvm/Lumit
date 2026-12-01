@@ -122,7 +122,8 @@ class Materials {
   factory Materials(LumitTheme t) {
     final dark = t.mode == ThemeMode2.dark;
     final lantern = t.shape == ThemeShape.lantern;
-    final edge = lantern ? 1.0 : (1 / pixelRatio).clamp(0.5, 1.0).toDouble();
+    final edge = t.tokens.edge ??
+        (lantern ? 1.0 : (1 / pixelRatio).clamp(0.5, 1.0).toDouble());
     Color ink(double a) => t.textPrimary.withValues(alpha: a);
     BoxShadow ring(Color c) => BoxShadow(color: c, spreadRadius: edge);
     List<BoxShadow> cast(Color rim, List<BoxShadow> drops) =>
@@ -158,7 +159,7 @@ class Materials {
           wellLine: ink(well),
           separator: separator,
           edge: edge,
-          cardShadow: card,
+          cardShadow: t.tokens.cardShadow ?? card,
           raisedShadow: raised,
           raisedHoverShadow: raisedHover,
           primaryShadow: primary,

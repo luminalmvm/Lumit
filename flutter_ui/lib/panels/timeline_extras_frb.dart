@@ -503,7 +503,7 @@ Future<T?> showMenuAt<T>({
 /// chip cannot brighten, being a colour somebody chose, so it is outlined
 /// instead. Painted over the chip, so it insets nothing.
 BoxDecoration chipRing(LumitTheme t, double lit) => BoxDecoration(
-      borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rSm),
       border: Border.all(color: t.textPrimary.withValues(alpha: 0.7 * lit)),
     );
 
@@ -546,12 +546,12 @@ Widget labelChips(
                   decoration: BoxDecoration(
                     color: t.labelColour(i),
                     borderRadius:
-                        BorderRadius.circular(t.tokens.controlRadius),
+                        BorderRadius.circular(t.tokens.rSm),
                   ),
                   foregroundDecoration: i == selected
                       ? BoxDecoration(
                           borderRadius:
-                              BorderRadius.circular(t.tokens.controlRadius),
+                              BorderRadius.circular(t.tokens.rSm),
                           border: Border.all(color: t.textPrimary))
                       : chipRing(t, lit),
                 ),
@@ -741,7 +741,7 @@ class MarkerColourChips extends StatelessWidget {
             margin: const EdgeInsets.all(2),
             decoration: BoxDecoration(
               color: colour == null ? t.marker : t.labelColour(colour),
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               // The chip in force wears a ring in the text colour, which reads
               // against every colour in the palette.
               border: on ? Border.all(color: t.textPrimary, width: 1.5) : null,
@@ -863,7 +863,7 @@ class _CompTabState extends State<_CompTab> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final round = t.tokens.actionRadius == ShapeTokens.stadium;
+    final round = t.tokens.rAction == ShapeTokens.stadium;
     final name = widget.name;
     final active = widget.active;
     final dropping = widget.dropping;
@@ -879,7 +879,7 @@ class _CompTabState extends State<_CompTab> {
                     : _hover && !active
                         ? t.m.wash
                         : null,
-            borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rAction),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1648,7 +1648,7 @@ class TimelineAxis implements CacheBarAxis {
   /// is the corner's radius and one more, so whatever stands on the first or
   /// the last frame is clear of the curve the whole way down.
   static double padFor(LumitTheme t) =>
-      t.tokens.roomed ? max(pad, t.tokens.sectionRadius + 1) : pad;
+      t.tokens.roomed ? max(pad, t.tokens.rMd + 1) : pad;
 
   double get span => max(0.0, width - inset * 2);
 

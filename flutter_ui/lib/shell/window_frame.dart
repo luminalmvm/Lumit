@@ -533,7 +533,7 @@ class _WindowButtonState extends State<_WindowButton> {
                         ? t.m.fill
                         : null,
                 borderRadius:
-                    round ? BorderRadius.circular(t.tokens.actionRadius) : null,
+                    round ? BorderRadius.circular(t.tokens.rAction) : null,
               ),
               child: Center(
                 child: LumitIcon(

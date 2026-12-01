@@ -2228,7 +2228,7 @@ class EffectParamRowFrb extends StatelessWidget {
                   height: 18,
                   decoration: BoxDecoration(
                     color: shown,
-                    borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rSm),
                     border: Border.all(
                         color: Color.lerp(
                             t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
@@ -4768,7 +4768,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
                           horizontal: 6, vertical: 3),
                       decoration: BoxDecoration(
                         color: t.surface0,
-                        borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                        borderRadius: BorderRadius.circular(t.tokens.rSm),
                         border: Border.all(
                             color: Color.lerp(t.hairline, t.hairlineStrong, lit)!),
                       ),

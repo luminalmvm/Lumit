@@ -512,7 +512,7 @@ class _LensWindowState extends State<_LensWindow> {
             height: _drawingHeight,
             decoration: BoxDecoration(
               color: t.surface0,
-              borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
             child: CustomPaint(
               painter: _LensPainter(

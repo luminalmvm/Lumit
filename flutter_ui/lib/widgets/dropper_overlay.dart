@@ -246,7 +246,7 @@ class DropperViewfinder extends StatelessWidget {
         height: 12,
         decoration: BoxDecoration(
           color: colour,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           border: Border.all(color: t.hairlineStrong),
         ),
       );

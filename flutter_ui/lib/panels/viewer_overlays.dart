@@ -173,7 +173,7 @@ class ViewerGuidesMenu extends StatelessWidget {
                         color: viewerBackgroundColour(background),
                         border: Border.all(color: t.hairlineStrong),
                         borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
+                            BorderRadius.circular(t.tokens.rSm),
                       ),
                     );
                   }),

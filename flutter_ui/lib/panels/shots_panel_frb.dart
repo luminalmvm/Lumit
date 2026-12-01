@@ -836,7 +836,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
               height: 12,
               decoration: BoxDecoration(
                 color: label == null ? null : t.labelColour(label),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 border: label == null
                     ? Border.all(color: t.textMuted)
                     : null,

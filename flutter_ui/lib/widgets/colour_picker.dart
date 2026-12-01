@@ -561,7 +561,7 @@ class ColourSwatchButton extends StatelessWidget {
             color: linear
                 ? (initial ?? PickedColour.of(colour)).onScreen.clipped
                 : colour,
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             border: Border.all(color: swatchEdge(t, lit)),
           ),
         ),
@@ -934,7 +934,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         key: const Key('colour-picker-before-after'),
         height: 18,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           border: Border.all(color: t.hairlineStrong),
         ),
         clipBehavior: Clip.antiAlias,
@@ -1076,7 +1076,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: t.surface0,
-                    borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rSm),
                     border: Border.all(color: swatchEdge(t, lit)),
                   ),
                   // The symbol, like the '#' beside the hex field: a mark, not
@@ -1109,7 +1109,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
             height: 18,
             decoration: BoxDecoration(
               color: colour.clipped,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(color: swatchEdge(t, lit)),
             ),
           ),
@@ -1152,7 +1152,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
                     decoration: BoxDecoration(
                       color: c,
                       borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
+                          BorderRadius.circular(t.tokens.rSm),
                       border: Border.all(color: swatchEdge(t, lit)),
                     ),
                   ),

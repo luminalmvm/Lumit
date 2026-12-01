@@ -463,7 +463,7 @@ class _FlowchartState extends State<_Flowchart> {
             padding: const EdgeInsets.symmetric(horizontal: _pillPad),
             decoration: BoxDecoration(
               color: fill,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(color: edge, width: 1),
             ),
             child: Text(name,

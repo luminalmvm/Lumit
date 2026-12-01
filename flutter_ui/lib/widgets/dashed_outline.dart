@@ -25,7 +25,7 @@ class DashedOutline extends StatelessWidget {
     return CustomPaint(
       foregroundPainter: _DashedBorderPainter(
         colour: t.hairlineStrong,
-        radius: t.tokens.controlRadius,
+        radius: t.tokens.rSm,
       ),
       child: child,
     );

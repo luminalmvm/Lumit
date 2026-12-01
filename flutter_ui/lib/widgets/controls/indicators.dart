@@ -63,7 +63,7 @@ class HouseProgressBar extends StatelessWidget {
   }
 }
 
-/// The live readout a gesture carries with it: a small `surface4` pill of 9px
+/// The live readout a gesture carries with it: a small raised pill of 9px
 /// mono, the floor every word is set at, drawn beside the thing being moved and gone the moment it is let go
 /// (docs/impl/timeline-interaction.md P1, §4.2/§6.2).
 ///

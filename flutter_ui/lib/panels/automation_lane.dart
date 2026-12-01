@@ -441,9 +441,7 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
         child: Container(
           decoration: BoxDecoration(
             color: widget.selected ? t.m.fill : null,
-            borderRadius: t.shape == ThemeShape.lantern
-                ? BorderRadius.circular(t.tokens.controlRadius)
-                : null,
+            borderRadius: BorderRadius.circular(t.m.timeline.rowRadius),
           ),
           padding: EdgeInsets.only(
               left: widget.indent, right: outlineRowTrailing),

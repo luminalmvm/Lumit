@@ -242,11 +242,11 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
           ? ShapeDecoration(
               color: fill,
               shape: _IsoEnterBorder(
-                  edge, unit / 4, unit - 2, t.tokens.controlRadius))
+                  edge, unit / 4, unit - 2, t.tokens.rSm))
           : BoxDecoration(
               color: fill,
               border: Border.all(color: edge),
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -337,7 +337,7 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
             decoration: BoxDecoration(
               color: fill,
               border: Border.all(color: edge),
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
           ),
           const SizedBox(width: 5),

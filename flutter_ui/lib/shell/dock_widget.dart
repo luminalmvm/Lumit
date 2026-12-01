@@ -1918,7 +1918,7 @@ class _TabGroup extends StatelessWidget {
 /// word.
 double _tabChrome(LumitTheme t) {
   const border = 2.0;
-  if (t.tokens.actionRadius == ShapeTokens.stadium) {
+  if (t.tokens.rAction == ShapeTokens.stadium) {
     return t.tokens.pillInset * 2 + 16 + border;
   }
   // The flush shape's 2 of margin and 8 of padding.

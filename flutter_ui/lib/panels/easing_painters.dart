@@ -30,7 +30,7 @@ class EasingBoxPainter extends CustomPainter {
     final t = theme;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-          Offset.zero & size, Radius.circular(t.tokens.wellRadius)),
+          Offset.zero & size, Radius.circular(t.tokens.rSm)),
       Paint()..color = t.surface0,
     );
 
@@ -185,7 +185,7 @@ class EasingTilePainter extends CustomPainter {
     if (!current) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Offset.zero & size, Radius.circular(theme.tokens.wellRadius)),
+            Offset.zero & size, Radius.circular(theme.tokens.rSm)),
         Paint()..color = theme.surface0,
       );
     }

@@ -2683,7 +2683,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rMd),
             border: Border.all(
                 color: on ? t.hairlineStrong : const Color(0x00000000)),
           ),
@@ -3204,7 +3204,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rMd),
             border: Border.all(
                 color: Focus.of(context).hasFocus
                     ? t.m.accentLine

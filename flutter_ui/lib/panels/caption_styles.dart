@@ -435,7 +435,7 @@ class CaptionLookTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(t.tokens.actionRadius);
+    final radius = BorderRadius.circular(t.tokens.rAction);
     return SizedBox(
       width: width,
       child: GestureDetector(

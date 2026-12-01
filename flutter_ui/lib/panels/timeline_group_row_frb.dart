@@ -657,7 +657,7 @@ class _GroupBarState extends State<GroupBar> {
                   // otherwise.
                   color: t.labelColour(g.label).withValues(alpha: 0.35),
                   border: Border.all(color: t.labelColour(g.label)),
-                  borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rSm),
                 ),
               ),
             ),

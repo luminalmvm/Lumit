@@ -279,7 +279,7 @@ extension _PlayerColumn on _VectorWindowState {
     return GestureDetector(
       onSecondaryTapUp: (press) => _stageMenu(press.globalPosition),
       child: ClipRRect(
-      borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rMd),
       child: Container(
         key: const ValueKey<String>('vector-stage'),
         decoration: BoxDecoration(

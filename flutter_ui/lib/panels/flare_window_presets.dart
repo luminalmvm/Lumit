@@ -138,7 +138,7 @@ extension _Presets on _FlareWindowState {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               child: AspectRatio(
                 aspectRatio: 16 / 9,
                 child: FutureBuilder<ui.Image?>(
