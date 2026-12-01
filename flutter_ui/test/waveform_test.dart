@@ -8,10 +8,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/cut_waveforms.dart';
 import 'package:lumit_flutter/panels/waveform_frb.dart';
+import 'package:lumit_flutter/panels/waveform_view.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 
-/// Peaks shaped as the bridge returns them: `bands Ã— buckets` triples.
+/// Peaks shaped as the bridge returns them: `bands × buckets` triples.
 BridgeAudioPeaks peaks({
   required double start,
   required double end,
@@ -41,7 +42,7 @@ void main() {
           startSeconds: 4, endSeconds: 5, pixels: 800)!;
       expect(close.endSeconds - close.startSeconds,
           lessThan(wide.endSeconds - wide.startSeconds));
-      // Roughly a bucket per pixel either way â€” the detail comes from the
+      // Roughly a bucket per pixel either way — the detail comes from the
       // window shrinking, which is exactly what the old fixed-bucket lane
       // could not do.
       expect(wide.buckets, greaterThanOrEqualTo(800));
@@ -212,6 +213,39 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('a lane reveals new audio once and yields immediately to zoom or reduced motion', (tester) async {
+    final wave = peaks(start: 0, end: 1, bands: 1, values: loud(64));
+    const key = ValueKey('wave paint');
+    final colours = WaveformColours(rest: const Color(0xffffffff),
+        low: const Color(0xffffffff), mid: const Color(0xffffffff), high: const Color(0xffffffff));
+    Widget lane(BridgeAudioPeaks? data, {double scale = .01, bool still = false}) =>
+        MediaQuery(data: MediaQueryData(disableAnimations: still), child: WaveformView(
+          paintKey: key, peaks: data,
+          painter: (held, reveal) => WaveformPainter(
+            peaks: held, reveal: reveal, originSeconds: 0, secondsPerPixel: scale,
+            left: 0, right: 100, colours: colours,
+          ),
+        ));
+    double progress() => (tester.widget<CustomPaint>(find.byKey(key)).painter!
+        as WaveformPainter).reveal?.value ?? 1;
+    await tester.pumpWidget(lane(null));
+    await tester.pumpWidget(lane(wave));
+    await tester.pump(const Duration(milliseconds: 75));
+    expect(progress(), inExclusiveRange(0, 1));
+    await tester.pumpWidget(lane(wave, scale: .005));
+    expect(progress(), 1);
+    expect(tester.hasRunningAnimations, isFalse);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(lane(wave));
+    expect(progress(), 1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(lane(null, still: true));
+    await tester.pumpWidget(lane(wave, still: true));
+    expect(progress(), 1);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
   testWidgets('moving the Cut viewport exposes cached audio during a build', (tester) async {
     final cache = CutWaveforms(vsync: tester);
     addTearDown(cache.dispose);
@@ -329,8 +363,8 @@ void main() {
     });
 
     /// The lane is the widest thing on the table and the Audio workspace opens
-    /// ten of them. A line at a time was a draw call a column a band â€”
-    /// tens of thousands a frame â€” so a band goes down in one call now, and
+    /// ten of them. A line at a time was a draw call a column a band —
+    /// tens of thousands a frame — so a band goes down in one call now, and
     /// the wave it draws is the wave it always drew.
     test('a band is drawn in one call, however many columns it has', () {
       final canvas = _RecordingCanvas();

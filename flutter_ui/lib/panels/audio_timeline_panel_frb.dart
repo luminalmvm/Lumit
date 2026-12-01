@@ -97,6 +97,7 @@ import 'timeline_snap.dart';
 import 'retime_commands.dart' show askToFreezeClips;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
+import 'waveform_view.dart';
 
 /// How wide the outline stands, and so where the seam between the halves is.
 /// The board's own 300 across a 1440 drawing; squeezed narrower than that the
@@ -3405,11 +3406,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             ),
           )
         else
-          CustomPaint(
-            key: ValueKey<String>('atl-wave-${track.id}'),
+          WaveformView(
+            paintKey: ValueKey<String>('atl-wave-${track.id}'),
             size: Size(axis.width, height),
-            painter: WaveformPainter(
-              peaks: bus ? _busMix[track.id]?.peaks : _peaks[track.id],
+            peaks: bus ? _busMix[track.id]?.peaks : _peaks[track.id],
+            painter: (peaks, reveal) => WaveformPainter(
+              peaks: peaks,
+              reveal: reveal,
               originSeconds: origin,
               secondsPerPixel: secondsPerPixel,
               left: left,

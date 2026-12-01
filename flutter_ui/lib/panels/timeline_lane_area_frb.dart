@@ -29,6 +29,7 @@ import 'spectral_lane_frb.dart';
 import 'timeline_snap.dart';
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
+import 'waveform_view.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
 import 'timeline_bar_frb.dart';
@@ -1293,11 +1294,13 @@ class LayerArea extends StatelessWidget {
                   ),
                 )
               else
-              CustomPaint(
-                key: ValueKey<String>('tl-wave-$id'),
+              WaveformView(
+                paintKey: ValueKey<String>('tl-wave-$id'),
                 size: Size(axis.width, t.density.laneRow),
-                painter: WaveformPainter(
-                  peaks: summaries.peaks[id],
+                peaks: summaries.peaks[id],
+                painter: (peaks, reveal) => WaveformPainter(
+                  peaks: peaks,
+                  reveal: reveal,
                   // Canvas x 0 is the axis's left padding, comp time 0 sits a
                   // padding's width in, and the source's own clock runs from
                   // there less wherever the layer starts it.

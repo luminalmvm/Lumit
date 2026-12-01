@@ -43,6 +43,7 @@ import 'timeline_extras_frb.dart';
 import 'timeline_snap.dart';
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
+import 'waveform_view.dart';
 
 const double audioClipHeader = 16;
 
@@ -1011,10 +1012,12 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                 right: width,
                 height: height,
               )
-            : CustomPaint(
-                key: ValueKey<String>('atl-clip-wave-${clip.id}'),
-                painter: WaveformPainter(
-                  peaks: _peaks[id],
+            : WaveformView(
+                paintKey: ValueKey<String>('atl-clip-wave-${clip.id}'),
+                peaks: _peaks[id],
+                painter: (peaks, reveal) => WaveformPainter(
+                  peaks: peaks,
+                  reveal: reveal,
                   originSeconds: originSeconds,
                   secondsPerPixel: secondsPerPixel,
                   left: 0,

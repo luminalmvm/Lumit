@@ -42,6 +42,7 @@ import 'graph_maths.dart';
 import 'speed_envelope.dart';
 import 'timeline_extras_frb.dart';
 import 'waveform_frb.dart';
+import 'waveform_view.dart';
 
 /// One row of the view's **own** grid — the rows opening a layer adds, which
 /// are the view's to size and are the same at either density.
@@ -749,30 +750,31 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 // is aimed at what you can see, and on a Sequence layer what
                 // you are cutting is the clip (docs/09 §4). Drawn behind
                 // everything so the speed readout stays legible over it.
-                if (_peaks[clip.id.toString()] case final peaks?)
-                  Positioned.fill(
-                    child: CustomPaint(
-                      key: ValueKey<String>('seq-wave-${clip.id}'),
-                      painter: WaveformPainter(
-                        peaks: peaks,
-                        // Canvas x 0 is the clip's own left edge, and its
-                        // placed clock starts at `place_start` — so a slid
-                        // clip carries its wave with it and nothing refetches.
-                        originSeconds: originSeconds,
-                        secondsPerPixel:
-                            widget.axis.perFrame <= 0 || widget.fps <= 0
-                                ? 0.0
-                                : 1 / (widget.axis.perFrame * widget.fps),
-                        left: 0,
-                        right: width,
-                        colours: t.waveform,
-                        style: widget.style,
-                        gainDb:
-                            clip.gainDb + widget.entry.info.audioGainDb,
-                        full: t.error,
-                      ),
+                Positioned.fill(
+                  child: WaveformView(
+                    paintKey: ValueKey<String>('seq-wave-${clip.id}'),
+                    peaks: _peaks[clip.id.toString()],
+                    painter: (peaks, reveal) => WaveformPainter(
+                      peaks: peaks,
+                      reveal: reveal,
+                      // Canvas x 0 is the clip's own left edge, and its
+                      // placed clock starts at `place_start` — so a slid
+                      // clip carries its wave with it and nothing refetches.
+                      originSeconds: originSeconds,
+                      secondsPerPixel:
+                          widget.axis.perFrame <= 0 || widget.fps <= 0
+                              ? 0.0
+                              : 1 / (widget.axis.perFrame * widget.fps),
+                      left: 0,
+                      right: width,
+                      colours: t.waveform,
+                      style: widget.style,
+                      gainDb:
+                          clip.gainDb + widget.entry.info.audioGainDb,
+                      full: t.error,
                     ),
                   ),
+                ),
                 // The frame this clip opens on, so a row of cuts can be told
                 // apart at a glance rather than by their timings.
                 //

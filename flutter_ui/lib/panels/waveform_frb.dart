@@ -69,6 +69,7 @@ import 'package:lumit_flutter/src/rust/api/layer/clip_peaks.dart';
 
 import '../state/settings.dart' show WaveformScale;
 import '../theme/theme.dart';
+import 'waveform_reveal.dart';
 
 /// The most buckets one request may ask for. Mirrors `MAX_PEAK_BUCKETS` on the
 /// engine side — the engine clamps too, and asking for what it will not give
@@ -307,6 +308,7 @@ final _strokesOf = Expando<({Object key, List<_WaveStroke> strokes})>('waveform 
 
 class WaveformPainter extends CustomPainter {
   final BridgeAudioPeaks? peaks;
+  final Animation<double>? reveal;
 
   /// The peaks' own clock at canvas x = 0.
   final double originSeconds;
@@ -343,6 +345,7 @@ class WaveformPainter extends CustomPainter {
 
   const WaveformPainter({
     required this.peaks,
+    this.reveal,
     required this.originSeconds,
     required this.secondsPerPixel,
     required this.left,
@@ -353,7 +356,7 @@ class WaveformPainter extends CustomPainter {
     this.height,
     this.gainDb = 0,
     this.full,
-  });
+  }) : super(repaint: reveal);
 
   /// The bands to draw, back to front: which slice of the answer each one is,
   /// and what colour it takes.
@@ -414,7 +417,17 @@ class WaveformPainter extends CustomPainter {
       _strokesOf[held] = drawing;
     }
     canvas.save();
-    canvas.clipRect(Rect.fromLTRB(from, size.height - (height ?? size.height), to, size.height));
+    final area = Rect.fromLTRB(from, size.height - (height ?? size.height), to, size.height);
+    canvas.clipRect(area);
+    final progress = reveal?.value ?? 1;
+    if (progress < 1) {
+      final feather = waveFeather(area.width);
+      if (!clipWavefront(canvas, area, from + (area.width + feather) * progress,
+          feather, channels: held.channels == 2 ? 2 : 1)) {
+        canvas.restore();
+        return;
+      }
+    }
     for (final stroke in drawing.strokes) {
       canvas.drawRawPoints(ui.PointMode.lines, stroke.points, stroke.paint);
     }
@@ -623,6 +636,7 @@ class WaveformPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(WaveformPainter old) =>
+      old.reveal != reveal ||
       !identical(old.peaks, peaks) ||
       old.originSeconds != originSeconds ||
       old.secondsPerPixel != secondsPerPixel ||

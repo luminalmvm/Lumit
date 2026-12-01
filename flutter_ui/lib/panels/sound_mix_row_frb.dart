@@ -30,6 +30,7 @@ import '../widgets/controls.dart';
 import 'timeline_extras_frb.dart' show TimelineAxis;
 import 'timeline_metrics_frb.dart' show positionOf;
 import 'waveform_frb.dart';
+import 'waveform_view.dart';
 
 /// How tall the row stands, in lane rows: two, the height a waveform lane
 /// borrows for itself, so the mix is drawn at the same size as a layer's wave.
@@ -229,9 +230,11 @@ class SoundMixLane extends StatelessWidget {
         child: AnimatedBuilder(
           animation: hScroll,
           builder: (context, _) => LayoutBuilder(
-            builder: (context, box) => CustomPaint(
-              painter: WaveformPainter(
+            builder: (context, box) => WaveformView(
+              peaks: peaks,
+              painter: (peaks, reveal) => WaveformPainter(
                 peaks: peaks,
+                reveal: reveal,
                 // Comp time 0 sits a padding's width into the lanes, and this
                 // row's canvas starts wherever the lanes are scrolled to. Not
                 // `offset`: a drop target lighting up attaches a second view
