@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 mod ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]
-use ffmpeg::{byte_to_f32, convert_samples, is_lossless, lands_exactly, plane_slice, resampler};
+use ffmpeg::{byte_to_f32, continuous_from, convert_samples, is_lossless, plane_slice, resampler};
 
 /// Interleaved stereo f32 PCM at `rate` Hz — the hand-off format for cpal.
 pub struct AudioBuffer {
@@ -208,6 +208,8 @@ pub struct AudioReader {
     /// end.
     hint: Option<u64>,
     lands: bool,
+    continuous_from: i64,
+    prefix_samples: u64,
     /// Uncompressed or lossless sound, where a landing decodes the very
     /// samples a decode from the top does.
     lossless: bool,
@@ -238,8 +240,11 @@ pub struct AudioReader {
 #[cfg(target_arch = "wasm32")]
 pub struct AudioReader(pub(crate) crate::web::sound::Sound);
 
-/// A landing being checked: every frame after a jump has to sit exactly where
-/// its timestamp says, each one touching the last, or the jump is not trusted.
+/// Maximum startup prefix to calibrate before an indexed audio seek.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_PREFIX_SECONDS: u64 = 30;
+
+/// Every decoded frame after a jump has to touch the preceding frame.
 #[cfg(not(target_arch = "wasm32"))]
 struct Landing {
     /// The input sample the fresh resampler is fed from.
@@ -261,7 +266,7 @@ impl AudioReader {
     pub fn open_stream(path: &Path, stream: u32, target_rate: u32) -> Result<Self, MediaError> {
         let ordinal = stream;
         let mut input = crate::probe::open_input(&crate::sequence::MediaSource::file(path))?;
-        let (stream_index, par, time_base, lands, lossless, hint) = {
+        let (stream_index, par, time_base, continuous, lossless, hint) = {
             let stream = input
                 .streams()
                 .iter()
@@ -277,9 +282,9 @@ impl AudioReader {
                 (i128::from(stream.duration) * i128::from(time_base.0) * i128::from(target_rate)
                     / i128::from(time_base.1)) as u64
             });
-            let lands = lands_exactly(&input, stream, &par);
+            let continuous = continuous_from(&input, stream, &par);
             let lossless = is_lossless(&par);
-            (stream.index, par, time_base, lands, lossless, hint)
+            (stream.index, par, time_base, continuous, lossless, hint)
         };
         // Nothing but the sound is wanted, so the demuxer is told to pass over
         // the rest: in a camera file that is nearly all of the bytes.
@@ -312,7 +317,9 @@ impl AudioReader {
             in_rate,
             time_base,
             hint,
-            lands: lands && in_rate > 0 && time_base.0 > 0 && time_base.1 > 0,
+            continuous_from: continuous.unwrap_or(i64::MIN),
+            prefix_samples: 0,
+            lands: continuous.is_some() && in_rate > 0 && time_base.0 > 0 && time_base.1 > 0,
             lossless,
             origin: None,
             produced: 0,
@@ -462,12 +469,18 @@ impl AudioReader {
         if self.inexact || self.overshot {
             self.restart(!self.inexact)?;
         }
-        let may_land = self.lands && (self.lossless || !exact);
+        let earliest = if self.continuous_from == i64::MIN {
+            0
+        } else {
+            MAX_PREFIX_SECONDS
+        };
+        let may_land =
+            self.lands && (self.lossless || !exact) && to / rate > earliest + LANDING_SECONDS;
         let ahead = |r: &Self| to >= r.produced && (r.is_exact() || !exact);
         if ahead(self) && (self.ended || to - self.produced <= WALK_SECONDS * rate || !may_land) {
             return Ok(());
         }
-        if may_land && to / rate > LANDING_SECONDS {
+        if may_land {
             // A landing is measured from the first frame of the file, so a
             // reader that has not decoded one yet decodes one now.
             while self.lands && self.origin.is_none() && self.step()? {}
@@ -602,9 +615,25 @@ impl AudioReader {
     /// landing does not check out against this frame.
     fn placed(&mut self, frame: &AVFrame) -> Option<usize> {
         if self.landing.is_none() {
-            if self.origin.is_none() {
-                self.origin = Some(frame.pts);
-                self.lands &= frame.pts != ffi::AV_NOPTS_VALUE;
+            if self.lands && self.origin.is_none() {
+                let (num, den) = self.time_base;
+                let scale = i128::from(num) * i128::from(self.in_rate);
+                let ticks = i128::from(self.prefix_samples) * i128::from(den);
+                if frame.pts == ffi::AV_NOPTS_VALUE
+                    || i64::from(frame.sample_rate) != self.in_rate as i64
+                    || self.prefix_samples > MAX_PREFIX_SECONDS * self.in_rate
+                {
+                    self.lands = false;
+                } else if frame.pts >= self.continuous_from {
+                    // Anchor the continuous timestamps to samples actually
+                    // decoded through the discontinuity, including priming.
+                    self.origin = (ticks % scale == 0)
+                        .then(|| i64::try_from(i128::from(frame.pts) - ticks / scale).ok())
+                        .flatten();
+                    self.lands = self.origin.is_some();
+                } else {
+                    self.prefix_samples += u64::try_from(frame.nb_samples).ok()?;
+                }
             }
             return Some(0);
         }
@@ -950,6 +979,44 @@ mod tests {
             .status()
             .ok()?;
         status.success().then_some(out)
+    }
+
+    #[test]
+    fn seek_after_a_recorder_clock_adjustment_counts_the_decoded_prefix() {
+        let Some(bin) = ffmpeg_bin() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("clock-adjustment.m4a");
+        let status = Command::new(bin)
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "aevalsrc=0.4*sin(2*PI*(200+3*t)*t):s=48000:d=45",
+                "-af",
+                "asetpts='PTS-if(gte(T,3),768,0)'",
+                "-c:a",
+                "aac",
+                "-aac_pns",
+                "0",
+            ])
+            .arg(&file)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let whole = decode_all(&file, 48000).unwrap();
+        let mut reader = AudioReader::open(&file, 48000).unwrap();
+        assert!(reader.continuous_from > 0);
+        for sec in [37, 39, 2, 35] {
+            let at = sec * 48000;
+            let (got, _) = reader.read(at, 4096, false).unwrap();
+            assert_eq!(
+                got,
+                whole.samples[at as usize * 2..(at as usize + 4096) * 2]
+            );
+            assert!(reader.lands());
+        }
     }
 
     /// **A stretch decoded on its own is the stretch the whole-file decode
