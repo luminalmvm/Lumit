@@ -1,7 +1,6 @@
-use super::{cached, save, Reader, Run};
+use super::{CacheFiles, Reader, Run};
 use crate::color_index::FRAMES;
 use lumit_media::sequence::MediaSource;
-use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,7 +14,7 @@ type Lease = Arc<Mutex<Option<Instant>>>;
 
 struct StripeJob {
     source: MediaSource,
-    path: Option<PathBuf>,
+    files: Arc<CacheFiles>,
     start: u32,
     end: u32,
     lease: Lease,
@@ -44,9 +43,8 @@ fn stripe_worker(rx: mpsc::Receiver<StripeJob>) {
                 break;
             }
             let run = job
-                .path
-                .as_deref()
-                .and_then(|p| cached(p, page, 1))
+                .files
+                .read(page, 1)
                 .map(|colors| (colors, false))
                 .or_else(|| {
                     if !reader.as_ref().is_some_and(|r| r.source == job.source) {
@@ -57,9 +55,7 @@ fn stripe_worker(rx: mpsc::Receiver<StripeJob>) {
                         return None;
                     }
                     let colors = r.page(page)?;
-                    if let Some(p) = &job.path {
-                        let _ = save(p, page, &colors);
-                    }
+                    job.files.write(page, &colors);
                     Some((colors, true))
                 });
             let Some(run) = run else { break };
@@ -98,7 +94,7 @@ impl Stripe {
 
 struct Window {
     key: String,
-    from: u32,
+    next: u32,
     until: u32,
     lease: Lease,
     stripes: Vec<Stripe>,
@@ -121,7 +117,7 @@ pub(super) struct ReadAhead {
 impl ReadAhead {
     pub(super) fn take(&mut self, key: &str, page: u32, pages: u32) -> Option<Run> {
         let w = self.window.as_mut()?;
-        if w.key != key || !(w.from..w.until).contains(&page) {
+        if w.key != key || page != w.next || page >= w.until {
             self.window = None;
             return None;
         }
@@ -134,11 +130,17 @@ impl ReadAhead {
             .take(pages)
     }
 
+    pub(super) fn delivered(&mut self, page: u32, frames: usize) {
+        if let Some(window) = &mut self.window {
+            window.next = page.saturating_add(frames.div_ceil(FRAMES) as u32);
+        }
+    }
+
     pub(super) fn start(
         &mut self,
         reader: &Reader,
         key: &str,
-        path: Option<&Path>,
+        files: &Arc<CacheFiles>,
         page: u32,
         pages: u32,
     ) {
@@ -175,7 +177,7 @@ impl ReadAhead {
             let (reply, rx) = mpsc::channel();
             let job = StripeJob {
                 source: reader.source.clone(),
-                path: path.map(Path::to_owned),
+                files: Arc::clone(files),
                 start,
                 end,
                 lease: lease.clone(),
@@ -192,7 +194,7 @@ impl ReadAhead {
         }
         self.window = Some(Window {
             key: key.to_owned(),
-            from: page,
+            next: page,
             until,
             lease,
             stripes,
@@ -224,19 +226,22 @@ mod tests {
     }
 
     #[test]
-    fn seeking_outside_the_window_releases_all_readers() {
+    fn seeking_away_from_sequential_demand_releases_all_readers() {
         let lease = Arc::new(Mutex::new(Some(Instant::now())));
         let mut ahead = ReadAhead {
             lanes: vec![],
             window: Some(Window {
                 key: "asset".into(),
-                from: 10,
+                next: 10,
                 until: 20,
                 lease: lease.clone(),
                 stripes: vec![],
             }),
         };
-        assert_eq!(ahead.take("asset", 22, 4), None);
+        ahead.delivered(10, FRAMES * 2);
+        assert_eq!(ahead.take("asset", 12, 4), None);
+        assert!(lease.lock().unwrap().is_some());
+        assert_eq!(ahead.take("asset", 14, 4), None);
         assert!(lease.lock().unwrap().is_none());
     }
 }

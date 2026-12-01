@@ -6,6 +6,30 @@ const FRAMES: usize = 64;
 const WIDTH: u32 = 24;
 
 pub(super) fn identity(src: &MediaSource) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(resolved) = canonical_source(src) {
+        return source_key(&resolved);
+    }
+    source_key(src)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn canonical_source(src: &MediaSource) -> Option<MediaSource> {
+    // The name of a numbered file determines which files form its sequence.
+    if src.sequence_fps.is_some() {
+        return None;
+    }
+    let path = src.path.canonicalize().ok()?;
+    if path.extension() != src.path.extension() {
+        return None;
+    }
+    Some(MediaSource {
+        path,
+        ..src.clone()
+    })
+}
+
+fn source_key(src: &MediaSource) -> String {
     // Includes the resolved path, file stamp, image run, render pass, layer
     // and interpretation. A change of encoding can safely start a new cache.
     blake3::hash(format!("{src:?}").as_bytes())
@@ -86,8 +110,8 @@ mod native {
     use std::collections::VecDeque;
     use std::fs::{File, OpenOptions};
     use std::io::{BufReader, Read, Seek, SeekFrom, Write};
-    use std::path::Path;
-    use std::sync::{mpsc, OnceLock};
+    use std::path::{Path, PathBuf};
+    use std::sync::{mpsc, Arc, OnceLock};
     use std::time::Duration;
 
     // Fixed slots also permit independent processes to fill different pages.
@@ -142,6 +166,68 @@ mod native {
             .open(path)?;
         file.seek(SeekFrom::Start(u64::from(page) * SLOT as u64))?;
         file.write_all(&slot)
+    }
+
+    struct CacheFiles {
+        primary: Option<PathBuf>,
+        older: Vec<PathBuf>,
+    }
+
+    impl CacheFiles {
+        fn for_source(src: &MediaSource, dir: Option<PathBuf>) -> (String, Self) {
+            let resolved = canonical_source(src);
+            let key = source_key(resolved.as_ref().unwrap_or(src));
+            let primary = dir.as_ref().map(|dir| dir.join(&key));
+            let mut older = Vec::new();
+            if let (Some(dir), Some(resolved)) = (&dir, resolved) {
+                let mut consider = |path: PathBuf| {
+                    let old = source_key(&MediaSource {
+                        path,
+                        ..src.clone()
+                    });
+                    let file = dir.join(&old);
+                    if old != key && !older.contains(&file) && file.is_file() {
+                        older.push(file);
+                    }
+                };
+                consider(src.path.clone());
+                #[cfg(windows)]
+                if let Some(verbatim) = resolved.path.to_str().and_then(|p| p.strip_prefix(r"\\?\"))
+                {
+                    let ordinary = verbatim
+                        .strip_prefix(r"UNC\")
+                        .map_or_else(|| verbatim.to_owned(), |share| format!(r"\\{share}"));
+                    if Path::new(&ordinary).canonicalize().ok().as_ref() == Some(&resolved.path) {
+                        consider(ordinary.clone().into());
+                        consider(ordinary.replace('\\', "/").into());
+                    }
+                }
+                #[cfg(not(windows))]
+                let _ = resolved;
+            }
+            // On a volume that supports links, an existing partial or complete
+            // strip is instantly available under its common name. Keep other
+            // old indexes readable too, including on volumes without links.
+            if let (Some(file), Some(first)) = (&primary, older.first()) {
+                if !file.exists() && std::fs::hard_link(first, file).is_ok() {
+                    older.remove(0);
+                }
+            }
+            (key, Self { primary, older })
+        }
+
+        fn read(&self, page: u32, pages: u32) -> Option<Vec<u32>> {
+            self.primary
+                .iter()
+                .chain(&self.older)
+                .find_map(|file| cached(file, page, pages))
+        }
+
+        fn write(&self, page: u32, colors: &[u32]) {
+            if let Some(path) = &self.primary {
+                let _ = save(path, page, colors);
+            }
+        }
     }
 
     struct Reader {
@@ -200,43 +286,56 @@ mod native {
     fn worker(rx: mpsc::Receiver<Request>) {
         let mut readers = VecDeque::<Reader>::new();
         let mut ahead = ReadAhead::default();
+        let mut location: Option<(MediaSource, String, Arc<CacheFiles>)> = None;
         loop {
             let (src, key, page, pages, reply) = match rx.recv_timeout(Duration::from_secs(8)) {
                 Ok(request) => request,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     ahead = ReadAhead::default();
+                    location = None;
                     readers.clear();
                     continue;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             };
-            let path =
-                lumit_project::media_index_dir().map(|dir| dir.join("frame-colors-v1").join(&key));
-            if let Some(run) = ahead.take(&key, page, pages) {
-                let _ = reply.send(Some(run));
+            let (_, expected, files) = match &location {
+                Some(entry)
+                    if entry.0 == src && entry.0.path.as_os_str() == src.path.as_os_str() =>
+                {
+                    entry
+                }
+                _ => {
+                    let dir =
+                        lumit_project::media_index_dir().map(|dir| dir.join("frame-colors-v1"));
+                    let (key, files) = CacheFiles::for_source(&src, dir);
+                    location.insert((src.clone(), key, Arc::new(files)))
+                }
+            };
+            if *expected != key {
+                let _ = reply.send(None);
                 continue;
             }
-            let colors = path
-                .as_deref()
-                .and_then(|p| cached(p, page, pages))
-                .map(|colors| (colors, false))
+            let colors = ahead
+                .take(&key, page, pages)
+                .or_else(|| files.read(page, pages).map(|colors| (colors, false)))
                 .or_else(|| {
                     let mut reader = match readers.iter().position(|r| r.source == src) {
                         Some(i) => readers.remove(i)?,
                         None => Reader::open(src)?,
                     };
-                    ahead.start(&reader, &key, path.as_deref(), page, pages);
+                    ahead.start(&reader, &key, files, page, pages);
                     let colors = reader.page(page);
                     readers.push_back(reader);
                     if readers.len() > 2 {
                         readers.pop_front();
                     }
                     let colors = colors?;
-                    if let Some(path) = &path {
-                        let _ = save(path, page, &colors);
-                    }
+                    files.write(page, &colors);
                     Some((colors, true))
                 });
+            if let Some((colors, _)) = &colors {
+                ahead.delivered(page, colors.len());
+            }
             let _ = reply.send(colors);
         }
     }
@@ -267,6 +366,41 @@ mod native {
     mod tests {
         use super::*;
         #[test]
+        fn alternate_paths_reuse_existing_colors_but_other_interpretations_do_not() {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path().to_path_buf();
+            let original = dir.join("clip.mp4");
+            File::create(&original).unwrap();
+            let alias = MediaSource {
+                path: dir.join("./clip.mp4"),
+                ..MediaSource::default()
+            }
+            .stamped();
+            let resolved = canonical_source(&alias).unwrap();
+            let key = identity(&alias);
+            assert_eq!(key, identity(&resolved));
+            let old = dir.join(source_key(&alias));
+            assert_ne!(old, dir.join(&key));
+            let colors = [0xffedcb23, 0xff13adef];
+            save(&old, 4, &colors).unwrap();
+            let (id, files) = CacheFiles::for_source(&alias, Some(dir.clone()));
+            assert_eq!(id, key);
+            assert_eq!(files.read(4, 1).unwrap(), colors);
+            let changed = MediaSource {
+                render_pass: Some("emission".into()),
+                ..alias.clone()
+            };
+            let (changed_id, other) = CacheFiles::for_source(&changed, Some(dir.clone()));
+            assert_ne!(id, changed_id);
+            assert_eq!(other.read(4, 1), None);
+            let restamped = MediaSource {
+                stamp: None,
+                ..alias
+            };
+            assert_ne!(id, identity(&restamped));
+        }
+
+        #[test]
         fn sparse_cache_preserves_frames_and_rejects_interrupted_writes() {
             let path = std::env::temp_dir().join(uuid::Uuid::now_v7().to_string());
             let colors = [0xff123456, 0xff888888];
@@ -294,10 +428,13 @@ mod native {
 #[cfg(target_arch = "wasm32")]
 pub(super) fn read(
     src: MediaSource,
-    _key: String,
+    key: String,
     page: u32,
     _pages: u32,
 ) -> Option<(Vec<u32>, bool)> {
+    if key != identity(&src) {
+        return None;
+    }
     let start = page.checked_mul(FRAMES as u32)?;
     let frames = info(&src)?.2;
     (start..frames.min(start.saturating_add(FRAMES as u32)))

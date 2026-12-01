@@ -167,7 +167,7 @@ impl FootageReference {
         Ok(None)
     }
 
-    /// Return consecutive cached colors or build one missing 64-frame page.
+    /// Return consecutive frame colors from disk or the active source readers.
     /// The flag identifies freshly decoded frames for the timeline reveal.
     pub fn color_strip_run(
         &self,
@@ -177,10 +177,7 @@ impl FootageReference {
     ) -> Result<(Vec<u32>, bool), BridgeError> {
         #[cfg(feature = "media")]
         if let Some(src) = self.strip_source()? {
-            let src = src.stamped();
-            if key == crate::color_index::identity(&src) {
-                return Ok(crate::color_index::read(src, key, page, pages).unwrap_or_default());
-            }
+            return Ok(crate::color_index::read(src.stamped(), key, page, pages).unwrap_or_default());
         }
         let _ = (&key, page, pages);
         Ok((Vec::new(), false))
