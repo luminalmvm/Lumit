@@ -65,22 +65,92 @@ Case, spaces and hyphens are ignored: `direct-select.svg`, `directSelect.svg` an
 
 | Group | Names |
 | --- | --- |
-| Tools | `select`, `direct-select`, `pan`, `zoom`, `rectangle`, `rounded-rectangle`, `ellipse`, `polygon`, `sphere`, `cylinder`, `cone`, `torus`, `plane`, `pyramid`, `pen`, `text`, `razor`, `anchor`, `camera`, `mask`, `paint`, `point-picker`, `eyedropper`, `rotate`, `star`, `vertical-type`, `vertex-add`, `vertex-delete`, `vertex-convert`, `mask-feather`, `clone-stamp`, `eraser`, `roto-brush`, `refine-edge`, `puppet-pin`, `puppet-starch`, `puppet-overlap`, `puppet-bend`, `camera-orbit`, `camera-pan`, `camera-dolly`, `local-axes`, `world-axes`, `view-axes` |
-| Cutting | `ripple-trim`, `roll`, `slip`, `slide`, `auto-ripple`, `crossfade`, `quantise` |
-| Layer switches | `visible`, `hidden`, `audio`, `muted`, `solo`, `lock`, `unlocked`, `shy`, `shy-on`, `guide`, `effects-switch`, `motion-blur`, `flow`, `3d`, `adjustment`, `collapse`, `expand`, `switches`, `modes`, `parent`, `matte`, `label`, `collapse-transformations` |
-| Transport | `to-start`, `previous-frame`, `play`, `pause`, `next-frame`, `to-end`, `loop`, `ping-pong`, `work-area` |
-| Timeline and graph | `layers`, `graph`, `animated`, `all`, `value`, `speed`, `auto`, `clamp`, `free`, `linear`, `ease-in`, `ease-out`, `ease-in-out`, `hold`, `ease`, `bezier`, `fit`, `normalise`, `zoom-in`, `zoom-out`, `snap`, `render-time` |
-| Keyframes and values | `stopwatch`, `previous-key`, `add-key`, `next-key`, `reset`, `link`, `unlink`, `invert`, `separate-axes`, `selected-key` |
+| Tools | `select`, `direct-select`, `pan`, `zoom`, `rectangle`, `rounded-rectangle`, `ellipse`, `polygon`, `sphere`, `cylinder`, `cone`, `torus`, `plane`, `pyramid`, `pen`, `text`, `razor`, `anchor`, `camera`, `mask`, `paint`, `paint-off`, `point-picker`, `point-picker-on`, `eyedropper`, `eyedropper-on`, `rotate`, `star`, `star-on`, `vertical-type`, `vertex-add`, `vertex-delete`, `vertex-convert`, `mask-feather`, `clone-stamp`, `eraser`, `roto-brush`, `refine-edge`, `puppet-pin`, `puppet-pin-on`, `puppet-starch`, `puppet-overlap`, `puppet-bend`, `camera-orbit`, `camera-pan`, `camera-dolly`, `local-axes`, `world-axes`, `view-axes` |
+| Cutting | `ripple-trim`, `roll`, `slip`, `slide`, `auto-ripple`, `auto-ripple-off`, `crossfade`, `crossfade-off`, `quantise`, `quantise-off` |
+| Layer switches | `visible`, `hidden`, `audio`, `muted`, `solo`, `solo-off`, `lock`, `unlocked`, `shy`, `shy-on`, `guide`, `guide-off`, `effects-switch`, `effects-switch-off`, `motion-blur`, `motion-blur-off`, `flow`, `flow-off`, `3d`, `3d-off`, `adjustment`, `adjustment-off`, `collapse`, `expand`, `switches`, `modes`, `modes-off`, `parent`, `parent-off`, `matte`, `matte-off`, `label`, `collapse-transformations`, `collapse-transformations-off` |
+| Transport | `to-start`, `previous-frame`, `play`, `pause`, `next-frame`, `to-end`, `loop`, `ping-pong`, `play-once`, `work-area` |
+| Timeline and graph | `layers`, `graph`, `graph-off`, `animated`, `all`, `value`, `speed`, `speed-off`, `auto`, `clamp`, `free`, `linear`, `ease-in`, `ease-out`, `ease-in-out`, `hold`, `ease`, `bezier`, `fit`, `fit-on`, `normalise`, `zoom-in`, `zoom-out`, `snap`, `snap-off`, `render-time`, `render-time-on` |
+| Keyframes and values | `stopwatch`, `stopwatch-on`, `previous-key`, `add-key`, `add-key-on`, `next-key`, `reset`, `link`, `unlink`, `invert`, `invert-off`, `separate-axes`, `swap`, `selected-key` |
 | Effects | `add-effect`, `bypass`, `expose`, `driven`, `rename`, `delete` |
-| Viewer bar | `fit-to-view`, `actual-size`, `transparency`, `grid`, `safe-zones`, `channels`, `exposure`, `snapshot`, `colour-space`, `quality`, `scopes`, `tone-map`, `align-edge-left`, `align-edge-centre`, `align-edge-right`, `align-edge-top`, `align-edge-middle`, `align-edge-bottom`, `distribute-across`, `distribute-down`, `fit-to-comp`, `fit-to-comp-width`, `fit-to-comp-height`, `layer-controls` |
-| Project | `folder`, `new-folder`, `composition`, `new-composition`, `footage`, `still`, `sequence`, `audio-file`, `search`, `import`, `relink`, `missing`, `in-use`, `proxy`, `solid`, `null-layer` |
-| Graph panel | `auto-wire`, `heal`, `frame-all`, `note`, `comment`, `group`, `nodes` |
+| Viewer bar | `fit-to-view`, `fit-to-view-on`, `actual-size`, `transparency`, `transparency-off`, `grid`, `grid-off`, `layer-controls`, `layer-controls-off`, `safe-zones`, `channels`, `exposure`, `exposure-off`, `snapshot`, `colour-space`, `quality`, `scopes`, `tone-map`, `align-edge-left`, `align-edge-centre`, `align-edge-right`, `align-edge-top`, `align-edge-middle`, `align-edge-bottom`, `distribute-across`, `distribute-down`, `fit-to-comp`, `fit-to-comp-width`, `fit-to-comp-height` |
+| Project | `folder`, `new-folder`, `composition`, `new-composition`, `footage`, `footage-off`, `still`, `still-off`, `sequence`, `audio-file`, `search`, `import`, `relink`, `missing`, `in-use`, `proxy`, `proxy-off`, `solid`, `null-layer` |
+| Graph panel | `auto-wire`, `auto-wire-off`, `heal`, `heal-off`, `frame-all`, `note`, `comment`, `group`, `nodes` |
 | Application | `export`, `add-to-queue`, `settings`, `undo`, `redo`, `close`, `more`, `help`, `manual`, `workspace`, `tick`, `check-for-updates`, `download-update`, `restart-to-update` |
-| Text | `align-left`, `align-centre`, `align-right`, `justify`, `faux-bold`, `faux-italic`, `all-caps`, `small-caps`, `superscript`, `subscript` |
+| Text | `align-left`, `align-centre`, `align-right`, `justify`, `justify-off`, `faux-bold`, `faux-bold-on`, `faux-italic`, `faux-italic-off`, `all-caps`, `all-caps-off`, `small-caps`, `small-caps-off`, `whole-word`, `whole-word-off`, `replace`, `replace-off`, `superscript`, `superscript-off`, `subscript`, `subscript-off` |
 | Window | `window-minimise`, `window-maximise`, `window-restore`, `window-minimise-round`, `window-maximise-round`, `window-restore-round`, `window-close-round` |
+| Grade | `pick-add`, `pick-add-on`, `pick-subtract`, `pick-subtract-on`, `gradient-window`, `stop` |
 
 One mark is painted rather than drawn from the set, and a file replaces it too:
 `zoom-extent`.
+
+## Icons with two states
+
+A switch has one icon for each state. Replace both files to replace the switch.
+
+| On | Off |
+| --- | --- |
+| `visible` | `hidden` |
+| `audio` | `muted` |
+| `solo` | `solo-off` |
+| `lock` | `unlocked` |
+| `shy-on` | `shy` |
+| `guide` | `guide-off` |
+| `effects-switch` | `effects-switch-off` |
+| `motion-blur` | `motion-blur-off` |
+| `flow` | `flow-off` |
+| `3d` | `3d-off` |
+| `adjustment` | `adjustment-off` |
+| `collapse-transformations` | `collapse-transformations-off` |
+| `modes` | `modes-off` |
+| `parent` | `parent-off` |
+| `matte` | `matte-off` |
+| `pause` | `play` |
+| `loop` | `play-once` |
+| `fit-on` | `fit` |
+| `snap` | `snap-off` |
+| `render-time-on` | `render-time` |
+| `stopwatch-on` | `stopwatch` |
+| `selected-key` | `animated` |
+| `add-key-on` | `add-key` |
+| `link` | `unlink` |
+| `auto-ripple` | `auto-ripple-off` |
+| `crossfade` | `crossfade-off` |
+| `quantise` | `quantise-off` |
+| `speed` | `speed-off` |
+| `graph` | `graph-off` |
+| `eyedropper-on` | `eyedropper` |
+| `point-picker-on` | `point-picker` |
+| `pick-add-on` | `pick-add` |
+| `pick-subtract-on` | `pick-subtract` |
+| `star-on` | `star` |
+| `puppet-pin-on` | `puppet-pin` |
+| `paint` | `paint-off` |
+| `fit-to-view-on` | `fit-to-view` |
+| `transparency` | `transparency-off` |
+| `grid` | `grid-off` |
+| `layer-controls` | `layer-controls-off` |
+| `exposure` | `exposure-off` |
+| `footage` | `footage-off` |
+| `still` | `still-off` |
+| `proxy` | `proxy-off` |
+| `heal` | `heal-off` |
+| `auto-wire` | `auto-wire-off` |
+| `faux-bold-on` | `faux-bold` |
+| `faux-italic` | `faux-italic-off` |
+| `all-caps` | `all-caps-off` |
+| `small-caps` | `small-caps-off` |
+| `whole-word` | `whole-word-off` |
+| `replace` | `replace-off` |
+| `superscript` | `superscript-off` |
+| `subscript` | `subscript-off` |
+| `justify` | `justify-off` |
+| `invert` | `invert-off` |
+
+The loop button has three: `loop`, `ping-pong` and `play-once`.
+
+Between Lumit's own two icons the change is drawn as one turning into the other. With a
+file from the folder in either state the two cross-fade. **Motion** in Settings sets how
+much of this plays, see [Settings](/use/settings/#what-each-motion-level-plays).
 
 ## In a style
 
