@@ -529,12 +529,10 @@ class _SyncLine extends StatelessWidget {
                   SizedBox(
                     width: 14,
                     height: 14,
-                    child: busy
-                        ? const SyncRing()
-                        : glyph.LumitIcon(
-                            well ? LumitIcons.tick : LumitIcons.loop,
-                            size: 14,
-                            colour: well ? t.success : colour),
+                    child: busy || well
+                        ? DoneMark(done: well, plain: true, size: 14)
+                        : glyph.LumitIcon(LumitIcons.loop,
+                            size: 14, colour: colour),
                   ),
                   const SizedBox(width: 8),
                   Expanded(

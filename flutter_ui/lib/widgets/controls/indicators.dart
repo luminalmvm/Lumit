@@ -12,12 +12,14 @@ import 'motion.dart';
 class DoneMark extends StatefulWidget {
   final bool done;
   final bool arrives;
+  final bool plain;
   final double size;
 
   const DoneMark({
     super.key,
     this.done = true,
     this.arrives = false,
+    this.plain = false,
     this.size = 12,
   });
 
@@ -64,7 +66,7 @@ class _DoneMarkState extends State<DoneMark> with TickerProviderStateMixin {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final motion = scope.motion;
-    if (widget.done || motion.loop.isStill) {
+    if (widget.done || !loops(context)) {
       _turn?.stop();
     } else {
       final turn = _turn ??= AnimationController(vsync: this);
@@ -88,8 +90,8 @@ class _DoneMarkState extends State<DoneMark> with TickerProviderStateMixin {
             popCurve: motion.pop.curve,
             popScale: motion.popScale,
             checkCurve: motion.check.curve,
-            disc: t.success,
-            tick: t.m.panel,
+            disc: widget.plain ? null : t.success,
+            tick: widget.plain ? t.success : t.m.panel,
             track: t.m.inkAt(0.16),
             arc: t.textMuted,
           ),
@@ -107,7 +109,7 @@ class _DonePainter extends CustomPainter {
   final Curve popCurve;
   final double popScale;
   final Curve checkCurve;
-  final Color disc;
+  final Color? disc;
   final Color tick;
   final Color track;
   final Color arc;
@@ -148,13 +150,16 @@ class _DonePainter extends CustomPainter {
     final p = land?.value ?? 1;
     final popped = popShare <= 0 ? 1.0 : (p / popShare).clamp(0.0, 1.0);
     final grown = popScale + (1 - popScale) * popCurve.transform(popped);
-    canvas.drawCircle(
-        centre,
-        r * grown,
-        Paint()
-          ..color = disc.withValues(
-              alpha: disc.a * Curves.easeOut.transform(popped)));
-    final from = popShare * 0.6;
+    final disc = this.disc;
+    if (disc != null) {
+      canvas.drawCircle(
+          centre,
+          r * grown,
+          Paint()
+            ..color = disc.withValues(
+                alpha: disc.a * Curves.easeOut.transform(popped)));
+    }
+    final from = disc == null ? 0.0 : popShare * 0.6;
     final drawn = from >= 1
         ? 1.0
         : checkCurve.transform(((p - from) / (1 - from)).clamp(0.0, 1.0));
@@ -255,7 +260,7 @@ class _SheenState extends State<_Sheen> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final spec = ThemeScope.of(context).motion.loop;
-    if (spec.isStill) {
+    if (!loops(context)) {
       _run?.stop();
       return const SizedBox.expand();
     }

@@ -34,7 +34,7 @@ import '../widgets/escape_ladder.dart';
 import 'dialog_frame.dart';
 import 'library_parts.dart';
 import 'pro_window.dart';
-import 'profile_chip.dart' show ProBadge, SyncRing;
+import 'profile_chip.dart' show ProBadge;
 import 'project_history_window.dart' show backupWhen;
 import 'settings_account.dart' show askBefore;
 
@@ -905,9 +905,9 @@ class _LibraryWindowState extends State<LibraryWindow> {
     final (words, tone) = libraryStatusWords(_library);
     final colour = libraryToneColour(t, tone);
     final Widget? mark = switch (tone) {
-      LibraryTone.good =>
-        glyph.LumitIcon(LumitIcons.tick, size: 12, colour: t.success),
-      LibraryTone.busy => const SizedBox(width: 11, height: 11, child: SyncRing()),
+      LibraryTone.good ||
+      LibraryTone.busy =>
+        DoneMark(done: tone == LibraryTone.good, plain: true),
       LibraryTone.warn => Container(
           width: 6,
           height: 6,

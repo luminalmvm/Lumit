@@ -275,6 +275,9 @@ class AddonService extends ChangeNotifier {
 
   String? get working => _working;
 
+  String? get finished => _stage == AddonStage.done ? _finished : null;
+  String? _finished;
+
   /// The addons folder, for the row that reveals it. Read on [refresh] rather
   /// than on demand, because the page must not cross the bridge to draw itself.
   String? get folder => _folder;
@@ -588,6 +591,7 @@ class AddonService extends ChangeNotifier {
     }
     _discard(discard);
     _stage = AddonStage.done;
+    _finished = _working;
     // A press turned down while this one ran has had its say by now, and the
     // line under the Check row belongs to what just happened.
     _failure = null;

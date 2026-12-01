@@ -3376,6 +3376,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                           style: t.small.copyWith(color: t.warning)),
                       const SizedBox(width: 8),
                     ],
+                    if (service.finished == installed.id) _justInstalled,
                     _licenceLink(t, installed),
                     HouseButton(
                       key: const ValueKey('settings-addon-runtime-remove'),
@@ -3392,10 +3393,19 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     );
   }
 
+  static const Widget _justInstalled = Padding(
+    padding: EdgeInsetsDirectional.only(end: 8),
+    child: DoneMark(arrives: true),
+  );
+
   List<Widget> _comingDown(LumitTheme t, AddonService service) => [
         SizedBox(
           width: 110,
-          child: HouseProgressBar(fraction: service.fraction, height: 6),
+          child: service.stage == AddonStage.downloading
+              ? HouseProgressBar(fraction: service.fraction, height: 6)
+              : const Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: DoneMark(done: false)),
         ),
         const SizedBox(width: 8),
         HouseButton(
@@ -3444,6 +3454,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                   style: t.small.copyWith(color: t.warning)),
               const SizedBox(width: 8),
             ],
+            if (service.finished == pack.id) _justInstalled,
             _licenceLink(t, pack),
             HouseButton(
               key: ValueKey<String>('settings-addon-remove-${pack.id}'),
