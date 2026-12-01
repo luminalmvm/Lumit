@@ -83,6 +83,7 @@ import 'timeline_lane_area_frb.dart';
 import 'timeline_key_lane_frb.dart';
 import 'timeline_lane_bottom_bar_frb.dart';
 import 'timeline_snap.dart' show HeldSnapTargets;
+import 'effect_controls_panel_frb.dart' show SameCard;
 
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'ease_popover.dart';
@@ -4907,7 +4908,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CompTabsFrb(
+        SameCard(
+          reading: [
+            _builds,
+            _mode,
+            Provider.of<LumitState>(context, listen: false).comps(),
+          ],
+          card: () => CompTabsFrb(
           state: Provider.of<LumitState>(context, listen: false),
           uiState: ui,
           // The File menu's own command, not a second route to the dialog:
@@ -4916,7 +4923,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           onExport: () => exportFrb(context),
           mode: _mode,
           onMode: _setMode,
-        ),
+        )),
         Expanded(
           // Dropping footage from the Project panel adds it as a layer, and
           // dropping a composition nests it as a Precomp layer. The target
@@ -5327,16 +5334,34 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                             GestureDetector(
                               onSecondaryTapUp: (d) =>
                                   groundMenu(d.globalPosition),
-                              child: Toolbar(
+                              child: SameCard(
+                                reading: [
+                                  _builds,
+                                  _mode,
+                                  ui.model.durationFrames,
+                                  ui.model.fpsExact,
+                                  ui.model.startFrame,
+                                ],
+                                card: () => Toolbar(
                                 model: ui.model,
                                 playhead: ui.playheadFrame,
                                 onSeek: ui.scrubTo,
                                 mode: _mode,
                                 onMode: _setMode,
                                 onSearch: (v) => setState(() => _search = v),
-                              ),
+                              )),
                             ),
-                            ColumnHeader(
+                            SameCard(
+                              reading: [
+                                _builds,
+                                groupOrder,
+                                [
+                                  for (final e in groupWidths.entries)
+                                    (e.key, e.value)
+                                ],
+                                matteToggles,
+                              ],
+                              card: () => ColumnHeader(
                               key: const ValueKey('tl-column-header'),
                               order: groupOrder,
                               widths: groupWidths,
@@ -5349,7 +5374,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     _groupOrder, dragged, target);
                                 _saveColumns();
                               }),
-                            ),
+                            )),
                             Expanded(
                               // A click that misses every row
                               // deselects. Translucent
@@ -5613,7 +5638,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           // commands at their own width, then the column-group toggles, which
           // keep the rest and scroll when squeezed. Graph view carries its key
           // commands on the graph's bar instead.
-          GestureDetector(
+          SameCard(
+            reading: [_builds, ui.model.motionBlurEnabled],
+            card: () => GestureDetector(
             behavior: HitTestBehavior.opaque,
             onSecondaryTapUp: (d) => _showColumnMenu(d.globalPosition),
             child: Row(children: [
@@ -5645,7 +5672,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               onToggleHideShy: () => setState(() => _hideShy = !_hideShy),
               onChanged: ui.model.refresh,
             )),
-          ])),
+          ]))),
         ],
       ),
     );
@@ -6118,7 +6145,15 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 ),
             ],
           ),
-        LaneBottomBar(
+        SameCard(
+          reading: [
+            _builds,
+            _zoomMotion.target,
+            _maxZoom,
+            axis.perFrame,
+            ui.model.fps,
+          ],
+          card: () => LaneBottomBar(
           zoom: _zoomMotion.target,
           hScroll: _hLane,
           magnet: _magnet,
@@ -6130,7 +6165,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           maxZoom: _maxZoom,
           perFrame: axis.perFrame,
           fps: ui.model.fps,
-        ),
+        )),
       ],
     );
   }
