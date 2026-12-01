@@ -1235,7 +1235,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final name = 'copy-${clip ?? layer.internallayerId}';
     final open = _isOpen(name);
     final playhead = ui.playheadFrame.value;
-    return _SameCard(
+    return SameCard(
       key: ValueKey<String>('fx-card-$name'),
       reading: [
         for (final t in targets) ...[
@@ -1987,11 +1987,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     }
     final interface =
         !fixed && (ui.extensions.carrying(fx.name)?.$2.interface_ ?? false);
-    return _SameCard(
+    return SameCard(
       effect: fx.id,
       key: ValueKey<String>(
           'fx-card-${material ? 'material-' : style ? 'style-' : ''}${fx.id}'),
-      // Everything the card draws from. Read [_SameCard] before adding to the
+      // Everything the card draws from. Read [SameCard] before adding to the
       // card below: a fact that is not in here is one the card may not hold.
       reading: [
         fx.id,
@@ -2216,7 +2216,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// Read once per rebuild and **held while it reads the same**, so a card
   /// compares one object instead of walking the comp. Every effect carries a
   /// matte row, so without this every card would follow every edit made
-  /// anywhere in the comp — which is the whole of what [_SameCard] is for.
+  /// anywhere in the comp — which is the whole of what [SameCard] is for.
   ///
   /// Not in here: whether a layer has a picture, which only a bridge call
   /// answers and which the picker asks for itself when it is opened.
@@ -2268,8 +2268,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 /// fact that is missing from [reading]. A position in the stack is the one
 /// that bites — it moves when a neighbour goes — so every command that needs
 /// one reads it at the gesture (`_EffectSection._place`) instead.
-class _SameCard extends StatefulWidget {
-  const _SameCard(
+class SameCard extends StatefulWidget {
+  const SameCard(
       {super.key, required this.reading, required this.card, this.effect});
 
   final List<Object?> reading;
@@ -2281,10 +2281,10 @@ class _SameCard extends StatefulWidget {
   final Widget Function() card;
 
   @override
-  State<_SameCard> createState() => _SameCardState();
+  State<SameCard> createState() => _SameCardState();
 }
 
-class _SameCardState extends State<_SameCard> {
+class _SameCardState extends State<SameCard> {
   Widget? _card;
   bool _staged = false;
 
@@ -2311,7 +2311,7 @@ class _SameCardState extends State<_SameCard> {
   }
 
   @override
-  void didUpdateWidget(covariant _SameCard old) {
+  void didUpdateWidget(covariant SameCard old) {
     super.didUpdateWidget(old);
     if (!_sameReading(widget.reading, old.reading)) _card = null;
   }
