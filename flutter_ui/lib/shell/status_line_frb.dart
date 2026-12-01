@@ -895,6 +895,10 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (notice.done) ...const [
+                  DoneMark(arrives: true),
+                  SizedBox(width: 6),
+                ],
                 Flexible(
                   child: HoverMark(
                     builder: (context, lit) => GestureDetector(
@@ -1214,6 +1218,10 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
         BridgeExportState_Done(:final path) when isReviewExport(path) =>
           const [],
         BridgeExportState_Done(:final path) => [
+            _result(const Padding(
+              padding: EdgeInsetsDirectional.only(end: 6),
+              child: DoneMark(arrives: true),
+            )),
             Flexible(
               child: _result(LumitTooltip(
                 message: l10n.projectShowInFolder,
@@ -1537,7 +1545,7 @@ class _CacheMeterFrbState extends State<CacheMeterFrb> {
             for (final tier in tiers) ...[
               SizedBox(
                   width: 18,
-                  child: HouseProgressBar(fraction: tier.fraction, height: 3)),
+                  child: HouseProgressBar(sheen: false, fraction: tier.fraction, height: 3)),
               const SizedBox(width: 3),
             ],
             if (used > 0) ...[
@@ -1600,7 +1608,7 @@ class _CacheDetailState extends State<_CacheDetail> {
                     child: Text(tier.label,
                         style: t.small.copyWith(color: t.textMuted)),
                   ),
-                  Expanded(child: HouseProgressBar(fraction: tier.fraction)),
+                  Expanded(child: HouseProgressBar(sheen: false, fraction: tier.fraction)),
                   const SizedBox(width: 10),
                   SizedBox(
                     width: 120,

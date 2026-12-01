@@ -169,10 +169,15 @@ class LumitState extends ChangeNotifier {
   void postNotice(String message,
       {bool error = false,
       bool sticky = false,
+      bool done = false,
       String? action,
       VoidCallback? onTap}) {
     final posted = LumitNotice(message,
-        error: error, sticky: sticky, action: action, onTap: onTap);
+        error: error,
+        sticky: sticky,
+        done: done,
+        action: action,
+        onTap: onTap);
     // One that stays until it is dismissed keeps the line from anything
     // quiet, which waits behind it in the list a press on the line shows.
     final kept = notice.value;
@@ -1496,9 +1501,15 @@ class LumitNotice {
   /// next quiet thing said. For the few a person must not miss.
   final bool sticky;
 
+  final bool done;
+
   final VoidCallback? onTap;
 
   final String? action;
   const LumitNotice(this.message,
-      {this.error = false, this.sticky = false, this.action, this.onTap});
+      {this.error = false,
+      this.sticky = false,
+      this.done = false,
+      this.action,
+      this.onTap});
 }

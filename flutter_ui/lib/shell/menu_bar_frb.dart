@@ -209,7 +209,7 @@ List<MenuEntry> userWorkspaceRows(
     if (path == null) return;
     try {
       await File(path).writeAsString(saved.encode());
-      app.postNotice(l10n.workspaceExported(active));
+      app.postNotice(l10n.workspaceExported(active), done: true);
     } catch (_) {
       app.postNotice(l10n.workspaceFileUnwritable, error: true);
     }
@@ -3265,7 +3265,8 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
     } else if (done.kept > 0) {
       app.postNotice(l10n.unpackKept(done.kept), error: true);
     } else {
-      app.postNotice(l10n.unpackedProject(done.written, done.folder));
+      app.postNotice(l10n.unpackedProject(done.written, done.folder),
+          done: true);
     }
   } catch (_) {
     app.postNotice(l10n.couldNotUnpackProject, error: true);

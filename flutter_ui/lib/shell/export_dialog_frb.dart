@@ -2628,7 +2628,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           text = l10n.exportRemoteFetching(percent(done, total));
         case BridgeShareAsking_Done(:final path):
           _waitTimer?.cancel();
-          app.postNotice(l10n.exportRemoteDone(_leaf(path)));
+          app.postNotice(l10n.exportRemoteDone(_leaf(path)), done: true);
           return widget.onClose();
         case BridgeShareAsking_Failed(:final why):
           return failed(switch (why) {

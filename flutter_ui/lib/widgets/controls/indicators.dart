@@ -1,4 +1,5 @@
 
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,170 @@ import '../../theme/materials.dart';
 import '../../theme/theme.dart';
 import 'base.dart';
 import 'motion.dart';
+
+class DoneMark extends StatefulWidget {
+  final bool done;
+  final bool arrives;
+  final double size;
+
+  const DoneMark({
+    super.key,
+    this.done = true,
+    this.arrives = false,
+    this.size = 12,
+  });
+
+  @override
+  State<DoneMark> createState() => _DoneMarkState();
+}
+
+class _DoneMarkState extends State<DoneMark> with TickerProviderStateMixin {
+  AnimationController? _turn;
+  AnimationController? _land;
+  bool _met = false;
+
+  void _play() {
+    final motion = ThemeScope.of(context).motion;
+    if (motion.check.isStill) return;
+    (_land ??= AnimationController(vsync: this))
+      ..duration = motion.pop.duration + motion.check.duration
+      ..forward(from: 0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_met) return;
+    _met = true;
+    if (widget.done && widget.arrives) _play();
+  }
+
+  @override
+  void didUpdateWidget(DoneMark old) {
+    super.didUpdateWidget(old);
+    if (widget.done && !old.done) _play();
+  }
+
+  @override
+  void dispose() {
+    _turn?.dispose();
+    _land?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = ThemeScope.of(context);
+    final t = scope.theme;
+    final motion = scope.motion;
+    if (widget.done || motion.loop.isStill) {
+      _turn?.stop();
+    } else {
+      final turn = _turn ??= AnimationController(vsync: this);
+      if (!turn.isAnimating) {
+        turn
+          ..duration = motion.loop.duration * 0.5
+          ..repeat();
+      }
+    }
+    final pop = motion.pop.duration.inMicroseconds;
+    final all = pop + motion.check.duration.inMicroseconds;
+    return SizedBox.square(
+      dimension: widget.size,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _DonePainter(
+            done: widget.done,
+            turn: _turn,
+            land: _land,
+            popShare: all == 0 ? 0 : pop / all,
+            popCurve: motion.pop.curve,
+            popScale: motion.popScale,
+            checkCurve: motion.check.curve,
+            disc: t.success,
+            tick: t.m.panel,
+            track: t.m.inkAt(0.16),
+            arc: t.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DonePainter extends CustomPainter {
+  final bool done;
+  final Animation<double>? turn;
+  final Animation<double>? land;
+  final double popShare;
+  final Curve popCurve;
+  final double popScale;
+  final Curve checkCurve;
+  final Color disc;
+  final Color tick;
+  final Color track;
+  final Color arc;
+
+  _DonePainter({
+    required this.done,
+    required this.turn,
+    required this.land,
+    required this.popShare,
+    required this.popCurve,
+    required this.popScale,
+    required this.checkCurve,
+    required this.disc,
+    required this.tick,
+    required this.track,
+    required this.arc,
+  }) : super(repaint: Listenable.merge([turn, land]));
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centre = size.center(Offset.zero);
+    final r = size.shortestSide / 2;
+    if (!done) {
+      final pen = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round;
+      final ring = Rect.fromCircle(center: centre, radius: r - 0.75);
+      canvas.drawOval(ring, pen..color = track);
+      canvas.drawArc(
+          ring,
+          -math.pi / 2 + (turn?.value ?? 0) * math.pi * 2,
+          math.pi * 0.6,
+          false,
+          pen..color = arc);
+      return;
+    }
+    final p = land?.value ?? 1;
+    final popped = popShare <= 0 ? 1.0 : (p / popShare).clamp(0.0, 1.0);
+    final grown = popScale + (1 - popScale) * popCurve.transform(popped);
+    canvas.drawCircle(
+        centre,
+        r * grown,
+        Paint()
+          ..color = disc.withValues(
+              alpha: disc.a * Curves.easeOut.transform(popped)));
+    final from = popShare * 0.6;
+    final drawn = from >= 1
+        ? 1.0
+        : checkCurve.transform(((p - from) / (1 - from)).clamp(0.0, 1.0));
+    CheckPainter(tick, drawn: drawn, weight: math.max(1.5, size.width / 8))
+        .paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(_DonePainter old) =>
+      old.done != done ||
+      old.turn != turn ||
+      old.land != land ||
+      old.disc != disc ||
+      old.tick != tick ||
+      old.track != track ||
+      old.arc != arc;
+}
 
 class HouseProgressBar extends StatelessWidget {
   final double fraction;
@@ -21,12 +186,15 @@ class HouseProgressBar extends StatelessWidget {
   /// job that is Lumit Pro's.
   final Gradient? fill;
 
+  final bool sheen;
+
   const HouseProgressBar({
     super.key,
     required this.fraction,
     this.height = 4,
     this.eased = true,
     this.fill,
+    this.sheen = true,
   });
 
   @override
@@ -53,14 +221,82 @@ class HouseProgressBar extends StatelessWidget {
           child: child,
         ),
         child: Container(
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
               color: fill == null ? t.accent : null,
               gradient: fill,
               borderRadius: radius),
+          child: sheen && eased && fraction > 0 && fraction < 1
+              ? _Sheen(colour: t.m.inkAt(0.3))
+              : null,
         ),
       ),
     );
   }
+}
+
+class _Sheen extends StatefulWidget {
+  final Color colour;
+  const _Sheen({required this.colour});
+
+  @override
+  State<_Sheen> createState() => _SheenState();
+}
+
+class _SheenState extends State<_Sheen> with SingleTickerProviderStateMixin {
+  AnimationController? _run;
+
+  @override
+  void dispose() {
+    _run?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final spec = ThemeScope.of(context).motion.loop;
+    if (spec.isStill) {
+      _run?.stop();
+      return const SizedBox.expand();
+    }
+    final run = _run ??= AnimationController(vsync: this);
+    if (!run.isAnimating) {
+      run
+        ..duration = spec.duration
+        ..repeat();
+    }
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        painter: _SheenPainter(run, widget.colour),
+      ),
+    );
+  }
+}
+
+class _SheenPainter extends CustomPainter {
+  final Animation<double> run;
+  final Color colour;
+  _SheenPainter(this.run, this.colour) : super(repaint: run);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final band = math.max(24.0, size.width * 0.35);
+    final at = -band + (size.width + band * 2) * run.value;
+    final box = Rect.fromLTWH(at, 0, band, size.height);
+    canvas.drawRect(
+      box,
+      Paint()
+        ..shader = LinearGradient(colors: [
+          colour.withValues(alpha: 0),
+          colour,
+          colour.withValues(alpha: 0),
+        ]).createShader(box),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SheenPainter old) => old.colour != colour;
 }
 
 /// The live readout a gesture carries with it: a small raised pill of 9px

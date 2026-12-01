@@ -473,7 +473,7 @@ Future<void> saveViewerFrame(
     final png = await image.toByteData(format: dartui.ImageByteFormat.png);
     image.dispose();
     await File(path).writeAsBytes(Uint8List.sublistView(png!));
-    state.postNotice(l10n.viewerFrameSaved);
+    state.postNotice(l10n.viewerFrameSaved, done: true);
   } catch (_) {
     state.postNotice(l10n.viewerFrameNotSaved);
   }

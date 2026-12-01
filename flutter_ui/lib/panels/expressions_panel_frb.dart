@@ -438,7 +438,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
     if (path == null) return;
     try {
       await File(path).writeAsString(ui.workspace.encodeExpressions());
-      app.postNotice(l10n.expressionsExported);
+      app.postNotice(l10n.expressionsExported, done: true);
     } catch (_) {
       app.postNotice(l10n.workspaceFileUnwritable, error: true);
     }

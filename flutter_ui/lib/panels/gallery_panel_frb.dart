@@ -176,7 +176,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       app.postNotice(l10n.galleryExportFailed, error: true);
       return;
     }
-    app.postNotice(l10n.galleryStillExported);
+    app.postNotice(l10n.galleryStillExported, done: true);
   }
 
   Future<void> _exportLut(BridgeStill still) async {
@@ -195,7 +195,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       app.postNotice(l10n.gradeLutFailed, error: true);
       return;
     }
-    app.postNotice(l10n.gradeLutExported);
+    app.postNotice(l10n.gradeLutExported, done: true);
   }
 
   bool _onKey(KeyEvent e) {
