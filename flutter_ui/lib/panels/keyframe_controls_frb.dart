@@ -30,7 +30,6 @@
 // value cost two.
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show HardwareKeyboard;
@@ -47,7 +46,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'fx_section.dart' show FxQuiet, fxStopwatchColumn;
+import 'fx_section.dart' show FxQuiet, FxRowHover, fxStopwatchColumn;
 import 'graph_maths.dart' show keyframeAmong, keysWithKeyOnCurve, rowKeysOf;
 
 /// The zone value [editPickedKeys] sets: the picked keys' indices, and
@@ -163,23 +162,23 @@ BridgeSideInterp _scaledSide(BridgeSideInterp side, double k) => switch (side) {
       _ => side,
     };
 
-Widget keyMark(LumitTheme t, {required bool on}) => SizedBox.square(
-      dimension: iconSize,
-      child: Center(
-        child: Transform.rotate(
-          angle: math.pi / 4,
-          child: Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: on ? t.animated : null,
-              border: on ? null : Border.all(color: t.textDisabled),
-              borderRadius: BorderRadius.circular(t.m.keyCorner),
-            ),
-          ),
-        ),
-      ),
-    );
+Widget keyMark(LumitTheme t, {required bool on}) => Builder(builder: (context) {
+      if (on) {
+        return LumitIcon(LumitIcons.stopwatch,
+            size: iconSize, colour: t.animated);
+      }
+      final over =
+          context.dependOnInheritedWidgetOfExactType<FxRowHover>()?.over;
+      if (over == null) {
+        return LumitIcon(LumitIcons.stopwatch,
+            size: iconSize, colour: t.textMuted);
+      }
+      return ValueListenableBuilder<bool>(
+        valueListenable: over,
+        builder: (context, lit, _) => LumitIcon(LumitIcons.stopwatch,
+            size: iconSize, colour: lit ? t.textSecondary : t.textMuted),
+      );
+    });
 
 /// A property's name as a **flat sheet** writes it (§3.2 of
 /// `docs/impl/timeline-interaction.md`): the group it came out of, muted, a
