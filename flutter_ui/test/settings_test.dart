@@ -270,13 +270,26 @@ void main() {
     expect(desk.interface.toolBarPosition, ToolBarPosition.left);
     expect(desk.interface.iconSet, IconSet.engraved);
     expect(desk.interface.viewerBars, ViewerBars.deck);
-    final studio = Workspace()
+    expect(desk.interface.timelineMinimap, isFalse);
+    final lantern = Workspace()
       ..applyJson({
         ...j,
-        'interface': {'tool_bar_position': 'auto', 'icon_set': 'styleChoice'},
+        'interface': {
+          'tool_bar_position': 'auto',
+          'icon_set': 'styleChoice',
+          'viewer_bars': 'auto',
+        },
       });
-    expect(studio.interface.toolBarPosition, ToolBarPosition.top);
-    expect(studio.interface.iconSet, IconSet.regular);
+    expect(lantern.interface.toolBarPosition, ToolBarPosition.top);
+    expect(lantern.interface.iconSet, IconSet.regular);
+    expect(lantern.interface.viewerBars, ViewerBars.deck);
+    expect(lantern.interface.timelineMinimap, isTrue);
+    final studio = Workspace()
+      ..applyJson({...j, 'theme_shape': 'studio', 'interface': <String, dynamic>{}});
+    expect(studio.interface.viewerBars, ViewerBars.split);
+    expect(studio.interface.timelineMinimap, isFalse);
+    expect(Workspace().interface.viewerBars, ViewerBars.split);
+    expect(Workspace().interface.timelineMinimap, isFalse);
   });
 
   /// **The autosave cadence is settings, not project data** (docs/10

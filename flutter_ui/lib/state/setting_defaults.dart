@@ -48,6 +48,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-align-first': i.alignToFirstPicked,
     'settings-themed-surround': w.themedViewerSurround,
     'settings-viewer-bars': i.viewerBars,
+    'settings-timeline-minimap': i.timelineMinimap,
     'settings-tool-bar-position': i.toolBarPosition,
     'settings-tool-options-beside': i.toolOptionsBeside,
     'settings-range-sliders': i.rangeSliders,

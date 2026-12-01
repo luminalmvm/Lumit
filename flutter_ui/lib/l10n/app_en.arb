@@ -2903,7 +2903,7 @@
   },
   "styleChoice": "Style's choice",
   "@styleChoice": {
-    "description": "Settings window, Appearance: the option in the Viewer bars, Label case and Room dropdowns that leaves the choice to the chosen interface style."
+    "description": "Settings window, Appearance: the option in the Label case dropdown that leaves the choice to the chosen interface style."
   },
   "settingsLabelCase": "Label case",
   "@settingsLabelCase": {
@@ -13846,7 +13846,7 @@
   },
   "viewerBarsSplit": "Split, top and bottom",
   "@viewerBarsSplit": {
-    "description": "Settings window, Appearance: one of the three arrangements of the Viewer's chrome, and the default. The magnification, quality and colour pickers sit in a strip above the picture; everything else in the bar below it."
+    "description": "Settings window, Appearance: one of the arrangements of the Viewer's chrome, and the default. The magnification, quality and colour pickers sit in a strip above the picture; everything else in the bar below it."
   },
   "viewerBarsTop": "One bar, at the top",
   "@viewerBarsTop": {
@@ -19315,7 +19315,7 @@
   },
   "settingsTimelineMinimap": "Minimap under the lanes",
   "@settingsTimelineMinimap": {
-    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether a thin strip under the Timeline's lanes draws every layer's bar in miniature, with the part in view as a window that drags to scroll. On by default in the Lantern style, off in the others."
+    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether a thin strip under the Timeline's lanes draws every layer's bar in miniature, with the part in view as a window that drags to scroll. Off by default."
   },
   "settingsGroupNodeGraphs": "Node graphs",
   "@settingsGroupNodeGraphs": {

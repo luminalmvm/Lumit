@@ -9,7 +9,7 @@
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/icons/icon_style.dart' show IconSet;
 import 'package:lumit_flutter/theme/theme.dart'
-    show LabelCase, ThemeShape, WireStyle;
+    show LabelCase, WireStyle;
 
 /// Which of the two playback behaviours the Viewer uses (docs/13 §B5).
 ///
@@ -214,10 +214,6 @@ BridgeCacheLocation cacheLocationFromName(String name) =>
 /// the bar below it. The other two gather the lot into one strip, for anyone
 /// who would rather spend 22 pixels once than twice.
 enum ViewerBars {
-  /// The style's own arrangement: split under Studio, the deck under
-  /// Lantern. What a fresh install has.
-  auto,
-
   split,
 
   top,
@@ -559,9 +555,7 @@ class InterfaceSettings {
   bool projectThumbnails;
 
   /// Whether the minimap of the bars is drawn under the Timeline's lanes.
-  ///
-  /// Null follows the style: Lantern draws it, Studio does not.
-  bool? timelineMinimap;
+  bool timelineMinimap;
 
   /// Whether rows are drawn a pixel or two tighter than the approved mockups
   /// render them (`DensityTokens` in `theme/theme.dart`).
@@ -581,14 +575,6 @@ class InterfaceSettings {
   /// everything into one strip at whichever end is asked for — the same
   /// controls in the same order, on one row instead of two.
   ViewerBars viewerBars;
-
-  /// The arrangement in force under `shape`: the style's own while the
-  /// setting is the style's choice, the person's pick otherwise.
-  ViewerBars viewerBarsFor(ThemeShape shape) => switch (viewerBars) {
-        ViewerBars.auto =>
-          shape == ThemeShape.studio ? ViewerBars.split : ViewerBars.deck,
-        final bars => bars,
-      };
 
   /// Where the toolbar stands. [ToolBarPosition.top] by default, which is the
   /// strip every shape has always drawn; Left is the rail for anyone with
@@ -701,9 +687,9 @@ class InterfaceSettings {
     this.layerNamesOnBars = false,
     this.markerLines = true,
     this.projectThumbnails = false,
-    this.timelineMinimap,
+    this.timelineMinimap = false,
     this.compact = false,
-    this.viewerBars = ViewerBars.auto,
+    this.viewerBars = ViewerBars.split,
     this.toolBarPosition = ToolBarPosition.top,
     this.toolOptionsBeside = false,
     this.rangeSliders = true,
@@ -912,7 +898,7 @@ class InterfaceSettings {
         // Absent means off: the glyph is what every file written before this
         // field existed was drawing.
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,
-        timelineMinimap: j['timeline_minimap'] as bool?,
+        timelineMinimap: j['timeline_minimap'] as bool? ?? false,
         // Absent means off, which is the roomy default — and every settings
         // file written before this field existed was written by a build that
         // drew the tight rows. Those users get the extra pixel or two back,
@@ -926,7 +912,7 @@ class InterfaceSettings {
         // the split the drawing draws.
         viewerBars: ViewerBars.values.firstWhere(
           (b) => b.name == j['viewer_bars'],
-          orElse: () => ViewerBars.auto,
+          orElse: () => ViewerBars.split,
         ),
         // By name, for the same reason. An unknown name, or a file written
         // before the toolbar could move, is the strip at the top.

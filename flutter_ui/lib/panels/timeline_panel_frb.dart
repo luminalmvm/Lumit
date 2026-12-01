@@ -6096,8 +6096,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             onOpen: () => _openAudioWorkspace(ui),
             onMenu: (at) => _soundMixMenu(ui, comp, at),
           ),
-        if (ui.workspace.interface.timelineMinimap ??
-            t.shape == ThemeShape.lantern)
+        if (ui.workspace.interface.timelineMinimap)
           TimelineNavigator(
             trailing: scrollGutterWidth,
             pad: _axisPad,

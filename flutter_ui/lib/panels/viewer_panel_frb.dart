@@ -761,7 +761,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     _zoomFlight = scope.motion.zoom;
     final round = t.tokens.roomed;
 
-    final arrangement = ui.workspace.interface.viewerBarsFor(t.shape);
+    final arrangement = ui.workspace.interface.viewerBars;
     final split = arrangement == ViewerBars.split;
     final deck = arrangement == ViewerBars.deck;
 

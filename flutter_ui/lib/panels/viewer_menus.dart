@@ -274,7 +274,6 @@ List<Widget> viewerSpeedRows(LumitUiState ui, VoidCallback close) => [
 
 List<Widget> viewerBarRows(LumitUiState ui, VoidCallback close) => [
       for (final (bars, text) in [
-        (ViewerBars.auto, l10n.styleChoice),
         (ViewerBars.split, l10n.viewerBarsSplit),
         (ViewerBars.top, l10n.viewerBarsTop),
         (ViewerBars.bottom, l10n.viewerBarsBottom),

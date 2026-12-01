@@ -1893,7 +1893,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               value: settings.viewerBars,
               options: ViewerBars.values,
               label: (bars) => switch (bars) {
-                ViewerBars.auto => l10n.styleChoice,
                 ViewerBars.split => l10n.viewerBarsSplit,
                 ViewerBars.top => l10n.viewerBarsTop,
                 ViewerBars.bottom => l10n.viewerBarsBottom,
@@ -2026,21 +2025,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.markerLines = on;
             ui.workspace.settingsChanged();
           }),
-          // Unset, it follows the style: on in Lantern, off in the others.
           _flag(t, 'settings-timeline-minimap', l10n.settingsTimelineMinimap,
-              value: settings.timelineMinimap ?? t.shape == ThemeShape.lantern,
-              set: (on) {
+              value: settings.timelineMinimap, set: (on) {
             settings.timelineMinimap = on;
             ui.workspace.settingsChanged();
-          },
-              setting: _noted(SettingState(
-                  changed: (settings.timelineMinimap ??
-                          t.shape == ThemeShape.lantern) !=
-                      (t.shape == ThemeShape.lantern),
-                  reset: () => setState(() {
-                        settings.timelineMinimap = null;
-                        ui.workspace.settingsChanged();
-                      })))),
+          }),
           _row(
             t,
             l10n.settingsWireStyle,

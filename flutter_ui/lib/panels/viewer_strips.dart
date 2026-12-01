@@ -137,7 +137,7 @@ BorderRadius viewerPaneCorners(BuildContext context, LumitTheme t) {
           .watch<LumitUiState?>()
           ?.workspace
           .interface
-          .viewerBarsFor(t.shape) ??
+          .viewerBars ??
       ViewerBars.deck;
   // A strip's corner is the action radius, which a capsule holds to half its
   // own height.

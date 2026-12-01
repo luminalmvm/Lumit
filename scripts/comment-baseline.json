@@ -1997,7 +1997,7 @@
   "flutter_ui/lib/shell/script_dialog_frb.dart": 15,
   "flutter_ui/lib/shell/settings_account.dart": 55,
   "flutter_ui/lib/shell/settings_rows.dart": 47,
-  "flutter_ui/lib/shell/settings_window_frb.dart": 557,
+  "flutter_ui/lib/shell/settings_window_frb.dart": 556,
   "flutter_ui/lib/shell/share_dialog_frb.dart": 314,
   "flutter_ui/lib/shell/sign_in_window.dart": 40,
   "flutter_ui/lib/shell/speech_install_dialog_frb.dart": 16,
@@ -2097,7 +2097,7 @@
   "flutter_ui/lib/state/reviews.dart": 245,
   "flutter_ui/lib/state/secret_store.dart": 20,
   "flutter_ui/lib/state/setting_defaults.dart": 8,
-  "flutter_ui/lib/state/settings.dart": 401,
+  "flutter_ui/lib/state/settings.dart": 395,
   "flutter_ui/lib/state/share.dart": 145,
   "flutter_ui/lib/state/stabilise_progress.dart": 35,
   "flutter_ui/lib/state/template_controls.dart": 26,
@@ -2371,7 +2371,7 @@
   "flutter_ui/tool/shots/shots_modes.dart": 14,
   "flutter_ui/tool/shots/shots_retakes.dart": 39,
   "flutter_ui/tool/shots/shots_round_v2.dart": 37,
-  "flutter_ui/tool/shots/shots_styles.dart": 29,
+  "flutter_ui/tool/shots/shots_styles.dart": 28,
   "flutter_ui/tool/shots/shots_twitter.dart": 39,
   "flutter_ui/tool/shots/shots_welcome.dart": 13
 }

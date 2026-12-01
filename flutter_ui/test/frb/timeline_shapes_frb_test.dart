@@ -59,15 +59,16 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('Lantern draws a minimap that scrolls the lanes',
-        (tester) async {
+    testWidgets('the minimap, when on, scrolls the lanes', (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
       p.uiState.model.refresh();
-      await mount(tester, p, ThemeShape.studio);
+      await mount(tester, p, ThemeShape.lantern);
       expect(find.byKey(const ValueKey('tl-minimap')), findsNothing,
-          reason: 'Studio has no minimap');
+          reason: 'off by default');
 
+      p.uiState.workspace.interface.timelineMinimap = true;
+      p.uiState.workspace.settingsChanged();
       await mount(tester, p, ThemeShape.lantern);
       final minimap = find.byKey(const ValueKey('tl-minimap'));
       expect(minimap, findsOneWidget);

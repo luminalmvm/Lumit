@@ -132,14 +132,16 @@ Future<void> main() async {
 
   Future<void> look(ThemeShape shape, LumitColorScheme scheme,
       {ToolBarPosition toolBar = ToolBarPosition.top,
-      ViewerBars bars = ViewerBars.auto,
+      ViewerBars? bars,
       LanternRoom room = LanternRoom.auto}) async {
     ui.workspace.setShape(shape);
     ui.workspace.setScheme(scheme);
     ui.workspace.interface
       ..room = room
       ..toolBarPosition = toolBar
-      ..viewerBars = bars;
+      ..viewerBars = bars ??
+          (shape == ThemeShape.lantern ? ViewerBars.deck : ViewerBars.split)
+      ..timelineMinimap = shape == ThemeShape.lantern;
     ui.workspace.recompose();
     ui.workspace.settingsChanged();
     await pause(3);

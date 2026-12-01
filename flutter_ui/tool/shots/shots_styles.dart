@@ -41,10 +41,9 @@ class _Look {
     this.shape,
     this.scheme, {
     this.room = LanternRoom.auto,
-    // The style's own choice unless a look says otherwise, which is what a
-    // fresh install shows.
+    // What someone on the style has unless a look says otherwise.
     this.toolBar = ToolBarPosition.top,
-    this.bars = ViewerBars.auto,
+    this.bars,
   });
 
   final String name;
@@ -52,7 +51,7 @@ class _Look {
   final LumitColorScheme scheme;
   final LanternRoom room;
   final ToolBarPosition toolBar;
-  final ViewerBars bars;
+  final ViewerBars? bars;
 }
 
 const _looks = [
@@ -68,7 +67,7 @@ const _looks = [
   _Look('lantern-dark-day', ThemeShape.lantern, LumitColorScheme.dark),
   _Look('lantern-neon-dark-day', ThemeShape.lantern,
       LumitColorScheme.neonDark),
-  // A light scheme: the style's choice stands it in the night room.
+  // A light scheme: the theme's own room is the day room.
   _Look('lantern-tavern-light', ThemeShape.lantern,
       LumitColorScheme.tavernLight),
   _Look('lantern-gilt-dark-day', ThemeShape.lantern,
@@ -189,7 +188,9 @@ Future<void> main() async {
     ui.workspace.interface
       ..room = look.room
       ..toolBarPosition = look.toolBar
-      ..viewerBars = look.bars;
+      ..viewerBars = look.bars ??
+          (look.shape == ThemeShape.lantern ? ViewerBars.deck : ViewerBars.split)
+      ..timelineMinimap = look.shape == ThemeShape.lantern;
     ui.workspace.recompose();
     ui.workspace.settingsChanged();
     await pause(3);
