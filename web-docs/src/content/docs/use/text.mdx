@@ -183,14 +183,16 @@ With the stopwatch on, typing in the **Text** row or in the Viewer at another ti
 key there, and the other keys keep their words. The row shows the words at the playhead.
 The arrows beside the stopwatch go to the previous and next key, and the middle one adds
 or removes a key at the playhead. Turning the stopwatch off removes the keys and keeps the
-words shown at the playhead.
+words shown at the playhead, in the same place.
 
 A key made by typing is a **Hold** key: the words switch at the key and stay until the
 next one. Right-click a key and choose **Linear** or **Easy ease** to fade the words into
 the next key's words instead. The two words are set and drawn separately, each with the
 layer's box, **Shrink to fit**, path and [animators](#animators), and are mixed by their
 opacity across the span. The key's curve sets the timing of the fade. Each span has its own
-choice, so one layer can switch between two words and fade into a third.
+choice, so one layer can switch between two words and fade into a third. Centred or
+right-aligned text with no box keeps that side where the words typed before they were keyed
+put it, and both words of a fade line up on it.
 
 Everything that reads a layer's words reads the words shown at that moment. During a fade
 that is the word with more than half of the opacity. Convert to shapes, Measure and Text to
