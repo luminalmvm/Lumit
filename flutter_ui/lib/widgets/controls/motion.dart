@@ -700,9 +700,15 @@ class _GhostState extends State<_Ghost> with SingleTickerProviderStateMixin {
 
 class SlideTray extends StatefulWidget {
   final Decoration chip;
+  final bool shown;
   final Widget child;
 
-  const SlideTray({super.key, required this.chip, required this.child});
+  const SlideTray({
+    super.key,
+    required this.chip,
+    this.shown = true,
+    required this.child,
+  });
 
   static bool around(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_SlideScope>() != null;
@@ -775,7 +781,7 @@ class _SlideTrayState extends State<SlideTray>
     return _SlideScope(
       tray: this,
       child: CustomPaint(
-        painter: _SlidePainter(this, widget.chip),
+        painter: _SlidePainter(this, widget.chip, widget.shown),
         child: widget.child,
       ),
     );
@@ -785,20 +791,22 @@ class _SlideTrayState extends State<SlideTray>
 class _SlidePainter extends CustomPainter {
   final _SlideTrayState tray;
   final Decoration chip;
+  final bool shown;
 
-  _SlidePainter(this.tray, this.chip) : super(repaint: tray._turn);
+  _SlidePainter(this.tray, this.chip, this.shown) : super(repaint: tray._turn);
 
   @override
   void paint(Canvas canvas, Size size) {
     final at = tray._place();
-    if (at == null) return;
+    if (at == null || !shown) return;
     final painter = chip.createBoxPainter();
     painter.paint(canvas, at.topLeft, ImageConfiguration(size: at.size));
     painter.dispose();
   }
 
   @override
-  bool shouldRepaint(_SlidePainter old) => old.chip != chip;
+  bool shouldRepaint(_SlidePainter old) =>
+      old.chip != chip || old.shown != shown;
 }
 
 class SlideTarget extends SingleChildRenderObjectWidget {
@@ -921,6 +929,10 @@ class _GlyphSwapState extends State<GlyphSwap>
   }
 }
 
+bool loops(BuildContext context) =>
+    !ThemeScope.of(context).motion.loop.isStill &&
+    !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+
 class Shimmer extends StatefulWidget {
   final bool on;
   final Color base;
@@ -951,8 +963,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final spec = ThemeScope.of(context).motion.loop;
-    final runs = widget.on && !spec.isStill;
-    if (!runs) {
+    if (!widget.on || !loops(context)) {
       _run?.stop();
       return widget.child;
     }

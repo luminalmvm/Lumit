@@ -2124,7 +2124,7 @@ class _TabStripState extends State<_TabStrip> {
               caps = _fit(t, ambient, box.maxWidth - _tabMarkWidth, scaler).$1;
             }
             _cut = cut;
-            final strip = Row(
+            final row = Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final i in widget.shown)
@@ -2138,6 +2138,21 @@ class _TabStripState extends State<_TabStrip> {
                     onPressed: () => _front(i),
                   ),
               ],
+            );
+            final strip = DockPaneFocus(
+              pane: active.id,
+              builder: (context, focused) {
+                final chip = _tabMark(context, t, active.id, focused);
+                return ListenableBuilder(
+                  listenable: widget.drag,
+                  child: row,
+                  builder: (context, row) => SlideTray(
+                    chip: chip,
+                    shown: widget.drag.dragged != active.id,
+                    child: row!,
+                  ),
+                );
+              },
             );
             return SizedBox(
               width: double.infinity,
@@ -2369,20 +2384,29 @@ class DockTabMark extends StatelessWidget {
   final bool quiet;
   const DockTabMark({super.key, this.pane, this.quiet = false});
 
+  static BoxDecoration line(Materials m, bool focused) => BoxDecoration(
+        color: focused ? m.accentLine : m.inkAt(0.42),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(1.5)),
+      );
+
   @override
   Widget build(BuildContext context) => DockPaneFocus(
         pane: pane,
-        builder: (context, focused) {
-          final m = ThemeScope.of(context).theme.m;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: focused && !quiet ? m.accentLine : m.inkAt(0.42),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(1.5)),
-            ),
-          );
-        },
+        builder: (context, focused) => DecoratedBox(
+          decoration:
+              line(ThemeScope.of(context).theme.m, focused && !quiet),
+        ),
       );
+}
+
+Decoration _tabMark(
+    BuildContext context, LumitTheme t, PaneId pane, bool focused) {
+  final m = t.m;
+  return m.currentMark == CurrentMark.chip
+      ? m.raisedBox(context, const {},
+          style: partStyle(context, t, 'tab',
+              inside: pane.panel.name, states: const {'on'}))
+      : DockTabMark.line(m, focused);
 }
 
 class _TabFace extends StatelessWidget {
@@ -2408,9 +2432,14 @@ class _TabFace extends StatelessWidget {
     final dressed = partStyle(context, t, 'tab',
         inside: pane.panel.name,
         states: {if (active) 'on', if (hover) 'hover'});
+    final slides = SlideTray.around(context);
     final box = chip && active
-        ? m.raisedBox(context, {if (hover) WidgetState.hovered},
-            style: dressed)
+        ? slides
+            ? BoxDecoration(
+                color: m.inkAt(0),
+                borderRadius: BorderRadius.circular(m.rAction))
+            : m.raisedBox(context, {if (hover) WidgetState.hovered},
+                style: dressed)
         : dress(
             BoxDecoration(
               color: hover && !active ? m.wash : m.inkAt(0),
@@ -2419,21 +2448,28 @@ class _TabFace extends StatelessWidget {
             dressed,
           );
     final air = max(t.tokens.pillInset, (t.density.headerStrip - 24) / 2);
+    final margin = chip
+        ? EdgeInsets.symmetric(horizontal: t.tokens.pillInset, vertical: air)
+        : const EdgeInsets.symmetric(horizontal: 2, vertical: 3);
     final face = TweenAnimationBuilder<Decoration>(
       tween: DecorationTween(end: box),
       duration: step.duration,
       curve: step.curve,
       child: child,
-      builder: (context, decoration, label) => Container(
-        key: ValueKey<String>('dock-tab-fill-${pane.panel.name}'),
-        margin: chip
-            ? EdgeInsets.symmetric(
-                horizontal: t.tokens.pillInset, vertical: air)
-            : const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 9),
-        decoration: decoration,
-        child: Center(widthFactor: 1, child: label),
-      ),
+      builder: (context, decoration, label) {
+        final fill = Container(
+          key: ValueKey<String>('dock-tab-fill-${pane.panel.name}'),
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: decoration,
+          child: Center(widthFactor: 1, child: label),
+        );
+        return Padding(
+          padding: margin,
+          child: slides && chip
+              ? SlideTarget(active: active, child: fill)
+              : fill,
+        );
+      },
     );
     if (chip || !active) return face;
     return Stack(
@@ -2444,7 +2480,9 @@ class _TabFace extends StatelessWidget {
           end: 11,
           bottom: 0,
           height: 1.5,
-          child: DockTabMark(pane: pane),
+          child: slides
+              ? const SlideTarget(active: true)
+              : DockTabMark(pane: pane),
         ),
       ],
     );
