@@ -2919,15 +2919,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         palette: t.curve,
                         comp: Provider.of<LumitUiState>(context, listen: false)
                             .model,
-                        grid: t.hairline,
-                        // The axis numbers are numbers, so they are set in the
-                        // mono face at 9, the smallest type the editor uses.
-                        // Hanken at 10 read as body text ruling the graph.
-                        label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
+                        grid: t.m.line,
+                        zero: t.m.lineStrong,
+                        label:
+                            t.mono.copyWith(fontSize: 9, color: t.textDisabled),
                         viewportLeft: _viewportLeft,
                         scroll: widget.hScroll,
                         viewportWidth: _viewportWidth(constraints.maxWidth),
-                        gutterFill: t.surface0.withValues(alpha: 0.85),
+                        gutterFill: t.m.sunk.withValues(alpha: 0.85),
                         vegas: widget.vegas,
                         lit: _litCurve,
                         unit: _axisUnit,
@@ -2978,9 +2977,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         key: const ValueKey<String>('graph-gutter'),
                         painter: _GutterPainter(
                           range: range,
-                          label:
-                              t.mono.copyWith(fontSize: 9, color: t.textMuted),
-                          fill: t.surface0.withValues(alpha: 0.85),
+                          label: t.mono
+                              .copyWith(fontSize: 9, color: t.textDisabled),
+                          fill: t.m.sunk.withValues(alpha: 0.85),
                           unit: _axisUnit,
                         ),
                       ),
@@ -3224,7 +3223,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             decoration: BoxDecoration(
-              color: t.surface4,
+              color: t.m.raised,
               borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
             child: Text(
@@ -3339,7 +3338,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         top: 0,
         bottom: 0,
         width: 1,
-        child: IgnorePointer(child: ColoredBox(color: t.accent)),
+        child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
       ),
     ];
   }
@@ -3617,9 +3616,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         // selection speaks in. Not the accent: its jobs are
                         // the playhead, the one filled button and the active
                         // tab tick, and nothing else.
-                        colour: chosen
-                            ? t.textPrimary
-                            : t.curve[channel.colourIndex % t.curve.length],
+                        colour: chosen ? t.textPrimary : t.animated,
                         speedDot: widget.lens != GraphLens.value,
                       ),
                     ),
@@ -3788,6 +3785,7 @@ class _GraphPainter extends CustomPainter {
 
   final List<Color> palette;
   final Color grid;
+  final Color zero;
   final TextStyle label;
   final CompModel comp;
 
@@ -3839,6 +3837,7 @@ class _GraphPainter extends CustomPainter {
     required this.range,
     required this.palette,
     required this.grid,
+    required this.zero,
     required this.label,
     required this.comp,
     required this.viewportLeft,
@@ -3887,7 +3886,7 @@ class _GraphPainter extends CustomPainter {
         ..color = lit == null || lit == channel.id
             ? colour
             : colour.withValues(alpha: 0.35)
-        ..strokeWidth = lit == channel.id ? 2.2 : 1.4
+        ..strokeWidth = lit == channel.id ? 2 : 1.5
         ..style = PaintingStyle.stroke;
 
       if (channel.scalar is! BridgeScalar_Expression) {
@@ -4048,6 +4047,15 @@ class _GraphPainter extends CustomPainter {
       final y = _yOf(v, range, size);
       canvas.drawLine(Offset(left, y), Offset(right, y), major);
     }
+    if (lo < 0 && hi > 0) {
+      final y = _yOf(0, range, size);
+      canvas.drawLine(
+          Offset(left, y),
+          Offset(right, y),
+          Paint()
+            ..color = zero
+            ..strokeWidth = 1);
+    }
 
     final perFrame = axis.xOf(1) - axis.xOf(0);
     if (perFrame <= 0) return;
@@ -4178,7 +4186,7 @@ class _HandlesPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = colour.withValues(alpha: 0.8)
+      ..color = colour.withValues(alpha: 0.5)
       ..strokeWidth = 1;
     final widget = state.widget;
     for (final channel in state._channels) {

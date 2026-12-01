@@ -5532,7 +5532,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               Positioned(
                 top: t.density.navigatorBand + t.density.ruler,
                 right: 0,
-                width: scrollGutterWidth + 1,
+                width: scrollGutterWidth,
                 bottom: 0,
                 child: IgnorePointer(
                   child: AnimatedBuilder(
