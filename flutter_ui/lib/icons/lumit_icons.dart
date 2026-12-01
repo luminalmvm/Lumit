@@ -247,14 +247,12 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10"/></svg>';
   static const String snap =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13V8a4 4 0 0 1 8 0v5"/><path d="M2.5 10.5h3M10.5 10.5h3"/></svg>';
-  /// An hourglass: how long a layer took to draw. Not a stopwatch, which is the mark that starts a property animating a few rows above it.
   static const String renderTime =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5h8M4 13.5h8"/><path d="M5 2.5V5l3 3 3-3V2.5M5 13.5V11l3-3 3 3v2.5"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5h7V5L8 8l3.5 3v2.5h-7V11L8 8 4.5 5z"/></svg>';
 
   // --- Keyframes and values ---
-  /// The same watch with a round body and a stem under its crown, for Studio and Lantern.
   static const String stopwatch =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="9" r="5"/><path d="M6.5 1.75h3M8 2v2M8 9V6"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="9.25" r="4.75"/><path d="M6.5 2h3M8 2v2.5M8 9.25V6.5"/></svg>';
   static const String previousKey =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>';
   static const String addKey =
