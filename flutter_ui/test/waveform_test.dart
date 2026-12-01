@@ -12,7 +12,7 @@ import 'package:lumit_flutter/panels/waveform_view.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 
-/// Peaks shaped as the bridge returns them: `bands × buckets` triples.
+/// Peaks shaped as the bridge returns them: `bands Ã— buckets` triples.
 BridgeAudioPeaks peaks({
   required double start,
   required double end,
@@ -42,7 +42,7 @@ void main() {
           startSeconds: 4, endSeconds: 5, pixels: 800)!;
       expect(close.endSeconds - close.startSeconds,
           lessThan(wide.endSeconds - wide.startSeconds));
-      // Roughly a bucket per pixel either way — the detail comes from the
+      // Roughly a bucket per pixel either way â€” the detail comes from the
       // window shrinking, which is exactly what the old fixed-bucket lane
       // could not do.
       expect(wide.buckets, greaterThanOrEqualTo(800));
@@ -183,6 +183,74 @@ void main() {
     expect(counts.last, 0);
     expect(rowPaints, 0);
     expect(otherPaints, 0);
+  });
+
+  // A loud pair and a quiet pair alternate every four samples.
+  // Combining two neighbouring columns must preserve the pulse.
+  const detailDuration = 16 / 48000;
+  BridgeAudioPeaks pulses(double a, double b, int n) {
+    final pcm = [for (var i = 0; i < 16; i++) [1.0, -1.0, .01, -.01][i % 4]];
+    final values = <double>[];
+    for (var i = 0; i < n; i++) {
+      final block = pcm.sublist((16 * i / n).floor(), (16 * (i + 1) / n).ceil());
+      final rms = math.sqrt(block.fold(0.0, (p, v) => p + v * v) / block.length);
+      values.addAll([block.reduce(math.min), block.reduce(math.max), rms]);
+    }
+    return peaks(start: a, end: b, bands: 1, values: values);
+  }
+
+  testWidgets('detail changes continuously through an octave in either zoom direction', (tester) async {
+    final cache = CutWaveforms();
+    addTearDown(cache.dispose);
+    var reads = 0;
+    Future<double> height(double samplesPerPixel) async {
+      final scale = samplesPerPixel / 48000, width = detailDuration / scale;
+      cache.want('clip', 'source', CutWaveView(0, detailDuration, scale, detailDuration),
+          (a, b, n) async { reads++; return pulses(a, b, n); });
+      cache.keep({'clip'});
+      await tester.pump();
+      final canvas = _RecordingCanvas();
+      cache.paint(canvas, 'clip', Rect.fromLTWH(0, 0, width, 40), 0, width,
+          scale, 0, 0, const Color(0xffffffff));
+      final outline = canvas.solidPaths.first;
+      expect(outline.contains(const Offset(.06, -.96)), isTrue);
+      var inside = 0;
+      for (var i = 0; i < 1000; i++) {
+        if (outline.contains(Offset(.19, -(i + .5) / 1000))) inside++;
+      }
+      return inside / 1000;
+    }
+    const steps = [2.0, 2.4, 2.8, 3.3, 3.99, 4.0, 4.01];
+    final forward = [for (final s in steps) await height(s)];
+    expect(forward.first, closeTo(.316, .002));
+    for (var i = 1; i <= 4; i++) {
+      expect(forward[i] - forward[i - 1], greaterThan(.05));
+    }
+    expect(forward[4], closeTo(forward[5], .002));
+    expect(forward.last, closeTo(1, .002));
+    expect([for (final s in steps.reversed) await height(s)], forward.reversed.toList());
+    expect(reads, 2);
+  });
+
+  testWidgets('the sample line thins into the peak envelope through its first zoom octave', (tester) async {
+    final cache = CutWaveforms();
+    addTearDown(cache.dispose);
+    Future<double> lineAlpha(double spp) async {
+      final scale = spp / 48000, width = detailDuration / scale;
+      cache.want('clip', 'source', CutWaveView(0, detailDuration, scale, detailDuration),
+          (a, b, n) async => pulses(a, b, n));
+      cache.keep({'clip'});
+      await tester.pump();
+      final canvas = _RecordingCanvas();
+      cache.paint(canvas, 'clip', Rect.fromLTWH(0, 0, width, 40), 0, width,
+          scale, 0, 0, const Color(0xffffffff));
+      return canvas.lineAlpha;
+    }
+    expect(await lineAlpha(.95), 1);
+    expect(await lineAlpha(math.sqrt2), closeTo(.5, .01));
+    expect(await lineAlpha(1.99), lessThan(.001));
+    expect(await lineAlpha(2.01), 0);
+    expect(await lineAlpha(math.sqrt2), closeTo(.5, .01));
   });
 
   testWidgets('idle Cut analysis covers the whole long clip once and pauses during playback', (tester) async {
@@ -513,8 +581,8 @@ void main() {
     });
 
     /// The lane is the widest thing on the table and the Audio workspace opens
-    /// ten of them. A line at a time was a draw call a column a band —
-    /// tens of thousands a frame — so a band goes down in one call now, and
+    /// ten of them. A line at a time was a draw call a column a band â€”
+    /// tens of thousands a frame â€” so a band goes down in one call now, and
     /// the wave it draws is the wave it always drew.
     test('a band is drawn in one call, however many columns it has', () {
       final canvas = _RecordingCanvas();
@@ -578,6 +646,7 @@ class _Stroke {
 class _RecordingCanvas implements Canvas {
   final List<_Stroke> lines = [];
   final List<Path> growingPaths = [];
+  final List<Path> solidPaths = [];
 
   @override
   Rect getLocalClipBounds() => Rect.largest;
@@ -585,11 +654,13 @@ class _RecordingCanvas implements Canvas {
   Float32List? lastPoints;
   int calls = 0;
   int paths = 0;
+  double lineAlpha = 0;
 
   @override
   void drawPath(Path path, Paint paint) {
     paths++;
-    if (paint.shader != null) growingPaths.add(path);
+    if (paint.style == PaintingStyle.stroke) lineAlpha = paint.color.a;
+    (paint.shader != null ? growingPaths : solidPaths).add(path);
   }
 
   @override
