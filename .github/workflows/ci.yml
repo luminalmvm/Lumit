@@ -1008,7 +1008,7 @@ jobs:
         with:
           toolchain: stable
           components: llvm-tools-preview
-      - uses: taiki-e/install-action@5f8ff1a44efd92cf3d48505f1adfee33393eb853 # main
+      - uses: taiki-e/install-action@295d88030ae6db2cecc84c5a5940cb3d590099ae # main
         with:
           tool: cargo-llvm-cov
       # No FFmpeg here: none of the crates below reaches lumit-media, so this
