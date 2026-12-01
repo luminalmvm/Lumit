@@ -129,6 +129,27 @@ void main() {
     expect(started, [0, 49]);
   });
 
+  testWidgets('an overview already covers a distant pan while its detail is pending', (tester) async {
+    final cache = CutWaveforms();
+    addTearDown(cache.dispose);
+    final first = CutWaveView(0, .4, .001, 25);
+    Future<BridgeAudioPeaks> read(double a, double b, int n) async =>
+        peaks(start: a, end: b, bands: 1, values: loud(n));
+    cache.want('audio', 'source', first, read, warmOverview: true);
+    cache.keep({'audio'});
+    await tester.pump();
+    final far = CutWaveView(19, 19.4, .001, 25);
+    final detail = Completer<BridgeAudioPeaks>();
+    cache.want('audio', 'source', far, (a, b, n) => detail.future, warmOverview: true);
+    cache.keep({'audio'});
+    final canvas = _RecordingCanvas();
+    cache.paint(canvas, 'audio', const Rect.fromLTWH(0, 0, 25000, 50),
+        19000, 19400, .001, 0, 0, const Color(0xffffffff));
+    expect(canvas.paths, greaterThan(0));
+    detail.complete(await read(19, 19.4, 256));
+    await tester.pump();
+  });
+
   group('what a lane draws', () {
     /// A canvas that records the strokes rather than rasterising them: what a
     /// waveform *is* is a column of lines per bucket, so counting those says

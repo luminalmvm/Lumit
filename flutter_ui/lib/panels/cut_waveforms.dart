@@ -5,6 +5,8 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
+import 'waveform_frb.dart' show waveMixRetry;
+
 const _columns = 256;
 const _rate = 48000.0;
 
@@ -115,6 +117,7 @@ class CutWaveTile {
 class _ClipTiles {
   final Object content;
   final ready = <WaveTileKey, CutWaveTile>{};
+  final overview = <WaveTileKey>{};
   _ClipTiles(this.content);
 }
 
@@ -125,6 +128,8 @@ class CutWaveforms extends ChangeNotifier {
   final _clips = <String, _ClipTiles>{};
   final _pending = <_Job, _Read>{};
   final _running = <_Job>{};
+  final _ahead = <_Job, _Read>{};
+  _Job? _warming;
   final _retries = <_Job, int>{};
   final _timers = <_Job, Timer>{};
   final _lru = <_Job>{};
@@ -135,7 +140,7 @@ class CutWaveforms extends ChangeNotifier {
       _clips[id]?.ready.values.any((tile) => tile.channels.isNotEmpty) ?? false;
 
   void want(String id, Object content, CutWaveView view, WaveTileRead fetch,
-      {bool retryEmpty = false}) {
+      {bool retryEmpty = false, bool warmOverview = false}) {
     var clip = _clips[id];
     if (clip == null || clip.content != content) {
       _forget(id);
@@ -146,6 +151,7 @@ class CutWaveforms extends ChangeNotifier {
     _pending.removeWhere((job, _) => job.id == id && !keys.contains(job.key));
     for (final key in keys) {
       final job = (id: id, clip: clip, key: key);
+      _ahead.remove(job);
       if (clip.ready.containsKey(key)) {
         _lru.remove(job);
         _lru.add(job);
@@ -153,10 +159,37 @@ class CutWaveforms extends ChangeNotifier {
         _pending[job] = (view: view, fetch: fetch, retryEmpty: retryEmpty);
       }
     }
+    if (!warmOverview || keys.isEmpty) return;
+    // For ordinary clips fill a low-resolution overview in short reads so a
+    // jump to another part can immediately reuse its shape. On long media
+    // speculate only beside the viewport, with the same bound on each read.
+    const overviewLevel = 11;
+    final span = _columns * _columnSeconds(overviewLevel);
+    final count = (view.duration / span).ceil();
+    final indices = count <= 32
+        ? Iterable<int>.generate(count)
+        : [
+            (view.first * _columns * _columnSeconds(view.level) / span).floor() - 1,
+            ((view.last + 1) * _columns * _columnSeconds(view.level) / span).ceil(),
+          ];
+    final wanted = <WaveTileKey>{
+      for (final index in indices)
+        if (index >= 0 && index < count) (level: overviewLevel, index: index),
+    };
+    _ahead.removeWhere((job, _) => job.id == id && !wanted.contains(job.key));
+    for (final key in wanted) {
+      final job = (id: id, clip: clip, key: key);
+      if (!clip.overview.contains(key) && !clip.ready.containsKey(key) && !_running.contains(job) &&
+          !_pending.containsKey(job)) {
+        _ahead[job] = (view: view, fetch: fetch, retryEmpty: false);
+      }
+    }
+
   }
 
   void keep(Set<String> visible) {
     _visible.removeWhere((id, _) => !visible.contains(id));
+    _ahead.removeWhere((job, _) => !visible.contains(job.id));
     _pending.removeWhere((job, _) => !visible.contains(job.id));
     _clips
         .removeWhere((id, clip) => !visible.contains(id) && clip.ready.isEmpty);
@@ -166,6 +199,7 @@ class CutWaveforms extends ChangeNotifier {
 
   void _forget(String id) {
     _clips.remove(id);
+    _ahead.removeWhere((job, _) => job.id == id);
     _pending.removeWhere((job, _) => job.id == id);
     _lru.removeWhere((job) => job.id == id);
   }
@@ -184,9 +218,13 @@ class CutWaveforms extends ChangeNotifier {
   }
 
   void _pump() {
-    while (!_disposed && _running.length < 2 && _pending.isNotEmpty) {
-      final job = _pending.keys.first;
-      final read = _pending.remove(job)!;
+    while (!_disposed && _running.length < 2) {
+      final background = _pending.isEmpty;
+      if (background && (_warming != null || _ahead.isEmpty)) return;
+      final queue = background ? _ahead : _pending;
+      final job = queue.keys.first;
+      final read = queue.remove(job)!;
+      if (background) _warming = job;
       _running.add(job);
       _load(job, read);
     }
@@ -199,10 +237,10 @@ class CutWaveforms extends ChangeNotifier {
       if (_disposed || !identical(_clips[job.id], job.clip)) return;
       if (read.retryEmpty &&
           data.buckets == 0 &&
-          (_retries[job] ?? 0) < 8 &&
+          (_retries[job] ?? 0) < 12 &&
           (_visible[job.id]?.contains(job.key) ?? false)) {
         _retries[job] = (_retries[job] ?? 0) + 1;
-        _timers[job] = Timer(const Duration(milliseconds: 400), () {
+        _timers[job] = Timer(waveMixRetry(_retries[job]!), () {
           _timers.remove(job);
           if (!identical(_clips[job.id], job.clip) ||
               !(_visible[job.id]?.contains(job.key) ?? false)) {
@@ -215,15 +253,25 @@ class CutWaveforms extends ChangeNotifier {
         return;
       }
       _retries.remove(job);
+      if (_warming == job && read.view.duration <= 32 * _columns * _columnSeconds(11)) {
+        job.clip.overview.add(job.key);
+      }
       job.clip.ready[job.key] =
           CutWaveTile(start, end, data, samples: job.key.level == 0);
       _lru.add(job);
       _trim();
-      notifyListeners();
+      final visible = _visible[job.id];
+      if (visible != null && visible.any((key) {
+        final span = _columns * _columnSeconds(key.level);
+        return start < (key.index + 1) * span && end > key.index * span;
+      })) {
+        notifyListeners();
+      }
     } catch (_) {
       // A relink or a later viewport request can retry a failed read.
     } finally {
       _running.remove(job);
+      if (_warming == job) _warming = null;
       _pump();
     }
   }
@@ -281,8 +329,7 @@ class CutWaveforms extends ChangeNotifier {
           canvas.scale(
               (tile.end - tile.start) / secondsPerPixel, gain * h * 0.47);
           final channel = tile.channels[c];
-          if (channel.signal case final signal?
-              when secondsPerPixel * _rate < 1) {
+          if (channel.signal case final signal?) {
             canvas.drawPath(
                 signal,
                 Paint()
@@ -311,6 +358,7 @@ class CutWaveforms extends ChangeNotifier {
     _retries.clear();
     _clips.clear();
     _pending.clear();
+    _ahead.clear();
     _visible.clear();
     _lru.clear();
     super.dispose();

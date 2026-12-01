@@ -11,6 +11,7 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the picture fetches for the visible clips alone.
 
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -318,6 +319,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// rebuild mid-decode asks nothing twice; an arrival bumps [_pictures], and
   /// only the lanes repaint.
   final Map<String, ui.Image?> _thumbs = {};
+  final _thumbQueue = <String, Future<void> Function()>{};
+  final _readingThumbs = <String>{};
+  Set<String> _wantedThumbs = {};
   final CutWaveforms _clipWaveforms = CutWaveforms();
   final ValueNotifier<int> _pictures = ValueNotifier<int>(0);
   bool _refreshQueued = false;
@@ -417,6 +421,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         .addPostFrameCallback((_) => ui?.cutClip.value = null);
     _releaseKeys();
     _settle.dispose();
+    _thumbQueue.clear();
     _clipWaveforms.dispose();
     _rename?.dispose();
     _edge.dispose();
@@ -1563,7 +1568,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         final clip = track.clips[k];
         final id = clip.id.toString();
         if (!track.sound && !_soundOnPicture.contains(id)) {
-          _wantThumb(track, clip);
+          _queueThumb(track, clip, cutThumbKey(clip), null, film);
           _wantFilm(track, clip, axis, fps, viewLeft, viewRight, film);
           // A picture clip that is heard brings its sound as well, for the
           // band along the foot of its box.
@@ -1596,19 +1601,23 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             clip: clip.id, startSeconds: origin + start, endSeconds: origin + end,
             buckets: buckets, multiwave: false, stereo: true,
           ),
+          warmOverview: true,
         );
       }
     }
     _clipWaveforms.keep(clipsInView);
-    _thumbs.removeWhere((key, image) {
-      if (!key.contains('+') || film.contains(key)) return false;
-      image?.dispose();
-      return true;
-    });
+    _wantedThumbs = film;
+    _thumbQueue.removeWhere((key, _) => !film.contains(key));
+    // Keep recently seen film frames when panning back across an edit.
+    final excess = _thumbs.length - max<int>(128, film.length);
+    if (excess > 0) {
+      final old = _thumbs.keys.where((key) => !film.contains(key)).take(excess).toList();
+      for (final key in old) {
+        _thumbs.remove(key)?.dispose();
+      }
+    }
+    _pumpThumbs();
   }
-
-  void _wantThumb(CutTrack track, BridgeClip clip) =>
-      _fetchThumb(track, clip, cutThumbKey(clip), null);
 
   /// The pictures along a picture clip, as Vegas draws its frames across an
   /// event: one a step apart, for the steps on screen. A retimed clip's are
@@ -1629,30 +1638,52 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final offset = cutFilmOffset(k, axis.perFrame);
       if (offset >= length) break;
       final key = cutFilmKey(clip, offset);
-      wanted.add(key);
-      _fetchThumb(track, clip, key, offset / fps);
+      _queueThumb(track, clip, key, offset / fps, wanted);
     }
   }
 
-  void _fetchThumb(
-      CutTrack track, BridgeClip clip, String key, double? along) {
-    if (_thumbs.containsKey(key)) return;
-    _thumbs[key] = null;
-    track.entry.layer
-        .clipThumbnail(clip: clip.id, maxEdge: _thumbEdge, along: along)
-        .then((frame) {
-      if (!mounted || frame == null || frame.width == 0) return;
-      ui.decodeImageFromPixels(
-          frame.rgba, frame.width, frame.height, ui.PixelFormat.rgba8888,
-          (image) {
-        if (!mounted || !_thumbs.containsKey(key)) {
-          image.dispose();
-          return;
-        }
-        _thumbs[key] = image;
-        _pictures.value++;
+  void _queueThumb(CutTrack track, BridgeClip clip, String key, double? along,
+      Set<String> wanted) {
+    wanted.add(key);
+    if (_thumbs.containsKey(key)) {
+      final current = _thumbs.remove(key);
+      _thumbs[key] = current;
+      return;
+    }
+    if (_readingThumbs.contains(key)) return;
+    _thumbQueue.putIfAbsent(key, () => () async {
+      final frame = await track.entry.layer.clipThumbnail(
+          clip: clip.id, maxEdge: _thumbEdge, along: along);
+      if (!mounted || !_wantedThumbs.contains(key)) return;
+      if (frame == null || frame.width == 0) {
+        _thumbs[key] = null;
+        return;
+      }
+      final decoded = Completer<ui.Image>();
+      ui.decodeImageFromPixels(frame.rgba, frame.width, frame.height,
+          ui.PixelFormat.rgba8888, decoded.complete);
+      final image = await decoded.future;
+      if (!mounted || !_wantedThumbs.contains(key)) {
+        image.dispose();
+        return;
+      }
+      _thumbs[key] = image;
+      _pictures.value++;
+    });
+  }
+
+  /// Seeking compressed video competes with reading sound in the bridge pool.
+  /// Dispatch after the visible waveforms and discard film requests left behind.
+  void _pumpThumbs() {
+    while (mounted && _readingThumbs.length < 2 && _thumbQueue.isNotEmpty) {
+      final key = _thumbQueue.keys.first;
+      final read = _thumbQueue.remove(key)!;
+      _readingThumbs.add(key);
+      read().catchError((Object _) {}).whenComplete(() {
+        _readingThumbs.remove(key);
+        _pumpThumbs();
       });
-    }, onError: (Object _) {});
+    }
   }
 
   void _followScroll(ScrollController from, ScrollController to) {
