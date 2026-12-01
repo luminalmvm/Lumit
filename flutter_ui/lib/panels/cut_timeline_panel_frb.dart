@@ -1542,7 +1542,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final film = <String>{};
     for (var i = first; i < last; i++) {
       final track = _tracks[i];
-      if (track.kind == CutTrackKind.layerSound || track.bus) {
+      if (track.layerWave || track.bus) {
         final comp = ui.selectedComp;
         if (comp == null) continue;
         final info = track.entry.info;

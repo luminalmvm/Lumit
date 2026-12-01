@@ -13,6 +13,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/audio_timeline_fades_frb.dart'
     show ClipFadePainter;
 import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/cut_timeline_lane.dart' show CutTrackPainter;
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
 import 'package:lumit_flutter/panels/waveform_frb.dart' show WaveformPainter;
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
@@ -343,6 +345,27 @@ void main() {
     }
     await settleFrb(tester, until: coversTarget);
     expect(coversTarget(), isTrue);
+  });
+
+  testWidgets('Cut builds the sound of an audio layer placed on another page',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final audio = project.importFootage(path: _toneWavFile());
+    final scene = project.newComposition(name: 'Audio');
+    scene.addFootageLayer(footage: audio, asSequence: false);
+    final id = scene.getLayers().single.internallayerId.toString();
+    p.uiState.setSelectedComp(scene);
+    p.uiState.model.refresh();
+    await tester.pumpWidget(hostPanel(
+      child: const CutTimelinePanelFrb(), state: p.state, uiState: p.uiState,
+    ));
+    bool hasWave() => tester.widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.painter)
+        .whereType<CutTrackPainter>()
+        .any((painter) => painter.track.id == id && painter.clipWaveforms.hasSound(id));
+    await settleFrb(tester, until: hasWave);
+    expect(hasWave(), isTrue);
   });
 
   /// A point on a clip's box that is the clip's own: below the header strip,

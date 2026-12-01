@@ -68,6 +68,11 @@ class CutTrack {
 
   bool get bus => kind == CutTrackKind.bus;
 
+  /// An audio file placed from another page can still be a plain footage
+  /// layer. Its source is on the layer itself until it is converted to clips.
+  bool get layerWave => kind == CutTrackKind.layerSound ||
+      (sound && clips.isEmpty && entry.info.source != null);
+
   bool get below => sound || bus || kind == CutTrackKind.layerSound;
 
   /// Whether clips can land on the row. A plain bar is not a Sequence layer.

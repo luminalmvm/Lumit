@@ -497,7 +497,7 @@ class CutTrackPainter extends CustomPainter {
     // A layer's own sound row: its wave under its name. The peaks are on the
     // layer's clock, which starts where its source does. A bus's mix is on
     // the comp's.
-    final own = track.kind == CutTrackKind.layerSound;
+    final own = track.layerWave;
     if (own || bus) {
       _drawWave(canvas, track.id, box, colours.label, gainDb: bus ? 0 : info.audioGainDb);
     }
