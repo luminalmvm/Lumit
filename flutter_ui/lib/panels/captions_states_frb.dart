@@ -6,7 +6,6 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 
 import '../icons/icons.dart';
-import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/create_captions_dialog_frb.dart';
@@ -139,7 +138,7 @@ Widget captionsMark(LumitTheme t, String key, String tip, String icon,
           active: active,
           padding: const EdgeInsets.all(1),
           onPressed: onPressed == null ? null : () => onPressed(context),
-          child: glyph.LumitIcon(icon,
+          child: ToggleGlyph(icon,
               size: 16,
               colour: onPressed == null
                   ? t.textDisabled
@@ -197,10 +196,12 @@ Widget captionsReplaceBar(
             ),
             const SizedBox(width: 6),
             captionsMark(t, 'captions-match-case', l10n.captionsMatchCase,
-                LumitIcons.allCaps, (_) => onMatchCase(),
+                glyphFor(LumitIcons.allCaps, on: matchCase),
+                (_) => onMatchCase(),
                 active: matchCase),
             captionsMark(t, 'captions-whole-word', l10n.captionsWholeWord,
-                LumitIcons.wholeWord, (_) => onWholeWord(),
+                glyphFor(LumitIcons.wholeWord, on: wholeWord),
+                (_) => onWholeWord(),
                 active: wholeWord),
           ],
         ),

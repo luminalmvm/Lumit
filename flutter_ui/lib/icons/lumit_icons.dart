@@ -508,22 +508,40 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11M6.5 7.5h7M4.5 11.5h9"/></svg>';
   static const String justify =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11M2.5 7.5h11M2.5 11.5h11"/></svg>';
+  static const String justifyOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11M2.5 7.5h11M2.5 11.5h6"/></svg>';
   static const String fauxBold =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3.5h4a2 2 0 0 1 0 4h-4zM4.5 7.5h4.5a2.5 2.5 0 0 1 0 5H4.5z"/></svg>';
+  static const String fauxBoldOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3.5h4a2 2 0 0 1 0 4h-4zM4.5 7.5h4.5a2.5 2.5 0 0 1 0 5H4.5z"/><path d="M6.25 3.5v9"/></svg>';
   static const String fauxItalic =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 3.5h4M4.5 12.5h4M9.5 3.5l-3 9"/></svg>';
+  static const String fauxItalicOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h4M6 12.5h4M8 3.5l0 9"/></svg>';
   static const String allCaps =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h5M4.5 4.5v7M9 4.5h5M11.5 4.5v7"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h5M4.5 4.5v7"/><path d="M9 4.5h5M11.5 4.5v7"/></svg>';
+  static const String allCapsOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h5M4.5 4.5v7"/><path d="M9 4.5h5M11.5 4.5v7" opacity=".45"/></svg>';
   static const String smallCaps =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h5M4.5 4.5v7M9.5 7.5h4M11.5 7.5v4"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h5M4.5 4.5v7"/><path d="M9.5 7.5h4M11.5 7.5v4"/></svg>';
+  static const String smallCapsOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5h5M4.5 4.5v7"/><path d="M9.5 7.5h4M11.5 7.5v4" opacity=".45"/></svg>';
   static const String wholeWord =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4h-2v8h2M11.5 4h2v8h-2"/><path d="M5.5 9.5h5"/></svg>';
+  static const String wholeWordOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4h-2v8h2M11.5 4h2v8h-2" opacity=".45"/><path d="M5.5 9.5h5"/></svg>';
   static const String replace =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h8.5M8.5 3l2.5 2.5L8.5 8"/><path d="M13.5 10.5H5M7.5 8L5 10.5 7.5 13"/></svg>';
+  static const String replaceOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h8.5M8.5 3l2.5 2.5L8.5 8"/><path d="M13.5 10.5H5M7.5 8L5 10.5 7.5 13" opacity=".45"/></svg>';
   static const String superscript =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h6M5.5 5.5v7M11 4l1.5-1v4"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h6M5.5 5.5v7"/><path d="M11 4l1.5-1v4"/></svg>';
+  static const String superscriptOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h6M5.5 5.5v7"/><path d="M11 4l1.5-1v4" opacity=".45"/></svg>';
   static const String subscript =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h6M5.5 3.5v7M11 10l1.5-1v4"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h6M5.5 3.5v7"/><path d="M11 10l1.5-1v4"/></svg>';
+  static const String subscriptOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h6M5.5 3.5v7"/><path d="M11 10l1.5-1v4" opacity=".45"/></svg>';
 
   // --- Window ---
   /// The window's own three buttons, drawn by Lumit where the window has no title bar. These three are Studio's, in the set's ordinary hand, and Close is its fourth.
@@ -782,14 +800,23 @@ abstract final class LumitIcons {
     'Align centre': alignCentre,
     'Align right': alignRight,
     'Justify': justify,
+    'Justify off': justifyOff,
     'Faux bold': fauxBold,
+    'Faux bold on': fauxBoldOn,
     'Faux italic': fauxItalic,
+    'Faux italic off': fauxItalicOff,
     'All caps': allCaps,
+    'All caps off': allCapsOff,
     'Small caps': smallCaps,
+    'Small caps off': smallCapsOff,
     'Whole word': wholeWord,
+    'Whole word off': wholeWordOff,
     'Replace': replace,
+    'Replace off': replaceOff,
     'Superscript': superscript,
+    'Superscript off': superscriptOff,
     'Subscript': subscript,
+    'Subscript off': subscriptOff,
     'Window minimise': windowMinimise,
     'Window maximise': windowMaximise,
     'Window restore': windowRestore,

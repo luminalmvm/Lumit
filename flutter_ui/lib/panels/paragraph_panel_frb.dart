@@ -135,7 +135,8 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                                 target,
                                 reflow((p) =>
                                     p.copyWith(justify: !paragraph.justify))),
-                        child: lumitIcon(LumitIcon.textJustify,
+                        child: lumitToggle(LumitIcon.textJustify,
+                            on: paragraph.justify,
                             size: iconSize,
                             color: paragraph.justify
                                 ? t.textPrimary

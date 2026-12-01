@@ -47,6 +47,15 @@ const List<(String, String)> glyphPairs = [
   (LumitIcons.proxy, LumitIcons.proxyOff),
   (LumitIcons.heal, LumitIcons.healOff),
   (LumitIcons.autoWire, LumitIcons.autoWireOff),
+  (LumitIcons.fauxBoldOn, LumitIcons.fauxBold),
+  (LumitIcons.fauxItalic, LumitIcons.fauxItalicOff),
+  (LumitIcons.allCaps, LumitIcons.allCapsOff),
+  (LumitIcons.smallCaps, LumitIcons.smallCapsOff),
+  (LumitIcons.wholeWord, LumitIcons.wholeWordOff),
+  (LumitIcons.replace, LumitIcons.replaceOff),
+  (LumitIcons.superscript, LumitIcons.superscriptOff),
+  (LumitIcons.subscript, LumitIcons.subscriptOff),
+  (LumitIcons.justify, LumitIcons.justifyOff),
   (LumitIcons.invert, LumitIcons.invertOff),
 ];
 

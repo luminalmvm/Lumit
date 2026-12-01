@@ -518,8 +518,10 @@ class _TextPanelFrbState extends State<TextPanelFrb>
             active: on,
             padding: const EdgeInsets.symmetric(horizontal: 4),
             onPressed: () => commitText(ui, target, restyle(flip)),
-            child: lumitIcon(icon,
-                size: iconSize, color: on ? t.textPrimary : t.textMuted),
+            child: lumitToggle(icon,
+                on: on,
+                size: iconSize,
+                color: on ? t.textPrimary : t.textMuted),
           ),
         );
     Widget tick({
