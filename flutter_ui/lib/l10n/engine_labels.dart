@@ -2878,6 +2878,7 @@ Map<String, String> get _built => {
       "Show or hide the layer": l10n.keyShowOrHideTheLayer,
       "Easy ease": l10n.keyEasyEase,
       "Easy ease in": l10n.keyEasyEaseIn,
+      "Reverse the selected keyframes": l10n.keyReverseTheSelectedKeyframes,
       "Easy ease out": l10n.keyEasyEaseOut,
       "Fit the curves to the pane": l10n.keyFitTheCurvesToThePane,
       "Fit every curve to the pane": l10n.keyFitEveryCurveToThePane,
