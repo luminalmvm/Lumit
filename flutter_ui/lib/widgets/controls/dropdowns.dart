@@ -134,6 +134,8 @@ class BareDropdown<T> extends StatelessWidget {
 
   final String? Function(T)? aside;
 
+  final Widget? Function(T)? mark;
+
   /// Called with the option under the pointer while the list is open, so it
   /// can be shown before it's picked. The colour scheme list uses it to draw
   /// the interface in the hovered scheme. Only [onChanged] picks anything.
@@ -158,6 +160,7 @@ class BareDropdown<T> extends StatelessWidget {
     this.disabledReason,
     this.note,
     this.aside,
+    this.mark,
     this.onPreview,
     this.onPreviewEnd,
   });
@@ -248,12 +251,16 @@ class BareDropdown<T> extends StatelessWidget {
 
   Widget _row(LumitTheme t, T option) {
     final words = aside?.call(option);
-    if (words == null) return Text(label(option));
+    final picture = mark?.call(option);
+    if (words == null && picture == null) return Text(label(option));
     return Row(
       children: [
         Expanded(child: Text(label(option))),
         const SizedBox(width: 16),
-        Text(words, style: t.small.copyWith(color: t.textMuted)),
+        if (words != null)
+          Text(words, style: t.small.copyWith(color: t.textMuted)),
+        if (words != null && picture != null) const SizedBox(width: 8),
+        if (picture != null) picture,
       ],
     );
   }
