@@ -200,6 +200,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3v10M3 3l7 5-7 5z"/></svg>';
   static const String loop =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V6a3 3 0 0 1 3-3h6M13 9v1a3 3 0 0 1-3 3H4"/><path d="M10 1.5L12 3l-2 1.5M6 11.5L4 13l2 1.5"/></svg>';
+  static const String pingPong =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8"/><path d="M13 10.5H3.5M6 8l-2.5 2.5L6 13"/></svg>';
   static const String workArea =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4v8M14 4v8"/><rect x="5" y="6" width="6" height="4" fill="currentColor" opacity=".45"/></svg>';
 
@@ -556,6 +558,7 @@ abstract final class LumitIcons {
     'Next frame': nextFrame,
     'To end': toEnd,
     'Loop': loop,
+    'Ping pong': pingPong,
     'Work area': workArea,
     'Layers': layers,
     'Graph': graph,

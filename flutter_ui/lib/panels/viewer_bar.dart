@@ -648,12 +648,8 @@ Widget viewerLoopMark(
             Provider.of<LumitUiState>(context, listen: false), close),
         child: viewerBarMark(
           key: const ValueKey('viewer-loop'),
-          icon: LumitIcon.loop,
-          colour: switch (loop) {
-            LoopMode.workArea => t.textPrimary,
-            LoopMode.once => t.textMuted,
-            LoopMode.pingPong => t.accent,
-          },
+          icon: loop == LoopMode.pingPong ? LumitIcon.pingPong : LumitIcon.loop,
+          colour: loop == LoopMode.once ? t.textMuted : t.textPrimary,
           onPressed: () => onLoop(
               LoopMode.values[(loop.index + 1) % LoopMode.values.length]),
           tip: switch (loop) {

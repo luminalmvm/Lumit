@@ -243,9 +243,10 @@ enum LumitIcon {
   nextFrame,
   toEnd,
 
-  /// The deck's loop-mode mark: two arrows chasing round. The set has one
-  /// drawing for the three modes, so the colour says which is set.
+  /// The deck's loop-mode mark: two arrows chasing round, and two passing
+  /// each other for there and back.
   loop,
+  pingPong,
 
   /// An Adjustment layer: the set's half-filled circle, the mark for "this
   /// changes what is under it". It had been drawn as [solid], because the set
@@ -335,6 +336,7 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.nextFrame => LumitIcons.nextFrame,
       LumitIcon.toEnd => LumitIcons.toEnd,
       LumitIcon.loop => LumitIcons.loop,
+      LumitIcon.pingPong => LumitIcons.pingPong,
       LumitIcon.timelineBars => LumitIcons.layers,
       LumitIcon.graphCurve => LumitIcons.scopes,
       LumitIcon.stopwatch => LumitIcons.stopwatch,
