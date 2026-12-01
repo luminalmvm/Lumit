@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart' show BuildContext, MediaQuery, TickerMode;
@@ -35,7 +34,8 @@ class Wavefront {
     ], const [0, .35, .76, 1]);
 }
 
-/// Keep the build legible on a short clip and limit the extra presentation
-/// time on a full-width timeline. Media reads run independently of this clock.
-double waveSweepMs(double pixels) => (pixels / 2.9).clamp(110.0, 330.0);
-double waveFeather(double pixels) => math.min(148.0, pixels * .40);
+/// Timing in logical pixels and milliseconds. Even a tile only a few pixels
+/// wide has the full rise time after its first column becomes available.
+const wavePixelsPerMs = 1.8;
+const waveRiseMs = 144.0;
+const waveFeatherPixels = wavePixelsPerMs * waveRiseMs;

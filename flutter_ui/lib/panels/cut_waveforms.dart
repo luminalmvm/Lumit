@@ -232,17 +232,18 @@ class _ClipBuild {
   final starts = <WaveTileKey, double>{};
   final source = <WaveTileKey, BridgeAudioPeaks>{};
   late int next = view.first;
-  late final double pixels = (view.end - view.start) / view.secondsPerPixel;
-  late final double speed = (view.end - view.start) / waveSweepMs(pixels);
-  late final double feather = waveFeather(pixels) * view.secondsPerPixel;
+  late final double speed = wavePixelsPerMs * view.secondsPerPixel;
+  late final double feather = waveFeatherPixels * view.secondsPerPixel;
   double scheduledUntil = 0;
   double lastFrame = 0;
 
   _ClipBuild(this.view, this.row);
 
   bool matches(CutWaveView other) =>
-      view.start == other.start && view.end == other.end &&
-      view.secondsPerPixel == other.secondsPerPixel;
+      view.level == other.level && view.first == other.first && view.last == other.last &&
+      (view.start - other.start).abs() < .5 * view.secondsPerPixel &&
+      (view.end - other.end).abs() < .5 * view.secondsPerPixel &&
+      (view.secondsPerPixel / other.secondsPerPixel - 1).abs() < .0005;
 
   void advance(_ClipTiles clip, double now) {
     while (next <= view.last) {
@@ -271,7 +272,7 @@ class CutWaveforms extends ChangeNotifier {
   final _rowTicks = <String, _WaveRow>{};
   Ticker? _ticker;
   double _clock = 0;
-  double _epoch = 0;
+  double _previousElapsed = 0;
   bool _animate = true;
 
   CutWaveforms({TickerProvider? vsync}) {
@@ -294,7 +295,10 @@ class CutWaveforms extends ChangeNotifier {
 
   void _tick(Duration elapsed) {
     final rows = {for (final b in _builds.values) if (b.lastFrame > _clock) b.row};
-    _clock = _epoch + elapsed.inMicroseconds / 1000;
+    final now = elapsed.inMicroseconds / 1000;
+    // A delayed UI frame must not consume the entire vertical rise at once.
+    _clock += (now - _previousElapsed).clamp(0.0, 40.0);
+    _previousElapsed = now;
     _builds.removeWhere((_, b) => b.next > b.view.last && _clock >= b.lastFrame);
     if (!_builds.values.any((b) => b.lastFrame > _clock)) _ticker?.stop();
     for (final row in rows) {
@@ -329,7 +333,11 @@ class CutWaveforms extends ChangeNotifier {
         _builds[id] = _ClipBuild(view, row ?? id);
       }
     } else if (_builds[id] case final build? when !build.matches(view)) {
-      _builds.remove(id);
+      if (clip.ready.isEmpty && !navigating && view.end > view.start) {
+        _builds[id] = _ClipBuild(view, row ?? id);
+      } else {
+        _builds.remove(id);
+      }
     }
     clip.row = row ?? id;
     final previous = clip.view;
@@ -483,7 +491,7 @@ class CutWaveforms extends ChangeNotifier {
         if (build.next > build.view.last && build.lastFrame <= _clock) {
           _builds.remove(job.id);
         } else if (build.lastFrame > _clock && !_ticker!.isActive) {
-          _epoch = _clock;
+          _previousElapsed = 0;
           _ticker!.start();
         }
       }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
@@ -60,11 +62,22 @@ class _WaveformViewState extends State<WaveformView>
     if (!_enabled) return;
     final playing = context.read<LumitUiState?>()?.playing;
     if (playing?.value ?? false) return;
+    final painter = widget.painter(widget.peaks, null);
+    if (painter.secondsPerPixel <= 0) return;
+    final data = widget.peaks!;
+    final from = math.max(painter.left,
+        (data.startSeconds - painter.originSeconds) / painter.secondsPerPixel);
+    final to = math.min(painter.right,
+        (data.endSeconds - painter.originSeconds) / painter.secondsPerPixel);
+    final window = View.of(context);
+    final pixels = (to - from).clamp(0.0, window.physicalSize.width / window.devicePixelRatio);
+    final distance = pixels + waveFeatherPixels;
     _scroll = Scrollable.maybeOf(context, axis: Axis.horizontal)?.position;
     _scroll?.addListener(_finish);
     _playing = playing?..addListener(_finish);
     _rise = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 280))
+        vsync: this, upperBound: distance,
+        duration: Duration(microseconds: (1000 * distance / wavePixelsPerMs).ceil()))
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed) _detach();
       })
@@ -79,7 +92,7 @@ class _WaveformViewState extends State<WaveformView>
   }
 
   void _finish() {
-    if (_rise?.isAnimating ?? false) _rise!.value = 1;
+    if (_rise?.isAnimating ?? false) _rise!.value = _rise!.upperBound;
   }
 
   @override

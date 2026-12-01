@@ -349,6 +349,7 @@ final _strokesOf = Expando<({Object key, List<_WaveStroke> strokes})>('waveform 
 
 class WaveformPainter extends CustomPainter {
   final BridgeAudioPeaks? peaks;
+  /// Distance travelled by the leading edge, in logical pixels.
   final Animation<double>? reveal;
 
   /// The peaks' own clock at canvas x = 0.
@@ -460,10 +461,10 @@ class WaveformPainter extends CustomPainter {
     canvas.save();
     final area = Rect.fromLTRB(from, size.height - (height ?? size.height), to, size.height);
     canvas.clipRect(area);
-    final progress = reveal?.value ?? 1;
-    if (progress < 1) {
-      final feather = waveFeather(area.width);
-      final front = Wavefront(from + (area.width + feather) * progress, feather);
+    final distance = reveal?.value;
+    if (distance != null && !(reveal?.isCompleted ?? true) &&
+        distance < area.width + waveFeatherPixels) {
+      final front = Wavefront(from + distance, waveFeatherPixels);
       for (final stroke in drawing.strokes) {
         _drawGrowingStroke(canvas, stroke, front);
       }

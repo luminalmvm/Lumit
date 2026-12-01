@@ -230,14 +230,16 @@ void main() {
     reads[0].complete(wave);
     await tester.pump(Duration.zero);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 30));
+    for (var frame = 0; frame < 3; frame++) {
+      await tester.pump(const Duration(milliseconds: 30));
+    }
     final edge = paint().growingPaths.first;
     expect(edge.contains(const Offset(20, 26)), isTrue);
-    expect(edge.contains(const Offset(63, 26)), isFalse);
-    expect(edge.contains(const Offset(63, 34)), isTrue);
-    expect(edge.contains(const Offset(150, 34)), isFalse);
+    expect(edge.contains(const Offset(142, 26)), isFalse);
+    expect(edge.contains(const Offset(142, 34)), isTrue);
+    expect(edge.contains(const Offset(168, 34)), isFalse);
 
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle(const Duration(milliseconds: 16));
     expect(paint().paths, 4);
     expect(tester.hasRunningAnimations, isFalse);
     reads[2].complete(wave);
@@ -249,6 +251,37 @@ void main() {
     expect(paint().paths, 6);
     expect(paint().growingPaths, isEmpty);
     expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('a new column rises at the same rate on a short clip and a five-hour fit', (tester) async {
+    Future<List<double>> heights(double span, double pixels) async {
+      final cache = CutWaveforms(vsync: tester);
+      final view = CutWaveView(0, span, span / pixels, span);
+      final waiting = Completer<BridgeAudioPeaks>();
+      cache.want('audio', 'source', view, (a, b, n) async =>
+          a == 0 ? peaks(start: a, end: b, bands: 1, values: loud(n)) : waiting.future);
+      cache.keep({'audio'});
+      await tester.pump(Duration.zero);
+      await tester.pump();
+      final result = <double>[];
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 32));
+        final canvas = _RecordingCanvas();
+        cache.paint(canvas, 'audio', Rect.fromLTWH(0, 0, pixels, 40),
+            0, pixels, span / pixels, 0, 0, const Color(0xffffffff));
+        result.add(canvas.growingPaths.first.getBounds().top);
+      }
+      cache.dispose();
+      waiting.complete(peaks(start: 0, end: span, bands: 1, values: loud(8)));
+      await tester.pump();
+      return result;
+    }
+    final short = await heights(.06, 60);
+    final long = await heights(18900, 1400);
+    for (var i = 0; i < short.length; i++) {
+      expect(short[i], closeTo(long[i], .01));
+      if (i > 0) expect(short[i], lessThan(short[i - 1] - 2));
+    }
   });
 
   testWidgets('an overview already covers a distant pan while its detail is pending', (tester) async {
@@ -285,23 +318,23 @@ void main() {
             left: 0, right: 100, colours: colours,
           ),
         ));
-    double progress() => (tester.widget<CustomPaint>(find.byKey(key)).painter!
-        as WaveformPainter).reveal?.value ?? 1;
+    Animation<double>? reveal() => (tester.widget<CustomPaint>(find.byKey(key)).painter!
+        as WaveformPainter).reveal;
     await tester.pumpWidget(lane(null));
     await tester.pumpWidget(lane(wave));
     await tester.pump(const Duration(milliseconds: 75));
-    expect(progress(), inExclusiveRange(0, 1));
+    expect(reveal()!.value, closeTo(75 * 1.8, .01));
     await tester.pumpWidget(lane(wave, scale: .005));
-    expect(progress(), 1);
+    expect(reveal()?.isCompleted ?? true, isTrue);
     expect(tester.hasRunningAnimations, isFalse);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(lane(wave));
-    expect(progress(), 1);
+    expect(reveal()?.isCompleted ?? true, isTrue);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(lane(null, still: true));
     await tester.pumpWidget(lane(wave, still: true));
-    expect(progress(), 1);
+    expect(reveal()?.isCompleted ?? true, isTrue);
     expect(tester.hasRunningAnimations, isFalse);
   });
 
@@ -383,25 +416,25 @@ void main() {
         bands: 1, buckets: 100, channels: 2,
         values: Float32List.fromList([...loud(100), ...loud(100)]),
       );
-      List<_Stroke> draw(double progress) => strokes(WaveformPainter(
-        peaks: held, reveal: AlwaysStoppedAnimation(progress), originSeconds: 0,
+      List<_Stroke> draw(double? distance) => strokes(WaveformPainter(
+        peaks: held, reveal: distance == null ? null : AlwaysStoppedAnimation(distance), originSeconds: 0,
         secondsPerPixel: .01, left: 0, right: 100, colours: colours,
       ), const Size(100, 40));
-      final settled = draw(1);
-      final growing = draw(.5);
-      // The leading edge is at x=70 and its full-height tail is at 30.
+      final settled = draw(null);
+      final growing = draw(70);
+      // At x=70 the leading edge has not yet crossed the whole clip.
       for (final top in [0.0, 20.0]) {
         _Stroke at(List<_Stroke> wave, double x) =>
             wave.firstWhere((s) => s.a.dx == x && s.a.dy >= top);
-        final left = at(settled, 10.5), same = at(growing, 10.5);
-        expect((same.a, same.b), (left.a, left.b));
+        final left = at(growing, 10.5);
+        expect(left.b.dy - left.a.dy, greaterThan(0));
         final full = at(settled, 50.5), rising = at(growing, 50.5);
         expect(rising.a.dy, greaterThan(full.a.dy));
         expect(rising.b.dy, lessThan(full.b.dy));
         expect(rising.b.dy - rising.a.dy, greaterThan(0));
       }
       expect(growing.every((s) => s.a.dx < 70), isTrue);
-      final finished = draw(1);
+      final finished = draw(400);
       expect(finished.map((s) => (s.a, s.b)), settled.map((s) => (s.a, s.b)));
     });
 
