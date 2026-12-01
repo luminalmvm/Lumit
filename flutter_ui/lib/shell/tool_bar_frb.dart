@@ -311,7 +311,6 @@ List<MenuEntry> _barRows(LumitUiState ui, {bool top = false}) {
       ),
     MenuEntry.submenu(l10n.settingsToolBarPosition, [
       for (final (position, label) in [
-        (ToolBarPosition.auto, l10n.styleChoice),
         (ToolBarPosition.top, l10n.toolBarTop),
         (ToolBarPosition.left, l10n.toolBarLeft),
       ])

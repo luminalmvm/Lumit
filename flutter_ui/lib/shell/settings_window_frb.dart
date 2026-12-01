@@ -1916,7 +1916,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               value: settings.toolBarPosition,
               options: ToolBarPosition.values,
               label: (position) => switch (position) {
-                ToolBarPosition.auto => l10n.styleChoice,
                 ToolBarPosition.top => l10n.toolBarTop,
                 ToolBarPosition.left => l10n.toolBarLeft,
               },
@@ -1961,7 +1960,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               value: settings.iconSet,
               options: IconSet.values,
               label: (set) => switch (set) {
-                IconSet.styleChoice => l10n.styleChoice,
                 IconSet.regular => l10n.iconSetRegular,
                 IconSet.engraved => l10n.iconSetEngraved,
                 IconSet.bold => l10n.iconSetBold,

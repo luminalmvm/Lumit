@@ -43,7 +43,7 @@ class _Look {
     this.room = LanternRoom.auto,
     // The style's own choice unless a look says otherwise, which is what a
     // fresh install shows.
-    this.toolBar = ToolBarPosition.auto,
+    this.toolBar = ToolBarPosition.top,
     this.bars = ViewerBars.auto,
   });
 

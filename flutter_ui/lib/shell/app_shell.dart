@@ -668,9 +668,8 @@ class _LumitAppViewState extends State<LumitAppView> {
     // left edge, and the menu bar's line carries the options and the
     // workspace strip, so the strip above the dock is not mounted at all.
     // The dock keeps its own inset either way.
-    final rail =
-        uiState.workspace.interface.toolBarPositionFor(uiState.theme.shape) ==
-            ToolBarPosition.left;
+    final rail = uiState.workspace.interface.toolBarPosition ==
+        ToolBarPosition.left;
     return Column(
       children: [
         LumitMenuBarFrb(app: state),

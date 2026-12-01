@@ -2899,7 +2899,7 @@
   },
   "styleChoice": "Style's choice",
   "@styleChoice": {
-    "description": "Settings window, Appearance: the option in the Viewer bars and Toolbar position dropdowns that leaves the arrangement to the chosen interface style."
+    "description": "Settings window, Appearance: the option in the Viewer bars, Label case and Room dropdowns that leaves the choice to the chosen interface style."
   },
   "settingsLabelCase": "Label case",
   "@settingsLabelCase": {

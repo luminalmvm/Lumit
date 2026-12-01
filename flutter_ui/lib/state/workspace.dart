@@ -2600,6 +2600,18 @@ class Workspace extends ChangeNotifier {
     if (j['interface'] is Map<String, dynamic>) {
       interface = InterfaceSettings.fromJson(j['interface']);
     }
+    if (shapeName == 'desk') {
+      final kept = j['interface'] is Map ? j['interface'] as Map : const {};
+      if (kept['tool_bar_position'] case null || 'auto') {
+        interface.toolBarPosition = ToolBarPosition.left;
+      }
+      if (kept['icon_set'] case null || 'styleChoice') {
+        interface.iconSet = IconSet.engraved;
+      }
+      if (kept['viewer_bars'] case null || 'auto') {
+        interface.viewerBars = ViewerBars.deck;
+      }
+    }
     // Absent means an existing user, not a new one — see the field.
     firstRunDone = j['first_run_done'] as bool? ?? true;
     tourDone = j['tour_done'] as bool? ?? true;

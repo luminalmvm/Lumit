@@ -27,9 +27,7 @@ import 'icons.dart' show LumitIcon, glyphOf;
 import 'lumit_icons.dart';
 
 enum IconSet {
-  /// The style's own weight, 1.5.
-  styleChoice,
-
+  /// The style's own weight: 1.5, unless a style file sets another.
   regular,
 
   engraved,
@@ -51,8 +49,7 @@ abstract final class IconStyle {
   static double weightFor(LumitTheme t) => weight ?? t.tokens.strokeWeight;
 
   static double? weightOf(IconSet set) => switch (set) {
-        IconSet.styleChoice => null,
-        IconSet.regular => 1.5,
+        IconSet.regular => null,
         IconSet.engraved => 1.25,
         IconSet.bold => 2.0,
       };

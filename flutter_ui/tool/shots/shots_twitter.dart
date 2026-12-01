@@ -131,7 +131,7 @@ Future<void> main() async {
   await pause(14);
 
   Future<void> look(ThemeShape shape, LumitColorScheme scheme,
-      {ToolBarPosition toolBar = ToolBarPosition.auto,
+      {ToolBarPosition toolBar = ToolBarPosition.top,
       ViewerBars bars = ViewerBars.auto,
       LanternRoom room = LanternRoom.auto}) async {
     ui.workspace.setShape(shape);

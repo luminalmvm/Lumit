@@ -235,10 +235,6 @@ enum ViewerBars {
 /// fact about the person and their monitor rather than about a workspace, so
 /// switching workspace never moves the tools out from under the hand.
 enum ToolBarPosition {
-  /// The style's own place: the rail under Desk, the strip elsewhere. What a
-  /// fresh install has.
-  auto,
-
   top,
 
   left,
@@ -595,12 +591,6 @@ class InterfaceSettings {
         final bars => bars,
       };
 
-  ToolBarPosition toolBarPositionFor(ThemeShape shape) =>
-      switch (toolBarPosition) {
-        ToolBarPosition.auto => ToolBarPosition.top,
-        final position => position,
-      };
-
   /// Where the toolbar stands. [ToolBarPosition.top] by default, which is the
   /// strip every shape has always drawn; Left is the rail for anyone with
   /// width to spare and height to keep.
@@ -715,7 +705,7 @@ class InterfaceSettings {
     this.timelineMinimap,
     this.compact = false,
     this.viewerBars = ViewerBars.auto,
-    this.toolBarPosition = ToolBarPosition.auto,
+    this.toolBarPosition = ToolBarPosition.top,
     this.toolOptionsBeside = false,
     this.rangeSliders = true,
     this.commandBox = true,
@@ -723,7 +713,7 @@ class InterfaceSettings {
     this.tabOpensNodeSearch = true,
     this.shiftAOpensNodeSearch = true,
     this.wireStyle = WireStyle.curved,
-    this.iconSet = IconSet.styleChoice,
+    this.iconSet = IconSet.regular,
     this.room = LanternRoom.auto,
     this.labelCase,
   });
@@ -943,7 +933,7 @@ class InterfaceSettings {
         // before the toolbar could move, is the strip at the top.
         toolBarPosition: ToolBarPosition.values.firstWhere(
           (p) => p.name == j['tool_bar_position'],
-          orElse: () => ToolBarPosition.auto,
+          orElse: () => ToolBarPosition.top,
         ),
         toolOptionsBeside: j['tool_options_beside'] as bool? ?? false,
         // Absent means on: every install before the switch existed drew the
@@ -966,7 +956,7 @@ class InterfaceSettings {
         ),
         iconSet: IconSet.values.firstWhere(
           (s) => s.name == j['icon_set'],
-          orElse: () => IconSet.styleChoice,
+          orElse: () => IconSet.regular,
         ),
         // By name. An unknown name, or a file written before Lantern had a
         // room, is the day room the drawing draws.

@@ -692,8 +692,8 @@ class LumitMenuBarFrb extends StatelessWidget {
     // Lantern's band stands in the room with no hairline; Studio keeps its
     // band of chrome.
     final roomed = t.tokens.roomed;
-    final onRail = ui.workspace.interface.toolBarPositionFor(ui.theme.shape) ==
-        ToolBarPosition.left;
+    final onRail =
+        ui.workspace.interface.toolBarPosition == ToolBarPosition.left;
     // Named, so a style can dress the menu bar's buttons apart from others.
     return StylePart(name: 'menubar', child: Container(
       height: t.density.menuBar,

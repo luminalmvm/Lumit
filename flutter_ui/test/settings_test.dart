@@ -3,6 +3,7 @@ import 'dart:io' hide Platform;
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/icons/icon_style.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -258,9 +259,24 @@ void main() {
     expect((back.theme.accent.r * 255).round(), 0x80);
 
     final desk = Workspace()
-      ..applyJson({...j, 'theme_shape': 'desk', 'color_scheme': 'graphite'});
+      ..applyJson({
+        ...j,
+        'theme_shape': 'desk',
+        'color_scheme': 'graphite',
+        'interface': {'tool_bar_position': 'auto', 'icon_set': 'styleChoice'},
+      });
     expect(desk.themeShape, ThemeShape.studio);
     expect(desk.colorScheme, LumitColorScheme.graphite);
+    expect(desk.interface.toolBarPosition, ToolBarPosition.left);
+    expect(desk.interface.iconSet, IconSet.engraved);
+    expect(desk.interface.viewerBars, ViewerBars.deck);
+    final studio = Workspace()
+      ..applyJson({
+        ...j,
+        'interface': {'tool_bar_position': 'auto', 'icon_set': 'styleChoice'},
+      });
+    expect(studio.interface.toolBarPosition, ToolBarPosition.top);
+    expect(studio.interface.iconSet, IconSet.regular);
   });
 
   /// **The autosave cadence is settings, not project data** (docs/10
