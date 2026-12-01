@@ -2562,8 +2562,12 @@ class Workspace extends ChangeNotifier {
         LumitColorScheme.dark;
     // The shapes were once called Sharp and Round, and a settings file written
     // then still says so. Sharp is Studio unchanged; Round is what Lantern
-    // replaced, so the old name lands on the new arrangement.
-    const oldShapeNames = {'sharp': 'studio', 'round': 'lantern'};
+    // replaced. Desk was retired, and the nearest to it is Studio.
+    const oldShapeNames = {
+      'sharp': 'studio',
+      'round': 'lantern',
+      'desk': 'studio',
+    };
     final shapeName = j['theme_shape'];
     themeShape =
         ThemeShape.values.asNameMap()[oldShapeNames[shapeName] ?? shapeName] ??

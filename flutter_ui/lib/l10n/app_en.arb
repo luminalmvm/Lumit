@@ -2764,7 +2764,7 @@
   },
   "iconSetEngraved": "Engraved",
   "@iconSetEngraved": {
-    "description": "Icon set option: thin cut lines, 1.25 pixels, the Desk style's own."
+    "description": "Icon set option: thin cut lines, 1.25 pixels."
   },
   "iconSetBold": "Bold",
   "@iconSetBold": {
@@ -2801,7 +2801,7 @@
   },
   "styleNoBase": "there's no style called {name}",
   "@styleNoBase": {
-    "description": "Why a style file's @base line was skipped: it names a style that isn't Studio, Desk or Lantern.",
+    "description": "Why a style file's @base line was skipped: it names a style that isn't Studio or Lantern.",
     "placeholders": {"name": {"type": "String"}}
   },
   "styleNoColon": "{text} has no colon",
@@ -2932,10 +2932,6 @@
   "settingsToolOptionsBeside": "Options beside the tool",
   "@settingsToolOptionsBeside": {
     "description": "Settings window and the toolbar's right-click menu: the switch that opens the armed tool's options right beside its button instead of after the tools."
-  },
-  "shapeDesk": "Desk",
-  "@shapeDesk": {
-    "description": "Settings window: the Desk choice for the Shape setting, flush panels on a four-pixel module."
   },
   "shapeLantern": "Lantern",
   "@shapeLantern": {
@@ -16790,7 +16786,7 @@
   },
   "settingsShape": "Style",
   "@settingsShape": {
-    "description": "Settings window, Appearance: the name of the row choosing the interface style, Studio, Desk or Lantern."
+    "description": "Settings window, Appearance: the name of the row choosing the interface style, Studio or Lantern."
   },
   "settingsStyle": "Style",
   "@settingsStyle": {
@@ -22654,15 +22650,6 @@
   "@planeFailedCancelled": {
     "description": "Status line on an effect that reads a shot with a trained model, when the analysis stopped before it had read anything to keep."
   },
-  "timelineTickReadout": "1 tick = {frames} f",
-  "@timelineTickReadout": {
-    "description": "Timeline: the zoom dial's reading in the lane bottom bar, how many frames one ruler tick spans.",
-    "placeholders": {
-      "frames": {
-        "type": "String"
-      }
-    }
-  },
   "panelText": "Text",
   "@panelText": {
     "description": "The name of the panel that sets a text layer's font, size, spacing and outline. A panel name, so a noun."
@@ -23320,7 +23307,7 @@
   },
   "firstRunStyle": "Style",
   "@firstRunStyle": {
-    "description": "First-run screen: the name of the row that picks one of the three interface styles, Studio, Desk and Lantern."
+    "description": "First-run screen: the name of the row that picks one of the two interface styles, Studio and Lantern."
   },
   "firstRunContinue": "Continue",
   "@firstRunContinue": {

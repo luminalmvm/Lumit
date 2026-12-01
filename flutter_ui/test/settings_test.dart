@@ -256,6 +256,11 @@ void main() {
     expect((back.accentOverride!.r * 255).round(), 0x80);
     expect(back.theme.tokens, ShapeTokens.lantern);
     expect((back.theme.accent.r * 255).round(), 0x80);
+
+    final desk = Workspace()
+      ..applyJson({...j, 'theme_shape': 'desk', 'color_scheme': 'graphite'});
+    expect(desk.themeShape, ThemeShape.studio);
+    expect(desk.colorScheme, LumitColorScheme.graphite);
   });
 
   /// **The autosave cadence is settings, not project data** (docs/10

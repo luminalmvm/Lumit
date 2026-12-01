@@ -17306,15 +17306,6 @@
       }
     }
   },
-  "timelineTickReadout": "1 marca = {frames} f",
-  "@timelineTickReadout": {
-    "description": "Timeline: the zoom dial's reading in the lane bottom bar, how many frames one ruler tick spans.",
-    "placeholders": {
-      "frames": {
-        "type": "String"
-      }
-    }
-  },
   "tipAddKeyframe": "Añadir fotograma clave",
   "@tipAddKeyframe": {
     "description": "Tooltip. One or two words."

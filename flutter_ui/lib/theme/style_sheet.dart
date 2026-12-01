@@ -1,6 +1,6 @@
 // A style of your own: a small stylesheet that dresses Lumit's parts.
 //
-// A style file is written like CSS. `@base` picks Studio, Desk or Lantern to
+// A style file is written like CSS. `@base` picks Studio or Lantern to
 // start from, `:root` sets the style's variables (corners, gaps, faces), and
 // each rule dresses one kind of part, everywhere or only inside one panel:
 //
@@ -289,7 +289,9 @@ class StyleSheet {
     String? baseName;
     text = text.replaceAllMapped(RegExp(r'@base\s+([^;\s]+)\s*;'), (m) {
       baseName = m[1]!;
-      final found = ThemeShape.values.asNameMap()[m[1]!.toLowerCase()];
+      final named = m[1]!.toLowerCase();
+      final found =
+          ThemeShape.values.asNameMap()[named == 'desk' ? 'studio' : named];
       if (found != null) {
         base = found;
       } else if (schemeNamed(m[1]!) == null) {

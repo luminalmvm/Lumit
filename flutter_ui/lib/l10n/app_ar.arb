@@ -13737,15 +13737,6 @@
       }
     }
   },
-  "timelineTickReadout": "1 تدريجة = {frames} f",
-  "@timelineTickReadout": {
-    "description": "Timeline: the zoom dial's reading in the lane bottom bar, how many frames one ruler tick spans.",
-    "placeholders": {
-      "frames": {
-        "type": "String"
-      }
-    }
-  },
   "tipAddKeyframe": "إضافة إطار رئيسي",
   "@tipAddKeyframe": {
     "description": "Tooltip. One or two words."

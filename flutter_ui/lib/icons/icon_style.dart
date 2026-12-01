@@ -1,8 +1,8 @@
 // How the icon set is drawn, and where a person's own icons come from.
 //
 // Every glyph in the set is an SVG string drawn with strokes, so one weight
-// applies to the whole set at once: the style's own (Desk engraves at 1.25,
-// the others draw at 1.5), or the one the person picked in Settings. On top
+// applies to the whole set at once: the style's own 1.5, or the one the
+// person picked in Settings (Engraved is 1.25, Bold is 2). On top
 // of that a folder of SVG files, one per icon and named after it
 // (`pointer.svg`, `razor.svg`), replaces single icons or, dropped in whole,
 // the lot. The folder lives beside the workspace store and is read once at
