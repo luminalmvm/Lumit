@@ -10,6 +10,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -27,9 +28,12 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import '../widgets/controls.dart';
+import '../widgets/curve_editor.dart' show curveSample, showCurveEditorPopup;
 import '../widgets/layer_picker.dart';
+import 'effect_param_row_frb.dart' show curvePointsOf;
 import 'graph_maths.dart' show evaluateScalar, keysOf, rationalSeconds;
 import '../state/font_axes.dart' show fontAxesReady;
+import '../state/staged_edit.dart';
 import 'fx_section.dart'
     show FxRenameField, fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
 import 'text_animation_presets.dart' show reversedAnimator, reversedScalar;
@@ -52,6 +56,7 @@ BridgeRangeSelector freshSelector(
       shape: kind == BridgeSelectorKind.proximity
           ? BridgeSelectorShape.smooth
           : BridgeSelectorShape.square,
+      curve: const [],
       mode: BridgeSelectorMode.range,
       ease: 0,
       kind: kind,
@@ -171,7 +176,65 @@ String selectorShapeLabel(BridgeSelectorShape s) => switch (s) {
       BridgeSelectorShape.ramp => l10n.textAnimatorShapeRamp,
       BridgeSelectorShape.smooth => l10n.textAnimatorShapeSmooth,
       BridgeSelectorShape.bounce => l10n.textAnimatorShapeBounce,
+      BridgeSelectorShape.rampDown => l10n.textAnimatorShapeRampDown,
+      BridgeSelectorShape.triangle => l10n.textAnimatorShapeTriangle,
+      BridgeSelectorShape.round => l10n.textAnimatorShapeRound,
+      BridgeSelectorShape.bell => l10n.textAnimatorShapeBell,
+      BridgeSelectorShape.custom => l10n.textAnimatorShapeCustom,
     };
+
+bool _shapedByRange(BridgeRangeSelector s) =>
+    s.kind == BridgeSelectorKind.range && s.mode == BridgeSelectorMode.range;
+
+List<BridgeSelectorShape> selectorShapesFor(BridgeRangeSelector s) =>
+    _shapedByRange(s)
+        ? const [
+            BridgeSelectorShape.square,
+            BridgeSelectorShape.ramp,
+            BridgeSelectorShape.rampDown,
+            BridgeSelectorShape.triangle,
+            BridgeSelectorShape.round,
+            BridgeSelectorShape.bell,
+            BridgeSelectorShape.smooth,
+            BridgeSelectorShape.bounce,
+            BridgeSelectorShape.custom,
+          ]
+        : const [
+            BridgeSelectorShape.square,
+            BridgeSelectorShape.ramp,
+            BridgeSelectorShape.smooth,
+            BridgeSelectorShape.bounce,
+          ];
+
+List<Float32List> _rawCurve(List<List<double>> points) => [
+      for (final p in points) Float32List.fromList([p[0], p[1]]),
+    ];
+
+Widget _shapeMark(
+    BuildContext context, BridgeRangeSelector s, BridgeSelectorShape shape) {
+  final t = ThemeScope.of(context).theme;
+  return CustomPaint(
+      size: const Size(28, 12),
+      painter: _CurvePainter(
+        weights: selectorPreviewWeights(
+            selectorWith(
+              s,
+              shape: shape,
+              start: const BridgeScalar.static_(25),
+              end: const BridgeScalar.static_(75),
+              offset: const BridgeScalar.static_(0),
+              easeHigh: const BridgeScalar.static_(0),
+              easeLow: const BridgeScalar.static_(0),
+              invert: false,
+              units: BridgeSelectorUnits.percentage,
+            ),
+            0),
+        ink: t.textSecondary,
+        ground: t.hairline,
+        boxed: false,
+      ),
+    );
+}
 
 String selectorKindLabel(BridgeSelectorKind k) => switch (k) {
       BridgeSelectorKind.range => l10n.textAnimatorSelectorRange,
@@ -378,7 +441,8 @@ bool selectorItemIdle(BridgeRangeSelector s, SelectorItem item) {
     SelectorValueItem(
       value: TextAnimatorValue.easeHigh || TextAnimatorValue.easeLow
     ) =>
-      s.shape == BridgeSelectorShape.square,
+      s.shape == BridgeSelectorShape.square ||
+          s.shape == BridgeSelectorShape.custom,
     _ => false,
   };
 }
@@ -469,13 +533,23 @@ Widget animatorSettingControl(
               key: key,
               dense: dense,
               value: s.shape,
-              options: BridgeSelectorShape.values,
+              options: selectorShapesFor(s),
               label: selectorShapeLabel,
+              mark: (shape) => _shapeMark(context, s, shape),
               onChanged: (v) => put(selectorWith(s, shape: v)),
             ),
           ),
           const SizedBox(width: 4),
-          SelectorCurvePreview(selector: s, layer: layer, index: index, k: k),
+          SelectorCurvePreview(
+            key: ValueKey<String>('$keyName-curve'),
+            selector: s,
+            layer: layer,
+            index: index,
+            k: k,
+            onEdit: s.shape == BridgeSelectorShape.custom && _shapedByRange(s)
+                ? put
+                : null,
+          ),
         ],
       ),
     AnimatorSetting.randomize =>
@@ -586,12 +660,14 @@ class SelectorCurvePreview extends StatelessWidget {
   final LayerReference? layer;
   final int index;
   final int k;
+  final ValueChanged<BridgeRangeSelector>? onEdit;
   const SelectorCurvePreview({
     super.key,
     required this.selector,
     this.layer,
     this.index = 0,
     this.k = 0,
+    this.onEdit,
   });
 
   @override
@@ -599,7 +675,8 @@ class SelectorCurvePreview extends StatelessWidget {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final t = ThemeScope.of(context).theme;
     final layer = this.layer;
-    return ListenableBuilder(
+    final edit = onEdit;
+    final picture = ListenableBuilder(
       listenable: Listenable.merge([ui.playheadFrame, liveSelector]),
       builder: (context, _) {
         final comp = ui.selectedComp;
@@ -618,11 +695,42 @@ class SelectorCurvePreview extends StatelessWidget {
           size: const Size(36, 16),
           painter: _CurvePainter(
             weights: selectorPreviewWeights(s, seconds),
-            ink: t.textSecondary,
-            ground: t.hairline,
+            ink: edit == null ? t.textSecondary : t.textPrimary,
+            ground: edit == null ? t.hairline : t.hairlineStrong,
           ),
         );
       },
+    );
+    if (edit == null || layer == null) return picture;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () async {
+          final project =
+              Provider.of<LumitState>(context, listen: false).project;
+          final tick = StagedEdit();
+          BridgeRangeSelector drawn(List<List<double>> p) =>
+              selectorWith(selector, curve: _rawCurve(p));
+          await showCurveEditorPopup(
+            context,
+            points: curvePointsOf(selector.curve),
+            onLive: (p) {
+              final next = drawn(p);
+              showLiveSelector(layer, index, k, next);
+              tick.tick(project, () => edit(next));
+            },
+            onCommit: (p) {
+              liveSelector.value = null;
+              edit(drawn(p));
+              tick.cancel();
+            },
+          );
+          liveSelector.value = null;
+          tick.cancel();
+        },
+        child: picture,
+      ),
     );
   }
 }
@@ -637,8 +745,15 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
     u = u.clamp(0.0, 1.0);
     return switch (s.shape) {
       BridgeSelectorShape.square => u >= 1 ? 1 : 0,
-      BridgeSelectorShape.ramp => u,
-      BridgeSelectorShape.smooth => u * u * (3 - 2 * u),
+      BridgeSelectorShape.ramp ||
+      BridgeSelectorShape.rampDown ||
+      BridgeSelectorShape.triangle ||
+      BridgeSelectorShape.custom =>
+        u,
+      BridgeSelectorShape.smooth ||
+      BridgeSelectorShape.bell =>
+        u * u * (3 - 2 * u),
+      BridgeSelectorShape.round => math.sqrt(1 - (1 - u) * (1 - u)),
       BridgeSelectorShape.bounce => () {
           const k = 1.70158;
           final v = u - 1;
@@ -669,14 +784,27 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
   if (lo > hi) (lo, hi) = (hi, lo);
   final high = (at(s.easeHigh) / 100).clamp(-1.0, 1.0);
   final low = (at(s.easeLow) / 100).clamp(-1.0, 1.0);
+  final flat = hi <= lo;
+  final points = curvePointsOf(s.curve);
   return [
     for (var i = 0; i < n; i++)
       () {
         final p = (i + 0.5) / n;
+        final t = flat
+            ? (p >= hi ? 1.0 : 0.0)
+            : ((p - lo) / (hi - lo)).clamp(0.0, 1.0);
         final w = switch (s.shape) {
           BridgeSelectorShape.square => p >= lo && p < hi ? 1.0 : 0.0,
-          _ when hi <= lo => p >= hi ? 1.0 : 0.0,
-          _ => shaped(_bend((p - lo) / (hi - lo), high, low)),
+          BridgeSelectorShape.triangle ||
+          BridgeSelectorShape.round ||
+          BridgeSelectorShape.bell =>
+            flat || p < lo || p > hi
+                ? 0.0
+                : shaped(_bend(1 - (2 * t - 1).abs(), high, low)),
+          BridgeSelectorShape.custom => curveSample(points, t),
+          BridgeSelectorShape.rampDown =>
+            flat ? 1 - t : 1 - _bend(t, high, low),
+          _ => flat ? t : shaped(_bend(t, high, low)),
         };
         return s.invert ? 1 - w : w;
       }(),
@@ -709,8 +837,12 @@ double _bend(double t, double high, double low) {
 class _CurvePainter extends CustomPainter {
   final List<double> weights;
   final Color ink, ground;
+  final bool boxed;
   _CurvePainter(
-      {required this.weights, required this.ink, required this.ground});
+      {required this.weights,
+      required this.ink,
+      required this.ground,
+      this.boxed = true});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -718,7 +850,7 @@ class _CurvePainter extends CustomPainter {
       ..color = ground
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-    canvas.drawRect(Offset.zero & size, frame);
+    if (boxed) canvas.drawRect(Offset.zero & size, frame);
     if (weights.isEmpty) return;
     // Room for a curve that overshoots by a fifth either way.
     final lo = math.min(0.0, weights.reduce(math.min));
@@ -740,7 +872,7 @@ class _CurvePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CurvePainter old) =>
-      old.ink != ink || !_same(old.weights, weights);
+      old.ink != ink || old.ground != ground || !_same(old.weights, weights);
 
   static bool _same(List<double> a, List<double> b) {
     if (a.length != b.length) return false;

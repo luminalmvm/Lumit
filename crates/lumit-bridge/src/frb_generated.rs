@@ -44821,6 +44821,7 @@ impl SseDecode for crate::api::assets::BridgeRangeSelector {
         let mut var_offset = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_basis = <crate::api::assets::BridgeSelectorBasis>::sse_decode(deserializer);
         let mut var_shape = <crate::api::assets::BridgeSelectorShape>::sse_decode(deserializer);
+        let mut var_curve = <Vec<Vec<f32>>>::sse_decode(deserializer);
         let mut var_mode = <crate::api::assets::BridgeSelectorMode>::sse_decode(deserializer);
         let mut var_ease = <f64>::sse_decode(deserializer);
         let mut var_kind = <crate::api::assets::BridgeSelectorKind>::sse_decode(deserializer);
@@ -44854,6 +44855,7 @@ impl SseDecode for crate::api::assets::BridgeRangeSelector {
             offset: var_offset,
             basis: var_basis,
             shape: var_shape,
+            curve: var_curve,
             mode: var_mode,
             ease: var_ease,
             kind: var_kind,
@@ -45725,6 +45727,11 @@ impl SseDecode for crate::api::assets::BridgeSelectorShape {
             1 => crate::api::assets::BridgeSelectorShape::Ramp,
             2 => crate::api::assets::BridgeSelectorShape::Smooth,
             3 => crate::api::assets::BridgeSelectorShape::Bounce,
+            4 => crate::api::assets::BridgeSelectorShape::RampDown,
+            5 => crate::api::assets::BridgeSelectorShape::Triangle,
+            6 => crate::api::assets::BridgeSelectorShape::Round,
+            7 => crate::api::assets::BridgeSelectorShape::Bell,
+            8 => crate::api::assets::BridgeSelectorShape::Custom,
             _ => unreachable!("Invalid variant for BridgeSelectorShape: {}", inner),
         };
     }
@@ -62516,6 +62523,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeRangeSelector {
             self.offset.into_into_dart().into_dart(),
             self.basis.into_into_dart().into_dart(),
             self.shape.into_into_dart().into_dart(),
+            self.curve.into_into_dart().into_dart(),
             self.mode.into_into_dart().into_dart(),
             self.ease.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
@@ -63689,6 +63697,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeSelectorShape {
             Self::Ramp => 1.into_dart(),
             Self::Smooth => 2.into_dart(),
             Self::Bounce => 3.into_dart(),
+            Self::RampDown => 4.into_dart(),
+            Self::Triangle => 5.into_dart(),
+            Self::Round => 6.into_dart(),
+            Self::Bell => 7.into_dart(),
+            Self::Custom => 8.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -72399,6 +72412,7 @@ impl SseEncode for crate::api::assets::BridgeRangeSelector {
         <crate::api::effect::BridgeScalar>::sse_encode(self.offset, serializer);
         <crate::api::assets::BridgeSelectorBasis>::sse_encode(self.basis, serializer);
         <crate::api::assets::BridgeSelectorShape>::sse_encode(self.shape, serializer);
+        <Vec<Vec<f32>>>::sse_encode(self.curve, serializer);
         <crate::api::assets::BridgeSelectorMode>::sse_encode(self.mode, serializer);
         <f64>::sse_encode(self.ease, serializer);
         <crate::api::assets::BridgeSelectorKind>::sse_encode(self.kind, serializer);
@@ -73128,6 +73142,11 @@ impl SseEncode for crate::api::assets::BridgeSelectorShape {
                 crate::api::assets::BridgeSelectorShape::Ramp => 1,
                 crate::api::assets::BridgeSelectorShape::Smooth => 2,
                 crate::api::assets::BridgeSelectorShape::Bounce => 3,
+                crate::api::assets::BridgeSelectorShape::RampDown => 4,
+                crate::api::assets::BridgeSelectorShape::Triangle => 5,
+                crate::api::assets::BridgeSelectorShape::Round => 6,
+                crate::api::assets::BridgeSelectorShape::Bell => 7,
+                crate::api::assets::BridgeSelectorShape::Custom => 8,
                 _ => {
                     unimplemented!("");
                 }
