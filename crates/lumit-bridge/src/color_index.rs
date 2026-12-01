@@ -45,12 +45,20 @@ pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
     } else {
         1.0
     };
+    let key = identity(src);
+    #[cfg(not(target_arch = "wasm32"))]
+    if !lumit_media::reads_own(src) {
+        // Audio can outlast the last picture. The decoder addresses the
+        // interpreted frame table, including field separation and VFR conform.
+        let frames = native::frame_count(src, &key)?;
+        return Some((key, rate, frames));
+    }
     let frames = if probe.runs_as_video() {
         (probe.duration_seconds * rate).round().max(1.0) as u32
     } else {
         1
     };
-    Some((identity(src), rate, frames))
+    Some((key, rate, frames))
 }
 
 fn prominent(rgba: &[u8]) -> u32 {
@@ -113,6 +121,24 @@ mod native {
     use std::path::{Path, PathBuf};
     use std::sync::{mpsc, Arc, OnceLock};
     use std::time::Duration;
+
+    // Splits and page switches can ask for the same descriptor repeatedly.
+    // Keep only small counts here, so idle clips release their frame tables.
+    pub(super) fn frame_count(src: &MediaSource, key: &str) -> Option<u32> {
+        static COUNTS: std::sync::Mutex<VecDeque<(String, u32)>> =
+            std::sync::Mutex::new(VecDeque::new());
+        if let Some((_, count)) = COUNTS.lock().ok()?.iter().find(|(k, _)| k == key) {
+            return Some(*count);
+        }
+        let index = lumit_render::media_index::load_or_build_index(src).ok()?;
+        let count = u32::try_from(index.frame_count()).ok().filter(|n| *n > 0)?;
+        let mut counts = COUNTS.lock().ok()?;
+        if counts.len() >= 64 {
+            counts.pop_front();
+        }
+        counts.push_back((key.to_owned(), count));
+        Some(count)
+    }
 
     // Fixed slots also permit independent processes to fill different pages.
     // A partial or interleaved write fails the digest and is rebuilt.

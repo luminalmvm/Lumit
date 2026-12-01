@@ -177,7 +177,9 @@ impl FootageReference {
     ) -> Result<(Vec<u32>, bool), BridgeError> {
         #[cfg(feature = "media")]
         if let Some(src) = self.strip_source()? {
-            return Ok(crate::color_index::read(src.stamped(), key, page, pages).unwrap_or_default());
+            return Ok(
+                crate::color_index::read(src.stamped(), key, page, pages).unwrap_or_default()
+            );
         }
         let _ = (&key, page, pages);
         Ok((Vec::new(), false))
