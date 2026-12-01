@@ -13,7 +13,9 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
 
+import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
+import '../state/staged_edit.dart';
 import '../state/layer_bounds.dart' show measuredText;
 import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
@@ -58,6 +60,13 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
   (_Bar, _Grip)? _held;
   double? _dragged;
   double _from = 0;
+  final StagedEdit _tick = StagedEdit();
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
 
   /// The one selected Text layer's box, when exactly one is selected.
   LayerBox? get _box {
@@ -73,9 +82,10 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
   @override
   Widget build(BuildContext context) {
     if (!widget.active) return const SizedBox.shrink();
-    return ValueListenableBuilder<int>(
-      valueListenable: widget.uiState.playheadFrame,
-      builder: (context, frame, _) => _build(context, frame),
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.uiState.playheadFrame, liveSelector]),
+      builder: (context, _) =>
+          _build(context, widget.uiState.playheadFrame.value),
     );
   }
 
@@ -96,10 +106,16 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
       return const SizedBox.shrink();
     }
     final animators = entry.info.textAnimators;
+    final live = liveSelector.value;
     final bars = [
       for (var i = 0; i < animators.length; i++)
         for (var k = 0; k < selectorCount(animators[i]); k++)
-          if (selectorAt(animators[i], k)
+          if ((live != null &&
+                      live.layer == box.id &&
+                      live.index == i &&
+                      live.k == k
+                  ? live.selector
+                  : selectorAt(animators[i], k))
               case final s
               when s.kind == BridgeSelectorKind.range &&
                   s.mode == BridgeSelectorMode.range)
@@ -164,13 +180,16 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
       return box.map.toScreen(x, yOf(row));
     }
 
-    void commit(_Bar bar, _Grip g, double v) {
-      final value = switch (g) {
-        _Grip.start => TextAnimatorValue.rangeStart,
-        _Grip.end => TextAnimatorValue.rangeEnd,
-        _Grip.offset => TextAnimatorValue.rangeOffset,
-      };
-      final scalar = selectorScalarOf(bar.s, value);
+    TextAnimatorValue valueOfGrip(_Grip g) => switch (g) {
+          _Grip.start => TextAnimatorValue.rangeStart,
+          _Grip.end => TextAnimatorValue.rangeEnd,
+          _Grip.offset => TextAnimatorValue.rangeOffset,
+        };
+
+    void write(_Bar bar, _Grip g, double v) {
+      final value = valueOfGrip(g);
+      final scalar = selectorScalarOf(
+          selectorAt(animators[bar.animator], bar.selector), value);
       writeTextAnimatorScalar(
         layer: box.layer,
         index: bar.animator,
@@ -180,7 +199,6 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
             : scalarWithValueAt(scalar, v, widget.comp, frame),
         selector: bar.selector,
       );
-      widget.onChanged();
     }
 
     final handles = <Widget>[];
@@ -209,8 +227,17 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                 // Screen px to layer px along the bar, then to per cent.
                 final a = box.map.layerOf(p);
                 final b = box.map.layerOf(p + Offset(d.delta.dx, 0));
-                setState(() => _dragged = (_dragged ?? _from) +
-                    vOf(bar.s, b.dx - a.dx));
+                final v = (_dragged ?? _from) + vOf(bar.s, b.dx - a.dx);
+                setState(() => _dragged = v);
+                showLiveSelector(
+                    box.layer,
+                    bar.animator,
+                    bar.selector,
+                    selectorWithScalar(
+                        bar.s, valueOfGrip(g), BridgeScalar.static_(v)));
+                _tick.tick(
+                    Provider.of<LumitState>(context, listen: false).project,
+                    () => write(bar, g, v));
               },
               onHorizontalDragEnd: (_) {
                 final v = _dragged;
@@ -218,12 +245,24 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                   _held = null;
                   _dragged = null;
                 });
-                if (v != null && v != _from) commit(bar, g, v);
+                liveSelector.value = null;
+                try {
+                  if (v != null && v != _from) {
+                    write(bar, g, v);
+                    widget.onChanged();
+                  }
+                } finally {
+                  _tick.cancel();
+                }
               },
-              onHorizontalDragCancel: () => setState(() {
-                _held = null;
-                _dragged = null;
-              }),
+              onHorizontalDragCancel: () {
+                setState(() {
+                  _held = null;
+                  _dragged = null;
+                });
+                liveSelector.value = null;
+                _tick.cancel();
+              },
               child: CustomPaint(
                 painter: _HandlePainter(grip: g, colour: widget.accent),
               ),

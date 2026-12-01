@@ -3448,6 +3448,21 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       );
       return true;
     }
+    if (action == 'graph.reverse') {
+      final (fpsNum, fpsDen) = ui.model.fpsExact;
+      asOneUndoStep(_project, () {
+        final channels = _selectionChannels(ui);
+        reverseSelection(
+          channels: channels,
+          selectedKeys: _actionKeySelection(channels),
+          fps: ui.model.fps,
+          fpsNum: fpsNum,
+          fpsDen: fpsDen,
+        );
+      });
+      ui.model.refresh();
+      return true;
+    }
     // Delete with a mask row selected is not handled here: every one of these
     // handlers runs, in registration order, so a `true` from this one would not
     // stop the shell's Delete removing the layer as well. The Timeline claims
@@ -4136,7 +4151,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               child: HouseButton(
                 key: ValueKey<String>(key),
                 small: true,
-                frameless: !on,
+                frameless: true,
+                active: on,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 onPressed: onPressed,
                 child: ToggleGlyph(glyph,

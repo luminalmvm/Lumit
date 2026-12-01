@@ -6,8 +6,12 @@ pub(super) fn curve(shape: SelectorShape, t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     match shape {
         SelectorShape::Square => f64::from(u8::from(t >= 1.0)),
-        SelectorShape::Ramp => t,
-        SelectorShape::Smooth => t * t * (3.0 - 2.0 * t),
+        SelectorShape::Ramp
+        | SelectorShape::RampDown
+        | SelectorShape::Triangle
+        | SelectorShape::Custom => t,
+        SelectorShape::Smooth | SelectorShape::Bell => t * t * (3.0 - 2.0 * t),
+        SelectorShape::Round => (1.0 - (1.0 - t) * (1.0 - t)).sqrt(),
         // Overshoots by about a tenth on the way, then settles at one.
         SelectorShape::Bounce => {
             let (k, u) = (1.701_58, t - 1.0);

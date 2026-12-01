@@ -540,6 +540,7 @@ FoldItem _keyCommand(
               key: ValueKey<String>(keyName),
               small: true,
               frameless: true,
+              active: on,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               onPressed: () => onPressed(buttonContext),
               child: ToggleGlyph(mark,

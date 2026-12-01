@@ -16,7 +16,7 @@ use lumit_core::mask::{BezierPath, Mask, MaskPolyline};
 use lumit_core::model::{Composition, Document, Layer, LinearColour, TextDocument};
 use lumit_core::paint::PaintStroke;
 use lumit_core::shape::modifier::ShapeEntry;
-use lumit_core::text::{GlyphAxes, GlyphXform};
+use lumit_core::text::GlyphXform;
 use lumit_gpu::composite::MbSample;
 
 use crate::extrude::{name_of, Kept, Shelf};
@@ -106,48 +106,7 @@ fn text_name(
     h.update(&block.key_bytes());
     h.update(&(xforms.len() as u64).to_le_bytes());
     for x in xforms {
-        // Every field by name, so a new one will not build until it is here.
-        let GlyphXform {
-            position,
-            rotation,
-            scale,
-            opacity,
-            fill,
-            depth,
-            turn,
-            plate,
-            axes,
-            skew,
-            skew_axis,
-            tracking,
-            blur,
-            char_offset,
-        } = *x;
-        let pairs = position.into_iter().chain(scale).chain(turn);
-        let lone = [
-            rotation,
-            opacity,
-            depth,
-            skew,
-            skew_axis,
-            tracking,
-            blur,
-            char_offset,
-        ];
-        for v in pairs.chain(lone).chain(fill).chain(plate) {
-            h.update(&v.to_le_bytes());
-        }
-        let GlyphAxes {
-            tags,
-            keep,
-            add,
-            len,
-        } = axes;
-        h.update(&tags.concat());
-        for v in keep.into_iter().chain(add) {
-            h.update(&v.to_le_bytes());
-        }
-        h.update(&[len]);
+        h.update(&x.key_bytes());
     }
     if let Some(path) = spine {
         h.update(b"spine/");
