@@ -649,7 +649,7 @@ class _LinkState extends State<_Link> {
         onTap: widget.onTap,
         child: Text(
           widget.label,
-          style: t.small.copyWith(color: _hover ? t.textPrimary : t.accent),
+          style: t.small.copyWith(color: _hover ? t.textPrimary : t.textSecondary),
         ),
       ),
     );

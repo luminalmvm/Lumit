@@ -157,7 +157,7 @@ extension _Presets on _FlareWindowState {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.caption
-                    .copyWith(color: current ? t.accent : t.textSecondary),
+                    .copyWith(color: current ? t.textPrimary : t.textSecondary),
               ),
             ),
           ],

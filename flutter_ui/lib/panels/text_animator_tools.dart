@@ -1462,7 +1462,7 @@ Widget animatorDropTarget(
                 position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
                     border:
-                        Border(top: BorderSide(color: t.accent, width: 2))),
+                        Border(top: BorderSide(color: t.m.drop, width: 2))),
                 child: child,
               ),
       );

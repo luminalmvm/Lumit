@@ -591,7 +591,7 @@ class _SyncRingState extends State<SyncRing>
     final turn = _turn;
     final ring = CustomPaint(
       painter: _RingPainter(
-          t.hairlineStrong, widget.stroke, turn == null ? null : t.accent),
+          t.hairlineStrong, widget.stroke, turn == null ? null : t.textPrimary),
     );
     return turn == null ? ring : RotationTransition(turns: turn, child: ring);
   }

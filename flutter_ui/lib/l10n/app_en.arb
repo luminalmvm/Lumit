@@ -2903,19 +2903,19 @@
   },
   "settingsLabelCase": "Label case",
   "@settingsLabelCase": {
-    "description": "Settings window, Appearance: the name of the row choosing how panel titles, headings and other labels are cased."
+    "description": "Settings window, Appearance: the name of the row choosing how panel titles are cased. Every other label stays as written."
   },
   "labelCaseCaps": "All caps",
   "@labelCaseCaps": {
-    "description": "Label case option: every label in capital letters."
+    "description": "Label case option: panel titles in capital letters."
   },
   "labelCaseSentence": "First letter",
   "@labelCaseSentence": {
-    "description": "Label case option: only the first letter of a label is a capital."
+    "description": "Label case option: only the first letter of a panel title is a capital."
   },
   "labelCaseLower": "Lower case",
   "@labelCaseLower": {
-    "description": "Label case option: every label in small letters."
+    "description": "Label case option: panel titles in small letters."
   },
   "settingsRangeSliders": "Range sliders",
   "@settingsRangeSliders": {

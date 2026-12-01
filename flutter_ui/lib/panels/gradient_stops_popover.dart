@@ -688,7 +688,7 @@ class _HandlesPainter extends CustomPainter {
       canvas.drawPath(
         shape,
         Paint()
-          ..color = (h.selected ? theme.accent : theme.textMuted)
+          ..color = (h.selected ? theme.textPrimary : theme.textMuted)
               .withValues(alpha: fade)
           ..strokeWidth = h.selected ? 1.5 : 1
           ..style = PaintingStyle.stroke,

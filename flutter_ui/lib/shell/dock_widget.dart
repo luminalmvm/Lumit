@@ -976,7 +976,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
         pane: pane,
         active: true,
         child: Text(
-          t.kickerCase(paneTitle(pane)),
+          t.paneTitleCase(paneTitle(pane)),
           key: const ValueKey('pane-title'),
           style: t.paneTitleOn,
           maxLines: 1,
@@ -1597,7 +1597,7 @@ class _GhostPill extends StatelessWidget {
         border: Border.all(color: theme.m.drop, width: 1),
         boxShadow: theme.m.popShadow,
       ),
-      child: Text(theme.kickerCase(title), style: theme.paneTitleOn),
+      child: Text(theme.paneTitleCase(title), style: theme.paneTitleOn),
     );
   }
 }
@@ -1988,13 +1988,13 @@ class _TabStripState extends State<_TabStrip> {
 
   double _word(LumitTheme t, TextStyle ambient, int i, TextScaler scaler) =>
       _measure(t, ambient, i, scaler,
-          t.kickerCase(paneTitle(widget.tabs.children[i].id)));
+          t.paneTitleCase(paneTitle(widget.tabs.children[i].id)));
 
   /// The least of tab [i]'s name drawn before the strip scrolls: its first
   /// word and two letters of the next, clear of the fade after them, so no
   /// two tabs cut to the same few letters. A one-word name stays whole.
   double _least(LumitTheme t, TextStyle ambient, int i, TextScaler scaler) {
-    final name = t.kickerCase(paneTitle(widget.tabs.children[i].id));
+    final name = t.paneTitleCase(paneTitle(widget.tabs.children[i].id));
     final parts = name.split(' ');
     if (parts.length < 2) return _word(t, ambient, i, scaler);
     final kept = '${parts[0]} ${parts[1].substring(0, min(2, parts[1].length))}';
@@ -2332,12 +2332,12 @@ class _TabPillState extends State<_TabPill> {
         color: widget.active || _hover ? t.textPrimary : t.textMuted);
     final word = widget.word;
     final label = word == null
-        ? Text(t.kickerCase(widget.title), style: style)
+        ? Text(t.paneTitleCase(widget.title), style: style)
         : LumitTooltip(
             message: widget.title,
             child: SizedBox(
               width: word,
-              child: Text(t.kickerCase(widget.title),
+              child: Text(t.paneTitleCase(widget.title),
                   style: style,
                   maxLines: 1,
                   softWrap: false,
@@ -2949,7 +2949,7 @@ class _StackHeaderState extends State<_StackHeader> {
           const SizedBox(width: 4),
           Expanded(
             child: Text(
-              t.kickerCase(paneTitle(widget.pane)),
+              t.paneTitleCase(paneTitle(widget.pane)),
               style: t.paneTitle.copyWith(color: ink),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

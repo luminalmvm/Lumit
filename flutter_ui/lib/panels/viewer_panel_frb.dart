@@ -857,11 +857,14 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               ? const []
               : [
                   DockPaneHandle(
-                    child: Text(
-                        t.kickerCase(viewport
-                            ? l10n.panel3dViewport
-                            : l10n.panelViewer),
-                        style: t.paneTitleOn),
+                    child: viewerTitle(
+                      t,
+                      Text(
+                          t.paneTitleCase(viewport
+                              ? l10n.panel3dViewport
+                              : l10n.panelViewer),
+                          style: t.paneTitleOn),
+                    ),
                   ),
                   viewerBarGapBox(viewerBarGap),
                   ...viewerPickers(

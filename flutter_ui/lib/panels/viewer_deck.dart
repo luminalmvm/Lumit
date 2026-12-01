@@ -331,7 +331,7 @@ class _CacheMeterState extends State<_CacheMeter> {
                 child: FractionallySizedBox(
                   alignment: Alignment.centerLeft,
                   widthFactor: _fraction.clamp(0.0, 1.0),
-                  child: ColoredBox(color: t.success),
+                  child: ColoredBox(color: t.m.inkAt(0.55)),
                 ),
               ),
             ),

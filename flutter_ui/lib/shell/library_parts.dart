@@ -578,7 +578,7 @@ class LibraryStorage extends StatelessWidget {
                 ),
                 FractionallySizedBox(
                   widthFactor: own,
-                  child: ColoredBox(color: t.accent),
+                  child: ColoredBox(color: t.m.inkAt(0.55)),
                 ),
               ],
             ),

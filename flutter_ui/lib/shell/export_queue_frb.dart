@@ -521,7 +521,7 @@ class _ExportQueueState extends State<_ExportQueue> {
     final to = _markedTo;
     final marked = from >= 0 && to == index && to != from;
     final below = marked && index > from;
-    final line = BorderSide(color: t.accent, width: 2);
+    final line = BorderSide(color: t.m.drop, width: 2);
     return KeyedSubtree(
       key: ValueKey<String>('export-queue-row-${entry.key}'),
       child: DecoratedBox(
@@ -753,11 +753,12 @@ class _ExportQueueState extends State<_ExportQueue> {
   /// The row while it is being carried: the panel's own surface under an
   /// accent edge, rather than the Material card the default lift draws.
   Widget _lifted(LumitTheme t, Widget child) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.m.raised,
-          border: Border.all(color: t.accent),
+        decoration: BoxDecoration(color: t.m.raised),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: t.m.pickRing(selected: true, radius: 0)!,
+          child: child,
         ),
-        child: child,
       );
 
   /// A finished row opens the folder its file is in, with a tooltip saying so.

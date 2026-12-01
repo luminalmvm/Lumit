@@ -809,7 +809,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         null => const <(String, String, Color?)>[],
       },
       if (widget.onUpdate != null)
-        ('update-$id', l10n.templateUpdate, t.m.accentLine),
+        ('update-$id', l10n.templateUpdate, t.textPrimary),
       if (widget.missing) ('relink-$id', l10n.projectItemMissing, t.warning),
       if (widget.undecodable)
         ('undecodable-$id', l10n.projectItemUndecodable, t.warning),
@@ -1158,7 +1158,7 @@ class _DragFeedbackFrbState extends State<_DragFeedbackFrb> {
             if (_replacing) ...[
               const SizedBox(width: 8),
               Text(l10n.menuReplaceSource,
-                  style: t.small.copyWith(color: t.accent)),
+                  style: t.small.copyWith(color: t.textPrimary)),
             ],
           ],
         ),

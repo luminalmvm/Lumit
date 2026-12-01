@@ -819,7 +819,7 @@ class _LevelsBlock extends StatelessWidget {
                     child: CustomPaint(
                       painter: LevelBarsPainter(
                         frame: feed.frame,
-                        trough: t.m.sunk,
+                        trough: t.m.inkAt(0.13),
                         edge: t.hairline,
                         body: t.success,
                         cap: t.warning,

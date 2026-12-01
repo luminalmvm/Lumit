@@ -455,15 +455,14 @@ class CaptionLookTile extends StatelessWidget {
                   color: t.viewerSurround,
                   borderRadius: radius,
                 ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: selected
-                        ? t.accent
-                        : Color.lerp(t.hairline, t.hairlineStrong, lit)!,
-                    width: selected ? 2 : 1,
-                  ),
-                ),
+                foregroundDecoration: t.m.pickRing(
+                        selected: selected, radius: t.tokens.rAction) ??
+                    BoxDecoration(
+                      borderRadius: radius,
+                      border: Border.all(
+                          color:
+                              Color.lerp(t.hairline, t.hairlineStrong, lit)!),
+                    ),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 alignment: Alignment.center,
                 child: FittedBox(

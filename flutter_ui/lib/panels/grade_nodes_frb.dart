@@ -1588,7 +1588,7 @@ class _WirePainter extends CustomPainter {
           a,
           b,
           Paint()
-            ..color = t.accent
+            ..color = t.textPrimary
             ..strokeWidth = 2);
     }
   }

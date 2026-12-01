@@ -691,7 +691,6 @@ class _EasingEditorState extends State<EasingEditor>
             HouseButton(
               key: const ValueKey('easing-apply'),
               small: true,
-              primary: true,
               onPressed:
                   apply == null ? null : () => apply(_curve, EaseSides.both),
               child: Text(l10n.apply,
@@ -773,7 +772,7 @@ class _EasingEditorState extends State<EasingEditor>
             colour: onPressed == null
                 ? t.textDisabled
                 : active
-                    ? t.accent
+                    ? t.textPrimary
                     : t.textSecondary,
           ),
         ),
@@ -1071,7 +1070,7 @@ class _EasingEditorState extends State<EasingEditor>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style:
-                    t.caption.copyWith(color: current ? t.accent : t.textMuted),
+                    t.caption.copyWith(color: current ? t.textPrimary : t.textMuted),
               ),
             ),
         ],

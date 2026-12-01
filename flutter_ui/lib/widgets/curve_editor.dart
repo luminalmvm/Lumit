@@ -473,7 +473,7 @@ class _CurveEditorState extends State<CurveEditor> {
             grid: t.hairline,
             diagonal: t.hairlineStrong,
             line: widget.line ?? t.textPrimary,
-              knob: t.accent,
+              knob: t.textPrimary,
               warp: widget.warp,
             ),
           ),

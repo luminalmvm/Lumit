@@ -247,7 +247,7 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
                   child: lumitIcon(
                     LumitIcon.wireframe,
                     size: 14,
-                    color: widget.wireframe ? t.accent : t.textSecondary,
+                    color: widget.wireframe ? t.textPrimary : t.textSecondary,
                   ),
                 ),
               ),
@@ -264,7 +264,7 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
                   child: Text(
                     widget.ortho ? l10n.viewportOrtho : l10n.viewportPersp,
                     style: t.caption.copyWith(
-                        color: widget.ortho ? t.accent : t.textSecondary),
+                        color: widget.ortho ? t.textPrimary : t.textSecondary),
                   ),
                 ),
               ),

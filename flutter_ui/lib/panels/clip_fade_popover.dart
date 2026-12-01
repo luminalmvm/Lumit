@@ -422,7 +422,7 @@ class _FadeBoxPainter extends CustomPainter {
         ..strokeWidth = 2
         ..style = PaintingStyle.stroke,
     );
-    final knob = Paint()..color = theme.accent;
+    final knob = Paint()..color = theme.textPrimary;
     canvas.drawCircle(p1, 4.5, knob);
     canvas.drawCircle(p2, 4.5, knob);
   }

@@ -315,7 +315,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       ],
                       xOfKey: _xOfKey,
                       y: (s) => _y(s, height),
-                      chosen: t.accent,
+                      chosen: t.textPrimary,
                       selected: _selected,
                       typing: _typing ??
                           (dragged == null
@@ -372,8 +372,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: t.accent.withValues(alpha: 0.12),
-                      border: Border.all(color: t.accent),
+                      color: t.m.inkAt(0.1),
+                      border: Border.all(color: t.m.inkAt(0.5)),
                     ),
                   ),
                 ),

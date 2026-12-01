@@ -272,7 +272,7 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
                     onPressed: () => _write(inverted: !mask.inverted),
                     child: glyph.LumitIcon(LumitIcons.invert,
                         size: iconSize,
-                        colour: mask.inverted ? t.accent : t.textMuted),
+                        colour: mask.inverted ? t.textPrimary : t.textMuted),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -1014,7 +1014,7 @@ class RowButton extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     return HoverMark(
       builder: (context, lit) {
-        final colour = Color.lerp(t.accent, t.accentHover, lit)!;
+        final colour = Color.lerp(t.textSecondary, t.textPrimary, lit)!;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (details) => onTap(details.globalPosition),

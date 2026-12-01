@@ -18,11 +18,12 @@ import '../icons/icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dock_widget.dart'
-    show DockPaneFocus, DockPaneHandle, dockTopLine;
+    show DockPaneFocus, DockPaneHandle, DockTabMark, dockTopLine;
 import '../shell/project_settings_frb.dart' show showProjectSettingsFrb;
 import '../state/settings.dart';
 import '../state/viewer_view.dart';
 import '../state/workspace.dart' show ViewerLook;
+import '../theme/materials.dart' show CurrentMark;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
@@ -118,6 +119,25 @@ const double viewerTransportPillHeight = 26;
 
 /// The strip's own ground: `surface_2` welded to the panel edge under Sharp,
 /// and a tile of its own — rounded, outlined, shadowed — under Round.
+Widget viewerTitle(LumitTheme t, Widget word) =>
+    t.m.currentMark != CurrentMark.underline
+        ? word
+        : SizedBox(
+            height: viewerStripHeightFor(t),
+            child: Stack(
+              children: [
+                Center(widthFactor: 1, child: word),
+                const PositionedDirectional(
+                  start: 0,
+                  end: 0,
+                  bottom: 0,
+                  height: 1.5,
+                  child: DockTabMark(),
+                ),
+              ],
+            ),
+          );
+
 BoxDecoration viewerStripDecoration(LumitTheme t, bool detached) =>
     BoxDecoration(
       color: t.m.panel,
@@ -219,7 +239,7 @@ class ViewerHeader extends StatelessWidget {
           // (§7.1), and lit because this is the container rather than one of
           // several tabs in it.
           final word = Text(
-              t.kickerCase(
+              t.paneTitleCase(
                   viewport ? l10n.panel3dViewport : l10n.panelViewer),
               style: t.paneTitleOn,
               maxLines: 1,
@@ -241,7 +261,7 @@ class ViewerHeader extends StatelessWidget {
               ),
               const SizedBox(width: 6),
             ],
-            Flexible(child: word),
+            Flexible(child: viewerTitle(t, word)),
             if (named && name!.isNotEmpty) ...[
               const SizedBox(width: viewerBarGap),
               Flexible(

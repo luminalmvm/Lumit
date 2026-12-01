@@ -109,7 +109,7 @@ class CompTabsFrb extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Center(
                     widthFactor: 1,
-                    child: Text(t.kickerCase(title ?? l10n.panelTimeline),
+                    child: Text(t.paneTitleCase(title ?? l10n.panelTimeline),
                         style: t.paneTitleOn),
                   ),
                 ),
@@ -206,7 +206,7 @@ class CompTabsFrb extends StatelessWidget {
                   child: Center(
                     widthFactor: 1,
                     child: Text(
-                        t.kickerCase(title ?? l10n.panelTimeline),
+                        t.paneTitleCase(title ?? l10n.panelTimeline),
                         key: const ValueKey('tl-title'),
                         style: t.paneTitleOn),
                   ),
@@ -339,7 +339,7 @@ class CompTabsFrb extends StatelessWidget {
               feedback: Container(
                 height: t.density.headerStrip,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                color: t.surface2,
+                decoration: t.m.raisedBox(context, const {}),
                 child: Center(child: Text(comps[i].$2, style: t.small)),
               ),
               childWhenDragging: const SizedBox.shrink(),
@@ -905,8 +905,8 @@ class _CompTabState extends State<_CompTab> {
           padding: EdgeInsets.symmetric(horizontal: round ? 10 : 11),
           decoration: BoxDecoration(
             color: dropping
-                ? t.accent.withValues(alpha: 0.18)
-                : active && round
+                ? t.m.drop.withValues(alpha: 0.14)
+                : active
                     ? t.m.fill
                     : _hover && !active
                         ? t.m.wash
@@ -965,20 +965,7 @@ class _CompTabState extends State<_CompTab> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
-        child: round || !active
-            ? tab
-            : Stack(
-                children: [
-                  tab,
-                  const PositionedDirectional(
-                    start: 11,
-                    end: 11,
-                    bottom: 0,
-                    height: 1.5,
-                    child: DockTabMark(quiet: true),
-                  ),
-                ],
-              ),
+        child: tab,
       ),
     );
   }
@@ -1042,6 +1029,9 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   }
 }
 
+Widget restingPicker({required bool resting, required Widget picker}) =>
+    Opacity(opacity: resting ? 0 : 1, child: picker);
+
 /// The parent picker: every *other* layer in the comp, plus None.
 ///
 /// A layer cannot parent to itself, so it is not in its own list — the engine
@@ -1051,9 +1041,6 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
 /// Costs no bridge calls at all: the current parent's name and every
 /// other layer's name come from the read model. This used to be one name call
 /// per other layer per row per rebuild — O(layers²) across the outline.
-Widget restingPicker({required bool resting, required Widget picker}) =>
-    Opacity(opacity: resting ? 0 : 1, child: picker);
-
 class ParentPickerFrb extends StatelessWidget {
   final LayerReference layer;
   final BridgeLayerInfo info;
@@ -2319,6 +2306,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
                                   .model
                                   .startFrame /
                               widget.fps,
+                      inset: t.m.timeline.headRound
+                          ? PlayheadMarker.halfWidthOf(t) + 2
+                          : 4,
                       tick: t.m.lineStrong,
                       // Mono at 9, per §7.1: a clock is a number, and the
                       // ruler's numbers set in the face every other number
@@ -4277,10 +4267,13 @@ class _RulerTicksPainter extends CustomPainter {
 
   final double start;
 
+  final double inset;
+
   const _RulerTicksPainter({
     required this.axis,
     required this.fps,
     this.start = 0,
+    this.inset = 4,
     required this.tick,
     required this.label,
     this.scroll,
@@ -4360,7 +4353,7 @@ class _RulerTicksPainter extends CustomPainter {
         d += step) {
       final x = axis.xOf((d - start) * fps);
       canvas.drawLine(Offset(x, 5), Offset(x, mid), paint);
-      _labelAt(d, label).paint(canvas, Offset(x + 4, 4));
+      _labelAt(d, label).paint(canvas, Offset(x + inset, 4));
     }
   }
 
@@ -4368,6 +4361,7 @@ class _RulerTicksPainter extends CustomPainter {
   bool shouldRepaint(_RulerTicksPainter old) =>
       old.fps != fps ||
       old.start != start ||
+      old.inset != inset ||
       old.tick != tick ||
       old.label != label ||
       old.axis.frames != axis.frames ||

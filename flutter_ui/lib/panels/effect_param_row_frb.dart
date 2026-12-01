@@ -3005,7 +3005,7 @@ class EffectPointRowFrb extends StatelessWidget {
                       linked ? LumitIcons.link : LumitIcons.unlink,
                       size: iconSize,
                       colour: linked
-                          ? t.accent
+                          ? t.textPrimary
                           : Color.lerp(t.textMuted, t.textPrimary, lit),
                     ),
                   ),
@@ -4208,7 +4208,7 @@ class DropperButton extends StatelessWidget {
                     glyph,
                     size: iconSize,
                     colour: lit
-                        ? t.accent
+                        ? t.textPrimary
                         : Color.lerp(t.textSecondary, t.textPrimary, over),
                   ),
                 ),

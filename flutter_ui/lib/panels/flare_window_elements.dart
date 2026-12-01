@@ -118,7 +118,7 @@ extension _Elements on _FlareWindowState {
           color: on ? t.m.fill : t.m.inkAt(0),
           child: Row(
             children: [
-              Container(width: 2, color: on ? t.accent : null),
+              const SizedBox(width: 2),
               GestureDetector(
                 key: ValueKey('flare-grip-$i'),
                 behavior: HitTestBehavior.opaque,
@@ -175,7 +175,7 @@ extension _Elements on _FlareWindowState {
                             : LumitIcons.hidden,
                         size: 11,
                         colour: Color.lerp(
-                            _solo == i ? t.accent : ink, t.textPrimary, lit),
+                            _solo == i ? t.textPrimary : ink, t.textPrimary, lit),
                       ),
                     ),
                   ),

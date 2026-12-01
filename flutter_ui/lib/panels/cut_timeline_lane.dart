@@ -616,7 +616,8 @@ class CutTrackPainter extends CustomPainter {
     final quiet = _quiet(sound: sound);
     final ink = _ink(label, quiet);
     final face = sound ? soundLook : look;
-    final strip = sound ? 0.0 : min(clipStripHeight, box.height);
+    final strip =
+        sound ? _soundHeader(box) : min(clipStripHeight, box.height);
     face.fill(canvas, box, label,
         selected: picked,
         muted: quiet,
@@ -653,8 +654,8 @@ class CutTrackPainter extends CustomPainter {
     if (sound) {
       // The wave has the whole box, as Vegas draws it, and the name stands
       // over it on a ground of its own.
-      final header = min(_soundHeader(box), audioClipHeader);
-      _wave(canvas, clip, box, held, label, header: false);
+      final header = strip;
+      _wave(canvas, clip, box, held, label, header: header > 0);
       _gainLine(canvas, clip, box);
       over();
       final chips = _chips(canvas, clip, box,
@@ -663,13 +664,13 @@ class CutTrackPainter extends CustomPainter {
           ink: ink,
           gainDb: clip.gainDb,
           band: header > 0 ? header : null,
-          ground: true,
+          ground: header == 0,
           room: chips,
           from: _glyph(canvas, clip, box,
               ink: ink,
               from: clipEdgeWidth + 4,
               band: header > 0 ? header : null,
-              ground: true));
+              ground: header == 0));
       _badges(canvas, clip, badges);
       return;
     }

@@ -171,12 +171,12 @@ Widget keyMark(LumitTheme t, {required bool on}) => Builder(builder: (context) {
           context.dependOnInheritedWidgetOfExactType<FxRowHover>()?.over;
       if (over == null) {
         return LumitIcon(LumitIcons.stopwatch,
-            size: iconSize, colour: t.textMuted);
+            size: iconSize, colour: t.textDisabled);
       }
       return ValueListenableBuilder<bool>(
         valueListenable: over,
         builder: (context, lit, _) => LumitIcon(LumitIcons.stopwatch,
-            size: iconSize, colour: lit ? t.textSecondary : t.textMuted),
+            size: iconSize, colour: lit ? t.textSecondary : t.textDisabled),
       );
     });
 

@@ -867,6 +867,7 @@ class GlyphSwap extends StatefulWidget {
 class _GlyphSwapState extends State<GlyphSwap>
     with SingleTickerProviderStateMixin {
   AnimationController? _run;
+  CurvedAnimation? _arrive;
   Widget? _was;
   double _small = 1;
 
@@ -881,28 +882,30 @@ class _GlyphSwapState extends State<GlyphSwap>
     }
     _was = old.child;
     _small = motion.popScale < 1 ? 0.6 : 1;
-    (_run ??= AnimationController(vsync: this)
-          ..addStatusListener((status) {
-            if (status == AnimationStatus.completed && mounted) {
-              setState(() => _was = null);
-            }
-          }))
+    final run = _run ??= AnimationController(vsync: this)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _was = null);
+        }
+      });
+    _arrive ??= CurvedAnimation(parent: run, curve: Curves.easeOut);
+    run
       ..duration = motion.swap.duration
       ..forward(from: 0);
   }
 
   @override
   void dispose() {
+    _arrive?.dispose();
     _run?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final run = _run;
+    final arrive = _arrive;
     final was = _was;
-    if (run == null || was == null) return widget.child;
-    final arrive = CurvedAnimation(parent: run, curve: Curves.easeOut);
+    if (arrive == null || was == null) return widget.child;
     return Stack(
       alignment: Alignment.center,
       children: [

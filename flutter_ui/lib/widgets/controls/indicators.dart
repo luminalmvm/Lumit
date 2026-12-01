@@ -228,7 +228,7 @@ class HouseProgressBar extends StatelessWidget {
         child: Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-              color: fill == null ? t.accent : null,
+              color: fill == null ? t.m.inkAt(0.55) : null,
               gradient: fill,
               borderRadius: radius),
           child: sheen && eased && fraction > 0 && fraction < 1

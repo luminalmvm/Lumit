@@ -693,7 +693,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
           ),
         if (_updates.forComp(copy.comp) != null)
           _headingWord(t, 'copy-update', l10n.templateUpdate, _updateTemplate,
-              colour: t.accent),
+              colour: t.textPrimary),
         _headingWord(t, 'copy-open', l10n.templateCopyOpen, _openTemplate),
         if (own)
           _headingWord(t, 'copy-reset', l10n.reset, () => _clear(const [])),

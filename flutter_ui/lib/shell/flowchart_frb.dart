@@ -383,7 +383,7 @@ class _FlowchartState extends State<_Flowchart> {
                 side: _side,
                 row: _row,
                 rest: t.hairlineStrong,
-                hot: t.accent,
+                hot: t.textPrimary,
               ),
             ),
           ),
@@ -439,12 +439,10 @@ class _FlowchartState extends State<_Flowchart> {
     bool centre = false,
   }) {
     final fill = centre
-        ? (hot ? t.accent : t.accent.withValues(alpha: 0.16))
+        ? (hot ? t.m.press : t.m.fill)
         : (hot ? t.m.fill : null);
-    final edge = centre ? t.accent : (hot ? t.hairlineStrong : t.hairline);
-    final style = centre && hot
-        ? t.body.copyWith(color: accentInk(t))
-        : (hot || centre ? t.bodyPrimary : t.body);
+    final edge = centre ? t.m.inkAt(0.75) : (hot ? t.hairlineStrong : t.hairline);
+    final style = hot || centre ? t.bodyPrimary : t.body;
     return Positioned(
       key: key,
       left: left,

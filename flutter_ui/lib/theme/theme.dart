@@ -976,9 +976,9 @@ class LumitTheme {
         cacheDisk: _rgb(0x5f, 0x93, 0xb8),
         curve: [
           _rgb(0x8e, 0xe3, 0xef),
-          _rgb(0xae, 0xf3, 0xe7),
           _rgb(0xe8, 0xa7, 0xb4),
           _rgb(0xd8, 0xcb, 0xa0),
+          _rgb(0xae, 0xf3, 0xe7),
         ],
         layer: LayerColours(
           footage: _rgb(0x56, 0x70, 0x7f),
@@ -1043,9 +1043,9 @@ class LumitTheme {
         cacheDisk: _rgb(0x2f, 0x5f, 0x82),
         curve: [
           _rgb(0x2f, 0x8a, 0x96),
-          _rgb(0x3f, 0x9c, 0x8e),
           _rgb(0xb5, 0x5f, 0x6e),
           _rgb(0x8a, 0x76, 0x42),
+          _rgb(0x3f, 0x9c, 0x8e),
         ],
         layer: LayerColours(
           footage: _rgb(0x3d, 0x52, 0x60),
@@ -2286,15 +2286,27 @@ class LumitTheme {
           fontFamilyFallback: monoFontFamilyFallback,
           fontFeatures: _monoFigures,
           fontSize: 9,
-          letterSpacing: labelCase == LabelCase.caps ? 0.72 : 0.54,
+          letterSpacing: paneCase == LabelCase.caps ? 0.72 : 0.54,
         )
-      : kicker;
+      : paneCase == LabelCase.caps
+          ? kicker.copyWith(
+              letterSpacing:
+                  math.max(tokens.kickerTracking, 0.08 * tokens.kickerSize))
+          : kicker;
 
   TextStyle get paneTitleOn => paneTitle.copyWith(color: textPrimary);
 
   static LabelCase labelCaseChoice = LabelCase.sentence;
 
-  LabelCase get labelCase => tokens.labelCase ?? labelCaseChoice;
+  LabelCase get labelCase => tokens.labelCase ?? LabelCase.sentence;
+
+  LabelCase get paneCase => tokens.labelCase ?? labelCaseChoice;
+
+  String paneTitleCase(String s) => switch (paneCase) {
+        LabelCase.caps => s.toUpperCase(),
+        LabelCase.lower => s.toLowerCase(),
+        LabelCase.sentence => s,
+      };
 
   String kickerCase(String s) => switch (labelCase) {
         LabelCase.caps => s.toUpperCase(),

@@ -3737,7 +3737,7 @@ class _MenuButtonState extends State<_MenuButton> {
         onPressed: () => _open(context),
         child: t.tokens.roomed
             ? Text(title, style: t.bodyPrimary.copyWith(color: t.roomInk))
-            : Text(title),
+            : Text(title, style: const TextStyle(fontWeight: FontWeight.w400)),
       ),
     );
     return DecoratedBox(

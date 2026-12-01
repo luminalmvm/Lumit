@@ -867,7 +867,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         duration: ThemeScope.of(context).motion.mark.duration,
         curve: ThemeScope.of(context).motion.mark.curve,
         decoration:
-            t.m.barBox(context, label, selected: picked, strength: 0.5),
+            t.m.barBox(context, label, selected: picked, strength: 0.7),
         clipBehavior: Clip.hardEdge,
         child: Stack(children: [
           // The box's own pointer, under the header's controls: a press

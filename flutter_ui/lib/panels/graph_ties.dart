@@ -402,7 +402,7 @@ void paintTiedWires(
         screen(p),
         screen(q),
         Paint()
-          ..color = theme.accent
+          ..color = theme.textPrimary
           ..strokeWidth = graphWireWidth
           ..strokeCap = StrokeCap.round);
     for (final at in view.landing) {

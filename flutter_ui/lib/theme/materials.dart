@@ -671,7 +671,8 @@ class Materials {
       return style.edge(BorderRadius.circular(radius));
     }
     return _ring(
-        states.contains(WidgetState.hovered) ? inkAt(0.34) : lineStrong,
+        inkAt((t.mode == ThemeMode2.dark ? 0.28 : 0.34) +
+            (states.contains(WidgetState.hovered) ? 0.14 : 0)),
         1,
         radius,
         style);

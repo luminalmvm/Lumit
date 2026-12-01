@@ -2136,7 +2136,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           HouseButton(
             key: const ValueKey('transcript-transcribe'),
             small: true,
-            primary: true,
             onPressed: _transcribe,
             child: Text(l10n.transcriptTranscribe),
           ),

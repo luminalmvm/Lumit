@@ -535,7 +535,7 @@ void main() {
             find.byKey(ValueKey<String>('atl-clip-${clip.id}'))))
         .theme
         .m
-        .barTint(strength: 0.5);
+        .barTint(strength: 0.7);
     expect(fillAlpha(tester, clip), closeTo(rest, 0.001),
         reason: 'pressing a control is not also picking the clip under it');
 

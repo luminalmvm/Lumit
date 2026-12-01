@@ -584,7 +584,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           () => movePreset(path: d.data.presetPath!, group: library)),
       builder: (context, candidate, _) => candidate.isEmpty
           ? strip
-          : ColoredBox(color: t.accent.withValues(alpha: 0.12), child: strip),
+          : ColoredBox(color: t.m.drop.withValues(alpha: 0.1), child: strip),
     );
   }
 

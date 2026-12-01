@@ -317,7 +317,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
         viewerBarMark(
           key: ValueKey('angles-mode-${m.name}'),
           icon: icon,
-          colour: mode == m ? t.accent : t.textMuted,
+          colour: mode == m ? t.textPrimary : t.textMuted,
           onPressed: () => ui.multicam.mode.value = m,
           tip: tip,
           action: action,
@@ -541,8 +541,8 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                                     child: glyph.LumitIcon(LumitIcons.audio,
                                         size: _speakerSize,
                                         colour: strong
-                                            ? t.accent
-                                            : t.textPrimary),
+                                            ? t.textPrimary
+                                            : t.textSecondary),
                                   ),
                                 ),
                               ),
@@ -859,13 +859,13 @@ class _AngleGridPainter extends CustomPainter {
       // on an angle heard that is not the picture.
       final isPicture = angle.id == m.picture;
       if (isPicture) {
-        _outline(canvas, box, strongPicture ? t.accent : t.textSecondary,
+        _outline(canvas, box, strongPicture ? t.textPrimary : t.textSecondary,
             strongPicture ? 2 : 1);
       } else if (m.hears(angle.id) && strongSound) {
         _outline(canvas, box, t.textSecondary, 1);
       }
       if (flash > 0 && angle.id == flashed.value) {
-        _outline(canvas, box, t.accent.withValues(alpha: flash), 2 + 2 * flash);
+        _outline(canvas, box, t.textPrimary.withValues(alpha: flash), 2 + 2 * flash);
       }
       if (i == hover.value) {
         canvas.drawRect(cell, Paint()..color = t.m.wash);

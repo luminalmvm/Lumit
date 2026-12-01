@@ -899,7 +899,7 @@ class _Seam extends StatelessWidget {
                   top: 0,
                   bottom: 0,
                   width: 1,
-                  child: ColoredBox(color: t.accent),
+                  child: ColoredBox(color: t.m.drop),
                 ),
               // The grip: a short bar in the ruler band, brighter under the
               // pointer, which is what says the hairline below it moves.

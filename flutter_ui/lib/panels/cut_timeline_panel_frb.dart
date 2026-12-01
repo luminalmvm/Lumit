@@ -4835,7 +4835,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final razor = _toolOf(ui) == CutTool.razor;
     final m = t.m;
     final look = ClipLook(context, m);
-    final soundLook = ClipLook(context, m, strength: 0.5);
+    final soundLook = ClipLook(context, m, strength: 0.7);
     final chip = m.raisedBox(context, const {}, radius: m.rSm);
     final style = WaveformStyle(
       multiwave: _multiwave,
@@ -5181,7 +5181,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                           top: 0,
                           bottom: 0,
                           child: ColoredBox(
-                              color: t.accent.withValues(alpha: 0.14)),
+                              color: t.m.drop.withValues(alpha: 0.1)),
                         ),
                       ]),
               ),

@@ -640,7 +640,7 @@ class _ShaderEditorState extends State<_ShaderEditor> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (error != null)
-          Text(error, style: t.small.copyWith(color: t.accent))
+          Text(error, style: t.small.copyWith(color: t.error))
         else if (!blank)
           Text(l10n.shaderCompiles, style: t.small.copyWith(color: t.textMuted)),
         for (final note in notes)

@@ -850,7 +850,7 @@ Widget _previewSoundButton(LumitTheme t, bool playing, VoidCallback onPress) =>
                   playing ? LumitIcon.pause : LumitIcon.play,
                   size: iconSizeTransport,
                   color: playing
-                      ? t.accent
+                      ? t.textPrimary
                       : Color.lerp(t.textSecondary, t.textPrimary, lit)!,
                 ),
               ),

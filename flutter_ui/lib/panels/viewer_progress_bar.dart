@@ -235,13 +235,13 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
           final width = constraints.maxWidth;
           return DecoratedBox(
             decoration: BoxDecoration(
-              color: t.accent,
+              color: t.m.inkAt(0.55),
               gradient: !sheen
                   ? null
                   : LinearGradient(
                       begin: Alignment(-1 + 2 * _sheen.value, 0),
                       end: Alignment(-0.4 + 2 * _sheen.value, 0),
-                      colors: [t.accent, t.accentHover, t.accent],
+                      colors: [t.m.inkAt(0.55), t.m.inkAt(0.8), t.m.inkAt(0.55)],
                       stops: const [0.0, 0.5, 1.0],
                     ),
             ),

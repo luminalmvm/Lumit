@@ -4077,7 +4077,7 @@ Widget? effectBadgeRow(
         Text(
           sentence,
           key: ValueKey<String>('fx-badge-reason-$id'),
-          style: t.small.copyWith(color: t.accent),
+          style: t.small.copyWith(color: t.textSecondary),
         ),
         if (detail != null && detail.isNotEmpty && reason != 'lfx_missing')
           Text(

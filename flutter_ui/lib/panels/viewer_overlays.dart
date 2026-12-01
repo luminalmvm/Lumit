@@ -111,7 +111,7 @@ class ViewerGuidesMenu extends StatelessWidget {
                 child: lumitIcon(
                   LumitIcon.grid,
                   size: viewerBarIconSize,
-                  color: lit ? t.accent : t.textMuted,
+                  color: lit ? t.textPrimary : t.textMuted,
                 ),
               ),
             ),

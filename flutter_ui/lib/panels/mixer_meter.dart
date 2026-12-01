@@ -339,6 +339,7 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
                   rail: t.m.inkAt(0.13),
                   knob: widget.recording ? t.error : t.m.knob,
                   notch: t.m.panel,
+                  ring: t.m.inkAt(0.3),
                   shadows: t.m.knobShadow,
                   tick: t.textMuted,
                   label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
@@ -354,7 +355,7 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
 
 class _FaderPainter extends CustomPainter {
   final double db;
-  final Color rail, knob, notch, tick;
+  final Color rail, knob, notch, ring, tick;
   final List<BoxShadow> shadows;
   final TextStyle label;
 
@@ -362,6 +363,7 @@ class _FaderPainter extends CustomPainter {
     required this.db,
     required this.rail,
     required this.knob,
+    required this.ring,
     required this.notch,
     required this.shadows,
     required this.tick,
@@ -405,6 +407,12 @@ class _FaderPainter extends CustomPainter {
           shadow.toPaint());
     }
     canvas.drawRRect(cap, Paint()..color = knob);
+    canvas.drawRRect(
+        cap.inflate(0.5),
+        Paint()
+          ..color = ring
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1);
     canvas.drawRect(
       Rect.fromLTWH(x - 4.5, y - 0.5, 9, 1),
       Paint()..color = notch,
@@ -415,6 +423,7 @@ class _FaderPainter extends CustomPainter {
   bool shouldRepaint(_FaderPainter old) =>
       old.db != db ||
       old.knob != knob ||
+      old.ring != ring ||
       old.rail != rail ||
       old.tick != tick;
 }

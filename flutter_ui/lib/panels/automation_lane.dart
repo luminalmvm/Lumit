@@ -698,7 +698,7 @@ class RowResizeEdge extends StatelessWidget {
             child: Align(
               alignment: Alignment.bottomCenter,
               child:
-                  Container(height: 2, color: t.accent.withValues(alpha: lit)),
+                  Container(height: 2, color: t.m.drop.withValues(alpha: lit)),
             ),
           ),
         ),

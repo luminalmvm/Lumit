@@ -707,8 +707,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final t = ThemeScope.of(context).theme;
     final ui = Provider.of<LumitUiState>(context);
     _wantedKeyed = false;
-    final lantern = t.shape == ThemeShape.lantern;
-
     final page = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -733,50 +731,25 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         spec: ThemeScope.of(context).motion.content,
         rise: ThemeScope.of(context).motion.contentRise,
         blur: ThemeScope.of(context).motion.contentBlur,
-        child: lantern
-            ? ColoredBox(
-                color: t.m.ground,
-                child: Padding(
-                  padding: EdgeInsets.all(t.tokens.tileGap),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                          width: _sidebarWidth(t),
-                          child: _card(t, _sidebar(t))),
-                      SizedBox(width: t.tokens.tileGap),
-                      Expanded(child: _card(t, page)),
-                    ],
-                  ),
-                ),
-              )
-            : Row(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: _sidebarWidth(t),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(
-                    width: _sidebarWidth(t),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: _sidebar(t)),
-                        Container(width: 1, color: t.m.line),
-                      ],
-                    ),
-                  ),
-                  Expanded(child: page),
+                  Expanded(child: _sidebar(t)),
+                  Container(width: 1, color: t.m.line),
                 ],
               ),
+            ),
+            Expanded(child: page),
+          ],
+        ),
       ),
     );
   }
-
-  Widget _card(LumitTheme t, Widget child) => Container(
-        decoration: t.m.paneBox(context),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-          child: child,
-        ),
-      );
 
   double _sidebarWidth(LumitTheme t) => switch (t.shape) {
         ThemeShape.studio => settingsSidebarWidth,
