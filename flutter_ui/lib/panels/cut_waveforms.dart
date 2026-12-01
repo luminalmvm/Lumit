@@ -163,7 +163,10 @@ class CutWaveTile {
 class _ClipTiles {
   final Object content;
   final ready = <WaveTileKey, CutWaveTile>{};
-  final overview = <WaveTileKey>{};
+  _Read? overviewRead;
+  int nextOverview = 0;
+  int overviewLevel = _overviewLevel;
+  bool hasData = false;
   final levels = <int>{};
   String row;
   CutWaveView? view;
@@ -309,7 +312,13 @@ class CutWaveforms extends ChangeNotifier {
   final _clips = <String, _ClipTiles>{};
   final _pending = <_Job, _Read>{};
   final _running = <_Job>{};
-  final _ahead = <_Job, _Read>{};
+  final _warmQueue = <String>{};
+  bool _playing = false;
+  set playing(bool value) {
+    if (_playing == value) return;
+    _playing = value;
+    if (!value) _pump();
+  }
   _Job? _warming;
   final _retries = <_Job, int>{};
   final _timers = <_Job, Timer>{};
@@ -347,7 +356,7 @@ class CutWaveforms extends ChangeNotifier {
     clip.view = view;
     final keys = view.tiles.toSet();
     if (changed) {
-      clip.missing = {for (final key in keys) if (!clip.ready.containsKey(key)) key};
+      clip.missing = {for (final key in keys) if (clip.ready[key]?.channels.isEmpty ?? true) key};
       clip.fallback = clip.missing.isEmpty ? null : clip.covering(view);
     }
     final defer = navigating && clip.fallback != null;
@@ -355,7 +364,6 @@ class CutWaveforms extends ChangeNotifier {
     _pending.removeWhere((job, _) => job.id == id && (defer || !keys.contains(job.key)));
     for (final key in keys) {
       final job = (id: id, clip: clip, key: key);
-      _ahead.remove(job);
       if (clip.ready.containsKey(key)) {
         _lru.remove(job);
         _lru.add(job);
@@ -363,35 +371,18 @@ class CutWaveforms extends ChangeNotifier {
         _pending[job] = (view: view, fetch: fetch, retryEmpty: retryEmpty);
       }
     }
-    if (navigating) {
-      _ahead.removeWhere((job, _) => job.id == id);
+    // Once the viewport is served, walk the clip once in short, low-priority
+    // reads. The decoder indexes each source page at its full peak resolution.
+    // These small drawings also give a distant pan immediate coverage.
+    if (!warmOverview || navigating || keys.isEmpty) {
+      clip.overviewRead = null;
+      _warmQueue.remove(id);
       return;
     }
-    if (!warmOverview || keys.isEmpty) return;
-    // For ordinary clips fill a low-resolution overview in short reads so a
-    // jump to another part can immediately reuse its shape. On long media
-    // speculate only beside the viewport, with the same bound on each read.
-    final span = _tileSpan(_overviewLevel);
-    final count = (view.duration / span).ceil();
-    final indices = count <= 32
-        ? Iterable<int>.generate(count)
-        : [
-            (view.first * _tileSpan(view.level) / span).floor() - 1,
-            ((view.last + 1) * _tileSpan(view.level) / span).ceil(),
-          ];
-    final wanted = <WaveTileKey>{
-      for (final index in indices)
-        if (index >= 0 && index < count) (level: _overviewLevel, index: index),
-    };
-    _ahead.removeWhere((job, _) => job.id == id && !wanted.contains(job.key));
-    for (final key in wanted) {
-      final job = (id: id, clip: clip, key: key);
-      if (!clip.overview.contains(key) && !clip.ready.containsKey(key) && !_running.contains(job) &&
-          !_pending.containsKey(job)) {
-        _ahead[job] = (view: view, fetch: fetch, retryEmpty: false);
-      }
-    }
-
+    clip.overviewLevel = (math.log(view.duration * _rate / 1400) / math.ln2)
+        .floor().clamp(_overviewLevel, 19);
+    clip.overviewRead = (view: view, fetch: fetch, retryEmpty: false);
+    if (clip.hasData) _warmQueue.add(id);
   }
 
   void keep(Set<String> visible) {
@@ -400,11 +391,12 @@ class CutWaveforms extends ChangeNotifier {
     if (_builds.isEmpty) _ticker?.stop();
     _visible.removeWhere((id, _) {
       if (visible.contains(id)) return false;
+      _clips[id]?.overviewRead = null;
       _clips[id]?.view = null;
       _clips[id]?.fallback = null;
       return true;
     });
-    _ahead.removeWhere((job, _) => !visible.contains(job.id));
+    _warmQueue.removeWhere((id) => !visible.contains(id));
     _pending.removeWhere((job, _) => !visible.contains(job.id));
     _clips
         .removeWhere((id, clip) => !visible.contains(id) && clip.ready.isEmpty);
@@ -415,7 +407,7 @@ class CutWaveforms extends ChangeNotifier {
   void _forget(String id) {
     _builds.remove(id);
     _clips.remove(id);
-    _ahead.removeWhere((job, _) => job.id == id);
+    _warmQueue.remove(id);
     _pending.removeWhere((job, _) => job.id == id);
     _lru.removeWhere((job) {
       if (job.id != id) return false;
@@ -437,14 +429,39 @@ class CutWaveforms extends ChangeNotifier {
     }
   }
 
+  (_Job, _Read)? _nextOverview() {
+    while (_warmQueue.isNotEmpty) {
+      final id = _warmQueue.first;
+      _warmQueue.remove(id);
+      final clip = _clips[id];
+      final read = clip?.overviewRead;
+      if (clip == null || read == null) continue;
+      final count = (read.view.duration / _tileSpan(clip.overviewLevel)).ceil();
+      while (clip.nextOverview < count) {
+        final key = (level: clip.overviewLevel, index: clip.nextOverview++);
+        final job = (id: id, clip: clip, key: key);
+        if (clip.ready.containsKey(key) || _running.contains(job)) continue;
+        if (clip.nextOverview < count) _warmQueue.add(id);
+        return (job, read);
+      }
+    }
+    return null;
+  }
+
   void _pump() {
     while (!_disposed && _running.length < 2) {
-      final background = _pending.isEmpty;
-      if (background && (_warming != null || _ahead.isEmpty)) return;
-      final queue = background ? _ahead : _pending;
-      final job = queue.keys.first;
-      final read = queue.remove(job)!;
-      if (background) _warming = job;
+      final _Job job;
+      final _Read read;
+      if (_pending.isNotEmpty) {
+        job = _pending.keys.first;
+        read = _pending.remove(job)!;
+      } else {
+        if (_warming != null || _playing) return;
+        final next = _nextOverview();
+        if (next == null) return;
+        (job, read) = next;
+        _warming = job;
+      }
       _running.add(job);
       _load(job, read);
     }
@@ -473,14 +490,15 @@ class CutWaveforms extends ChangeNotifier {
         return;
       }
       _retries.remove(job);
-      if (_warming == job && read.view.duration <= 32 * _tileSpan(_overviewLevel)) {
-        job.clip.overview.add(job.key);
-      }
       final tile = CutWaveTile(start, end, data, samples: job.key.level == 0);
+      if (!job.clip.hasData && tile.channels.isNotEmpty) {
+        job.clip.hasData = true;
+        if (job.clip.overviewRead != null) _warmQueue.add(job.id);
+      }
       job.clip.ready[job.key] = tile;
       job.clip.levels.add(job.key.level);
       _cost += tile.cost;
-      final current = job.clip.missing.remove(job.key);
+      final current = tile.channels.isNotEmpty && job.clip.missing.remove(job.key);
       if (job.clip.missing.isEmpty) job.clip.fallback = null;
       _lru.add(job);
       _trim();
@@ -625,7 +643,7 @@ class CutWaveforms extends ChangeNotifier {
     _retries.clear();
     _clips.clear();
     _pending.clear();
-    _ahead.clear();
+    _warmQueue.clear();
     _visible.clear();
     _lru.clear();
     super.dispose();

@@ -412,7 +412,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   }
 
   void _syncWaveMotion() {
-    _clipWaveforms.animate = _waveMotion && !(_ui?.playing.value ?? false);
+    final playing = _ui?.playing.value ?? false;
+    _clipWaveforms.playing = playing;
+    _clipWaveforms.animate = _waveMotion && !playing;
   }
 
   @override

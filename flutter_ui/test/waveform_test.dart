@@ -185,6 +185,36 @@ void main() {
     expect(otherPaints, 0);
   });
 
+  testWidgets('idle Cut analysis covers the whole long clip once and pauses during playback', (tester) async {
+    const duration = 18900.0;
+    final cache = CutWaveforms()..playing = true;
+    addTearDown(cache.dispose);
+    final windows = <(double, double)>[];
+    Future<BridgeAudioPeaks> read(double a, double b, int n) async {
+      windows.add((a, b));
+      return peaks(start: a, end: b, bands: 1, values: loud(n));
+    }
+    final close = CutWaveView(9000, 9001, .001, duration);
+    cache.want('clip', 'source', close, read, warmOverview: true);
+    cache.keep({'clip'});
+    await tester.pump();
+    expect(windows.every((w) => w.$1 > 8990 && w.$2 < 9010), isTrue);
+    windows.clear();
+    cache.playing = false;
+    await tester.pump();
+    expect(windows.first.$1, 0);
+    expect(windows.last.$2, duration);
+    for (var i = 1; i < windows.length; i++) {
+      expect(windows[i].$1, closeTo(windows[i - 1].$2, .000001));
+    }
+    windows.clear();
+    final fit = CutWaveView(0, duration, duration / 1400, duration);
+    cache.want('clip', 'source', fit, read, warmOverview: true);
+    cache.keep({'clip'});
+    await tester.pump();
+    expect(windows, isEmpty);
+  });
+
   testWidgets('a busy lane skips superseded scroll positions', (tester) async {
     final reads = WaveformReads();
     final pending = Completer<int>();
