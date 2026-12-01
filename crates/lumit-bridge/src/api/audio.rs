@@ -60,6 +60,17 @@ impl CompositionReference {
         Ok(())
     }
 
+    /// Open the output and pre-read audio at the restored playhead on a worker.
+    #[frb(sync)]
+    pub fn audio_prime(&self, seconds: f64) -> Result<(), BridgeError> {
+        let doc = self.document_snapshot()?;
+        #[cfg(feature = "media")]
+        crate::audio::prime(self.id, doc, seconds);
+        #[cfg(not(feature = "media"))]
+        let _ = (doc, seconds);
+        Ok(())
+    }
+
     /// Start playing this comp's audio from `start` seconds.
     #[frb(sync)]
     pub fn audio_play(&self, start: f64) -> Result<(), BridgeError> {

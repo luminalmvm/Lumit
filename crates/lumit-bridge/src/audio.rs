@@ -160,6 +160,7 @@ struct AudioState {
     /// the snapshot is captured at request time so a later edit cannot change
     /// what a queued prepare is about to mix.
     /// With the edit count it was asked at ([`automation::edits`]).
+    prime_at: Option<(Uuid, f64)>,
     pending_prepare: Option<(Uuid, Arc<Document>, u64)>,
     build: Option<(Uuid, std::sync::Weak<Document>, Arc<AtomicBool>)>,
     /// The audio-jobs walk with its has-audio probe cache. Taken out of the
@@ -207,6 +208,7 @@ impl AudioState {
             worker_busy: false,
             wanted_preview: None,
             loaded_preview: None,
+            prime_at: None,
             pending_prepare: None,
             build: None,
             jobs: AudioJobsBuilder::new(),
@@ -599,7 +601,11 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
     // A mix about to start somewhere has that place decoded before it is
     // handed over, so it starts with its sound. This worker may wait; the
     // audio thread it hands to may not.
-    let pending = lock().pending_start;
+    let pending = {
+        let mut st = lock();
+        let prime = st.prime_at.take_if(|(id, _)| *id == comp);
+        st.pending_start.or_else(|| prime.map(|(_, at)| at))
+    };
     if let Some(start) = pending {
         let from = (start * f64::from(rate)) as usize;
         plan.warm(from, from.saturating_add(rate as usize));
@@ -650,6 +656,16 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
             automation::start_pass(&mut st, start.unwrap_or(0.0), None);
         }
     }
+}
+
+/// Prepare the output and warm the first second at the restored playhead.
+pub(crate) fn prime(comp: Uuid, doc: Arc<Document>, seconds: f64) {
+    let mut st = lock();
+    if st.playing {
+        return;
+    }
+    st.prime_at = Some((comp, seconds.max(0.0)));
+    kick_prepare(&mut st, comp, doc);
 }
 
 /// Build (or refresh) `comp`'s mix in the background — called after an edit
