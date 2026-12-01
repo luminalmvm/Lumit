@@ -837,7 +837,7 @@ void main() {
       expect(tester.getRect(find.byKey(const ValueKey('tl-search'))).height,
           closeTo(grown, 0.5),
           reason: 'Regular\'s taller row grows the well with it');
-      expect(tester.getRect(find.byKey(const ValueKey('tl-graph'))).height,
+      expect(tester.getRect(find.byKey(const ValueKey('tl-mode-tabs'))).height,
           closeTo(grown, 0.5),
           reason: 'and the mode tabs the owner named, to the same number');
       expect(tester.getRect(find.byKey(const ValueKey('tl-timecode'))).height,

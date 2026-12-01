@@ -2901,13 +2901,9 @@
   "@stylePackageOverItself": {
     "description": "Status line, after Make a package: the place chosen for the package is the style's own file, which it would replace."
   },
-  "styleChoice": "Style's choice",
-  "@styleChoice": {
-    "description": "Settings window, Appearance: the option in the Label case dropdown that leaves the choice to the chosen interface style."
-  },
   "settingsLabelCase": "Label case",
   "@settingsLabelCase": {
-    "description": "Settings window, Appearance: the name of the row choosing how panel titles, headings and other labels are cased. Its first option leaves it to the interface style."
+    "description": "Settings window, Appearance: the name of the row choosing how panel titles, headings and other labels are cased."
   },
   "labelCaseCaps": "All caps",
   "@labelCaseCaps": {

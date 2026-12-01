@@ -17,7 +17,8 @@ import 'package:provider/provider.dart';
 import '../icons/icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
-import '../shell/dock_widget.dart' show DockPaneHandle, dockTopLine;
+import '../shell/dock_widget.dart'
+    show DockPaneFocus, DockPaneHandle, dockTopLine;
 import '../shell/project_settings_frb.dart' show showProjectSettingsFrb;
 import '../state/settings.dart';
 import '../state/viewer_view.dart';
@@ -119,7 +120,7 @@ const double viewerTransportPillHeight = 26;
 /// and a tile of its own — rounded, outlined, shadowed — under Round.
 BoxDecoration viewerStripDecoration(LumitTheme t, bool detached) =>
     BoxDecoration(
-      color: t.surface2,
+      color: detached ? t.surface2 : t.m.panel,
       // A detached strip is a pill like every other on the room, so its
       // ends are semicircles, not the float radius's uneven corners.
       borderRadius:
@@ -223,8 +224,9 @@ class ViewerHeader extends StatelessWidget {
           // (§7.1), and lit because this is the container rather than one of
           // several tabs in it.
           final word = Text(
-              t.kickerCase(viewport ? l10n.panel3dViewport : l10n.panelViewer),
-              style: t.kickerOn,
+              t.paneTitleCase(
+                  viewport ? l10n.panel3dViewport : l10n.panelViewer),
+              style: t.paneTitleOn,
               maxLines: 1,
               overflow: TextOverflow.ellipsis);
           // A tight strip gives up the composition's name first: the tabs say
@@ -233,11 +235,14 @@ class ViewerHeader extends StatelessWidget {
               name != null && constraints.maxWidth >= _headerMinimum;
           final title = Row(mainAxisSize: MainAxisSize.min, children: [
             if (t.tokens.headerDot) ...[
-              Container(
-                width: 6,
-                height: 6,
-                decoration:
-                    BoxDecoration(color: t.accent, shape: BoxShape.circle),
+              DockPaneFocus(
+                builder: (context, focused) => Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                      color: focused ? t.m.accentLine : t.m.lineStrong,
+                      shape: BoxShape.circle),
+                ),
               ),
               const SizedBox(width: 6),
             ],

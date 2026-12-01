@@ -15501,10 +15501,6 @@
   "@strokeStart": {
     "description": "Timeline row under a paint stroke: how far along the stroke's own length the mark begins, as a percentage."
   },
-  "styleChoice": "Wybór stylu",
-  "@styleChoice": {
-    "description": "Settings window, Appearance: the option in the Viewer bars and Toolbar position dropdowns that leaves the arrangement to the chosen interface style."
-  },
   "surroundNeutral": "Neutralne",
   "@surroundNeutral": {
     "description": "One choice for the Viewer's surround: a plain grey, which is what a grade has to be judged against."

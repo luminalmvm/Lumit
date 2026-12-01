@@ -1702,17 +1702,15 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           _row(
             t,
             l10n.settingsLabelCase,
-            _dropdown<LabelCase?>(
+            _dropdown<LabelCase>(
               key: 'settings-label-case',
-              value: settings.labelCase,
+              value: settings.labelCase ?? t.tokens.labelCase,
               options: const [
-                null,
                 LabelCase.caps,
                 LabelCase.sentence,
                 LabelCase.lower,
               ],
               label: (labelCase) => switch (labelCase) {
-                null => l10n.styleChoice,
                 LabelCase.caps => l10n.labelCaseCaps,
                 LabelCase.sentence => l10n.labelCaseSentence,
                 LabelCase.lower => l10n.labelCaseLower,

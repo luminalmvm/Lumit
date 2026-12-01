@@ -24,7 +24,8 @@ import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart';
 import '../shell/flowchart_frb.dart' show openFlowchartFrb;
 import '../shell/menu_bar_frb.dart' show stepToMarkerFrb, trimCompAction;
-import '../shell/dock_widget.dart' show DockPaneHandle, dockTopLine;
+import '../shell/dock_widget.dart'
+    show DockPaneFocus, DockPaneHandle, DockTabMark, dockTopLine;
 import '../state/comp_time.dart';
 import '../state/playhead_drag.dart';
 import '../state/timeline_columns.dart';
@@ -90,7 +91,10 @@ class CompTabsFrb extends StatelessWidget {
 
     return dockTopLine(context, (room) => Container(
       height: t.density.headerStrip,
-      color: t.surface1,
+      color: t.m.panel,
+      foregroundDecoration: BoxDecoration(
+          border:
+              Border(bottom: BorderSide(color: t.m.line, width: t.m.edge))),
       padding: room,
       child: Row(
         children: [
@@ -99,10 +103,24 @@ class CompTabsFrb extends StatelessWidget {
           // the container these tabs belong to rather than one of them.
           // It lifts the pane too, since a Timeline standing alone has no tab.
           DockPaneHandle(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(t.kickerCase(title ?? l10n.panelTimeline),
-                  style: t.kickerOn),
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(t.paneTitleCase(title ?? l10n.panelTimeline),
+                        style: t.paneTitleOn),
+                  ),
+                ),
+                const PositionedDirectional(
+                  start: 10,
+                  end: 10,
+                  bottom: 0,
+                  height: 1.5,
+                  child: DockTabMark(),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -171,7 +189,7 @@ class CompTabsFrb extends StatelessWidget {
     final onMode = this.onMode;
     return dockTopLine(context, (room) => Container(
       height: lanternTimelineLine,
-      color: t.surface1,
+      color: t.m.panel,
       padding: const EdgeInsets.symmetric(horizontal: 10) + room,
       child: Stack(
         alignment: Alignment.centerLeft,
@@ -181,18 +199,31 @@ class CompTabsFrb extends StatelessWidget {
           Positioned.fill(
             child: DockPaneHandle(
               child: Center(
-                child: Text(t.kickerCase(title ?? l10n.panelTimeline),
-                    key: const ValueKey('tl-title'), style: t.kickerOn),
+                child: Container(
+                  height: Segment.height,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: t.m.raisedBox(context, const {}),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                        t.paneTitleCase(title ?? l10n.panelTimeline),
+                        key: const ValueKey('tl-title'),
+                        style: t.paneTitleOn),
+                  ),
+                ),
               ),
             ),
           ),
           Row(
             children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration:
-                    BoxDecoration(color: t.accent, shape: BoxShape.circle),
+              DockPaneFocus(
+                builder: (context, focused) => Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                      color: focused ? t.m.accentLine : t.m.lineStrong,
+                      shape: BoxShape.circle),
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -201,9 +232,13 @@ class CompTabsFrb extends StatelessWidget {
                   child: EdgeFade(
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: Segment(
+                      child: SizedBox(
                         key: const ValueKey('tl-comp-tabs'),
-                        children: _tabs(context, t, comps, selected),
+                        height: Segment.height,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: _tabs(context, t, comps, selected),
+                        ),
                       ),
                     ),
                   ),
@@ -338,7 +373,8 @@ class CompTabsFrb extends StatelessWidget {
 /// force a raised chip. Its corners nest by the padding.
 class Segment extends StatelessWidget {
   final List<Widget> children;
-  const Segment({super.key, required this.children});
+  final double? tall;
+  const Segment({super.key, required this.children, this.tall});
 
   static const double height = 22;
 
@@ -349,7 +385,7 @@ class Segment extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     final m = t.m;
     return Container(
-      height: height,
+      height: tall ?? height,
       padding: EdgeInsets.all(_pad(t)),
       decoration: m.trayBox(context),
       foregroundDecoration: m.trayEdge(),
@@ -834,44 +870,16 @@ class _CompTabState extends State<_CompTab> {
     final tab = Container(
           height: round ? null : compTabHeight,
           constraints: const BoxConstraints(maxWidth: 200),
-          padding: const EdgeInsets.only(left: 10, right: 10),
-          // **The pointer says the tab is a control**. A tab that is
-          // not the open one answered a hover with nothing at all, so there
-          // was no way to tell a name from a name you could press. It wears
-          // the value well's own hover face — one pixel of `hairlineStrong`
-          // (docs/15 §3.1) — and it is a *foreground* decoration so it costs
-          // no layout: a border in the box's own decoration insets the child
-          // and every tab beside it would shift as the pointer crossed.
-          foregroundDecoration: _hover && !active && !dropping
-              ? BoxDecoration(
-                  border: Border.all(color: t.hairlineStrong, width: 1),
-                  borderRadius: round
-                      ? BorderRadius.circular(t.tokens.actionRadius)
-                      : null,
-                )
-              : null,
+          padding: EdgeInsets.symmetric(horizontal: round ? 10 : 11),
           decoration: BoxDecoration(
             color: dropping
                 ? t.accent.withValues(alpha: 0.18)
-                : (active ? (round ? t.surface2 : t.surface1) : null),
-            // **No accent tick, and no seams** (§12A.1): the seated surface
-            // colour alone marks the open composition, exactly as the mockup
-            // draws it — it computes no border on any tab. The accent's "active
-            // tab tick" (§3.1) is the workspace tabs', not these, and the
-            // hairlines that used to rule each seam only turned the strip into a
-            // grid over a header that already reads as one row.
-            //
-            // The sides are still *reserved*, transparent: a tab that lost its
-            // border would be two pixels narrower than the same tab in Round,
-            // and every tab would shift the moment the shape changed.
-            border: round
-                ? null
-                : Border.symmetric(
-                    vertical:
-                        BorderSide(color: t.hairline.withValues(alpha: 0)),
-                  ),
-            borderRadius:
-                round ? BorderRadius.circular(t.tokens.actionRadius) : null,
+                : active && round
+                    ? t.m.fill
+                    : _hover && !active
+                        ? t.m.wash
+                        : null,
+            borderRadius: BorderRadius.circular(t.tokens.actionRadius),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -886,9 +894,8 @@ class _CompTabState extends State<_CompTab> {
                     message: name,
                     child: Text(
                       name,
-                      style: active
-                          ? t.bodyPrimary
-                          : t.body.copyWith(color: t.textMuted),
+                      style: t.bodyStrong.copyWith(
+                          color: active ? t.textPrimary : t.textMuted),
                       textDirection: nameDirection(name),
                       maxLines: 1,
                       softWrap: false,
@@ -926,7 +933,20 @@ class _CompTabState extends State<_CompTab> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
-        child: tab,
+        child: round || !active
+            ? tab
+            : Stack(
+                children: [
+                  tab,
+                  const PositionedDirectional(
+                    start: 11,
+                    end: 11,
+                    bottom: 0,
+                    height: 1.5,
+                    child: DockTabMark(quiet: true),
+                  ),
+                ],
+              ),
       ),
     );
   }

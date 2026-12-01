@@ -18329,10 +18329,6 @@
       }
     }
   },
-  "styleChoice": "由样式决定",
-  "@styleChoice": {
-    "description": "Settings window, Appearance: the option in the Viewer bars and Toolbar position dropdowns that leaves the arrangement to the chosen interface style."
-  },
   "styleFailed": "{file} 无法被放入样式文件夹中",
   "@styleFailed": {
     "description": "Status line: a style's files couldn't be written, for instance because the folder is read-only.",

@@ -18,6 +18,8 @@ import '../l10n/strings.dart';
 import '../panels/viewer_strips.dart' show viewerPaneCorners;
 import '../state/background.dart' show showWindow;
 import '../state/dock.dart';
+import '../theme/materials.dart';
+import '../theme/motion.dart';
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -206,8 +208,8 @@ class DockWidget extends StatefulWidget {
   /// moment, so nothing here is written down and a restart opens as it was.
   final ValueNotifier<PaneId?> maximised;
 
-  /// The panel that last took a click — it wears the accent boundary so the
-  /// keyboard's home is always visible (Shell::active_panel).
+  /// The panel that last took a click: its tab mark or header dot takes the
+  /// accent line, so the keyboard's home is always visible.
   /// A pane, not a panel, because two Viewers are two homes.
   final ValueNotifier<PaneId?> activePanel;
 
@@ -856,7 +858,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
               ? mainPanesIn(tree)
               : panesIn(tree);
           return Container(
-            color: t.tokens.roomed ? t.room : t.surface0,
+            color: t.m.ground,
             padding: EdgeInsets.all(t.tokens.windowInset),
             child: maximised != null && held.contains(maximised)
                 ? _maximised(context, t, maximised, edge)
@@ -893,7 +895,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     return FloatingResizeEdges(
       window: host.window.handle,
       child: ColoredBox(
-        color: t.tokens.roomed ? t.room : t.surface0,
+        color: t.m.ground,
         child: ValueListenableBuilder<int?>(
           valueListenable: host.buttons,
           // Stretched, so the panels take the window's whole width rather
@@ -968,14 +970,18 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
       return null;
     }
     return _TitleLine(
-      panel: panel.name,
+      pane: pane,
       lifts: true,
-      child: Text(
-        t.kickerCase(paneTitle(pane)),
-        key: const ValueKey('pane-title'),
-        style: t.tokens.titleCentred ? t.kickerOn : t.kicker,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      child: _TabFace(
+        pane: pane,
+        active: true,
+        child: Text(
+          t.paneTitleCase(paneTitle(pane)),
+          key: const ValueKey('pane-title'),
+          style: t.paneTitleOn,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
   }
@@ -1591,15 +1597,13 @@ class _GhostPill extends StatelessWidget {
         border: Border.all(color: theme.accent, width: 1),
         boxShadow: theme.floatShadow,
       ),
-      child: Text(theme.kickerCase(title), style: theme.kickerOn),
+      child: Text(theme.paneTitleCase(title), style: theme.paneTitleOn),
     );
   }
 }
 
-/// The 6px accent dot at the left corner of a card's title line.
-///
-/// **Decorative and static.** It never blinks, never fills and never means
-/// anything. It is not a status light, and no state may be routed through it.
+/// The 6px dot at the left corner of a card's title line. It takes the
+/// accent line while its pane holds the keyboard, and nothing else.
 class _HeaderDot extends StatelessWidget {
   final Color colour;
   const _HeaderDot({required this.colour});
@@ -1660,11 +1664,11 @@ class _DividerState extends State<_Divider> {
     final t = scope.theme;
     final step =
         _hover || _dragging ? scope.motion.hoverIn : scope.motion.hoverOut;
-    // Flush panes (Studio): hairline-toned gap, brighter on hover
-    // and drag. Cards: the room shows between them with no hairline, a
-    // hairline on hover, accent while dragging (dock.rs::resize_stroke).
+    // Flush panes (Studio): a seam of ground, brighter on hover and drag.
+    // Cards: the room shows between them, a hairline on hover, accent
+    // while dragging.
     final sharp = !t.tokens.roomed;
-    final idle = sharp ? t.surface2 : t.room;
+    final idle = t.m.ground;
     final colour = _dragging
         ? (sharp ? t.textPrimary : t.accent)
         : _hover
@@ -1727,7 +1731,7 @@ class _DividerState extends State<_Divider> {
         child: Container(
           width: widget.horizontal ? hit : null,
           height: widget.horizontal ? null : hit,
-          color: idle,
+          color: sharp ? t.m.panel : idle,
           child: Center(
             child: AnimatedContainer(
               duration: step.duration,
@@ -1744,23 +1748,22 @@ class _DividerState extends State<_Divider> {
 }
 
 /// The title line a pane wears: a tab group's strip of tabs, or a bare pane's
-/// own name. Studio draws it as a strip of `surface2` above the body
-/// (docs/15-DESIGN.md §2.1, "faint surfaces: tab bars, bottom bars, panel
-/// headers"), the words at the left. Lantern draws it inside the card on
-/// `surface1`, with the accent dot at the left corner and the words centred.
+/// own name, on the panel. Studio puts the words at the left over a seam.
+/// Lantern puts the dot at the left corner and centres the words.
 class _TitleLine extends StatelessWidget {
   final Widget child;
 
-  final String panel;
+  final PaneId pane;
 
   final bool lifts;
 
   const _TitleLine(
-      {required this.panel, required this.child, this.lifts = false});
+      {required this.pane, required this.child, this.lifts = false});
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final m = t.m;
     final roomed = t.tokens.roomed;
     final dot = t.tokens.headerDot;
     return dockTopLine(context, (room) {
@@ -1769,7 +1772,11 @@ class _TitleLine extends StatelessWidget {
         child: Row(
           children: [
             if (dot) ...[
-              _HeaderDot(colour: t.accent),
+              DockPaneFocus(
+                pane: pane,
+                builder: (context, focused) => _HeaderDot(
+                    colour: focused ? m.accentLine : m.lineStrong),
+              ),
               const SizedBox(width: 8),
             ],
             Expanded(
@@ -1788,9 +1795,13 @@ class _TitleLine extends StatelessWidget {
       return Container(
         key: const ValueKey('pane-title-line'),
         height: t.density.headerStrip,
-        decoration: dress(
-            BoxDecoration(color: roomed ? t.surface1 : t.surface2),
-            partStyle(context, t, 'header', inside: panel)),
+        decoration: dress(BoxDecoration(color: m.panel),
+            partStyle(context, t, 'header', inside: pane.panel.name)),
+        foregroundDecoration: roomed
+            ? null
+            : BoxDecoration(
+                border: Border(
+                    bottom: BorderSide(color: m.line, width: m.edge))),
         child: lifts
             ? DockPaneHandle(child: words)
             : DockWindowGround(child: words),
@@ -1802,14 +1813,7 @@ class _TitleLine extends StatelessWidget {
 Widget _card(BuildContext context, LumitTheme t, String? panel, Widget child) {
   if (!t.tokens.roomed) return child;
   final style = partStyle(context, t, 'pane', inside: panel);
-  final decoration = dress(
-    BoxDecoration(
-      color: t.surface1,
-      borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-      boxShadow: t.tokens.cardShadow,
-    ),
-    style.fill,
-  );
+  final decoration = t.m.paneBox(context, style: style);
   final radius = decoration.borderRadius as BorderRadius?;
   return frosted(
     style,
@@ -1984,13 +1988,13 @@ class _TabStripState extends State<_TabStrip> {
 
   double _word(LumitTheme t, TextStyle ambient, int i, TextScaler scaler) =>
       _measure(t, ambient, i, scaler,
-          t.kickerCase(paneTitle(widget.tabs.children[i].id)));
+          t.paneTitleCase(paneTitle(widget.tabs.children[i].id)));
 
   /// The least of tab [i]'s name drawn before the strip scrolls: its first
   /// word and two letters of the next, clear of the fade after them, so no
   /// two tabs cut to the same few letters. A one-word name stays whole.
   double _least(LumitTheme t, TextStyle ambient, int i, TextScaler scaler) {
-    final name = t.kickerCase(paneTitle(widget.tabs.children[i].id));
+    final name = t.paneTitleCase(paneTitle(widget.tabs.children[i].id));
     final parts = name.split(' ');
     if (parts.length < 2) return _word(t, ambient, i, scaler);
     final kept = '${parts[0]} ${parts[1].substring(0, min(2, parts[1].length))}';
@@ -2000,7 +2004,8 @@ class _TabStripState extends State<_TabStrip> {
 
   double _measure(LumitTheme t, TextStyle ambient, int i, TextScaler scaler,
       String words) {
-    final style = ambient.merge(i == widget.front ? t.kickerOn : t.kicker);
+    final style =
+        ambient.merge(i == widget.front ? t.paneTitleOn : t.paneTitle);
     return _words.putIfAbsent((words, style, scaler), () {
       final painter = TextPainter(
         text: TextSpan(text: words, style: style),
@@ -2108,7 +2113,7 @@ class _TabStripState extends State<_TabStrip> {
       behavior: HitTestBehavior.translucent,
       onSecondaryTapUp: (d) => menu(context, d.globalPosition, active.id),
       child: _TitleLine(
-        panel: active.id.panel.name,
+        pane: active.id,
         child: LayoutBuilder(
           builder: (context, box) {
             final ambient = DefaultTextStyle.of(context).style;
@@ -2308,88 +2313,28 @@ class _TabPillState extends State<_TabPill> {
         : _hover
             ? scope.motion.hoverIn
             : scope.motion.hoverOut;
-    final round = t.tokens.actionRadius == ShapeTokens.stadium;
-    final Color fill;
-    final Color textColour;
-    if (widget.active) {
-      // Lantern fills the fronted pill with `surface2`. **The flush shapes
-      // draw no box at all**: the mockups' `.kick.on` is bare text on the
-      // strip's own grey, transparent fill, no border, and which tab is
-      // fronted reads from the word brightening to `text_primary` alone. It
-      // had worn an accent outline, which spends the accent on a resting
-      // state and makes the strip's one lit tab look like a control to press.
-      fill = round ? t.surface2 : const Color(0x00000000);
-      textColour = t.textPrimary;
-    } else if (_hover) {
-      fill = t.surface3;
-      textColour = t.textPrimary;
-    } else {
-      fill = const Color(0x00000000);
-      textColour = t.textMuted;
-    }
-    // Always a border, transparent unless hover has something to show: a
-    // border insets its child, so letting one appear would shrink the pill by
-    // 2 px and shuffle every tab beside it as the pointer crossed the strip.
-    final border = Border.all(
-      color: _hover && !widget.active
-          ? t.hairlineStrong
-          : const Color(0x00000000),
-      width: 1,
-    );
-    // A panel's name is a container label, so it is a kicker (§7.1): one size,
-    // one weight, capitals applied here rather than in the arb file. Which tab
-    // is fronted reads from the colour and the accent tick alone — never from
-    // a bigger or heavier word, which would shuffle the strip every time the
-    // front tab changed.
-    final style =
-        (widget.active ? t.kickerOn : t.kicker).copyWith(color: textColour);
+    final style = (widget.active ? t.paneTitleOn : t.paneTitle).copyWith(
+        color: widget.active || _hover ? t.textPrimary : t.textMuted);
     final word = widget.word;
     final label = word == null
-        ? Text(t.kickerCase(widget.title), style: style)
+        ? Text(t.paneTitleCase(widget.title), style: style)
         : LumitTooltip(
             message: widget.title,
             child: SizedBox(
               width: word,
-              child: Text(t.kickerCase(widget.title),
+              child: Text(t.paneTitleCase(widget.title),
                   style: style,
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.fade),
             ),
           );
-    // The fill stands off the tab's slot by the shape's pill inset on every
-    // side, its corner the outer one less the inset, so the margin is the
-    // same the whole way round.
-    // Only the fill and its edge are eased, so the pill keeps one size and one
-    // place while the colour under the word changes.
-    final pill = TweenAnimationBuilder<Decoration>(
-      tween: DecorationTween(
-        end: dress(
-          BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(round
-                ? t.tokens.actionRadius - t.tokens.pillInset
-                : t.tokens.actionRadius),
-            border: border,
-          ),
-          partStyle(context, t, 'tab',
-              inside: widget.pane.panel.name,
-              states: {if (widget.active) 'on', if (_hover) 'hover'}),
-        ),
-      ),
-      duration: step.duration,
-      curve: step.curve,
+    final pill = _TabFace(
+      pane: widget.pane,
+      active: widget.active,
+      hover: _hover,
+      step: step,
       child: label,
-      builder: (context, decoration, label) => Container(
-        key: ValueKey<String>('dock-tab-fill-${widget.pane.panel.name}'),
-        margin: round
-            ? EdgeInsets.all(t.tokens.pillInset)
-            : const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        alignment: Alignment.center,
-        decoration: decoration,
-        child: label,
-      ),
     );
     return _DragSource(
       pane: widget.pane,
@@ -2415,6 +2360,111 @@ class _TabPillState extends State<_TabPill> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class DockTabMark extends StatelessWidget {
+  final PaneId? pane;
+  final bool quiet;
+  const DockTabMark({super.key, this.pane, this.quiet = false});
+
+  @override
+  Widget build(BuildContext context) => DockPaneFocus(
+        pane: pane,
+        builder: (context, focused) {
+          final m = ThemeScope.of(context).theme.m;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: focused && !quiet ? m.accentLine : m.inkAt(0.42),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(1.5)),
+            ),
+          );
+        },
+      );
+}
+
+class _TabFace extends StatelessWidget {
+  final PaneId pane;
+  final bool active;
+  final bool hover;
+  final MotionSpec step;
+  final Widget child;
+
+  const _TabFace({
+    required this.pane,
+    required this.active,
+    required this.child,
+    this.hover = false,
+    this.step = MotionSpec.still,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final m = t.m;
+    final chip = m.currentMark == CurrentMark.chip;
+    final dressed = partStyle(context, t, 'tab',
+        inside: pane.panel.name,
+        states: {if (active) 'on', if (hover) 'hover'});
+    final box = chip && active
+        ? m.raisedBox(context, {if (hover) WidgetState.hovered},
+            style: dressed)
+        : dress(
+            BoxDecoration(
+              color: hover && !active ? m.wash : m.inkAt(0),
+              borderRadius: BorderRadius.circular(m.rAction),
+            ),
+            dressed,
+          );
+    final air = max(t.tokens.pillInset, (t.density.headerStrip - 24) / 2);
+    final face = TweenAnimationBuilder<Decoration>(
+      tween: DecorationTween(end: box),
+      duration: step.duration,
+      curve: step.curve,
+      child: child,
+      builder: (context, decoration, label) => Container(
+        key: ValueKey<String>('dock-tab-fill-${pane.panel.name}'),
+        margin: chip
+            ? EdgeInsets.symmetric(
+                horizontal: t.tokens.pillInset, vertical: air)
+            : const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        decoration: decoration,
+        child: Center(widthFactor: 1, child: label),
+      ),
+    );
+    if (chip || !active) return face;
+    return Stack(
+      children: [
+        face,
+        PositionedDirectional(
+          start: 11,
+          end: 11,
+          bottom: 0,
+          height: 1.5,
+          child: DockTabMark(pane: pane),
+        ),
+      ],
+    );
+  }
+}
+
+class DockPaneFocus extends StatelessWidget {
+  final PaneId? pane;
+  final Widget Function(BuildContext context, bool focused) builder;
+  const DockPaneFocus({super.key, this.pane, required this.builder});
+
+  @override
+  Widget build(BuildContext context) {
+    final pane = this.pane ??
+        context.dependOnInheritedWidgetOfExactType<_PaneScope>()?.pane;
+    final active = _DockScope.of(context)?.widget.activePanel;
+    if (pane == null || active == null) return builder(context, false);
+    return ValueListenableBuilder<PaneId?>(
+      valueListenable: active,
+      builder: (context, at, _) => builder(context, at == pane),
     );
   }
 }
@@ -2708,7 +2758,7 @@ class _StackGroup extends StatelessWidget {
       t,
       null,
       Container(
-        color: t.surface1,
+        color: t.m.panel,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final shared = (constraints.maxHeight -
@@ -2843,7 +2893,7 @@ class _StackHeaderState extends State<_StackHeader> {
       height: t.density.headerStrip,
       padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
-        color: t.tokens.roomed ? t.surface1 : t.surface2,
+        color: t.m.panel,
         border: Border(
           top: widget.lineAbove
               ? BorderSide(color: t.hairline)
@@ -2861,8 +2911,8 @@ class _StackHeaderState extends State<_StackHeader> {
           const SizedBox(width: 4),
           Expanded(
             child: Text(
-              t.kickerCase(paneTitle(widget.pane)),
-              style: (widget.open ? t.kickerOn : t.kicker).copyWith(color: ink),
+              t.paneTitleCase(paneTitle(widget.pane)),
+              style: t.paneTitle.copyWith(color: ink),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -2916,7 +2966,7 @@ class _PaneChrome extends StatelessWidget {
   final Widget? header;
 
   /// Whether a tab group's card already wraps this pane, so it draws no card
-  /// of its own and its accent boundary rounds only the bottom corners.
+  /// of its own and a style edge rounds only the bottom corners.
   final bool inCard;
 
   /// Take this pane out of the arrangement, for a pane standing alone. Null
@@ -2982,9 +3032,6 @@ class _PaneChrome extends StatelessWidget {
         onPointerDown: (_) => activePanel.value = pane,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          // Animated for the boundary alone: the accent edge comes up on the
-          // pane that took the click and fades off the one that lost it. The
-          // content is the same widget either way, so it is not rebuilt.
           child: frosted(
             edged,
             edged.radius != null
@@ -2997,9 +3044,8 @@ class _PaneChrome extends StatelessWidget {
             duration: scope.motion.mark.duration,
             curve: scope.motion.mark.curve,
             decoration: _paneDecoration(context, t, onRoom, card, style),
-            // The accent boundary paints over the content's edge, like the
-            // egui overlay stroke at Order::Middle. It is ALWAYS supplied — an
-            // inactive pane wears a fully transparent border of the same width,
+            // A style's own edge paints over the content. It is ALWAYS
+            // supplied, a pane without one wears a transparent border,
             // so the composed widget chain (the internal DecoratedBox) keeps a
             // constant shape across the active flip. A null-vs-non-null
             // foregroundDecoration would add or remove a layer, forcing Flutter
@@ -3009,16 +3055,11 @@ class _PaneChrome extends StatelessWidget {
             //
             // A style's own edge is drawn here too, for the same reason: over
             // the content, a fill inside can't cover it where the corner curves.
-            // The keyboard's home wears a quiet accent edge: at full
-            // strength it boxed the Viewer in the Cut arrangement like a
-            // selection, and the edge is a mark, not a choice.
             foregroundDecoration: BoxDecoration(
               border: Border.all(
-                color: active == pane
-                    ? t.accent.withValues(alpha: 0.55)
-                    : edged.borderWidth == 0
-                        ? t.accent.withValues(alpha: 0)
-                        : edged.borderColour ?? t.accent.withValues(alpha: 0),
+                color: edged.borderWidth == 0
+                    ? t.m.inkAt(0)
+                    : edged.borderColour ?? t.m.inkAt(0),
                 width: edged.borderWidth == null || edged.borderWidth == 0
                     ? 1
                     : edged.borderWidth!,
@@ -3059,18 +3100,12 @@ extension on _PaneChrome {
   /// the style, so the pane only clears its fill.
   BoxDecoration _paneDecoration(BuildContext context, LumitTheme t,
       bool onRoom, bool card, PartStyle style) {
-    final own = BoxDecoration(
-      color: onRoom ? t.room : t.surface1,
-      borderRadius: card ? BorderRadius.circular(t.tokens.cardRadius) : null,
-      boxShadow: card ? t.tokens.cardShadow : null,
-    );
-    if (onRoom) return own;
+    if (onRoom) return BoxDecoration(color: t.m.ground);
     if (inCard && t.tokens.roomed) {
-      return style.background == null
-          ? own
-          : own.copyWith(color: const Color(0x00000000));
+      return BoxDecoration(
+          color: style.background == null ? t.m.panel : t.m.inkAt(0));
     }
-    return dress(own, style.fill);
+    return t.m.paneBox(context, card: card, style: style);
   }
 }
 

@@ -325,13 +325,15 @@ class ShapeTokens {
         color: Color(0x10000000),
       ),
     ],
-    labelCase: LabelCase.caps,
+    labelCase: LabelCase.sentence,
     titleCentred: true,
     headerDot: true,
     strokeWeight: 1.5,
     roomed: true,
     pillInset: 3,
-    kickerMono: true,
+    kickerSize: 10,
+    kickerWeight: FontWeight.w500,
+    kickerTracking: 0.2,
   );
 
   static ShapeTokens of(ThemeShape shape) => switch (shape) {
@@ -2300,6 +2302,23 @@ class LumitTheme {
   /// tracking, same weight, so nothing shifts by a pixel when the active one
   /// moves (§7.1 — state reads from colour, never from size or weight).
   TextStyle get kickerOn => kicker.copyWith(color: textPrimary);
+
+  TextStyle get paneTitle => tokens.titleCentred
+      ? kicker.copyWith(
+          fontFamily: tokens.monoFamily,
+          fontFamilyFallback: monoFontFamilyFallback,
+          fontFeatures: _monoFigures,
+          fontSize: 9,
+          letterSpacing: 0.72,
+        )
+      : kicker;
+
+  TextStyle get paneTitleOn => paneTitle.copyWith(color: textPrimary);
+
+  String paneTitleCase(String s) =>
+      tokens.titleCentred && labelCase != LabelCase.lower
+          ? s.toUpperCase()
+          : kickerCase(s);
 
   /// The label case chosen in Settings, or null to leave it to the shape. Set
   /// by the workspace as it builds the theme, the way the icon weight is.

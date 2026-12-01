@@ -231,9 +231,9 @@ class Toolbar extends StatelessWidget {
           // is in force where two small glyphs made the reader guess.
           // Lantern draws the pair on the header line instead.
           if (t.shape != ThemeShape.lantern)
-            Row(
+            Segment(
               key: const ValueKey('tl-mode-tabs'),
-              mainAxisSize: MainAxisSize.min,
+              tall: t.density.timelineChromeControl ?? 16,
               children: [
                 _modeTab(
                   context,
@@ -243,7 +243,6 @@ class Toolbar extends StatelessWidget {
                   active: mode == TimelineMode.layers,
                   onPressed: () => onMode(TimelineMode.layers),
                 ),
-                const SizedBox(width: 2),
                 _modeTab(
                   context,
                   // Keeps the key the old Graph toolbar button had, so the
@@ -275,20 +274,14 @@ class Toolbar extends StatelessWidget {
     required VoidCallback onPressed,
   }) {
     final t = ThemeScope.of(context).theme;
-    final button = HouseButton(
-      key: ValueKey<String>(keyName),
-      small: true,
-      frameless: !active,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      onPressed: onPressed,
-      child: Text(t.kickerCase(label), style: active ? t.kickerOn : t.kicker),
-    );
     return LumitTooltip(
       message: tip,
       action: 'graph.toggle',
-      child: timelineChromeControl(
-        t,
-        button,
+      child: SegmentOption(
+        key: ValueKey<String>(keyName),
+        active: active,
+        onTap: onPressed,
+        child: Text(t.kickerCase(label), style: active ? t.kickerOn : t.kicker),
       ),
     );
   }
@@ -328,8 +321,8 @@ Widget _compToggleButton(
       // the whole of an 18px bottom bar, and 2px more spilled it.
       padding: const EdgeInsets.symmetric(horizontal: 4),
       onPressed: onPressed,
-      child:
-          lumitIcon(icon, size: iconSize, color: on ? t.accent : t.textMuted),
+      child: lumitIcon(icon,
+          size: iconSize, color: on ? t.textPrimary : t.textMuted),
     ),
   );
 }

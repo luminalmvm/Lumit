@@ -233,6 +233,21 @@ class Materials {
         ),
       );
 
+  BoxDecoration paneBox(
+    BuildContext context, {
+    bool card = true,
+    PartStyle? style,
+  }) =>
+      dress(
+        BoxDecoration(
+          color: panel,
+          borderRadius:
+              card ? BorderRadius.circular(t.tokens.cardRadius) : null,
+          boxShadow: card ? cardShadow : null,
+        ),
+        (style ?? part(context, 'pane')).fill,
+      );
+
   BoxDecoration raisedBox(
     BuildContext context,
     Set<WidgetState> states, {
