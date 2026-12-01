@@ -32,7 +32,6 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart' show iconSize;
-import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/dock.dart' show Panel;
@@ -1347,7 +1346,8 @@ class FxKeyStripToggle extends StatelessWidget {
           small: true,
           padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
           onPressed: () => ws.setFxKeyStrip(!ws.fxKeyStrip),
-          child: LumitIcon(LumitIcons.addKey,
+          child: ToggleGlyph(LumitIcons.addKey,
+              on: ws.fxKeyStrip,
               size: iconSize,
               colour: ws.fxKeyStrip ? t.textPrimary : t.textMuted),
         ),

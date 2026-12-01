@@ -1416,7 +1416,7 @@ class _SavedGroupsState extends State<_SavedGroups> {
             onTap: onTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: glyph.LumitIcon(icon,
+              child: ToggleGlyph(icon,
                   size: graphIconSize,
                   colour: on
                       ? t.textPrimary
@@ -1485,7 +1485,8 @@ class _SavedGroupsState extends State<_SavedGroups> {
                             _mark(
                                 t,
                                 'graph-saved-shelf-${saved.details.name}',
-                                LumitIcons.puppetPin,
+                                glyphFor(LumitIcons.puppetPin,
+                                    on: saved.details.shelf),
                                 l10n.graphGroupShelf,
                                 () => _pin(saved),
                                 on: saved.details.shelf),

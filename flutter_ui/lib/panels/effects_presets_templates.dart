@@ -685,8 +685,9 @@ class _TemplateTileState extends State<_TemplateTile> {
                       onTap: widget.onToggleFavourite,
                       child: Padding(
                         padding: const EdgeInsets.all(3),
-                        child: lumitIcon(
+                        child: lumitToggle(
                           LumitIcon.star,
+                          on: widget.favourite,
                           size: iconSize,
                           color: widget.favourite
                               ? t.textPrimary

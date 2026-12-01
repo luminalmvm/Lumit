@@ -26,7 +26,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
-import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/custom_easings.dart';
@@ -629,7 +628,7 @@ class _EasingEditorState extends State<EasingEditor>
           _iconButton(
             t,
             key: 'easing-live',
-            glyph: LumitIcons.link,
+            glyph: glyphFor(LumitIcons.link, on: _live),
             tip: l10n.easingLiveApply,
             active: _live,
             onPressed: () => setState(() => _live = !_live),
@@ -638,7 +637,7 @@ class _EasingEditorState extends State<EasingEditor>
             _iconButton(
               t,
               key: 'easing-dynamic',
-              glyph: LumitIcons.graph,
+              glyph: glyphFor(LumitIcons.graph, on: _dynamic),
               tip: l10n.easingBounceAndElastic,
               active: _dynamic,
               onPressed: () => _show(_other),
@@ -767,7 +766,7 @@ class _EasingEditorState extends State<EasingEditor>
           active: active,
           padding: const EdgeInsets.all(3),
           onPressed: onPressed,
-          child: LumitIcon(
+          child: ToggleGlyph(
             glyph,
             colour: onPressed == null
                 ? t.textDisabled

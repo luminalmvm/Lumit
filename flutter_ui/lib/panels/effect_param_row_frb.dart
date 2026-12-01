@@ -3001,8 +3001,9 @@ class EffectPointRowFrb extends StatelessWidget {
                   width: 18,
                   height: 18,
                   child: Center(
-                    child: LumitIcon(
-                      linked ? LumitIcons.link : LumitIcons.unlink,
+                    child: ToggleGlyph(
+                      LumitIcons.link,
+                      on: linked,
                       size: iconSize,
                       colour: linked
                           ? t.textPrimary
@@ -4204,8 +4205,9 @@ class DropperButton extends StatelessWidget {
                 width: dropperWidth,
                 height: 18,
                 child: Center(
-                  child: LumitIcon(
+                  child: ToggleGlyph(
                     glyph,
+                    on: lit,
                     size: iconSize,
                     colour: lit
                         ? t.textPrimary

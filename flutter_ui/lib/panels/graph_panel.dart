@@ -4095,8 +4095,10 @@ Widget graphToolSwitch(
         frameless: !on,
         padding: const EdgeInsets.symmetric(horizontal: 4),
         onPressed: onPressed,
-        child: glyph.LumitIcon(icon,
-            size: graphIconSize, colour: on ? t.textPrimary : t.textMuted),
+        child: ToggleGlyph(icon,
+            on: on,
+            size: graphIconSize,
+            colour: on ? t.textPrimary : t.textMuted),
       ),
     );
 

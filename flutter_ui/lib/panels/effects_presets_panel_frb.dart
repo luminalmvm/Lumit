@@ -293,7 +293,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                   onPressed: anyFavourite
                       ? () => setState(() => _favouritesOnly = !_favouritesOnly)
                       : null,
-                  child: lumitIcon(LumitIcon.star,
+                  child: lumitToggle(LumitIcon.star,
+                      on: _favouritesOnly,
                       size: iconSize,
                       color: !anyFavourite
                           ? t.textDisabled
@@ -960,8 +961,9 @@ Widget _star(BuildContext context,
           height: 20,
           child: on || hovered
               ? Center(
-                  child: lumitIcon(
+                  child: lumitToggle(
                     LumitIcon.star,
+                    on: on,
                     size: iconSize,
                     color: on
                         ? t.textPrimary

@@ -4139,7 +4139,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 frameless: !on,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 onPressed: onPressed,
-                child: glyph_set.LumitIcon(glyph,
+                child: ToggleGlyph(glyph,
                     size: iconSize,
                     colour: on ? t.textPrimary : t.textMuted,
                     semanticLabel: label),
@@ -4177,7 +4177,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           on: _graphScope != GraphScope.selected,
           onPressed: () => setState(() => _graphScope = GraphScope
               .values[(_graphScope.index + 1) % GraphScope.values.length])),
-      button('graph-autofit', LumitIcons.fit, l10n.graphAutoFit,
+      button(
+          'graph-autofit',
+          _graphAutoFit ? LumitIcons.fitOn : LumitIcons.fit,
+          l10n.graphAutoFit,
           tip: _graphAutoFit ? l10n.tipAutoFitOn : l10n.tipAutoFitOff,
           on: _graphAutoFit,
           onPressed: () => setState(() => _graphAutoFit = !_graphAutoFit)),

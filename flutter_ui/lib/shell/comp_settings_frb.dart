@@ -711,7 +711,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                   width: 24,
                   height: dialogControlHeight,
                   child: Center(
-                    child: lumitIcon(
+                    child: lumitToggle(
                       _locked ? LumitIcon.link : LumitIcon.unlink,
                       size: iconSize,
                       color: _locked

@@ -58,13 +58,19 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1 1-6 6-2 1 1-2zM4 13h8"/></svg>';
   static const String pointPicker =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/></svg>';
+  static const String pointPickerOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/></svg>';
   static const String eyedropper =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l.8-2.8 5-5 2 2-5 5z"/><path d="M10 3.2a1.7 1.7 0 0 1 2.8 2.8l-1.6 1.6-2.8-2.8z"/></svg>';
+  static const String eyedropperOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l.8-2.8 5-5 2 2-5 5z"/><path d="M10 3.2a1.7 1.7 0 0 1 2.8 2.8l-1.6 1.6-2.8-2.8z" fill="currentColor"/></svg>';
   static const String rotate =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="7" height="6.5"/><path d="M6 5.5A5 5 0 0 1 13.5 6"/><path d="M11.5 4.2 13.9 6.1 12 8.2"/></svg>';
   /// Five points, where Polygon has five flat sides. The pair are neighbours on the toolbar and the count is what tells them apart at 16px, so the star keeps the same five.
   static const String star =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2L9.53 6.1 13.71 6.35 10.47 9 11.53 13.05 8 10.8 4.47 13.05 5.53 9 2.29 6.35 6.47 6.1Z"/></svg>';
+  static const String starOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2L9.53 6.1 13.71 6.35 10.47 9 11.53 13.05 8 10.8 4.47 13.05 5.53 9 2.29 6.35 6.47 6.1Z" fill="currentColor"/></svg>';
   /// The T of Text turned on its side, crossbar to the left. Orientation is the whole difference, which is why both keep the same three strokes.
   static const String verticalType =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v10M3 8h10M13 6v4"/></svg>';
@@ -91,6 +97,8 @@ abstract final class LumitIcons {
   /// A pin, head and needle. Deliberately not Anchor's ringed crosshair: a puppet pin is driven in, an anchor point is a coordinate.
   static const String puppetPin =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="4.5" r="2.5"/><path d="M8 7v7"/></svg>';
+  static const String puppetPinOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="4.5" r="2.5" fill="currentColor"/><path d="M8 7v7"/></svg>';
   /// A region marked out, hatched the way a drawing hatches a part that is held: the area told not to deform. Deliberately square and hatched, not a circle with a bar or a cross through it - both of those are the mark for forbidden, on every surface anyone has ever used.
   static const String puppetStarch =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" stroke-dasharray="2 1.5"/><path d="M4.5 11.5L11.5 4.5M4.5 8L8 4.5M8 11.5L11.5 8"/></svg>';
@@ -190,10 +198,16 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.5" fill="currentColor"/><circle cx="10" cy="8" r="1.5" fill="currentColor"/><circle cx="5" cy="12" r="1.5" fill="currentColor"/></svg>';
   static const String modes =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="6" height="6"/><rect x="7.5" y="7.5" width="6" height="6"/></svg>';
+  static const String modesOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="6" height="6"/><rect x="7.5" y="7.5" width="6" height="6" opacity=".45"/></svg>';
   static const String parent =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M5.5 5.5l5 5"/></svg>';
+  static const String parentOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/></svg>';
   static const String matte =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h11v11h-11z"/><path d="M2.5 2.5l11 11"/><path d="M2.5 13.5L13.5 2.5v11z" fill="currentColor" opacity=".45"/></svg>';
+  static const String matteOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h11v11h-11z"/><path d="M2.5 2.5l11 11"/></svg>';
   static const String label =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2.5h-5l-6 6 5 5 6-6z"/><circle cx="11" cy="5" r="1"/></svg>';
   /// Two arrows closing on one line. Not the corner brackets of Fit inverted - Fit is already in the set, and at 16px the inverse of a bracket is a bracket.
@@ -225,6 +239,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h12M2 8h8M2 11h10"/></svg>';
   static const String graph =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13C5 13 5 4 8 4s3 9 6 9"/></svg>';
+  static const String graphOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13C5 13 5 9 8 9s3 4 6 4"/></svg>';
   static const String animated =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l6 6-6 6-6-6z"/></svg>';
   static const String all =
@@ -259,6 +275,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13C5 13 6 9 8 8C10 7 11 3 14 3"/><path d="M5 9.5L11 6.5"/><circle cx="5" cy="9.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="11" cy="6.5" r="1.2" fill="currentColor" stroke="none"/></svg>';
   static const String fit =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg>';
+  static const String fitOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>';
   static const String normalise =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h12M2 4h12" stroke-dasharray="2 1.5"/><path d="M4 11l3-5 3 3 3-4"/></svg>';
   static const String zoomIn =
@@ -266,17 +284,25 @@ abstract final class LumitIcons {
   static const String zoomOut =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10"/></svg>';
   static const String snap =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13V8a4.5 4.5 0 0 1 9 0v5h-3V8a1.5 1.5 0 0 0-3 0v5z"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13V8a4.5 4.5 0 0 1 9 0v5h-3V8a1.5 1.5 0 0 0-3 0v5z"/><path d="M3.5 10.5h3V13h-3zM9.5 10.5h3V13h-3z" fill="currentColor"/></svg>';
+  static const String snapOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13V8a4.5 4.5 0 0 1 9 0v5h-3V8a1.5 1.5 0 0 0-3 0v5z"/><path d="M3.5 10.5h3V13h-3zM9.5 10.5h3V13h-3z"/></svg>';
   static const String renderTime =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5h7V5L8 8l3.5 3v2.5h-7V11L8 8 4.5 5z"/></svg>';
+  static const String renderTimeOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5h7V5L8 8l3.5 3v2.5h-7V11L8 8 4.5 5z"/><path d="M5 13l3-2.8 3 2.8z" fill="currentColor" stroke="none"/></svg>';
 
   // --- Keyframes and values ---
   static const String stopwatch =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="9.25" r="4.75"/><path d="M6.5 2h3M8 2v2.5M8 9.25V6.5"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="9.25" r="4.75"/><path d="M6.5 2h3M8 2v2.5"/><path d="M8 9.25L8 6.5"/></svg>';
+  static const String stopwatchOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="9.25" r="4.75"/><path d="M6.5 2.75h3M8 2.75v1.75"/><path d="M8 9.25L10 7.25"/></svg>';
   static const String previousKey =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>';
   static const String addKey =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3l5 5-5 5-5-5z"/></svg>';
+  static const String addKeyOn =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3l5 5-5 5-5-5z" fill="currentColor"/></svg>';
   static const String nextKey =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>';
   static const String reset =
@@ -284,9 +310,11 @@ abstract final class LumitIcons {
   static const String link =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.3 10.7a4.5 4.5 0 0 1 0-6.3l1.8-1.8M10.7 5.3a4.5 4.5 0 0 1 0 6.3l-1.8 1.8"/><path d="M5.3 10.7l5.4-5.4"/></svg>';
   static const String unlink =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.3 10.7a4.5 4.5 0 0 1 0-6.3l1.8-1.8M10.7 5.3a4.5 4.5 0 0 1 0 6.3l-1.8 1.8"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 11.4a4.5 4.5 0 0 1 0-6.3l1.8-1.8M11.4 4.6a4.5 4.5 0 0 1 0 6.3l-1.8 1.8"/></svg>';
   static const String invert =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h11v11h-11z"/><path d="M2.5 2.5h11v11z" fill="currentColor"/></svg>';
+  static const String invertOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h11v11h-11z"/><path d="M2.5 2.5h11v11z"/></svg>';
   static const String separateAxes =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v12M2 8h12"/><path d="M5 5l-1 1 1 1M11 5l1 1-1 1" opacity=".45"/></svg>';
   static const String swap =
@@ -393,9 +421,13 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h11v11h-11z"/><path d="M2.5 2.5l11 11M13.5 2.5l-11 11"/></svg>';
 
   static const String autoWire =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" cy="8" r="1.5"/><path d="M5 8h6" stroke-dasharray="2 1.5"/><path d="M8 3l1.5 1.5L8 6" opacity=".45"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" cy="8" r="1.5"/><path d="M8 3l1.5 1.5L8 6" opacity=".45"/><path d="M5 8h6" stroke-dasharray="2 1.5"/></svg>';
+  static const String autoWireOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" cy="8" r="1.5"/><path d="M8 3l1.5 1.5L8 6" opacity=".45"/></svg>';
   static const String heal =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/><path d="M4.5 8h7"/><path d="M8 4v8" stroke-dasharray="1.5 1.5" opacity=".45"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/><path d="M4.5 8h3.5M11.5 8h-3.5"/><path d="M8 4v8" stroke-dasharray="1.5 1.5" opacity=".45"/></svg>';
+  static const String healOff =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/><path d="M4.5 8h1.5M11.5 8h-1.5"/><path d="M8 4v8" stroke-dasharray="1.5 1.5" opacity=".45"/></svg>';
   static const String frameAll =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/><rect x="6" y="6" width="4" height="4"/></svg>';
   static const String note =
@@ -515,9 +547,12 @@ abstract final class LumitIcons {
     'Mask': mask,
     'Paint': paint,
     'Point picker': pointPicker,
+    'Point picker on': pointPickerOn,
     'Eyedropper': eyedropper,
+    'Eyedropper on': eyedropperOn,
     'Rotate': rotate,
     'Star': star,
+    'Star on': starOn,
     'Vertical type': verticalType,
     'Vertex add': vertexAdd,
     'Vertex delete': vertexDelete,
@@ -528,6 +563,7 @@ abstract final class LumitIcons {
     'Roto brush': rotoBrush,
     'Refine edge': refineEdge,
     'Puppet pin': puppetPin,
+    'Puppet pin on': puppetPinOn,
     'Puppet starch': puppetStarch,
     'Puppet overlap': puppetOverlap,
     'Puppet bend': puppetBend,
@@ -570,8 +606,11 @@ abstract final class LumitIcons {
     'Expand': expand,
     'Switches': switches,
     'Modes': modes,
+    'Modes off': modesOff,
     'Parent': parent,
+    'Parent off': parentOff,
     'Matte': matte,
+    'Matte off': matteOff,
     'Label': label,
     'Collapse transformations': collapseTransformations,
     'Collapse transformations off': collapseTransformationsOff,
@@ -586,6 +625,7 @@ abstract final class LumitIcons {
     'Work area': workArea,
     'Layers': layers,
     'Graph': graph,
+    'Graph off': graphOff,
     'Animated': animated,
     'All': all,
     'Value': value,
@@ -601,19 +641,25 @@ abstract final class LumitIcons {
     'Ease': ease,
     'Bezier': bezier,
     'Fit': fit,
+    'Fit on': fitOn,
     'Normalise': normalise,
     'Zoom in': zoomIn,
     'Zoom out': zoomOut,
     'Snap': snap,
+    'Snap off': snapOff,
     'Render time': renderTime,
+    'Render time on': renderTimeOn,
     'Stopwatch': stopwatch,
+    'Stopwatch on': stopwatchOn,
     'Previous key': previousKey,
     'Add key': addKey,
+    'Add key on': addKeyOn,
     'Next key': nextKey,
     'Reset': reset,
     'Link': link,
     'Unlink': unlink,
     'Invert': invert,
+    'Invert off': invertOff,
     'Separate axes': separateAxes,
     'Swap': swap,
     'Selected key': selectedKey,
@@ -664,7 +710,9 @@ abstract final class LumitIcons {
     'Solid': solid,
     'Null layer': nullLayer,
     'Auto-wire': autoWire,
+    'Auto-wire off': autoWireOff,
     'Heal': heal,
+    'Heal off': healOff,
     'Frame all': frameAll,
     'Note': note,
     'Comment': comment,

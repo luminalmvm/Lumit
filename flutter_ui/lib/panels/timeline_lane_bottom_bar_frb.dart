@@ -254,7 +254,8 @@ class LaneBottomBar extends StatelessWidget {
                                 ? EdgeInsets.zero
                                 : const EdgeInsets.symmetric(horizontal: 4),
                             onPressed: onToggleMagnet,
-                            child: lumitIcon(LumitIcon.magnet,
+                            child: lumitToggle(LumitIcon.magnet,
+                                on: on,
                                 size: iconSize,
                                 color: on ? t.textPrimary : t.textMuted),
                           ),

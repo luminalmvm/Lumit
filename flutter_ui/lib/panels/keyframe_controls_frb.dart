@@ -163,20 +163,20 @@ BridgeSideInterp _scaledSide(BridgeSideInterp side, double k) => switch (side) {
     };
 
 Widget keyMark(LumitTheme t, {required bool on}) => Builder(builder: (context) {
-      if (on) {
-        return LumitIcon(LumitIcons.stopwatch,
-            size: iconSize, colour: t.animated);
-      }
       final over =
           context.dependOnInheritedWidgetOfExactType<FxRowHover>()?.over;
-      if (over == null) {
-        return LumitIcon(LumitIcons.stopwatch,
-            size: iconSize, colour: t.textDisabled);
-      }
+      Widget mark(bool lit) => ToggleGlyph(LumitIcons.stopwatch,
+          on: on,
+          size: iconSize,
+          colour: on
+              ? t.animated
+              : lit
+                  ? t.textSecondary
+                  : t.textDisabled);
+      if (over == null) return mark(false);
       return ValueListenableBuilder<bool>(
         valueListenable: over,
-        builder: (context, lit, _) => LumitIcon(LumitIcons.stopwatch,
-            size: iconSize, colour: lit ? t.textSecondary : t.textDisabled),
+        builder: (context, lit, _) => mark(lit),
       );
     });
 
@@ -585,8 +585,10 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
         message: onKey ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe,
         child: _button(
           keyName: 'kf-toggle-$rowKey',
-          child: LumitIcon(LumitIcons.addKey,
-              size: iconSize, colour: onKey ? t.animated : t.textMuted),
+          child: ToggleGlyph(LumitIcons.addKey,
+              on: onKey,
+              size: iconSize,
+              colour: onKey ? t.animated : t.textMuted),
           onPressed: () => _toggleKeyHere(playhead.value),
         ),
       ),
@@ -895,8 +897,10 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
             message: onKey ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe,
             child: button(
               keyName: 'kf-toggle-$rowKey',
-              child: LumitIcon(LumitIcons.addKey,
-                  size: iconSize, colour: onKey ? t.animated : t.textMuted),
+              child: ToggleGlyph(LumitIcons.addKey,
+                  on: onKey,
+                  size: iconSize,
+                  colour: onKey ? t.animated : t.textMuted),
               onPressed: () => _toggleKeyHere(playhead.value),
             ),
           ),

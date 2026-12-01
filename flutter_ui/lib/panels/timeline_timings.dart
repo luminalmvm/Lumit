@@ -125,8 +125,9 @@ class RenderTimingsToggle extends StatelessWidget {
               onTap: () => timings.setMeasuring(!on),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: lumitIcon(
+                child: lumitToggle(
                   LumitIcon.renderTime,
+                  on: on,
                   size: iconSize,
                   color: on
                       ? t.textPrimary

@@ -554,8 +554,10 @@ class _SnapButton extends StatelessWidget {
           active: on,
           padding: const EdgeInsets.symmetric(horizontal: 4),
           onPressed: () => tools.snapping = !on,
-          child: lumitIcon(LumitIcon.magnet,
-              size: iconSize, color: on ? t.textPrimary : t.textMuted),
+          child: lumitToggle(LumitIcon.magnet,
+              on: on,
+              size: iconSize,
+              color: on ? t.textPrimary : t.textMuted),
         ),
       ),
     );

@@ -94,8 +94,16 @@
      "body": "<circle cx=\"8\" cy=\"8\" r=\"3\"/><path d=\"M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3\"/>"
     },
     {
+     "name": "Point picker on",
+     "body": "<circle cx=\"8\" cy=\"8\" r=\"3\" fill=\"currentColor\"/><path d=\"M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3\"/>"
+    },
+    {
      "name": "Eyedropper",
      "body": "<path d=\"M3 13l.8-2.8 5-5 2 2-5 5z\"/><path d=\"M10 3.2a1.7 1.7 0 0 1 2.8 2.8l-1.6 1.6-2.8-2.8z\"/>"
+    },
+    {
+     "name": "Eyedropper on",
+     "body": "<path d=\"M3 13l.8-2.8 5-5 2 2-5 5z\"/><path d=\"M10 3.2a1.7 1.7 0 0 1 2.8 2.8l-1.6 1.6-2.8-2.8z\" fill=\"currentColor\"/>"
     },
     {
      "name": "Rotate",
@@ -105,6 +113,10 @@
      "name": "Star",
      "body": "<path d=\"M8 2.2L9.53 6.1 13.71 6.35 10.47 9 11.53 13.05 8 10.8 4.47 13.05 5.53 9 2.29 6.35 6.47 6.1Z\"/>",
      "comment": "Five points, where Polygon has five flat sides. The pair are neighbours on the toolbar and the count is what tells them apart at 16px, so the star keeps the same five."
+    },
+    {
+     "name": "Star on",
+     "body": "<path d=\"M8 2.2L9.53 6.1 13.71 6.35 10.47 9 11.53 13.05 8 10.8 4.47 13.05 5.53 9 2.29 6.35 6.47 6.1Z\" fill=\"currentColor\"/>"
     },
     {
      "name": "Vertical type",
@@ -154,6 +166,10 @@
      "name": "Puppet pin",
      "body": "<circle cx=\"8\" cy=\"4.5\" r=\"2.5\"/><path d=\"M8 7v7\"/>",
      "comment": "A pin, head and needle. Deliberately not Anchor's ringed crosshair: a puppet pin is driven in, an anchor point is a coordinate."
+    },
+    {
+     "name": "Puppet pin on",
+     "body": "<circle cx=\"8\" cy=\"4.5\" r=\"2.5\" fill=\"currentColor\"/><path d=\"M8 7v7\"/>"
     },
     {
      "name": "Puppet starch",
@@ -355,12 +371,24 @@
      "body": "<rect x=\"2.5\" y=\"2.5\" width=\"6\" height=\"6\"/><rect x=\"7.5\" y=\"7.5\" width=\"6\" height=\"6\"/>"
     },
     {
+     "name": "Modes off",
+     "body": "<rect x=\"2.5\" y=\"2.5\" width=\"6\" height=\"6\"/><rect x=\"7.5\" y=\"7.5\" width=\"6\" height=\"6\" opacity=\".45\"/>"
+    },
+    {
      "name": "Parent",
      "body": "<circle cx=\"4\" cy=\"4\" r=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"M5.5 5.5l5 5\"/>"
     },
     {
+     "name": "Parent off",
+     "body": "<circle cx=\"4\" cy=\"4\" r=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>"
+    },
+    {
      "name": "Matte",
      "body": "<path d=\"M2.5 2.5h11v11h-11z\"/><path d=\"M2.5 2.5l11 11\"/><path d=\"M2.5 13.5L13.5 2.5v11z\" fill=\"currentColor\" opacity=\".45\"/>"
+    },
+    {
+     "name": "Matte off",
+     "body": "<path d=\"M2.5 2.5h11v11h-11z\"/><path d=\"M2.5 2.5l11 11\"/>"
     },
     {
      "name": "Label",
@@ -430,6 +458,10 @@
      "body": "<path d=\"M2 13C5 13 5 4 8 4s3 9 6 9\"/>"
     },
     {
+     "name": "Graph off",
+     "body": "<path d=\"M2 13C5 13 5 9 8 9s3 4 6 4\"/>"
+    },
+    {
      "name": "Animated",
      "body": "<path d=\"M8 2l6 6-6 6-6-6z\"/>"
     },
@@ -495,6 +527,10 @@
      "body": "<path d=\"M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3\"/>"
     },
     {
+     "name": "Fit on",
+     "body": "<path d=\"M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3\"/><circle cx=\"8\" cy=\"8\" r=\"1.5\" fill=\"currentColor\" stroke=\"none\"/>"
+    },
+    {
      "name": "Normalise",
      "body": "<path d=\"M2 12h12M2 4h12\" stroke-dasharray=\"2 1.5\"/><path d=\"M4 11l3-5 3 3 3-4\"/>"
     },
@@ -508,11 +544,19 @@
     },
     {
      "name": "Snap",
-     "body": "<path d=\"M3.5 13V8a4.5 4.5 0 0 1 9 0v5h-3V8a1.5 1.5 0 0 0-3 0v5z\"/>"
+     "body": "<path d=\"M3.5 13V8a4.5 4.5 0 0 1 9 0v5h-3V8a1.5 1.5 0 0 0-3 0v5z\"/><path d=\"M3.5 10.5h3V13h-3zM9.5 10.5h3V13h-3z\" fill=\"currentColor\"/>"
+    },
+    {
+     "name": "Snap off",
+     "body": "<path d=\"M3.5 13V8a4.5 4.5 0 0 1 9 0v5h-3V8a1.5 1.5 0 0 0-3 0v5z\"/><path d=\"M3.5 10.5h3V13h-3zM9.5 10.5h3V13h-3z\"/>"
     },
     {
      "name": "Render time",
      "body": "<path d=\"M4.5 2.5h7V5L8 8l3.5 3v2.5h-7V11L8 8 4.5 5z\"/>"
+    },
+    {
+     "name": "Render time on",
+     "body": "<path d=\"M4.5 2.5h7V5L8 8l3.5 3v2.5h-7V11L8 8 4.5 5z\"/><path d=\"M5 13l3-2.8 3 2.8z\" fill=\"currentColor\" stroke=\"none\"/>"
     }
    ]
   },
@@ -521,7 +565,11 @@
    "glyphs": [
     {
      "name": "Stopwatch",
-     "body": "<circle cx=\"8\" cy=\"9.25\" r=\"4.75\"/><path d=\"M6.5 2h3M8 2v2.5M8 9.25V6.5\"/>"
+     "body": "<circle cx=\"8\" cy=\"9.25\" r=\"4.75\"/><path d=\"M6.5 2h3M8 2v2.5\"/><path d=\"M8 9.25L8 6.5\"/>"
+    },
+    {
+     "name": "Stopwatch on",
+     "body": "<circle cx=\"8\" cy=\"9.25\" r=\"4.75\"/><path d=\"M6.5 2.75h3M8 2.75v1.75\"/><path d=\"M8 9.25L10 7.25\"/>"
     },
     {
      "name": "Previous key",
@@ -530,6 +578,10 @@
     {
      "name": "Add key",
      "body": "<path d=\"M8 3l5 5-5 5-5-5z\"/>"
+    },
+    {
+     "name": "Add key on",
+     "body": "<path d=\"M8 3l5 5-5 5-5-5z\" fill=\"currentColor\"/>"
     },
     {
      "name": "Next key",
@@ -545,11 +597,15 @@
     },
     {
      "name": "Unlink",
-     "body": "<path d=\"M5.3 10.7a4.5 4.5 0 0 1 0-6.3l1.8-1.8M10.7 5.3a4.5 4.5 0 0 1 0 6.3l-1.8 1.8\"/>"
+     "body": "<path d=\"M4.6 11.4a4.5 4.5 0 0 1 0-6.3l1.8-1.8M11.4 4.6a4.5 4.5 0 0 1 0 6.3l-1.8 1.8\"/>"
     },
     {
      "name": "Invert",
      "body": "<path d=\"M2.5 2.5h11v11h-11z\"/><path d=\"M2.5 2.5h11v11z\" fill=\"currentColor\"/>"
+    },
+    {
+     "name": "Invert off",
+     "body": "<path d=\"M2.5 2.5h11v11h-11z\"/><path d=\"M2.5 2.5h11v11z\"/>"
     },
     {
      "name": "Separate axes",
@@ -772,11 +828,19 @@
    "glyphs": [
     {
      "name": "Auto-wire",
-     "body": "<circle cx=\"3.5\" cy=\"8\" r=\"1.5\"/><circle cx=\"12.5\" cy=\"8\" r=\"1.5\"/><path d=\"M5 8h6\" stroke-dasharray=\"2 1.5\"/><path d=\"M8 3l1.5 1.5L8 6\" opacity=\".45\"/>"
+     "body": "<circle cx=\"3.5\" cy=\"8\" r=\"1.5\"/><circle cx=\"12.5\" cy=\"8\" r=\"1.5\"/><path d=\"M8 3l1.5 1.5L8 6\" opacity=\".45\"/><path d=\"M5 8h6\" stroke-dasharray=\"2 1.5\"/>"
+    },
+    {
+     "name": "Auto-wire off",
+     "body": "<circle cx=\"3.5\" cy=\"8\" r=\"1.5\"/><circle cx=\"12.5\" cy=\"8\" r=\"1.5\"/><path d=\"M8 3l1.5 1.5L8 6\" opacity=\".45\"/>"
     },
     {
      "name": "Heal",
-     "body": "<circle cx=\"3\" cy=\"8\" r=\"1.5\"/><circle cx=\"13\" cy=\"8\" r=\"1.5\"/><path d=\"M4.5 8h7\"/><path d=\"M8 4v8\" stroke-dasharray=\"1.5 1.5\" opacity=\".45\"/>"
+     "body": "<circle cx=\"3\" cy=\"8\" r=\"1.5\"/><circle cx=\"13\" cy=\"8\" r=\"1.5\"/><path d=\"M4.5 8h3.5M11.5 8h-3.5\"/><path d=\"M8 4v8\" stroke-dasharray=\"1.5 1.5\" opacity=\".45\"/>"
+    },
+    {
+     "name": "Heal off",
+     "body": "<circle cx=\"3\" cy=\"8\" r=\"1.5\"/><circle cx=\"13\" cy=\"8\" r=\"1.5\"/><path d=\"M4.5 8h1.5M11.5 8h-1.5\"/><path d=\"M8 4v8\" stroke-dasharray=\"1.5 1.5\" opacity=\".45\"/>"
     },
     {
      "name": "Frame all",

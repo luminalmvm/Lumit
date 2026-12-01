@@ -301,8 +301,8 @@ Widget _compToggleButton(
       // the whole of an 18px bottom bar, and 2px more spilled it.
       padding: const EdgeInsets.symmetric(horizontal: 4),
       onPressed: onPressed,
-      child: lumitIcon(icon,
-          size: iconSize, color: on ? t.textPrimary : t.textMuted),
+      child: lumitToggle(icon,
+          on: on, size: iconSize, color: on ? t.textPrimary : t.textMuted),
     ),
   );
 }
@@ -542,7 +542,7 @@ FoldItem _keyCommand(
               frameless: true,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               onPressed: () => onPressed(buttonContext),
-              child: glyph.LumitIcon(mark,
+              child: ToggleGlyph(mark,
                   size: iconSize,
                   colour: on ? t.textPrimary : t.textMuted,
                   semanticLabel: word),
@@ -657,7 +657,11 @@ List<FoldItem> graphKeyCommands(
           l10n.graphTangentFree,
           tip: l10n.tipTangentFree,
           onPressed: (_) => onTangentMode(TangentMode.free)),
-      _keyCommand(context, t, 'graph-break-handles', LumitIcons.unlink,
+      _keyCommand(
+          context,
+          t,
+          'graph-break-handles',
+          breakHandles ? LumitIcons.unlink : LumitIcons.link,
           l10n.graphBreakHandles,
           tip: breakHandles ? l10n.tipBreakHandlesOn : l10n.tipBreakHandlesOff,
           gap: 12,
@@ -754,8 +758,9 @@ class ColumnToggles extends StatelessWidget {
                           t.kickerCase(columnGroupLabel(group)),
                           style: hidden.contains(group) ? t.kicker : t.kickerOn,
                         )
-                      : glyph.LumitIcon(
+                      : ToggleGlyph(
                           _columnGlyph(group),
+                          on: !hidden.contains(group),
                           size: iconSize,
                           colour: hidden.contains(group)
                               ? t.textMuted
@@ -779,8 +784,9 @@ class ColumnToggles extends StatelessWidget {
                   child: labels == ChromeLabels.words
                       ? Text(t.kickerCase(l10n.timeColumn),
                           style: timings.measuring ? t.kickerOn : t.kicker)
-                      : glyph.LumitIcon(
+                      : ToggleGlyph(
                           LumitIcons.renderTime,
+                          on: timings.measuring,
                           size: iconSize,
                           colour:
                               timings.measuring ? t.textPrimary : t.textMuted,
@@ -807,8 +813,9 @@ class ColumnToggles extends StatelessWidget {
                 child: labels == ChromeLabels.words
                     ? Text(t.kickerCase(l10n.filterAnimated),
                         style: animatedOnly ? t.kickerOn : t.kicker)
-                    : glyph.LumitIcon(
+                    : ToggleGlyph(
                         LumitIcons.animated,
+                        on: animatedOnly,
                         size: iconSize,
                         colour: animatedOnly ? t.textPrimary : t.textMuted,
                         semanticLabel: l10n.filterAnimated,
@@ -825,7 +832,7 @@ class ColumnToggles extends StatelessWidget {
             _compToggleButton(
               context,
               keyName: 'tl-hide-shy',
-              icon: LumitIcon.shy,
+              icon: LumitIcon.shyHidden,
               on: hideShy,
               tip: hideShy ? l10n.tipShyHidden : l10n.tipHideShy,
               onPressed: onToggleHideShy,
