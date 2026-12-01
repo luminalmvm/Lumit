@@ -144,6 +144,47 @@ impl FootageReference {
         }
     }
 
+    /// A fixed source-clock waveform page. The disk index has one cell per
+    /// 64 samples. Close inspection can address individual PCM samples.
+    pub fn waveform_page(
+        &self,
+        page: u32,
+        samples: bool,
+        streams: Vec<u32>,
+    ) -> Result<crate::api::layer::BridgeAudioPeaks, BridgeError> {
+        use crate::api::layer::BridgeAudioPeaks;
+        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+        {
+            let state = self.project()?;
+            let path = {
+                let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+                let doc = state.store.snapshot();
+                let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(self.id) else {
+                    return Ok(BridgeAudioPeaks::empty());
+                };
+                Self::resolve_path(&state, f)
+            };
+            if let Some(path) = path {
+                let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
+                let width = if samples { 1 } else { 64 };
+                let span = f64::from(width * 2048) / f64::from(crate::peaks::PEAK_RATE);
+                let start = f64::from(page) * span;
+                return Ok(crate::wave_tiles::read(
+                    &sound,
+                    start,
+                    start + span,
+                    2048,
+                    true,
+                    false,
+                    |t| t,
+                )
+                .unwrap_or_else(BridgeAudioPeaks::empty));
+            }
+        }
+        let _ = (page, samples, streams);
+        Ok(BridgeAudioPeaks::empty())
+    }
+
     /// Where this footage was **last known** to be, whether or not anything is
     /// there now — which is exactly what [`Self::resolve_path`] cannot say,
     /// because it answers `None` for a file that has moved and moved files are
