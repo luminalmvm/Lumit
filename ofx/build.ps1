@@ -24,5 +24,5 @@ try {
     Get-ChildItem "$FfmpegDir/bin" -Filter '*.dll' | Copy-Item -Destination "$editor/lib" -Force
     Copy-Item flutter_ui/build/resolve-ofx/Release/LumitPreview.ofx $plugin -Force
     Copy-Item ofx/link.lua, ofx/import.js, ofx/canvas.png "$editor/Resolve" -Force
-    Write-Output "Built editor and OFX under $editor. Run ofx/install-menu.ps1 to register Resolve linking."
+    Write-Output "Built editor and OFX under $editor. Turn on DaVinci Resolve link in Settings, Addons to register it."
 } finally { Pop-Location }

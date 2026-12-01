@@ -28,7 +28,7 @@ mod frame_watch;
 mod item;
 mod over_budget;
 mod panics;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod resolve;
 mod scope;
 mod scrub;
@@ -108,7 +108,7 @@ pub struct WorkerState {
     /// Where the user is looking — the view, comp, frame and scale last shown
     /// — the idle cache-fill's anchor (docs/06 §5.5).
     last_shown: Option<(u32, CompositionReference, u64, f32)>,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     resolve_scales: std::collections::HashMap<Uuid, f32>,
     /// The same for every other view, so a picture made before a model was
     /// read or a lens baked is made again in each of them.
@@ -2039,7 +2039,7 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
 
 #[frb(ignore)]
 pub enum WorkerRequest {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     ResolveFrame(resolve::Request),
     RenderComp(RenderCompRequest),
     RenderStaged(Option<u64>),
@@ -2995,7 +2995,7 @@ pub fn run_worker(project: ProjectReference, stream: WorkerResponseStream) {
         state.sender = Some(send_to_worker);
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     resolve::start(project.clone());
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -3373,7 +3373,7 @@ fn worker_loop(
         prioritised: false,
         prefetcher: lumit_render::prefetch::Prefetcher::default(),
         last_shown: None,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         resolve_scales: Default::default(),
         beside_shown: Vec::new(),
         angles: None,
@@ -4483,7 +4483,7 @@ fn handle_requests(
         for request in pictures.into_iter().chain(scopes).chain(sample) {
             let outcome = match request {
                 // A newer picture for the same view stops this one part way.
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "macos"))]
                 WorkerRequest::ResolveFrame(request) => {
                     let result = resolve::frame(
                         state,
@@ -4626,7 +4626,7 @@ fn handle_requests(
 #[frb(ignore)]
 fn classify_request(r: &WorkerRequest) -> DrainClass {
     match r {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         WorkerRequest::ResolveFrame(_) => DrainClass::PictureKeepAll,
         WorkerRequest::TraceScope(req) => DrainClass::Scope(req.lane()),
         WorkerRequest::SamplePixels(_) => DrainClass::Sample,
@@ -4754,7 +4754,7 @@ fn render_comp(
     state: &mut WorkerState,
     stream: &mut WorkerResponseStream,
 ) -> Result<(), BridgeError> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     state.resolve_scales.insert(req.comp.id, req.scale);
     let (document, revision, can_undo) = {
         let document = state.project.state()?;
@@ -5809,7 +5809,7 @@ mod tests {
             prioritised: false,
             prefetcher: lumit_render::prefetch::Prefetcher::default(),
             last_shown: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             resolve_scales: Default::default(),
             beside_shown: Vec::new(),
             angles: None,

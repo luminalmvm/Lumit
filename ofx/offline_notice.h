@@ -1,7 +1,8 @@
 #pragma once
-#include <windows.h>
 #include <vector>
 #include <stdexcept>
+#ifdef _WIN32
+#include <windows.h>
 
 // A fixed diagnostic image, created only if the renderer is unreachable.
 struct OfflineNotice {
@@ -46,3 +47,47 @@ struct OfflineNotice {
         DeleteObject(title); DeleteObject(body); DeleteObject(bitmap); DeleteDC(dc);
     }
 };
+#else
+#include <CoreGraphics/CoreGraphics.h>
+#include <CoreText/CoreText.h>
+
+struct OfflineNotice {
+    static constexpr unsigned width = 1280, height = 720;
+    std::vector<unsigned char> pixels;
+    OfflineNotice() : pixels(size_t(width) * height * 4) {
+        auto space = CGColorSpaceCreateDeviceRGB();
+        auto dc = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, space, kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(space);
+        if (!dc) throw std::runtime_error("Cannot draw the offline notice.");
+        CGContextSetRGBFillColor(dc, 27 / 255.0, 29 / 255.0, 34 / 255.0, 1);
+        CGContextFillRect(dc, CGRectMake(320, height - 448, 640, 176));
+        CGContextSetRGBFillColor(dc, 240 / 255.0, 183 / 255.0, 66 / 255.0, 1);
+        CGContextBeginPath(dc);
+        CGContextMoveToPoint(dc, 474, height - 300.0);
+        CGContextAddLineToPoint(dc, 458, height - 328.0);
+        CGContextAddLineToPoint(dc, 490, height - 328.0);
+        CGContextClosePath(dc);
+        CGContextFillPath(dc);
+        draw(dc, "Lumit is offline", 30, true, 0xF0F1F4, 500, 0, 296);
+        draw(dc, "!", 22, false, 0x1B1D22, 458, 490, 300);
+        draw(dc, "Click \xE2\x80\x9COpen in Lumit\xE2\x80\x9D in the effect controls", 22, false, 0xD0D2D9, 330, 950, 352);
+        draw(dc, "to render this composition.", 22, false, 0xD0D2D9, 330, 950, 386);
+        CGContextRelease(dc);
+    }
+    static void draw(CGContextRef dc, const char* text, CGFloat size, bool bold, unsigned rgb, CGFloat left, CGFloat right, CGFloat top) {
+        auto font = CTFontCreateUIFontForLanguage(bold ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem, size, nullptr);
+        auto colour = CGColorCreateGenericRGB((rgb >> 16) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0, 1);
+        const void* keys[]{kCTFontAttributeName, kCTForegroundColorAttributeName};
+        const void* values[]{font, colour};
+        auto attributes = CFDictionaryCreate(nullptr, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        auto string = CFStringCreateWithCString(nullptr, text, kCFStringEncodingUTF8);
+        auto attributed = CFAttributedStringCreate(nullptr, string, attributes);
+        auto line = CTLineCreateWithAttributedString(attributed);
+        CGFloat ascent{}, descent{};
+        const auto measured = CTLineGetTypographicBounds(line, &ascent, &descent, nullptr);
+        CGContextSetTextPosition(dc, right ? (left + right - measured) / 2 : left, height - top - ascent);
+        CTLineDraw(line, dc);
+        CFRelease(line); CFRelease(attributed); CFRelease(string); CFRelease(attributes); CGColorRelease(colour); CFRelease(font);
+    }
+};
+#endif

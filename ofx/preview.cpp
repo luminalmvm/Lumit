@@ -1,9 +1,28 @@
 // Frame delivery only. Lumit owns rendering, preview resolution and all caches.
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <shellapi.h>
 #include <commdlg.h>
+#else
+#include <arpa/inet.h>
+#include <libproc.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <cctype>
+#include <cstdio>
+extern char** environ;
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+#define closesocket close
+#endif
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -14,7 +33,9 @@
 #include <algorithm>
 #include <cmath>
 #include <charconv>
+#if defined(_M_X64) || defined(__SSE2__)
 #include <emmintrin.h>
+#endif
 #include "offline_notice.h"
 #ifdef LUMIT_CUDA
 #include "delivery_gpu.h"
@@ -42,25 +63,65 @@ OfxParamHandle parameter(OfxImageEffectHandle effect, const char* name) {
     check(effects->getParamSet(effect, &set)); check(params->paramGetHandle(set, name, &p, nullptr)); return p;
 }
 std::string value(OfxImageEffectHandle effect, const char* name) { char* text{}; check(params->paramGetValue(parameter(effect, name), &text)); return text ? text : ""; }
+#ifdef _WIN32
 std::wstring wide(const std::string& s) {
     int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), int(s.size()), nullptr, 0);
     if (!count) throw std::runtime_error("Invalid project name.");
     std::wstring w(count, 0); MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), int(s.size()), w.data(), count); return w;
 }
 std::wstring normalized(std::wstring s) { for (auto& c : s) { if (c == L'/') c = L'\\'; c = towlower(c); } return s; }
+std::wstring same(const std::string& s) { return normalized(wide(s)); }
+std::filesystem::path native(const std::string& s) { return wide(s); }
+std::filesystem::path previewFolder() {
+    wchar_t appData[32768]{};
+    if (!GetEnvironmentVariableW(L"LOCALAPPDATA", appData, 32768)) throw std::runtime_error("No local application folder.");
+    return std::filesystem::path(appData) / L"Lumit/Resolve Preview";
+}
+#else
+std::string same(std::string s) { for (auto& c : s) c = char(tolower((unsigned char)c)); return s; }
+std::filesystem::path native(const std::string& s) { return s; }
+std::filesystem::path previewFolder() {
+    const char* home = getenv("HOME");
+    if (!home || !*home) throw std::runtime_error("No home folder.");
+    return std::filesystem::path(home) / "Library/Application Support/Lumit/Resolve Preview";
+}
+bool run(const std::vector<std::string>& args, std::string* printed = nullptr) {
+    int ends[2]; if (pipe(ends)) return false;
+    posix_spawn_file_actions_t actions; posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, ends[1], 1);
+    posix_spawn_file_actions_addclose(&actions, ends[0]);
+    std::vector<char*> argv; for (auto& a : args) argv.push_back(const_cast<char*>(a.c_str())); argv.push_back(nullptr);
+    pid_t pid{}; const bool started = posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ) == 0;
+    posix_spawn_file_actions_destroy(&actions); close(ends[1]);
+    std::string text; char buffer[4096]; ssize_t n;
+    while (started && (n = read(ends[0], buffer, sizeof(buffer))) > 0) text.append(buffer, size_t(n));
+    close(ends[0]);
+    int status = 0;
+    if (!started || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status)) return false;
+    while (!text.empty() && text.back() == '\n') text.pop_back();
+    if (printed) *printed = text;
+    return true;
+}
+std::string escaped(const std::string& text) {
+    std::string out; char hex[4];
+    for (unsigned char c : text) {
+        if (isalnum(c) || strchr("-._~/", c)) out += char(c);
+        else { snprintf(hex, sizeof(hex), "%%%02X", c); out += hex; }
+    }
+    return out;
+}
+#endif
 struct Endpoint { unsigned port{}, pid{}; std::string token, path, id; };
 struct Offline : std::runtime_error { using std::runtime_error::runtime_error; };
 Endpoint endpoint(const std::string& project, const std::string& id = {}) {
-    wchar_t appData[32768]{};
-    if (!GetEnvironmentVariableW(L"LOCALAPPDATA", appData, 32768)) throw std::runtime_error("No local application folder.");
-    const auto folder = std::filesystem::path(appData) / L"Lumit/Resolve Preview";
-    const auto wanted = project.empty() ? std::wstring{} : normalized(wide(project));
+    const auto folder = previewFolder();
+    const auto wanted = project.empty() ? decltype(same(project)){} : same(project);
     auto identity = id;
     // Path-only instances also follow a location the user has explicitly chosen.
-    if (identity.empty() && !project.empty() && !std::filesystem::exists(wide(project)) && std::filesystem::exists(folder)) for (auto& file : std::filesystem::directory_iterator(folder)) {
-        if (file.path().extension() != L".location") continue;
+    if (identity.empty() && !project.empty() && !std::filesystem::exists(native(project)) && std::filesystem::exists(folder)) for (auto& file : std::filesystem::directory_iterator(folder)) {
+        if (file.path().extension() != ".location") continue;
         std::ifstream input(file.path()); std::string path;
-        while (std::getline(input, path)) if (!path.empty() && normalized(wide(path)) == wanted) {
+        while (std::getline(input, path)) if (!path.empty() && same(path) == wanted) {
             auto candidate = file.path().stem().string();
             if (!identity.empty() && identity != candidate) throw std::runtime_error("This path belongs to more than one linked Lumit project. Choose the current project path.");
             identity = candidate;
@@ -68,13 +129,13 @@ Endpoint endpoint(const std::string& project, const std::string& id = {}) {
     }
     Endpoint found{};
     if (std::filesystem::exists(folder)) for (auto& file : std::filesystem::directory_iterator(folder)) {
-        if (file.path().extension() != L".txt") continue;
+        if (file.path().extension() != ".txt") continue;
         std::ifstream input(file.path()); std::string port, token, pid, path, document;
         if (!std::getline(input, port) || !std::getline(input, token) || !std::getline(input, pid) || !std::getline(input, path)) continue;
         if (path.empty()) continue;
         std::getline(input, document);
         if (!identity.empty() && document != identity) continue;
-        const auto actual = normalized(wide(path));
+        const auto actual = same(path);
         if (identity.empty() && actual != wanted) continue;
         Endpoint candidate{0, 0, token, path, document};
         auto number = [](const std::string& text, unsigned& value) {
@@ -82,6 +143,7 @@ Endpoint endpoint(const std::string& project, const std::string& id = {}) {
             return result.ec == std::errc{} && result.ptr == text.data() + text.size() && value;
         };
         if (!number(port, candidate.port) || candidate.port > 65535 || !number(pid, candidate.pid)) continue;
+#ifdef _WIN32
         HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, candidate.pid);
         if (!process) continue;
         FILETIME created{}, exited{}, kernel{}, user{}; WIN32_FILE_ATTRIBUTE_DATA fileData{};
@@ -90,6 +152,11 @@ Endpoint endpoint(const std::string& project, const std::string& id = {}) {
             GetFileAttributesExW(file.path().c_str(), GetFileExInfoStandard, &fileData) &&
             CompareFileTime(&created, &fileData.ftLastWriteTime) <= 0;
         CloseHandle(process);
+#else
+        proc_bsdinfo info{}; struct stat written{};
+        const bool alive = proc_pidinfo(int(candidate.pid), PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == int(sizeof(info)) &&
+            stat(file.path().c_str(), &written) == 0 && time_t(info.pbi_start_tvsec) <= written.st_mtime;
+#endif
         if (!alive) continue;
         if (found.port) throw std::runtime_error("Two open Lumit projects match this link. Keep the intended project open in one window.");
         found = candidate;
@@ -110,9 +177,13 @@ struct Delivery {
     std::mutex mutex;
     SOCKET socket{INVALID_SOCKET};
     std::string project;
+#ifdef _WIN32
     HANDLE mapping{};
     const unsigned char* pixels{};
     std::string surfaceName;
+#else
+    std::vector<unsigned char> frame;
+#endif
 #ifdef LUMIT_CUDA
     CudaDelivery gpu;
 #endif
@@ -127,7 +198,10 @@ struct Delivery {
 #ifdef LUMIT_OPENCL
         if (resetGpu) cl.reset();
 #endif
-        if (pixels) UnmapViewOfFile(pixels); if (mapping) CloseHandle(mapping); pixels = nullptr; mapping = nullptr; surfaceName.clear(); if (socket != INVALID_SOCKET) closesocket(socket); socket = INVALID_SOCKET;
+#ifdef _WIN32
+        if (pixels) UnmapViewOfFile(pixels); if (mapping) CloseHandle(mapping); pixels = nullptr; mapping = nullptr; surfaceName.clear();
+#endif
+        if (socket != INVALID_SOCKET) closesocket(socket); socket = INVALID_SOCKET;
     }
     void connect(const std::string& name, const std::string& id = {}) {
         const auto key = id.empty() ? name : id;
@@ -135,11 +209,17 @@ struct Delivery {
         auto server = endpoint(name, id); disconnect();
         socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (socket == INVALID_SOCKET) throw std::runtime_error("Could not connect to Lumit.");
-        DWORD timeout = 10000; BOOL yes = TRUE;
+#ifdef _WIN32
+        DWORD timeout = 10000;
+#else
+        timeval timeout{10, 0};
+        int one = 1; setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+        int yes = 1;
         setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char*>(&timeout), sizeof(timeout));
         setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<char*>(&timeout), sizeof(timeout));
         setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&yes), sizeof(yes));
-        sockaddr_in address{}; address.sin_family = AF_INET; address.sin_addr.s_addr = htonl(INADDR_LOOPBACK); address.sin_port = htons(u_short(server.port));
+        sockaddr_in address{}; address.sin_family = AF_INET; address.sin_addr.s_addr = htonl(INADDR_LOOPBACK); address.sin_port = htons(uint16_t(server.port));
         if (::connect(socket, reinterpret_cast<sockaddr*>(&address), sizeof(address))) { disconnect(); throw Offline("The Lumit project is no longer open."); }
         text(socket, server.token); uint32_t version = 3; sendBytes(socket, &version, 4); project = key;
     }
@@ -151,6 +231,7 @@ struct Image {
     OfxPropertySetHandle handle{};
     ~Image() { if (handle) effects->clipReleaseImage(handle); }
 };
+#if defined(_M_X64) || defined(__SSE2__)
 // SSE2 is available on every Windows x64 CPU. Keep the same byte/255 result.
 void copyRow(const unsigned char* source, float* output, int count) {
     const auto zero = _mm_setzero_si128();
@@ -176,6 +257,12 @@ void scaleRow(const unsigned char* source, float* output, const std::vector<size
         output += 4;
     }
 }
+#else
+void copyRow(const unsigned char* source, float* output, int count) { for (int at = 0; at < count; ++at) output[at] = source[at] / 255.0f; }
+void scaleRow(const unsigned char* source, float* output, const std::vector<size_t>& offsets) {
+    for (auto offset : offsets) for (int c = 0; c < 4; ++c) *output++ = source[offset + c] / 255.0f;
+}
+#endif
 void describe(OfxImageEffectHandle effect) {
     auto p = properties(effect);
     props->propSetString(p, kOfxPropLabel, 0, "Lumit Composition");
@@ -235,6 +322,7 @@ void updateControls(OfxImageEffectHandle effect) {
 }
 struct Composition { std::string id, name; };
 struct Picker { std::vector<Composition> items; std::unordered_map<std::string, int> counts; std::string current; int selected{-1}; };
+#ifdef _WIN32
 INT_PTR CALLBACK pickerProc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     try {
     auto picker = reinterpret_cast<Picker*>(GetWindowLongPtrW(window, DWLP_USER));
@@ -264,6 +352,7 @@ INT_PTR CALLBACK pickerProc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     return FALSE;
     } catch (...) { EndDialog(window, 0); return TRUE; }
 }
+#endif
 void rememberProject(OfxImageEffectHandle effect, bool editedPath = false) {
     // Parameter writes belong to edit/create/sync actions, never Render.
     const auto project = value(effect, "project"), id = value(effect, "projectId");
@@ -295,9 +384,23 @@ void chooseComposition(OfxImageEffectHandle effect) {
     }
     control.disconnect();
     if (picker.items.empty()) throw std::runtime_error("This Lumit project has no compositions.");
+#ifdef _WIN32
     HMODULE module{}; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&chooseComposition), &module);
     auto result = DialogBoxParamW(module, MAKEINTRESOURCEW(101), GetActiveWindow(), pickerProc, reinterpret_cast<LPARAM>(&picker));
     if (result == -1) throw std::runtime_error("Could not open the composition picker.");
+#else
+    std::vector<std::string> args{"/usr/bin/osascript", "-e", "on run argv", "-e", "set current to {}",
+        "-e", "if item 1 of argv is not \"\" then set current to {item 1 of argv}",
+        "-e", "set picked to choose from list (rest of argv) with title \"Choose Composition\" default items current",
+        "-e", "if picked is false then error number -128", "-e", "item 1 of picked", "-e", "end run", ""};
+    const size_t first = args.size();
+    for (auto& item : picker.items) {
+        args.push_back(item.name + (picker.counts[item.name] > 1 ? "  (" + item.id.substr(28) + ")" : ""));
+        if (item.id == picker.current || item.name == picker.current) args[first - 1] = args.back();
+    }
+    std::string chosen;
+    if (run(args, &chosen)) for (size_t i = first; i < args.size(); ++i) if (args[i] == chosen) picker.selected = int(i - first);
+#endif
     if (picker.selected >= 0) {
         auto& chosen = picker.items.at(picker.selected);
         const auto& selected = picker.counts[chosen.name] == 1 && !chosen.name.empty() ? chosen.name : chosen.id;
@@ -305,14 +408,21 @@ void chooseComposition(OfxImageEffectHandle effect) {
         check(params->paramSetValue(parameter(effect, "composition"), selected.c_str()));
     }
 }
+#ifdef _WIN32
 std::wstring quoted(const std::wstring& text) {
     std::wstring out=L"\""; size_t slashes=0;
     for(auto c:text) { if(c==L'\\'){++slashes;continue;} out.append(c==L'\"'?slashes*2+1:slashes,L'\\');slashes=0;out+=c; }
     out.append(slashes*2,L'\\');return out+L'\"';
 }
+#endif
 void open(OfxImageEffectHandle effect) {
     rememberProject(effect);
     const auto project=value(effect,"project"), id=value(effect,"projectId");
+#ifndef _WIN32
+    auto url = "lumit://resolve?open=" + escaped(value(effect, "composition")) + "&path=" + escaped(project);
+    if (!id.empty()) url += "&project=" + escaped(id);
+    if (!run({"/usr/bin/open", url})) throw std::runtime_error("Cannot start Lumit. Install Lumit or open this project first.");
+#else
     DWORD target=0;
     try {target=endpoint(project,id).pid;} catch(...) {}
     struct Search { DWORD pid; HWND window{}; unsigned count{}; } search{target};
@@ -338,10 +448,12 @@ void open(OfxImageEffectHandle effect) {
     COPYDATASTRUCT data{0x4C554D54, DWORD(argument.size()), argument.data()}; DWORD_PTR result{};
     DWORD pid{};GetWindowThreadProcessId(search.window,&pid);AllowSetForegroundWindow(pid);
     if (!SendMessageTimeoutW(search.window, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG, 2000, &result)) throw std::runtime_error("Lumit is busy.");
+#endif
 }
 void pickProject(OfxImageEffectHandle effect) {
-    wchar_t file[32768]{};
     const auto current = value(effect, "project");
+#ifdef _WIN32
+    wchar_t file[32768]{};
     if (!current.empty()) {
         auto path = wide(current);
         if (path.size() < 32768) std::copy(path.begin(), path.end(), file);
@@ -355,7 +467,11 @@ void pickProject(OfxImageEffectHandle effect) {
         return;
     }
     const auto chosen = std::filesystem::path(file).u8string();
-    if (current.empty() || normalized(wide(chosen)) != normalized(wide(current))) {
+#else
+    std::string chosen;
+    if (!run({"/usr/bin/osascript", "-e", "POSIX path of (choose file with prompt \"Choose Lumit Project\" of type {\"lum\"})"}, &chosen) || chosen.empty()) return;
+#endif
+    if (current.empty() || same(chosen) != same(current)) {
         check(params->paramSetValue(parameter(effect, "projectId"), ""));
         check(params->paramSetValue(parameter(effect, "composition"), ""));
         check(params->paramSetValue(parameter(effect, "matchDuration"), 0));
@@ -402,8 +518,18 @@ void render(OfxImageEffectHandle effect, OfxPropertySetHandle args) {
         text(self.socket, value(effect, "composition")); double seconds = time / fps; sendBytes(self.socket, &seconds, 8);
         if (match) sendBytes(self.socket, &end, 8);
         uint32_t header[6]{}; receive(self.socket, header, sizeof(header));
-        if (header[0] != 0x33524d4c || header[4] > 256u << 20 || header[5] > 32768) throw std::runtime_error("Invalid Lumit preview response.");
-        std::string payload(header[5], 0); receive(self.socket, payload.data(), payload.size());
+#ifdef _WIN32
+        const bool inline_ = false;
+#else
+        const bool inline_ = header[1] == 0;
+#endif
+        if (header[0] != 0x33524d4c || header[4] > 256u << 20 || header[5] > (inline_ ? header[4] : 32768u)) throw std::runtime_error("Invalid Lumit preview response.");
+        std::string payload;
+#ifndef _WIN32
+        if (inline_) { self.frame.resize(header[5]); receive(self.socket, self.frame.data(), self.frame.size()); }
+        else
+#endif
+        { payload.resize(header[5]); receive(self.socket, payload.data(), payload.size()); }
         if (header[1] != 0 && header[1] != 3) throw std::runtime_error(payload);
         width = header[2]; height = header[3];
         if (!width || !height || uint64_t(width) * height * 4 != header[4]) throw std::runtime_error("Invalid preview dimensions.");
@@ -411,7 +537,9 @@ void render(OfxImageEffectHandle effect, OfxPropertySetHandle args) {
             if (!gpuRequest || payload.size() != sizeof(shared)) throw std::runtime_error("Invalid GPU delivery surface.");
             memcpy(&shared, payload.data(), sizeof(shared));
             if (!shared) throw std::runtime_error("Empty GPU delivery surface.");
-        } else if (payload.rfind("Local\\LumitPreview-", 0) != 0) throw std::runtime_error("Invalid CPU delivery surface.");
+        }
+#ifdef _WIN32
+        else if (payload.rfind("Local\\LumitPreview-", 0) != 0) throw std::runtime_error("Invalid CPU delivery surface.");
         if (!shared && self.surfaceName != payload) {
             if (self.pixels) UnmapViewOfFile(self.pixels);
             if (self.mapping) CloseHandle(self.mapping);
@@ -423,6 +551,10 @@ void render(OfxImageEffectHandle effect, OfxPropertySetHandle args) {
             self.surfaceName = payload;
         }
         pixels = self.pixels;
+#else
+        else if (self.frame.size() != header[4]) throw std::runtime_error("Invalid CPU delivery surface.");
+        pixels = self.frame.data();
+#endif
         } catch (const Offline&) {
             self.disconnect(false);
             static const OfflineNotice notice;
@@ -482,10 +614,16 @@ OfxStatus entry(const char* action, const void* handle, OfxPropertySetHandle in,
             params = (OfxParameterSuiteV1*)host->fetchSuite(host->host, kOfxParameterSuite, 1);
             messages = (OfxMessageSuiteV2*)host->fetchSuite(host->host, kOfxMessageSuite, 2);
             timeline = static_cast<const TimelineSuite*>(host->fetchSuite(host->host, "OfxTimeLineSuite", 1));
-            WSADATA data{}; if (!props || !effects || !params || WSAStartup(MAKEWORD(2, 2), &data)) return kOfxStatErrMissingHostFeature;
+            if (!props || !effects || !params) return kOfxStatErrMissingHostFeature;
+#ifdef _WIN32
+            WSADATA data{}; if (WSAStartup(MAKEWORD(2, 2), &data)) return kOfxStatErrMissingHostFeature;
+#endif
         } else if (a == kOfxActionUnload) {
             std::lock_guard<std::mutex> lock(delivery.mutex);
-            delivery.disconnect(); WSACleanup();
+            delivery.disconnect();
+#ifdef _WIN32
+            WSACleanup();
+#endif
         } else if (a == kOfxActionDescribe) describe(effect);
         else if (a == kOfxImageEffectActionDescribeInContext) context(effect);
         else if (a == kOfxActionCreateInstance || a == kOfxActionSyncPrivateData) {
@@ -526,5 +664,10 @@ OfxStatus entry(const char* action, const void* handle, OfxPropertySetHandle in,
 void setHost(OfxHost* h) { host = h; }
 OfxPlugin plugin{kOfxImageEffectPluginApi, 1, "com.lumitlab.resolve.preview", 1, 0, setHost, entry};
 }
-extern "C" __declspec(dllexport) int OfxGetNumberOfPlugins() { return 1; }
-extern "C" __declspec(dllexport) OfxPlugin* OfxGetPlugin(int index) { return index == 0 ? &plugin : nullptr; }
+#ifdef _WIN32
+#define LUMIT_EXPORT extern "C" __declspec(dllexport)
+#else
+#define LUMIT_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+LUMIT_EXPORT int OfxGetNumberOfPlugins() { return 1; }
+LUMIT_EXPORT OfxPlugin* OfxGetPlugin(int index) { return index == 0 ? &plugin : nullptr; }
