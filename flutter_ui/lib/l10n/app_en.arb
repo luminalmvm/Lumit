@@ -11682,6 +11682,26 @@
   "@textAnimatorShapeBounce": {
     "description": "Option in the Animators section's Shape picker: the movement overshoots a little, then settles."
   },
+  "textAnimatorShapeRampDown": "Ramp down",
+  "@textAnimatorShapeRampDown": {
+    "description": "Option in the Animators section's Shape picker: the movement falls evenly from the whole way at the range's start to nothing at its end."
+  },
+  "textAnimatorShapeTriangle": "Triangle",
+  "@textAnimatorShapeTriangle": {
+    "description": "Option in the Animators section's Shape picker: the movement rises evenly to the middle of the range and falls evenly to its end."
+  },
+  "textAnimatorShapeRound": "Round",
+  "@textAnimatorShapeRound": {
+    "description": "Option in the Animators section's Shape picker: the movement rises to the middle of the range and falls again along a half circle."
+  },
+  "textAnimatorShapeBell": "Bell",
+  "@textAnimatorShapeBell": {
+    "description": "Option in the Animators section's Shape picker: the movement rises to the middle of the range and falls again, eased at both ends and at the top."
+  },
+  "textAnimatorShapeCustom": "Custom",
+  "@textAnimatorShapeCustom": {
+    "description": "Option in the Animators section's Shape picker: the movement follows a curve the user draws across the range."
+  },
   "textAnimatorBoxColour": "Box colour",
   "@textAnimatorBoxColour": {
     "description": "Row label in the Animators section: three numbers for the colour of a box drawn behind the letters the animator reaches."

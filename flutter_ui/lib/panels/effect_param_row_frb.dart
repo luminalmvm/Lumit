@@ -1361,41 +1361,14 @@ class EffectParamRowFrb extends StatelessWidget {
               child: GestureDetector(
                 key: ValueKey<String>('fx-curve-thumb-$id-${param.id}'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  // The popup keeps what it last committed, so the plot
-                  // stays where the drag left it.
-                  var points = curvePointsOf(field0);
-                  final box = context.findRenderObject();
-                  showLumitPopup<void>(
-                    context: context,
-                    position: box is RenderBox
-                        ? box.localToGlobal(Offset(0, box.size.height))
-                        : Offset.zero,
-                    builder: (close) => Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: t.surface1,
-                        border: Border.all(color: t.hairline),
-                        borderRadius:
-                            BorderRadius.circular(t.tokens.floatRadius),
-                        boxShadow: t.floatShadow,
-                      ),
-                      child: StatefulBuilder(
-                        builder: (context, again) => CurveEditor(
-                          points: points,
-                          rest: curvePointsOf(default_),
-                          size: 210,
-                          warp: warp,
-                          onLive: (p) => _setLive(curveValue(p)),
-                          onCommit: (p) {
-                            _set(curveValue(p));
-                            again(() => points = p);
-                          },
-                        ),
-                      ),
-                    ),
-                  );
-                },
+                onTap: () => showCurveEditorPopup(
+                  context,
+                  points: curvePointsOf(field0),
+                  rest: curvePointsOf(default_),
+                  warp: warp,
+                  onLive: (p) => _setLive(curveValue(p)),
+                  onCommit: (p) => _set(curveValue(p)),
+                ),
                 child: SizedBox(
                   width: side * 2,
                   height: side,
