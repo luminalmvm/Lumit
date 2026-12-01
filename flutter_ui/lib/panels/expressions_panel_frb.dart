@@ -554,7 +554,8 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
                 children: [
                   for (final name in [...names, ...starters])
                     HoverFill(
-                      faint: true,
+                      selected: name == _picked,
+                      inset: true,
                       child: GestureDetector(
                         key: ValueKey<String>('expr-item-$name'),
                         behavior: HitTestBehavior.opaque,
@@ -566,11 +567,11 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
                             _rowMenu(app, ui, name, d.globalPosition),
                         child: Container(
                           height: 20,
-                          color: name == _picked ? t.selectionFill : null,
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           alignment: AlignmentDirectional.centerStart,
                           child: Text(name,
-                              style: t.body, overflow: TextOverflow.ellipsis),
+                              style: name == _picked ? t.bodyPrimary : t.body,
+                              overflow: TextOverflow.ellipsis),
                         ),
                       ),
                     ),

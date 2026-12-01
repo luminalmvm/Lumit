@@ -940,7 +940,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
       Container(
         key: key,
         decoration: BoxDecoration(
-          color: picked ? t.selectionFill : null,
+          color: picked ? t.m.fill : null,
           border: Border(bottom: BorderSide(color: t.hairline)),
         ),
         padding: const EdgeInsets.fromLTRB(10, 2, 10, 2),

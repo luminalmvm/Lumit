@@ -290,11 +290,6 @@ Widget projectSearchRow(
             // the mockup renders it exactly 20 tall, and the default
             // 3px above and below would burst that.
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            // `surface2`, not the well's usual recess: this well has
-            // its own row to itself over the panel's `surface1`, and
-            // the mockup computes it a shade lighter rather than a
-            // shade darker.
-            fill: t.surface2,
             hint: l10n.searchProject,
             // **The swatch filter lives inside the well**, where a
             // search field's leading mark goes — one control that narrows
@@ -403,12 +398,8 @@ Widget projectScrollStrip(LumitTheme t, ScrollController hScroll) => SizedBox(
         padding: const EdgeInsets.symmetric(horizontal: _scrollTrackInset),
         child: Align(
           alignment: Alignment.topCenter,
-          child: Container(
+          child: SizedBox(
             height: _scrollTrackHeight,
-            decoration: BoxDecoration(
-              color: t.surface2,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-            ),
             child: AnimatedBuilder(
               animation: hScroll,
               builder: (context, _) {
@@ -433,12 +424,8 @@ Widget projectScrollStrip(LumitTheme t, ScrollController hScroll) => SizedBox(
                   alignment: Alignment(at * 2 - 1, 0),
                   child: FractionallySizedBox(
                     widthFactor: extent,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: t.surface4,
-                        borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
-                      ),
+                    child: DecoratedBox(
+                      decoration: t.m.thumbBox(context, const {}),
                     ),
                   ),
                 );
@@ -491,7 +478,8 @@ Widget projectFooter(
   return Container(
     key: const ValueKey('project-footer'),
     height: projectFooterHeight,
-    color: t.surface2,
+    foregroundDecoration: BoxDecoration(
+        border: Border(top: BorderSide(color: t.m.line, width: t.m.edge))),
     padding: const EdgeInsets.symmetric(horizontal: _footerPad),
     child: Row(
       children: [

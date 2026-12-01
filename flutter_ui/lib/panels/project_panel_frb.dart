@@ -1360,7 +1360,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     itemExtent: projectRowHeight,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
-                        _treeRow(rows[i], cols, shaded: i.isOdd),
+                        _treeRow(rows[i], cols),
                   ),
                   ),
                 ),
@@ -1392,7 +1392,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// what it draws and nothing at the bridge. The one thing it does not take
   /// from above is whether it is picked: that arrives through [_rowPicks], so
   /// a click redraws the rows whose shading moved and leaves the rest alone.
-  Widget _treeRow(_TreeRow row, ProjectColumns cols, {required bool shaded}) {
+  Widget _treeRow(_TreeRow row, ProjectColumns cols) {
     final item = row.item;
     final id = projectItemId(item);
     final missing = item is ItemReference_Footage && (_missing[id] ?? false);
@@ -1432,7 +1432,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         peopleStale: share.outOfStep,
         holders: share.holding('item:$id'),
         selected: selected,
-        shaded: shaded,
         renaming: _renamingId == id,
         loneSelection: lone,
         columns: cols,

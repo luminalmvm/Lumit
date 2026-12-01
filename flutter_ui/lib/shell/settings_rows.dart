@@ -194,7 +194,6 @@ Widget settingsRow(
   List<Widget> actions = const [],
 }) =>
     _withSetting(t, control, HoverFill(
-      faint: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,

@@ -109,7 +109,7 @@ class CompTabsFrb extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Center(
                     widthFactor: 1,
-                    child: Text(t.paneTitleCase(title ?? l10n.panelTimeline),
+                    child: Text(t.kickerCase(title ?? l10n.panelTimeline),
                         style: t.paneTitleOn),
                   ),
                 ),
@@ -206,7 +206,7 @@ class CompTabsFrb extends StatelessWidget {
                   child: Center(
                     widthFactor: 1,
                     child: Text(
-                        t.paneTitleCase(title ?? l10n.panelTimeline),
+                        t.kickerCase(title ?? l10n.panelTimeline),
                         key: const ValueKey('tl-title'),
                         style: t.paneTitleOn),
                   ),
@@ -1044,6 +1044,7 @@ class ParentPickerFrb extends StatelessWidget {
       child: LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
         dense: true,
+        plain: true,
         layers: all,
         value: info.parent,
         empty: l10n.none,
@@ -1130,6 +1131,7 @@ class MattePickerFrb extends StatelessWidget {
             child: LayerPicker(
               key: ValueKey<String>('tl-matte-${layer.internallayerId}'),
               dense: true,
+              plain: true,
               layers: all,
               value: matte?.layer,
               empty: l10n.noMatte,

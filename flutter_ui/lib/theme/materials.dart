@@ -18,6 +18,7 @@ class Materials {
   final Color ink, line, lineStrong, wash, fill, press;
   final Color accentLine;
   final Color wellLine, separator;
+  final Color knob;
 
   final double rSm, rMd, rLg, rAction, pad;
   final double edge;
@@ -29,6 +30,7 @@ class Materials {
   final List<BoxShadow> popShadow;
   final List<BoxShadow> dialogShadow;
   final List<BoxShadow> tipShadow;
+  final List<BoxShadow> knobShadow;
 
   final CurrentMark currentMark;
   final SectionMark sectionMark;
@@ -64,6 +66,13 @@ class Materials {
         rLg = t.tokens.rLg,
         rAction = t.tokens.rAction,
         pad = t.tokens.pad,
+        knob = t.mode == ThemeMode2.dark
+            ? t.textPrimary
+            : const Color(0xffffffff),
+        knobShadow = [
+          _drop(1, 2, 0, 0.4),
+          BoxShadow(color: _black(0.35), spreadRadius: 0.5 / pixelRatio),
+        ],
         tipShadow = [_drop(4, 12, -4, 0.5)];
 
   factory Materials(LumitTheme t) {
@@ -189,6 +198,12 @@ class Materials {
 
   double get rowRadius => math.max(0, rLg - pad);
 
+  double get markRadius => math.max(0, rSm - pad / 2);
+
+  double get badgeRadius => rAction > rLg ? rAction : math.max(0, rSm - 1);
+
+  double get rowInset => sectionMark == SectionMark.pill ? pad : 0;
+
   static Set<String> _names(Set<WidgetState> s) => {
         if (s.contains(WidgetState.hovered)) 'hover',
         if (s.contains(WidgetState.pressed)) 'pressed',
@@ -253,6 +268,7 @@ class Materials {
     Set<WidgetState> states, {
     bool primary = false,
     bool ghost = false,
+    bool open = false,
     double? radius,
     PartStyle? style,
   }) {
@@ -284,7 +300,14 @@ class Materials {
               : hover
                   ? 0.05
                   : 0);
-      shadow = held || hover ? raisedHoverShadow : raisedShadow;
+      shadow = open
+          ? [
+              ...raisedHoverShadow.take(raisedHoverShadow.length - 1),
+              BoxShadow(color: inkAt(0.3), spreadRadius: edge),
+            ]
+          : held || hover
+              ? raisedHoverShadow
+              : raisedShadow;
     }
     return dress(
       BoxDecoration(
@@ -449,4 +472,100 @@ class Materials {
       style ?? part(context, 'row', states),
     );
   }
+
+  BoxDecoration markBox(
+    BuildContext context,
+    Set<WidgetState> states, {
+    bool track = false,
+    bool round = false,
+    PartStyle? style,
+  }) {
+    final lit = states.contains(WidgetState.hovered);
+    return dress(
+      BoxDecoration(
+        color: states.contains(WidgetState.selected)
+            ? inkAt(lit ? 0.86 : 1)
+            : track
+                ? inkAt(lit ? 0.26 : 0.18)
+                : sunk,
+        borderRadius: BorderRadius.circular(
+            track || round ? ShapeTokens.stadium : markRadius),
+      ),
+      (style ?? part(context, 'check', states)).fill,
+    );
+  }
+
+  BoxDecoration? markEdge(
+    Set<WidgetState> states, {
+    bool track = false,
+    bool round = false,
+    PartStyle style = PartStyle.none,
+  }) {
+    final radius = track || round ? ShapeTokens.stadium : markRadius;
+    if (states.contains(WidgetState.focused) &&
+        !states.contains(WidgetState.disabled)) {
+      return focusRing(radius: radius);
+    }
+    if (track || states.contains(WidgetState.selected)) {
+      return style.edge(BorderRadius.circular(radius));
+    }
+    return _ring(
+        states.contains(WidgetState.hovered) ? inkAt(0.34) : lineStrong,
+        1,
+        radius,
+        style);
+  }
+
+  BoxDecoration thumbBox(
+    BuildContext context,
+    Set<WidgetState> states, {
+    double? lit,
+    String name = 'scrollbar',
+  }) =>
+      dress(
+        BoxDecoration(
+          color: inkAt(states.contains(WidgetState.pressed)
+              ? 0.46
+              : 0.2 +
+                  0.14 *
+                      (lit ??
+                          (states.contains(WidgetState.hovered) ? 1 : 0))),
+          borderRadius: BorderRadius.circular(ShapeTokens.stadium),
+        ),
+        part(context, name, states),
+      );
+
+  BoxDecoration sectionBox(
+    BuildContext context, {
+    bool picked = false,
+    bool quiet = false,
+    double lit = 0,
+  }) {
+    final pill = sectionMark == SectionMark.pill;
+    return dress(
+      BoxDecoration(
+        color: picked
+            ? (pill ? press : fill)
+            : Color.lerp(pill && !quiet ? wash : inkAt(0),
+                pill && !quiet ? fill : wash, lit),
+        borderRadius: pill ? BorderRadius.circular(rowRadius) : null,
+      ),
+      part(context, 'row', {if (picked) WidgetState.selected}),
+    );
+  }
+
+  BoxDecoration? sectionRule() => sectionMark == SectionMark.pill
+      ? null
+      : BoxDecoration(
+          border: Border(top: BorderSide(color: line, width: edge)));
+
+  double get keyCorner => (rSm - 4).clamp(0.0, 1.5).toDouble();
+
+  BoxDecoration badgeBox(BuildContext context, {Color? hue}) => dress(
+        BoxDecoration(
+          color: (hue ?? ink).withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(badgeRadius),
+        ),
+        part(context, 'badge'),
+      );
 }

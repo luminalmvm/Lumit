@@ -2090,9 +2090,9 @@ class _FoldRowState extends State<_FoldRow> {
         child: Container(
           height: _quietRowHeight,
           color: widget.chosen
-              ? t.selectionFill
+              ? t.m.fill
               : _hover
-                  ? t.surface2
+                  ? t.m.wash
                   : null,
           foregroundDecoration: widget.chosen
               ? BoxDecoration(
@@ -2234,9 +2234,9 @@ class _VersionRowState extends State<_VersionRow> {
         child: Container(
           height: height,
           color: widget.chosen
-              ? t.selectionFill
+              ? t.m.fill
               : _hover
-                  ? t.surface2
+                  ? t.m.wash
                   : null,
           // The chosen row wears the edge the page in force wears in
           // Settings. Painted over the row, so nothing in it moves.

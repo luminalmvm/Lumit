@@ -15,12 +15,13 @@ import '../../theme/theme.dart';
 import 'base.dart';
 import 'motion.dart';
 
-const double scrollbarSwell = 3;
+const double scrollbarSwell = 2;
 
-Color scrollThumbColour(LumitTheme t, double lit, {bool held = false}) => held
-    ? t.textMuted
-    : Color.lerp(
-        t.surface4, Color.lerp(t.hairlineStrong, t.textMuted, 0.5), lit)!;
+Color scrollThumbColour(BuildContext context, LumitTheme t, double lit,
+        {bool held = false}) =>
+    t.m
+        .thumbBox(context, {if (held) WidgetState.pressed}, lit: lit)
+        .color!;
 
 /// The scrollbar a scrolling list wears: Flutter's own, in the theme's
 /// colours, with a thumb that answers the pointer.
@@ -38,7 +39,7 @@ class HouseScrollbar extends RawScrollbar {
     super.trackVisibility,
     super.thickness,
     super.padding,
-    super.crossAxisMargin,
+    super.crossAxisMargin = 2,
     super.notificationPredicate,
   }) : super(radius: const Radius.circular(ShapeTokens.stadium), minThumbLength: 20);
 
@@ -58,13 +59,11 @@ class _HouseScrollbarState extends RawScrollbarState<HouseScrollbar> {
     if (scope == null) return;
     final t = scope.theme;
     scrollbarPainter
-      ..color = scrollThumbColour(t, _glow.light, held: _glow.held)
+      ..color = scrollThumbColour(context, t, _glow.light, held: _glow.held)
       ..thickness = (widget.thickness ?? t.density.scrollbar) +
           scrollbarSwell * _glow.swell(scope.motion)
       ..trackRadius = const Radius.circular(ShapeTokens.stadium)
-      ..trackColor = widget.trackVisibility ?? false
-          ? t.surface2
-          : const Color(0x00000000)
+      ..trackColor = const Color(0x00000000)
       ..trackBorderColor = const Color(0x00000000);
   }
 

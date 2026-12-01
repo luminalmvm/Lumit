@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../theme/theme.dart';
 import 'base.dart';
 import 'motion.dart';
 
@@ -102,18 +103,67 @@ class HintPill extends StatelessWidget {
       {double lit = 0, double? radius}) {
     final t = ThemeScope.of(context).theme;
     return Container(
-      // A pixel less than the drawing's 4 and 1, which the edge takes: it is
-      // always there and clear at rest, so lighting the pill moves nothing.
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      decoration: BoxDecoration(
-        color: Color.lerp(t.surface4, t.hairlineStrong, lit),
-        borderRadius: BorderRadius.circular(radius ?? t.tokens.actionRadius),
-        border: Border.all(color: t.textMuted.withValues(alpha: lit)),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: t.m.raisedBox(context,
+          {if (lit > 0.5) WidgetState.hovered},
+          radius: radius ?? t.m.rSm),
       child: Text(
         text,
         style:
             t.mono.copyWith(fontSize: t.caption.fontSize, color: t.textPrimary),
+      ),
+    );
+  }
+}
+
+class HouseBadge extends StatelessWidget {
+  final String label;
+  final Color? hue;
+  final bool dot;
+
+  const HouseBadge({super.key, required this.label, this.hue, this.dot = true});
+
+  static const double height = 15;
+  static const double _pad = 6;
+  static const double _dot = 4;
+
+  static TextStyle _style(LumitTheme t, Color colour) => t.body.copyWith(
+      fontSize: 9.5, fontWeight: FontWeight.w500, height: 1, color: colour);
+
+  static double widthOf(LumitTheme t, String label, TextScaler scale,
+      {bool dot = true}) {
+    final line = TextPainter(
+      text: TextSpan(text: label, style: _style(t, t.textSecondary)),
+      textDirection: TextDirection.ltr,
+      textScaler: scale,
+      maxLines: 1,
+    )..layout();
+    final width = line.width;
+    line.dispose();
+    return width + 2 * _pad + (dot ? _dot + 4 : 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final ink = hue ?? t.textSecondary;
+    return Container(
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: _pad),
+      decoration: t.m.badgeBox(context, hue: hue),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (dot) ...[
+            Container(
+              width: _dot,
+              height: _dot,
+              decoration: BoxDecoration(color: ink, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 4),
+          ],
+          Text(label, maxLines: 1, style: _style(t, ink)),
+        ],
       ),
     );
   }

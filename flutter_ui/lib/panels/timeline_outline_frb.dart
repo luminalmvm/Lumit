@@ -121,7 +121,7 @@ class _GutterScrollbarState extends State<GutterScrollbar>
                     // `surface_4`, the mockup's own thumb value: a raised
                     // block, not a rule. `hairline_strong` is for lines.
                     color:
-                        scrollThumbColour(t, _glow.light, held: _glow.held),
+                        scrollThumbColour(context, t, _glow.light, held: _glow.held),
                     borderRadius: BorderRadius.circular(ShapeTokens.stadium),
                   ),
                 ),

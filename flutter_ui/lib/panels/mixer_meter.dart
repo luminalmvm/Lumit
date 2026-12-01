@@ -336,15 +336,10 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
               child: CustomPaint(
                 painter: _FaderPainter(
                   db: widget.db,
-                  rail: t.surface3,
-                  knob: Color.lerp(
-                      widget.recording
-                          ? t.error
-                          : widget.db == 0
-                              ? t.textSecondary
-                              : t.accent,
-                      t.textPrimary,
-                      _glow.light * 0.3)!,
+                  rail: t.m.inkAt(0.13),
+                  knob: widget.recording ? t.error : t.m.knob,
+                  notch: t.m.panel,
+                  shadows: t.m.knobShadow,
                   tick: t.textMuted,
                   label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
                 ),
@@ -359,13 +354,16 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
 
 class _FaderPainter extends CustomPainter {
   final double db;
-  final Color rail, knob, tick;
+  final Color rail, knob, notch, tick;
+  final List<BoxShadow> shadows;
   final TextStyle label;
 
   const _FaderPainter({
     required this.db,
     required this.rail,
     required this.knob,
+    required this.notch,
+    required this.shadows,
     required this.tick,
     required this.label,
   });
@@ -373,8 +371,9 @@ class _FaderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final x = size.width - 7;
-    canvas.drawRect(
-      Rect.fromLTWH(x - 1.5, 0, 3, size.height),
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromLTWH(x - 2, 0, 4, size.height),
+          const Radius.circular(ShapeTokens.stadium)),
       Paint()..color = rail,
     );
     // On a short strip the numbers would run into each other, so any too near
@@ -396,16 +395,19 @@ class _FaderPainter extends CustomPainter {
       words.paint(canvas, Offset(x - 9 - words.width, y - words.height / 2));
     }
     final y = faderY(size.height, db);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(x - 6.5, y - _knobHeight / 2, 13, _knobHeight),
-        const Radius.circular(ShapeTokens.stadium),
-      ),
-      Paint()..color = knob,
+    final cap = RRect.fromRectAndRadius(
+      Rect.fromLTWH(x - 6.5, y - _knobHeight / 2, 13, _knobHeight),
+      const Radius.circular(ShapeTokens.stadium),
     );
+    for (final shadow in shadows) {
+      canvas.drawRRect(
+          cap.shift(shadow.offset).inflate(shadow.spreadRadius),
+          shadow.toPaint());
+    }
+    canvas.drawRRect(cap, Paint()..color = knob);
     canvas.drawRect(
       Rect.fromLTWH(x - 4.5, y - 0.5, 9, 1),
-      Paint()..color = rail,
+      Paint()..color = notch,
     );
   }
 
@@ -489,8 +491,8 @@ class _PanPotState extends State<PanPot> {
               painter: _PotPainter(
                 fraction: (widget.value + range) / (2 * range),
                 ring: Color.lerp(t.hairlineStrong, t.textSecondary, lit)!,
-                mark: Color.lerp(widget.value == 0 ? t.textSecondary : t.accent,
-                    t.textPrimary, lit * 0.3)!,
+                mark: Color.lerp(t.textSecondary, t.textPrimary,
+                    widget.value == 0 ? lit * 0.3 : 1)!,
               ),
             ),
           ),
@@ -562,12 +564,10 @@ class _DbWellState extends State<DbWell> {
       width: 50,
       height: 16,
       alignment: Alignment.centerRight,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: t.surface0,
-        border: Border.all(color: _typing ? t.accent : t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: t.m.wellBox(context, const {}),
+      foregroundDecoration:
+          t.m.wellEdge({if (_typing) WidgetState.focused}),
       child: _typing
           ? Focus(
               onFocusChange: (on) {
@@ -686,8 +686,7 @@ class SoloChip extends StatelessWidget {
             curve: scope.motion.mark.curve,
             padding: const EdgeInsets.all(1),
             decoration: BoxDecoration(
-              border: Border.all(
-                  color: safe ? t.accent : t.accent.withValues(alpha: 0)),
+              border: Border.all(color: t.m.inkAt(safe ? 0.55 : 0)),
               borderRadius: BorderRadius.circular(t.tokens.rAction + 1),
             ),
             child: AnimatedContainer(
@@ -695,10 +694,8 @@ class SoloChip extends StatelessWidget {
               curve: scope.motion.mark.curve,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                color: on
-                    ? t.accent.withValues(alpha: 0.25)
-                    : t.accent.withValues(alpha: 0),
-                border: Border.all(color: on ? t.accent : t.hairlineStrong),
+                color: on ? t.m.press : t.m.inkAt(0),
+                border: Border.all(color: t.m.lineStrong),
                 borderRadius: BorderRadius.circular(t.tokens.rAction),
               ),
               child: Text(
@@ -760,10 +757,10 @@ class MixChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 3),
             decoration: BoxDecoration(
               color: well
-                  ? Color.lerp(t.surface2, t.surface3, lit)
+                  ? t.m.over(t.m.raised, 0.05 * lit)
                   : Color.lerp(
-                      (colour ?? ink).withValues(alpha: quiet ? 0 : 0.16),
-                      t.surface3,
+                      (colour ?? ink).withValues(alpha: quiet ? 0 : 0.15),
+                      t.m.fill,
                       lit * 0.6),
               borderRadius: BorderRadius.circular(t.tokens.controlRadius),
             ),

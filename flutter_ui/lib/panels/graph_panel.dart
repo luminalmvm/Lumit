@@ -88,7 +88,6 @@ import 'graph_groups.dart';
 import 'node_menus.dart';
 import 'graph_ties.dart';
 import '../state/clipboard.dart' show ClipboardKind;
-import 'fx_section.dart' show fxEnableMarkScale;
 import 'control_rows.dart' show paramControlRow;
 import 'layer_fold_frb.dart' show effectPath;
 import '../state/share.dart';
@@ -124,12 +123,7 @@ const double graphSocketSize = 9;
 /// steps evenly whatever each of them is.
 const double graphBadgeSize = 14;
 
-/// The enable tick's cell. The Effect controls heading draws the 14px
-/// checkbox [fxEnableMarkScale] larger, and the node header wears that same
-/// mark at that same size, so the cell that holds it is that much larger than
-/// the marks beside it — the tick is one control on two surfaces, not two
-/// drawings of one.
-const double graphEnableSize = graphBadgeSize * fxEnableMarkScale;
+const double graphEnableSize = graphBadgeSize * 11 / 9;
 
 /// The twirl glyph on a node header, smaller than the house default because
 /// the header is 21px rather than the 24 an Effect controls heading has

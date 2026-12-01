@@ -431,7 +431,7 @@ class _LensWindowState extends State<_LensWindow> {
       ),
       child: Container(
         height: _rowHeight,
-        color: on ? t.selectionFill : null,
+        color: on ? t.m.fill : null,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         alignment: Alignment.centerLeft,
         child: Text(label,

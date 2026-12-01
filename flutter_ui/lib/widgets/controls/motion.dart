@@ -215,29 +215,22 @@ class _EntranceScope extends InheritedWidget {
 /// up the surface ramp: the light schemes' ramps do not run one way, so a
 /// step that lifts a row in one scheme is the ground's own colour in another.
 Color hoverTint(LumitTheme t, [double lit = 1]) =>
-    t.textPrimary.withValues(alpha: 0.07 * lit);
+    t.m.wash.withValues(alpha: t.m.wash.a * lit);
 
-/// The highlight a row that can be pressed takes under the pointer, the way a
-/// menu's rows take theirs: there at once, and trailing off behind the
-/// pointer as it moves on.
-///
-/// The fill is painted behind [child], so a row that draws its own ground,
-/// the one that is selected, covers it and keeps saying what it said. It is
-/// colour only and every animation level keeps it. Only the trail is dropped.
+
 class HoverFill extends StatefulWidget {
-  /// Half strength, for a list that also shows a selected row in a fill of
-  /// its own, so the row under the pointer is never taken for the chosen one.
-  final bool faint;
+  final bool selected;
+
+  final bool inset;
   final BorderRadius? radius;
   final MouseCursor cursor;
   final Widget child;
 
   const HoverFill({
     super.key,
-    this.faint = false,
+    this.selected = false,
+    this.inset = false,
     this.radius,
-    // The arrow, as over a row anywhere else on Windows. Buttons keep the
-    // hand.
     this.cursor = MouseCursor.defer,
     required this.child,
   });
@@ -252,22 +245,31 @@ class _HoverFillState extends State<HoverFill> {
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
-    final lit = hoverTint(scope.theme, widget.faint ? 0.5 : 1);
+    final m = scope.theme.m;
+    final inset = widget.inset ? m.rowInset : 0.0;
+    final box = m.rowBox(context, {
+      if (_over) WidgetState.hovered,
+      if (widget.selected) WidgetState.selected,
+    });
+    final fill = AnimatedContainer(
+      duration: _over ? Duration.zero : scope.motion.rowTrail.duration,
+      curve: scope.motion.rowTrail.curve,
+      decoration: box.copyWith(
+        borderRadius: widget.radius ??
+            (inset > 0 ? BorderRadius.circular(m.rSm) : null),
+      ),
+      child: inset > 0 ? null : widget.child,
+    );
     return MouseRegion(
       cursor: widget.cursor,
       onEnter: (_) => setState(() => _over = true),
       onExit: (_) => setState(() => _over = false),
-      child: AnimatedContainer(
-        duration: _over ? Duration.zero : scope.motion.rowTrail.duration,
-        curve: scope.motion.rowTrail.curve,
-        decoration: BoxDecoration(
-          // Clear rather than absent at rest, so the fill has a colour to
-          // fade back to.
-          color: _over ? lit : lit.withValues(alpha: 0),
-          borderRadius: widget.radius,
-        ),
-        child: widget.child,
-      ),
+      child: inset > 0
+          ? Stack(children: [
+              Positioned.fill(left: inset, right: inset, child: fill),
+              widget.child,
+            ])
+          : fill,
     );
   }
 }

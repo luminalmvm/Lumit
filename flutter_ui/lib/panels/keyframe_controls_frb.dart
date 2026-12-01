@@ -30,6 +30,7 @@
 // value cost two.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show HardwareKeyboard;
@@ -161,6 +162,24 @@ BridgeSideInterp _scaledSide(BridgeSideInterp side, double k) => switch (side) {
               speed: field0.speed * k, influence: field0.influence)),
       _ => side,
     };
+
+Widget keyMark(LumitTheme t, {required bool on}) => SizedBox.square(
+      dimension: iconSize,
+      child: Center(
+        child: Transform.rotate(
+          angle: math.pi / 4,
+          child: Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: on ? t.animated : null,
+              border: on ? null : Border.all(color: t.textDisabled),
+              borderRadius: BorderRadius.circular(t.m.keyCorner),
+            ),
+          ),
+        ),
+      ),
+    );
 
 /// A property's name as a **flat sheet** writes it (§3.2 of
 /// `docs/impl/timeline-interaction.md`): the group it came out of, muted, a
@@ -540,11 +559,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
       message: _animated ? l10n.tipStopAnimating : l10n.tipAnimate,
       child: _button(
         keyName: 'kf-stopwatch-$rowKey',
-        // The one place the stopwatch has colour of its own: `animated` says
-        // the property is keyed (§3.1's closed job list), never the accent,
-        // which the redesign spends on the filled action and the playhead.
-        child: LumitIcon(LumitIcons.stopwatchRound,
-            size: iconSize, colour: _animated ? t.animated : t.textMuted),
+        child: keyMark(t, on: _animated),
         onPressed: () {
           if (onExpression != null && HardwareKeyboard.instance.isAltPressed) {
             onExpression!();
@@ -610,7 +625,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
 
     return SizedBox(
       width: fxStopwatchColumn,
-      child: _animated ? stopwatch : FxQuiet(rest: 0.3, child: stopwatch),
+      child: stopwatch,
     );
   }
 
@@ -861,9 +876,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
             message: _animated ? l10n.tipStopAnimating : l10n.tipAnimate,
             child: button(
               keyName: 'kf-stopwatch-$rowKey',
-              child: LumitIcon(LumitIcons.stopwatchRound,
-                  size: iconSize,
-                  colour: _animated ? t.animated : t.textMuted),
+              child: keyMark(t, on: _animated),
               onPressed: () => _toggleAnimated(playhead.value),
             ),
           ),

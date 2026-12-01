@@ -62,7 +62,7 @@ class RackLayout {
 
 Color automationInk(LumitTheme t, BridgeAutomationMode mode, bool keyed) =>
     switch (mode) {
-      BridgeAutomationMode.read => keyed ? t.accent : t.textMuted,
+      BridgeAutomationMode.read => keyed ? t.textPrimary : t.textMuted,
       BridgeAutomationMode.write => t.error,
       _ => t.warning,
     };

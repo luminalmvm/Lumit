@@ -1240,6 +1240,7 @@ class _OutlineRowState extends State<OutlineRow> {
       child: BareDropdown<int>(
         key: ValueKey<String>('tl-blend-${layer.internallayerId}'),
         dense: true,
+        plain: true,
         value: value,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),

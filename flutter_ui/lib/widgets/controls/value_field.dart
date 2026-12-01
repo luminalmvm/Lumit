@@ -875,19 +875,14 @@ class _DragValueFieldState extends State<DragValueField>
                 maxLines: 1,
                 softWrap: false,
                 style: _valueStyle(t).copyWith(
-                  color: _dragging
+                  color: !widget.bare ||
+                          _dragging ||
+                          widget.keyed ||
+                          _hover ||
+                          _focused ||
+                          !_atDefault
                       ? t.textPrimary
-                      : widget.keyed
-                          ? t.animated
-                          // A bare number has no well to say "editable", so it
-                          // rests muted at its default and bright once changed.
-                          // A number in a well at its default rests a step down,
-                          // so one that has been changed stands out down a list.
-                          : _hover || _focused || !_atDefault
-                              ? t.textPrimary
-                              : widget.bare
-                                  ? t.textMuted
-                                  : t.textSecondary,
+                      : t.textMuted,
                 ),
               ),
             ),

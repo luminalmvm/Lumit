@@ -75,9 +75,7 @@ class _HouseSliderState extends State<HouseSlider>
 
   double get _shown => _pending ?? widget.value;
 
-  /// The knob's radius at rest. Its centre runs this far in from each end, so
-  /// at 0 and at 1 it sits inside the track rather than hanging off it.
-  static const double _knob = 5;
+  static const double _knob = HouseSliderPainter.inset;
 
   double _fromDx(double dx, double width) {
     final frac = ((dx - _knob) / (width - 2 * _knob)).clamp(0.0, 1.0);
@@ -139,16 +137,10 @@ class _HouseSliderState extends State<HouseSlider>
             width: width,
             height: 16,
             child: CustomPaint(
-              painter: _SliderPainter(
-                // A `hairline_strong` rule with an accent knob, since the
-                // knob is the part you drag. The track had been a `surface0`
-                // recess, which spends a fourth grey on a groove two pixels
-                // tall (§2.1).
-                track: t.hairlineStrong,
-                fill: t.accent,
-                knob: Color.lerp(t.accent, t.textPrimary, _glow.light * 0.3)!,
-                knobRadius: _knob + _glow.swell(motion),
-                inset: _knob,
+              painter: HouseSliderPainter.of(
+                context,
+                lit: _glow.light,
+                swell: _glow.swell(motion),
                 frac: frac,
               ),
             ),
@@ -168,45 +160,101 @@ class _HouseSliderState extends State<HouseSlider>
   }
 }
 
-class _SliderPainter extends CustomPainter {
-  final Color track, fill, knob;
+class HouseSliderPainter extends CustomPainter {
+  final Color track, fill, knob, ring;
+  final List<BoxShadow> shadows;
   final double knobRadius;
-  final double inset;
   final double frac;
-  const _SliderPainter({
+  final double from;
+  final List<Color>? tint;
+  const HouseSliderPainter({
     required this.track,
     required this.fill,
     required this.knob,
+    required this.ring,
+    required this.shadows,
     required this.knobRadius,
-    required this.inset,
     required this.frac,
+    this.from = 0,
+    this.tint,
   });
+
+  static const double inset = 5;
+
+  factory HouseSliderPainter.of(
+    BuildContext context, {
+    required double frac,
+    double from = 0,
+    double lit = 0,
+    double swell = 0,
+    bool enabled = true,
+    List<Color>? tint,
+  }) {
+    final m = ThemeScope.of(context).theme.m;
+    final dressed = m.part(context, 'slider');
+    return HouseSliderPainter(
+      track: m.inkAt(enabled ? 0.13 : 0.07),
+      fill: enabled ? dressed.colour ?? m.inkAt(0.55) : m.inkAt(0.2),
+      knob: enabled
+          ? dressed.background ?? m.knob
+          : Color.alphaBlend(m.inkAt(0.3), m.panel),
+      ring: m.lineStrong.withValues(alpha: m.lineStrong.a * lit),
+      shadows: enabled ? m.knobShadow : const [],
+      knobRadius: inset + swell,
+      frac: frac,
+      from: from,
+      tint: enabled ? tint : null,
+    );
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final y = size.height / 2;
-    final trackRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, y - 2, size.width, 4),
-      const Radius.circular(ShapeTokens.stadium),
-    );
-    canvas.drawRRect(trackRect, Paint()..color = track);
-    final x = inset + (size.width - 2 * inset) * frac;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, y - 2, x, 4),
-        const Radius.circular(ShapeTokens.stadium),
-      ),
-      Paint()..color = fill,
-    );
-    canvas.drawCircle(Offset(x, y), knobRadius, Paint()..color = knob);
+    const round = Radius.circular(ShapeTokens.stadium);
+    final rail = Rect.fromLTWH(0, y - 2, size.width, 4);
+    final ground = Paint()..color = track;
+    if (tint case final tint?) {
+      ground
+        ..color = track.withValues(alpha: 1)
+        ..shader = LinearGradient(colors: tint).createShader(rail);
+    }
+    canvas.drawRRect(RRect.fromRectAndRadius(rail, round), ground);
+    final run = size.width - 2 * inset;
+    final x = inset + run * frac;
+    final x0 = from <= 0 ? 0.0 : inset + run * from;
+    if ((x - x0).abs() > 0.5) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTRB(x < x0 ? x : x0, y - 2, x < x0 ? x0 : x, y + 2),
+            round),
+        Paint()..color = fill,
+      );
+    }
+    final centre = Offset(x, y);
+    for (final shadow in shadows) {
+      canvas.drawCircle(centre + shadow.offset,
+          knobRadius + shadow.spreadRadius, shadow.toPaint());
+    }
+    canvas.drawCircle(centre, knobRadius, Paint()..color = knob);
+    if (ring.a > 0) {
+      canvas.drawCircle(
+          centre,
+          knobRadius + 0.5,
+          Paint()
+            ..color = ring
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1);
+    }
   }
 
   @override
-  bool shouldRepaint(_SliderPainter old) =>
+  bool shouldRepaint(HouseSliderPainter old) =>
       old.frac != frac ||
+      old.from != from ||
       old.fill != fill ||
       old.track != track ||
       old.knob != knob ||
+      old.ring != ring ||
       old.knobRadius != knobRadius ||
-      old.inset != inset;
+      old.tint != tint;
 }

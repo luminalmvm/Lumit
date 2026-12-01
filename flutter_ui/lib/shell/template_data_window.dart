@@ -795,13 +795,12 @@ class _DataWindowState extends State<_DataWindow> {
     final cells = data.rows[row].cells;
     final picked = _picked.contains(row);
     return HoverFill(
-      faint: true,
+      selected: picked,
       child: GestureDetector(
         key: ValueKey<String>('template-data-row-$row'),
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _press(row),
-        child: Container(
-          color: picked ? t.selectionFill : null,
+        child: SizedBox(
           child: Row(
             children: [
               SizedBox(

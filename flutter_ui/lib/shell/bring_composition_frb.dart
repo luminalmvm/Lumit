@@ -321,9 +321,9 @@ class _CompRowState extends State<_CompRow> {
           height: _rowHeight,
           padding: const EdgeInsets.symmetric(horizontal: dialogPadding),
           color: chosen
-              ? t.selectionFill
+              ? t.m.fill
               : _hover
-                  ? t.surface2
+                  ? t.m.wash
                   : null,
           foregroundDecoration: chosen
               ? BoxDecoration(

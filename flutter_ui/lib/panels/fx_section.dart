@@ -206,15 +206,6 @@ const double fxHeadingHeight = 24;
 const double fxEnableHitWidth = fxStopwatchColumn;
 const double fxEnableHitHeight = fxHeadingHeight - 4;
 
-/// How much larger the mark itself is drawn here than the 14px checkbox's
-/// default — 9px becomes 11, which is the modest step the owner asked for
-/// beside a heading's capitals without becoming a different control.
-const double fxEnableMarkScale = 11 / 9;
-
-/// The width of [HouseToggle]'s own box, focus ring included: what Lantern's
-/// heading scales down to fit the 18px enable slot.
-const double fxEnableToggleWidth = 26;
-
 /// What a click-then-drag across the enable switches is setting them **to**
 /// (item 6.2). Carried as a drag payload rather than in a shared variable so
 /// the switches the pointer passes over are found the way every other
@@ -246,10 +237,7 @@ Widget fxEnableMark({
   required bool on,
   required ValueChanged<bool> onChanged,
 }) =>
-    Transform.scale(
-      scale: fxEnableMarkScale,
-      child: HouseCheckbox(key: key, value: on, onChanged: onChanged),
-    );
+    HouseCheckbox(key: key, value: on, onChanged: onChanged);
 
 /// One effect's enable switch, with the drag that paints its neighbours
 /// (item 6.2, owner's desk test for the hit area).
@@ -286,23 +274,11 @@ Widget fxEnableSwitch({
             width: fxEnableHitWidth,
             height: fxEnableHitHeight,
             child: Center(
-              // Lantern's heading carries a switch rather than a tick. It is
-              // the house toggle scaled into the same 18px slot, so the fixed
-              // columns under the heading do not move between shapes.
-              child: ThemeScope.of(context).theme.shape == ThemeShape.lantern
-                  ? Transform.scale(
-                      scale: fxEnableHitWidth / fxEnableToggleWidth,
-                      child: HouseToggle(
-                        key: ValueKey<String>('fx-enabled-$id'),
-                        value: on,
-                        onChanged: onChanged,
-                      ),
-                    )
-                  : fxEnableMark(
-                      key: ValueKey<String>('fx-enabled-$id'),
-                      on: on,
-                      onChanged: onChanged,
-                    ),
+              child: fxEnableMark(
+                key: ValueKey<String>('fx-enabled-$id'),
+                on: on,
+                onChanged: onChanged,
+              ),
             ),
           ),
         ),
@@ -562,9 +538,13 @@ class FxSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final heading = enabled
-        ? _draggableHeading(t)
-        : DashedOutline(child: _draggableHeading(t));
+    final inset = t.m.rowInset;
+    final heading = Padding(
+      padding: EdgeInsets.fromLTRB(inset, inset, inset, 0),
+      child: enabled
+          ? _draggableHeading(t)
+          : DashedOutline(child: _draggableHeading(t)),
+    );
     // Asked for only by a section whose rows go by their place in it, so
     // every other section builds without looking.
     final share = scope == null ? null : ShareRows.maybeOf(context);
@@ -590,10 +570,8 @@ class FxSection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < rows.length; i++)
-                Container(
-                  decoration: BoxDecoration(
-                      border: Border(bottom: BorderSide(color: t.hairline))),
-                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 2),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 3),
                   child: Opacity(
                     opacity: enabled ? 1 : 0.5,
                     child: named == null
@@ -607,9 +585,7 @@ class FxSection extends StatelessWidget {
       ],
     );
 
-    // Round mode keeps the bubble the sharp shape does without; the rows inside
-    // are identical either way.
-    final card = t.tokens.cardRadius <= 0 ? column : _card(t, column);
+    final card = column;
     final key = dragKey;
     final dropped = onDropped;
     if (key == null || dropped == null) return card;
@@ -617,25 +593,6 @@ class FxSection extends StatelessWidget {
       accepts: (from) => from != key,
       onDropped: dropped,
       child: card,
-    );
-  }
-
-  Widget _card(LumitTheme t, Widget column) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(6, 4, 6, 4),
-      decoration: BoxDecoration(
-        color: t.surface1,
-        borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-        border: Border.all(color: t.hairline),
-      ),
-      // The edge again over the content, which would otherwise cover it where
-      // the corner curves.
-      foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-        border: Border.all(color: t.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: column,
     );
   }
 
@@ -789,20 +746,16 @@ class FxSection extends StatelessWidget {
   }
 
   Widget _headingBox(LumitTheme t, bool lit, Widget content, double hover) =>
-      Container(
-        height: fxHeadingHeight,
-        // Bypassed and unpicked, the heading has no fill at all: the dashed
-        // outline is left standing on the panel's own ground, so the effect
-        // reads as absent rather than as another live row.
-        color: lit
-            ? t.selectionFill
-            : enabled
-                ? Color.alphaBlend(hoverTint(t, hover), t.surface2)
-                : hover > 0
-                    ? hoverTint(t, hover)
-                    : null,
-        padding: const EdgeInsets.fromLTRB(10, 2, 10, 2),
-        child: content,
+      Builder(
+        builder: (context) => Container(
+          height: fxHeadingHeight,
+          decoration: t.m.sectionBox(context,
+              picked: lit, quiet: !enabled, lit: hover),
+          foregroundDecoration: t.m.sectionRule(),
+          padding: EdgeInsets.fromLTRB(
+              10 - t.m.rowInset, 2, 10 - t.m.rowInset, 2),
+          child: content,
+        ),
       );
 }
 
@@ -1194,9 +1147,9 @@ Widget fxTextAction(
 Widget fxDragChip(LumitTheme t, String title) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: t.surface2,
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-        border: Border.all(color: t.accent),
+        color: t.m.raised,
+        borderRadius: BorderRadius.circular(t.m.rSm),
+        boxShadow: t.m.popShadow,
       ),
       child: Text(title, style: t.small),
     );

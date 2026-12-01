@@ -1697,14 +1697,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ui.workspace.recompose();
             ui.workspace.settingsChanged();
           }),
-          // How labels are cased. Null is the style's own, and a file that
-          // never chose stores nothing.
           _row(
             t,
             l10n.settingsLabelCase,
             _dropdown<LabelCase>(
               key: 'settings-label-case',
-              value: settings.labelCase ?? t.tokens.labelCase,
+              value: settings.labelCase,
               options: const [
                 LabelCase.caps,
                 LabelCase.sentence,

@@ -644,7 +644,7 @@ class _TemplateTileState extends State<_TemplateTile> {
                   borderRadius: BorderRadius.circular(t.tokens.wellRadius),
                   border: Border.all(
                     color: widget.picked
-                        ? t.accent
+                        ? t.m.inkAt(0.75)
                         : _over
                             ? t.hairlineStrong
                             : t.hairline,
@@ -689,7 +689,7 @@ class _TemplateTileState extends State<_TemplateTile> {
                           LumitIcon.star,
                           size: iconSize,
                           color: widget.favourite
-                              ? t.accent
+                              ? t.textPrimary
                               : Color.lerp(
                                   t.textMuted, t.textPrimary, lit)!,
                         ),

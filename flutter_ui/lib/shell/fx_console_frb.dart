@@ -749,8 +749,7 @@ class _FxConsoleState extends State<_FxConsole> {
 
   Widget _entryRow(LumitTheme t, FxConsoleEntry entry, {required bool hot}) =>
       HoverFill(
-        // The keys' own highlight is a fill, so the pointer's is the faint one.
-        faint: true,
+        selected: hot,
         child: GestureDetector(
           key: ValueKey<String>('fx-console-item-${entry.label}'),
           behavior: HitTestBehavior.opaque,
@@ -762,7 +761,6 @@ class _FxConsoleState extends State<_FxConsole> {
           child: Container(
             height: _rowHeight,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            color: hot ? t.m.fill : null,
             child: Row(
               children: [
                 Expanded(

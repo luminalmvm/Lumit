@@ -169,7 +169,7 @@ class _RackRow extends StatelessWidget {
             decoration: child == null || empty
                 ? BoxDecoration(
                     // Sunk into the ground, so it reads on a picked strip.
-                    color: Color.lerp(t.surface0, t.surface3, 0.5 * lit),
+                    color: t.m.over(t.m.sunk, 0.045 * lit),
                     // Strong enough to stand on a picked strip's fill too.
                     border: Border.all(
                         color: t.hairlineStrong
@@ -177,7 +177,7 @@ class _RackRow extends StatelessWidget {
                     borderRadius: radius,
                   )
                 : BoxDecoration(
-                    color: Color.lerp(t.surface2, t.surface3, lit),
+                    color: t.m.over(t.m.raised, 0.05 * lit),
                     borderRadius: radius,
                   ),
             child: child ??
@@ -585,7 +585,7 @@ class _SendLineState extends State<_SendLine> {
                       Text(l10n.audioSendPre,
                           style: t.caption.copyWith(
                               fontSize: 8,
-                              color: muted ? t.textDisabled : t.accent)),
+                              color: muted ? t.textDisabled : t.textPrimary)),
                   ]),
                   const SizedBox(height: 1),
                   Container(
@@ -599,7 +599,7 @@ class _SendLineState extends State<_SendLine> {
                               ? t.warning
                               : db == 0
                                   ? t.textSecondary
-                                  : t.accent),
+                                  : t.textPrimary),
                     ),
                   ),
                 ],

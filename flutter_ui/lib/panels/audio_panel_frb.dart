@@ -819,7 +819,7 @@ class _LevelsBlock extends StatelessWidget {
                     child: CustomPaint(
                       painter: LevelBarsPainter(
                         frame: feed.frame,
-                        trough: t.surface2,
+                        trough: t.m.sunk,
                         edge: t.hairline,
                         body: t.success,
                         cap: t.warning,
@@ -1241,9 +1241,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                 width: 22,
                 height: 18,
                 alignment: Alignment.center,
-                color: shape == option
-                    ? t.accent.withValues(alpha: 0.18)
-                    : t.accent.withValues(alpha: 0),
+                color: shape == option ? t.m.fill : t.m.inkAt(0),
                 child: FadeCurveGlyph(
                   gain: gain,
                   falling: !rising,

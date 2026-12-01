@@ -58,6 +58,8 @@ class HouseButton extends StatefulWidget {
 
   final bool current;
 
+  final bool open;
+
   const HouseButton({
     super.key,
     required this.child,
@@ -70,6 +72,7 @@ class HouseButton extends StatefulWidget {
     this.autofocus = false,
     this.active = false,
     this.current = false,
+    this.open = false,
   });
 
   @override
@@ -94,9 +97,9 @@ class _HouseButtonState extends State<HouseButton> {
     final t = scope.theme;
     final enabled = widget.onPressed != null;
     final m = t.m;
-    final lit = enabled && (_hover || _down);
+    final lit = enabled && (_hover || _down || widget.open);
     final states = {
-      if (enabled && _hover) WidgetState.hovered,
+      if (enabled && (_hover || widget.open)) WidgetState.hovered,
       if (enabled && _down) WidgetState.pressed,
       if (widget.active || widget.current) WidgetState.selected,
       if (!enabled) WidgetState.disabled,
@@ -106,7 +109,7 @@ class _HouseButtonState extends State<HouseButton> {
       if (widget.primary) 'primary',
       if (widget.dropdown) 'dropdown',
     });
-    final ghost = widget.frameless && !widget.dropdown;
+    final ghost = widget.frameless;
     final label = dressed.colour ??
         (widget.primary
             ? accentInk(t)
@@ -173,7 +176,10 @@ class _HouseButtonState extends State<HouseButton> {
           decoration: widget.current
               ? m.currentBox(context, states, style: dressed)
               : m.raisedBox(context, states,
-                  primary: widget.primary, ghost: ghost, style: dressed),
+                  primary: widget.primary,
+                  ghost: ghost,
+                  open: widget.open,
+                  style: dressed),
           foregroundDecoration: m.raisedEdge(
               widget.current
                   ? states.difference(const {WidgetState.selected})
@@ -269,12 +275,6 @@ Color accentInk(LumitTheme t) {
       : t.surface0;
 }
 
-/// A mark's corner: a 10px box takes half a well's corner, and none when
-/// wells are square.
-double markCorner(LumitTheme t) => t.tokens.wellRadius == 0
-    ? 0
-    : (t.tokens.wellRadius / 2).clamp(2.0, 3.5).toDouble();
-
 class _TickPainter extends CustomPainter {
   final Color colour;
   const _TickPainter(this.colour);
@@ -290,9 +290,9 @@ class _TickPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(
       Path()
-        ..moveTo(w * 0.2, h * 0.52)
-        ..lineTo(w * 0.42, h * 0.74)
-        ..lineTo(w * 0.8, h * 0.3),
+        ..moveTo(w * 0.25, h * 0.52)
+        ..lineTo(w * 0.43, h * 0.7)
+        ..lineTo(w * 0.76, h * 0.32),
       p,
     );
   }
@@ -301,13 +301,6 @@ class _TickPainter extends CustomPainter {
   bool shouldRepaint(_TickPainter old) => old.colour != colour;
 }
 
-/// A 14 px themed checkbox.
-///
-/// **A null [onChanged] is disabled**, the way every other house control says
-/// it (docs/15 §12A.3d): the box takes no click and no key, it is out of the
-/// focus order, and it draws in `text_disabled` — a tick you can read and
-/// cannot move. Call sites used to hand it an empty callback instead, which
-/// made a box that looked live, took the click, and did nothing with it.
 class HouseCheckbox extends StatefulWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -346,51 +339,40 @@ class _HouseCheckboxState extends State<HouseCheckbox> {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final onChanged = widget.onChanged;
-    // A 10px box in a 14px hit target. Off it is an outline that lights
-    // under the pointer, by [lit] of the way, which is what says it can be
-    // ticked. On it fills with the accent and wears a tick in the ink that
-    // reads on it. Focus is a ring round the box, standing off it, so a
-    // ticked box still shows its ring.
     final live = onChanged != null;
     final on = widget.value;
-    final corner = markCorner(t);
+    final m = t.m;
     Widget mark(double lit) {
-      final accent = Color.lerp(t.accent, t.accentHover, lit)!;
-      final edge = !live
-          ? t.textDisabled
-          : on
-              ? accent
-              : Color.lerp(t.textMuted, t.textPrimary, lit)!;
-      return Container(
-        width: 14,
-        height: 14,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(corner + 2),
-          border: Border.all(
-              color: _focused && live ? t.accent : const Color(0x00000000)),
-        ),
-        child: Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(
-            color: !on
-                ? null
-                : live
-                    ? accent
-                    : t.textDisabled,
-            borderRadius: BorderRadius.circular(corner),
-            border: Border.all(color: edge),
+      final states = {
+        if (on) WidgetState.selected,
+        if (lit > 0.5) WidgetState.hovered,
+        if (_focused && live) WidgetState.focused,
+        if (!live) WidgetState.disabled,
+      };
+      final style = m.part(context, 'check', states);
+      return Opacity(
+        opacity: live ? 1 : 0.4,
+        child: SizedBox(
+          width: 14,
+          height: 14,
+          child: Center(
+            child: Container(
+              width: 12,
+              height: 12,
+              decoration: m.markBox(context, states, style: style),
+              foregroundDecoration: m.markEdge(states, style: style),
+              child: on
+                  ? Entrance(
+                      key: ValueKey<int>(_ticked),
+                      spec:
+                          _ticked == 0 ? MotionSpec.still : scope.motion.pop,
+                      scale: scope.motion.popScale,
+                      child: CustomPaint(
+                          painter: _TickPainter(style.colour ?? m.panel)),
+                    )
+                  : null,
+            ),
           ),
-          child: on
-              ? Entrance(
-                  key: ValueKey<int>(_ticked),
-                  spec: _ticked == 0 ? MotionSpec.still : scope.motion.pop,
-                  scale: scope.motion.popScale,
-                  child: CustomPaint(
-                      painter: _TickPainter(live ? accentInk(t) : t.surface1)),
-                )
-              : null,
         ),
       );
     }
@@ -408,8 +390,8 @@ class _HouseCheckboxState extends State<HouseCheckbox> {
         ]),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: t.body
-            .copyWith(color: onChanged == null ? t.textDisabled : t.textMuted),
+        style: t.body.copyWith(
+            color: onChanged == null ? t.textDisabled : t.textSecondary),
       );
     }
 
@@ -433,18 +415,6 @@ class _HouseCheckboxState extends State<HouseCheckbox> {
   }
 }
 
-/// The pill switch the approved **dialog** drawings put on a plain on/off
-/// setting: a 22×12 track with an 8px knob that slides from one end to the
-/// other.
-///
-/// In plain terms, this is the switch you flick — the thing a phone's settings
-/// screen uses — as opposed to [HouseCheckbox], the little box you tick. Both
-/// say the same thing; which one a surface draws is the drawing's business,
-/// and the Settings window's drawing asks for this.
-///
-/// On is the accent, as a ticked box and a chosen radio are: colour means a
-/// state here, and one colour says it everywhere. The amber stays with keyed
-/// things. Off is the same `hairline_strong` rule every inert edge takes.
 class HouseToggle extends StatefulWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -472,7 +442,7 @@ class _HouseToggleState extends State<HouseToggle> {
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
-    final t = scope.theme;
+    final m = scope.theme.m;
     return FocusableActionDetector(
       focusNode: _focusNode,
       shortcuts: _activateShortcuts,
@@ -487,67 +457,59 @@ class _HouseToggleState extends State<HouseToggle> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => widget.onChanged(!widget.value),
-        // The focus ring is drawn on a box *around* the pill rather than on
-        // the pill itself, so taking focus never moves the switch by a pixel —
-        // and the 26×16 box is a kinder hit target than a 22×12 one.
         child: HoverMark(
-          builder: (context, lit) => Container(
-          width: _width + 4,
-          height: _height + 4,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(_height / 2 + 2),
-            border: Border.all(
-              color: _focused ? t.accent : const Color(0x00000000),
-            ),
-          ),
-          child: AnimatedContainer(
-            // The track only changes colour, so it eases plainly whatever the
-            // knob does: a curve that lands long would ask for a colour past
-            // the one it is heading to.
-            duration: scope.motion.toggle.duration,
-            curve: Curves.easeOut,
-            width: _width,
-            height: _height,
-            decoration: BoxDecoration(
-              color: widget.value
-                  ? Color.lerp(t.accent, t.accentHover, lit)
-                  : Color.lerp(t.hairlineStrong, t.textMuted, 0.6 * lit),
-              borderRadius: BorderRadius.circular(_height / 2),
-            ),
-            // The knob slides as paint alone, so nothing is laid out again
-            // while it crosses.
-            alignment: AlignmentDirectional.centerStart,
-            padding: const EdgeInsetsDirectional.only(start: _inset),
-            child: AnimatedSlide(
-              duration: scope.motion.toggle.duration,
-              curve: scope.motion.toggle.curve,
-              offset: Offset(
-                  widget.value ? (_width - _knob - 2 * _inset) / _knob : 0, 0),
-              child: Container(
-                width: _knob,
-                height: _knob,
-                decoration: BoxDecoration(
-                  color: widget.value ? accentInk(t) : t.textSecondary,
-                  borderRadius: BorderRadius.circular(_knob / 2),
+          builder: (context, lit) {
+            final states = {
+              if (widget.value) WidgetState.selected,
+              if (lit > 0.5) WidgetState.hovered,
+              if (_focused) WidgetState.focused,
+            };
+            final style = m.part(context, 'check', states);
+            return SizedBox(
+              width: _width + 4,
+              height: _height + 4,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: scope.motion.toggle.duration,
+                  curve: Curves.easeOut,
+                  width: _width,
+                  height: _height,
+                  decoration:
+                      m.markBox(context, states, track: true, style: style),
+                  foregroundDecoration:
+                      m.markEdge(states, track: true, style: style),
+                  alignment: AlignmentDirectional.centerStart,
+                  padding: const EdgeInsetsDirectional.only(start: _inset),
+                  child: AnimatedSlide(
+                    duration: scope.motion.toggle.duration,
+                    curve: scope.motion.toggle.curve,
+                    offset: Offset(
+                        widget.value
+                            ? (_width - _knob - 2 * _inset) / _knob
+                            : 0,
+                        0),
+                    child: Container(
+                      width: _knob,
+                      height: _knob,
+                      decoration: BoxDecoration(
+                        color: widget.value
+                            ? style.colour ?? m.panel
+                            : m.knob,
+                        shape: BoxShape.circle,
+                        boxShadow: widget.value ? null : m.knobShadow,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-/// One of a set of choices, where the set is exclusive — the dot beside a
-/// sentence. [HouseCheckbox] is the independent one; this is the one that says
-/// "this, and therefore not that". Disabled it still shows which way the
-/// choice fell, dimmed, rather than going blank.
-///
-/// Drawn as the checkbox is: chosen is the accent with an ink dot on it, and
-/// focus a ring standing off the circle.
 class HouseRadio extends StatefulWidget {
   final bool selected;
   final bool enabled;
@@ -585,15 +547,9 @@ class _HouseRadioState extends State<HouseRadio> {
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
-    final t = scope.theme;
+    final m = scope.theme.m;
     final live = widget.enabled;
     final on = widget.selected;
-    Color accent(double lit) => Color.lerp(t.accent, t.accentHover, lit)!;
-    Color ring(double lit) => !live
-        ? t.textDisabled
-        : on
-            ? accent(lit)
-            : Color.lerp(t.textMuted, t.textPrimary, lit)!;
 
     return FocusableActionDetector(
       focusNode: _focusNode,
@@ -611,46 +567,50 @@ class _HouseRadioState extends State<HouseRadio> {
         onTap: widget.enabled ? widget.onChanged : null,
         child: HoverMark(
           cursor: widget.enabled ? SystemMouseCursors.click : MouseCursor.defer,
-          builder: (context, lit) => Container(
-            width: 14,
-            height: 14,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                  color:
-                      _focused && live ? t.accent : const Color(0x00000000)),
-            ),
-            child: Container(
-              width: 10,
-              height: 10,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: !on
-                    ? null
-                    : live
-                        ? accent(lit)
-                        : t.textDisabled,
-                shape: BoxShape.circle,
-                border: Border.all(color: ring(lit)),
+          builder: (context, lit) {
+            final states = {
+              if (on) WidgetState.selected,
+              if (lit > 0.5 && live) WidgetState.hovered,
+              if (_focused && live) WidgetState.focused,
+              if (!live) WidgetState.disabled,
+            };
+            final style = m.part(context, 'check', states);
+            return Opacity(
+              opacity: live ? 1 : 0.4,
+              child: SizedBox(
+                width: 14,
+                height: 14,
+                child: Center(
+                  child: Container(
+                    width: 12,
+                    height: 12,
+                    alignment: Alignment.center,
+                    decoration:
+                        m.markBox(context, states, round: true, style: style),
+                    foregroundDecoration:
+                        m.markEdge(states, round: true, style: style),
+                    child: on
+                        ? Entrance(
+                            key: ValueKey<int>(_chosen),
+                            spec: _chosen == 0
+                                ? MotionSpec.still
+                                : scope.motion.pop,
+                            scale: scope.motion.popScale,
+                            child: Container(
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: style.colour ?? m.panel,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          )
+                        : null,
+                  ),
+                ),
               ),
-              child: on
-                  ? Entrance(
-                      key: ValueKey<int>(_chosen),
-                      spec: _chosen == 0 ? MotionSpec.still : scope.motion.pop,
-                      scale: scope.motion.popScale,
-                      child: Container(
-                        width: 4,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: live ? accentInk(t) : t.surface1,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

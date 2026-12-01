@@ -193,7 +193,7 @@ class ShapeTokens {
   final double windowInset;
   final List<BoxShadow> cardShadow;
 
-  final LabelCase labelCase;
+  final LabelCase? labelCase;
 
   final bool titleCentred;
 
@@ -250,7 +250,7 @@ class ShapeTokens {
     required this.tileGap,
     required this.windowInset,
     required this.cardShadow,
-    required this.labelCase,
+    this.labelCase,
     required this.titleCentred,
     required this.headerDot,
     required this.strokeWeight,
@@ -289,7 +289,6 @@ class ShapeTokens {
     tileGap: 1.0,
     windowInset: 0.0,
     cardShadow: [],
-    labelCase: LabelCase.sentence,
     titleCentred: false,
     headerDot: false,
     strokeWeight: 1.5,
@@ -325,7 +324,6 @@ class ShapeTokens {
         color: Color(0x10000000),
       ),
     ],
-    labelCase: LabelCase.sentence,
     titleCentred: true,
     headerDot: true,
     strokeWeight: 1.5,
@@ -461,7 +459,7 @@ class DensityTokens {
     headerStrip: 22,
     cacheBar: 3,
     navigatorBand: 12,
-    scrollbar: 7,
+    scrollbar: 5,
     menuBar: 26,
   );
 
@@ -480,7 +478,7 @@ class DensityTokens {
     headerStrip: 22,
     cacheBar: 3,
     navigatorBand: 12,
-    scrollbar: 7,
+    scrollbar: 5,
     menuBar: 26,
   );
 
@@ -502,7 +500,7 @@ class DensityTokens {
     headerStrip: 36,
     cacheBar: 4,
     navigatorBand: 12,
-    scrollbar: 7,
+    scrollbar: 5,
     menuBar: 40,
   );
 
@@ -518,7 +516,7 @@ class DensityTokens {
     headerStrip: 36,
     cacheBar: 4,
     navigatorBand: 12,
-    scrollbar: 7,
+    scrollbar: 5,
     menuBar: 40,
   );
 
@@ -2309,22 +2307,15 @@ class LumitTheme {
           fontFamilyFallback: monoFontFamilyFallback,
           fontFeatures: _monoFigures,
           fontSize: 9,
-          letterSpacing: 0.72,
+          letterSpacing: labelCase == LabelCase.caps ? 0.72 : 0.54,
         )
       : kicker;
 
   TextStyle get paneTitleOn => paneTitle.copyWith(color: textPrimary);
 
-  String paneTitleCase(String s) =>
-      tokens.titleCentred && labelCase != LabelCase.lower
-          ? s.toUpperCase()
-          : kickerCase(s);
+  static LabelCase labelCaseChoice = LabelCase.sentence;
 
-  /// The label case chosen in Settings, or null to leave it to the shape. Set
-  /// by the workspace as it builds the theme, the way the icon weight is.
-  static LabelCase? labelCaseChoice;
-
-  LabelCase get labelCase => labelCaseChoice ?? tokens.labelCase;
+  LabelCase get labelCase => tokens.labelCase ?? labelCaseChoice;
 
   String kickerCase(String s) => switch (labelCase) {
         LabelCase.caps => s.toUpperCase(),

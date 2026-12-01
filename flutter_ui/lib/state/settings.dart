@@ -609,9 +609,7 @@ class InterfaceSettings {
   /// room is what the drawing draws. Read only while the shape is Lantern.
   LanternRoom room;
 
-  /// How labels are cased, or null to leave it to the style: Studio as
-  /// written, Lantern capitals.
-  LabelCase? labelCase;
+  LabelCase labelCase;
 
   /// What the chrome says: words, or the icon set's glyphs.
   ///
@@ -700,7 +698,7 @@ class InterfaceSettings {
     this.wireStyle = WireStyle.curved,
     this.iconSet = IconSet.regular,
     this.room = LanternRoom.auto,
-    this.labelCase,
+    this.labelCase = LabelCase.sentence,
   });
 
   Map<String, dynamic> toJson() => {
@@ -775,7 +773,7 @@ class InterfaceSettings {
         'wire_style': wireStyle.name,
         'icon_set': iconSet.name,
         'lantern_room': room.name,
-        if (labelCase != null) 'label_case': labelCase!.name,
+        'label_case': labelCase.name,
       };
   factory InterfaceSettings.fromJson(Map<String, dynamic> j) =>
       InterfaceSettings(
@@ -950,6 +948,7 @@ class InterfaceSettings {
           orElse: () => LanternRoom.auto,
         ),
         // Absent, or a name no build wrote, means the style's own.
-        labelCase: LabelCase.values.asNameMap()[j['label_case']],
+        labelCase: LabelCase.values.asNameMap()[j['label_case']] ??
+            LabelCase.sentence,
       );
 }

@@ -298,7 +298,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                       color: !anyFavourite
                           ? t.textDisabled
                           : _favouritesOnly
-                              ? t.accent
+                              ? t.textPrimary
                               : t.textMuted),
                 ),
               ),
@@ -964,7 +964,7 @@ Widget _star(BuildContext context,
                     LumitIcon.star,
                     size: iconSize,
                     color: on
-                        ? t.accent
+                        ? t.textPrimary
                         : Color.lerp(t.hairlineStrong, t.textPrimary, lit)!,
                   ),
                 )
@@ -986,8 +986,7 @@ Widget _libraryRow(
 }) {
   final t = ThemeScope.of(context).theme;
   return HoverFill(
-    // Dragged or double-clicked, never pressed once, so no click cursor.
-    cursor: MouseCursor.defer,
+    inset: true,
     child: _Hovered(
       builder: (context, hovered) => SizedBox(
         height: 20,

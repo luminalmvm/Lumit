@@ -1006,7 +1006,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
               child: Container(
                 height: t.density.laneRow,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                color: t.surface2.withValues(alpha: lit),
+                color: hoverTint(t, lit),
                 child: Row(
                   children: [
                     SizedBox(
@@ -1059,7 +1059,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
               child: Container(
                 height: t.density.laneRow,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                color: t.surface2.withValues(alpha: lit),
+                color: hoverTint(t, lit),
                 child: Row(
                   children: [
                     SizedBox(

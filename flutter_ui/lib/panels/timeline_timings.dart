@@ -150,6 +150,16 @@ class RenderTimingsToggle extends StatelessWidget {
 /// the whole column then, and an effect's heading goes back to the shape it had
 /// before this existed. Blank *while measuring* means the last measured frame
 /// had no such row — it was hidden, outside its span, or inside a Precomp.
+TextSpan _twoTone(String reading, Color ink) {
+  final cut = reading.lastIndexOf(' ');
+  if (cut < 0) return TextSpan(text: reading, style: TextStyle(color: ink));
+  return TextSpan(children: [
+    TextSpan(
+        text: reading.substring(0, cut), style: TextStyle(color: ink)),
+    TextSpan(text: reading.substring(cut)),
+  ]);
+}
+
 class TimingsCell extends StatelessWidget {
   final String? layerId;
   final String? effectId;
@@ -181,12 +191,8 @@ class TimingsCell extends StatelessWidget {
           alignment: Alignment.centerRight,
           child: Padding(
             padding: const EdgeInsets.only(right: 4),
-            child: Text(
-              formatRenderMs(ms),
-              // Mono, because it is a number, and §7.1's mono-for-numbers rule
-              // has no exceptions anywhere in the UI. **10**, the size every
-              // other number in an outline row takes and the size the mockup
-              // draws this one at; it was 9, a kicker's size on a value.
+            child: Text.rich(
+              _twoTone(formatRenderMs(ms), t.textPrimary),
               style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
               maxLines: 1,
               overflow: TextOverflow.clip,

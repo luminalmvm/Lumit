@@ -1407,7 +1407,6 @@ class _ItemRow extends StatelessWidget {
       onDoubleTap: onOpen,
       onSecondaryTapDown: (d) => onMenu(d.globalPosition),
       child: HoverFill(
-        faint: true,
         child: AnimatedContainer(
           duration: scope.motion.mark.duration,
           curve: scope.motion.mark.curve,
@@ -1517,7 +1516,6 @@ class _DeletedRow extends StatelessWidget {
       onTapDown: (_) => onTap(),
       onSecondaryTapDown: (d) => onMenu(d.globalPosition),
       child: HoverFill(
-        faint: true,
         child: AnimatedContainer(
           duration: scope.motion.mark.duration,
           curve: scope.motion.mark.curve,

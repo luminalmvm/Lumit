@@ -115,7 +115,7 @@ extension _Elements on _FlareWindowState {
           height: _rowHeight,
           // Always a colour, so selecting another row mid-drag keeps the
           // grip's gesture alive rather than rebuilding it.
-          color: on ? t.selectionFill : t.selectionFill.withValues(alpha: 0),
+          color: on ? t.m.fill : t.m.inkAt(0),
           child: Row(
             children: [
               Container(width: 2, color: on ? t.accent : null),

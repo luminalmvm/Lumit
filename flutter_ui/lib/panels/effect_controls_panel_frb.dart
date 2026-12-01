@@ -96,7 +96,7 @@ import 'layer_fold_frb.dart'
         transformGroupPath,
         transformPath;
 import '../widgets/share_marks.dart';
-import 'timeline_extras_frb.dart' show DoubleTap, clipRadius, showMenuAt;
+import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'timeline_metrics_frb.dart' show dimmedIf;
 import 'transform_rows_frb.dart';
 import '../state/clipboard.dart';
@@ -2483,16 +2483,10 @@ class _Header extends StatelessWidget {
                 const SizedBox(width: 8),
                 LumitTooltip(
                   message: layer,
-                  child: Container(
+                  child: HouseBadge(
                     key: const ValueKey('fx-clip-mark'),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: t.accent),
-                      borderRadius: BorderRadius.circular(clipRadius(t)),
-                    ),
-                    child: Text(t.kickerCase(mark ?? l10n.effectControlsClip),
-                        style: t.kicker.copyWith(color: t.accent)),
+                    label: t.kickerCase(mark ?? l10n.effectControlsClip),
+                    dot: false,
                   ),
                 ),
               ],
