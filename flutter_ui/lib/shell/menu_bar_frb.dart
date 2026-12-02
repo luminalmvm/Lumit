@@ -91,7 +91,7 @@ import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
 import '../state/usage_data.dart' show UsageData;
-import '../state/settings.dart' show ScriptEvent, ToolBarPosition;
+import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
 import '../state/workspace.dart' show UserWorkspace, Workspace;
 import '../theme/style_sheet.dart';
@@ -624,7 +624,9 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
   final bool rtl;
   final bool fill;
   final double end;
-  _TopLineLayout({required this.rtl, required this.fill, required this.end});
+  final (double, double)? clear;
+  _TopLineLayout(
+      {required this.rtl, required this.fill, required this.end, this.clear});
 
   @override
   void performLayout(Size size) {
@@ -633,43 +635,61 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
         Offset(rtl ? size.width - x - child.width : x,
             (size.height - child.height) / 2));
     final high = size.height;
+    final w = size.width;
+    final span = switch (clear) {
+      null => null,
+      (final a, final b) => rtl ? (w - b, w - a) : (a, b),
+    };
+    var leadRoom = fill ? (w - end) / 2 : math.max(0.0, w - end);
+    if (span != null) leadRoom = math.min(leadRoom, math.max(0.0, span.$1 - 4));
     final lead = layoutChild(
-        _TopLine.lead,
-        BoxConstraints.loose(Size(
-            fill ? (size.width - end) / 2 : math.max(0, size.width - end),
-            high)));
-    final trail = layoutChild(_TopLine.trail,
-        BoxConstraints.loose(Size(size.width - lead.width, high)));
-    final gap = math.max(0.0, size.width - lead.width - trail.width);
-    place(_TopLine.trail, trail, size.width - trail.width);
+        _TopLine.lead, BoxConstraints.loose(Size(leadRoom, high)));
+    var trailRoom = w - lead.width;
+    if (span != null) {
+      trailRoom = math.min(trailRoom, math.max(0.0, w - span.$2 - 4));
+    }
+    final trail = layoutChild(
+        _TopLine.trail, BoxConstraints.loose(Size(trailRoom, high)));
+    final gap = math.max(0.0, w - lead.width - trail.width);
+    place(_TopLine.trail, trail, w - trail.width);
     place(_TopLine.lead, lead, 0);
     place(
         _TopLine.drag,
         layoutChild(_TopLine.drag, BoxConstraints.tight(Size(gap, high))),
         lead.width);
+    bool meets(double from, double to) =>
+        span != null && span.$1 < to && span.$2 > from;
     if (fill) {
+      var from = lead.width;
+      var to = lead.width + gap;
+      if (span != null && meets(from, to)) {
+        (from, to) = span.$1 - from >= to - span.$2
+            ? (from, math.max(from, span.$1))
+            : (math.min(to, span.$2), to);
+      }
       place(
           _TopLine.centre,
-          layoutChild(_TopLine.centre, BoxConstraints.tight(Size(gap, high))),
-          lead.width);
+          layoutChild(
+              _TopLine.centre, BoxConstraints.tight(Size(to - from, high))),
+          from);
       return;
     }
     final centre = layoutChild(_TopLine.centre,
         BoxConstraints.loose(Size(math.max(80, gap - 16), high)));
-    place(
-        _TopLine.centre,
-        centre,
-        gap < 96
-            ? -centre.width - size.width
-            : ((size.width - centre.width) / 2).clamp(
-                lead.width + 8,
-                math.max(lead.width + 8,
-                    size.width - trail.width - 8 - centre.width)));
+    final x = ((w - centre.width) / 2)
+        .clamp(lead.width + 8,
+            math.max(lead.width + 8, w - trail.width - 8 - centre.width))
+        .toDouble();
+    place(_TopLine.centre, centre,
+        gap < 96 || meets(x, x + centre.width) ? -centre.width - w : x);
   }
 
   @override
   bool shouldRelayout(_TopLineLayout old) =>
-      old.rtl != rtl || old.fill != fill || old.end != end;
+      old.rtl != rtl ||
+      old.fill != fill ||
+      old.end != end ||
+      old.clear != clear;
 }
 
 class LumitMenuBarFrb extends StatelessWidget {
@@ -696,9 +716,6 @@ class LumitMenuBarFrb extends StatelessWidget {
   Widget build(BuildContext context) {
     // macOS puts menus in the system bar, not in the window, and they are
     // read on other terms there: see [_SystemMenuBar].
-    if (defaultTargetPlatform == TargetPlatform.macOS) {
-      return _SystemMenuBar(bar: this);
-    }
     // Half this bar's enablement is about the *selection* — the Effect menu,
     // Delete, Duplicate, Pre-compose, Retime — and the selection lives in a
     // ValueNotifier that does not notify the shell state. Without this the bar
@@ -708,10 +725,17 @@ class LumitMenuBarFrb extends StatelessWidget {
     // itself (see [_MenuList]), so download progress never rebuilds the whole
     // bar.
     final ui = context.read<LumitUiState>();
-    return ValueListenableBuilder<List<LayerReference>>(
+    final line = ValueListenableBuilder<List<LayerReference>>(
       valueListenable: ui.selectedLayers,
-      builder: (context, _, __) => _bar(context),
+      builder: (context, _, __) => ValueListenableBuilder<MacChrome?>(
+        valueListenable: macChrome,
+        builder: (context, _, __) => _bar(context),
+      ),
     );
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      return _SystemMenuBar(bar: this, child: line);
+    }
+    return line;
   }
 
   List<MenuSection> _menus(BuildContext context) => lumitMenus(
@@ -726,18 +750,13 @@ class LumitMenuBarFrb extends StatelessWidget {
 
   Widget _bar(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final menus = _menus(context);
+    final mac = macTopLine;
+    final menus = mac != null ? const <MenuSection>[] : _menus(context);
     final ui = context.read<LumitUiState>();
     // Nine menu names do not fit a narrow window, and a menu you cannot
     // reach is worse than one you have to scroll to, so the bar scrolls
     // sideways rather than clipping its last headings away.
-    final headings = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          const SizedBox(width: 4),
-          for (final menu in menus)
-            _MenuButton(title: menu.title, items: menu.items),
+    final hotkeys = [
           // Nothing to look at: it is here so `Ctrl+Shift+P` opens the same
           // palette this bar builds, rather than the shell building a second
           // one from a list that would drift out of step with these menus.
@@ -751,6 +770,15 @@ class LumitMenuBarFrb extends StatelessWidget {
             requests: ui.consoleRequest,
             onRequested: () => _console(context),
           ),
+    ];
+    final headings = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          const SizedBox(width: 4),
+          for (final menu in menus)
+            _MenuButton(title: menu.title, items: menu.items),
+          ...hotkeys,
         ],
       ),
     );
@@ -759,9 +787,15 @@ class LumitMenuBarFrb extends StatelessWidget {
     final roomed = t.tokens.roomed;
     final onRail =
         ui.workspace.interface.toolBarPosition == ToolBarPosition.left;
+    final scale = effectiveUiScale(ui.workspace.interface.uiScale);
+    final top = (mac?.top ?? 0) / scale;
+    final left = mac == null ? 0.0 : math.max(8.0, mac.left / scale);
+    final right = mac == null ? 0.0 : mac.right / scale + 4;
+    if (mac != null) tellMacLine(t.density.menuBar * scale);
     // Named, so a style can dress the menu bar's buttons apart from others.
     return StylePart(name: 'menubar', child: Container(
-      height: t.density.menuBar,
+      height: t.density.menuBar + top,
+      padding: EdgeInsets.only(top: top, left: left, right: right),
       // **Load-bearing.** The scroll view above shrink-wraps to the width of
       // its Row, so without this the bar is only as wide as its nine headings
       // — and the Column above it, centring by default, puts that stub in the
@@ -788,18 +822,77 @@ class LumitMenuBarFrb extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, c) {
           final room = c.maxWidth - (onRail ? 600 : 0);
+          final rtl = Directionality.of(context) == TextDirection.rtl;
+          final notch = switch (mac?.notch) {
+            null => null,
+            (final a, final b) => (a / scale - left, b / scale - left),
+          };
+          final side = switch (notch) {
+            null => c.maxWidth * (onRail ? 0.35 : 0.6),
+            (final a, final b) => rtl ? c.maxWidth - b : a,
+          };
+          final far = switch (notch) {
+            null => c.maxWidth * 0.4,
+            (final a, final b) => rtl ? a : c.maxWidth - b,
+          };
+          final boxWidth = !ui.workspace.interface.commandBox
+              ? 0.0
+              : mac == null
+                  ? room < (onRail ? 400 : 1000)
+                      ? 0.0
+                      : room >= (onRail ? 1500 : 1400)
+                          ? 220.0
+                          : onRail
+                              ? 28.0
+                              : 140.0
+                  : onRail
+                      ? side >= 420
+                          ? 28.0
+                          : 0.0
+                      : side >= 600
+                          ? 220.0
+                          : side >= 460
+                              ? 140.0
+                              : side >= 360
+                                  ? 28.0
+                                  : 0.0;
+          final box = [
+            const SizedBox(width: 6),
+            // Watching the keymap, so a rebind shows here as it lands.
+            ListenableBuilder(
+              listenable: ui.keymap,
+              builder: (context, _) => _CommandBox(
+                chord: ui.keymap.chordFor('palette.open'),
+                width: boxWidth,
+                onPressed: () => _palette(context),
+              ),
+            ),
+          ];
           return CustomMultiChildLayout(
             delegate: _TopLineLayout(
-                rtl: Directionality.of(context) == TextDirection.rtl,
+                rtl: rtl,
                 fill: onRail,
-                end: windowButtonsWidth),
+                end: windowButtonsWidth,
+                clear: notch),
             children: [
               LayoutId(id: _TopLine.drag, child: const WindowDragArea()),
               LayoutId(
                 id: _TopLine.lead,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
+                  children: mac != null
+                      ? [
+                          ...hotkeys,
+                          if (c.maxWidth >= 600) const LineLead(),
+                          if (boxWidth > 0) ...box,
+                          if (side >= (onRail ? 640 : 460)) ...[
+                            const SizedBox(width: 8),
+                            const Flexible(
+                                child: ProjectMark(
+                                    maxWidth: 200, wrap: LineBubble.new)),
+                          ],
+                        ]
+                      : [
                     if (windowFrameDrawn)
                       const WindowDragArea(
                         child: Padding(
@@ -814,23 +907,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                     // switched it off or the window is too narrow to hold
                     // the menus and the box at once (the chord still opens
                     // the palette).
-                    if (ui.workspace.interface.commandBox &&
-                        room >= (onRail ? 400 : 1000)) ...[
-                      const SizedBox(width: 6),
-                      // Watching the keymap, so a rebind shows here as it lands.
-                      ListenableBuilder(
-                        listenable: ui.keymap,
-                        builder: (context, _) => _CommandBox(
-                          chord: ui.keymap.chordFor('palette.open'),
-                          width: room >= (onRail ? 1500 : 1400)
-                              ? 220
-                              : onRail
-                                  ? 28
-                                  : 140,
-                          onPressed: () => _palette(context),
-                        ),
-                      ),
-                    ],
+                    if (boxWidth > 0) ...box,
                     if (c.maxWidth >= 700) ...[
                       const SizedBox(width: 8),
                       LineLead(project: onRail && room >= 1600),
@@ -842,7 +919,10 @@ class LumitMenuBarFrb extends StatelessWidget {
                 id: _TopLine.centre,
                 child: onRail
                     ? const LumitTopLineToolsFrb()
-                    : const ProjectMark(maxWidth: 360, wrap: LineBubble.new),
+                    : mac != null
+                        ? const SizedBox.shrink()
+                        : const ProjectMark(
+                            maxWidth: 360, wrap: LineBubble.new),
               ),
               LayoutId(
                 id: _TopLine.trail,
@@ -852,11 +932,17 @@ class LumitMenuBarFrb extends StatelessWidget {
                     Flexible(
                         child: LineClip(
                             LineTrail(
-                                cache: room >= 1500
-                                    ? 2
-                                    : onRail && room < 700
-                                        ? 0
-                                        : 1),
+                                cache: mac != null
+                                    ? far >= 420
+                                        ? 2
+                                        : onRail && far < 260
+                                            ? 0
+                                            : 1
+                                    : room >= 1500
+                                        ? 2
+                                        : onRail && room < 700
+                                            ? 0
+                                            : 1),
                             reverse: true)),
                     SizedBox(width: windowButtonsWidth),
                   ],
@@ -3664,8 +3750,9 @@ List<PlatformMenuItem> platformMenusFor(
 /// either.
 class _SystemMenuBar extends StatefulWidget {
   final LumitMenuBarFrb bar;
+  final Widget child;
 
-  const _SystemMenuBar({required this.bar});
+  const _SystemMenuBar({required this.bar, required this.child});
 
   @override
   State<_SystemMenuBar> createState() => _SystemMenuBarState();
@@ -3749,20 +3836,8 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
       platformMenusFor(context, widget.bar._menus(context));
 
   @override
-  Widget build(BuildContext context) => PlatformMenuBar(
-        menus: _menus,
-        // The hotkey holders still have to be in the tree.
-        child: Stack(children: [
-          _RequestHotkey(
-            requests: _ui.paletteRequest,
-            onRequested: () => widget.bar._palette(context),
-          ),
-          _RequestHotkey(
-            requests: _ui.consoleRequest,
-            onRequested: () => widget.bar._console(context),
-          ),
-        ]),
-      );
+  Widget build(BuildContext context) =>
+      PlatformMenuBar(menus: _menus, child: widget.child);
 }
 
 /// Holds the subscription to a shortcut-request bump — the palette's

@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/tool_bar_frb.dart';
-import 'package:lumit_flutter/state/settings.dart' show ToolBarPosition;
+import 'package:lumit_flutter/shell/window_frame.dart';
+import 'package:lumit_flutter/state/settings.dart'
+    show ToolBarPosition, effectiveUiScale;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 
@@ -69,5 +71,46 @@ void main() {
       }
     });
 
+    testWidgets(
+        'macOS: the marks clear the window buttons and the camera',
+        (tester) async {
+      addTearDown(() => macChrome.value = null);
+      for (final shape in ThemeShape.values) {
+        for (final position in [ToolBarPosition.top, ToolBarPosition.left]) {
+          macChrome.value =
+              const MacChrome(left: 78, top: 0, notch: (760.0, 960.0));
+          final p = await mount(tester,
+              shape: shape, position: position, size: const Size(1720, 1100));
+          final s = effectiveUiScale(p.uiState.workspace.interface.uiScale);
+          expect(find.text('File'), findsNothing,
+              reason: 'the menus are in the system bar');
+          final seen = [
+            for (final key in [
+              'status-profile',
+              'command-box',
+              'status-saved',
+              'cache-meter',
+              'activity-mark',
+              'workspace-edit',
+            ])
+              if (inTopLine(key).evaluate().isNotEmpty)
+                (key, tester.getRect(inTopLine(key).first)),
+          ];
+          expect(seen.map((e) => e.$1), contains('activity-mark'));
+          for (final (key, rect) in seen) {
+            expect(rect.left, greaterThanOrEqualTo(78 / s),
+                reason: '$key under $shape, $position');
+            expect(rect.right <= 760 / s || rect.left >= 960 / s, isTrue,
+                reason: '$key sits under the camera under $shape, $position');
+          }
+          if (position == ToolBarPosition.top) {
+            double at(String key) => tester.getRect(inTopLine(key)).left;
+            expect(at('status-profile'), lessThan(at('command-box')));
+            expect(at('command-box'), lessThan(at('status-saved')));
+          }
+          expect(tester.takeException(), isNull, reason: '$shape, $position');
+        }
+      }
+    });
   }, skip: !engineAvailable);
 }
