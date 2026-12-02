@@ -23,7 +23,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
     // The clip's halves, top row first: the one drawn as picture, and the
     // sound halves under it.
     final halves = [
-      for (final each in {id, ...?cutMates[id]})
+      for (final each in {id, ...cutMatesOf(id)})
         if (cutTrackOf[each] case final at?)
           if (cutTracks[at].clip(each) case final c?)
             if (c.angle != null && c.source == clip.source) (at, c),

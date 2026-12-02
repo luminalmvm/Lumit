@@ -173,7 +173,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   @override
   Map<String, int> get cutTrackOf => _trackOfClip;
   @override
-  Map<String, Set<String>> get cutMates => _mates;
+  Iterable<String> cutMatesOf(String id) =>
+      _mates.contains(id) ? _mates.expand([id]) : const <String>[];
+  @override
+  Set<String> _withAllMates(Iterable<String> ids) =>
+      _linked ? _mates.expand(ids) : ids.toSet();
   @override
   Set<String> get cutPicked => _selected;
   @override
@@ -253,7 +257,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The clips that share a link, by clip id: a picture clip and the clip
   /// carrying its sound, which select and travel together while the strip's
   /// Linked switch is on.
-  Map<String, Set<String>> _mates = const {};
+  CutClipLinks _mates = CutClipLinks(const []);
 
   /// Stream presence belongs to the footage. Splits and duplicate placements
   /// of that footage share the same pending or completed probe.
@@ -492,9 +496,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (asked == null) return;
     _ui!.cutPickRequest.value = null;
     if (!mounted) return;
-    setState(() => _selected = {
-          for (final id in asked) ..._withMates(id),
-        });
+    setState(() => _selected = _withAllMates(asked));
   }
 
   /// Every change of the selection goes through a `setState`, so this is
@@ -1412,11 +1414,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // The picked clips as they stood, so a cut that gives a picked clip new
     // pieces leaves the pieces picked: an S on the selection keeps it.
     final picked = <String, (String, int, int)>{
-      for (final track in _tracks)
-        for (final clip in track.clips)
-          if (_selected.contains(clip.id.toString()))
-            clip.id.toString(): (
-              track.id,
+      for (final id in _selected)
+        if (_trackOfClip[id] case final at?)
+          if (_tracks[at].clip(id) case final clip?)
+            id: (
+              _tracks[at].id,
               clip.startFrame.toInt(),
               clip.endFrame.toInt()
             ),
@@ -1484,30 +1486,23 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _heightsHere?.removeWhere((id, _) => !rows.contains(id));
     // A clip's link and its group, and the links of the clips in its group,
     // so a grouped picture clip brings its sound along.
-    final direct = <String, Set<String>>{};
-    for (final set in byLink.values) {
-      for (final id in set) {
-        (direct[id] ??= {}).addAll(set);
-      }
-    }
-    _mates = {
-      for (final MapEntry(key: id, value: near) in direct.entries)
-        id: {for (final m in near) ...?direct[m]},
-    };
+    _mates = CutClipLinks(byLink.values);
     final kept = {
       for (final id in _selected)
         if (of.containsKey(id)) id
     };
+    final byRow = {for (final track in _tracks) track.id: track};
     for (final MapEntry(key: id, value: (row, from, to)) in picked.entries) {
       if (of.containsKey(id)) continue;
-      for (final track in _tracks) {
-        if (track.id != row) continue;
-        for (final clip in track.clips) {
-          final piece = clip.id.toString();
-          if (known.containsKey(piece)) continue;
-          if (clip.startFrame.toInt() < to && clip.endFrame.toInt() > from) {
-            kept.add(piece);
-          }
+      final track = byRow[row];
+      if (track == null) continue;
+      final (lo, hi) = track.window(from, to);
+      for (var i = lo; i < hi; i++) {
+        final clip = track.clips[i];
+        final piece = clip.id.toString();
+        if (!known.containsKey(piece) &&
+            clip.startFrame.toInt() < to && clip.endFrame.toInt() > from) {
+          kept.add(piece);
         }
       }
     }
@@ -2655,12 +2650,18 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final from = min(first.startFrame.toInt(), last.startFrame.toInt());
     final to = max(first.endFrame.toInt(), last.endFrame.toInt());
     // Clips that only touch the span at an end are not in it.
-    return {
-      for (var i = min(a, b); i <= max(a, b); i++)
-        for (final clip in _tracks[i].clips)
-          if (clip.endFrame.toInt() > from && clip.startFrame.toInt() < to)
-            ..._withMates(clip.id.toString()),
-    };
+    final ids = <String>[];
+    for (var row = min(a, b); row <= max(a, b); row++) {
+      final track = _tracks[row];
+      final (lo, hi) = track.window(from, to);
+      for (var i = lo; i < hi; i++) {
+        final clip = track.clips[i];
+        if (clip.endFrame.toInt() > from && clip.startFrame.toInt() < to) {
+          ids.add(clip.id.toString());
+        }
+      }
+    }
+    return _withAllMates(ids);
   }
 
   /// The clip a Shift-click range runs from: the last one clicked without
@@ -2677,13 +2678,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     final first = cutTrackAt(_tracks, max(0.0, box.top), _tops) ?? 0;
     final last = cutTrackAt(_tracks, box.bottom, _tops) ?? _tracks.length - 1;
-    final caught = <String>{if (additive) ..._selected};
-    for (var i = first; i <= last && i < _tracks.length; i++) {
-      for (final id in cutClipsBetween(_tracks[i], from, to)) {
-        caught.addAll(_withMates(id));
-      }
-    }
-    setState(() => _selected = caught);
+    final hits = _withAllMates([
+      for (var i = first; i <= last && i < _tracks.length; i++)
+        ...cutClipsBetween(_tracks[i], from, to),
+    ]);
+    setState(() => _selected = additive ? {..._selected, ...hits} : hits);
   }
 
   /// What the drag has done so far: the travel in whole frames with the

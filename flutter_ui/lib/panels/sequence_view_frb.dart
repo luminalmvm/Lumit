@@ -844,7 +844,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   @override
   Map<String, int> get cutTrackOf => _cutTrackOf;
   @override
-  Map<String, Set<String>> get cutMates => _cutMates;
+  Iterable<String> cutMatesOf(String id) => _cutMates[id] ?? const {};
   @override
   bool get cutPicksMany => false;
   @override

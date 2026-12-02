@@ -35,7 +35,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   List<CutTrack> get cutTracks;
   Map<String, int> get cutTrackOf;
-  Map<String, Set<String>> get cutMates;
+  Iterable<String> cutMatesOf(String id);
 
   /// The picked clips by id. Setting it shows the pick.
   Set<String> get cutPicked;
@@ -86,7 +86,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   /// [id] and, while Linked is on, the clips linked to it.
   Set<String> _withMates(String id) =>
-      _linked ? {id, ...?cutMates[id]} : {id};
+      _withAllMates([id]);
+
+  Set<String> _withAllMates(Iterable<String> ids) => {
+        for (final id in ids) ...[id, if (_linked) ...cutMatesOf(id)],
+      };
 
   /// The tracks a playhead command works on: the picked clips' own, top
   /// first, else every track.
@@ -561,9 +565,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     _afterWrite();
   }
 
-  void _selectTrack(CutTrack track) => cutPicked = ({
-        for (final clip in track.clips) ..._withMates(clip.id.toString()),
-      });
+  void _selectTrack(CutTrack track) => cutPicked =
+      _withAllMates(track.clips.map((clip) => clip.id.toString()));
 
   /// Give the picked clips a colour of their own, or hand them back to their
   /// track's with null. One undo step for all of them.
@@ -694,7 +697,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
           if (canDetach && heard && clip.audible)
             _cell(close, 'ctl-menu-detach-audio', l10n.cutDetachAudio,
                 () => _sound(comp, detach: true))
-          else if (canDetach && (cutMates[id]?.isNotEmpty ?? false))
+          else if (canDetach && cutMatesOf(id).isNotEmpty)
             _cell(close, 'ctl-menu-attach-audio', l10n.cutAttachAudio,
                 () => _sound(comp, detach: false)),
           // A file with several audio streams: which of them this clip plays,
@@ -1006,12 +1009,12 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 action: 'cut.ungroup'),
           if (cutPicksMany) ...[
             _cell(close, 'ctl-menu-select-to-end', l10n.cutSelectToEnd, () {
-              cutPicked = {
+              cutPicked = _withAllMates([
                 for (final row in _candidateTracks())
                   for (final c in row.clips)
                     if (c.startFrame >= clip.startFrame)
-                      ..._withMates(c.id.toString()),
-              };
+                      c.id.toString(),
+              ]);
             }),
             _cell(close, 'ctl-menu-select-track', l10n.cutSelectTrack,
                 () => _selectTrack(track)),

@@ -43,6 +43,41 @@ enum CutTrackKind {
   bus,
 }
 
+/// Links and groups share their member lists. Expand two hops on demand so
+/// picking a group includes its linked sound without chaining into a third
+/// group. A marquee crossing many members visits each shared list once per hop.
+class CutClipLinks {
+  final _memberships = <String, List<Set<String>>>{};
+
+  CutClipLinks(Iterable<Set<String>> groups) {
+    for (final group in groups) {
+      for (final id in group) {
+        (_memberships[id] ??= []).add(group);
+      }
+    }
+  }
+
+  bool contains(String id) => _memberships.containsKey(id);
+
+  Set<String> expand(Iterable<String> ids) {
+    final result = <String>{};
+    final firstHop = Set<Set<String>>.identity();
+    final secondHop = Set<Set<String>>.identity();
+    for (final id in ids) {
+      result.add(id);
+      for (final peers in _memberships[id] ?? const <Set<String>>[]) {
+        if (!firstHop.add(peers)) continue;
+        for (final peer in peers) {
+          for (final group in _memberships[peer]!) {
+            if (secondHop.add(group)) result.addAll(group);
+          }
+        }
+      }
+    }
+    return result;
+  }
+}
+
 class CutTrack {
   final BridgeLayerEntry entry;
   final String id;
