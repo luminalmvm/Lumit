@@ -27100,6 +27100,19 @@
   "@proFeatureOnlineBody": {
     "description": "What the Lumit Pro feature Projects kept online does: people with the invite can open the shared project and edit it when the host's computer is off."
   },
+  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits, your portfolio and online files are removed after {days} days.",
+  "@proExpired": {
+    "description": "Warning shown to an account whose Lumit Pro subscription has ended: at the top of the Backups, Project history and Previews windows, and in the Lumit Pro window. Beside it are the buttons Renew Pro and Open from backup. Lumit Pro is a product name: do not translate it. {days} is a number of days.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "proRenew": "Renew Pro…",
+  "@proRenew": {
+    "description": "Button beside the warning that Lumit Pro has ended, at the top of the Backups, Project history and Previews windows. It opens the Lumit Pro window, where Pro is bought again. Pro is short for Lumit Pro, a product name: do not translate it. The ellipsis says a window opens."
+  },
   "proFeaturePhoneTitle": "Lumit on your phone",
   "@proFeaturePhoneTitle": {
     "description": "A feature in the Lumit Pro window: the Lumit app for iPhone and Android, paired with this computer."

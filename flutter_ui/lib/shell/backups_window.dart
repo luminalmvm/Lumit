@@ -244,7 +244,7 @@ class _BackupsState extends State<_Backups> {
         // Pro has ended and the projects are still there: the strip says so,
         // and the search box stays.
         if (!_account.pro && _said == null)
-          backupEndedStrip(context, t, trailing: [
+          proEndedStrip(context, t, focus: ProFeature.backup, trailing: [
             if (all.length > 8) ...[const SizedBox(width: 16), _searchBox(t)],
           ])
         else

@@ -29,6 +29,7 @@ import '../theme/brand.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/wave.dart';
+import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
 import 'look_fade.dart';
 import 'pro_pictures.dart';
@@ -39,6 +40,9 @@ import 'wordmark.dart';
 
 const double proWindowWidth = 460;
 const double _width = 560;
+const int proKeptDays = 90;
+
+String get proEndedWords => l10n.proExpired(proKeptDays);
 
 enum ProFeature {
   relay,
@@ -395,6 +399,43 @@ class _ProWindowState extends State<_ProWindow>
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (!pro && widget.ui.profiles.proLapsed) ...[
+                        Container(
+                          key: const ValueKey('pro-ended'),
+                          padding: const EdgeInsets.fromLTRB(12, 9, 9, 9),
+                          decoration: BoxDecoration(
+                            color: t.m.wash,
+                            borderRadius: BorderRadius.circular(t.m.rMd),
+                            border:
+                                Border.all(color: t.m.line, width: t.m.edge),
+                          ),
+                          child: Row(
+                            children: [
+                              glyph.LumitIcon(LumitIcons.missing,
+                                  size: 12, colour: t.warning),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(proEndedWords,
+                                    style: t.small.copyWith(
+                                        color: t.textPrimary, height: 1.4)),
+                              ),
+                              const SizedBox(width: 10),
+                              HouseButton(
+                                key: const ValueKey('pro-ended-files'),
+                                small: true,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                onPressed: () =>
+                                    unawaited(showBackups(context)),
+                                child: Text(l10n.backupMenuOpen,
+                                    style:
+                                        t.small.copyWith(color: t.textPrimary)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                       if (lead != null) ...[
                         _Rise(
                           index: 0,

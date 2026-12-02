@@ -41,9 +41,11 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
+import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
 import 'pro_window.dart';
 import 'profile_chip.dart';
+import 'project_history_window.dart' show proEndedStrip;
 import 'review_drawing.dart';
 import 'review_link_page.dart';
 import 'review_link_parts.dart';
@@ -763,12 +765,19 @@ class _ReviewWindowState extends State<_ReviewWindow> {
       _error ??
       (_reviews.failure == null ? null : reviewErrorText(_reviews.failure!));
 
+  Widget? _endedStrip(LumitTheme t) => widget.ui.account.pro
+      ? null
+      : proEndedStrip(context, t,
+          focus: ProFeature.previews,
+          files: () => unawaited(showBackups(context)));
+
   Widget _none(LumitTheme t) {
     final failure = _failure;
     return DialogFrame(
       width: reviewNarrowWidth,
       children: [
         _titleBar(t),
+        if (_endedStrip(t) case final strip?) strip,
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
           child: !_reviews.loaded && failure == null
@@ -805,6 +814,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
         width: reviewWindowWidth,
         children: [
           _titleBar(t),
+          if (_endedStrip(t) case final strip?) strip,
           SizedBox(
             height: _bodyHeight,
             child: Row(

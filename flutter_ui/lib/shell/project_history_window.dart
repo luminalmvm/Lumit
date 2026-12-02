@@ -484,10 +484,12 @@ Widget backupStrip(LumitTheme t,
         Widget? mark,
         String words = '',
         BackupTone tone = BackupTone.quiet,
+        int lines = 1,
         List<Widget> trailing = const []}) =>
     Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: dialogPadding),
+      constraints: const BoxConstraints(minHeight: 38),
+      padding: EdgeInsets.symmetric(
+          horizontal: dialogPadding, vertical: lines > 1 ? 7 : 0),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: t.hairline)),
       ),
@@ -508,7 +510,7 @@ Widget backupStrip(LumitTheme t,
                 BackupTone.told => t.textPrimary,
                 BackupTone.refused => t.warning,
               }),
-              maxLines: 1,
+              maxLines: lines,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -517,31 +519,40 @@ Widget backupStrip(LumitTheme t,
       ),
     );
 
-Widget backupEndedStrip(BuildContext context, LumitTheme t,
-        {List<Widget> trailing = const []}) =>
-    backupStrip(
-      t,
-      preview: false,
-      badge: false,
-      mark: glyph.LumitIcon(LumitIcons.missing, size: 12, colour: t.warning),
-      words: l10n.backupProEnded,
-      tone: BackupTone.refused,
-      trailing: [
-        SizedBox(
+Widget proEndedStrip(BuildContext context, LumitTheme t,
+    {required ProFeature focus,
+    VoidCallback? files,
+    List<Widget> trailing = const []}) {
+  Widget action(String id, String label, VoidCallback onPressed) => Padding(
+        padding: const EdgeInsetsDirectional.only(start: 8),
+        child: SizedBox(
           height: dialogControlHeight,
           child: HouseButton(
-            key: const ValueKey('backup-ended-pro'),
+            key: ValueKey<String>(id),
             small: true,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            onPressed: () => unawaited(
-                showProWindow(context, focus: ProFeature.backup)),
-            child: Text(l10n.menuLumitPro,
-                style: t.small.copyWith(color: t.textPrimary)),
+            onPressed: onPressed,
+            child:
+                Text(label, style: t.small.copyWith(color: t.textPrimary)),
           ),
         ),
-        ...trailing,
-      ],
-    );
+      );
+  return backupStrip(
+    t,
+    preview: false,
+    badge: false,
+    mark: glyph.LumitIcon(LumitIcons.missing, size: 12, colour: t.warning),
+    words: proEndedWords,
+    tone: BackupTone.told,
+    lines: 3,
+    trailing: [
+      action('pro-ended-renew', l10n.proRenew,
+          () => unawaited(showProWindow(context, focus: focus))),
+      if (files != null) action('pro-ended-files', l10n.backupMenuOpen, files),
+      ...trailing,
+    ],
+  );
+}
 
 /// Make [version] the open project again. True when it was.
 ///
@@ -1406,10 +1417,14 @@ class _HistoryState extends State<_History> {
     );
   }
 
-  bool get _ended => !_account.pro && (_versions?.isNotEmpty ?? false);
+  bool get _ended => !_account.pro;
 
   Widget _strip(LumitTheme t) {
-    if (_ended && !_busy && _said == null) return backupEndedStrip(context, t);
+    if (_ended && !_busy && _said == null) {
+      return proEndedStrip(context, t,
+          focus: ProFeature.backup,
+          files: () => unawaited(showBackups(context)));
+    }
     final mine = _account.pro && _open && _path != null;
     var (words, tone) =
         mine ? backupStatusWords(_backup) : ('', BackupTone.quiet);
