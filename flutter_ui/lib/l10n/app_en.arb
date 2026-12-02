@@ -27096,6 +27096,14 @@
   "@proFeatureOnlineBody": {
     "description": "What the Lumit Pro feature Projects kept online does: people with the invite can open the shared project and edit it when the host's computer is off."
   },
+  "proFeaturePhoneTitle": "Lumit on your phone",
+  "@proFeaturePhoneTitle": {
+    "description": "A feature in the Lumit Pro window: the Lumit app for iPhone and Android, paired with this computer."
+  },
+  "proFeaturePhoneBody": "Start and follow exports from your iPhone or Android.",
+  "@proFeaturePhoneBody": {
+    "description": "What the Lumit Pro feature Lumit on your phone does: a paired phone starts exports on this computer and shows how they are going."
+  },
   "shareOnlineOriginal": "{name} (original)",
   "@shareOnlineOriginal": {
     "description": "Shared project window, for a project that is kept online (held on Lumit's server so people can edit when nobody else is there): a footage file in the Footage list when it is the original file and not a stand-in of it. {name} is the footage item's name.",
