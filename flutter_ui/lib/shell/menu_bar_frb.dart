@@ -25,6 +25,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -143,6 +144,8 @@ import 'project_settings_frb.dart';
 import 'settings_window_frb.dart';
 import 'share_dialog_frb.dart';
 import 'theme_name_dialog.dart';
+import 'status_line_frb.dart'
+    show LineBubble, LineClip, LineLead, LineTrail, ProjectMark;
 import 'tool_bar_frb.dart' show LumitTopLineToolsFrb;
 import 'tour_frb.dart';
 import 'pop_out.dart' show popOutAvailable;
@@ -545,8 +548,10 @@ class _CommandBox extends StatelessWidget {
   /// The chord that opens the palette, from the live keymap. Null when the
   /// action is unbound, and then no chord is drawn.
   final String? chord;
+  final double width;
   final VoidCallback onPressed;
-  const _CommandBox({required this.chord, required this.onPressed});
+  const _CommandBox(
+      {required this.chord, required this.width, required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
@@ -563,10 +568,14 @@ class _CommandBox extends StatelessWidget {
         // its glass light the way a button's would.
         child: HoverMark(
           builder: (context, lit) => Container(
-          width: 220,
+          width: width,
           height: pill ? 28 : 20,
           padding: EdgeInsets.symmetric(
-              horizontal: pill ? ShapeTokens.capsuleEnd : 9),
+              horizontal: width < 60
+                  ? 0
+                  : pill
+                      ? ShapeTokens.capsuleEnd
+                      : 9),
           decoration: pill
               ? BoxDecoration(
                   color: Color.lerp(m.panel, m.raised, lit),
@@ -578,12 +587,14 @@ class _CommandBox extends StatelessWidget {
               ? null
               : m.wellEdge({if (lit > 0.5) WidgetState.hovered}),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               glyph.LumitIcon(
                 LumitIcons.search,
                 size: 12,
                 colour: Color.lerp(t.textMuted, t.textPrimary, lit),
               ),
+              if (width >= 60) ...[
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -593,10 +604,11 @@ class _CommandBox extends StatelessWidget {
                   overflow: TextOverflow.clip,
                 ),
               ),
-              if (chord case final chord?)
+              if (chord case final chord? when width >= 200)
                 Text(chord,
                     textDirection: TextDirection.ltr,
                     style: t.kicker.copyWith(color: t.textDisabled)),
+              ],
             ],
           ),
           ),
@@ -604,6 +616,60 @@ class _CommandBox extends StatelessWidget {
       ),
     );
   }
+}
+
+enum _TopLine { drag, lead, centre, trail }
+
+class _TopLineLayout extends MultiChildLayoutDelegate {
+  final bool rtl;
+  final bool fill;
+  final double end;
+  _TopLineLayout({required this.rtl, required this.fill, required this.end});
+
+  @override
+  void performLayout(Size size) {
+    void place(_TopLine id, Size child, double x) => positionChild(
+        id,
+        Offset(rtl ? size.width - x - child.width : x,
+            (size.height - child.height) / 2));
+    final high = size.height;
+    final lead = layoutChild(
+        _TopLine.lead,
+        BoxConstraints.loose(Size(
+            fill ? (size.width - end) / 2 : math.max(0, size.width - end),
+            high)));
+    final trail = layoutChild(_TopLine.trail,
+        BoxConstraints.loose(Size(size.width - lead.width, high)));
+    final gap = math.max(0.0, size.width - lead.width - trail.width);
+    place(_TopLine.trail, trail, size.width - trail.width);
+    place(_TopLine.lead, lead, 0);
+    place(
+        _TopLine.drag,
+        layoutChild(_TopLine.drag, BoxConstraints.tight(Size(gap, high))),
+        lead.width);
+    if (fill) {
+      place(
+          _TopLine.centre,
+          layoutChild(_TopLine.centre, BoxConstraints.tight(Size(gap, high))),
+          lead.width);
+      return;
+    }
+    final centre = layoutChild(_TopLine.centre,
+        BoxConstraints.loose(Size(math.max(80, gap - 16), high)));
+    place(
+        _TopLine.centre,
+        centre,
+        gap < 96
+            ? -centre.width - size.width
+            : ((size.width - centre.width) / 2).clamp(
+                lead.width + 8,
+                math.max(lead.width + 8,
+                    size.width - trail.width - 8 - centre.width)));
+  }
+
+  @override
+  bool shouldRelayout(_TopLineLayout old) =>
+      old.rtl != rtl || old.fill != fill || old.end != end;
 }
 
 class LumitMenuBarFrb extends StatelessWidget {
@@ -720,51 +786,85 @@ class LumitMenuBarFrb extends StatelessWidget {
       // after the headings move the window, and the end is left clear for
       // the window's buttons (window_frame.dart).
       child: LayoutBuilder(
-        builder: (context, c) => Row(
-          children: [
-            if (windowFrameDrawn)
-              const WindowDragArea(
-                child: Padding(
-                  padding: EdgeInsetsDirectional.only(start: 10, end: 4),
-                  child: Center(widthFactor: 1, child: LumitMark(size: 16)),
-                ),
-              ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, c) => Row(
+        builder: (context, c) {
+          final room = c.maxWidth - (onRail ? 600 : 0);
+          return CustomMultiChildLayout(
+            delegate: _TopLineLayout(
+                rtl: Directionality.of(context) == TextDirection.rtl,
+                fill: onRail,
+                end: windowButtonsWidth),
+            children: [
+              LayoutId(id: _TopLine.drag, child: const WindowDragArea()),
+              LayoutId(
+                id: _TopLine.lead,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                          maxWidth: onRail ? c.maxWidth / 2 : c.maxWidth),
-                      child: headings,
-                    ),
-                    Expanded(
-                      child: onRail
-                          ? const LumitTopLineToolsFrb()
-                          : const WindowDragArea(),
-                    ),
+                    if (windowFrameDrawn)
+                      const WindowDragArea(
+                        child: Padding(
+                          padding:
+                              EdgeInsetsDirectional.only(start: 10, end: 4),
+                          child: Center(
+                              widthFactor: 1, child: LumitMark(size: 16)),
+                        ),
+                      ),
+                    Flexible(child: headings),
+                    // The command box after the menus, unless the person has
+                    // switched it off or the window is too narrow to hold
+                    // the menus and the box at once (the chord still opens
+                    // the palette).
+                    if (ui.workspace.interface.commandBox &&
+                        room >= (onRail ? 400 : 1000)) ...[
+                      const SizedBox(width: 6),
+                      // Watching the keymap, so a rebind shows here as it lands.
+                      ListenableBuilder(
+                        listenable: ui.keymap,
+                        builder: (context, _) => _CommandBox(
+                          chord: ui.keymap.chordFor('palette.open'),
+                          width: room >= (onRail ? 1500 : 1400)
+                              ? 220
+                              : onRail
+                                  ? 28
+                                  : 140,
+                          onPressed: () => _palette(context),
+                        ),
+                      ),
+                    ],
+                    if (c.maxWidth >= 700) ...[
+                      const SizedBox(width: 8),
+                      LineLead(project: onRail && room >= 1600),
+                    ],
                   ],
                 ),
               ),
-            ),
-            // The command box at the line's end, in every style and position,
-            // unless the person has switched it off or the window is too
-            // narrow to hold the menus and the box at once (the chord still
-            // opens the palette).
-            if (ui.workspace.interface.commandBox && c.maxWidth >= 1000) ...[
-              // Watching the keymap, so a rebind shows here as it lands.
-              ListenableBuilder(
-                listenable: ui.keymap,
-                builder: (context, _) => _CommandBox(
-                  chord: ui.keymap.chordFor('palette.open'),
-                  onPressed: () => _palette(context),
+              LayoutId(
+                id: _TopLine.centre,
+                child: onRail
+                    ? const LumitTopLineToolsFrb()
+                    : const ProjectMark(maxWidth: 360, wrap: LineBubble.new),
+              ),
+              LayoutId(
+                id: _TopLine.trail,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                        child: LineClip(
+                            LineTrail(
+                                cache: room >= 1500
+                                    ? 2
+                                    : onRail && room < 700
+                                        ? 0
+                                        : 1),
+                            reverse: true)),
+                    SizedBox(width: windowButtonsWidth),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
             ],
-            SizedBox(width: windowButtonsWidth),
-          ],
-        ),
+          );
+        },
       ),
     ));
   }

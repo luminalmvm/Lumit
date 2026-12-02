@@ -57,6 +57,9 @@ void main() {
       ThemeShape shape = ThemeShape.studio,
     }) async {
       final p = freshProject();
+      tester.view.physicalSize = const Size(1000, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(hostPanel(
         shape: shape,
         density: DensityTokens.forShape(shape, false),

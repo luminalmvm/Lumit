@@ -53,6 +53,7 @@ import 'package:lumit_flutter/shell/run_script_frb.dart'
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/shell/share_dialog_frb.dart';
 import 'package:lumit_flutter/shell/splash.dart';
+import 'package:lumit_flutter/shell/activity.dart';
 import 'package:lumit_flutter/shell/status_line_frb.dart';
 import 'package:lumit_flutter/shell/tool_bar_frb.dart';
 import 'package:lumit_flutter/shell/tour_frb.dart';
@@ -672,7 +673,9 @@ class _LumitAppViewState extends State<LumitAppView> {
     // The dock keeps its own inset either way.
     final rail = uiState.workspace.interface.toolBarPosition ==
         ToolBarPosition.left;
-    return Column(
+    return ActivityHost(
+        child: Stack(children: [
+      Column(
       children: [
         LumitMenuBarFrb(app: state),
         if (!rail) const LumitToolBarFrb(),
@@ -692,7 +695,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         ),
         const StatusLineFrb(),
       ],
-    );
+      ),
+      PositionedDirectional(
+        end: 14,
+        bottom: 48,
+        child: const NoticeCorner(),
+      ),
+    ]));
   }
 
   /// Which keymap context the focused panel is. Panels with no bindings of

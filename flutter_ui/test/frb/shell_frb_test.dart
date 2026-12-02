@@ -17,6 +17,7 @@ import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/shell/recovery_dialog_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
+import 'package:lumit_flutter/shell/activity.dart';
 import 'package:lumit_flutter/shell/status_line_frb.dart';
 import 'package:lumit_flutter/shell/unsaved_changes_frb.dart';
 import 'package:lumit_flutter/shell/welcome_frb.dart';
@@ -590,58 +591,81 @@ void main() {
     });
   }, skip: !engineAvailable);
 
-  group('Status line (frb)', () {
-    /// The strip stays empty while there is nothing to say, follows the
-    /// export through running to its outcome, and offers Cancel only while
-    /// something is actually cancellable. Driven through the injected poll,
-    /// so no engine has to run a real export.
+  group('Top line marks and notices (frb)', () {
+    Widget marks({required BridgeExportState Function() poll}) => ActivityHost(
+          poll: poll,
+          child: const Stack(children: [
+            Align(
+              alignment: Alignment.topLeft,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                ProjectMark(wrap: LineBubble.new),
+                ActivityMark(),
+              ]),
+            ),
+            Align(alignment: Alignment.bottomRight, child: NoticeCorner()),
+          ]),
+        );
+
+    /// The activity mark stays quiet while there is nothing to say, follows
+    /// the export through running to its outcome, and offers Cancel only
+    /// while something is actually cancellable. Driven through the injected
+    /// poll, so no engine has to run a real export.
     ///
-    /// The strip polls only while an export is live: each start is announced
+    /// The host polls only while an export is live: each start is announced
     /// through [statusLineExportStarted], as the export dialogue and the
     /// snapshot do, and the poll follows the export to its outcome on its
-    /// own from there. An idle strip makes no bridge calls at all.
-    testWidgets('the status line follows an export through its states',
+    /// own from there. An idle window makes no bridge calls at all.
+    testWidgets('the activity mark follows an export through its states',
         (tester) async {
       var state = const BridgeExportState.idle();
       final p = freshProject();
       await tester.pumpWidget(hostPanel(
-        child: StatusLineFrb(poll: () => state),
+        child: marks(poll: () => state),
         state: p.state,
         uiState: p.uiState,
       ));
 
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.byKey(const ValueKey('status-export-progress')), findsNothing,
+      expect(find.byKey(const ValueKey('activity-ring')), findsNothing,
           reason: 'idle says nothing');
 
       state = BridgeExportState.running(
           frame: 30, total: 120, encoder: 'x264');
       statusLineExportStarted.value++;
       await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byKey(const ValueKey('activity-ring')), findsOneWidget);
+      expect(find.text('Exporting'), findsOneWidget);
+      expect(find.byKey(const ValueKey('notice-action')), findsOneWidget,
+          reason: 'a running export can be cancelled from its notice');
+      await tester.tap(find.byKey(const ValueKey('activity-mark')));
+      await tester.pump();
       expect(find.textContaining('frame 30 of 120'), findsOneWidget);
-      expect(find.byKey(const ValueKey('status-export-cancel')), findsOneWidget,
-          reason: 'a running export can be cancelled from the strip');
+      expect(
+          find.byKey(const ValueKey('activity-export-cancel')), findsOneWidget,
+          reason: 'and from the list under the mark');
 
       // No new signal: the poll that saw "running" keeps ticking until the
       // export leaves that state, so the outcome arrives on its own.
       state = const BridgeExportState.done(path: 'C:/out/final.mp4');
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.textContaining('Exported to'), findsOneWidget);
-      expect(find.byKey(const ValueKey('status-export-cancel')), findsNothing,
+      expect(find.textContaining('Exported to'), findsWidgets);
+      expect(find.byKey(const ValueKey('activity-export-cancel')), findsNothing,
           reason: 'nothing to cancel any more');
+      expect(find.byKey(const ValueKey('activity-ring')), findsNothing);
 
       state = const BridgeExportState.failed(error: 'cancelled');
       statusLineExportStarted.value++;
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('Export cancelled'), findsOneWidget);
+      expect(find.text('Export cancelled'), findsWidgets);
+      await tester.pump(const Duration(seconds: 5));
     });
 
-    /// The left end of the strip: whether the document is saved. Fails
-    /// without the engine's `is_dirty` (saved_revision stamped on save).
+    /// Whether the document is saved. Fails without the engine's `is_dirty`
+    /// (saved_revision stamped on save).
     testWidgets('the saved state follows edits and saves', (tester) async {
       final p = freshProject();
       await tester.pumpWidget(hostPanel(
-        child: StatusLineFrb(poll: () => const BridgeExportState.idle()),
+        child: marks(poll: () => const BridgeExportState.idle()),
         state: p.state,
         uiState: p.uiState,
       ));
@@ -652,7 +676,7 @@ void main() {
       expect(find.byKey(dot), findsNothing,
           reason: 'a fresh untouched project has nothing to lose');
 
-      // The strip redraws on document notifications rather than a poll, so
+      // The mark redraws on document notifications rather than a poll, so
       // the edit announces itself the way every edit in the application does.
       p.state.project!.newComposition(name: 'Scene');
       p.state.notifyDocumentChanged();
@@ -673,25 +697,39 @@ void main() {
           reason: 'the save stamped the revision clean');
     });
 
-    testWidgets('a notice shows in the strip until closed', (tester) async {
+    testWidgets('an error stays in the corner until closed, a quiet one folds',
+        (tester) async {
       final p = freshProject();
       await tester.pumpWidget(hostPanel(
-        child: StatusLineFrb(poll: () => const BridgeExportState.idle()),
+        child: marks(poll: () => const BridgeExportState.idle()),
         state: p.state,
         uiState: p.uiState,
       ));
       await tester.pump();
-      expect(find.byKey(const ValueKey('status-notice')), findsNothing);
+      expect(find.byKey(const ValueKey('notice-message')), findsNothing);
 
       p.state.postNotice('Could not open C:/gone.lum', error: true);
       await tester.pump();
-      expect(find.byKey(const ValueKey('status-notice')), findsOneWidget);
       expect(find.textContaining('Could not open'), findsOneWidget);
+      expect(find.byKey(const ValueKey('activity-unread')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.textContaining('Could not open'), findsOneWidget,
+          reason: 'an error waits to be dismissed');
 
-      await tester.tap(find.byKey(const ValueKey('status-notice-close')));
+      await tester.tap(find.byKey(const ValueKey('notice-close')));
       await tester.pump();
-      expect(find.byKey(const ValueKey('status-notice')), findsNothing,
+      expect(find.byKey(const ValueKey('notice-message')), findsNothing,
           reason: 'every notice carries its close button');
+      expect(find.byKey(const ValueKey('activity-unread')), findsNothing);
+
+      p.state.postNotice('Preset saved', done: true);
+      await tester.pump();
+      expect(find.text('Preset saved'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.text('Preset saved'), findsNothing,
+          reason: 'a quiet notice folds away by itself');
+      expect(p.state.recentNotices.first.message, 'Preset saved',
+          reason: 'and stays in the list under the activity mark');
     });
   }, skip: !engineAvailable);
 

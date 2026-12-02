@@ -148,6 +148,11 @@ Offset overlayLocal(BuildContext context, Offset windowPoint) {
       : windowPoint;
 }
 
+Offset lineAnchor(RenderBox box) {
+  final at = box.localToGlobal(Offset.zero);
+  return at.dy < 200 ? at + Offset(0, box.size.height + 4) : at;
+}
+
 Future<T?> showLumitPopup<T>({
   required BuildContext context,
   // Where the popup is anchored, in **window** coordinates — what a control's

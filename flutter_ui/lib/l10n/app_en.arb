@@ -21315,6 +21315,26 @@
       }
     }
   },
+  "activityTip": "Activity",
+  "@activityTip": {
+    "description": "Tooltip on the activity mark at the right of the top line: a ring while a job runs, and a list of running jobs and recent notices when pressed. One word."
+  },
+  "activityNone": "Nothing yet",
+  "@activityNone": {
+    "description": "The one line in the activity list when no job is running and nothing has been said this run."
+  },
+  "exportingNotice": "Exporting",
+  "@exportingNotice": {
+    "description": "Corner notice while an export runs, beside a ring and a Cancel button. It turns into the result when the export ends. One word."
+  },
+  "makingProxyNotice": "Making a proxy",
+  "@makingProxyNotice": {
+    "description": "Corner notice while a proxy is made, beside a ring and a Cancel button. It turns into the result when the proxy is made."
+  },
+  "menuMeasureRenderTimes": "Measure render times",
+  "@menuMeasureRenderTimes": {
+    "description": "View menu: a ticked row that turns measuring on or off. While it is on, the Timeline and Effect controls show what each layer and effect cost."
+  },
   "statusNightly": "Nightly",
   "@statusNightly": {
     "description": "A small label on the status line, shown only in a nightly build, saying that this is one. One word."

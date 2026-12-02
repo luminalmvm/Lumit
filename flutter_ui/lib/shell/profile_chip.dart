@@ -161,7 +161,7 @@ class _ProfileChipState extends State<ProfileChip> {
     // edge, and the gap it carries under itself stands it off the strip.
     await showLumitPopup<void>(
       context: context,
-      position: box.localToGlobal(Offset.zero),
+      position: lineAnchor(box),
       builder: (close) => Padding(
         padding: EdgeInsets.only(bottom: box.size.height + 10),
         child: _ProfileCard(ui: ui, close: () => close(null), host: context),
