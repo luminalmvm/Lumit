@@ -66,6 +66,8 @@ const Curve _out = Curves.easeOutCubic;
 
 const Curve _glide = Cubic(0.22, 1, 0.36, 1);
 
+const Curve _leave = Cubic(0.4, 0, 1, 1);
+
 /// Landing a little past the mark and coming back, once. About a twentieth of
 /// the distance, so half a row dropped lands under a pixel long.
 const Curve _land = Cubic(0.3, 1.4, 0.6, 1.0);
@@ -151,6 +153,11 @@ class Motion {
 
   final MotionSpec makeRoom;
 
+  final MotionSpec toast;
+  final MotionSpec toastExit;
+  final double toastRise;
+  final double toastSweep;
+
   final MotionSpec lift;
 
   final MotionSpec settle;
@@ -218,6 +225,10 @@ class Motion {
     required this.scrim,
     required this.makeWay,
     required this.makeRoom,
+    required this.toast,
+    required this.toastExit,
+    required this.toastRise,
+    required this.toastSweep,
     required this.lift,
     required this.settle,
     required this.dropZone,
@@ -293,6 +304,10 @@ class Motion {
         scrim: MotionSpec.still,
         makeWay: MotionSpec.still,
         makeRoom: MotionSpec.still,
+        toast: MotionSpec.still,
+        toastExit: MotionSpec.still,
+        toastRise: 0,
+        toastSweep: 0,
         lift: MotionSpec.still,
         settle: MotionSpec.still,
         dropZone: MotionSpec.still,
@@ -351,6 +366,10 @@ class Motion {
       // to make way for and nothing to land.
       makeWay: MotionSpec.still,
       makeRoom: snap,
+      toast: snap,
+      toastExit: snap,
+      toastRise: 0,
+      toastSweep: 0,
       lift: MotionSpec.still,
       settle: MotionSpec.still,
       dropZone: snap,
@@ -403,6 +422,10 @@ class Motion {
     scrim: MotionSpec(_ms150, Curves.easeOut),
     makeWay: MotionSpec(_ms130, _out),
     makeRoom: MotionSpec(_ms130, _out),
+    toast: MotionSpec(_ms200, _out),
+    toastExit: MotionSpec(_ms180, _leave),
+    toastRise: 24,
+    toastSweep: 60,
     lift: MotionSpec(_ms90, Curves.easeOut),
     settle: MotionSpec(_ms150, _land),
     dropZone: MotionSpec(_ms100, _out),
@@ -454,6 +477,10 @@ class Motion {
     scrim: MotionSpec(_ms150, Curves.easeOut),
     makeWay: MotionSpec(_ms150, _out),
     makeRoom: MotionSpec(_ms180, _land),
+    toast: MotionSpec(_ms280, _land),
+    toastExit: MotionSpec(_ms220, _leave),
+    toastRise: 24,
+    toastSweep: 60,
     lift: MotionSpec(_ms110, Curves.easeOut),
     settle: MotionSpec(_ms150, _landSoft),
     dropZone: MotionSpec(_ms130, _out),
