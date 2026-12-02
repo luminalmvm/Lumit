@@ -19,8 +19,8 @@ A **script** is a JavaScript file that edits the open project. After Effects scr
 A script dropped on the window runs after one question, **Run** or **Cancel**.
 
 While it runs, a card covers the window with the script's name and **Stop**. A file the
-script asks for opens the system file dialogue, and a message it shows appears in the
-status line. One script runs at a time. A script file is at most 16 MB.
+script asks for opens the system file dialogue, and a message it shows appears as a
+notice. One script runs at a time. A script file is at most 16 MB.
 
 <Shot file="scripts-running.webp" caption="The card over the window while Wait for frames runs." eager/>
 
@@ -28,10 +28,10 @@ The whole run is one undo step, named after the first name the script gives
 `app.beginUndoGroup()`, or after the file. A script that fails or is stopped leaves the
 project as it was.
 
-When a script fails, the status line gives the reason and the line it failed on.
+When a script fails, a notice gives the reason and the line it failed on.
 
 When a script prints with `print()`, `console.log()` or `$.writeln()`, or shows an
-`alert()`, **Show log** on the status line lists the lines, with **Copy**. Alerts come after
+`alert()`, **Show log** on the notice lists the lines, with **Copy**. Alerts come after
 the printed lines. A right-click on a line has **Copy line**. The log keeps 10,000 lines and
 1 MB, and a line is cut at 4 KB.
 
@@ -66,15 +66,15 @@ event. Each is **None** until set.
 | **Project opened** | a project opens |
 | **Project saved** | the project is saved |
 
-It runs as from the menu, and the status line names it after.
+It runs as from the menu, and a notice names it after.
 
 | | |
 | --- | --- |
 | `lumit.args.event` | `"export"`, `"open"` or `"save"` |
 | `lumit.args.file` | the exported file's or the project's file name, without its folder |
 
-An event script is skipped while another script runs or a card covers the window, and the
-status line says so. A script's own saves and exports, an export made for a shared preview,
+An event script is skipped while another script runs or a card covers the window, and a
+notice says so. A script's own saves and exports, an export made for a shared preview,
 and the save made before a project closes, run none.
 
 ## What a script may reach

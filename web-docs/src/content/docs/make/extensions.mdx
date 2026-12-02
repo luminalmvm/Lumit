@@ -43,7 +43,7 @@ A window lists what the extension can do.
 
 **3. Choose Window ▸ Extensions ▸ Hello.** Its panel opens.
 
-**4. Press Say hello.** The bottom strip reads **Hello: Hello**.
+**4. Press Say hello.** A notice reads **Hello: Hello**.
 
 ## The folder
 
@@ -128,8 +128,8 @@ program on it can use the page through it.
 | Permission | Call | What it does |
 | --- | --- | --- |
 | none | `app.info` | `{api, lumit, extension, permissions, hosts}`: the API version, which is 1, Lumit's version, the extension's `{id, version}`, and its permissions and hosts. |
-| none | `app.notice {text}` | A line on the bottom strip, after the extension's name. |
-| none | `app.status {text}` | A line that stays on the bottom strip, after the extension's name, until `text` is `null`. One line of at most 80 characters, shown while Lumit has no notice there, and changed at most four times a second. It goes when the page loads again or leaves, or the panel closes. |
+| none | `app.notice {text}` | A notice, after the extension's name. |
+| none | `app.status {text}` | A line that stays on the top line, after the extension's name, until `text` is `null`. One line of at most 80 characters, changed at most four times a second. It goes when the page loads again or leaves, or the panel closes. |
 | none | `app.openExternal {url}` | Opens an `https` address on one of `hosts` in the browser. |
 | none | `net.fetch {url, method, headers, body}` | Fetches an `https` address on one of `hosts`. `method` is `GET` unless given, `headers` is an object of text, and `body` is text. Answers `{status, headers, body}`. A redirect is returned, not followed. The answer is at most 8 MB of text. A site that does not connect in 15 seconds or answer in 30 fails. |
 | `project` | `project.info` | `{open, name, id, saved, dirty}`. `name` is the file's name without its folder. `id` is the project's own and stays when the file is renamed or moved. A copy of the file has the same `id`. A guest's copy of a shared project, or of a project kept online, has an `id` of its own. |

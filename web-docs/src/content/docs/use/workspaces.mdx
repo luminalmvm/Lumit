@@ -307,29 +307,65 @@ and place** on one that resizes, and **Close**.
 **Edit ▸ Clear** empties the stores of rendered frames with **Memory cache**, **Disk
 cache…** and **All caches…**, and has **Undo history…**. The disk cache asks first.
 
-## The status line
+## The top line
 
-The strip along the bottom of the window. Left to right:
+After the menus, the top line carries these marks. Left to right:
 
 | Part | Shows |
 | --- | --- |
+| **Command box** | Opens the [command palette](#the-command-palette). |
 | **Profile** | The profile button. See [Profiles](/use/profiles/). |
 | **Update** | Where the updater has got to. A press checks, downloads or restarts, and the tooltip lists what the waiting releases change. See [Updating](/start/install/#updating). |
 | **Nightly** | A pill, on a nightly build only. |
 | **Previews** | Comments nobody has looked at, or a ring while a composition uploads. It opens the Previews window. See [Previews](/use/review-links/). |
-| **Project** | The project's name, or **Untitled** before it has a file, with a dot before it while it has unsaved changes. The tooltip reads **Saved**, **Unsaved changes** or **Not saved yet**, and a click saves. A right-click has **Save**, **Save as…**, **Revert to saved…** and **Show in folder**. With no project it reads **No project**. |
-| **Backup** | The open project's backup, with Pro. See [Backup](/use/backup/#the-mark-on-the-bottom-strip). |
-| **Cache** | How full the RAM, VRAM and disk tiers are. A click opens the three with a **Clear** each, and the disk tier asks first. A right-click has **Clear all caches…** and **Preview and cache settings…**. |
-| **Hourglass** | Turns render-time measuring on and off. See [the Timeline](/panels/timeline/#render-times). |
+| **Project** | In the middle: the project's name, or **Untitled** before it has a file, with a dot before it while it has unsaved changes. The tooltip reads **Saved**, **Unsaved changes** or **Not saved yet**, and a click saves. A right-click has **Save**, **Save as…**, **Revert to saved…** and **Show in folder**. With no project it reads **No project**. |
+| **Backup** | The open project's backup, with Pro. See [Backup](/use/backup/#the-mark-on-the-top-line). |
 | **Power saving** | While a laptop runs on battery or in a power-saving mode. |
 | **Driving** | While another program is connected and can [edit the open project](/use/command-line/#let-another-program-edit-the-project-open-in-lumit), its name, with **Disconnect**. |
 | **Shared** | While a project is shared, who is in it. It opens the **Multi-edit** window. See [Shared projects](/use/projects/#shared-projects). |
-| **Notice** | The latest message, with **×** to dismiss it. Click it to list the last twenty. |
-| **Jobs** | A running export or proxy, or an [export sent to another computer](/use/remote-export/#the-status-line), with its frame count, a bar and a **Cancel**. An export adds the time left once it has run for five seconds. A finished job reads where the file went, that it was cancelled, or why it failed. A click on a finished export opens its folder. |
+| **Extension** | The line an extension keeps there. |
 | **Output peak** | While playing, what the sound output peaked at, in dB. |
-| **Hint** | While `Shift`, `Alt` or `Ctrl` is held, what it does to the armed tool, at the right-hand end. |
+| **Cache** | How full the RAM, VRAM and disk tiers are. A click opens the three with a **Clear** each, and the disk tier asks first. A right-click has **Clear all caches…** and **Preview and cache settings…**. |
+| **Activity** | A ring while a job runs, and a dot while an error has not been read. See [Activity](#activity). |
 
-<Shot file="export-status-line.webp" caption="The status line while an export writes."/>
+In a narrow window the project's name shortens first, then the cache loses its megabytes,
+then the command box narrows. With the toolbar on the [left](/panels/toolbar/#where-the-toolbar-stands)
+the project's name stands after the profile, and the middle of the line carries the tool
+options and the workspaces.
+
+On macOS the marks stand on a strip along the bottom of the window, in the same order.
+
+## Notices
+
+A notice is a card in the bottom right corner of the window. It states what happened.
+
+- The newest card is in front. Up to two more show as edges behind it, and pointing at the
+  pile, or reaching it with `Tab`, spreads the three into a list.
+- A quiet notice leaves after four seconds. The timer waits while the pile is spread.
+- An error, a warning and a notice with a button stay until **×** is pressed.
+- A notice has at most one button, such as **Open** or **Show in folder**.
+- An export and a proxy show a card with a ring and **Cancel** as they start. The card
+  leaves after four seconds, and the same card returns with where the file went, that it
+  was cancelled, or why it failed.
+- A click on a card opens [Activity](#activity). A click on a notice that leads somewhere
+  and has no button goes there.
+- While `Shift`, `Alt` or `Ctrl` is held, a chip above the cards says what it does to the
+  armed tool.
+
+Cards never take a click meant for the panel under them, except on the card itself.
+
+## Activity
+
+The ring at the right of the top line. A click lists:
+
+- Every running job: a transcription, a multicam sync, a proxy, an export, or an
+  [export sent to another computer](/use/remote-export/#activity), each with a bar and a
+  **Cancel**. An export adds its frame count, and the time left once it has run for five
+  seconds.
+- The last twenty notices of this run, newest first. An error has a red dot, a warning an
+  amber one.
+
+Opening the list clears the dot on the ring.
 
 ## Related
 
