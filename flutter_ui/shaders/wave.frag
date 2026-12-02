@@ -13,7 +13,7 @@ uniform vec4 uLens;
 uniform vec4 uBand;
 uniform vec4 uRim;
 uniform vec4 uShape;
-uniform vec4 uHole;
+uniform vec4 uGround;
 uniform vec3 uInkA;
 uniform vec3 uInkB;
 uniform vec3 uInkC;
@@ -21,10 +21,9 @@ uniform vec3 uInkD;
 uniform vec3 uInkE;
 uniform vec3 uAhead;
 uniform vec3 uBehind;
+uniform vec3 uCore;
 uniform sampler2D uWas;
 uniform sampler2D uSoft;
-uniform sampler2D uNow;
-uniform sampler2D uNowSoft;
 
 out vec4 fragColor;
 
@@ -42,6 +41,11 @@ vec3 screen(vec3 lab) {
   lin = clamp(lin, 0.0, 1.0);
   return mix(lin * 12.92, 1.055 * pow(lin, vec3(1.0 / 2.4)) - 0.055,
       step(0.0031308, lin));
+}
+
+vec4 grounded(vec4 c) {
+  return vec4(c.rgb + uGround.rgb * uGround.a * (1.0 - c.a),
+      mix(c.a, 1.0, uGround.a));
 }
 
 vec3 ring(float at) {
@@ -122,11 +126,11 @@ void main() {
   } else {
     vec2 s = split / uSize;
     vec2 c = at / uSize;
-    vec4 a = texture(uWas, c - s);
-    vec4 b = texture(uWas, c - 0.5 * s);
-    vec4 m = texture(uWas, c);
-    vec4 e = texture(uWas, c + 0.5 * s);
-    vec4 f = texture(uWas, c + s);
+    vec4 a = grounded(texture(uWas, c - s));
+    vec4 b = grounded(texture(uWas, c - 0.5 * s));
+    vec4 m = grounded(texture(uWas, c));
+    vec4 e = grounded(texture(uWas, c + 0.5 * s));
+    vec4 f = grounded(texture(uWas, c + s));
     was.rgb = a.rgb * vec3(0.571, 0.0, 0.0) +
         b.rgb * vec3(0.343, 0.206, 0.0) +
         m.rgb * vec3(0.086, 0.588, 0.086) +
@@ -136,13 +140,7 @@ void main() {
   }
   float haze = energy * bell(d, d > 0.0 ? uRim.w * 0.375 : uRim.w);
   float soft = smoothstep(0.0, 0.8, haze);
-  was = mix(was, texture(uSoft, at / uSize), soft);
-  vec4 now = mix(texture(uNow, at / uSize), texture(uNowSoft, at / uSize), soft);
-
-  float cover = mix(1.0, smoothstep(-48.0, 48.0, d), launched);
-  vec4 colour = mix(mix(now, was, cover),
-      was * clamp(max(length(swollen) * 1.5, haze * 2.5), 0.0, 1.0), drop) *
-      uShape.w;
+  vec4 colour = mix(was, texture(uSoft, at / uSize), soft) * uShape.w;
 
   float glow = uBand.z;
   float solid = uBand.w;
@@ -162,7 +160,7 @@ void main() {
   lab = mix(lab, uAhead, 0.5 * bell(d - 0.2 * uBand.x, 0.33 * uBand.x));
   lab = mix(lab, uBehind, 0.7 * (1.0 - smoothstep(-0.6 * uBand.y, -0.1 * uBand.y, d)));
   lab.yz *= 1.2;
-  lab = mix(lab, vec3(0.99, 0.0, 0.0),
+  lab = mix(lab, uCore,
       0.6 * bell(d + 6.0, 0.18 * uBand.x) * (1.0 - solid));
   vec3 ink = screen(lab);
   float grain = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
@@ -196,8 +194,5 @@ void main() {
   colour = mix(colour * (1.0 - rim) + vec4(rimInk, 1.0) * rim,
       colour + vec4(rimInk * rim * (1.0 - colour.rgb), 0.0), drop);
 
-  float hr = min(6.0, uHole.w);
-  vec2 hb = abs(p - uHole.xy) - uHole.zw + hr;
-  float hd = length(max(hb, 0.0)) + min(max(hb.x, hb.y), 0.0) - hr;
-  fragColor = colour * smoothstep(-0.5, 0.5, hd);
+  fragColor = colour;
 }

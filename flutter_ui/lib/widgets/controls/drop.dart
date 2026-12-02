@@ -1,10 +1,8 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
-import 'package:flutter/scheduler.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
@@ -283,7 +281,6 @@ class DropZone extends StatefulWidget {
   final double wash;
   final bool wave;
   final double? spread;
-  final Listenable? fresh;
   final Widget? child;
 
   const DropZone({
@@ -293,7 +290,6 @@ class DropZone extends StatefulWidget {
     this.wash = 0,
     this.wave = false,
     this.spread,
-    this.fresh,
     this.child,
   });
 
@@ -306,11 +302,10 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
   AnimationController? _took;
   AnimationController? _ripple;
   ui.FragmentShader? _shader;
-  (ui.Image, ui.Image)? _picture;
   Offset? _landed;
-  Timer? _late;
   Curve _rippleCurve = Curves.linear;
-  final _boundary = GlobalKey();
+  WaveInks? _inks;
+  Color? _ground;
   int _seen = 0;
   bool _warm = true;
 
@@ -375,68 +370,15 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
         StyleSheet.solid) {
       return;
     }
-    _stop();
     _landed = at;
     _rippleCurve = motion.ripple.curve;
-    final fresh = widget.fresh;
-    if (fresh == null) {
-      SchedulerBinding.instance.addPostFrameCallback(
-          (_) => SchedulerBinding.instance
-              .addPostFrameCallback((_) => unawaited(_snap())));
-      return;
-    }
-    void arrived() {
-      fresh.removeListener(arrived);
-      _late?.cancel();
-      SchedulerBinding.instance
-          .addPostFrameCallback((_) => unawaited(_snap()));
-      SchedulerBinding.instance.scheduleFrame();
-    }
-
-    fresh.addListener(arrived);
-    _late = Timer(const Duration(milliseconds: 150), arrived);
-  }
-
-  Future<void> _snap() async {
-    final box = _boundary.currentContext?.findRenderObject();
-    if (!mounted ||
-        _landed == null ||
-        box is! RenderRepaintBoundary ||
-        !box.hasSize) {
-      return;
-    }
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    final landed = _landed;
-    final shot = await box.toImage(pixelRatio: ratio);
-    if (!mounted || _landed != landed) {
-      shot.dispose();
-      return;
-    }
-    final scope = context.getInheritedWidgetOfExactType<ThemeScope>();
-    if (scope == null) {
-      shot.dispose();
-      return;
-    }
-    final was = Wave.grounded(shot, scope.theme.m.panel);
-    shot.dispose();
-    _picture = (was, Wave.soften(was, ratio * 0.5));
     _ripple
-      ?..duration = scope.motion.ripple.duration *
-          (widget.spread == null ? 1.6 : 1)
+      ?..duration = motion.ripple.duration * (widget.spread == null ? 1.6 : 1)
       ..forward(from: 0);
   }
 
   void _stop() {
-    _late?.cancel();
-    _landed = null;
-    final picture = _picture;
-    _picture = null;
-    if (picture != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        picture.$1.dispose();
-        picture.$2.dispose();
-      });
-    }
+    if (_landed != null && mounted) setState(() => _landed = null);
   }
 
   Offset? _local(Offset? global) {
@@ -446,27 +388,38 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
         : box.globalToLocal(global);
   }
 
-  DropWave? _wave() {
-    final ripple = _ripple;
-    final at = _landed;
-    if (ripple == null || !ripple.isAnimating || at == null) return null;
+  void _draw(Canvas canvas, Size size, ui.Image live) {
+    final ripple = _ripple, at = _landed, shader = _shader;
+    final inks = _inks, ground = _ground;
+    if (ripple == null ||
+        at == null ||
+        shader == null ||
+        inks == null ||
+        ground == null) {
+      canvas
+        ..scale(size.width / live.width)
+        ..drawImage(live, Offset.zero, Paint());
+      return;
+    }
     final t = ripple.value;
-    return DropWave(at,
-        spread: widget.spread,
-        t: t,
-        eased: _rippleCurve.transform(t),
-        seconds: t * ripple.duration!.inMicroseconds / 1e6);
+    DropWavePainter(
+      shader: shader,
+      wave: DropWave(at,
+          spread: widget.spread,
+          t: t,
+          eased: _rippleCurve.transform(t),
+          seconds: t * ripple.duration!.inMicroseconds / 1e6),
+      inks: inks,
+      ground: ground,
+    ).paint(canvas, size, live);
   }
 
   @override
   void dispose() {
-    _late?.cancel();
     _here?.dispose();
     _took?.dispose();
     _ripple?.dispose();
     _shader?.dispose();
-    _picture?.$1.dispose();
-    _picture?.$2.dispose();
     super.dispose();
   }
 
@@ -476,22 +429,19 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
     final wave = widget.wave;
     var child = widget.child;
     if (wave) {
-      child = RepaintBoundary(key: _boundary, child: child);
       final shader = scope.motion.carries && Wave.ready && !StyleSheet.solid
           ? _shader ??= Wave.shader()
           : null;
+      _inks = WaveInks.of(scope.theme, solid: false);
+      _ground = scope.theme.m.panel;
       child = CustomPaint(
-        foregroundPainter: shader == null
-            ? null
-            : DropWavePainter(
-                shader: shader,
-                wave: _wave,
-                picture: () => _picture,
-                warm: _warmOnce,
-                inks: WaveInks.of(scope.theme, solid: false),
-                repaint: _ripple,
-              ),
-        child: child,
+        foregroundPainter:
+            shader == null ? null : WaveWarm(shader, once: _warmOnce),
+        child: WaveSampler(
+          draw: shader != null && _landed != null ? _draw : null,
+          run: _ripple,
+          child: child,
+        ),
       );
     }
     final zone = CustomPaint(

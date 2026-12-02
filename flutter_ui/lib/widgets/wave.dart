@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../state/window_backdrop.dart';
+import '../theme/brand.dart';
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart' show LumitTheme;
 import 'controls/base.dart' show ThemeScope;
@@ -46,13 +47,13 @@ class Wave {
   static Future<void> _warm() async {
     final dot = blank;
     final wave = shader()!, band = Wave.band()!;
-    for (var i = 0; i < 55; i++) {
+    for (var i = 0; i < 58; i++) {
       wave.setFloat(i, 1);
     }
     for (var i = 0; i < 18; i++) {
       band.setFloat(i, 1);
     }
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 2; i++) {
       wave.setImageSampler(i, dot);
     }
     final recorder = ui.PictureRecorder();
@@ -83,17 +84,6 @@ class Wave {
 
   static ui.FragmentShader? band() => _band?.fragmentShader();
 
-  static ui.Image grounded(ui.Image was, Color ground) {
-    final recorder = ui.PictureRecorder();
-    Canvas(recorder)
-      ..drawColor(ground, BlendMode.src)
-      ..drawImage(was, Offset.zero, Paint());
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(was.width, was.height);
-    picture.dispose();
-    return image;
-  }
-
   static ui.Image soften(ui.Image was, double ratio) {
     final w = (was.width / 4).ceil(), h = (was.height / 4).ceil();
     final recorder = ui.PictureRecorder();
@@ -122,6 +112,7 @@ class WaveSpec {
   final WaveInks inks;
   final Color dot;
   final double corner;
+  final Color ground;
 
   const WaveSpec({
     required this.from,
@@ -130,6 +121,7 @@ class WaveSpec {
     required this.inks,
     required this.dot,
     this.corner = 0,
+    required this.ground,
   });
 
   static const Duration duration = Duration(milliseconds: 2400);
@@ -180,9 +172,8 @@ void _paintWave(
   List<double> head,
   WaveInks inks, {
   required ui.Image was,
-  required ui.Image soft,
-  ui.Image? now,
-  ui.Image? nowSoft,
+  ui.Image? soft,
+  Color? ground,
   bool solid = false,
 }) {
   var i = 0;
@@ -190,50 +181,50 @@ void _paintWave(
     size.width,
     size.height,
     ...head,
+    ground?.r ?? 0.0,
+    ground?.g ?? 0.0,
+    ground?.b ?? 0.0,
+    ground == null ? 0.0 : 1.0,
     for (final ink in inks.inks) ..._lab(ink),
     ..._lab(inks.ahead, solid ? 0 : 0.3),
     ..._lab(inks.behind, solid ? 0 : -0.55),
+    ..._lab(inks.core),
   ]) {
     shader.setFloat(i++, value);
   }
   shader
     ..setImageSampler(0, was, filterQuality: FilterQuality.low)
-    ..setImageSampler(1, soft, filterQuality: FilterQuality.low)
-    ..setImageSampler(2, now ?? was, filterQuality: FilterQuality.low)
-    ..setImageSampler(3, nowSoft ?? soft, filterQuality: FilterQuality.low);
+    ..setImageSampler(1, soft ?? was, filterQuality: FilterQuality.low);
   canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
 }
+
+ui.Image? _soften(ui.Image live, Size size, double energy, double scale) =>
+    energy <= 0 ? null : Wave.soften(live, live.width / size.width * scale);
 
 void _warmWave(Canvas canvas, Size size, ui.FragmentShader shader) =>
     _paintWave(
       canvas,
       size,
       shader,
-      [for (var i = 0; i < 28; i++) 0, -1e4, -1e4, 0, 0],
+      [for (var i = 0; i < 28; i++) 0],
       WaveInks(List.filled(5, const Color(0x00000000)),
-          const Color(0x00000000), const Color(0x00000000)),
+          const Color(0x00000000), const Color(0x00000000),
+          const Color(0x00000000)),
       was: Wave.blank,
-      soft: Wave.blank,
     );
 
-class WavePainter extends CustomPainter {
+class WavePainter {
   final ui.FragmentShader shader;
-  final ui.Image was, soft;
-  final (ui.Image, ui.Image)? now;
   final WaveSpec spec;
   final Animation<double> run;
 
-  WavePainter({
+  const WavePainter({
     required this.shader,
-    required this.was,
-    required this.soft,
-    this.now,
     required this.spec,
     required this.run,
-  }) : super(repaint: run);
+  });
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas canvas, Size size, ui.Image live) {
     final from = spec.from;
     final touch = spec.touch;
     final half = math.max(1.0, from.width / 2);
@@ -271,6 +262,7 @@ class WavePainter extends CustomPainter {
             : Curves.easeOut.transform(gather));
     final wipe = reach * Curves.easeInOut.transform(_smooth(0.3, 1, v));
 
+    final soft = _soften(live, size, energy, 1);
     _paintWave(
       canvas,
       size,
@@ -282,17 +274,15 @@ class WavePainter extends CustomPainter {
         34, 160, 0.78, 16,
         150, 340, glow, spec.solid ? 1 : 0,
         spec.solid ? 0 : 1, 18, wipe, 260,
-        spec.corner, launched ? 26 : 6, spec.solid ? 0 : 0.7,
-        1 - _smooth(0.62, 0.76, v),
-        from.center.dx, from.center.dy, from.width / 2, from.height / 2,
+        spec.corner, launched ? 26 : 6, spec.solid ? 0 : 0.7, 1,
       ],
       spec.inks,
-      was: was,
+      was: live,
       soft: soft,
-      now: now?.$1,
-      nowSoft: now?.$2,
+      ground: spec.ground,
       solid: spec.solid,
     );
+    soft?.dispose();
 
     if (spec.solid) return;
     final random = math.Random(7);
@@ -322,10 +312,6 @@ class WavePainter extends CustomPainter {
           paint);
     }
   }
-
-  @override
-  bool shouldRepaint(WavePainter old) =>
-      old.was != was || old.now != now || old.spec != spec || old.run != run;
 }
 
 class BandPainter extends CustomPainter {
@@ -372,18 +358,19 @@ class BandPainter extends CustomPainter {
 
 class WaveInks {
   final List<Color> inks;
-  final Color ahead, behind;
+  final Color ahead, behind, core;
 
-  const WaveInks(this.inks, this.ahead, this.behind);
+  const WaveInks(this.inks, this.ahead, this.behind, this.core);
 
   factory WaveInks.of(LumitTheme t, {required bool solid}) {
     final accent = t.accent;
-    if (solid) return WaveInks(List.filled(5, accent), accent, accent);
+    if (solid) return WaveInks(List.filled(5, accent), accent, accent, accent);
     Color label(int i) => t.labelColour(i);
     return WaveInks(
       [accent, label(1), label(3), label(11), label(2)],
       label(7),
       label(3),
+      brandWordmarkPaper,
     );
   }
 }
@@ -400,36 +387,27 @@ class DropWave {
       required this.seconds});
 }
 
-class DropWavePainter extends CustomPainter {
+class DropWavePainter {
   final ui.FragmentShader shader;
-  final DropWave? Function() wave;
-  final (ui.Image, ui.Image)? Function() picture;
-  final bool Function() warm;
+  final DropWave wave;
   final WaveInks inks;
+  final Color ground;
 
-  DropWavePainter({
+  const DropWavePainter({
     required this.shader,
     required this.wave,
-    required this.picture,
-    required this.warm,
     required this.inks,
-    super.repaint,
+    required this.ground,
   });
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = wave();
-    if (w == null) {
-      if (warm()) _warmWave(canvas, size, shader);
-      return;
-    }
-    final pictures = picture();
+  void paint(Canvas canvas, Size size, ui.Image live) {
+    final w = wave;
     final open = w.spread == null;
     final far = w.spread ?? _reach(size, w.origin);
-    final t = w.t;
     final radius = 6 + far * w.eased;
-    final fade = 1 - _smooth(0.22, open ? 0.85 : 0.9, t);
-    final glow = 0.45 * fade * _smooth(0, 0.05, t);
+    final fade = 1 - _smooth(0.22, open ? 0.85 : 0.9, w.t);
+    final energy = fade * _smooth(0, 0.1, w.t);
+    final soft = _soften(live, size, energy, 0.5);
     _paintWave(
       canvas,
       size,
@@ -437,22 +415,162 @@ class DropWavePainter extends CustomPainter {
       [
         w.origin.dx, w.origin.dy, 1, 0,
         0, radius, 1, 1,
-        w.seconds, pictures == null ? 0 : fade * _smooth(0, 0.1, t), 0, 1,
+        w.seconds, energy, 0, 1,
         open ? 16 : 10, open ? 70 : 40, 0.6, 0,
-        open ? 80 : 50, open ? 140 : 80, glow, 0,
+        open ? 80 : 50, open ? 140 : 80, 0.45 * fade * _smooth(0, 0.05, w.t), 0,
         open ? 0.3 * fade : 0, 12, 0, open ? 36 : 24,
         0, (0.2 * radius).clamp(3.0, 28.0), 0, 1,
-        -1e4, -1e4, 0, 0,
       ],
       inks,
-      was: pictures?.$1 ?? Wave.blank,
-      soft: pictures?.$2 ?? Wave.blank,
+      was: live,
+      soft: soft,
+      ground: ground,
     );
+    soft?.dispose();
+  }
+}
+
+class WaveWarm extends CustomPainter {
+  final ui.FragmentShader shader;
+  final bool Function() once;
+
+  const WaveWarm(this.shader, {this.once = _always});
+
+  static bool _always() => true;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (once()) _warmWave(canvas, size, shader);
   }
 
   @override
-  bool shouldRepaint(DropWavePainter old) =>
-      old.shader != shader || old.inks != inks;
+  bool shouldRepaint(WaveWarm old) => old.shader != shader;
+}
+
+typedef WaveDraw = void Function(Canvas canvas, Size size, ui.Image live);
+
+class WaveSampler extends SingleChildRenderObjectWidget {
+  final WaveDraw? draw;
+  final Listenable? run;
+
+  const WaveSampler({super.key, this.draw, this.run, super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderWaveSampler(draw, run, MediaQuery.devicePixelRatioOf(context));
+
+  @override
+  void updateRenderObject(
+          BuildContext context, covariant RenderObject renderObject) =>
+      (renderObject as _RenderWaveSampler)
+        ..draw = draw
+        ..run = run
+        ..ratio = MediaQuery.devicePixelRatioOf(context);
+}
+
+class _RenderWaveSampler extends RenderProxyBox {
+  WaveDraw? _draw;
+  Listenable? _run;
+  double _ratio;
+
+  _RenderWaveSampler(this._draw, this._run, this._ratio);
+
+  set draw(WaveDraw? value) {
+    if (value == _draw) return;
+    final toggled = (value == null) != (_draw == null);
+    _draw = value;
+    if (toggled) {
+      markNeedsCompositingBitsUpdate();
+      markNeedsPaint();
+    } else {
+      markNeedsCompositedLayerUpdate();
+    }
+  }
+
+  set run(Listenable? value) {
+    if (value == _run) return;
+    if (attached) {
+      _run?.removeListener(_tick);
+      value?.addListener(_tick);
+    }
+    _run = value;
+  }
+
+  set ratio(double value) {
+    if (value == _ratio) return;
+    _ratio = value;
+    if (_draw != null) markNeedsCompositedLayerUpdate();
+  }
+
+  void _tick() {
+    if (_draw != null) markNeedsCompositedLayerUpdate();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _run?.addListener(_tick);
+  }
+
+  @override
+  void detach() {
+    _run?.removeListener(_tick);
+    super.detach();
+  }
+
+  @override
+  bool get isRepaintBoundary => _draw != null;
+
+  @override
+  bool get alwaysNeedsCompositing => _draw != null;
+
+  @override
+  OffsetLayer updateCompositedLayer(
+          {required covariant _SampleLayer? oldLayer}) =>
+      (oldLayer ?? _SampleLayer())
+        ..draw = _draw
+        ..size = size
+        ..ratio = _ratio;
+}
+
+class _SampleLayer extends OffsetLayer {
+  WaveDraw? draw;
+  Size size = Size.zero;
+  double ratio = 1;
+  ui.Picture? _drawn;
+
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    final draw = this.draw;
+    if (draw == null || size.isEmpty) return;
+    final inner = ui.SceneBuilder()
+      ..pushTransform(Matrix4.diagonal3Values(ratio, ratio, 1).storage);
+    addChildrenToScene(inner);
+    inner.pop();
+    final scene = inner.build();
+    final live = scene.toImageSync(
+        (size.width * ratio).ceil(), (size.height * ratio).ceil());
+    scene.dispose();
+    final recorder = ui.PictureRecorder();
+    try {
+      draw(Canvas(recorder), size, live);
+    } finally {
+      live.dispose();
+    }
+    _drawn?.dispose();
+    final drawn = _drawn = recorder.endRecording();
+    builder.addPicture(offset, drawn);
+  }
+
+  @override
+  void dispose() {
+    _drawn?.dispose();
+    _drawn = null;
+    super.dispose();
+  }
 }
 
 class WaveHost extends StatefulWidget {
@@ -472,15 +590,11 @@ class WaveHost extends StatefulWidget {
 
 class WaveHostState extends State<WaveHost>
     with SingleTickerProviderStateMixin {
-  final _boundary = GlobalKey();
   late final _run = AnimationController(vsync: this)
     ..addStatusListener((status) {
       if (status == AnimationStatus.completed) _end();
     });
-  ui.Image? _was, _soft;
-  (ui.Image, ui.Image)? _now;
-  ui.FragmentShader? _shader;
-  WaveSpec? _spec;
+  WavePainter? _painter;
   Offset? _touch;
   final _since = Stopwatch()..start();
 
@@ -492,7 +606,7 @@ class WaveHostState extends State<WaveHost>
     super.initState();
     if (!Wave.ready) return;
     _settle = Timer(const Duration(milliseconds: 700), () {
-      if (!mounted || _was != null) return;
+      if (!mounted || _painter != null) return;
       final warm = Wave.shader();
       if (warm == null) return;
       setState(() => _warm = warm);
@@ -505,21 +619,17 @@ class WaveHostState extends State<WaveHost>
 
   Duration? start(Rect from) {
     final scope = context.getInheritedWidgetOfExactType<ThemeScope>();
-    final box = _boundary.currentContext?.findRenderObject();
+    final box = context.findRenderObject();
     if (scope == null ||
         !scope.motion.carries ||
         !Wave.ready ||
         WindowBackdrop.showing ||
-        box is! RenderRepaintBoundary ||
-        box.debugNeedsPaint) {
+        box is! RenderBox ||
+        !box.hasSize) {
       return null;
     }
     final shader = Wave.shader();
     if (shader == null) return null;
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    final picture = box.toImageSync(pixelRatio: ratio);
-    final was = Wave.grounded(picture, widget.ground);
-    picture.dispose();
     _end();
     final t = scope.theme;
     final solid = StyleSheet.solid;
@@ -527,55 +637,32 @@ class WaveHostState extends State<WaveHost>
         box.globalToLocal(from.topLeft), box.globalToLocal(from.bottomRight));
     final touch = _since.elapsedMilliseconds < 5000 ? _touch : null;
     setState(() {
-      _was = was;
-      _soft = Wave.soften(was, ratio);
-      _shader = shader;
-      _spec = WaveSpec(
-        from: at,
-        touch: touch != null && at.inflate(8).contains(touch) ? touch : null,
-        solid: solid,
-        inks: WaveInks.of(t, solid: solid),
-        dot: t.m.knob,
-        corner: widget.corner,
+      _painter = WavePainter(
+        shader: shader,
+        run: _run,
+        spec: WaveSpec(
+          from: at,
+          touch: touch != null && at.inflate(8).contains(touch) ? touch : null,
+          solid: solid,
+          inks: WaveInks.of(t, solid: solid),
+          dot: t.m.knob,
+          corner: widget.corner,
+          ground: widget.ground,
+        ),
       );
     });
     _run
       ..duration = WaveSpec.duration
       ..forward(from: 0);
-    WidgetsBinding.instance.addPostFrameCallback((_) => WidgetsBinding.instance
-        .addPostFrameCallback((_) => unawaited(_take(box, ratio))));
     return WaveSpec.duration * WaveSpec.covered;
   }
 
-  Future<void> _take(RenderRepaintBoundary box, double ratio) async {
-    final was = _was;
-    if (!mounted || was == null || !box.attached || box.debugNeedsPaint) {
-      return;
-    }
-    final picture = await box.toImage(pixelRatio: ratio);
-    if (!mounted || _was != was) {
-      picture.dispose();
-      return;
-    }
-    final now = Wave.grounded(picture, widget.ground);
-    picture.dispose();
-    setState(() => _now = (now, Wave.soften(now, ratio)));
-  }
-
   void _end() {
-    final (was, soft, now, shader) = (_was, _soft, _now, _shader);
-    if (was == null) return;
-    setState(() {
-      _was = _soft = _shader = _spec = null;
-      _now = null;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      was.dispose();
-      soft?.dispose();
-      now?.$1.dispose();
-      now?.$2.dispose();
-      shader?.dispose();
-    });
+    final painter = _painter;
+    if (painter == null) return;
+    setState(() => _painter = null);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => painter.shader.dispose());
   }
 
   @override
@@ -583,17 +670,13 @@ class WaveHostState extends State<WaveHost>
     _settle?.cancel();
     _run.dispose();
     _warm?.dispose();
-    _was?.dispose();
-    _soft?.dispose();
-    _now?.$1.dispose();
-    _now?.$2.dispose();
-    _shader?.dispose();
+    _painter?.shader.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final spec = _spec;
+    final painter = _painter;
     return Stack(
       children: [
         Listener(
@@ -602,7 +685,11 @@ class WaveHostState extends State<WaveHost>
             _touch = event.localPosition;
             _since.reset();
           },
-          child: RepaintBoundary(key: _boundary, child: widget.child),
+          child: WaveSampler(
+            draw: painter?.paint,
+            run: _run,
+            child: widget.child,
+          ),
         ),
         if (_warm case final warm?
             when !WindowBackdrop.showing &&
@@ -614,43 +701,20 @@ class WaveHostState extends State<WaveHost>
           Positioned.fill(
             child: IgnorePointer(
               child: RepaintBoundary(
-                child: CustomPaint(painter: _WarmPainter(warm)),
+                child: CustomPaint(painter: WaveWarm(warm)),
               ),
             ),
           ),
-        if (spec != null)
+        if (painter != null)
           Positioned.fill(
             child: AnimatedBuilder(
               animation: _run,
-              builder: (context, wave) => AbsorbPointer(
-                  absorbing: _run.value < WaveSpec.covered, child: wave),
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: WavePainter(
-                    shader: _shader!,
-                    was: _was!,
-                    soft: _soft!,
-                    now: _now,
-                    spec: spec,
-                    run: _run,
-                  ),
-                ),
-              ),
+              builder: (context, _) => AbsorbPointer(
+                  absorbing: _run.value < WaveSpec.covered,
+                  child: const SizedBox.expand()),
             ),
           ),
       ],
     );
   }
-}
-
-class _WarmPainter extends CustomPainter {
-  final ui.FragmentShader shader;
-
-  const _WarmPainter(this.shader);
-
-  @override
-  void paint(Canvas canvas, Size size) => _warmWave(canvas, size, shader);
-
-  @override
-  bool shouldRepaint(_WarmPainter old) => old.shader != shader;
 }
