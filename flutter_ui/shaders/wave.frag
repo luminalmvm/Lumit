@@ -115,7 +115,7 @@ void main() {
   was = mix(was, texture(uSoft, at / uSize), smoothstep(0.0, 1.0, haze));
 
   float cover = mix(1.0, smoothstep(-48.0, 48.0, d), launched);
-  cover *= 1.0 - drop;
+  cover = mix(cover, clamp(length(swollen) * 2.0, 0.0, 1.0), drop);
   vec4 colour = was * cover;
 
   float glow = uBand.z;

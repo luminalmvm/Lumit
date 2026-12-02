@@ -63,6 +63,17 @@ class Wave {
 
   static ui.FragmentShader? band() => _band?.fragmentShader();
 
+  static ui.Image grounded(ui.Image was, Color ground) {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder)
+      ..drawColor(ground, BlendMode.src)
+      ..drawImage(was, Offset.zero, Paint());
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(was.width, was.height);
+    picture.dispose();
+    return image;
+  }
+
   static ui.Image soften(ui.Image was, double ratio) {
     final w = (was.width / 4).ceil(), h = (was.height / 4).ceil();
     final recorder = ui.PictureRecorder();
@@ -309,10 +320,11 @@ class WaveInks {
 
 class WaveRing {
   final Offset origin;
-  final double radius, glow, rim, seconds;
+  final double radius, energy, glow, rim, seconds;
 
   const WaveRing(this.origin,
       {required this.radius,
+      this.energy = 0,
       required this.glow,
       required this.rim,
       required this.seconds});
@@ -324,16 +336,37 @@ class WaveRing {
           glow: 0.22 * shown * _smooth(0, 0.2, p) * (1 - p),
           rim: 0.24 * shown,
           seconds: seconds);
+
+  factory WaveRing.landing(
+      Offset origin, Size size, double t, double eased, double seconds) {
+    var reach = 0.0;
+    for (final corner in [
+      Offset.zero,
+      Offset(size.width, 0),
+      Offset(0, size.height),
+      Offset(size.width, size.height),
+    ]) {
+      reach = math.max(reach, (corner - origin).distance);
+    }
+    return WaveRing(origin,
+        radius: 4 + (reach + 60) * eased,
+        energy: 1 - _smooth(0.45, 1, t),
+        glow: 0.13 * (1 - _smooth(0.3, 1, t)),
+        rim: 0.14 * (1 - _smooth(0.2, 1, t)),
+        seconds: seconds);
+  }
 }
 
 class RingPainter extends CustomPainter {
   final ui.FragmentShader shader;
   final WaveRing? Function(Size size) ring;
+  final ui.Image? Function() picture;
   final WaveInks inks;
 
   RingPainter({
     required this.shader,
     required this.ring,
+    required this.picture,
     required this.inks,
     super.repaint,
   });
@@ -341,7 +374,8 @@ class RingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final r = ring(size);
-    if (r == null || (r.glow <= 0 && r.rim <= 0)) return;
+    if (r == null || (r.glow <= 0 && r.rim <= 0 && r.energy <= 0)) return;
+    final was = picture();
     var i = 0;
     for (final value in [
       size.width,
@@ -355,7 +389,7 @@ class RingPainter extends CustomPainter {
       1.0,
       1.0,
       r.seconds,
-      0.0,
+      was == null ? 0.0 : r.energy,
       0.0,
       1.0,
       4.0,
@@ -376,7 +410,7 @@ class RingPainter extends CustomPainter {
     ]) {
       shader.setFloat(i++, value);
     }
-    final image = Wave.blank;
+    final image = was ?? Wave.blank;
     shader
       ..setImageSampler(0, image, filterQuality: FilterQuality.low)
       ..setImageSampler(1, image, filterQuality: FilterQuality.low);
