@@ -230,6 +230,61 @@ List<CutTrack> cutTimelineTracks(List<BridgeLayerEntry> layers,
 bool cutSameSide(CutTrack from, CutTrack to) =>
     from.below == to.below && from.bus == to.bus;
 
+/// Row displacement is counted among tracks of the grabbed kind. Plain
+/// layers and audio tracks interleaved with video do not consume a step.
+class CutMoveRows {
+  final List<CutTrack> tracks;
+  final _lanes = <CutTrackKind, List<int>>{};
+  final _position = <int, int>{};
+
+  CutMoveRows(this.tracks) {
+    for (var i = 0; i < tracks.length; i++) {
+      if (!tracks[i].takesClips) continue;
+      final rows = _lanes[tracks[i].kind] ??= [];
+      _position[i] = rows.length;
+      rows.add(i);
+    }
+  }
+
+  int? moved(int from, int to, int row) {
+    final kind = tracks[from].kind;
+    if (tracks[to].kind != kind) return row == from ? to : row;
+    if (tracks[row].kind != kind) return row;
+    final lanes = _lanes[kind]!;
+    final at = _position[row]! + _position[to]! - _position[from]!;
+    return at < 0 || at >= lanes.length ? null : lanes[at];
+  }
+
+  int target(int from, int over, Set<int> rows, {required bool pictureOnGrabbedRow}) {
+    final step = (over - from).sign;
+    for (var to = over; to != from; to -= step) {
+      if (!tracks[to].takesClips || (tracks[to].sound && pictureOnGrabbedRow)) continue;
+      if (rows.every((row) {
+        final dest = moved(from, to, row);
+        return dest != null && !tracks[dest].entry.info.switches.locked;
+      })) {
+        return to;
+      }
+    }
+    return from;
+  }
+}
+
+/// Sound nudges are committed as integral 48 kHz ticks. Round towards
+/// the legal side of zero when the very first placement is between ticks.
+(int, double) cutBoundMove(int whole, double sub, double earliest, double fps,
+    {bool fractional = false}) {
+  final limit = -earliest;
+  if (!fractional && sub == 0) return (max(whole, limit.ceil()), 0);
+  final ticksPerFrame = 48000 / fps;
+  if (whole + (sub * ticksPerFrame).round() / ticksPerFrame >= limit) {
+    return (whole, sub);
+  }
+  final frame = limit.floor();
+  final ticks = ((limit - frame) * ticksPerFrame).ceil();
+  return (frame, ticks / ticksPerFrame);
+}
+
 /// The project clips were last copied in, which is as far as a paste of them
 /// reaches.
 Object? cutClipsCopiedIn;

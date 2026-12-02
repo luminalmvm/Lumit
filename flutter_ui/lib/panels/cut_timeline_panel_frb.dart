@@ -239,6 +239,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// which track each clip stands on so a selection across tracks resolves
   /// without a walk.
   List<CutTrack> _tracks = const [];
+  late CutMoveRows _moveRows = CutMoveRows(_tracks);
   Map<String, int> _trackOfClip = const {};
   int? _tracksRevision;
   CompositionReference? _tracksComp;
@@ -1476,6 +1477,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _anyOrder = anyOrder;
     _tracks = cutTimelineTracks(model.layers,
         hasAudio: _hasAudio, anyOrder: anyOrder);
+    _moveRows = CutMoveRows(_tracks);
     final of = <String, int>{};
     final byLink = <String, Set<String>>{};
     for (var i = 0; i < _tracks.length; i++) {
@@ -2156,6 +2158,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       // press on a clip not yet picked makes it and its mates the
       // selection, and one on a picked clip keeps the set so the whole of
       // it can be dragged.
+      _lastPressed = id;
       final these = _withMates(id);
       final range = keys.isShiftPressed && !keys.isControlPressed
           ? _rangeTo(id)
@@ -2326,6 +2329,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
   void _clearDrag() {
+    _boundsKey = null;
     _press = null;
     _drag.value = null;
     _caught.value = null;
@@ -2405,7 +2409,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           ui == null ||
           comp == null ||
           clip == null ||
-          ui.playing.value) {
+          (ui.playing.value || ui.viewerSuspended.value)) {
         return;
       }
       if (row == null || row >= _tracks.length) return;
@@ -2745,6 +2749,27 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     setState(() => _selected = additive ? {..._selected, ...hits} : hits);
   }
 
+  Object? _boundsKey;
+  late ({double earliest, Set<int> rows, bool picture}) _bounds;
+
+  void _readDragBounds(Object key, Set<String> ids, int grabbedRow) {
+    if (_boundsKey == key) return;
+    final rows = <int>{};
+    var earliest = double.infinity, picture = false;
+    for (final id in ids) {
+      final row = _trackOfClip[id];
+      if (row == null) continue;
+      final track = _tracks[row], clip = track.clip(id);
+      if (clip == null) continue;
+      rows.add(row);
+      // startExact already includes the sequence layer's compositing offset.
+      earliest = min(earliest, clip.startExact);
+      if (row == grabbedRow && !_heard(track, clip)) picture = true;
+    }
+    _bounds = (earliest: earliest.isFinite ? earliest : 0, rows: rows, picture: picture);
+    _boundsKey = key;
+  }
+
   /// What the drag has done so far: the travel in whole frames with the
   /// magnet applied, taken afresh from the raw pixels every time so an edge
   /// caught on a target can still be pulled off it, the tracks crossed, and
@@ -2846,12 +2871,25 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     var whole = shift;
     var sub = 0.0;
     final plainMove = move && tool == CutTool.select;
+    var freeAudio = false;
     if (plainMove && track != null && track.sound && _soundAlone(clips)) {
-      if (!_quantise && snapped.caught == null) {
+      freeAudio = !_quantise;
+      if (freeAudio && snapped.caught == null) {
         whole = rawFrames.floor();
         sub = rawFrames - whole;
       } else if (_quantise) {
         sub = -(clip.startExact - clip.startFrame.toInt());
+      }
+    }
+    if (held.track != null && tool != CutTool.slip) {
+      _readDragBounds((_tracks, _selected, id, tool, held.grab, _linked),
+          clips, held.track!);
+      if (move || (held.grab == BarGrab.trimIn && tool == CutTool.select)) {
+        (whole, sub) = cutBoundMove(whole, sub, _bounds.earliest,
+            _ui!.model.heldFps, fractional: freeAudio);
+        if (whole != snapped.delta || (sub != 0 && snapped.caught != null)) {
+          _caught.value = null;
+        }
       }
     }
     int? moveRipple;
@@ -2867,10 +2905,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     var trackShift = 0;
     if (move && tool != CutTool.slide && held.track != null) {
       final over = cutTrackAt(_tracks, held.at.dy, _tops);
-      // A layer's own sound row takes no clips, so over it they stay on
-      // their own track, as they do below the last row.
-      trackShift =
-          over == null || !_tracks[over].takesClips ? 0 : over - held.track!;
+      // The preview and commit both use the nearest valid destination.
+      final from = held.track!;
+      final target = over ?? from;
+      trackShift = _moveRows.target(from, target, _bounds.rows,
+          pictureOnGrabbedRow: _bounds.picture) - from;
     }
     // A slide's neighbours trim and extend to stay against each sliding
     // clip: the one ending where it starts by its end, the one starting
@@ -2882,10 +2921,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         final c = at == null ? null : _tracks[at].clip(each);
         if (c == null) continue;
         if (_clipBefore(_tracks[at!], c) case final before?) {
-          others[before.id.toString()] = (0, shift);
+          others[before.id.toString()] = (0, whole);
         }
         if (cutClipAfter(_tracks[at], c) case final after?) {
-          others[after.id.toString()] = (shift, 0);
+          others[after.id.toString()] = (whole, 0);
         }
       }
     }
@@ -5141,6 +5180,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       track: _tracks[i],
                                       index: i,
                                       tracks: _tracks,
+                                      moveRows: _moveRows,
                                       axis: axis,
                                       fps: fps,
                                       hScroll: _hLane,

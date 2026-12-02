@@ -78,6 +78,7 @@ class CutTrackPainter extends CustomPainter {
   /// draw the travelling clips on the track they will land on.
   final int index;
   final List<CutTrack> tracks;
+  final CutMoveRows moveRows;
   final TimelineAxis axis;
   final double fps;
 
@@ -130,6 +131,7 @@ class CutTrackPainter extends CustomPainter {
     required this.track,
     required this.index,
     required this.tracks,
+    required this.moveRows,
     required this.axis,
     required this.fps,
     required this.hScroll,
@@ -191,13 +193,12 @@ class CutTrackPainter extends CustomPainter {
         held.grab == BarGrab.move &&
         held.tool != CutTool.slide &&
         held.track != null;
-    final kinds = {CutTrackKind.picture, CutTrackKind.sound};
-    final crossing = moving && tracks[held.track!].kind == track.kind;
-    final across = moving &&
-        !crossing &&
-        index - held.trackShift == held.track &&
-        kinds.contains(track.kind) &&
-        kinds.contains(tracks[held.track!].kind);
+    final origin = held?.track ?? index;
+    final target = moving ? origin + held.trackShift : origin;
+    final crossing = moving && moveRows.moved(origin, target, index) != index;
+    final incoming = !moving ? null : tracks[origin].kind == tracks[target].kind
+        ? (crossing ? moveRows.moved(target, origin, index) : null)
+        : (index == target ? origin : null);
     final mark = hover.value;
     if (track.clips.isEmpty) {
       _plainBar(canvas, size, held, locked);
@@ -353,10 +354,8 @@ class CutTrackPainter extends CustomPainter {
       }
       _fades(canvas, size, lo, hi, spans, held, mark);
     }
-    if (!crossing && !across) return;
-    final source = index - held.trackShift;
-    if (source < 0 || source >= tracks.length) return;
-    final other = tracks[source];
+    if (incoming == null || held == null) return;
+    final other = tracks[incoming];
     final (lo, hi) = other.window(from, to);
     for (var i = lo; i < hi; i++) {
       final clip = other.clips[i];
