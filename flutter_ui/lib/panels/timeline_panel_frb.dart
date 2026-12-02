@@ -5492,6 +5492,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   ),
                 ],
               ),
+              Positioned(
+                key: const ValueKey<String>('tl-heading-rule'),
+                top: t.density.navigatorBand + t.density.ruler - 1,
+                left: 0,
+                right: 0,
+                height: 1,
+                child: IgnorePointer(child: ColoredBox(color: t.m.line)),
+              ),
               // The row seams, over the columns *and* the
               // gutter so they meet the lane area's;
               // phased by the scroll so they travel with the
