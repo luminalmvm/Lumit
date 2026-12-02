@@ -142,6 +142,41 @@ void main() {
           reason: 'a drag lands on where the playhead is, not where it was');
     });
 
+    test('indexed Cut snapping preserves ties, exclusions and live scrubbing', () {
+      final a = rowWithAClip(), b = rowWithAClip();
+      final moving = a.info.clips.single.id.toString();
+      final playhead = ValueNotifier<int>(90);
+      addTearDown(playhead.dispose);
+      final indexed = snapTargetsOf(
+        layers: [a, b],
+        compMarkers: const [],
+        keyRows: const [(rowId: 'keys', frames: [89.6, 90.4, 149.5])],
+        playheadFrame: 90,
+        playhead: playhead,
+        fps: 60,
+        cutTargets: true,
+      );
+      for (final head in [90, 150, 500]) {
+        playhead.value = head;
+        final linear = indexed.toList();
+        for (final scale in [0.05, 2.0, 40.0]) {
+          final indexedLatch = PlayheadSnap()..begin(80);
+          final linearLatch = PlayheadSnap()..begin(80);
+          for (final at in [89.6, 90.0, 90.25, 91.0, 152.5, 150.0, 149.0]) {
+            SnapResult snap(List<SnapTarget> targets) => snapFrame(
+              frame: at, targets: targets, perFrame: scale, magnet: true,
+              exclude: (t) => t.clipId == moving,
+            );
+            SnapTarget? scrub(PlayheadSnap latch, List<SnapTarget> targets) =>
+                latch.update(frame: at, targets: targets, perFrame: scale,
+                    enabled: true, lastFrame: 1000);
+            expect(snap(indexed), snap(linear));
+            expect(scrub(indexedLatch, indexed), scrub(linearLatch, linear));
+          }
+        }
+      }
+    });
+
     test('are the frames the clips are drawn at, offset and all', () {
       final row = rowWithAClip();
       final targets = snapTargetsOf(

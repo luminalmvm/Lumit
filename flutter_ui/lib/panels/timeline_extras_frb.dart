@@ -1924,7 +1924,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
   int _snapped(double frame, {required bool Function(SnapTarget) except}) {
     final result = snapFrame(
       frame: frame,
-      targets: widget.snapTargets.where((s) => !except(s)),
+      targets: widget.snapTargets,
+      exclude: except,
       perFrame: widget.axis.perFrame,
       magnet: widget.magnet &&
           !snapSuspended(

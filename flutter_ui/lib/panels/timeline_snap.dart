@@ -103,13 +103,15 @@ SnapResult snapFrame({
   required double perFrame,
   required bool magnet,
   double slopPx = snapSlopPixels,
+  bool Function(SnapTarget)? exclude,
 }) {
   if (!magnet) return (frame: frame, caught: null);
   if (perFrame <= 0) return (frame: frame.roundToDouble(), caught: null);
 
   SnapTarget? best;
   var bestPx = slopPx;
-  for (final target in targets) {
+  for (final target in _near(targets, frame, slopPx / perFrame)) {
+    if (exclude?.call(target) ?? false) continue;
     final px = ((target.frame - frame) * perFrame).abs();
     // Strictly nearer, so the first of two equally close targets keeps it and
     // the answer does not depend on the order a caller happened to gather them.
@@ -148,13 +150,14 @@ SnapResult snapFrame({
   var best = rawFrames.round();
   var bestPx = double.infinity;
   SnapTarget? caught;
-  final stationary = movingClipIds.isEmpty
-      ? targets
-      : targets.where((target) => !movingClipIds.contains(target.clipId));
+  final exclude = movingClipIds.isEmpty
+      ? null
+      : (SnapTarget target) => movingClipIds.contains(target.clipId);
   for (final source in sources) {
     final on = snapFrame(
       frame: source + rawFrames,
-      targets: stationary,
+      targets: targets,
+      exclude: exclude,
       perFrame: perFrame,
       magnet: true,
     ).caught;
@@ -212,7 +215,9 @@ class PlayheadSnap {
 
     if (direction == 0) return null;
     var nearest = double.infinity;
-    for (final target in targets) {
+    // Latching tests rounded frame positions below. Include both sides
+    // of a half-frame boundary when querying the raw marker positions.
+    for (final target in _near(targets, frame, snapSlopPixels / perFrame + 0.5)) {
       if (target.kind == SnapKind.playhead) continue;
       final at = target.frame.round();
       if (at < 0 || at > lastFrame) continue;
@@ -324,7 +329,8 @@ List<SnapTarget> snapTargetsOf({
       if (seen.add(frame)) out.add(SnapTarget(frame, SnapKind.keyframe));
     }
   }
-  return playhead == null ? out : _LivePlayheadTargets(out, playhead);
+  final targets = playhead == null ? out : _LivePlayheadTargets(out, playhead);
+  return cutTargets ? _IndexedCutTargets(targets) : targets;
 }
 
 /// A gathered target list whose playhead entry is read when it is asked for.
@@ -348,6 +354,74 @@ class _LivePlayheadTargets extends ListBase<SnapTarget> {
       ? SnapTarget(_playhead.value.toDouble(), SnapKind.playhead)
       : _built[index];
 
+  @override
+  void operator []=(int index, SnapTarget value) =>
+      throw UnsupportedError('snap targets are read-only');
+}
+
+
+Iterable<SnapTarget> _near(Iterable<SnapTarget> targets, double frame, double radius) =>
+    targets is _IndexedCutTargets ? targets.near(frame, radius) : targets;
+
+/// Keep the public list in gather order, including the live playhead first.
+/// Only the static entries are indexed. Equal distances keep their original
+/// priority, including both owners of a shared edit point.
+class _IndexedCutTargets extends ListBase<SnapTarget> {
+  final List<SnapTarget> targets;
+  final List<int> byFrame;
+
+  _IndexedCutTargets(this.targets)
+      : byFrame = List.generate(targets.length - 1, (i) => i + 1)
+          ..sort((a, b) => targets[a].frame.compareTo(targets[b].frame));
+
+  int _bound(double frame, {required bool after}) {
+    var lo = 0, hi = byFrame.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      final at = targets[byFrame[mid]].frame;
+      if (at < frame || (after && at == frame)) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  Iterable<SnapTarget> near(double frame, double radius) sync* {
+    yield targets.first;
+    final lo = _bound(frame - radius, after: false);
+    final hi = _bound(frame + radius, after: true);
+    if (hi <= lo) return;
+    if (hi == lo + 1) {
+      yield targets[byFrame[lo]];
+      return;
+    }
+    final inOrder = byFrame.sublist(lo, hi)..sort();
+    for (final i in inOrder) {
+      yield targets[i];
+    }
+  }
+
+  @override
+  bool contains(Object? element) {
+    if (element is! SnapTarget) return false;
+    if (element == targets.first) return true;
+    final start = _bound(element.frame, after: false);
+    for (var i = start; i < byFrame.length; i++) {
+      final target = targets[byFrame[i]];
+      if (target.frame != element.frame) break;
+      if (target == element) return true;
+    }
+    return false;
+  }
+
+  @override
+  int get length => targets.length;
+  @override
+  set length(int _) => throw UnsupportedError('snap targets are read-only');
+  @override
+  SnapTarget operator [](int index) => targets[index];
   @override
   void operator []=(int index, SnapTarget value) =>
       throw UnsupportedError('snap targets are read-only');

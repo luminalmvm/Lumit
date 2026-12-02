@@ -53,6 +53,8 @@ class CutTrack {
   /// found by two binary searches rather than a walk.
   final List<BridgeClip> clips;
   final List<int> _reach;
+  late final bool hasRetime = clips.any((c) => c.retimed);
+  late final _clipsById = {for (final clip in clips) clip.id.toString(): clip};
 
   CutTrack._(this.entry, this.id, this.kind, this.clips)
       : _reach = List<int>.filled(clips.length, 0) {
@@ -107,12 +109,7 @@ class CutTrack {
     return first < lo ? (first, lo) : (0, 0);
   }
 
-  BridgeClip? clip(String id) {
-    for (final clip in clips) {
-      if (clip.id.toString() == id) return clip;
-    }
-    return null;
-  }
+  BridgeClip? clip(String id) => _clipsById[id];
 }
 
 /// Every track the panel draws: the picture and plain rows in stack order,

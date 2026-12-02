@@ -349,6 +349,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       ValueNotifier(null);
 
   List<SnapTarget> _snapTargets = const [];
+  (List<CutTrack>, List<BridgeMarker>, double, ValueNotifier<int>)? _snapInputs;
 
   Listenable? _cacheRevision;
   LumitUiState? _ui;
@@ -3936,14 +3937,20 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     _tops = cutTrackTops(heights);
 
-    _snapTargets = snapTargetsOf(
-      cutTargets: true,
-      layers: [for (final track in _tracks) track.entry],
-      compMarkers: markersOf(comp),
-      keyRows: const [],
-      playheadFrame: ui.playheadFrame.value,
-      fps: fps,
-    );
+    final markers = markersOf(comp);
+    final inputs = (_tracks, markers, fps, ui.playheadFrame);
+    if (_snapInputs != inputs) {
+      _snapInputs = inputs;
+      _snapTargets = snapTargetsOf(
+        cutTargets: true,
+        layers: [for (final track in _tracks) track.entry],
+        compMarkers: markers,
+        keyRows: const [],
+        playheadFrame: ui.playheadFrame.value,
+        playhead: ui.playheadFrame,
+        fps: fps,
+      );
+    }
     _queueRefresh();
 
     return Column(
@@ -4973,6 +4980,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     ]);
     final divider = _tops[cutPictureCount(_tracks)];
     final blendNames = _blendLabels;
+    final explicitSpeedRows = {for (final id in _speedShown) _trackOfClip[id]};
+
     final lanes = RazorOverlay(
       active: razor,
       snapX: (x) => axis.xOf(_razorFrameAt(x)),
@@ -5265,6 +5274,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               for (var i = 0; i < _tracks.length; i++)
                                 if (_tracks[i].kind == CutTrackKind.picture &&
                                     _tracks[i].clips.isNotEmpty &&
+                                    (_speedLines || _tracks[i].hasRetime || explicitSpeedRows.contains(i)) &&
                                     _toolOf(ui) == CutTool.select)
                                   Positioned(
                                     key: ValueKey<String>(
