@@ -1062,7 +1062,6 @@ class LumitState extends ChangeNotifier {
       return;
     }
     final opened = outcome.project;
-    // Deliberately still `opening`: the document is in, the picture is not.
     _adopt(opened);
     UsageData.took('open', clock.elapsed);
     // A guest's own copy, closed while its host was away, opens still a guest
@@ -1097,6 +1096,9 @@ class LumitState extends ChangeNotifier {
         return;
       }
     }
+    // On a file launch the timeline and its session are now live. The Viewer
+    // has its own progress indicator while the first frame is rendering.
+    if (launch) previewReady();
     _tellOpened(opened, path);
   }
 
@@ -1111,7 +1113,11 @@ class LumitState extends ChangeNotifier {
       }
     }
 
-    opening.addListener(check);
+    if (opening.value) {
+      opening.addListener(check);
+    } else {
+      check();
+    }
   }
 
   /// Import an After Effects project and make it the open one (docs/11) —

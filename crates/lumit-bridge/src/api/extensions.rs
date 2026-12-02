@@ -244,7 +244,7 @@ pub(crate) fn scan_options(
     prefs: &lumit_project::plugins::PluginPrefs,
 ) -> lumit_ofx::discover::ScanOptions {
     lumit_ofx::gpu::set_enabled(!prefs.plugins_on_cpu);
-    lumit_ofx::gpu::set_adapter(lumit_gpu::adapter_summary());
+    lumit_ofx::gpu::set_adapter(lumit_gpu::preferred_card_name().as_deref());
     // The bundles that held nothing this host can drive, so the next start
     // does not start a broker for each of them again.
     if let Some(dir) = lumit_project::cache_dir() {

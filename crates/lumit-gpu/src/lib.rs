@@ -620,6 +620,29 @@ fn engine_instance() -> wgpu::Instance {
 #[cfg(not(target_arch = "wasm32"))]
 #[must_use]
 pub fn hardware_adapter_ready() -> bool {
+    preferred_adapter().is_some_and(|adapter| {
+        !matches!(
+            adapter.get_info().device_type,
+            wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
+        )
+    })
+}
+
+/// Name used when asking plugins to describe their GPU support, including
+/// during startup before the first document has a render device.
+#[must_use]
+pub fn preferred_card_name() -> Option<String> {
+    if let Some(name) = card::name() {
+        return Some(name.to_owned());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    return preferred_adapter().map(|adapter| adapter.get_info().name);
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn preferred_adapter() -> Option<wgpu::Adapter> {
     let power = wgpu::PowerPreference::from_env();
     pollster::block_on(
         engine_instance().request_adapter(&wgpu::RequestAdapterOptions {
@@ -627,12 +650,6 @@ pub fn hardware_adapter_ready() -> bool {
             ..Default::default()
         }),
     )
-    .is_some_and(|adapter| {
-        !matches!(
-            adapter.get_info().device_type,
-            wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
-        )
-    })
 }
 
 const BATCHES_IN_FLIGHT: usize = 2;
@@ -1312,18 +1329,10 @@ impl GpuContext {
         // gone there is no build left that wants a mixed-backend instance.
         // Pinning also fixes the hybrid iGPU+dGPU case described below.
         //
-        #[cfg(not(target_arch = "wasm32"))]
-        let instance = engine_instance();
         // `WGPU_POWER_PREF=low` puts the engine on the integrated card of a
         // two-card machine, so it can be timed as a laptop without one.
         #[cfg(not(target_arch = "wasm32"))]
-        let power = wgpu::PowerPreference::from_env();
-        #[cfg(not(target_arch = "wasm32"))]
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: power.unwrap_or(wgpu::PowerPreference::HighPerformance),
-            ..Default::default()
-        }))
-        .ok_or(GpuError::NoAdapter)?;
+        let adapter = preferred_adapter().ok_or(GpuError::NoAdapter)?;
         // The browser's, asked for once before anything was drawn
         // ([`prepare_web`]), because the page can't wait for a promise in place.
         #[cfg(target_arch = "wasm32")]

@@ -95,17 +95,14 @@ Future<void> _start(List<String> args) async {
   await ExpressionTextEditingController.initSyntaxHighlighting();
   final state = LumitState();
   warnBeforeLeaving(() => state.unsavedNeedsAsking);
-  // Start with an empty project rather than nothing at all. Every document
-  // command — import, new composition, save — is disabled while there is no
-  // project, so booting without one left the whole File and Composition menu
-  // dead and no way to make it live: the first thing a user does needs
-  // something to do it *to*.
-  state.newProject();
   // macOS says what a double-click or a clicked link asked for in an event,
   // not on the command line. What has come so far joins the arguments.
   args = [...args, ...await takeOpenRequests()];
   final fromArgs = projectPathFromArgs(args) ??
       (probeProjectPath.isEmpty ? null : probeProjectPath);
+  // Only allocate the blank document and its render worker when opening into
+  // an empty editor. A document launch starts the worker for that file.
+  if (fromArgs == null) await state.newProject();
   // An invite link clicked in a browser starts Lumit with the link, and the
   // Shared project window opens on it once there is a window to open it in.
   state.launchInvite = inviteFromArgs(args);
@@ -116,25 +113,29 @@ Future<void> _start(List<String> args) async {
   faultTheme = () => ui.workspace.theme;
   // A double-clicked theme is in use before anything is drawn.
   await openPresetOrTheme(state, ui, args);
-  // Up once the settings are read, so it speaks the person's language.
-  _splash = await BootSplash.open(
-      version: versionFromBootLine(lumitVersion()) ?? '',
-      step: l10n.bootLoadingExtensions,
-      accent: ui.workspace.themedSplash ? ui.workspace.theme.accent : null);
-  // Every plugin is in before anything opens, so a project never draws one as
-  // missing because the scan had not reached it yet.
+  Future<BootSplash?>? showing;
+  final splashTimer = Timer(const Duration(milliseconds: 450), () {
+    showing = BootSplash.open(
+        version: versionFromBootLine(lumitVersion()) ?? '',
+        step: l10n.bootLoadingExtensions,
+        accent: ui.workspace.themedSplash ? ui.workspace.theme.accent : null)
+        .then((splash) => _splash = splash);
+  });
   await _scanPlugins();
+  splashTimer.cancel();
+  await showing;
   _splash?.say(l10n.bootStartingUp, fraction: 1);
-  // A document on the command line opens over the empty project. On failure
-  // openProject posts its notice and the empty project stands — the same
-  // degraded-but-alive behaviour as a failed File → Open.
   for (final argument in args) {
     if (argument.startsWith('--resolve-open=') ||
         argument.startsWith('--resolve-import=')) {
       state.launchResolve = args;
     }
   }
-  if (fromArgs != null) state.openProject(fromArgs, launch: true);
+  if (fromArgs != null) {
+    unawaited(state.openProject(fromArgs, launch: true).whenComplete(() async {
+      if (state.project == null) await state.newProject(ask: false, blank: true);
+    }));
+  }
   // Where a new project's template is, which is the workspace's to say. The
   // project Lumit starts on is a new one too, unless something else was asked
   // for.
