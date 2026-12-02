@@ -30,6 +30,7 @@ import 'package:lumit_flutter/state/files.dart'
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/updates.dart' show versionFromBootLine;
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
+import 'package:lumit_flutter/widgets/wave.dart';
 
 // main.dart is the entry point and nothing else; the shell's parts live beside
 // it and are re-exported here so every existing `main.dart` import still finds
@@ -93,6 +94,7 @@ Future<void> _start(List<String> args) async {
   if (kIsWeb && !await prepareGraphics()) throw l10n.webNoGraphicsCard;
   await ExpressionsMetadata.load();
   await ExpressionTextEditingController.initSyntaxHighlighting();
+  unawaited(Wave.load());
   final state = LumitState();
   warnBeforeLeaving(() => state.unsavedNeedsAsking);
   // Start with an empty project rather than nothing at all. Every document
