@@ -480,7 +480,38 @@ class _ProWindowState extends State<_ProWindow>
                         ),
                       if (!pro) ...[
                         const SizedBox(height: 12),
-                        ..._foot(t, account, config),
+                        if (_waiting)
+                          Stack(
+                            alignment: Alignment.center,
+                            fit: StackFit.passthrough,
+                            children: [
+                              Visibility.maintain(
+                                visible: false,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: _foot(t, account, config),
+                                ),
+                              ),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const SizedBox(
+                                      width: 20, height: 20, child: SyncRing()),
+                                  const SizedBox(width: 10),
+                                  Flexible(
+                                    child: Text(l10n.proWaiting,
+                                        style: t.small.copyWith(
+                                            color: t.textSecondary,
+                                            height: 1.4)),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          )
+                        else
+                          ..._foot(t, account, config),
                       ],
                     ],
                   ),
@@ -529,14 +560,6 @@ class _ProWindowState extends State<_ProWindow>
           ),
         );
 
-    if (_waiting) {
-      return [
-        const Center(
-            child: SizedBox(width: 20, height: 20, child: SyncRing())),
-        const SizedBox(height: 10),
-        note(l10n.proWaiting),
-      ];
-    }
     final preview = config?.preview ?? false;
     final onSale = config?.billing ?? false;
     return [
