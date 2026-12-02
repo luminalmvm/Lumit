@@ -51,6 +51,8 @@ use crate::instance::{ParamSnapshot, Settled};
 use crate::ipc::broker::{Broker, BrokerConfig};
 use crate::schema::schema_of;
 
+mod cache;
+
 /// The frame size the shared-memory ring is built for when a bundle's broker is
 /// spawned at scan time.
 ///
@@ -312,17 +314,32 @@ pub fn scan_reporting(
         (Some(file), Hosting::Broker) => Some((KnownEmpty::load(file), false)),
         _ => None,
     };
+    let catalogue = file
+        .as_ref()
+        .filter(|_| options.hosting == Hosting::Broker)
+        .map(|file| file.with_file_name("ofx-descriptions-v1.bin"));
+    let mut descriptions = catalogue.as_deref().map(cache::Descriptions::load);
     for (index, binary) in binaries.iter().enumerate() {
         bundle(binary, index, binaries.len());
         match options.hosting {
             Hosting::Broker => {
-                scan_through_broker(binary, options, register, &mut outcome, &mut known);
+                scan_through_broker(
+                    binary,
+                    options,
+                    register,
+                    &mut outcome,
+                    &mut known,
+                    descriptions.as_mut(),
+                );
             }
             Hosting::InProcess => scan_in_process(binary, options, register, &mut outcome),
         }
     }
     if let (Some(file), Some((list, true))) = (&file, &known) {
         list.save(file);
+    }
+    if let (Some(file), Some(descriptions)) = (catalogue, descriptions) {
+        descriptions.finish(&file, &binaries);
     }
     renote_paths();
     outcome
@@ -418,6 +435,7 @@ fn scan_through_broker(
     register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
     outcome: &mut ScanOutcome,
     known: &mut Option<(KnownEmpty, bool)>,
+    mut descriptions: Option<&mut cache::Descriptions>,
 ) {
     if known.as_ref().is_some_and(|(list, _)| list.holds(binary)) {
         outcome.skipped.push(skip_line(
@@ -426,20 +444,35 @@ fn scan_through_broker(
         ));
         return;
     }
-    let mut broker = match Broker::spawn(BrokerConfig::new(binary, SCAN_FRAME)) {
+    let config = BrokerConfig::new(binary, SCAN_FRAME);
+    let cached = descriptions.as_ref().and_then(|cache| cache.get(binary));
+    let result = if let Some(entry) = cached {
+        Broker::parked(config).map(|mut broker| {
+            broker.restore_description(
+                entry.plugins.clone(),
+                entry.paths.clone(),
+                entry.refused.clone(),
+            );
+            broker
+        })
+    } else {
+        Broker::spawn(config).and_then(|mut broker| {
+            if !broker.describe()?.is_empty() {
+                if let Some(cache) = descriptions.as_mut() {
+                    cache.note(binary, &broker);
+                }
+            }
+            Ok(broker)
+        })
+    };
+    let broker = match result {
         Ok(broker) => broker,
         Err(error) => {
             outcome.skipped.push(skip_line(binary, &error.to_string()));
             return;
         }
     };
-    let descriptors: Vec<PluginDescriptor> = match broker.describe() {
-        Ok(described) => described.to_vec(),
-        Err(error) => {
-            outcome.skipped.push(skip_line(binary, &error.to_string()));
-            return;
-        }
-    };
+    let descriptors = broker.descriptors().to_vec();
     for refused in broker.refused() {
         outcome.skipped.push(skip_line(binary, refused));
     }

@@ -239,10 +239,18 @@ pub struct Broker {
 impl Broker {
     pub fn spawn(config: BrokerConfig) -> Result<Self, BrokerError> {
         let identifier = fresh_identifier()?;
+        let mut broker = Self::parked(config)?;
+        broker.start(&identifier)?;
+        Ok(broker)
+    }
+
+    /// A catalogue entry needs no child process until its first instance.
+    pub(crate) fn parked(config: BrokerConfig) -> Result<Self, BrokerError> {
+        let identifier = fresh_identifier()?;
         let ring = Ring::create(&ring_path(&identifier), config.frame.0, config.frame.1)?;
 
         let ring_frame = config.frame;
-        let mut broker = Self {
+        Ok(Self {
             config,
             ring,
             ring_frame,
@@ -259,9 +267,18 @@ impl Broker {
             shipments: 0,
             restarts: 0,
             notes: Vec::new(),
-        };
-        broker.start(&identifier)?;
-        Ok(broker)
+        })
+    }
+
+    pub(crate) fn restore_description(
+        &mut self,
+        plugins: Vec<PluginDescriptor>,
+        paths: Vec<Option<GpuApi>>,
+        refused: Vec<String>,
+    ) {
+        self.descriptors = plugins;
+        self.refused = refused;
+        self.note_paths(paths);
     }
 
     fn start(&mut self, identifier: &str) -> Result<(), BrokerError> {
