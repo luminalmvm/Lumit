@@ -2983,18 +2983,16 @@ impl WorkerSender {
 
     /// Err when the worker has stopped.
     pub(crate) fn send(&self, request: WorkerRequest) -> Result<(), WorkerGone> {
-        let lane = match classify_request(&request) {
-            DrainClass::PictureNewestWins(lane) => Some(lane),
-            _ => None,
-        };
-        // Sent first, so a render that sees the turn finds the request queued.
+        // A worker can take the new request as soon as send wakes it. Retire
+        // the old picture first, so this send cannot cancel its own render.
+        if let DrainClass::PictureNewestWins(lane) = classify_request(&request) {
+            self.epochs.lane(lane).bump();
+        }
         self.tx.send(request).map_err(|_| WorkerGone)?;
         #[cfg(target_arch = "wasm32")]
         crate::turns::wake();
+        // An interrupted idle fill can now find the queued request.
         self.epochs.any.bump();
-        if let Some(lane) = lane {
-            self.epochs.lane(lane).bump();
-        }
         Ok(())
     }
 }
@@ -5716,6 +5714,44 @@ mod tests {
     use crate::api::composition::{BridgePlaybackMode, CompositionReference};
     use std::sync::mpsc::channel;
     use uuid::Uuid;
+
+    #[test]
+    fn a_dequeued_seek_survives_its_own_send() {
+        let (tx, rx) = channel();
+        let sender = super::WorkerSender::new(tx);
+        let lane = sender.epochs.lane(1);
+        let mut last = lane.token();
+        let (observed, tokens) = channel();
+        let worker = std::thread::spawn(move || {
+            while rx.recv().is_ok() {
+                if observed.send(lane.token()).is_err() {
+                    break;
+                }
+            }
+        });
+        let comp = CompositionReference::new(Uuid::nil(), Uuid::nil());
+        for frame in 0..4096 {
+            sender
+                .send(super::WorkerRequest::RenderComp(super::RenderCompRequest {
+                    comp: comp.clone(),
+                    frame,
+                    view: 1,
+                    active: true,
+                    prefix: None,
+                    scale: 1.0,
+                    mode: BridgePlaybackMode::EveryFrame,
+                }))
+                .unwrap();
+            assert!(
+                last.cancelled(),
+                "seek {frame} did not supersede its predecessor"
+            );
+            last = tokens.recv().unwrap();
+            assert!(!last.cancelled(), "seek {frame} cancelled itself");
+        }
+        drop(sender);
+        worker.join().unwrap();
+    }
 
     /// **A view puts its own camera on top of the comp it names**
     /// (docs/impl/camera.md §6): one Camera layer at index 0, under the fixed
