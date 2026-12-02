@@ -7,7 +7,7 @@ precision highp float;
 uniform vec2 uSize;
 uniform vec2 uOrigin;
 uniform vec2 uLean;
-uniform vec4 uFront;
+uniform vec3 uFront;
 uniform vec4 uMove;
 uniform vec4 uLens;
 uniform vec4 uBand;
@@ -92,7 +92,6 @@ void main() {
   float energy = uMove.y;
   float pull = uMove.z;
   float launched = uMove.w;
-  float drop = uFront.w;
 
   vec2 raw = p - uOrigin;
   vec2 q = vec2(raw.x * uLean.x + raw.y * uLean.y,
@@ -165,10 +164,7 @@ void main() {
   vec3 ink = screen(lab);
   float grain = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
   ink += (grain - 0.5) / 255.0;
-  colour = mix(colour * (1.0 - band) + vec4(ink, 1.0) * band,
-      mix(colour, vec4(ink, 1.0) * colour.a, 0.5 * band) +
-          vec4(ink * 0.5 * band * (1.0 - colour.rgb), 0.0),
-      drop);
+  colour = colour * (1.0 - band) + vec4(ink, 1.0) * band;
 
   vec2 half_ = uSize * 0.5;
   float corner = min(uShape.x, min(half_.x, half_.y));
@@ -193,8 +189,7 @@ void main() {
       smoothstep(-70.0, 70.0, d2 + 140.0) * (1.0 - solid);
   rimInk = mix(rimInk, vec3(1.0), 0.6 * pulse * hair / max(rim + hair, 0.001));
   rim = clamp(rim + hair, 0.0, 1.0);
-  colour = mix(colour * (1.0 - rim) + vec4(rimInk, 1.0) * rim,
-      colour + vec4(rimInk * rim * (1.0 - colour.rgb), 0.0), drop);
+  colour = colour * (1.0 - rim) + vec4(rimInk, 1.0) * rim;
 
   fragColor = colour;
 }

@@ -12,7 +12,7 @@ import '../theme/theme.dart' show LumitTheme;
 import 'controls/base.dart' show ThemeScope;
 
 class Wave {
-  static ui.FragmentProgram? _program, _band;
+  static ui.FragmentProgram? _program, _band, _ripple;
   static Future<void>? _loading;
 
   static bool get ready => _program != null;
@@ -23,8 +23,9 @@ class Wave {
     try {
       _program = await ui.FragmentProgram.fromAsset('shaders/wave.frag');
       _band = await ui.FragmentProgram.fromAsset('shaders/band.frag');
+      _ripple = await ui.FragmentProgram.fromAsset('shaders/ripple.frag');
     } on Object {
-      _program = _band = null;
+      _program = _band = _ripple = null;
       return;
     }
     try {
@@ -46,25 +47,31 @@ class Wave {
 
   static Future<void> _warm() async {
     final dot = blank;
-    final wave = shader()!, band = Wave.band()!;
-    for (var i = 0; i < 58; i++) {
+    final wave = shader()!, band = Wave.band()!, drop = ripple()!;
+    for (var i = 0; i < 57; i++) {
       wave.setFloat(i, 1);
     }
     for (var i = 0; i < 18; i++) {
       band.setFloat(i, 1);
     }
+    for (var i = 0; i < 10; i++) {
+      drop.setFloat(i, 1);
+    }
     for (var i = 0; i < 2; i++) {
       wave.setImageSampler(i, dot);
     }
+    drop.setImageSampler(0, dot);
     final recorder = ui.PictureRecorder();
     Canvas(recorder)
       ..drawRect(const Rect.fromLTWH(0, 0, 512, 512), Paint()..shader = wave)
-      ..drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..shader = band);
+      ..drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..shader = band)
+      ..drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..shader = drop);
     final picture = recorder.endRecording();
     final drawn = await picture.toImage(512, 512);
     picture.dispose();
     wave.dispose();
     band.dispose();
+    drop.dispose();
     final ratio = ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1;
     final soft = [soften(drawn, ratio), soften(drawn, ratio * 0.5)];
     final again = ui.PictureRecorder();
@@ -83,6 +90,8 @@ class Wave {
   static ui.FragmentShader? shader() => _program?.fragmentShader();
 
   static ui.FragmentShader? band() => _band?.fragmentShader();
+
+  static ui.FragmentShader? ripple() => _ripple?.fragmentShader();
 
   static ui.Image soften(ui.Image was, double ratio) {
     final w = (was.width / 4).ceil(), h = (was.height / 4).ceil();
@@ -198,15 +207,15 @@ void _paintWave(
   canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
 }
 
-ui.Image? _soften(ui.Image live, Size size, double energy, double scale) =>
-    energy <= 0 ? null : Wave.soften(live, live.width / size.width * scale);
+ui.Image? _soften(ui.Image live, Size size, double energy) =>
+    energy <= 0 ? null : Wave.soften(live, live.width / size.width);
 
 void _warmWave(Canvas canvas, Size size, ui.FragmentShader shader) =>
     _paintWave(
       canvas,
       size,
       shader,
-      [for (var i = 0; i < 28; i++) 0],
+      [for (var i = 0; i < 27; i++) 0],
       WaveInks(List.filled(5, const Color(0x00000000)),
           const Color(0x00000000), const Color(0x00000000),
           const Color(0x00000000)),
@@ -262,14 +271,14 @@ class WavePainter {
             : Curves.easeOut.transform(gather));
     final wipe = reach * Curves.easeInOut.transform(_smooth(0.3, 1, v));
 
-    final soft = _soften(live, size, energy, 1);
+    final soft = _soften(live, size, energy);
     _paintWave(
       canvas,
       size,
       shader,
       [
         origin.dx, origin.dy, math.cos(tilt), math.sin(tilt),
-        spine, radius, squash, 0,
+        spine, radius, squash,
         seconds, energy, pull, launched ? 1 : 0,
         34, 160, 0.78, 16,
         150, 340, glow, spec.solid ? 1 : 0,
@@ -372,22 +381,6 @@ class WaveInks {
       brandWordmarkPaper,
     );
   }
-
-  factory WaveInks.drop(LumitTheme t) {
-    final accent = t.accent;
-    return WaveInks(
-      [
-        accent,
-        _turn(accent, 16, 0.06),
-        _turn(accent, -16),
-        _turn(accent, 0, 0.1),
-        _turn(accent, 32, -0.06),
-      ],
-      _turn(accent, 20, 0.12),
-      _turn(accent, -18, -0.12),
-      _turn(accent, 0, 0.16),
-    );
-  }
 }
 
 Color _turn(Color c, double hue, [double light = 0]) {
@@ -399,72 +392,44 @@ Color _turn(Color c, double hue, [double light = 0]) {
       .toColor();
 }
 
-class DropWave {
-  final Offset origin;
-  final double? spread;
-  final double t, eased, seconds;
-
-  const DropWave(this.origin,
-      {this.spread,
-      required this.t,
-      required this.eased,
-      required this.seconds});
-}
-
-class DropWavePainter {
-  final ui.FragmentShader shader;
-  final DropWave wave;
-  final WaveInks inks;
-  final Color ground;
-
-  const DropWavePainter({
-    required this.shader,
-    required this.wave,
-    required this.inks,
-    required this.ground,
-  });
-
-  void paint(Canvas canvas, Size size, ui.Image live) {
-    final w = wave;
-    final open = w.spread == null;
-    final far = w.spread ?? _reach(size, w.origin);
-    final radius = 6 + far * w.eased;
-    final fade = (1 - _smooth(0, 1, w.t)) * _smooth(0, 0.15, w.t);
-    final soft = _soften(live, size, fade, 0.5);
-    _paintWave(
-      canvas,
-      size,
-      shader,
-      [
-        w.origin.dx, w.origin.dy, 1, 0,
-        0, radius, 1, 1,
-        w.seconds, fade, 0, 1,
-        open ? 16 : 10, open ? 70 : 40, 0.6, 0,
-        open ? 80 : 50, open ? 140 : 80, 0.45 * fade, 0,
-        open ? 0.3 * fade : 0, 12, 0, open ? 36 : 24,
-        0, (0.2 * radius).clamp(3.0, 28.0), 0, 1,
-      ],
-      inks,
-      was: live,
-      soft: soft,
-      ground: ground,
-    );
-    soft?.dispose();
+void paintRipple(
+  Canvas canvas,
+  Size size,
+  ui.FragmentShader shader,
+  ui.Image live, {
+  required Offset origin,
+  double? spread,
+  required double t,
+  required double eased,
+  required double seconds,
+}) {
+  final radius = 6 + (spread ?? _reach(size, origin)) * eased;
+  var i = 0;
+  for (final value in [
+    size.width,
+    size.height,
+    origin.dx,
+    origin.dy,
+    radius,
+    seconds,
+    (1 - _smooth(0, 1, t)) * _smooth(0, 0.15, t),
+    (0.2 * radius).clamp(3.0, 28.0),
+    spread == null ? 11.0 : 7.0,
+    spread == null ? 70.0 : 40.0,
+  ]) {
+    shader.setFloat(i++, value);
   }
+  shader.setImageSampler(0, live, filterQuality: FilterQuality.low);
+  canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
 }
 
 class WaveWarm extends CustomPainter {
   final ui.FragmentShader shader;
-  final bool Function() once;
 
-  const WaveWarm(this.shader, {this.once = _always});
-
-  static bool _always() => true;
+  const WaveWarm(this.shader);
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (once()) _warmWave(canvas, size, shader);
-  }
+  void paint(Canvas canvas, Size size) => _warmWave(canvas, size, shader);
 
   @override
   bool shouldRepaint(WaveWarm old) => old.shader != shader;
@@ -475,12 +440,15 @@ typedef WaveDraw = void Function(Canvas canvas, Size size, ui.Image live);
 class WaveSampler extends SingleChildRenderObjectWidget {
   final WaveDraw? draw;
   final Listenable? run;
+  final Rect Function(Size size)? window;
 
-  const WaveSampler({super.key, this.draw, this.run, super.child});
+  const WaveSampler(
+      {super.key, this.draw, this.run, this.window, super.child});
 
   @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderWaveSampler(draw, run, MediaQuery.devicePixelRatioOf(context));
+  RenderObject createRenderObject(BuildContext context) => _RenderWaveSampler(
+      draw, run, MediaQuery.devicePixelRatioOf(context))
+    ..window = window;
 
   @override
   void updateRenderObject(
@@ -488,6 +456,7 @@ class WaveSampler extends SingleChildRenderObjectWidget {
       (renderObject as _RenderWaveSampler)
         ..draw = draw
         ..run = run
+        ..window = window
         ..ratio = MediaQuery.devicePixelRatioOf(context);
 }
 
@@ -495,6 +464,7 @@ class _RenderWaveSampler extends RenderProxyBox {
   WaveDraw? _draw;
   Listenable? _run;
   double _ratio;
+  Rect Function(Size size)? window;
 
   _RenderWaveSampler(this._draw, this._run, this._ratio);
 
@@ -553,12 +523,14 @@ class _RenderWaveSampler extends RenderProxyBox {
       (oldLayer ?? _SampleLayer())
         ..draw = _draw
         ..size = size
+        ..window = window
         ..ratio = _ratio;
 }
 
 class _SampleLayer extends OffsetLayer {
   WaveDraw? draw;
   Size size = Size.zero;
+  Rect Function(Size size)? window;
   double ratio = 1;
   ui.Picture? _drawn;
 
@@ -566,26 +538,38 @@ class _SampleLayer extends OffsetLayer {
   bool get alwaysNeedsAddToScene => true;
 
   @override
+  void markNeedsAddToScene() {}
+
+  @override
   void addToScene(ui.SceneBuilder builder) {
     final draw = this.draw;
-    if (draw == null || size.isEmpty) return;
+    final whole = Offset.zero & size;
+    final seen = window?.call(size) ?? whole;
+    final shown = Rect.fromLTRB(seen.left.floorToDouble(),
+            seen.top.floorToDouble(), seen.right.ceilToDouble(),
+            seen.bottom.ceilToDouble())
+        .intersect(whole);
+    if (draw == null || shown.isEmpty) return;
     final inner = ui.SceneBuilder()
-      ..pushTransform(Matrix4.diagonal3Values(ratio, ratio, 1).storage);
+      ..pushTransform(Matrix4.diagonal3Values(ratio, ratio, 1).storage)
+      ..pushOffset(-shown.left, -shown.top);
     addChildrenToScene(inner);
-    inner.pop();
+    inner
+      ..pop()
+      ..pop();
     final scene = inner.build();
     final live = scene.toImageSync(
-        (size.width * ratio).ceil(), (size.height * ratio).ceil());
+        (shown.width * ratio).ceil(), (shown.height * ratio).ceil());
     scene.dispose();
     final recorder = ui.PictureRecorder();
     try {
-      draw(Canvas(recorder), size, live);
+      draw(Canvas(recorder), shown.size, live);
     } finally {
       live.dispose();
     }
     _drawn?.dispose();
     final drawn = _drawn = recorder.endRecording();
-    builder.addPicture(offset, drawn);
+    builder.addPicture(offset + shown.topLeft, drawn);
   }
 
   @override
