@@ -71,7 +71,6 @@ flutter:
   shaders:
     - shaders/wave.frag
     - shaders/band.frag
-    - shaders/ripple.frag
   assets:
     # The brand's own drawings — the wordmark on the welcome screen.
     # The site's file, copied rather than redrawn (shell/wordmark.dart).

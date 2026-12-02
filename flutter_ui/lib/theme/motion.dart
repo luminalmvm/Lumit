@@ -59,8 +59,6 @@ const Duration _ms220 = Duration(milliseconds: 220);
 const Duration _ms280 = Duration(milliseconds: 280);
 const Duration _ms240 = Duration(milliseconds: 240);
 const Duration _ms320 = Duration(milliseconds: 320);
-const Duration _ms900 = Duration(milliseconds: 900);
-const Duration _ms1000 = Duration(milliseconds: 1000);
 const Duration _ms1600 = Duration(milliseconds: 1600);
 const Duration _ms2000 = Duration(milliseconds: 2000);
 
@@ -166,8 +164,6 @@ class Motion {
 
   final MotionSpec dropZone;
 
-  final MotionSpec ripple;
-
   final MotionSpec reveal;
   final double revealRise;
 
@@ -236,7 +232,6 @@ class Motion {
     required this.lift,
     required this.settle,
     required this.dropZone,
-    required this.ripple,
     required this.reveal,
     required this.revealRise,
     required this.swap,
@@ -316,7 +311,6 @@ class Motion {
         lift: MotionSpec.still,
         settle: MotionSpec.still,
         dropZone: MotionSpec.still,
-        ripple: MotionSpec.still,
         reveal: MotionSpec.still,
         revealRise: 0,
         swap: MotionSpec.still,
@@ -379,7 +373,6 @@ class Motion {
       lift: MotionSpec.still,
       settle: MotionSpec.still,
       dropZone: snap,
-      ripple: MotionSpec.still,
       reveal: MotionSpec.still,
       revealRise: 0,
       swap: snap,
@@ -436,7 +429,6 @@ class Motion {
     lift: MotionSpec(_ms90, Curves.easeOut),
     settle: MotionSpec(_ms150, _land),
     dropZone: MotionSpec(_ms100, _out),
-    ripple: MotionSpec(_ms900, _glide),
     reveal: MotionSpec(_ms120, _out),
     revealRise: 4,
     swap: MotionSpec(_ms150, Curves.easeOut),
@@ -492,7 +484,6 @@ class Motion {
     lift: MotionSpec(_ms110, Curves.easeOut),
     settle: MotionSpec(_ms150, _landSoft),
     dropZone: MotionSpec(_ms130, _out),
-    ripple: MotionSpec(_ms1000, _glide),
     reveal: MotionSpec(_ms150, _out),
     revealRise: 6,
     swap: MotionSpec(_ms150, Curves.easeOut),

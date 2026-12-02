@@ -673,9 +673,7 @@ class LayerArea extends StatelessWidget {
                     // menu, and "here" is the frame under the pointer. Round
                     // the rows rather than behind them, as a layer's own lane
                     // would catch the press first.
-                    child: DropWaveArea(
-                  scroll: hScroll,
-                  child: GestureDetector(
+                    child: GestureDetector(
                   onSecondaryTapUp: (d) => showTimelineMoreMenu(
                     context,
                     comp: comp,
@@ -1208,7 +1206,7 @@ class LayerArea extends StatelessWidget {
                       ),
                     ),
                   ),
-                ))))),
+                )))),
               ],
             ),
             MarkerLinesGround(comp: comp, axis: axis, hScroll: hScroll),

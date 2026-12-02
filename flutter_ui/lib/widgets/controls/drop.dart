@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -7,13 +6,11 @@ import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
 import '../dashed_outline.dart';
-import '../wave.dart';
 import 'base.dart';
 import 'motion.dart';
 
 int _landings = 0;
 int _quiet = -1;
-Offset? _carriedAt;
 
 class LiftDraggable<T extends Object> extends StatelessWidget {
   final T data;
@@ -32,8 +29,6 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
         data: data,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _Carried(child: feedback),
-        onDragStarted: () => _carriedAt = null,
-        onDragUpdate: (details) => _carriedAt = details.globalPosition,
         onDragEnd: (details) => _end(context, details),
         child: child,
       );
@@ -285,8 +280,7 @@ class DropZone extends StatefulWidget {
   final bool lit;
   final double weight;
   final double wash;
-  final bool wave;
-  final double? spread;
+  final bool quiet;
   final Widget? child;
 
   const DropZone({
@@ -294,8 +288,7 @@ class DropZone extends StatefulWidget {
     required this.lit,
     this.weight = 2,
     this.wash = 0,
-    this.wave = false,
-    this.spread,
+    this.quiet = false,
     this.child,
   });
 
@@ -306,23 +299,12 @@ class DropZone extends StatefulWidget {
 class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
   AnimationController? _here;
   AnimationController? _took;
-  AnimationController? _ripple;
-  ui.FragmentShader? _shader;
-  Offset? _landed;
-  Curve _rippleCurve = Curves.linear;
-  Duration _travel = Duration.zero;
   int _seen = 0;
 
   @override
   void initState() {
     super.initState();
     _seen = _landings;
-    if (widget.wave) {
-      _ripple = AnimationController(vsync: this)
-        ..addStatusListener((status) {
-          if (status == AnimationStatus.completed) _stop();
-        });
-    }
   }
 
   @override
@@ -337,9 +319,8 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
       _go(here, motion.dropZone, 1);
     } else if (_landings != _seen && motion.carries) {
       here.value = 0;
-      if (widget.wave) {
+      if (widget.quiet) {
         _quiet = _landings;
-        _land(motion);
       } else {
         (_took ??= AnimationController(vsync: this))
           ..duration = motion.settle.duration * 2
@@ -358,52 +339,17 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
     }
   }
 
-  static const Duration _fade = Duration(milliseconds: 200);
-
-  void _land(Motion motion) {
-    final at = _carriedAt;
-    if (at == null || motion.ripple.isStill) return;
-    if ((_shader ??= Wave.ripple()) == null) return;
-    _landed = at;
-    _rippleCurve = motion.ripple.curve;
-    _travel = motion.ripple.duration * (widget.spread == null ? 1.6 : 1);
-    _ripple
-      ?..duration = _fade
-      ..forward(from: 0);
-  }
-
-  void _stop() {
-    if (_landed != null && mounted) setState(() => _landed = null);
-  }
-
-  void _draw(Canvas canvas, Size size, ui.Image live, Offset at) {
-    final ripple = _ripple, shader = _shader;
-    if (ripple == null || shader == null) return;
-    final ms = ripple.value * _fade.inMicroseconds / 1000;
-    paintRipple(canvas, size, shader, live,
-        origin: at,
-        spread: widget.spread,
-        t: ripple.value,
-        eased: _rippleCurve
-            .transform((ms * 1000 / _travel.inMicroseconds).clamp(0.0, 1.0)),
-        seconds: ms / 1000);
-  }
-
   @override
   void dispose() {
     _here?.dispose();
     _took?.dispose();
-    _ripple?.dispose();
-    _shader?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
-    final wave = widget.wave;
-    final child = widget.child;
-    final zone = CustomPaint(
+    return CustomPaint(
       foregroundPainter: _ZonePainter(
         here: _here,
         took: _took,
@@ -413,60 +359,7 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
         wash: widget.wash,
         arrive: scope.motion.carries ? scope.motion.settle.curve : null,
       ),
-      child: wave && child != null
-          ? _Ripple(zone: this, landed: _landed, child: child)
-          : child,
-    );
-    return wave ? RepaintBoundary(child: zone) : zone;
-  }
-}
-
-class _Ripple extends InheritedWidget {
-  final _DropZoneState zone;
-  final Offset? landed;
-
-  const _Ripple({required this.zone, required this.landed, required super.child});
-
-  @override
-  bool updateShouldNotify(_Ripple old) =>
-      old.landed != landed || old.zone != zone;
-}
-
-class DropWaveArea extends StatelessWidget {
-  final ScrollController? scroll;
-  final Widget child;
-
-  const DropWaveArea({super.key, this.scroll, required this.child});
-
-  Rect _seen(Size size) {
-    final scroll = this.scroll;
-    if (scroll == null || !scroll.hasClients) return Offset.zero & size;
-    final at = scroll.position;
-    return Rect.fromLTWH(at.pixels, 0, at.viewportDimension, size.height);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ripple = context.dependOnInheritedWidgetOfExactType<_Ripple>();
-    final landed = ripple?.landed;
-    return WaveSampler(
-      draw: ripple == null || landed == null
-          ? null
-          : (canvas, size, live) {
-              final box = context.findRenderObject();
-              if (box is! RenderBox || !box.attached) return;
-              final seen = _seen(box.size);
-              final at = box.globalToLocal(landed) - seen.topLeft;
-              ripple.zone._draw(
-                  canvas,
-                  size,
-                  live,
-                  Offset(at.dx.clamp(0.0, size.width),
-                      at.dy.clamp(0.0, size.height)));
-            },
-      run: ripple?.zone._ripple,
-      window: scroll == null ? null : _seen,
-      child: child,
+      child: widget.child,
     );
   }
 }
