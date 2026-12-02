@@ -13,9 +13,12 @@ uniform vec4 uLens;
 uniform vec4 uBand;
 uniform vec4 uRim;
 uniform vec4 uShape;
+uniform vec4 uHole;
 uniform vec3 uInkA;
 uniform vec3 uInkB;
 uniform vec3 uInkC;
+uniform vec3 uInkD;
+uniform vec3 uInkE;
 uniform vec3 uAhead;
 uniform vec3 uBehind;
 uniform sampler2D uWas;
@@ -42,11 +45,13 @@ vec3 screen(vec3 lab) {
 }
 
 vec3 ring(float at) {
-  float f = fract(at) * 3.0;
-  float k = smoothstep(0.0, 1.0, fract(f));
+  float f = fract(at) * 5.0;
+  float k = smoothstep(0.2, 0.8, fract(f));
   if (f < 1.0) return mix(uInkA, uInkB, k);
   if (f < 2.0) return mix(uInkB, uInkC, k);
-  return mix(uInkC, uInkA, k);
+  if (f < 3.0) return mix(uInkC, uInkD, k);
+  if (f < 4.0) return mix(uInkD, uInkE, k);
+  return mix(uInkE, uInkA, k);
 }
 
 float bell(float x, float width) {
@@ -141,7 +146,8 @@ void main() {
 
   float glow = uBand.z;
   float solid = uBand.w;
-  float lobes = 0.5 + 0.5 * sin(3.0 * angle + 0.9 * time);
+  float wide = smoothstep(40.0, 260.0, reach);
+  float lobes = mix(0.5, 0.5 + 0.5 * sin(3.0 * angle + 0.9 * time), wide);
   float k = clamp(1.0 - d / uBand.x, 0.0, 1.0);
   float ahead = k * k * k * (k * (6.0 * k - 15.0) + 10.0);
   float behind = pow(
@@ -150,14 +156,14 @@ void main() {
   band = mix(band, (1.0 - smoothstep(0.75, 1.75, abs(d))) * step(0.001, glow),
       solid);
 
-  float flow = 0.62 + 0.16 * turn.x + 0.10 * turn.y + 0.13 * time +
-      0.0015 * d + 0.05 * sin(0.009 * q.y + time) + 0.25 * rough;
+  float flow = 0.62 + (0.16 * turn.x + 0.10 * turn.y + 0.25 * rough) * wide +
+      0.13 * time + 0.0015 * d + 0.05 * sin(0.009 * q.y + time);
   vec3 lab = ring(flow);
   lab = mix(lab, uAhead, 0.5 * bell(d - 0.2 * uBand.x, 0.33 * uBand.x));
-  lab = mix(lab, uBehind, 0.5 * bell(d + 0.25 * uBand.y, 0.21 * uBand.y));
-  lab.yz *= 1.45;
+  lab = mix(lab, uBehind, 0.7 * (1.0 - smoothstep(-0.6 * uBand.y, -0.1 * uBand.y, d)));
+  lab.yz *= 1.2;
   lab = mix(lab, vec3(0.99, 0.0, 0.0),
-      0.35 * bell(d + 8.0, 0.27 * uBand.x) * (1.0 - solid));
+      0.6 * bell(d + 6.0, 0.18 * uBand.x) * (1.0 - solid));
   vec3 ink = screen(lab);
   float grain = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
   ink += (grain - 0.5) / 255.0;
@@ -180,8 +186,8 @@ void main() {
   float pulse = 0.5 + 0.5 * sin(3.4 * time - 2.0 * round_);
   float rim = hug * uRim.x * passed * smoothstep(-70.0, 70.0, d2) *
       (0.7 + 0.3 * pulse) * (1.0 - solid);
-  vec3 rimLab = ring(0.75 * round_ / 3.14159 + 0.08 * time + 0.3 * lump);
-  rimLab.yz *= 1.4;
+  vec3 rimLab = ring(0.5 * round_ / 3.14159 + 0.05 * time + 0.15 * lump);
+  rimLab.yz *= 1.35;
   vec3 rimInk = screen(rimLab);
   float hair = bell(inset - 0.75, 0.9) * uShape.z * passed *
       smoothstep(-70.0, 70.0, d2 + 140.0) * (1.0 - solid);
@@ -190,5 +196,8 @@ void main() {
   colour = mix(colour * (1.0 - rim) + vec4(rimInk, 1.0) * rim,
       colour + vec4(rimInk * rim * (1.0 - colour.rgb), 0.0), drop);
 
-  fragColor = colour;
+  float hr = min(6.0, uHole.w);
+  vec2 hb = abs(p - uHole.xy) - uHole.zw + hr;
+  float hd = length(max(hb, 0.0)) + min(max(hb.x, hb.y), 0.0) - hr;
+  fragColor = colour * smoothstep(-0.5, 0.5, hd);
 }

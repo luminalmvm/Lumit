@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state/window_backdrop.dart';
 import '../theme/style_sheet.dart';
+import '../theme/theme.dart' show LumitTheme;
 import 'controls/base.dart' show ThemeScope;
 
 class Wave {
@@ -45,7 +46,7 @@ class Wave {
   static Future<void> _warm() async {
     final dot = blank;
     final wave = shader()!, band = Wave.band()!;
-    for (var i = 0; i < 45; i++) {
+    for (var i = 0; i < 55; i++) {
       wave.setFloat(i, 1);
     }
     for (var i = 0; i < 18; i++) {
@@ -191,7 +192,7 @@ void _paintWave(
     ...head,
     for (final ink in inks.inks) ..._lab(ink),
     ..._lab(inks.ahead, solid ? 0 : 0.3),
-    ..._lab(inks.behind, solid ? 0 : -0.35),
+    ..._lab(inks.behind, solid ? 0 : -0.55),
   ]) {
     shader.setFloat(i++, value);
   }
@@ -202,6 +203,18 @@ void _paintWave(
     ..setImageSampler(3, nowSoft ?? soft, filterQuality: FilterQuality.low);
   canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
 }
+
+void _warmWave(Canvas canvas, Size size, ui.FragmentShader shader) =>
+    _paintWave(
+      canvas,
+      size,
+      shader,
+      [for (var i = 0; i < 28; i++) 0, -1e4, -1e4, 0, 0],
+      WaveInks(List.filled(5, const Color(0x00000000)),
+          const Color(0x00000000), const Color(0x00000000)),
+      was: Wave.blank,
+      soft: Wave.blank,
+    );
 
 class WavePainter extends CustomPainter {
   final ui.FragmentShader shader;
@@ -248,7 +261,8 @@ class WavePainter extends CustomPainter {
         ? radius0 + (reach - radius0) * eased
         : radius0 + inhale * (1 - Curves.easeIn.transform(gather));
     final spine = launched ? spine0 * (1 - _smooth(0, 0.3, eased)) : spine0;
-    final energy = launched ? 1 - _smooth(0.22, 0.62, travel) : 0.0;
+    final energy =
+        launched ? _smooth(0, 0.08, travel) * (1 - _smooth(0.22, 0.62, travel)) : 0.0;
     final glow =
         launched ? 0.92 * (1 - _smooth(0.3, 0.7, travel)) : 0.33 * gather;
     final pull = 10.0 *
@@ -267,9 +281,10 @@ class WavePainter extends CustomPainter {
         seconds, energy, pull, launched ? 1 : 0,
         34, 160, 0.78, 16,
         150, 340, glow, spec.solid ? 1 : 0,
-        spec.solid ? 0 : 0.95, 18, wipe, 260,
+        spec.solid ? 0 : 1, 18, wipe, 260,
         spec.corner, launched ? 26 : 6, spec.solid ? 0 : 0.7,
         1 - _smooth(0.62, 0.76, v),
+        from.center.dx, from.center.dy, from.width / 2, from.height / 2,
       ],
       spec.inks,
       was: was,
@@ -361,18 +376,15 @@ class WaveInks {
 
   const WaveInks(this.inks, this.ahead, this.behind);
 
-  factory WaveInks.of(Color accent, {required bool solid}) {
-    final hsl = HSLColor.fromColor(accent);
-    Color turned(double by, [double lighter = 0]) => solid
-        ? accent
-        : hsl
-            .withHue((hsl.hue + by) % 360)
-            .withLightness((hsl.lightness + lighter).clamp(0.0, 1.0))
-            .toColor();
+  factory WaveInks.of(LumitTheme t, {required bool solid}) {
+    final accent = t.accent;
+    if (solid) return WaveInks(List.filled(5, accent), accent, accent);
+    Color label(int i) => t.labelColour(i);
     return WaveInks(
-        [accent, turned(70, 0.12), turned(-55, 0.08)],
-        turned(150, 0.05),
-        turned(110));
+      [accent, label(1), label(3), label(11), label(2)],
+      label(7),
+      label(3),
+    );
   }
 }
 
@@ -392,12 +404,14 @@ class DropWavePainter extends CustomPainter {
   final ui.FragmentShader shader;
   final DropWave? Function() wave;
   final (ui.Image, ui.Image)? Function() picture;
+  final bool Function() warm;
   final WaveInks inks;
 
   DropWavePainter({
     required this.shader,
     required this.wave,
     required this.picture,
+    required this.warm,
     required this.inks,
     super.repaint,
   });
@@ -405,7 +419,10 @@ class DropWavePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = wave();
-    if (w == null) return;
+    if (w == null) {
+      if (warm()) _warmWave(canvas, size, shader);
+      return;
+    }
     final pictures = picture();
     final open = w.spread == null;
     final far = w.spread ?? _reach(size, w.origin);
@@ -425,6 +442,7 @@ class DropWavePainter extends CustomPainter {
         open ? 80 : 50, open ? 140 : 80, glow, 0,
         open ? 0.3 * fade : 0, 12, 0, open ? 36 : 24,
         0, (0.2 * radius).clamp(3.0, 28.0), 0, 1,
+        -1e4, -1e4, 0, 0,
       ],
       inks,
       was: pictures?.$1 ?? Wave.blank,
@@ -466,6 +484,25 @@ class WaveHostState extends State<WaveHost>
   Offset? _touch;
   final _since = Stopwatch()..start();
 
+  ui.FragmentShader? _warm;
+  Timer? _settle;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Wave.ready) return;
+    _settle = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted || _was != null) return;
+      final warm = Wave.shader();
+      if (warm == null) return;
+      setState(() => _warm = warm);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _warm = null);
+        WidgetsBinding.instance.addPostFrameCallback((_) => warm.dispose());
+      });
+    });
+  }
+
   Duration? start(Rect from) {
     final scope = context.getInheritedWidgetOfExactType<ThemeScope>();
     final box = _boundary.currentContext?.findRenderObject();
@@ -497,7 +534,7 @@ class WaveHostState extends State<WaveHost>
         from: at,
         touch: touch != null && at.inflate(8).contains(touch) ? touch : null,
         solid: solid,
-        inks: WaveInks.of(t.accent, solid: solid),
+        inks: WaveInks.of(t, solid: solid),
         dot: t.m.knob,
         corner: widget.corner,
       );
@@ -543,7 +580,9 @@ class WaveHostState extends State<WaveHost>
 
   @override
   void dispose() {
+    _settle?.cancel();
     _run.dispose();
+    _warm?.dispose();
     _was?.dispose();
     _soft?.dispose();
     _now?.$1.dispose();
@@ -565,6 +604,20 @@ class WaveHostState extends State<WaveHost>
           },
           child: RepaintBoundary(key: _boundary, child: widget.child),
         ),
+        if (_warm case final warm?
+            when !WindowBackdrop.showing &&
+                (context
+                        .getInheritedWidgetOfExactType<ThemeScope>()
+                        ?.motion
+                        .carries ??
+                    false))
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(painter: _WarmPainter(warm)),
+              ),
+            ),
+          ),
         if (spec != null)
           Positioned.fill(
             child: AnimatedBuilder(
@@ -588,4 +641,16 @@ class WaveHostState extends State<WaveHost>
       ],
     );
   }
+}
+
+class _WarmPainter extends CustomPainter {
+  final ui.FragmentShader shader;
+
+  const _WarmPainter(this.shader);
+
+  @override
+  void paint(Canvas canvas, Size size) => _warmWave(canvas, size, shader);
+
+  @override
+  bool shouldRepaint(_WarmPainter old) => old.shader != shader;
 }

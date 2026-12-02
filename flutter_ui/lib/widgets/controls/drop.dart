@@ -312,6 +312,7 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
   Curve _rippleCurve = Curves.linear;
   final _boundary = GlobalKey();
   int _seen = 0;
+  bool _warm = true;
 
   @override
   void initState() {
@@ -323,6 +324,18 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
           if (status == AnimationStatus.completed) _stop();
         });
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _warm = true;
+  }
+
+  bool _warmOnce() {
+    final warm = _warm;
+    _warm = false;
+    return warm;
   }
 
   @override
@@ -474,7 +487,8 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
                 shader: shader,
                 wave: _wave,
                 picture: () => _picture,
-                inks: WaveInks.of(scope.theme.accent, solid: false),
+                warm: _warmOnce,
+                inks: WaveInks.of(scope.theme, solid: false),
                 repaint: _ripple,
               ),
         child: child,
