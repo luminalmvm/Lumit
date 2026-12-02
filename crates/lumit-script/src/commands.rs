@@ -681,7 +681,7 @@ fn find_comp<'a>(doc: &'a Document, key: &str) -> Result<&'a Composition, Script
         .and_then(|id| doc.comp(id))
         .or_else(|| {
             doc.items.iter().find_map(|item| match item {
-                ProjectItem::Composition(c) if c.name == key => Some(c),
+                ProjectItem::Composition(c) if c.name == key => Some(&**c),
                 _ => None,
             })
         })

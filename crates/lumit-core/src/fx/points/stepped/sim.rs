@@ -502,7 +502,7 @@ mod tests {
         let id = comp.id;
         let mut doc = Document::new();
         doc.items
-            .push(crate::model::ProjectItem::Composition(comp.clone()));
+            .push(crate::model::ProjectItem::Composition(comp.clone().into()));
         let context = crate::expression::ExpressionContext {
             document: std::sync::Arc::new(doc.clone()),
             comp: Some(id),

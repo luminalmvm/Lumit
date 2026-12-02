@@ -381,6 +381,7 @@ impl Copier<'_> {
             ProjectItem::Footage(f) => f.id = copy,
             ProjectItem::Solid(s) => s.id = copy,
             ProjectItem::Composition(c) => {
+                let c = Arc::make_mut(c);
                 c.id = copy;
                 lumit_render::passes::fresh_ids_keeping_parts(self.doc, std::slice::from_mut(c))?;
             }

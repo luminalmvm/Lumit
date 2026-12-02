@@ -102,7 +102,7 @@ fn multicam(doc: &mut Document) -> (Uuid, Uuid, Uuid) {
     let mut mc = comp_of("Multicam", vec![red, blue]);
     mc.set_multicam(Some(&lumit_core::multicam::Multicam::default()));
     let id = mc.id;
-    doc.items.push(ProjectItem::Composition(mc));
+    doc.items.push(ProjectItem::Composition(mc.into()));
     (id, red_id, blue_id)
 }
 
@@ -118,7 +118,7 @@ fn cut(doc: &mut Document, mc: Uuid, rows: &[(Uuid, f64)]) -> Uuid {
         .collect();
     let comp = comp_of("Cut", layers);
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     id
 }
 

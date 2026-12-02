@@ -42658,6 +42658,8 @@ impl SseDecode for crate::api::layer::BridgeLayerInfo {
         let mut var_trackCorrected = <bool>::sse_decode(deserializer);
         let mut var_textAnimators =
             <Vec<crate::api::assets::BridgeTextAnimator>>::sse_decode(deserializer);
+        let mut var_textSource =
+            <Option<crate::api::text_keys::BridgeTextSource>>::sse_decode(deserializer);
         let mut var_source =
             <Option<crate::api::project_item::ItemReference>>::sse_decode(deserializer);
         let mut var_sourceSize =
@@ -42713,6 +42715,7 @@ impl SseDecode for crate::api::layer::BridgeLayerInfo {
             flow_input_rate: var_flowInputRate,
             track_corrected: var_trackCorrected,
             text_animators: var_textAnimators,
+            text_source: var_textSource,
             source: var_source,
             source_size: var_sourceSize,
             source_frames: var_sourceFrames,
@@ -47790,6 +47793,24 @@ impl SseDecode for crate::api::text_keys::BridgeTextNumber {
     }
 }
 
+impl SseDecode for crate::api::text_keys::BridgeTextSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_scalar = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_counts = <bool>::sse_decode(deserializer);
+        let mut var_decimals = <u8>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_driven = <bool>::sse_decode(deserializer);
+        return crate::api::text_keys::BridgeTextSource {
+            scalar: var_scalar,
+            counts: var_counts,
+            decimals: var_decimals,
+            text: var_text,
+            driven: var_driven,
+        };
+    }
+}
+
 impl SseDecode for crate::api::assets::BridgeTextStyle {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -52398,6 +52419,19 @@ impl SseDecode for Option<crate::api::text_keys::BridgeTextNumber> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::text_keys::BridgeTextNumber>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::text_keys::BridgeTextSource> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::text_keys::BridgeTextSource>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -59777,6 +59811,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeLayerInfo {
             self.flow_input_rate.into_into_dart().into_dart(),
             self.track_corrected.into_into_dart().into_dart(),
             self.text_animators.into_into_dart().into_dart(),
+            self.text_source.into_into_dart().into_dart(),
             self.source.into_into_dart().into_dart(),
             self.source_size.into_into_dart().into_dart(),
             self.source_frames.into_into_dart().into_dart(),
@@ -66126,6 +66161,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::text_keys::BridgeTextNumber>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::text_keys::BridgeTextSource {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.scalar.into_into_dart().into_dart(),
+            self.counts.into_into_dart().into_dart(),
+            self.decimals.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.driven.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::text_keys::BridgeTextSource
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::text_keys::BridgeTextSource>
+    for crate::api::text_keys::BridgeTextSource
+{
+    fn into_into_dart(self) -> crate::api::text_keys::BridgeTextSource {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeTextStyle {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -70757,6 +70816,7 @@ impl SseEncode for crate::api::layer::BridgeLayerInfo {
         <crate::api::effect::BridgeScalar>::sse_encode(self.flow_input_rate, serializer);
         <bool>::sse_encode(self.track_corrected, serializer);
         <Vec<crate::api::assets::BridgeTextAnimator>>::sse_encode(self.text_animators, serializer);
+        <Option<crate::api::text_keys::BridgeTextSource>>::sse_encode(self.text_source, serializer);
         <Option<crate::api::project_item::ItemReference>>::sse_encode(self.source, serializer);
         <Option<crate::api::composition::BridgeCompSize>>::sse_encode(self.source_size, serializer);
         <Option<i64>>::sse_encode(self.source_frames, serializer);
@@ -74620,6 +74680,17 @@ impl SseEncode for crate::api::text_keys::BridgeTextNumber {
     }
 }
 
+impl SseEncode for crate::api::text_keys::BridgeTextSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::effect::BridgeScalar>::sse_encode(self.scalar, serializer);
+        <bool>::sse_encode(self.counts, serializer);
+        <u8>::sse_encode(self.decimals, serializer);
+        <String>::sse_encode(self.text, serializer);
+        <bool>::sse_encode(self.driven, serializer);
+    }
+}
+
 impl SseEncode for crate::api::assets::BridgeTextStyle {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -78181,6 +78252,16 @@ impl SseEncode for Option<crate::api::text_keys::BridgeTextNumber> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::text_keys::BridgeTextNumber>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::text_keys::BridgeTextSource> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::text_keys::BridgeTextSource>::sse_encode(value, serializer);
         }
     }
 }

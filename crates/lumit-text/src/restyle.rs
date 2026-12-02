@@ -38,6 +38,57 @@ pub fn shift(
     (now.0 - was.0, now.1 - was.1)
 }
 
+pub fn moves(
+    comp: &lumit_core::model::Composition,
+    layer: uuid::Uuid,
+    (dx, dy): (f64, f64),
+) -> Vec<(
+    uuid::Uuid,
+    lumit_core::model::TransformProp,
+    lumit_core::anim::Property,
+)> {
+    use lumit_core::anim::Animation;
+    use lumit_core::model::TransformProp::{AnchorX, AnchorY, PositionX, PositionY};
+    let mut out = Vec::new();
+    for l in &comp.layers {
+        let axes = if l.id == layer {
+            [(AnchorX, dx), (AnchorY, dy)]
+        } else if l.parent == Some(layer) {
+            [(PositionX, dx), (PositionY, dy)]
+        } else {
+            continue;
+        };
+        for (prop, by) in axes {
+            let Some(mut p) = l.transform.get(prop).filter(|_| by != 0.0).cloned() else {
+                continue;
+            };
+            match &mut p.animation {
+                Animation::Static(v) => *v += by,
+                Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += by),
+                Animation::Expression(_) => continue,
+            }
+            out.push((l.id, prop, p));
+        }
+    }
+    out
+}
+
+pub fn apply(
+    comp: &mut lumit_core::model::Composition,
+    moves: Vec<(
+        uuid::Uuid,
+        lumit_core::model::TransformProp,
+        lumit_core::anim::Property,
+    )>,
+) {
+    for (id, prop, p) in moves {
+        let layer = comp.layers.iter_mut().find(|l| l.id == id);
+        if let Some(slot) = layer.and_then(|l| l.transform.get_mut(prop)) {
+            *slot = p;
+        }
+    }
+}
+
 /// The point of a block that a restyle leaves where it is: the first
 /// baseline, at the side the lines line up on. In the layer's own pixels.
 fn reference_point(document: &lumit_core::model::TextDocument) -> (f64, f64) {

@@ -96,7 +96,13 @@ An effect on the layer that reads other frames reads a clip that plays a composi
 those frames, as it does a Precomp layer. [Echo](/effects/temporal/echo/),
 [Motion blur](/effects/temporal/motion-blur/), [Timewarp](/effects/temporal/timewarp/) and
 [Posterize time](/effects/temporal/posterize-time/) read whatever the layer shows at each
-frame. Any other reads no frame at which another clip or a gap is showing.
+frame. So does any other where the layer shows a clip that plays a composition: the next
+clip across a cut, a fading clip faded, and both clips inside a dissolve. A gap is no
+frame. Where the layer shows a footage clip, any other reads no frame at which another
+clip or a gap is showing.
+
+A Sequence layer chosen as a matte, or in an effect's layer picker, shows a clip that plays
+a composition or a solid, with its fades and dissolves, as a Precomp layer does.
 
 A clip also carries an effect stack and a blend mode of its own, set in the
 [Cut workspace](/use/cutting/#effects-and-blend-mode-on-a-clip).

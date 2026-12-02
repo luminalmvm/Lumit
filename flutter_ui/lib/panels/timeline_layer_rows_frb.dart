@@ -71,6 +71,7 @@ import 'template_place.dart' show openTemplate;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeTextAnimator;
 import 'timeline_retime_row_frb.dart';
+import 'timeline_text_row_frb.dart';
 import 'timeline_layer_menu_frb.dart' show audioRows, showMenuEntriesAt;
 import 'viewer_shapes.dart' show shapePath;
 
@@ -1327,6 +1328,19 @@ class FoldRow extends StatelessWidget {
         ),
         ),
       ),
+      FoldTextRow(:final source) => TimelineTextRow(
+          comp: comp,
+          layer: layer,
+          source: source,
+          valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
+          onSeek: onSeek,
+          onChanged: () {
+            onEditProperty(path);
+            onChanged();
+          },
+          onLabelTap: () => onSelectProperty(path),
+        ),
       FoldRetimeRow(:final scalar) => RetimeRow(
           comp: comp,
           layer: layer,

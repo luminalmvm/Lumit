@@ -107,7 +107,8 @@ fn a_proximity_selector_follows_its_null() {
         comp.layers[0].transform.position_x = Property::fixed(f64::from(at[0]));
         comp.layers[0].transform.position_y = Property::fixed(f64::from(at[1]));
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         let doc = std::sync::Arc::new(doc);
         let x = lumit_core::text::ports::layer_glyph_xforms(
             &doc,

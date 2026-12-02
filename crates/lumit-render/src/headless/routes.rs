@@ -179,7 +179,7 @@ mod tests {
     use crate::mix::graph::build_graph;
     use crate::mix::live::RackBakes;
     use lumit_core::anim::Property;
-    use lumit_core::model::{Document, LayerKind, ProjectItem};
+    use lumit_core::model::{Document, LayerKind};
     use lumit_core::routes::{AudioRoutes, AudioSend};
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
@@ -196,7 +196,7 @@ mod tests {
         for _ in 0..buses {
             push_layer(&mut doc, comp, LayerKind::Null);
         }
-        let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {
+        let Some(c) = doc.comp_mut(comp) else {
             unreachable!()
         };
         for l in &mut c.layers[layers..] {
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn output_and_sends_reach_the_master_through_the_bus() {
         let (mut doc, comp, ids) = desk(2, 1);
-        let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {
+        let Some(c) = doc.comp_mut(comp) else {
             unreachable!()
         };
         let bus = ids[2];
@@ -262,19 +262,19 @@ mod tests {
         let got = heard(&doc, comp);
         assert!(near(got, want), "{got} for {want}");
 
-        let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {
+        let Some(c) = doc.comp_mut(comp) else {
             unreachable!()
         };
         c.layers[1].audio_routes.sends[0].muted = true;
         let got = heard(&doc, comp);
         let want = 0.1 * (db(-6.0) + db(-20.0));
         assert!(near(got, want), "a muted send: {got} for {want}");
-        let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {
+        let Some(c) = doc.comp_mut(comp) else {
             unreachable!()
         };
         c.layers[1].audio_routes.sends[0].muted = false;
 
-        let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {
+        let Some(c) = doc.comp_mut(comp) else {
             unreachable!()
         };
         c.layers[2].switches.audible = false;
@@ -289,7 +289,7 @@ mod tests {
     fn a_bus_feeds_a_bus_and_a_solo_keeps_its_buses() {
         let (mut doc, comp, ids) = desk(3, 3);
         let (x, z, y) = (ids[3], ids[4], ids[5]);
-        let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {
+        let Some(c) = doc.comp_mut(comp) else {
             unreachable!()
         };
         c.layers[0].volume_db = Property::fixed(-6.0);
@@ -307,7 +307,7 @@ mod tests {
         let want = 0.1 * (db(-18.0) + 1.0 + 1.0 + db(-12.0));
         assert!(near(got, want), "everything: {got} for {want}");
 
-        let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {
+        let Some(c) = doc.comp_mut(comp) else {
             unreachable!()
         };
         c.layers[0].switches.solo = true;
@@ -319,7 +319,7 @@ mod tests {
             "the soloed two and their buses: {got} for {want}"
         );
 
-        let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {
+        let Some(c) = doc.comp_mut(comp) else {
             unreachable!()
         };
         c.layers[2].switches.solo = false;

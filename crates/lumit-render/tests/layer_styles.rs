@@ -149,13 +149,13 @@ fn project(styles: Vec<EffectInstance>) -> (Arc<Document>, Uuid) {
         .push(solid(def, "box", [0.25, 0.25, 0.25, 1.0], BOX, BOX));
     let inner = comp_of("box comp", vec![layer("box", LayerKind::Solid { def })]);
     let inner_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
 
     let mut l = layer("dressed", LayerKind::Precomp { comp: inner_id });
     l.styles = styles;
     let comp = comp_of("Comp", vec![l]);
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 

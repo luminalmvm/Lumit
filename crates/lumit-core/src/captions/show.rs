@@ -76,10 +76,10 @@ pub fn spoken(
     }
 }
 
-/// Whether words an expression or a number gives are lined up on the typed
-/// words' side: point text, straight, centred or on the right.
+/// Whether words an expression, a number or keys give are lined up on the
+/// typed words' side: point text, straight, centred or on the right.
 fn follows_typed_side(document: &TextDocument) -> bool {
-    (document.expression.is_some() || document.number.is_some())
+    (document.expression.is_some() || document.number.is_some() || document.keys.is_some())
         && document.path.is_none()
         && document.paragraph.box_width <= 0.0
         && document.paragraph.align != crate::text::TextAlign::Left

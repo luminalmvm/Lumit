@@ -227,7 +227,7 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         });
         let outer = comp(vec![matte_layer, consumer]);
         let outer_id = outer.id;
-        doc.items.push(ProjectItem::Composition(outer));
+        doc.items.push(ProjectItem::Composition(outer.into()));
         let probes: HashMap<Uuid, crate::source::SourceProbe> = [(
             item,
             crate::source::SourceProbe::Video {
@@ -356,7 +356,7 @@ fn a_retimed_precomp_plans_and_holds_by_its_mapped_time() {
     }));
     let inner = comp(vec![layer(LayerKind::Footage { item })]);
     let inner_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
     let mut placed = layer(LayerKind::Precomp { comp: inner_id });
     placed.retime = Some(Property {
         animation: Animation::Keyframed(vec![
@@ -377,7 +377,7 @@ fn a_retimed_precomp_plans_and_holds_by_its_mapped_time() {
     });
     let outer = comp(vec![placed]);
     let outer_id = outer.id;
-    doc.items.push(ProjectItem::Composition(outer));
+    doc.items.push(ProjectItem::Composition(outer.into()));
     let probes: HashMap<Uuid, crate::source::SourceProbe> = [(
         item,
         crate::source::SourceProbe::Video {
@@ -622,6 +622,25 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         ],
         "a clip on a Sequence layer is fetched at every shutter moment too"
     );
+
+    comp.layers[1].effects.clear();
+    let quarter = Rational::new(1, 4).unwrap();
+    let mut slow = Clip::new(
+        ClipSource::Footage(below_item),
+        Rational::ZERO,
+        span,
+        Rational::new(5, 1).unwrap(),
+        Rational::new(2, 1).unwrap(),
+    )
+    .with_ramp(quarter, quarter);
+    slow.interpolation = lumit_core::retime::Interpolation::Flow(Default::default());
+    comp.layers[2].kind = LayerKind::Sequence { clips: vec![slow] };
+    let jobs = plan_comp_frame(&doc, &comp, 6.0, Quality::default(), &probes);
+    let row = jobs.iter().find(|j| j.layer == below_id).expect("planned");
+    assert!(
+        row.flow.is_some(),
+        "a slowed clip later on its row is read at its own time and flows"
+    );
 }
 
 #[test]
@@ -756,7 +775,8 @@ fn a_node_graph_plans_the_footage_its_boxes_read() {
         }),
     );
     let graph_id = graph.id;
-    doc.items.push(ProjectItem::Composition(graph.clone()));
+    doc.items
+        .push(ProjectItem::Composition(graph.clone().into()));
     let jobs = plan_comp_frame(&doc, &graph, 0.0, Quality::default(), &probes);
     assert_eq!(jobs.len(), 1, "a Read of footage plans one job");
     assert_eq!(
@@ -769,7 +789,7 @@ fn a_node_graph_plans_the_footage_its_boxes_read() {
     let inner_id = inner_layer.id;
     let inner = comp_of(vec![inner_layer], None);
     let inner_comp_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
     let (read_comp, out2) = (Uuid::now_v7(), Uuid::now_v7());
     let reader = comp_of(
         Vec::new(),

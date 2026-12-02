@@ -5,6 +5,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 
 import '../l10n/strings.dart';
 import 'effect_param_row_frb.dart';
@@ -126,6 +127,10 @@ class GraphChannel {
   /// `setVolumeDb` the way the Retime goes through its own setter.
   final bool volume;
 
+  final BridgeTextSource? text;
+
+  bool get isWords => text != null && !text!.counts;
+
   final BridgeMask? mask;
   final MaskValue? maskValue;
 
@@ -195,6 +200,7 @@ class GraphChannel {
     this.linkedParam,
     this.retime = false,
     this.volume = false,
+    this.text,
     this.mask,
     this.maskValue,
     this.maskVertex = -1,
@@ -314,6 +320,22 @@ List<GraphChannel> graphChannels({
         entry: entry,
         volume: true,
       ));
+      continue;
+    }
+
+    if (path == '${textSourcePath(layerId)}/words') {
+      if (entry.info.textSource case final source?) {
+        out.add(GraphChannel(
+          path: path,
+          id: path,
+          label: '${entry.info.name} · '
+              '${source.counts ? l10n.sourceTextValue : l10n.sourceText}',
+          colourIndex: out.length,
+          scalar: source.scalar,
+          entry: entry,
+          text: source,
+        ));
+      }
       continue;
     }
 

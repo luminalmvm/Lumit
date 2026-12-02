@@ -1959,7 +1959,7 @@ fn a_plugin_is_told_its_frame_and_handed_its_neighbours() {
     };
     let comp_id = comp.id;
     let mut document = Document::new();
-    document.items.push(ProjectItem::Composition(comp));
+    document.items.push(ProjectItem::Composition(comp.into()));
     let cx = ResolveCx {
         inst: &inst,
         lt: 0.5,

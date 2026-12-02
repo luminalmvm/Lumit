@@ -96,7 +96,7 @@ pub fn budgets(progress: &mut dyn FnMut(Measurement)) -> Result<Vec<Measurement>
         extra: serde_json::Map::new(),
     };
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
     let each = lumit_render::sim::timed_steps(&doc, comp_id, host_id, effect, WARM, RUNS)
         .ok_or_else(|| "no graphics adapter".to_string())?;

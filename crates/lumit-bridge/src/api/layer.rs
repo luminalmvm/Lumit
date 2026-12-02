@@ -1480,6 +1480,7 @@ pub struct BridgeLayerInfo {
     /// its curves from here, and asking per row per frame is exactly the cost
     /// the read model removes. Edits still go through `set_text`.
     pub text_animators: Vec<crate::api::assets::BridgeTextAnimator>,
+    pub text_source: Option<crate::api::text_keys::BridgeTextSource>,
     /// The project item this layer is made of, or None for a kind with its
     /// content in the document (Text, Shape, Null, Camera, Adjustment).
     ///
@@ -1794,6 +1795,13 @@ pub(crate) fn read_layer_info(
                 .map(|a| crate::api::assets::animators::read_animator(a, layer.start_offset.0))
                 .collect(),
             _ => Vec::new(),
+        },
+        text_source: match &layer.kind {
+            K::Text { document } => Some(crate::api::text_keys::source(
+                document,
+                layer.start_offset.0,
+            )),
+            _ => None,
         },
         source: source_item.and_then(|id| {
             doc.item(id)

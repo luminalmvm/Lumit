@@ -944,7 +944,7 @@ fn close(
     // A collapsed Precomp layer lets its layers blend with what is under it,
     // which is what a group with no blend mode of its own does.
     layer.switches.collapse = header.blend == *b"pass";
-    items.push(ProjectItem::Composition(inner));
+    items.push(ProjectItem::Composition(inner.into()));
     around.place(layer);
     true
 }

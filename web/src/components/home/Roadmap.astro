@@ -1,5 +1,6 @@
 ---
 import SectionHead from "../SectionHead.astro";
+import { releasesNewestFirst } from "../../scripts/releases";
 
 // Four stages. The next release is already built, so it is drawn as done. The
 // last one is drawn dashed and hollow: past the near work the order is a guess
@@ -7,11 +8,14 @@ import SectionHead from "../SectionHead.astro";
 // biggest, and the rest are a click away.
 const SHOWN = 12;
 
+// Released takes its version from the newest release note. The items move by hand.
+const [latest] = await releasesNewestFirst();
+
 const roadmap = [
   {
     label: "Released",
     state: "done",
-    count: "in 0.11.2",
+    count: `in ${latest.data.versionNumber}`,
     items: [
       "Multi-edit with friends",
       "Lumit in the browser",
@@ -27,13 +31,22 @@ const roadmap = [
       "Mixer with buses, sends, and automation",
       "Smoke, fire, and volumetric light",
       "After Effects, PSD, and Illustrator import",
+      "DaVinci Resolve link on Windows",
+      "Blender camera, null, and light import",
       "OFX, CLAP, and VST3 plugin hosting",
       "Sequence layers and Retime",
       "Expressions and drivers",
+      "Expressions beside keyframes, and on Retime",
       "Text layers and animators",
+      "Reworked text animators, with new selectors",
+      "Keyframes on a text layer's words",
       "Shape layers, modifiers, and paint",
+      "Outline, angle, and keyed gradients on shapes",
+      "Shape fill and stroke on the toolbar",
       "Layers, masks, mattes, and blend modes",
       "Keyframes and the Graph editor",
+      "Curved motion paths",
+      "Bounce and elastic easing",
       "Roto brush and Puppet",
       "Camera and planar tracking",
       "Denoise and Stabilise",
@@ -43,6 +56,10 @@ const roadmap = [
       "Colour management with OpenColorIO",
       "Tone mapping in the Viewer",
       "Points effects and Depth points",
+      "Holographic foil, Hologram, and Flicker effects",
+      "More procedural textures and noise types",
+      "Particle colour over life and sprite shapes",
+      "Depth Anything V3 Small in the Depth effect",
       "Graphics templates",
       "Presets and the Library",
       "Lottie import, Lottie and animated SVG export",
@@ -54,7 +71,9 @@ const roadmap = [
       "Export on another computer, with Lumit Pro",
       "Multiple Viewers, compare, and a video monitor",
       "Panels in their own windows",
+      "A Properties panel",
       "Interface styles and colour themes",
+      "Redesigned Settings window",
       "Addons with local models",
       "Extensions",
       "Interpret footage",
@@ -70,20 +89,14 @@ const roadmap = [
   {
     label: "Next release",
     state: "done",
-    count: "built for 0.12",
+    count: "in nightly builds",
     items: [
-      "DaVinci Resolve link on Windows",
-      "Reworked text animators, with new selectors",
-      "Keyframes on a text layer's words",
-      "Expressions beside keyframes, and on Retime",
-      "Curved motion paths",
-      "Outline, angle, and keyed gradients on shapes",
-      "More procedural textures and noise types",
-      "Holographic foil, Hologram, and Flicker effects",
-      "Particle colour over life and sprite shapes",
-      "Depth Anything V3 Small in the Depth effect",
-      "Redesigned Settings window",
-      "Shape fill and stroke on the toolbar",
+      "A more responsive interface, Viewer, and audio",
+      "A picture that follows drags and scrubs",
+      "Faster playback and export on heavy comps",
+      "Lower memory use on heavy frames",
+      "DaVinci Resolve link on macOS",
+      "Depth Pro 2, and larger Depth Anything models",
     ],
   },
   {
@@ -91,12 +104,8 @@ const roadmap = [
     state: "now",
     count: "under way",
     items: [
-      "A more responsive interface, Viewer, and audio",
-      "A picture that follows drags and scrubs",
-      "Faster playback and export on heavy comps",
-      "Lower memory use on heavy frames",
+      "A redesigned interface",
       "Fixes for bugs reported on Discord and GitHub",
-      "More pictures in the manual's tutorials",
     ],
   },
   {
@@ -104,12 +113,9 @@ const roadmap = [
     state: "next",
     count: "planned",
     items: [
-      "Bounce and elastic easing",
-      "A Properties panel",
       "Graph editor tangent controls and handle modes",
       "A transform box for picked keys",
       "Animation presets",
-      "Blender camera, null, and light import",
       "OpenTimelineIO interchange",
       "Exports split across many computers",
     ],

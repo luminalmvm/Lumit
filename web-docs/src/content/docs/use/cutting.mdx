@@ -402,10 +402,12 @@ layer** hands it back to the track's.
 Keyframes on a clip's effects move with the clip. A cut gives each piece its own copy of
 the stack.
 
-Inside a dissolve each clip's effects are on that clip alone. Where a clip or the track has
-an effect that reads other frames, such as **Echo** or **Motion blur**, or the track has a
-Puppet, both clips' effects are on the mixed picture, and fade out or in with their clip.
-The blend mode is that of the clip that is more than half of the picture.
+Inside a dissolve each clip's effects are on that clip alone. A clip's effect that reads
+other frames, such as **Echo**, **Motion blur**, **Denoise** or **Datamosh**, reads that
+clip's own frames. Where the track has an effect that reads other frames or a Puppet, or a
+clip has **Timewarp** or **Posterize time**, both clips' effects are on the mixed picture,
+and fade out or in with their clip. The blend mode is that of the clip that is more than
+half of the picture.
 
 ## Speed
 

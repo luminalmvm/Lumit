@@ -76,7 +76,7 @@ fn a_baked_scatter_is_read_by_a_driver_and_draws_as_it_did_live() {
         height: ch,
         extra: serde_json::Map::new(),
     }));
-    doc.items.push(ProjectItem::Composition(Composition {
+    let comp = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -99,7 +99,8 @@ fn a_baked_scatter_is_read_by_a_driver_and_draws_as_it_did_live() {
         markers: Vec::new(),
         motion_blur: Default::default(),
         extra: serde_json::Map::new(),
-    }));
+    };
+    doc.items.push(ProjectItem::Composition(comp.into()));
 
     let with_mode = |mode: u32| {
         let mut doc = doc.clone();

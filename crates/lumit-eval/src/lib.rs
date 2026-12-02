@@ -2481,7 +2481,7 @@ fn feed_source(
                     ClipSource::Footage(item) => {
                         let seq_interp = flow_effective_at(
                             &clip.interpolation,
-                            || lumit_core::retime::property_speed_at(clip.retime.as_ref(), lt),
+                            || clip.speed_at(lt),
                             item,
                             lt,
                             comp_fps,
@@ -4506,7 +4506,7 @@ mod tests {
             let mut inner = comp_with(vec![held]);
             inner.id = Uuid::from_u128(2);
             let mut doc = Document::new();
-            doc.items.push(ProjectItem::Composition(inner));
+            doc.items.push(ProjectItem::Composition(inner.into()));
             let mut row = text_layer("", 0.0, 10.0, 0.0);
             row.id = Uuid::from_u128(3);
             let plays = ClipSource::Comp(Uuid::from_u128(2));
@@ -4538,12 +4538,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 46, which renamed every frame.
+        // Pinned under ALGO_VERSION 47, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                336_935_704_273_489_804_573_283_958_284_898_866_773,
-                278_692_776_993_734_657_607_025_225_922_911_392_797
+                184_433_581_281_814_578_199_613_035_059_401_143_809,
+                200_954_332_835_995_925_747_878_817_835_523_064_114
             )
         );
 
@@ -4709,7 +4709,7 @@ mod tests {
         let (mut doc, graph_comp, _, fx_id, _) = node_graph_doc();
         let graph_id = graph_comp.id;
         let graph = graph_comp.graph.clone().unwrap();
-        doc.items.push(ProjectItem::Composition(graph_comp));
+        doc.items.push(ProjectItem::Composition(graph_comp.into()));
 
         let mut inst = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
         lumit_core::fx::effects::node_graph::bind(&mut inst, graph_id, &graph);
@@ -4785,7 +4785,7 @@ mod tests {
         };
         let nested = comp_with(vec![mover]);
         let nested_id = nested.id;
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
 
         let plain = comp_with(vec![precomp_layer(nested_id)]);
         let mut halved = precomp_layer(nested_id);

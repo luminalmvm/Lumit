@@ -12,7 +12,7 @@ pub(crate) struct CompView {
 impl CompView {
     pub(crate) fn of(doc: Arc<Document>, id: Uuid) -> Option<Self> {
         let comp = match doc.item(id)? {
-            ProjectItem::Composition(comp) => NonNull::from(comp),
+            ProjectItem::Composition(comp) => NonNull::from(&**comp),
             _ => return None,
         };
         Some(Self { _doc: doc, comp })
@@ -51,7 +51,7 @@ mod tests {
         let view = CompView::of(Arc::clone(&doc), id).unwrap();
         let was = view.name.clone();
         let mut next = Document::clone(&doc);
-        if let Some(ProjectItem::Composition(comp)) = next.item_mut(id) {
+        if let Some(comp) = next.comp_mut(id) {
             comp.name = format!("{was} renamed");
         }
         drop(doc);

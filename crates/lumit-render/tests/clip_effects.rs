@@ -123,7 +123,7 @@ fn two_clips(dress: impl Fn(&mut Clip)) -> (Arc<Document>, Uuid) {
         .push(solid(grey, "grey", [0.5, 0.5, 0.5, 1.0], COMP, COMP));
     let inner = comp_of("Inner", vec![layer("red", LayerKind::Solid { def: red })]);
     let inner_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
     let second = |n: i64| Rational::new(n, 1).unwrap();
     let clip = |at: i64| {
         Clip::new(
@@ -147,7 +147,7 @@ fn two_clips(dress: impl Fn(&mut Clip)) -> (Arc<Document>, Uuid) {
         vec![row, layer("plate", LayerKind::Solid { def: grey })],
     );
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 
@@ -227,9 +227,11 @@ fn a_clips_effects_run_on_its_own_picture_through_a_dissolve() {
             .and_then(|worn| worn.effects.first()?.float_at("mix", lt))
     };
     assert_eq!(mix(0.5), Some(100.0), "whole before the dissolve");
-    let (early, late) = (mix(1.25).unwrap(), mix(1.75).unwrap());
-    assert!(early < 100.0 && late > 0.0, "{early} then {late}");
-    assert!(early > late, "a time effect fades with its clip");
+    assert_eq!(
+        mix(1.5),
+        None,
+        "a time effect runs on its own clip in the dissolve"
+    );
     assert_eq!(mix(2.5), None, "and is gone with the clip");
 
     let invert = lumit_core::fx::builtins::instantiate("invert").unwrap();

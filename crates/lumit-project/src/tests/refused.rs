@@ -112,10 +112,9 @@ fn a_composition_no_picture_could_be_is_refused_rather_than_opened() {
     let dir = tempfile::tempdir().unwrap();
     let saved = |w: u32, h: u32, name: &str| {
         let mut doc = Document::default();
-        doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp_sized(
-                w, h,
-            )));
+        doc.items.push(lumit_core::model::ProjectItem::Composition(
+            comp_sized(w, h).into(),
+        ));
         let at = dir.path().join(name);
         save(&doc, &at).unwrap();
         at

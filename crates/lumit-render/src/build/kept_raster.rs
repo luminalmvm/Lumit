@@ -225,18 +225,26 @@ pub(super) fn text(
         return ((raster, Some(name)), r.origin);
     };
     // **A fade between keyed words**: each word laid out and drawn on its
-    // own, at the same zoom and grown the same, then mixed. Named by both and
-    // the weight, so a kept raster of one frame of the fade is never served
-    // for another.
+    // own, at the same zoom, padded on the left to sit on its own side, then
+    // mixed. The part pixel the padding misses rides on the fainter word.
+    // Named by both and the weight, so no frame of the fade serves another.
     let mut offset_fade = None;
     let fade = laid(at, &other, &[], &mut offset_fade);
     let zoom = words.zoom.min(fade.zoom);
     let wider = (words.own.0.max(fade.own.0), words.own.1.max(fade.own.1));
     let most = std::array::from_fn(|i| words.grow[i].max(fade.grow[i]));
     let grow = lumit_text::animated::trimmed(most, wider, zoom);
+    let side = |line: &str| lumit_core::captions::show::typed_side(document, line)[0];
+    let apart = side(&other) - side(&line);
+    let pad = |by: f64| {
+        let mut g = grow;
+        g[0] += by.round().max(0.0) as u32;
+        g
+    };
+    let grows = [pad(-apart), pad(apart)];
     let mut h = blake3::Hasher::new();
-    h.update(b"text/fade/1/");
-    for one in [&words, &fade] {
+    h.update(b"text/fade/2/");
+    for (one, grow) in [&words, &fade].into_iter().zip(grows) {
         let name = text_name(
             &one.block,
             &one.xforms,
@@ -249,14 +257,15 @@ pub(super) fn text(
     h.update(&w.to_le_bytes());
     let name = name_of(&h);
     let r = kept(name, || {
-        let (a, a_natural) = draw(&words, spine, offset, zoom, grow);
-        let (b, b_natural) = draw(&fade, spine, offset, zoom, grow);
+        let (a, a_natural) = draw(&words, spine, offset, zoom, grows[0]);
+        let (b, b_natural) = draw(&fade, spine, offset, zoom, grows[1]);
         let mixed = lumit_text::blend::crossfade(&a, &b, w);
         let natural = (a_natural.0.max(b_natural.0), a_natural.1.max(b_natural.1));
-        kept_of((mixed, natural), grow)
+        kept_of((mixed, natural), grows[0])
     });
     let raster = (Arc::clone(&r.rgba), r.w, r.h, r.natural);
-    ((raster, Some(name)), r.origin)
+    let miss = (apart.round() - apart) as f32 * w;
+    ((raster, Some(name)), (r.origin.0 + miss, r.origin.1))
 }
 
 /// What one set of words is laid out from: the document and layer, the comp
@@ -521,7 +530,8 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         let doc = Arc::new(doc);
         let context = Arc::new(ExpressionContext {
             document: doc.clone(),

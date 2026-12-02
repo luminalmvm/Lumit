@@ -526,7 +526,7 @@ mod tests {
         let layers: Vec<Layer> = (0..rows).map(layer).collect();
         let layer_ids = layers.iter().map(|l| l.id).collect();
         let comp_id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -549,7 +549,8 @@ mod tests {
             markers: Vec::new(),
             motion_blur: Default::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (doc, comp_id, layer_ids)
     }
 
@@ -707,7 +708,7 @@ mod tests {
         outer.layers[0].audio_only = false;
         outer.layers[0].out_point = CompTime(Rational::new(2, 1).unwrap());
         let id = outer.id;
-        doc.items.push(ProjectItem::Composition(outer));
+        doc.items.push(ProjectItem::Composition(outer.into()));
         id
     }
 

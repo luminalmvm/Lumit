@@ -17,7 +17,7 @@ fn keyed_graph(
     let mut comp = graph_comp("graph", nodes, edges);
     comp.background = LinearColour([0.0; 4]);
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 
