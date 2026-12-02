@@ -12,6 +12,7 @@ import 'base.dart';
 import 'motion.dart';
 
 int _landings = 0;
+int _quiet = -1;
 Offset? _carriedAt;
 
 class LiftDraggable<T extends Object> extends StatelessWidget {
@@ -61,6 +62,7 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
             : home.localToGlobal(Offset.zero, ancestor: ground),
         spec: details.wasAccepted ? scope.motion.settle : scope.motion.tie,
         ring: scope.theme.m.drop,
+        landing: _landings,
         done: entry.remove,
         child: feedback,
       ),
@@ -159,6 +161,7 @@ class _Landing extends StatefulWidget {
   final Offset? home;
   final MotionSpec spec;
   final Color ring;
+  final int landing;
   final VoidCallback done;
   final Widget child;
 
@@ -167,6 +170,7 @@ class _Landing extends StatefulWidget {
     required this.home,
     required this.spec,
     required this.ring,
+    required this.landing,
     required this.done,
     required this.child,
   });
@@ -213,7 +217,8 @@ class _LandingState extends State<_Landing>
                     child: child,
                   )
                 : CustomPaint(
-                    painter: _PuffPainter(_run.value, widget.ring),
+                    painter: _PuffPainter(
+                        _run.value, widget.ring, widget.landing),
                     child: Opacity(
                       opacity: 1 - Curves.easeOut.transform(_run.value),
                       child: Transform.scale(
@@ -233,10 +238,12 @@ class _LandingState extends State<_Landing>
 class _PuffPainter extends CustomPainter {
   final double t;
   final Color colour;
-  const _PuffPainter(this.t, this.colour);
+  final int landing;
+  const _PuffPainter(this.t, this.colour, this.landing);
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (landing == _quiet) return;
     final out = Curves.easeOut.transform(t);
     canvas.drawCircle(
       Offset.zero,
@@ -331,6 +338,7 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
     } else if (_landings != _seen && motion.carries) {
       here.value = 0;
       if (widget.wave) {
+        _quiet = _landings;
         _land(motion);
       } else {
         (_took ??= AnimationController(vsync: this))
