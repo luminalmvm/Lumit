@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::markers::MarkerContext;
+use lumit_core::fx::temporal::FlowWant;
 use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
@@ -51,6 +52,87 @@ pub(crate) fn under_incoming(
     }
 }
 
+pub(crate) fn plays(clip: &Clip) -> bool {
+    matches!(clip.source, ClipSource::Comp(_) | ClipSource::Solid(_))
+}
+
+pub(crate) fn natural(
+    doc: &Document,
+    clip: &Clip,
+    lp: Option<&CompLayerPixels>,
+) -> Option<(u32, u32)> {
+    match clip.source {
+        ClipSource::Footage(_) => lp.map(|p| (p.natural_w, p.natural_h)),
+        ClipSource::Comp(_) => {
+            lumit_core::multicam::nested_for(doc, clip).map(|n| (n.width, n.height))
+        }
+        ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
+    }
+}
+
+pub(crate) fn drawn(doc: &Document, layer: &Layer, shown: Shown<'_>) -> bool {
+    match shown {
+        Shown::Nothing => false,
+        Shown::One { clip, .. } => plays(clip),
+        Shown::Two {
+            outgoing, incoming, ..
+        } => {
+            plays(outgoing)
+                || plays(incoming)
+                || transition::drawn_apart(doc, layer, outgoing, incoming)
+        }
+    }
+}
+
+pub(crate) fn neighbours(
+    doc: &Document,
+    layer: &Layer,
+    t: f64,
+    dt: f64,
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return Vec::new();
+    };
+    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let ids = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
+        Shown::Nothing => [None, None],
+        Shown::One { clip, .. } => [Some(clip.id), None],
+        Shown::Two {
+            outgoing, incoming, ..
+        } => [Some(outgoing.id), Some(incoming.id)],
+    };
+    let crosses = |o| {
+        let (now, then) = (lt(0), lt(o));
+        ids(now) != ids(then)
+            || lumit_core::sequence::active_clip(clips, now)
+                .is_some_and(|clip| cut_inside(doc, clip, now, then))
+    };
+    crate::plan::rebuild_offsets(layer, lt(0), dt, crosses)
+}
+
+fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
+    lumit_core::multicam::nested_for(doc, clip).is_some_and(|nested| {
+        let at = |lt| clip.nested_time(&nested, lt);
+        lumit_core::fx::temporal::cut_between(&nested.layers, at(a), at(b))
+    })
+}
+
+pub(crate) fn own_neighbours(
+    doc: &Document,
+    layer: &Layer,
+    clip: &Clip,
+    t: f64,
+    dt: f64,
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let mut own = layer.clone();
+    (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
+    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
+    let mut offsets = crate::plan::rebuild_offsets(&own, lt(0), dt, crosses);
+    offsets.retain(|(o, _)| clip.contains(lt(*o)));
+    offsets
+}
+
 pub(crate) fn under(job: &CompJob) -> Option<&CompJob> {
     job.cuts.iter().find_map(|cut| match cut {
         Cut::Under(_, under) => under.as_ref(),
@@ -66,20 +148,18 @@ pub(crate) fn dissolve(
     gain: f64,
 ) {
     use lumit_core::pixels;
-    let below = below.filter(|p| p.format == format).and_then(|p| {
-        if (p.width, p.height) == (width, height) {
-            Some(Arc::clone(&p.rgba))
+    let below = below.filter(|p| p.format == format).map(|p| {
+        let (w, h, fast) = (p.width, p.height, pixels::Resample::Fast);
+        if (w, h) == (width, height) {
+            Arc::clone(&p.rgba)
         } else if format == PixelFormat::Srgb8 {
-            Some(Arc::new(pixels::letterbox_resize(
-                &p.rgba,
-                p.width,
-                p.height,
-                width,
-                height,
-                pixels::Resample::Fast,
-            )))
+            Arc::new(pixels::letterbox_resize(&p.rgba, w, h, width, height, fast))
         } else {
-            None
+            let floats: Vec<f32> = (0..p.rgba.len() / 16)
+                .flat_map(|n| pixels::f32_px(&p.rgba, n))
+                .collect();
+            let fitted = pixels::letterbox_resize(&floats, w, h, width, height, fast);
+            Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
         }
     });
     let below = below.as_ref().map(|p| p.as_slice());
@@ -124,9 +204,9 @@ pub(crate) fn pixels_of(
     moment.unwrap_or(lp)
 }
 
-type Picture = (DrawSource, (f32, f32));
+pub(crate) type Picture = (DrawSource, (f32, f32));
 
-fn part(layer: &Layer, (source, size): Picture, natural: (f32, f32)) -> CompLayerDraw {
+pub(crate) fn part(layer: &Layer, (source, size): Picture, natural: (f32, f32)) -> CompLayerDraw {
     let mut draw = read_draw(layer, source, size);
     draw.position = (natural.0 * 0.5, natural.1 * 0.5);
     let fit = (natural.0 / size.0.max(1.0)).min(natural.1 / size.1.max(1.0));
@@ -176,9 +256,8 @@ pub(crate) fn mixed(
     going: (Picture, f64),
     coming: (Picture, f64),
     apart: Option<(Option<&EffectInstance>, (&Clip, &Clip), f64)>,
-    lp: Option<&CompLayerPixels>,
     (lt, frame_lt, context): (f64, f64, Arc<ExpressionContext>),
-    run: impl Fn(&Layer, (i64, Option<(i64, f32)>), &mut CompLayerDraw),
+    run: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
     match apart {
         Some((Some(effect), clips, gain)) => wiped(
@@ -193,7 +272,7 @@ pub(crate) fn mixed(
             context,
         ),
         _ => {
-            let own = apart.map(|(_, clips, _)| (clips, lp));
+            let own = apart.map(|(_, clips, _)| clips);
             dissolved((doc, layer, lt), going, coming, own, run)
         }
     }
@@ -217,8 +296,8 @@ fn dissolved(
     (doc, layer, lt): (&Document, &Layer, f64),
     (going, away): (Picture, f64),
     (coming, here): (Picture, f64),
-    apart: Option<((&Clip, &Clip), Option<&CompLayerPixels>)>,
-    run: impl Fn(&Layer, (i64, Option<(i64, f32)>), &mut CompLayerDraw),
+    apart: Option<(&Clip, &Clip)>,
+    mut run: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
     let natural = coming.1;
     let mut under = part(layer, going, natural);
@@ -226,7 +305,7 @@ fn dissolved(
     let mut over = part(layer, coming, natural);
     over.opacity = (here * 100.0) as f32;
     over.blend = Blend::Plus;
-    if let Some(((outgoing, incoming), lp)) = apart {
+    if let Some((outgoing, incoming)) = apart {
         for (draw, clip) in [(&mut under, outgoing), (&mut over, incoming)] {
             let stack = transition::stack_of(doc, layer, clip);
             if stack.is_empty() {
@@ -234,13 +313,7 @@ fn dissolved(
             }
             let mut own = layer.clone();
             (own.effects, own.styles) = (stack, Vec::new());
-            let footage = lp.filter(|_| matches!(clip.source, ClipSource::Footage(_)));
-            let lp = footage.map(|lp| pixels_of(lp, clip.id, Some(outgoing.id)));
-            run(
-                &own,
-                lp.map_or((0, None), |p| (p.source_frame, p.blend)),
-                draw,
-            );
+            run(&own, clip, draw);
         }
     }
     mix(vec![under, over], natural, lt)

@@ -30,6 +30,7 @@ use media_source::media_source;
 use uuid::Uuid;
 pub(crate) mod comp_clips;
 mod media_source;
+mod moments;
 pub(crate) mod puppet_reference;
 mod synthesis_key;
 
@@ -268,79 +269,6 @@ pub(crate) fn moment_offset(tau: f64, t: f64, comp_dt: f64) -> f64 {
     (tau - t) / comp_dt
 }
 
-/// The other moments a Clone to points shows its clone layers at, as the
-/// layer and the comp time. It is the list the builder renders, asked of the
-/// same code, so the footage fetched is the footage drawn. `lt` is the time of
-/// the layer the effect is on. Empty for any other effect, and with Time
-/// offset off.
-fn clone_moments_of(
-    e: &lumit_core::model::EffectInstance,
-    doc: &Document,
-    comp: &Composition,
-    t: f64,
-    lt: f64,
-) -> Vec<(Uuid, f64)> {
-    use lumit_core::fx::effects::clone_to_points::CloneToPoints;
-    if e.effect.match_name == "time_loop" {
-        return lumit_core::fx::effects::time_loop::TimeLoop::planned(e, comp, t, lt)
-            .into_iter()
-            .filter(|(_, at)| at.to_bits() != t.to_bits())
-            .collect();
-    }
-    if e.effect.match_name == "particulate" {
-        return lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt)
-            .map_or_else(Vec::new, |plan| {
-                plan.times
-                    .into_iter()
-                    .filter(|at| at.to_bits() != t.to_bits())
-                    .map(|at| (plan.layer, at))
-                    .collect()
-            });
-    }
-    if e.effect.match_name != "clone_to_points" {
-        return Vec::new();
-    }
-    CloneToPoints::planned(e, doc, comp, t, lt, None)
-        .into_iter()
-        .flatten()
-        .filter(|p| p.time.to_bits() != t.to_bits())
-        .map(|p| (p.layer, p.time))
-        .collect()
-}
-
-/// File a clip's picture at each of `moments` on its job, so a neighbour of
-/// a Precomp or an adjustment layer above shows the footage a frame away and
-/// not this one. One real frame each, picked the way a layer's own
-/// neighbours are. `source_at` is the source time the clip shows at a comp
-/// time.
-fn push_moments(
-    shutter: &mut Vec<crate::decode::ShutterSample>,
-    moments: &[f64],
-    t: f64,
-    comp_dt: f64,
-    fps: f64,
-    src_frames: usize,
-    source_at: impl Fn(f64) -> f64,
-) {
-    for &tau in moments {
-        let offset = moment_offset(tau, t, comp_dt);
-        if offset == 0.0
-            || shutter
-                .iter()
-                .any(|s| s.offset.to_bits() == offset.to_bits())
-        {
-            continue;
-        }
-        let (source_frame, _) =
-            lumit_core::pixels::frame_pick(source_at(tau), fps, src_frames, false, None);
-        shutter.push(crate::decode::ShutterSample {
-            offset,
-            source_frame,
-            blend: None,
-        });
-    }
-}
-
 /// Recursively collect the decode jobs comp `comp` needs at comp time `t`
 /// (docs/06-RENDER-PIPELINE.md: Precomp evaluation). Cycle-guarded through
 /// `visited`, which must already contain `comp.id`.
@@ -430,7 +358,7 @@ pub fn collect_comp_jobs(
             l.effects
                 .iter()
                 .filter(|e| e.enabled)
-                .flat_map(move |e| clone_moments_of(e, doc, comp, t, lt))
+                .flat_map(move |e| moments::clone_moments_of(e, doc, comp, t, lt))
                 .chain(lumit_core::model_material::held_moments(l, comp, lt))
         })
         .collect();
@@ -656,7 +584,7 @@ pub fn collect_comp_jobs(
                 // The job for one clip at layer time `lt`, alone (a clip
                 // whose source is a comp has no job). `pick` stands in for
                 // the clip's policy: Nearest is one real frame, as a neighbour
-                // is picked, and Blend the pair a shutter moment falls between.
+                // is picked, and Blend a shutter moment, flowed on a Flow clip.
                 let footage_job = |clip: &Clip, lt: f64, pick: Option<&Interpolation>| {
                     let ClipSource::Footage(item) = clip.source else {
                         return None;
@@ -671,8 +599,11 @@ pub fn collect_comp_jobs(
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
                     let comp_fps = comp.frame_rate.fps();
-                    let flow = match interpolation {
-                        Interpolation::Flow(p) => p
+                    let flow = match (interpolation, &clip.interpolation) {
+                        (Interpolation::Blend, Interpolation::Flow(p)) if pick.is_some() => {
+                            Some(p.clone())
+                        }
+                        (Interpolation::Flow(p), _) => p
                             .engages(p.read_fps_at(lt, fps), comp_fps, clip.speed_at(lt))
                             .then(|| p.clone()),
                         _ => None,
@@ -772,10 +703,32 @@ pub fn collect_comp_jobs(
                     (off, tau, Some(&Interpolation::Blend))
                 });
                 let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
-                let moments: Vec<_> = shutter
+                let mut moments: Vec<_> = shutter
                     .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
                     .collect();
                 let shown = lumit_core::sequence::shown_at(clips, lt);
+                let seen = lumit_core::grade::groups::worn_at(doc, &comp.layers[idx], lt);
+                let seen = seen.as_ref().unwrap_or(&comp.layers[idx]);
+                let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
+                let drawn_now = drawn && sample_times[idx] == t;
+                let own = crate::overlap::neighbours(doc, seen, t, comp_dt);
+                let own = own.into_iter().filter(|_| drawn_now);
+                moments.extend(own.map(|(o, _)| (f64::from(o), t + f64::from(o) * comp_dt, whole)));
+                let apart = match shown {
+                    Shown::Two {
+                        outgoing, incoming, ..
+                    } if drawn_now => [Some(outgoing), Some(incoming)],
+                    _ => [None, None],
+                };
+                let own_of =
+                    |clip: &Clip| crate::overlap::own_neighbours(doc, seen, clip, t, comp_dt);
+                let own_at = |clip: &Clip| {
+                    let own = apart.into_iter().flatten().filter(|c| c.id == clip.id);
+                    let own = own
+                        .flat_map(own_of)
+                        .map(|(o, _)| t + f64::from(o) * comp_dt);
+                    own.collect::<Vec<f64>>()
+                };
                 let showing = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
                     Shown::Nothing => [None, None],
                     Shown::One { clip, .. } => [Some(clip), None],
@@ -790,10 +743,33 @@ pub fn collect_comp_jobs(
                     if !planned.contains(&clip.id) {
                         planned.push(clip.id);
                         let times = (t, sample_times[idx], comp_dt);
+                        let taus = [&taus[..], &own_at(clip)].concat();
                         comp_clips::plan(ctx, comp, layer, clip, times, &taus, jobs, visited);
                     }
                 }
-                let live = shown_job(shown, lt, None);
+                let mut live = shown_job(shown, lt, None);
+                if let (Some(job), [Some(outgoing), Some(incoming)]) = (live.as_mut(), apart) {
+                    let own = |job: &mut CompJob, clip: &Clip| {
+                        for (o, _) in own_of(clip) {
+                            let at = lt_of(t + f64::from(o) * comp_dt);
+                            if let Some(n) = footage_job(clip, at, whole) {
+                                job.temporal.push((o, n.source_frame));
+                            }
+                        }
+                        let stack = lumit_core::sequence::transition::stack_of(doc, seen, clip);
+                        job.flow_neighbours =
+                            lumit_core::fx::temporal::stack_flow_wants(&stack, true);
+                    };
+                    let footage = matches!(incoming.source, ClipSource::Footage(_));
+                    own(job, if footage { incoming } else { outgoing });
+                    for cut in &mut job.cuts {
+                        if let Cut::Moment(at, Some(under)) = cut {
+                            if at.is_infinite() {
+                                own(under, outgoing);
+                            }
+                        }
+                    }
+                }
                 let in_gap = live.is_none();
                 // A layer with no footage now may show a clip at one of those
                 // moments, and a job is the only thing its pixels travel in. So
@@ -817,6 +793,7 @@ pub fn collect_comp_jobs(
                 let other =
                     |at| lumit_core::fx::temporal::denoise_cut(&flow_neighbours, clips, lt, at);
                 if !in_gap
+                    && !drawn
                     && lumit_core::fx::temporal::stack_is_temporal(
                         &layer.effects,
                         layer.switches.fx,
@@ -1343,7 +1320,7 @@ fn collect_graph_jobs(
                 // A Read plays its file at comp time, at every moment too.
                 let mut shutter = Vec::new();
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                push_moments(&mut shutter, moments, t, comp_dt, fps, src_frames, |tau| {
+                moments::push_moments(&mut shutter, moments, t, comp_dt, fps, src_frames, |tau| {
                     tau
                 });
                 jobs.push(CompJob {

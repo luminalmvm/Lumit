@@ -23,7 +23,7 @@ pub(super) fn in_nested(
     keys: Option<&dyn NestedKeyer>,
     layer: &Layer,
     nested: &Composition,
-    at: impl Fn(i32) -> f64,
+    at: impl Fn(i32) -> Option<f64>,
 ) {
     let Some(keys) = keys.filter(|_| wants_some(offsets)) else {
         return;
@@ -34,7 +34,7 @@ pub(super) fn in_nested(
         .as_ref()
         .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
     leave_out_repeats(offsets, |o| {
-        keys.nested_key_with(doc, nested, at(o), inputs)
+        at(o).and_then(|at| keys.nested_key_with(doc, nested, at, inputs))
     });
 }
 
