@@ -1698,9 +1698,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             retryEmpty: track.bus);
         continue;
       }
+      if (!track.sound && track.allSolid) continue;
       final (lo, hi) = track.window(from, to);
       for (var k = lo; k < hi; k++) {
         final clip = track.clips[k];
+        if (!track.sound && clip.sourceIsSolid) continue;
         final id = clip.id.toString();
         final sound = track.sound || _soundOnPicture.contains(id);
         final drag = _drag.value;

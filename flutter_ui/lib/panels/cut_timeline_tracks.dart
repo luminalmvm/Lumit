@@ -55,6 +55,11 @@ class CutTrack {
   final List<int> _reach;
   late final bool hasRetime = clips.any((c) => c.retimed);
   late final _clipsById = {for (final clip in clips) clip.id.toString(): clip};
+  late final bool allSolid = clips.every((c) => c.sourceIsSolid);
+  late final bool hasFades =
+      clips.any((c) => c.fadeIn.seconds > 0 || c.fadeOut.seconds > 0);
+  late final int longestClip =
+      clips.fold(0, (n, c) => max(n, (c.endFrame - c.startFrame).toInt()));
 
   CutTrack._(this.entry, this.id, this.kind, this.clips)
       : _reach = List<int>.filled(clips.length, 0) {

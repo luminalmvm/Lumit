@@ -262,9 +262,10 @@ class CutTrackPainter extends CustomPainter {
         if (overwrite && held.clips.contains(clip.id.toString())) {
           canvas.drawRect(box, Paint()..color = colours.edge);
         }
+        final seamLeft = seam(i - 1);
         _clipBox(canvas, clip, box, held, mark,
-            sound: sound, seamLeft: seam(i - 1), seamRight: seam(i));
-        if (seam(i - 1)) _seam(canvas, box);
+            sound: sound, seamLeft: seamLeft, seamRight: seam(i));
+        if (seamLeft) _seam(canvas, box);
       }
       // Where two clips overlap the overlap is the transition, a dissolve
       // on a picture track and a crossfade on a sound track: the join,
@@ -370,6 +371,10 @@ class CutTrackPainter extends CustomPainter {
   void _fades(Canvas canvas, Size size, int lo, int hi,
       List<(int, int)?> spans, CutDrag? held, CutHover? mark) {
     if (fps <= 0) return;
+    if (held == null && !track.hasFades &&
+        (!handles || track.longestClip * axis.perFrame < cutFadeHandleMinWidth)) {
+      return;
+    }
     final ramps = <ClipFadeRamp>[];
     final corners = <(double, bool)>[];
     for (var i = lo; i < hi; i++) {
@@ -606,6 +611,23 @@ class CutTrackPainter extends CustomPainter {
       final own? => colours.labels[own % colours.labels.length],
       null => colours.label,
     };
+    // At the minimum hit width the colour edge fills the entire box. There
+    // is still room vertically for audio, including a picture clip's band.
+    // Preserve the usual feedback while a clip is being manipulated.
+    if (box.width <= clipEdgeWidth && held == null &&
+        !(mark?.clips.contains(id) ?? false) && dropOn.value != id &&
+        gain.value?.clip != id) {
+      final picked = selected.contains(id);
+      canvas.drawRect(box, Paint()..color = picked ? colours.picked : label);
+      if (sound) {
+        _wave(canvas, clip, box, null, label, header: false);
+      } else if (_bandOf(clip, box) case final band when band > 0) {
+        _wave(canvas, clip,
+            Rect.fromLTRB(box.left, box.bottom - band, box.right, box.bottom),
+            null, label, header: false);
+      }
+      return;
+    }
     // A copy of a graphics template goes by what its first text control
     // says, so twenty lower thirds read as twenty names.
     final name = clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
