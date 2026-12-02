@@ -255,10 +255,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// Linked switch is on.
   Map<String, Set<String>> _mates = const {};
 
-  /// Whether each clip on a picture track plays something with a picture,
-  /// by clip id, asked once a clip and off the build. The ones that do not
-  /// are sound on that track, and draw as sound clips do.
-  final Map<String, bool> _pictured = {};
+  /// Stream presence belongs to the footage. Splits and duplicate placements
+  /// of that footage share the same pending or completed probe.
+  Map<UuidValue, bool> _pictured = {};
+  (UuidValue, int)? _pictureRevision;
   Set<String> _soundOnPicture = const {};
 
   /// The tool armed on the strip, other than the razor, which rides the
@@ -1384,11 +1384,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   void _refreshTracks(CompModel model, CompositionReference comp,
       {required bool anyOrder}) {
     final revision = model.revision;
+    final pictureRevision =
+        (comp.internalproject, context.read<LumitState>().itemsRevision);
     // The revision is the document's, so fronting another composition
     // without an edit between keeps it: the composition is part of the key.
     if (revision != null &&
         revision == _tracksRevision &&
-        comp == _tracksComp &&
+        comp == _tracksComp && _pictureRevision == pictureRevision &&
         anyOrder == _anyOrder) {
       return;
     }
@@ -1440,26 +1442,33 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       }
     }
     _trackOfClip = of;
-    _pictured.removeWhere((id, _) => !of.containsKey(id));
+    if (_pictureRevision != pictureRevision) {
+      _pictureRevision = pictureRevision;
+      _pictured = {};
+    }
+    final pictured = _pictured;
     final sounding = <String>{};
     for (final track in _tracks) {
       if (track.kind != CutTrackKind.picture) continue;
       for (final clip in track.clips) {
         if (clip.sourceIsComp || clip.sourceIsSolid) continue;
-        final id = clip.id.toString();
-        switch (_pictured[id]) {
+        final source = clip.source;
+        switch (pictured[source]) {
           case false:
-            sounding.add(id);
+            sounding.add(clip.id.toString());
           case null:
-            // Claimed first, so a rebuild mid-probe does not ask twice.
-            _pictured[id] = true;
+            pictured[source] = true;
             track.entry.layer.clipHasPicture(clip: clip.id).then((has) {
-              if (!mounted || has) return;
+              if (!mounted || has || !identical(pictured, _pictured)) return;
               setState(() {
-                _pictured[id] = false;
+                pictured[source] = false;
                 _tracksRevision = null;
               });
-            }, onError: (Object _) {});
+            }, onError: (Object _) {
+              // The representative clip can be deleted while the probe runs.
+              // Another placement can retry on the next model refresh.
+              pictured.remove(source);
+            });
           case true:
         }
       }
