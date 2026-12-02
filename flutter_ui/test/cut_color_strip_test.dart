@@ -152,10 +152,16 @@ void main() {
     expect(alpha(warm, 191, 0), 255);
     expect(alpha(warm, 192, 15), 0);
     expect(api.pages, [0, 1, 2, 3]);
-    // A new viewport takes priority after the single outstanding request.
+    // The viewer gets the decoder during a scrub, then the new viewport
+    // takes priority after the single outstanding request.
+    strips.deferForSeek();
     view(3600, 3604);
     api.complete(1, built: true);
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    strips.deferForSeek();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(api.pages, [0, 1, 2, 3]);
+    await tester.pump(const Duration(milliseconds: 100));
     expect(api.pages.last, 3600 * 60 ~/ 64);
     expect(api.pages.length, 5);
   });

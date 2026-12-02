@@ -392,7 +392,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui!.multicam.divided.addListener(_onAngleCut);
     // The playhead stays on screen while the transport runs, as it does in
     // the Timeline.
-    _ui!.playheadFrame.addListener(_edgeFollow);
+    _ui!.playheadFrame.addListener(_onPlayheadChanged);
     _claimKeys();
     HardwareKeyboard.instance.addHandler(_onKey);
   }
@@ -424,7 +424,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui?.selectAllRequest.removeListener(_onSelectAll);
     _ui?.cutPickRequest.removeListener(_onPickRequest);
     _ui?.multicam.divided.removeListener(_onAngleCut);
-    _ui?.playheadFrame.removeListener(_edgeFollow);
+    _ui?.playheadFrame.removeListener(_onPlayheadChanged);
     _ui?.playing.removeListener(_syncWaveMotion);
     // After the frame: letting go of the clip tells Effect controls, which
     // must not be told to rebuild while the tree is being taken down.
@@ -1897,9 +1897,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// edge, and the next page plays out under a still picture. Stopped, only
   /// a key that moved it does the same, an edit point or the end, as in
   /// Vegas, so a scrub in the ruler is never fought.
-  void _edgeFollow() {
+  void _onPlayheadChanged() {
     final ui = _ui;
     if (ui == null || !mounted) return;
+    if (!ui.playing.value) _strips.deferForSeek();
     if (!ui.playing.value &&
         !HardwareKeyboard.instance.logicalKeysPressed
             .any((key) => !_modifierKeys.contains(key))) {

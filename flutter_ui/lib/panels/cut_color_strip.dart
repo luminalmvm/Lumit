@@ -598,6 +598,7 @@ class CutColorStrips {
   double _now = 0, _started = 0;
   bool _animate = false;
   Timer? _retry;
+  Timer? _seekTimer;
   final _failures = <(CutFrameColors, int), DateTime>{};
   bool _busy = false, _paused = false, _disposed = false;
 
@@ -622,6 +623,16 @@ class CutColorStrips {
   set paused(bool value) {
     _paused = value;
     if (!value) _pump();
+  }
+
+  // Give the viewer the video decoder while the playhead is moving. One
+  // outstanding page can finish. Repeated seeks extend the same quiet period.
+  void deferForSeek() {
+    _seekTimer?.cancel();
+    _seekTimer = Timer(const Duration(milliseconds: 180), () {
+      _seekTimer = null;
+      _pump();
+    });
   }
 
   void begin() {
@@ -732,7 +743,7 @@ class CutColorStrips {
   }
 
   void _pump() {
-    if (_busy || _paused || _disposed) return;
+    if (_busy || _paused || _disposed || _seekTimer != null) return;
     for (final span in _spans.followedBy(_warm)) {
       final direction = span.first <= span.last ? 1 : -1;
       var page = _cursor[span] ?? span.first;
@@ -859,6 +870,7 @@ class CutColorStrips {
     }
     _pictures.clear();
     _retry?.cancel();
+    _seekTimer?.cancel();
     _ticker.dispose();
     _views.clear();
   }
