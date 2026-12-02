@@ -644,6 +644,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTextNumber dco_decode_box_autoadd_bridge_text_number(dynamic raw);
 
   @protected
+  BridgeTextSource dco_decode_box_autoadd_bridge_text_source(dynamic raw);
+
+  @protected
   BridgeTextStyle dco_decode_box_autoadd_bridge_text_style(dynamic raw);
 
   @protected
@@ -2056,6 +2059,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTextNumber dco_decode_bridge_text_number(dynamic raw);
 
   @protected
+  BridgeTextSource dco_decode_bridge_text_source(dynamic raw);
+
+  @protected
   BridgeTextStyle dco_decode_bridge_text_style(dynamic raw);
 
   @protected
@@ -3104,6 +3110,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTextNumber? dco_decode_opt_box_autoadd_bridge_text_number(dynamic raw);
 
   @protected
+  BridgeTextSource? dco_decode_opt_box_autoadd_bridge_text_source(dynamic raw);
+
+  @protected
   BridgeTrackFailure? dco_decode_opt_box_autoadd_bridge_track_failure(
       dynamic raw);
 
@@ -3844,6 +3853,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextNumber sse_decode_box_autoadd_bridge_text_number(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeTextSource sse_decode_box_autoadd_bridge_text_source(
       SseDeserializer deserializer);
 
   @protected
@@ -5487,6 +5500,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTextNumber sse_decode_bridge_text_number(SseDeserializer deserializer);
 
   @protected
+  BridgeTextSource sse_decode_bridge_text_source(SseDeserializer deserializer);
+
+  @protected
   BridgeTextStyle sse_decode_bridge_text_style(SseDeserializer deserializer);
 
   @protected
@@ -6746,6 +6762,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeTextSource? sse_decode_opt_box_autoadd_bridge_text_source(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeTrackFailure? sse_decode_opt_box_autoadd_bridge_track_failure(
       SseDeserializer deserializer);
 
@@ -7504,6 +7524,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_text_number(
       BridgeTextNumber self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_text_source(
+      BridgeTextSource self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_text_style(
@@ -9326,6 +9350,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeTextNumber self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_text_source(
+      BridgeTextSource self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_text_style(
       BridgeTextStyle self, SseSerializer serializer);
 
@@ -10611,6 +10639,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_text_number(
       BridgeTextNumber? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_text_source(
+      BridgeTextSource? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_track_failure(

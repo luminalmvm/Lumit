@@ -5649,7 +5649,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final t = ThemeScope.of(context).theme;
     final shown = [
       for (final c in _shownChannels(ui, channels))
-        if (!c.isSeed) c,
+        if (!c.isSeed && !c.isWords) c,
     ];
     // The one shared target list (docs/07 §4.5), for the ruler's edges and
     // markers and for the pane's own key drags. Built from the read model, so

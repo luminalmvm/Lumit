@@ -37087,6 +37087,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeTextSource dco_decode_box_autoadd_bridge_text_source(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_text_source(raw);
+  }
+
+  @protected
   BridgeTextStyle dco_decode_box_autoadd_bridge_text_style(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_text_style(raw);
@@ -40167,8 +40173,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeLayerInfo dco_decode_bridge_layer_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 49)
-      throw Exception('unexpected arr length: expect 49 but see ${arr.length}');
+    if (arr.length != 50)
+      throw Exception('unexpected arr length: expect 50 but see ${arr.length}');
     return BridgeLayerInfo(
       name: dco_decode_String(arr[0]),
       kind: dco_decode_bridge_layer_kind(arr[1]),
@@ -40211,15 +40217,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       flowInputRate: dco_decode_bridge_scalar(arr[37]),
       trackCorrected: dco_decode_bool(arr[38]),
       textAnimators: dco_decode_list_bridge_text_animator(arr[39]),
-      source: dco_decode_opt_box_autoadd_item_reference(arr[40]),
-      sourceSize: dco_decode_opt_box_autoadd_bridge_comp_size(arr[41]),
-      sourceFrames: dco_decode_opt_CastedPrimitive_i_64(arr[42]),
-      volumeDb: dco_decode_bridge_scalar(arr[43]),
-      pan: dco_decode_bridge_scalar(arr[44]),
-      wired: dco_decode_bool(arr[45]),
-      camera: dco_decode_opt_box_autoadd_bridge_camera_settings(arr[46]),
-      light: dco_decode_opt_box_autoadd_bridge_light_settings(arr[47]),
-      material: dco_decode_opt_box_autoadd_bridge_material_settings(arr[48]),
+      textSource: dco_decode_opt_box_autoadd_bridge_text_source(arr[40]),
+      source: dco_decode_opt_box_autoadd_item_reference(arr[41]),
+      sourceSize: dco_decode_opt_box_autoadd_bridge_comp_size(arr[42]),
+      sourceFrames: dco_decode_opt_CastedPrimitive_i_64(arr[43]),
+      volumeDb: dco_decode_bridge_scalar(arr[44]),
+      pan: dco_decode_bridge_scalar(arr[45]),
+      wired: dco_decode_bool(arr[46]),
+      camera: dco_decode_opt_box_autoadd_bridge_camera_settings(arr[47]),
+      light: dco_decode_opt_box_autoadd_bridge_light_settings(arr[48]),
+      material: dco_decode_opt_box_autoadd_bridge_material_settings(arr[49]),
     );
   }
 
@@ -43851,6 +43858,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeTextSource dco_decode_bridge_text_source(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return BridgeTextSource(
+      scalar: dco_decode_bridge_scalar(arr[0]),
+      counts: dco_decode_bool(arr[1]),
+      decimals: dco_decode_u_8(arr[2]),
+      text: dco_decode_String(arr[3]),
+      driven: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
   BridgeTextStyle dco_decode_bridge_text_style(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -46391,6 +46413,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeTextSource? dco_decode_opt_box_autoadd_bridge_text_source(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_text_source(raw);
+  }
+
+  @protected
   BridgeTrackFailure? dco_decode_opt_box_autoadd_bridge_track_failure(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -47827,6 +47855,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_text_number(deserializer));
+  }
+
+  @protected
+  BridgeTextSource sse_decode_box_autoadd_bridge_text_source(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_text_source(deserializer));
   }
 
   @protected
@@ -51114,6 +51149,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_flowInputRate = sse_decode_bridge_scalar(deserializer);
     var var_trackCorrected = sse_decode_bool(deserializer);
     var var_textAnimators = sse_decode_list_bridge_text_animator(deserializer);
+    var var_textSource =
+        sse_decode_opt_box_autoadd_bridge_text_source(deserializer);
     var var_source = sse_decode_opt_box_autoadd_item_reference(deserializer);
     var var_sourceSize =
         sse_decode_opt_box_autoadd_bridge_comp_size(deserializer);
@@ -51168,6 +51205,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         flowInputRate: var_flowInputRate,
         trackCorrected: var_trackCorrected,
         textAnimators: var_textAnimators,
+        textSource: var_textSource,
         source: var_source,
         sourceSize: var_sourceSize,
         sourceFrames: var_sourceFrames,
@@ -55090,6 +55128,22 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         prefix: var_prefix,
         suffix: var_suffix,
         separator: var_separator);
+  }
+
+  @protected
+  BridgeTextSource sse_decode_bridge_text_source(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_scalar = sse_decode_bridge_scalar(deserializer);
+    var var_counts = sse_decode_bool(deserializer);
+    var var_decimals = sse_decode_u_8(deserializer);
+    var var_text = sse_decode_String(deserializer);
+    var var_driven = sse_decode_bool(deserializer);
+    return BridgeTextSource(
+        scalar: var_scalar,
+        counts: var_counts,
+        decimals: var_decimals,
+        text: var_text,
+        driven: var_driven);
   }
 
   @protected
@@ -59202,6 +59256,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeTextSource? sse_decode_opt_box_autoadd_bridge_text_source(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_text_source(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BridgeTrackFailure? sse_decode_opt_box_autoadd_bridge_track_failure(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -60829,6 +60895,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgeTextNumber self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_text_number(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_text_source(
+      BridgeTextSource self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_text_source(self, serializer);
   }
 
   @protected
@@ -63333,6 +63406,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_scalar(self.flowInputRate, serializer);
     sse_encode_bool(self.trackCorrected, serializer);
     sse_encode_list_bridge_text_animator(self.textAnimators, serializer);
+    sse_encode_opt_box_autoadd_bridge_text_source(self.textSource, serializer);
     sse_encode_opt_box_autoadd_item_reference(self.source, serializer);
     sse_encode_opt_box_autoadd_bridge_comp_size(self.sourceSize, serializer);
     sse_encode_opt_CastedPrimitive_i_64(self.sourceFrames, serializer);
@@ -66310,6 +66384,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_String(self.prefix, serializer);
     sse_encode_String(self.suffix, serializer);
     sse_encode_bool(self.separator, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_text_source(
+      BridgeTextSource self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_scalar(self.scalar, serializer);
+    sse_encode_bool(self.counts, serializer);
+    sse_encode_u_8(self.decimals, serializer);
+    sse_encode_String(self.text, serializer);
+    sse_encode_bool(self.driven, serializer);
   }
 
   @protected
@@ -69630,6 +69715,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bridge_text_number(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_text_source(
+      BridgeTextSource? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_text_source(self, serializer);
     }
   }
 
