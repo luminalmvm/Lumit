@@ -1661,7 +1661,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               b,
               secondsPerPixel,
               (p, s) =>
-                  field0.waveformPage(page: p, samples: s, streams: streams));
+                  field0.waveformPage(page: p, samples: s, streams: streams),
+              readView: (s) => field0.cachedWaveformView(samples: s, streams: streams),
+              restore: (p, n, bg) => field0.cachedWaveformRun(
+                  page: p, pages: n, streams: streams, background: bg));
           continue;
         }
         _sourceWaves.want(
@@ -1738,6 +1741,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               secondsPerPixel,
               (p, s) =>
                   footage.waveformPage(page: p, samples: s, streams: streams),
+              readView: (s) => footage.cachedWaveformView(samples: s, streams: streams),
+              restore: (p, n, bg) => footage.cachedWaveformRun(
+                  page: p, pages: n, streams: streams, background: bg),
               mapping: clip.retimed ? clip.retime : srcIn,
               warm: (srcIn, srcOut),
               turns: clip.retimed

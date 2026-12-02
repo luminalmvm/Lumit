@@ -27,14 +27,18 @@ double _sourceTime(BridgeClip clip, double along) {
 class _ColorPage {
   final Uint32List frames;
   // Prefix sums give the exact mean for any interval within this page.
-  final Uint16List sums;
-  _ColorPage(this.frames) : sums = Uint16List((frames.length + 1) * 4) {
+  late final Uint16List sums = _sums();
+  _ColorPage(this.frames);
+
+  Uint16List _sums() {
+    final sums = Uint16List((frames.length + 1) * 4);
     for (var i = 0; i < frames.length; i++) {
       final color = frames[i];
       for (var c = 0; c < 4; c++) {
         sums[(i + 1) * 4 + c] = sums[i * 4 + c] + ((color >> (c * 8)) & 255);
       }
     }
+    return sums;
   }
 }
 
@@ -145,7 +149,7 @@ class CutColorStore {
   static CutColorStore of(Object session) =>
       _sessions[session] ??= CutColorStore();
   final _assets = <String, CutFrameColors>{};
-  final _requests = <(CutFrameColors, int), Future<CutColorLoad>>{};
+  final _requests = <(CutFrameColors, int, bool, bool), Future<CutColorLoad>>{};
   final _resident = <(CutFrameColors, int), int>{};
   int _bytes = 0;
   CutFrameColors source(String key, double fps, int frames, CutColorRead read) {
@@ -157,22 +161,30 @@ class CutColorStore {
     return asset;
   }
 
-  Future<CutColorLoad> fill(CutFrameColors source, int page, [int pages = 1]) {
-    final key = (source, page);
+  Future<CutColorLoad> fill(CutFrameColors source, int page,
+      [int pages = 1, bool retainCached = true]) {
+    final key = (source, page, pages < 0, retainCached);
     if (source.has(page)) return Future.value((pages: 0, built: false));
     return _requests.putIfAbsent(key, () async {
       try {
         final (colors, built) = await source.read(page, pages);
-        if (colors.length > pages * _frames) return (pages: 0, built: false);
+        if (colors.length > pages.abs() * _frames) {
+          return (pages: 0, built: false);
+        }
+        final length = (colors.length + _frames - 1) ~/ _frames;
+        if (!retainCached && !built) return (pages: length, built: false);
+        final first = pages < 0 ? page - length + 1 : page;
         var count = 0;
         for (var i = 0; i < colors.length; i += _frames) {
-          final index = page + count++;
+          final index = first + count++;
           if (source.has(index)) continue;
           final frames = Uint32List.sublistView(
               colors, i, math.min(i + _frames, colors.length));
           final data = _ColorPage(frames);
           source._insert(index, data);
-          final size = data.sums.lengthInBytes + frames.lengthInBytes;
+          // Reserve the prefix-sum budget even if this page is only inspected
+          // at frame zoom and never needs to allocate its sums.
+          final size = (frames.length + 1) * 8 + frames.lengthInBytes;
           _bytes += size;
           _resident[(source, index)] = size;
         }
@@ -735,8 +747,14 @@ class CutColorStrips {
           continue;
         }
         _cursor[span] = page + direction;
-        _load(span.source, page,
-            direction > 0 ? math.min(64, span.last - page + 1) : 1);
+        final background = !_spans.contains(span);
+        _load(
+            span,
+            page,
+            direction *
+                math.min(
+                    background ? 1024 : 32768, (span.last - page).abs() + 1),
+            background);
         return;
       }
       _cursor[span] = page;
@@ -756,25 +774,34 @@ class CutColorStrips {
     });
   }
 
-  void _load(CutFrameColors src, int page, int pages) {
+  void _load(_Span span, int page, int pages, bool background) {
+    final src = span.source;
     _busy = true;
-    store.fill(src, page, pages).then((loaded) {
+    store.fill(src, page, pages, !background).then((loaded) {
       if (_disposed) return;
       if (loaded.pages == 0 && !src.has(page)) {
         _failed(src, page);
         return;
       }
-      final last = page + math.max<int>(0, loaded.pages - 1);
+      if (background && !loaded.built) {
+        if (_cursor[span] == page + pages.sign && loaded.pages > 0) {
+          _cursor[span] = page + pages.sign * loaded.pages;
+        }
+        return;
+      }
+      final extra = math.max<int>(0, loaded.pages - 1);
+      final first = pages < 0 ? page - extra : page;
+      final last = pages < 0 ? page : page + extra;
       final visible = _spans.any((s) =>
           s.source == src &&
-          math.max(s.first, s.last) >= page &&
+          math.max(s.first, s.last) >= first &&
           math.min(s.first, s.last) <= last);
       if (!visible) return;
       for (final drawing in _pictures.values) {
-        drawing.invalidate(src, page, last);
+        drawing.invalidate(src, first, last);
       }
       if (_animate && loaded.built) {
-        _arrivals.add((source: src, first: page, last: last, time: _now));
+        _arrivals.add((source: src, first: first, last: last, time: _now));
         if (!_ticker.isActive) {
           _started = _now;
           _ticker.start();

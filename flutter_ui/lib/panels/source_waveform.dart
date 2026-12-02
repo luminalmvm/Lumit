@@ -16,6 +16,11 @@ const _group = 32;
 typedef SourceWaveRead = Future<BridgeAudioPeaks> Function(
     int page, bool samples);
 
+typedef SourceWaveViewRead = Future<Float32List> Function(Float64List samples);
+
+typedef SourceWaveRestore = Future<(int, Uint8List)> Function(
+    int page, int pages, bool background);
+
 /// Composite and bus audio has a timeline clock of its own. Sample the same
 /// fixed grid, padding the last partial page rather than stretching its peaks.
 Future<BridgeAudioPeaks> mappedWavePage(int page, bool samples, double duration,
@@ -60,6 +65,18 @@ class SourceWaveStore {
   bool hasSound(Object source) => (_loaded[source] ?? 0) > 0;
   bool _has(_Key key) => _silent.contains(key.$1) || _pages.containsKey(key);
 
+  void _insert(_Key key, _Page page) {
+    if (_pages.containsKey(key)) return;
+    _pages[key] = page;
+    _bytes += page.bytes;
+    _loaded.update(key.$1, (v) => v + 1, ifAbsent: () => 1);
+    while (_bytes > _budget && _pages.length > 1) {
+      final first = _pages.keys.first;
+      _bytes -= _pages.remove(first)!.bytes;
+      _loaded.update(first.$1, (v) => v - 1);
+    }
+  }
+
   Future<_Page?> _read(_Key key, SourceWaveRead read) {
     return _reads.putIfAbsent(key, () async {
       try {
@@ -69,14 +86,7 @@ class SourceWaveStore {
           return null;
         }
         final page = _Page(peaks);
-        _pages[key] = page;
-        _bytes += page.bytes;
-        _loaded.update(key.$1, (v) => v + 1, ifAbsent: () => 1);
-        while (_bytes > _budget && _pages.length > 1) {
-          final first = _pages.keys.first;
-          _bytes -= _pages.remove(first)!.bytes;
-          _loaded.update(first.$1, (v) => v - 1);
-        }
+        _insert(key, page);
         return page;
       } finally {
         _reads.remove(key);
@@ -117,6 +127,16 @@ class _Page {
       }
       total.write(whole, c * 3);
     }
+  }
+
+  // The native reader returns the quantized disk cells and their exact range
+  // sums. A restored page can be painted directly from these typed views.
+  _Page.cached(Uint8List bytes, int offset, this.channels, this.scale) {
+    final groupsAt = offset + channels * _cells * 6;
+    final wholeAt = groupsAt + channels * (_cells ~/ _group) * 24;
+    values = Int16List.sublistView(bytes, offset, groupsAt);
+    groups = Float64List.sublistView(bytes, groupsAt, wholeAt);
+    whole = Float64List.sublistView(bytes, wholeAt, wholeAt + channels * 24);
   }
 
   static double _scale(Float32List values) {
@@ -175,14 +195,23 @@ class _Window {
   final double Function(double) time;
   final SourceWaveRead read;
   final Object mapping;
+  final Object viewport;
+  final SourceWaveViewRead? readView;
   final List<(int, int, bool)> spans;
-  _Window(
-      this.source, this.row, this.time, this.read, this.spans, this.mapping);
+  _Window(this.source, this.row, this.time, this.read, this.spans, this.mapping,
+      this.viewport, this.readView);
 
   bool includes(_Key key) =>
       source == key.$1 &&
       spans.any((span) =>
           span.$3 == key.$3 && span.$1 <= key.$2 && key.$2 <= span.$2);
+}
+
+class _WideWave {
+  final Object geometry;
+  Float32List? columns;
+  bool pending = true, retryWhenComplete = false;
+  _WideWave(this.geometry);
 }
 
 /// Only the small scheduler and animation belong to the visible panel.
@@ -191,6 +220,8 @@ class SourceWaveViews {
   final Map<String, _Window> _views = {};
   final _queue = <_Key, SourceWaveRead>{};
   final _running = <_Key>{};
+  final _wide = <String, _WideWave>{};
+  bool _readingView = false;
   final _failed = <_Key, DateTime>{};
   final _arrived = <_Key, double>{};
   final _dirty = <String>{};
@@ -201,6 +232,9 @@ class SourceWaveViews {
   final _retry = <Object, Timer>{};
   final _transient = <Object>{};
   final _warm = <Object, (int, int, SourceWaveRead)>{};
+  final _restore = <Object, SourceWaveRestore>{};
+  bool _restoring = false;
+  final _missing = <_Key>{};
   bool _requestsChanged = false;
   bool _paused = false;
   set paused(bool value) {
@@ -233,14 +267,18 @@ class SourceWaveViews {
   }
 
   bool contains(String id) => _views.containsKey(id);
-  bool hasSound(String id) => store.hasSound(_views[id]?.source ?? id);
+  bool hasSound(String id) =>
+      _wide[id]?.columns != null || store.hasSound(_views[id]?.source ?? id);
 
   void want(String id, String row, Object source, double Function(double) time,
       double start, double end, double secondsPerPixel, SourceWaveRead read,
       {Iterable<double> turns = const [],
       Object? mapping,
+      SourceWaveRestore? restore,
+      SourceWaveViewRead? readView,
       bool retryEmpty = false,
       (double, double)? warm}) {
+    if (restore != null) _restore[source] = restore;
     if (retryEmpty) _transient.add(source);
     if (warm != null && !_warm.containsKey(source)) {
       final (a, b) = warm;
@@ -278,12 +316,21 @@ class SourceWaveViews {
       _dirty.add(row);
       if (!_ticker.isActive) _ticker.start();
     }
-    _views[id] = _Window(source, row, time, read, spans, mapping ?? time(0));
+    final map = mapping ?? time(0);
+    final viewport = (source, map, start, end, secondsPerPixel);
+    if (old?.viewport != viewport && _wide.remove(id) != null) {
+      _requestsChanged = true;
+    }
+    final wide =
+        spans.any((s) => !s.$3 && s.$2 - s.$1 >= 64) && !spans.any((s) => s.$3);
+    _views[id] = _Window(
+        source, row, time, read, spans, map, viewport, wide ? readView : null);
   }
 
   void keep(Set<String> visible) {
     final before = _views.length;
     _views.removeWhere((id, _) => !visible.contains(id));
+    _wide.removeWhere((id, _) => !visible.contains(id));
     if (!_requestsChanged && before == _views.length) return;
     _requestsChanged = false;
     _pictures.removeWhere((id, cached) {
@@ -293,8 +340,13 @@ class SourceWaveViews {
     });
     final sources = {for (final v in _views.values) v.source};
     _warm.removeWhere((source, _) => !sources.contains(source));
+    _restore.removeWhere((source, _) => !sources.contains(source));
+    _missing.removeWhere((key) => !sources.contains(key.$1));
     _queue.clear();
-    for (final v in _views.values) {
+    for (final entry in _views.entries) {
+      final v = entry.value;
+      final wide = _wide[entry.key];
+      if (wide != null && (wide.pending || wide.columns != null)) continue;
       if (store._silent.contains(v.source)) continue;
       for (final (first, last, samples) in v.spans) {
         for (var i = first; i <= last; i++) {
@@ -306,7 +358,56 @@ class SourceWaveViews {
     _pump();
   }
 
+  Future<void> _restoreRun(
+      _Key key, int pages, bool background, SourceWaveRestore read) async {
+    _restoring = true;
+    final (source, first, _) = key;
+    try {
+      final (count, bytes) = await read(first, pages, background);
+      if (_disposed) return;
+      if (count < 0 || count > pages) throw const FormatException();
+      if (background) {
+        final warm = _warm[source];
+        if (warm != null && warm.$1 == first) {
+          _warm[source] = (first + count, warm.$2, warm.$3);
+        }
+      } else {
+        final header = ByteData.sublistView(bytes);
+        var offset = 0;
+        for (var i = 0; i < count; i++) {
+          final channels = header.getUint32(offset, Endian.little);
+          if (channels != 1 && channels != 2) throw const FormatException();
+          final page = _Page.cached(bytes, offset + 8, channels,
+              header.getFloat32(offset + 4, Endian.little) / 32767);
+          final at = (source, first + i, false);
+          store._insert(at, page);
+          _queue.remove(at);
+          offset += 8 + page.bytes;
+        }
+        if (count > 0) {
+          for (final entry in _views.entries) {
+            final view = entry.value;
+            if (view.source == source &&
+                view.spans.any(
+                    (s) => !s.$3 && s.$1 < first + count && s.$2 >= first)) {
+              _pictures.remove(entry.key)?.$2.dispose();
+              _dirty.add(view.row);
+            }
+          }
+          if (_dirty.isNotEmpty && !_ticker.isActive) _ticker.start();
+        }
+      }
+      if (count < pages) _missing.add((source, first + count, false));
+    } catch (_) {
+      if (!_disposed) _missing.add(key);
+    } finally {
+      _restoring = false;
+      if (!_disposed) _pump();
+    }
+  }
+
   void _pump() {
+    if (_restoring || _readingView) return;
     if (!_disposed && !_paused && _queue.isEmpty && _running.isEmpty) {
       for (final source in _warm.keys) {
         if (store._silent.contains(source)) continue;
@@ -314,6 +415,13 @@ class SourceWaveViews {
         var i = next;
         while (i <= last && store._has((source, i, false))) {
           i++;
+        }
+        final restore = _restore[source];
+        final key = (source, i, false);
+        if (i <= last && restore != null && !_missing.contains(key)) {
+          _warm[source] = (i, last, read);
+          _restoreRun(key, math.min(256, last - i + 1), true, restore);
+          return;
         }
         _warm[source] = (i + 1, last, read);
         if (i <= last) {
@@ -324,6 +432,19 @@ class SourceWaveViews {
     }
     while (!_disposed && _running.length < 2 && _queue.isNotEmpty) {
       final key = _queue.keys.first;
+      final restore = _restore[key.$1];
+      if (!key.$3 &&
+          restore != null &&
+          !store._has(key) &&
+          !_missing.remove(key)) {
+        var count = 1;
+        while (count < 256 &&
+            _queue.containsKey((key.$1, key.$2 + count, false))) {
+          count++;
+        }
+        _restoreRun(key, count, false, restore);
+        return;
+      }
       final fetch = _queue.remove(key)!;
       if (store._has(key) || (_failed[key]?.isAfter(DateTime.now()) ?? false)) {
         continue;
@@ -368,18 +489,77 @@ class SourceWaveViews {
     }
   }
 
+  Float32List? _wideColumns(String id, _Window v, Object geometry, int width,
+      double Function(double x) sample, double left, double right) {
+    final read = v.readView;
+    if (read == null || width > 32768) return null;
+    final old = _wide[id];
+    if (old != null && old.geometry == geometry) {
+      if (!old.retryWhenComplete ||
+          _queue.isNotEmpty ||
+          _running.isNotEmpty ||
+          !v.spans.every((s) {
+            for (var i = s.$1; i <= s.$2; i++) {
+              if (!store._pages.containsKey((v.source, i, s.$3))) return false;
+            }
+            return true;
+          })) {
+        return old.columns;
+      }
+      old.retryWhenComplete = false;
+    }
+    if (_readingView) return null;
+    final view = _wide[id] = _WideWave(geometry);
+    _readingView = true;
+    final edges = Float64List(width + 1);
+    for (var x = 0; x <= width; x++) {
+      edges[x] = sample(math.min(left + x, right));
+    }
+    read(edges).then((values) {
+      if (values.length == width * 3 || values.length == width * 6) {
+        view.columns = values;
+      } else {
+        // A new import can finish while this exact view stays on screen.
+        // Remember its completed result for the next launch, once.
+        view.retryWhenComplete = old?.geometry != geometry;
+      }
+    }, onError: (Object _) {}).whenComplete(() {
+      if (_disposed) return;
+      view.pending = false;
+      _readingView = false;
+      _requestsChanged = true;
+      keep(_views.keys.toSet());
+      // A second wide row may have waited while this query was in flight.
+      for (final entry in _views.entries) {
+        if (entry.value.readView != null) {
+          _pictures.remove(entry.key)?.$2.dispose();
+          _dirty.add(entry.value.row);
+        }
+      }
+      if (_dirty.isNotEmpty && !_ticker.isActive) _ticker.start();
+    });
+    return null;
+  }
+
   // Query the actual source interval of each screen column. At sample zoom
   // descend into PCM when available. Every intermediate zoom uses this same
   // query, and a full-page accelerator gives the same result as its cells.
   void paint(Canvas canvas, String id, Rect box, double left, double right,
       double spp, double slip, double gainDb, Color ink) {
     final v = _views[id];
-    if (v == null ||
-        right <= left ||
-        box.height <= 1 ||
-        !store.hasSound(v.source)) {
-      return;
-    }
+    if (v == null || right <= left || box.height <= 1) return;
+    final width = (right - left).ceil();
+    double sample(double x) =>
+        math.max(0.0, v.time((x - box.left) * spp + slip) * _rate);
+    final columns = _wideColumns(
+        id,
+        v,
+        (v.viewport, box.left, left, right, spp, slip),
+        width,
+        sample,
+        left,
+        right);
+    if (columns == null && !store.hasSound(v.source)) return;
     // Skia's path vertices are floats. At the far end of a long zoomed lane
     // adjacent columns can round to the same coordinate. Keep the path near
     // zero and position its picture with an exactly representable origin.
@@ -394,7 +574,7 @@ class SourceWaveViews {
 
     final geometry =
         (v.source, v.mapping, box, left, right, spp, slip, gainDb, ink);
-    final moving = animate && _arrived.keys.any(v.includes);
+    final moving = columns == null && animate && _arrived.keys.any(v.includes);
     if (_pictures[id] case final cached?
         when !moving && cached.$1 == geometry) {
       draw(cached.$2);
@@ -404,7 +584,6 @@ class SourceWaveViews {
     canvas = Canvas(recorder);
     final now = _clock.elapsedMicroseconds / 1000;
     final gain = math.pow(10, gainDb / 80).toDouble();
-    final width = (right - left).ceil();
     final outlines = [<Offset>[], <Offset>[]],
         bottoms = [<Offset>[], <Offset>[]];
     final cores = [<Offset>[], <Offset>[]], bases = [<Offset>[], <Offset>[]];
@@ -420,8 +599,6 @@ class SourceWaveViews {
       bases[c].clear();
     }
 
-    double sample(double x) =>
-        math.max(0.0, v.time((x - box.left) * spp + slip) * _rate);
     double display(double value) =>
         value.sign * math.sqrt(math.sqrt(value.abs()));
     var a = sample(left);
@@ -431,12 +608,14 @@ class SourceWaveViews {
       final pageIndex = (from / (_cells * _block)).floor();
       final summary = store._pages[(v.source, pageIndex, false)];
 
-      final channels = summary?.channels ?? 2;
+      final channels = columns != null
+          ? columns.length ~/ (3 * width)
+          : summary?.channels ?? 2;
       final separate = box.height >= 36;
       final h = separate ? box.height / channels : box.height;
       final arrival = _arrived[(v.source, pageIndex, false)];
       var growth = 1.0;
-      if (animate && arrival != null) {
+      if (moving && arrival != null) {
         final unit = (a / (_cells * _block)) % 1;
         final phase =
             (now - arrival) / (waveRiseMs) - (b >= a ? unit : 1 - unit) * .55;
@@ -445,7 +624,13 @@ class SourceWaveViews {
       }
       for (var c = 0; c < channels; c++) {
         final e = _Range();
-        _interval(v.source, c, from, to, e);
+        if (columns == null) {
+          _interval(v.source, c, from, to, e);
+        } else {
+          final i = (x * channels + c) * 3;
+          final rms = columns[i + 2];
+          e.add(columns[i], columns[i + 1], rms * rms, 1);
+        }
         if (e.count == 0) {
           close(c);
           continue;

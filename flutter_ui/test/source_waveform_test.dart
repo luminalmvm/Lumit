@@ -148,6 +148,70 @@ void main() {
     b.dispose();
   });
 
+  testWidgets(
+      'restored waveform pages bypass the build reveal and only gaps decode',
+      (tester) async {
+    final waves = SourceWaveViews(SourceWaveStore(), tester);
+    final builds = <int>[], restores = <int>[];
+    Future<(int, Uint8List)> restore(
+        int first, int count, bool background) async {
+      restores.add(first);
+      if (first != 0) return (0, Uint8List(0));
+      final payload = Uint8List(8 + 2048 * 6 + 65 * 24);
+      final header = ByteData.sublistView(payload);
+      header.setUint32(0, 1, Endian.little);
+      header.setFloat32(4, 1, Endian.little);
+      final data = Int16List.sublistView(payload, 8, 8 + 2048 * 6);
+      for (var i = 0; i < 2048; i++) {
+        data[i * 3] = -32767;
+        data[i * 3 + 1] = 32767;
+      }
+      final groups = Float64List.sublistView(payload, 8 + 2048 * 6);
+      for (var i = 0; i < 65; i++) {
+        groups[i * 3] = -1;
+        groups[i * 3 + 1] = 1;
+      }
+      return (1, payload);
+    }
+
+    waves.want('clip', 'track', 'source', (s) => s, 0, 5, .02, (p, s) async {
+      builds.add(p);
+      return page(p, s);
+    }, restore: restore);
+    waves.keep({'clip'});
+    await tester.pump();
+    expect(builds, [1]);
+    expect(restores, [0]);
+    final recorder = PictureRecorder();
+    waves.paint(Canvas(recorder), 'clip', const Rect.fromLTWH(0, 0, 250, 64), 0,
+        250, .02, 0, 0, const Color(0xffffffff));
+    final picture = recorder.endRecording();
+    final alpha = await tester.runAsync(() async {
+      final image = await picture.toImage(250, 64);
+      final pixels = await image.toByteData(format: ImageByteFormat.rawRgba);
+      image.dispose();
+      return pixels!.getUint8((8 * 250 + 12) * 4 + 3);
+    });
+    expect(alpha, greaterThan(0));
+    picture.dispose();
+    waves.dispose();
+  });
+
+  test('a restored reverse strip keeps its chronological source colors',
+      () async {
+    final store = CutColorStore();
+    final asset = store.source('reverse', 1, 132, (page, count) async {
+      expect((page, count), (2, -3));
+      return (
+        Uint32List.fromList(List.generate(132, (i) => 0xff000000 + i)),
+        false
+      );
+    });
+    expect((await store.fill(asset, 2, -3)).pages, 3);
+    expect(asset.color(131, 132)?.toARGB32(), 0xff000083);
+    expect(asset.color(0, 1)?.toARGB32(), 0xff000000);
+  });
+
   test('one source color array serves frame inspection and wide intervals',
       () async {
     final store = CutColorStore();
