@@ -437,6 +437,25 @@ static ENGINES: std::sync::Mutex<Engines> = std::sync::Mutex::new(Engines {
 /// Woken when a worker lets go of its set.
 static ENGINES_BACK: std::sync::Condvar = std::sync::Condvar::new();
 
+/// Prepare the first Viewer's device while the desktop reads its workspace and
+/// plug-in catalogue. A worker that gets here first already owns this job.
+#[cfg(not(target_arch = "wasm32"))]
+#[frb(ignore)]
+pub(super) fn prepare_viewer_engines() -> bool {
+    let mut pool = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
+    if pool.parked.is_some() || !pool.out.is_empty() {
+        return true;
+    }
+    let began = std::time::Instant::now();
+    let Ok(engines) = lumit_gpu::SharedGpu::build() else {
+        return false;
+    };
+    pool.built_in = began.elapsed();
+    pool.parked = Some(engines);
+    ENGINES_BACK.notify_all();
+    true
+}
+
 #[frb(ignore)]
 struct Engines {
     parked: Option<lumit_gpu::SharedGpu>,

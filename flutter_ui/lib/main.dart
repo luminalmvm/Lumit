@@ -88,9 +88,12 @@ Future<void> _start(List<String> args) async {
       handler: kDebugMode ? CustomHandler() : probeBridge);
   // The browser build's files live in the engine, so they come after it.
   await installFiles();
-  // The browser hands its graphics card over as a promise, so it is asked for
-  // here, before a project needs it.
-  if (kIsWeb && !await prepareGraphics()) throw l10n.webNoGraphicsCard;
+  final graphics = prepareGraphics();
+  if (kIsWeb) {
+    if (!await graphics) throw l10n.webNoGraphicsCard;
+  } else {
+    unawaited(graphics);
+  }
   await ExpressionsMetadata.load();
   await ExpressionTextEditingController.initSyntaxHighlighting();
   final state = LumitState();
