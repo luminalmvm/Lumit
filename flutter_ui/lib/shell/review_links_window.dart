@@ -43,6 +43,8 @@ import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
 import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
+import 'portfolio_popups.dart' show portfolioErrorText;
+import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
 import 'pro_window.dart';
 import 'profile_chip.dart';
 import 'project_history_window.dart' show proEndedStrip;
@@ -178,6 +180,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     if (widget.ui.account.signedIn) {
       _asked = true;
       unawaited(_reviews.refresh());
+      if (_portfolioOffered) unawaited(widget.ui.portfolio.refresh());
     }
     final first = widget.link ??
         (_reviews.newestUnseen ?? _reviews.links.firstOrNull)?.id;
@@ -185,6 +188,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     _found();
     _reviews.addListener(_changed);
     widget.ui.account.addListener(_changed);
+    widget.ui.portfolio.addListener(_changed);
     // Escape with a reply half typed puts the reply away and leaves the
     // window up. The window's own claim is asked after this one.
     _escape = EscapeLadder.register(EscapeRung.gesture, () {
@@ -201,6 +205,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   void dispose() {
     _reviews.removeListener(_changed);
     widget.ui.account.removeListener(_changed);
+    widget.ui.portfolio.removeListener(_changed);
     _escape();
     _frame?.dispose();
     _reply.dispose();
@@ -561,9 +566,34 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     widget.app.postNotice(l10n.reviewCopied);
   }
 
+  bool get _portfolioOffered => portfolioOffered(widget.ui.account);
+
+  Future<void> _showOnPortfolio(Review review, bool on) async {
+    final portfolio = widget.ui.portfolio;
+    if (on &&
+        (review.password || review.expires != null) &&
+        !await _ask(
+            review.password ? l10n.portfolioHasPassword : l10n.portfolioHasEnd,
+            l10n.portfolioShowAnyway)) {
+      return;
+    }
+    final why = on
+        ? await portfolio.add(review.id)
+        : await portfolio.drop(review.id);
+    if (!mounted) return;
+    if (why != null) {
+      setState(() => _error = portfolioErrorText(why));
+    } else if (on) {
+      widget.app.postNotice(l10n.portfolioOnIt,
+          action: l10n.portfolioTitle,
+          onTap: () => portfolio.show?.call(review: review.id));
+    }
+  }
+
   void _linkMenu(BuildContext row, Review review, Offset at) {
     final comp = _moved.contains(review.id) ? _compOf(review) : null;
-    reviewRowMenu(row, at, [
+    final onPage = widget.ui.portfolio.has(review.id);
+    reviewRowMenu(row, at, ticks: {if (_portfolioOffered) 'portfolio': onPage}, [
       ('copy-link', l10n.reviewCopyLink, () => _copy(review.url)),
       (
         'open',
@@ -583,6 +613,12 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 _sendFor = comp;
                 _sendInto = review;
               }),
+        ),
+      if (_portfolioOffered && widget.ui.account.pro)
+        (
+          'portfolio',
+          l10n.portfolioShowOn,
+          () => unawaited(_showOnPortfolio(review, !onPage)),
         ),
       null,
       (
@@ -878,7 +914,14 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 : l10n.reviewStorage(writtenBytes(_reviews.usedBytes),
                     writtenBytes(_reviews.limitBytes)),
             keyPrefix: 'review',
-            actions: [_sendButton(t)],
+            actions: [
+              if (_portfolioOffered)
+                dialogPlainAction(t,
+                    key: const ValueKey('review-portfolio-open'),
+                    label: l10n.portfolioTitle,
+                    onPressed: () => unawaited(showPortfolio(context))),
+              _sendButton(t),
+            ],
           ),
         ],
       ),
@@ -1019,6 +1062,13 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                                 onCopy: _copy,
                                 onRemoveClean: () =>
                                     unawaited(_removeClean(review)),
+                                onPortfolio: _portfolioOffered &&
+                                        widget.ui.account.pro
+                                    ? (on) => unawaited(
+                                        _showOnPortfolio(review, on))
+                                    : null,
+                                onPortfolioNow:
+                                    widget.ui.portfolio.has(review.id),
                               ),
                             ],
                     ),
