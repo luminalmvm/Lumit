@@ -30,6 +30,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/wave.dart';
 import 'dialog_frame.dart';
+import 'look_fade.dart';
 import 'pro_pictures.dart';
 import 'profile_chip.dart';
 import 'question_window.dart';
@@ -288,7 +289,10 @@ class _ProWindowState extends State<_ProWindow>
     }
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    const held = Duration.zero;
+    final from = boxRect(_buyBox.currentContext?.findRenderObject());
+    final held =
+        (from == null ? null : LookFade.wave(context, from: from)) ??
+            Duration.zero;
     setState(() {
       _busy = _waiting = true;
       _error = null;
