@@ -97,13 +97,7 @@ class _LookFadeState extends State<LookFade> with TickerProviderStateMixin {
     _dropWave();
     final t = scope.theme;
     final solid = StyleSheet.solid;
-    final accent = HSLColor.fromColor(t.accent);
-    Color turned(double by, [double lighter = 0]) => solid
-        ? t.accent
-        : accent
-            .withHue((accent.hue + by) % 360)
-            .withLightness((accent.lightness + lighter).clamp(0.0, 1.0))
-            .toColor();
+    final inks = WaveInks.of(t.accent, solid: solid);
     final touch = _since.elapsedMilliseconds < 5000 ? _touch : null;
     final spec = WaveSpec(
       from: Rect.fromPoints(ground.globalToLocal(source.topLeft),
@@ -112,9 +106,9 @@ class _LookFadeState extends State<LookFade> with TickerProviderStateMixin {
           ? null
           : ground.globalToLocal(touch),
       solid: solid,
-      inks: [t.accent, turned(42, 0.1), turned(-34, 0.06)],
-      ahead: turned(-52),
-      behind: turned(62),
+      inks: inks.inks,
+      ahead: inks.ahead,
+      behind: inks.behind,
       dot: t.m.knob,
     );
     setState(() {

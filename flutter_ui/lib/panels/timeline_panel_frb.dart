@@ -5086,6 +5086,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               // above the lanes, which rebuilds them and throws the scroll
               // back to the start of the comp.
               lit: candidate.isNotEmpty,
+              wave: true,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   // A panel narrower than the outline's columns shows a

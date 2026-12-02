@@ -69,6 +69,7 @@ void main() {
   float energy = uMove.y;
   float pull = uMove.z;
   float launched = uMove.w;
+  float drop = uFront.w;
 
   vec2 raw = p - uOrigin;
   vec2 q = vec2(raw.x * uLean.x + raw.y * uLean.y,
@@ -114,6 +115,7 @@ void main() {
   was = mix(was, texture(uSoft, at / uSize), smoothstep(0.0, 1.0, haze));
 
   float cover = mix(1.0, smoothstep(-48.0, 48.0, d), launched);
+  cover *= 1.0 - drop;
   vec4 colour = was * cover;
 
   float glow = uBand.z;
@@ -137,7 +139,8 @@ void main() {
   vec3 ink = screen(lab);
   float grain = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
   ink += (grain - 0.5) / 255.0;
-  colour = colour * (1.0 - band) + vec4(ink, 1.0) * band;
+  colour = mix(colour * (1.0 - band) + vec4(ink, 1.0) * band,
+      colour + vec4(ink * band, 0.0), drop);
 
   vec2 half_ = uSize * 0.5;
   vec2 corner = abs(p - half_) - half_;
@@ -152,10 +155,12 @@ void main() {
   float d2 = fromFront(q, 0.0, uRim.z, uFront.z, g2, away2);
   float held = smoothstep(0.0, 90.0, -d) * smoothstep(-70.0, 70.0, d2) *
       launched;
+  held = mix(held, 1.0, drop);
   float pulse = 0.5 + 0.5 * sin(3.4 * time - 2.0 * round_);
   float rim = hug * uRim.x * held * (0.7 + 0.3 * pulse) * (1.0 - solid);
   vec3 rimInk = screen(ring(flow + 0.2 * pulse));
-  colour = colour * (1.0 - rim) + vec4(rimInk, 1.0) * rim;
+  colour = mix(colour * (1.0 - rim) + vec4(rimInk, 1.0) * rim,
+      colour + vec4(rimInk * rim, 0.0), drop);
 
   fragColor = colour;
 }

@@ -929,6 +929,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           },
           builder: (context, candidates, rejects) => DropZone(
           lit: candidates.isNotEmpty,
+          wave: true,
           child: Listener(
           // The middle button pans, like in other software, except where it
           // moves the camera: in a 3D viewport, and with Alt in a 3D scene.

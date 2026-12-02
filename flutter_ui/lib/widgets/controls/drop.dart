@@ -1,15 +1,20 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
+import '../../theme/style_sheet.dart';
+import '../../theme/theme.dart';
 import '../dashed_outline.dart';
+import '../wave.dart';
 import 'base.dart';
 import 'motion.dart';
 
 int _landings = 0;
+Offset? _carriedAt;
 
 class LiftDraggable<T extends Object> extends StatelessWidget {
   final T data;
@@ -28,6 +33,8 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
         data: data,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _Carried(child: feedback),
+        onDragStarted: () => _carriedAt = null,
+        onDragUpdate: (details) => _carriedAt = details.globalPosition,
         onDragEnd: (details) => _end(context, details),
         child: child,
       );
@@ -273,6 +280,7 @@ class DropZone extends StatefulWidget {
   final bool lit;
   final double weight;
   final double wash;
+  final bool wave;
   final Widget? child;
 
   const DropZone({
@@ -280,6 +288,7 @@ class DropZone extends StatefulWidget {
     required this.lit,
     this.weight = 2,
     this.wash = 0,
+    this.wave = false,
     this.child,
   });
 
@@ -290,6 +299,8 @@ class DropZone extends StatefulWidget {
 class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
   AnimationController? _here;
   AnimationController? _took;
+  AnimationController? _sheen;
+  ui.FragmentShader? _shader;
   int _seen = 0;
 
   @override
@@ -303,11 +314,23 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
     super.didUpdateWidget(old);
     if (widget.lit == old.lit) return;
     final motion = ThemeScope.of(context).motion;
-    final here = _here ??=
-        AnimationController(vsync: this, value: old.lit ? 1 : 0);
+    final here =
+        _here ??= (AnimationController(vsync: this, value: old.lit ? 1 : 0)
+          ..addStatusListener((_) {
+            if (_here?.value == 0 && _here?.isAnimating == false) {
+              _sheen?.stop();
+            }
+          }));
     if (widget.lit) {
       _seen = _landings;
       _go(here, motion.dropZone, 1);
+      if (widget.wave &&
+          !motion.sheen.isStill &&
+          Wave.ready &&
+          !StyleSheet.solid) {
+        (_sheen ??= AnimationController(vsync: this))
+            .repeat(period: motion.sheen.duration);
+      }
     } else if (_landings != _seen && motion.carries) {
       here.value = 0;
       (_took ??= AnimationController(vsync: this))
@@ -326,28 +349,71 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
     }
   }
 
+  Offset? _local(Offset? global) {
+    final box = context.findRenderObject();
+    return global == null || box is! RenderBox || !box.attached
+        ? null
+        : box.globalToLocal(global);
+  }
+
+  WaveRing? _ring(Size size) {
+    final sheen = _sheen;
+    final shown = _here?.value ?? 0;
+    if (sheen == null || shown <= 0) return null;
+    return WaveRing.sheen(
+        _local(_carriedAt) ?? size.center(Offset.zero),
+        sheen.value,
+        shown,
+        (sheen.lastElapsedDuration?.inMicroseconds ?? 0) / 1e6);
+  }
+
   @override
   void dispose() {
     _here?.dispose();
     _took?.dispose();
+    _sheen?.dispose();
+    _shader?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
-    return CustomPaint(
+    final wave = widget.wave;
+    final solid = StyleSheet.solid;
+    var child = widget.child;
+    if (wave) {
+      final shader = scope.motion.carries && Wave.ready && !solid
+          ? _shader ??= Wave.shader()
+          : null;
+      child = CustomPaint(
+        foregroundPainter: shader == null
+            ? null
+            : RingPainter(
+                shader: shader,
+                ring: _ring,
+                inks: WaveInks.of(scope.theme.accent, solid: false),
+                repaint: Listenable.merge([_here, _sheen]),
+              ),
+        child: child,
+      );
+    }
+    final zone = CustomPaint(
       foregroundPainter: _ZonePainter(
         here: _here,
         took: _took,
         lit: widget.lit,
-        colour: scope.theme.m.drop,
+        colour: wave && solid ? scope.theme.accent : scope.theme.m.drop,
         weight: widget.weight,
         wash: widget.wash,
         arrive: scope.motion.carries ? scope.motion.settle.curve : null,
+        edge: wave && !solid && scope.motion.level == AnimationLevel.minimal
+            ? scope.theme.accent
+            : null,
       ),
-      child: widget.child,
+      child: child,
     );
+    return wave ? RepaintBoundary(child: zone) : zone;
   }
 }
 
@@ -359,6 +425,7 @@ class _ZonePainter extends CustomPainter {
   final double weight;
   final double wash;
   final Curve? arrive;
+  final Color? edge;
 
   _ZonePainter({
     required this.here,
@@ -368,6 +435,7 @@ class _ZonePainter extends CustomPainter {
     required this.weight,
     required this.wash,
     required this.arrive,
+    this.edge,
   }) : super(repaint: Listenable.merge([here, took]));
 
   @override
@@ -381,6 +449,20 @@ class _ZonePainter extends CustomPainter {
     final inset = (arrive == null ? 0.0 : (1 - arrive!.transform(shown)) * 3) +
         4 * math.sin(math.pi * flash) * (1 - flash);
     final box = (Offset.zero & size).deflate(weight / 2 + inset);
+    final edge = this.edge;
+    if (edge != null && shown > 0) {
+      canvas
+        ..save()
+        ..clipRect(Offset.zero & size)
+        ..drawRect(
+            (Offset.zero & size).deflate(1),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 6
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6)
+              ..color = edge.withValues(alpha: edge.a * 0.3 * shown))
+        ..restore();
+    }
     final fill = wash * shown + 0.05 * glow;
     if (fill > 0) {
       canvas.drawRect(Offset.zero & size,
@@ -403,5 +485,6 @@ class _ZonePainter extends CustomPainter {
       old.colour != colour ||
       old.weight != weight ||
       old.wash != wash ||
-      old.arrive != arrive;
+      old.arrive != arrive ||
+      old.edge != edge;
 }

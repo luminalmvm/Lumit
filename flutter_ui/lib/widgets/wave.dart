@@ -26,10 +26,18 @@ class Wave {
     }
   }
 
+  static ui.Image? _blank;
+
+  static ui.Image get blank => _blank ??= _empty();
+
+  static ui.Image _empty() {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder);
+    return recorder.endRecording().toImageSync(1, 1);
+  }
+
   static Future<void> _warm() async {
-    final blank = ui.PictureRecorder();
-    Canvas(blank);
-    final dot = blank.endRecording().toImageSync(1, 1);
+    final dot = blank;
     final wave = shader()!, band = Wave.band()!;
     for (var i = 0; i < 41; i++) {
       wave.setFloat(i, 1);
@@ -49,7 +57,6 @@ class Wave {
     picture.dispose();
     wave.dispose();
     band.dispose();
-    dot.dispose();
   }
 
   static ui.FragmentShader? shader() => _program?.fragmentShader();
@@ -279,4 +286,104 @@ class BandPainter extends CustomPainter {
   @override
   bool shouldRepaint(BandPainter old) =>
       old.ground != ground || old.strength != strength || old.solid != solid;
+}
+
+class WaveInks {
+  final List<Color> inks;
+  final Color ahead, behind;
+
+  const WaveInks(this.inks, this.ahead, this.behind);
+
+  factory WaveInks.of(Color accent, {required bool solid}) {
+    final hsl = HSLColor.fromColor(accent);
+    Color turned(double by, [double lighter = 0]) => solid
+        ? accent
+        : hsl
+            .withHue((hsl.hue + by) % 360)
+            .withLightness((hsl.lightness + lighter).clamp(0.0, 1.0))
+            .toColor();
+    return WaveInks(
+        [accent, turned(42, 0.1), turned(-34, 0.06)], turned(-52), turned(62));
+  }
+}
+
+class WaveRing {
+  final Offset origin;
+  final double radius, glow, rim, seconds;
+
+  const WaveRing(this.origin,
+      {required this.radius,
+      required this.glow,
+      required this.rim,
+      required this.seconds});
+
+  factory WaveRing.sheen(
+          Offset origin, double p, double shown, double seconds) =>
+      WaveRing(origin,
+          radius: 8 + 260 * Curves.easeOut.transform(p),
+          glow: 0.22 * shown * _smooth(0, 0.2, p) * (1 - p),
+          rim: 0.24 * shown,
+          seconds: seconds);
+}
+
+class RingPainter extends CustomPainter {
+  final ui.FragmentShader shader;
+  final WaveRing? Function(Size size) ring;
+  final WaveInks inks;
+
+  RingPainter({
+    required this.shader,
+    required this.ring,
+    required this.inks,
+    super.repaint,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = ring(size);
+    if (r == null || (r.glow <= 0 && r.rim <= 0)) return;
+    var i = 0;
+    for (final value in [
+      size.width,
+      size.height,
+      r.origin.dx,
+      r.origin.dy,
+      1.0,
+      0.0,
+      0.0,
+      r.radius,
+      1.0,
+      1.0,
+      r.seconds,
+      0.0,
+      0.0,
+      1.0,
+      4.0,
+      48.0,
+      0.22,
+      3.0,
+      44.0,
+      130.0,
+      r.glow,
+      0.0,
+      r.rim,
+      8.0,
+      0.0,
+      1.0,
+      for (final ink in inks.inks) ..._lab(ink),
+      ..._lab(inks.ahead, 0.3),
+      ..._lab(inks.behind, -0.2),
+    ]) {
+      shader.setFloat(i++, value);
+    }
+    final image = Wave.blank;
+    shader
+      ..setImageSampler(0, image, filterQuality: FilterQuality.low)
+      ..setImageSampler(1, image, filterQuality: FilterQuality.low);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(RingPainter old) =>
+      old.shader != shader || old.inks != inks;
 }
