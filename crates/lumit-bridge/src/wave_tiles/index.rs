@@ -107,15 +107,21 @@ impl<'a> PeakFile<'a> {
         Some(file)
     }
 
-    pub(super) fn read(&mut self, index: u64) -> Option<Summary> {
+    // A background walk only needs to know which slots were written. A
+    // foreground restore always verifies the digest before displaying a page.
+    fn payload_size(&mut self, index: u64) -> Option<usize> {
         let limit = self.slot_size() - 36;
         let file = self.seek(index, false)?;
         let mut size = [0; 4];
         file.read_exact(&mut size).ok()?;
         let size = u32::from_le_bytes(size) as usize;
-        if size == 0 || size > limit {
-            return None;
-        }
+        (1..=limit).contains(&size).then_some(size)
+    }
+
+    fn packed(&mut self, index: u64) -> Option<PackedPage> {
+        let limit = self.slot_size() - 36;
+        let size = self.payload_size(index)?;
+        let file = &mut self.open.as_mut()?.2;
         let mut check = [0; 32];
         file.read_exact(&mut check).ok()?;
         let mut bytes = vec![0; size];
@@ -128,7 +134,11 @@ impl<'a> PeakFile<'a> {
             .with_limit(limit as u64)
             .deserialize(&bytes)
             .ok()?;
-        packed.unpack(index, self.bands)
+        packed.valid(self.bands).then_some(packed)
+    }
+
+    pub(super) fn read(&mut self, index: u64) -> Option<Summary> {
+        self.packed(index)?.unpack(index, self.bands)
     }
 
     pub(super) fn write(&mut self, index: u64, summary: &Summary) {
@@ -197,16 +207,17 @@ impl PackedPage {
         }
     }
 
+    fn valid(&self, bands: usize) -> bool {
+        let frames = self.frames as usize;
+        (1..=PAGE).contains(&frames)
+            && (1..=2).contains(&self.channels)
+            && self.scale.is_finite()
+            && self.scale > 0.0
+            && self.cells.len() == frames.div_ceil(BLOCK) * bands
+    }
+
     fn unpack(self, index: u64, bands: usize) -> Option<Summary> {
         let frames = self.frames as usize;
-        if !(1..=PAGE).contains(&frames)
-            || !(1..=2).contains(&self.channels)
-            || !self.scale.is_finite()
-            || self.scale <= 0.0
-            || self.cells.len() != frames.div_ceil(BLOCK) * bands
-        {
-            return None;
-        }
         let amplitude = |v| f32::from(v) / 32767.0 * self.scale;
         let blocks = self
             .cells
@@ -235,6 +246,79 @@ impl PackedPage {
                 .then_some(index.checked_mul(PAGE as u64)?.checked_add(frames as u64)?),
         })
     }
+}
+
+mod view;
+pub(crate) use view::cached_view;
+
+fn append_range(bytes: &mut Vec<u8>, (lo, hi, squares): (i16, i16, i64), scale: f64) {
+    for number in [
+        f64::from(lo) * scale,
+        f64::from(hi) * scale,
+        squares as f64 * scale * scale,
+    ] {
+        bytes.extend_from_slice(&number.to_le_bytes());
+    }
+}
+
+/// Transfer existing quantized cells directly to the timeline. Each record
+/// starts with channel count and amplitude scale (u32, f32), followed by
+/// channel-major min/max/RMS i16 triples, padded to the full page at EOF.
+/// The following f64 triples hold extrema and squared energy for each
+/// 32-cell group and then each channel, in the same units as the UI queries.
+pub(crate) fn cached_run(
+    sound: &SoundSource,
+    page: u32,
+    pages: u32,
+    background: bool,
+) -> (u32, Vec<u8>) {
+    let mut peaks = PeakFile::new(sound, 1);
+    let mut bytes = Vec::new();
+    let mut count = 0;
+    for offset in 0..pages.min(256) {
+        let at = u64::from(page) + u64::from(offset);
+        if background {
+            if peaks.payload_size(at).is_none() {
+                break;
+            }
+        } else {
+            let Some(packed) = peaks.packed(at) else {
+                break;
+            };
+            bytes.extend_from_slice(&u32::from(packed.channels).to_le_bytes());
+            bytes.extend_from_slice(&packed.scale.to_le_bytes());
+            for c in 0..usize::from(packed.channels) {
+                for cell in &packed.cells {
+                    for v in [cell[c], cell[3 + c], cell[6 + c]] {
+                        bytes.extend_from_slice(&v.to_le_bytes());
+                    }
+                }
+                bytes.resize(bytes.len() + (PAGE / BLOCK - packed.cells.len()) * 6, 0);
+            }
+            let scale = f64::from(packed.scale) / 32767.0;
+            let mut totals = Vec::with_capacity(usize::from(packed.channels) * 24);
+            for c in 0..usize::from(packed.channels) {
+                let mut whole = (i16::MAX, i16::MIN, 0_i64);
+                for start in (0..PAGE / BLOCK).step_by(32) {
+                    let mut group = (i16::MAX, i16::MIN, 0_i64);
+                    for i in start..start + 32 {
+                        let cell = packed.cells.get(i).copied().unwrap_or_default();
+                        group.0 = group.0.min(cell[c]);
+                        group.1 = group.1.max(cell[3 + c]);
+                        group.2 += i64::from(cell[6 + c]).pow(2);
+                    }
+                    whole.0 = whole.0.min(group.0);
+                    whole.1 = whole.1.max(group.1);
+                    whole.2 += group.2;
+                    append_range(&mut bytes, group, scale);
+                }
+                append_range(&mut totals, whole, scale);
+            }
+            bytes.extend(totals);
+        }
+        count += 1;
+    }
+    (count, bytes)
 }
 
 #[cfg(test)]

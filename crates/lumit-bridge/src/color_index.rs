@@ -38,6 +38,16 @@ fn source_key(src: &MediaSource) -> String {
 }
 
 pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
+    let key = identity(src);
+    #[cfg(not(target_arch = "wasm32"))]
+    let descriptor = src.stamp.as_ref().and_then(|_| {
+        lumit_project::media_index_dir()
+            .map(|dir| dir.join("frame-colors-v1").join(format!("{key}.info1")))
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some((rate, frames)) = descriptor.as_deref().and_then(native::read_descriptor) {
+        return Some((key, rate, frames));
+    }
     let probe = crate::probe::ensure_probed(src)?;
     let rate = probe.video.as_ref()?.fps();
     let rate = if rate.is_finite() && rate > 0.0 {
@@ -45,12 +55,14 @@ pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
     } else {
         1.0
     };
-    let key = identity(src);
     #[cfg(not(target_arch = "wasm32"))]
     if !lumit_media::reads_own(src) {
         // Audio can outlast the last picture. The decoder addresses the
         // interpreted frame table, including field separation and VFR conform.
         let frames = native::frame_count(src, &key)?;
+        if let Some(path) = descriptor {
+            native::save_descriptor(&path, rate, frames);
+        }
         return Some((key, rate, frames));
     }
     let frames = if probe.runs_as_video() {
@@ -106,9 +118,9 @@ pub(super) fn read(
     src: MediaSource,
     key: String,
     page: u32,
-    pages: u32,
+    pages: i32,
 ) -> Option<(Vec<u32>, bool)> {
-    native::read_impl(src, key, page, pages.clamp(1, 64))
+    native::read_impl(src, key, page, pages.clamp(-32768, 32768))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -121,6 +133,31 @@ mod native {
     use std::path::{Path, PathBuf};
     use std::sync::{mpsc, Arc, OnceLock};
     use std::time::Duration;
+
+    // A warm strip needs only these two values to map seconds to colors.
+    // Opening the container and unpacking its full timestamp table is for
+    // the first import (or for a missing/damaged descriptor).
+    pub(super) fn read_descriptor(path: &Path) -> Option<(f64, u32)> {
+        let mut bytes = [0; 44];
+        File::open(path).ok()?.read_exact(&mut bytes).ok()?;
+        if blake3::hash(&bytes[..12]).as_bytes() != &bytes[12..] {
+            return None;
+        }
+        let rate = f64::from_le_bytes(bytes[..8].try_into().ok()?);
+        let frames = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
+        (rate.is_finite() && rate > 0.0 && frames > 0).then_some((rate, frames))
+    }
+
+    pub(super) fn save_descriptor(path: &Path, rate: f64, frames: u32) {
+        let mut bytes = Vec::from(rate.to_le_bytes());
+        bytes.extend_from_slice(&frames.to_le_bytes());
+        bytes.extend_from_slice(blake3::hash(&bytes).as_bytes());
+        if let Some(parent) = path.parent() {
+            if std::fs::create_dir_all(parent).is_ok() {
+                let _ = std::fs::write(path, bytes);
+            }
+        }
+    }
 
     // Splits and page switches can ask for the same descriptor repeatedly.
     // Keep only small counts here, so idle clips release their frame tables.
@@ -149,7 +186,7 @@ mod native {
         let mut file = File::open(path).ok()?;
         file.seek(SeekFrom::Start(u64::from(page) * SLOT as u64))
             .ok()?;
-        let mut reader = BufReader::with_capacity(pages as usize * SLOT, file);
+        let mut reader = BufReader::with_capacity((pages as usize * SLOT).min(64 * 1024), file);
         let mut colors = Vec::new();
         let mut slot = [0; SLOT];
         for _ in 0..pages {
@@ -249,6 +286,22 @@ mod native {
                 .find_map(|file| cached(file, page, pages))
         }
 
+        fn ending_at(&self, page: u32, pages: u32) -> Option<Vec<u32>> {
+            // Validate the leading edge before touching a potentially long
+            // prefix. At a hole in the middle, return a contiguous suffix.
+            let edge = self.read(page, 1)?;
+            let mut count = pages.min(page.saturating_add(1));
+            while count > 1 {
+                if let Some(colors) = self.read(page - (count - 1), count) {
+                    if colors.len().div_ceil(FRAMES) == count as usize {
+                        return Some(colors);
+                    }
+                }
+                count /= 2;
+            }
+            Some(edge)
+        }
+
         fn write(&self, page: u32, colors: &[u32]) {
             if let Some(path) = &self.primary {
                 let _ = save(path, page, colors);
@@ -308,7 +361,7 @@ mod native {
     mod read_ahead;
     use read_ahead::ReadAhead;
 
-    type Request = (MediaSource, String, u32, u32, mpsc::Sender<Option<Run>>);
+    type Request = (MediaSource, String, u32, i32, mpsc::Sender<Option<Run>>);
     fn worker(rx: mpsc::Receiver<Request>) {
         let mut readers = VecDeque::<Reader>::new();
         let mut ahead = ReadAhead::default();
@@ -341,6 +394,14 @@ mod native {
                 let _ = reply.send(None);
                 continue;
             }
+            if pages < 0 {
+                if let Some(colors) = files.ending_at(page, pages.unsigned_abs()) {
+                    let _ = reply.send(Some((colors, false)));
+                    continue;
+                }
+            }
+            // On a miss build only the requested edge of a reverse span.
+            let pages = pages.max(1) as u32;
             let colors = ahead
                 .take(&key, page, pages)
                 .or_else(|| files.read(page, pages).map(|colors| (colors, false)))
@@ -370,7 +431,7 @@ mod native {
         src: MediaSource,
         key: String,
         page: u32,
-        pages: u32,
+        pages: i32,
     ) -> Option<Run> {
         static TX: OnceLock<Option<mpsc::SyncSender<Request>>> = OnceLock::new();
         let tx = TX
@@ -456,7 +517,7 @@ pub(super) fn read(
     src: MediaSource,
     key: String,
     page: u32,
-    _pages: u32,
+    _pages: i32,
 ) -> Option<(Vec<u32>, bool)> {
     if key != identity(&src) {
         return None;

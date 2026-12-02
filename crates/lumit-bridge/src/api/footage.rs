@@ -168,12 +168,13 @@ impl FootageReference {
     }
 
     /// Return consecutive frame colors from disk or the active source readers.
-    /// The flag identifies freshly decoded frames for the timeline reveal.
+    /// A negative page count ends the run at the requested page. Colors are
+    /// always chronological. The flag identifies newly decoded pictures.
     pub fn color_strip_run(
         &self,
         key: String,
         page: u32,
-        pages: u32,
+        pages: i32,
     ) -> Result<(Vec<u32>, bool), BridgeError> {
         #[cfg(feature = "media")]
         if let Some(src) = self.strip_source()? {
@@ -183,6 +184,41 @@ impl FootageReference {
         }
         let _ = (&key, page, pages);
         Ok((Vec::new(), false))
+    }
+
+    /// Exact columns of a wide timeline window, when its source peaks are on disk.
+    pub fn cached_waveform_view(
+        &self,
+        samples: Vec<f64>,
+        streams: Vec<u32>,
+    ) -> Result<Vec<f32>, BridgeError> {
+        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+        if let Some(path) = self.strip_source()?.map(|src| src.path) {
+            let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
+            return Ok(crate::wave_tiles::cached_view(&sound, &samples).unwrap_or_default());
+        }
+        let _ = (samples, streams);
+        Ok(Vec::new())
+    }
+
+    /// Restore consecutive existing waveform pages without opening an audio decoder.
+    /// Background indexing can skip those pages without transferring their samples.
+    pub fn cached_waveform_run(
+        &self,
+        page: u32,
+        pages: u32,
+        streams: Vec<u32>,
+        background: bool,
+    ) -> Result<(u32, Vec<u8>), BridgeError> {
+        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+        if let Some(path) = self.strip_source()?.map(|src| src.path) {
+            let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
+            return Ok(crate::wave_tiles::cached_run(
+                &sound, page, pages, background,
+            ));
+        }
+        let _ = (page, pages, streams, background);
+        Ok((0, Vec::new()))
     }
 
     /// A fixed source-clock waveform page. The disk index has one cell per

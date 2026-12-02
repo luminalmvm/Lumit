@@ -292,6 +292,26 @@ class FootageReference {
         that: this,
       );
 
+  /// Restore consecutive existing waveform pages without opening an audio decoder.
+  /// Background indexing can skip those pages without transferring their samples.
+  Future<(int, Uint8List)> cachedWaveformRun(
+          {required int page,
+          required int pages,
+          required List<int> streams,
+          required bool background}) =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceCachedWaveformRun(
+          that: this,
+          page: page,
+          pages: pages,
+          streams: streams,
+          background: background);
+
+  /// Exact columns of a wide timeline window, when its source peaks are on disk.
+  Future<Float32List> cachedWaveformView(
+          {required List<double> samples, required List<int> streams}) =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceCachedWaveformView(
+          that: this, samples: samples, streams: streams);
+
   /// Take every marker off this footage, one undo step.
   void clearMarkers() =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceClearMarkers(
@@ -312,8 +332,9 @@ class FootageReference {
         that: this,
       );
 
-  /// Return consecutive cached colors or build one missing 64-frame page.
-  /// The flag identifies freshly decoded frames for the timeline reveal.
+  /// Return consecutive frame colors from disk or the active source readers.
+  /// A negative page count ends the run at the requested page. Colors are
+  /// always chronological. The flag identifies newly decoded pictures.
   Future<(Uint32List, bool)> colorStripRun(
           {required String key, required int page, required int pages}) =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceColorStripRun(
