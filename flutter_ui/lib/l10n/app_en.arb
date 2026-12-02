@@ -25743,10 +25743,6 @@
   "@backupSettingsOn": {
     "description": "Switch on the Account page of Settings."
   },
-  "backupProHeadline": "Part of Lumit Pro",
-  "@backupProHeadline": {
-    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
-  },
   "backupMenuSaveVersion": "Save a version…",
   "@backupMenuSaveVersion": {
     "description": "File menu row. Saves the project and gives the saved version a name, so it is kept for good."
@@ -26225,10 +26221,6 @@
   "@settingsSyncOn": {
     "description": "Checkbox on the Account page of Settings: keep this profile's settings on Lumit's server and in step across machines."
   },
-  "settingsSyncNeedsPro": "Sync is part of Lumit Pro.",
-  "@settingsSyncNeedsPro": {
-    "description": "Line in the Sync group of Settings for an account without Pro."
-  },
   "settingsSyncNow": "Sync now",
   "@settingsSyncNow": {
     "description": "Button in the Sync group of Settings."
@@ -26301,10 +26293,6 @@
   "reviewTitle": "Previews",
   "@reviewTitle": {
     "description": "Title strip of the Previews window, and the tooltip of its button on the status line."
-  },
-  "reviewProHeadline": "Part of Lumit Pro",
-  "@reviewProHeadline": {
-    "description": "Heading in the Previews window for someone without Lumit Pro, over a button that opens the Lumit Pro window."
   },
   "reviewEmpty": "No previews yet.",
   "@reviewEmpty": {
@@ -26983,10 +26971,6 @@
   "settingsReviewMail": "Email me about new comments",
   "@settingsReviewMail": {
     "description": "Settings, Account: switch that says whether the account is emailed when someone comments on one of its previews."
-  },
-  "reviewNeedsPro": "Previews are part of Lumit Pro.",
-  "@reviewNeedsPro": {
-    "description": "Settings, Account: under the switch for emails about new comments, for an account without Lumit Pro."
   },
   "proFeatureReviewTitle": "Previews",
   "@proFeatureReviewTitle": {

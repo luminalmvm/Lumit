@@ -20,6 +20,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/escape_ladder.dart';
+import 'pro_window.dart' show ProFeature;
 import 'profile_chip.dart' show ProBadge;
 
 class PaletteCommand {
@@ -43,7 +44,7 @@ class PaletteCommand {
   /// has no slot for one.
   final Widget? icon;
 
-  final bool needsPro;
+  final ProFeature? pro;
 
   /// Other names it is found by, as an effect is by its name in other apps.
   /// Searched after the label, as the Effects and presets search does.
@@ -57,7 +58,7 @@ class PaletteCommand {
     this.ticked = false,
     this.disabled,
     this.icon,
-    this.needsPro = false,
+    this.pro,
     this.otherNames = const [],
     required this.run,
   });
@@ -343,7 +344,7 @@ class _PaletteState extends State<_Palette> {
               style: off ? t.body.copyWith(color: t.textDisabled) : null,
             ),
           ),
-          if (command.needsPro)
+          if (command.pro != null)
             const Padding(
               padding: EdgeInsetsDirectional.only(start: 16, end: 8),
               child: Opacity(opacity: 0.6, child: ProBadge()),

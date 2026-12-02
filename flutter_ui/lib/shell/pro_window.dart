@@ -36,13 +36,84 @@ import 'wordmark.dart';
 
 const double proWindowWidth = 460;
 
-Future<void> showProWindow(BuildContext context) {
+enum ProFeature {
+  relay,
+  online,
+  previews,
+  phone,
+  remoteExport,
+  backup,
+  sync;
+
+  bool get keeps => this == backup || this == previews;
+
+  String get mark => switch (this) {
+        relay => LumitIcons.autoWire,
+        online => LumitIcons.link,
+        previews => LumitIcons.comment,
+        phone => LumitIcons.addToQueue,
+        remoteExport => LumitIcons.export,
+        backup => LumitIcons.undo,
+        sync => LumitIcons.loop,
+      };
+
+  String get title => switch (this) {
+        relay => l10n.proFeatureRelayTitle,
+        online => l10n.proFeatureOnlineTitle,
+        previews => l10n.proFeatureReviewTitle,
+        phone => l10n.proFeaturePhoneTitle,
+        remoteExport => l10n.proFeatureRemoteTitle,
+        backup => l10n.proFeatureBackupTitle,
+        sync => l10n.proFeatureSyncTitle,
+      };
+
+  String get body => switch (this) {
+        relay => l10n.proFeatureRelayBody,
+        online => l10n.proFeatureOnlineBody,
+        previews => l10n.proFeatureReviewBody,
+        phone => l10n.proFeaturePhoneBody,
+        remoteExport => l10n.proFeatureRemoteBody,
+        backup => l10n.proFeatureBackupBody,
+        sync => l10n.proFeatureSyncBody,
+      };
+}
+
+bool proGated(LumitUiState ui, ProFeature feature) =>
+    !ui.account.pro && !(feature.keeps && ui.profiles.proLapsed);
+
+Rect? boxRect(BuildContext context) {
+  final box = context.findRenderObject();
+  return box is RenderBox && box.hasSize
+      ? box.localToGlobal(Offset.zero) & box.size
+      : null;
+}
+
+Future<void> showProWindow(BuildContext context,
+    {ProFeature? focus, Rect? from}) {
   final ui = context.read<LumitUiState>();
   return showLumitModal<void>(
     context: context,
     id: 'lumit-pro',
-    builder: (close) => _ProWindow(ui: ui, close: () => close(null)),
+    builder: (close) =>
+        _ProWindow(ui: ui, focus: focus, close: () => close(null)),
   );
+}
+
+class ProGate extends StatelessWidget {
+  final ProFeature feature;
+  const ProGate(this.feature, {super.key});
+
+  @override
+  Widget build(BuildContext context) => HouseButton(
+        small: true,
+        frameless: true,
+        padding: EdgeInsets.zero,
+        onPressed: () => unawaited(showProWindow(context,
+            focus: feature, from: boxRect(context))),
+        child: ProBadge(
+            preview:
+                context.read<LumitUiState>().account.config?.preview ?? false),
+      );
 }
 
 String writtenDate(DateTime date) {
@@ -110,8 +181,9 @@ String writtenPrice(CloudPrice price) {
 
 class _ProWindow extends StatefulWidget {
   final LumitUiState ui;
+  final ProFeature? focus;
   final VoidCallback close;
-  const _ProWindow({required this.ui, required this.close});
+  const _ProWindow({required this.ui, this.focus, required this.close});
 
   @override
   State<_ProWindow> createState() => _ProWindowState();
@@ -193,6 +265,12 @@ class _ProWindowState extends State<_ProWindow>
     final account = _account.account;
     final config = _account.config;
     final pro = account?.pro ?? false;
+    final focus = widget.focus;
+    final features = [
+      if (focus != null) focus,
+      for (final feature in ProFeature.values)
+        if (feature != focus) feature,
+    ];
     return DialogFrame(
       width: proWindowWidth,
       children: [
@@ -203,10 +281,18 @@ class _ProWindowState extends State<_ProWindow>
           keyPrefix: 'pro',
         ),
         ProHero(
+          key: focus == null
+              ? null
+              : ValueKey<String>('pro-focus-${focus.name}'),
           arrive: _arrive,
-          headline:
-              pro && !_hadPro ? l10n.proThanksHeadline : l10n.proHeadline,
-          lead: pro && account!.preview ? l10n.proPreviewNote : null,
+          headline: pro && !_hadPro
+              ? l10n.proThanksHeadline
+              : focus?.title ?? l10n.proHeadline,
+          lead: pro && account!.preview
+              ? l10n.proPreviewNote
+              : pro
+                  ? null
+                  : focus?.body,
           pro: pro,
           preview: pro ? account!.preview : (config?.preview ?? false),
         ),
@@ -216,55 +302,15 @@ class _ProWindowState extends State<_ProWindow>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Feature(
-                index: 0,
-                mark: LumitIcons.autoWire,
-                title: l10n.proFeatureRelayTitle,
-                body: l10n.proFeatureRelayBody,
-                on: pro,
-              ),
-              _Feature(
-                index: 1,
-                mark: LumitIcons.link,
-                title: l10n.proFeatureOnlineTitle,
-                body: l10n.proFeatureOnlineBody,
-                on: pro,
-              ),
-              _Feature(
-                index: 2,
-                mark: LumitIcons.comment,
-                title: l10n.proFeatureReviewTitle,
-                body: l10n.proFeatureReviewBody,
-                on: pro,
-              ),
-              _Feature(
-                index: 3,
-                mark: LumitIcons.addToQueue,
-                title: l10n.proFeaturePhoneTitle,
-                body: l10n.proFeaturePhoneBody,
-                on: pro,
-              ),
-              _Feature(
-                index: 4,
-                mark: LumitIcons.export,
-                title: l10n.proFeatureRemoteTitle,
-                body: l10n.proFeatureRemoteBody,
-                on: pro,
-              ),
-              _Feature(
-                index: 5,
-                mark: LumitIcons.undo,
-                title: l10n.proFeatureBackupTitle,
-                body: l10n.proFeatureBackupBody,
-                on: pro,
-              ),
-              _Feature(
-                index: 6,
-                mark: LumitIcons.loop,
-                title: l10n.proFeatureSyncTitle,
-                body: l10n.proFeatureSyncBody,
-                on: pro,
-              ),
+              for (final (index, feature) in features.indexed)
+                if (pro || feature != focus)
+                  _Feature(
+                    index: index,
+                    mark: feature.mark,
+                    title: feature.title,
+                    body: feature.body,
+                    on: pro,
+                  ),
               if (!pro) ...[
                 const SizedBox(height: 14),
                 ..._foot(t, account, config),
@@ -480,36 +526,6 @@ class ProHero extends StatelessWidget {
       ),
     );
   }
-}
-
-class ProOffer extends StatelessWidget {
-  final String headline;
-
-  /// Whether Pro is free for everyone for now, which the badge says.
-  final bool preview;
-
-  const ProOffer({super.key, required this.headline, this.preview = false});
-
-  @override
-  Widget build(BuildContext context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ProHero(headline: headline, preview: preview),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 6, 22, 22),
-            child: SizedBox(
-              height: 30,
-              child: HouseButton(
-                key: const ValueKey('pro-offer'),
-                primary: true,
-                onPressed: () => unawaited(showProWindow(context)),
-                child: Text(l10n.menuLumitPro),
-              ),
-            ),
-          ),
-        ],
-      );
 }
 
 class ProWashPainter extends CustomPainter {

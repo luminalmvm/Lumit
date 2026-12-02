@@ -72,6 +72,9 @@ Future<String?> bringBackedUp(LumitUiState ui, BackupProject project,
 Future<void> showBackups(BuildContext context, {bool full = false}) {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
+  if (proGated(ui, ProFeature.backup)) {
+    return showProWindow(context, focus: ProFeature.backup);
+  }
   return showLumitModal<void>(
     context: context,
     id: 'backups',
@@ -233,27 +236,6 @@ class _BackupsState extends State<_Backups> {
       onClose: widget.close,
       keyPrefix: 'backups',
     );
-    // Without Pro, and with nothing in backup from when there was: what
-    // this is, and the way to it. Not before the server has answered, since
-    // an account whose Pro has ended still has its projects.
-    if (all.isEmpty && !_account.pro) {
-      final answered = _backup.listed ||
-          _backup.listError != null ||
-          !_account.signedIn;
-      return DialogFrame(
-        width: proWindowWidth,
-        children: [
-          title,
-          if (answered)
-            ProOffer(
-              headline: l10n.backupProHeadline,
-              preview: _account.config?.preview ?? false,
-            )
-          else
-            backupWaitingLine,
-        ],
-      );
-    }
     final line = _line(all);
     return DialogFrame(
       width: line == null ? backupsWidth : proWindowWidth,

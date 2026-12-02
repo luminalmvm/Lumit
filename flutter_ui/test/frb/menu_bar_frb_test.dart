@@ -337,14 +337,14 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('menu-File')));
       await tester.pump();
       expect(badge(), findsOneWidget);
-      // An ordinary row, not a greyed one: it opens the window, which
-      // offers Pro.
+      // An ordinary row, not a greyed one: it opens the Lumit Pro window,
+      // led by what was asked for.
       expect(tester.widget<Text>(find.text('Previews…')).style?.color,
           isNot(t.textDisabled));
       await tester.tap(row);
       await tester.pump();
-      expect(find.byKey(const ValueKey('pro-offer')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('review-close')));
+      expect(find.byKey(const ValueKey('pro-focus-previews')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('pro-close')));
       await tester.pump();
 
       p.uiState.account.account =

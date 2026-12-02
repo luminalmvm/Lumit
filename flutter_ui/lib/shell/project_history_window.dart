@@ -533,7 +533,8 @@ Widget backupEndedStrip(BuildContext context, LumitTheme t,
             key: const ValueKey('backup-ended-pro'),
             small: true,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            onPressed: () => unawaited(showProWindow(context)),
+            onPressed: () => unawaited(
+                showProWindow(context, focus: ProFeature.backup)),
             child: Text(l10n.menuLumitPro,
                 style: t.small.copyWith(color: t.textPrimary)),
           ),
@@ -629,14 +630,16 @@ Future<void> noticeMissingFootage(LumitState app, LumitUiState ui) async {
 /// File ▸ Save a version: ask for a name, save the project, and give the
 /// version that save made the name. A named version is kept for good.
 ///
-/// Without Lumit Pro there is nothing to name, so the Project history window
-/// opens in its place, which says what this comes with.
+/// Without Lumit Pro there is nothing to name, so the Lumit Pro window
+/// opens in its place, on what this comes with.
 ///
 /// [picker] is the seam `saveProjectFrb` takes, for a test.
 Future<void> saveVersionFrb(
     BuildContext context, LumitState app, LumitUiState ui,
     {Future<String?> Function()? picker}) async {
-  if (!ui.account.pro) return showProjectHistory(context);
+  if (!ui.account.pro) {
+    return showProWindow(context, focus: ProFeature.backup);
+  }
   final name = await askProfileName(context,
       title: l10n.backupSaveVersionTitle,
       confirm: l10n.save);
@@ -672,6 +675,9 @@ Future<bool> saveNamedVersion(LumitState app, LumitUiState ui, String name,
 Future<void> showProjectHistory(BuildContext context, {BackupProject? of}) {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
+  if (proGated(ui, ProFeature.backup)) {
+    return showProWindow(context, focus: ProFeature.backup);
+  }
   return showLumitModal<void>(
     context: context,
     id: 'project-history',
@@ -1329,25 +1335,6 @@ class _HistoryState extends State<_History> {
       onClose: widget.close,
       keyPrefix: 'history',
     );
-    // Without Pro, and with no history from when there was: what this is,
-    // and the way to it. Not before the server has answered, since an
-    // account whose Pro has ended still has its history.
-    final answered = _versions != null ||
-        _error != null ||
-        _id == null ||
-        !_account.signedIn;
-    if (versions.isEmpty && !_account.pro && answered) {
-      return DialogFrame(
-        width: proWindowWidth,
-        children: [
-          title,
-          ProOffer(
-            headline: l10n.backupProHeadline,
-            preview: _account.config?.preview ?? false,
-          ),
-        ],
-      );
-    }
     final chosen = versions.where((v) => v.n == _chosen).firstOrNull;
     final line = _line;
     return Focus(

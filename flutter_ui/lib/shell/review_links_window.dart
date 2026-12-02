@@ -68,6 +68,10 @@ enum _Page { comments, link }
 Future<void> showReviewLinks(BuildContext context,
     {String? link, CompositionReference? send}) async {
   final ui = context.read<LumitUiState>();
+  if (proGated(ui, ProFeature.previews) ||
+      (send != null && !ui.account.pro)) {
+    return showProWindow(context, focus: ProFeature.previews);
+  }
   final app = context.read<LumitState>();
   final reviews = ui.reviews;
   // A send that failed while the window was shut is said once, as it opens.
@@ -705,12 +709,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     // Sending is what needs Lumit Pro. An account that had it once still has
     // its links, and can read and delete them. A send under way when Pro
     // ended stays in sight until it lands or is refused.
-    if (!widget.ui.account.pro &&
-        !busy &&
-        (_reviews.links.isEmpty || _sendFor != null)) {
-      return _offer(t);
-    }
-    if (_sendFor != null || busy) {
+    if ((_sendFor != null && widget.ui.account.pro) || busy) {
       return ReviewSendFace(
         ui: widget.ui,
         app: widget.app,
@@ -750,7 +749,8 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   VoidCallback? get _sendPress {
     final comp = widget.ui.selectedComp;
     return !widget.ui.account.pro
-        ? () => unawaited(showProWindow(context))
+        ? () => unawaited(
+            showProWindow(context, focus: ProFeature.previews))
         : comp == null
             ? null
             : () => setState(() {
@@ -762,17 +762,6 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   String? get _failure =>
       _error ??
       (_reviews.failure == null ? null : reviewErrorText(_reviews.failure!));
-
-  Widget _offer(LumitTheme t) => DialogFrame(
-        width: reviewNarrowWidth,
-        children: [
-          _titleBar(t),
-          ProOffer(
-            headline: l10n.reviewProHeadline,
-            preview: widget.ui.account.config?.preview ?? false,
-          ),
-        ],
-      );
 
   Widget _none(LumitTheme t) {
     final failure = _failure;
@@ -950,7 +939,8 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                   key: const ValueKey('review-send-version'),
                   small: true,
                   onPressed: !widget.ui.account.pro
-                      ? () => unawaited(showProWindow(context))
+                      ? () => unawaited(showProWindow(context,
+                          focus: ProFeature.previews))
                       : () => setState(() {
                             _sendFor = _comp;
                             _sendInto = review;

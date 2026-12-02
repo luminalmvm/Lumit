@@ -1323,7 +1323,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
                 frameless: true,
                 small: true,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                onPressed: () => showProWindow(context),
+                onPressed: () =>
+                    showProWindow(context, focus: ProFeature.sync),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

@@ -1048,10 +1048,6 @@
   "@backupProEnded": {
     "description": "Bottom-strip notice, said once when Lumit Pro ends while a project that was being backed up is open."
   },
-  "backupProHeadline": "Kopia zapasowa i historia są częścią Lumit Pro.",
-  "@backupProHeadline": {
-    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
-  },
   "backupPutBack": "Przywróć",
   "@backupPutBack": {
     "description": "Project history window: button, and the button that confirms it. Makes the chosen version the project again."
@@ -11493,10 +11489,6 @@
   "@reviewMore": {
     "description": "Previews window: what the three-dot button at the end of a row is called. It opens the row's menu."
   },
-  "reviewNeedsPro": "Podglądy są częścią Lumit Pro.",
-  "@reviewNeedsPro": {
-    "description": "Settings, Account: under the switch for emails about new comments, for an account without Lumit Pro."
-  },
   "reviewNoComments": "Brak komentarzy.",
   "@reviewNoComments": {
     "description": "Previews window: a version nobody has commented on."
@@ -11674,10 +11666,6 @@
   "reviewPasswordSet": "Ustaw",
   "@reviewPasswordSet": {
     "description": "Previews window: button beside the password field that puts the typed password on the link. A verb."
-  },
-  "reviewProHeadline": "Podglądy są częścią Lumit Pro.",
-  "@reviewProHeadline": {
-    "description": "Heading in the Previews window for someone without Lumit Pro, over a button that opens the Lumit Pro window."
   },
   "reviewRange": "{from} do {to}",
   "@reviewRange": {
@@ -13235,10 +13223,6 @@
   "settingsSync": "Synchronizacja",
   "@settingsSync": {
     "description": "Group heading on the Account page of Settings."
-  },
-  "settingsSyncNeedsPro": "Synchronizacja jest częścią Lumit Pro.",
-  "@settingsSyncNeedsPro": {
-    "description": "Line in the Sync group of Settings for an account without Pro."
   },
   "settingsSyncNow": "Synchronizuj teraz",
   "@settingsSyncNow": {

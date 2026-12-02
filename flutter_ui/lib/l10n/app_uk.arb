@@ -1066,10 +1066,6 @@
   "@backupProEnded": {
     "description": "Bottom-strip notice, said once when Lumit Pro ends while a project that was being backed up is open."
   },
-  "backupProHeadline": "Резервні копії та історія входять у Lumit Pro.",
-  "@backupProHeadline": {
-    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
-  },
   "backupPutBack": "Повернути",
   "@backupPutBack": {
     "description": "Project history window: button, and the button that confirms it. Makes the chosen version the project again."
@@ -13628,10 +13624,6 @@
   "settingsSync": "Синхронізація",
   "@settingsSync": {
     "description": "Group heading on the Account page of Settings."
-  },
-  "settingsSyncNeedsPro": "Синхронізація входить у Lumit Pro.",
-  "@settingsSyncNeedsPro": {
-    "description": "Line in the Sync group of Settings for an account without Pro."
   },
   "settingsSyncNow": "Синхронізувати зараз",
   "@settingsSyncNow": {

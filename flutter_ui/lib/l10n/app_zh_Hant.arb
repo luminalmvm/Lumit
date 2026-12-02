@@ -1004,10 +1004,6 @@
   "@backupProEnded": {
     "description": "Bottom-strip notice, said once when Lumit Pro ends while a project that was being backed up is open."
   },
-  "backupProHeadline": "備份與歷史記錄隨 Lumit Pro 提供。",
-  "@backupProHeadline": {
-    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
-  },
   "backupPutBack": "還原",
   "@backupPutBack": {
     "description": "Project history window: button, and the button that confirms it. Makes the chosen version the project again."
@@ -13115,10 +13111,6 @@
   "@reviewMore": {
     "description": "Previews window: what the three-dot button at the end of a row is called. It opens the row's menu."
   },
-  "reviewNeedsPro": "預覽是 Lumit Pro 的功能。",
-  "@reviewNeedsPro": {
-    "description": "Settings, Account: under the switch for emails about new comments, for an account without Lumit Pro."
-  },
   "reviewNoComments": "還沒有留言。",
   "@reviewNoComments": {
     "description": "Previews window: a version nobody has commented on."
@@ -13296,10 +13288,6 @@
   "reviewPasswordSet": "設定",
   "@reviewPasswordSet": {
     "description": "Previews window: button beside the password field that puts the typed password on the link. A verb."
-  },
-  "reviewProHeadline": "預覽隨 Lumit Pro 提供。",
-  "@reviewProHeadline": {
-    "description": "Heading in the Previews window for someone without Lumit Pro, over a button that opens the Lumit Pro window."
   },
   "reviewRange": "{from} 至 {to}",
   "@reviewRange": {
@@ -14845,10 +14833,6 @@
   "settingsSync": "同步",
   "@settingsSync": {
     "description": "Group heading on the Account page of Settings."
-  },
-  "settingsSyncNeedsPro": "同步是 Lumit Pro 的功能。",
-  "@settingsSyncNeedsPro": {
-    "description": "Line in the Sync group of Settings for an account without Pro."
   },
   "settingsSyncNow": "立即同步",
   "@settingsSyncNow": {

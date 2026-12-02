@@ -336,7 +336,7 @@ class MenuEntry {
   /// A row for Lumit Pro, to an account that has not got it: an ordinary
   /// row with the Pro badge where the chord would be. It opens, on the way
   /// to Pro.
-  final bool needsPro;
+  final ProFeature? pro;
 
   /// The tick a fixed row was built with. Null on a row that is not a toggle,
   /// and null on a [MenuEntry.toggle], which reads its own tick live.
@@ -361,7 +361,7 @@ class MenuEntry {
     this.label,
     this.onPressed, {
     this.action,
-    this.needsPro = false,
+    this.pro,
     bool? checked,
     this.tip,
     this.icon,
@@ -390,7 +390,7 @@ class MenuEntry {
       : isDivider = false,
         children = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = checked,
         live = null,
@@ -414,7 +414,7 @@ class MenuEntry {
       : isDivider = false,
         children = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = checked,
         live = null,
@@ -429,7 +429,7 @@ class MenuEntry {
         isDivider = true,
         action = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = null,
         live = null,
@@ -442,7 +442,7 @@ class MenuEntry {
         isDivider = false,
         action = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = null,
         live = null,
@@ -455,7 +455,7 @@ class MenuEntry {
         children = null,
         isDivider = false,
         todo = true,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = null,
         live = null,
@@ -480,7 +480,7 @@ class MenuEntry {
         isDivider = false,
         action = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = null,
         tip = null,
@@ -907,7 +907,7 @@ class LumitMenuBarFrb extends StatelessWidget {
           shortcut: chord,
           ticked: row.checked ?? false,
           disabled: row.enabled ? null : (chord ?? ''),
-          needsPro: row.needsPro,
+          pro: row.pro,
           run: () {
             if (row.action case final action? when row.onPressed != null) {
               ui.usage.count('command', action);
@@ -1237,7 +1237,11 @@ List<MenuSection> lumitMenus(
 
   /// Whether a row for Lumit Pro wears its badge: to an account that has
   /// not got it. Read as the menu opens.
-  bool needsPro() => !ui.account.pro;
+  ProFeature? badge(ProFeature feature) => ui.account.pro ? null : feature;
+  VoidCallback? gated(ProFeature feature, VoidCallback? run) =>
+      proGated(ui, feature)
+          ? () => unawaited(showProWindow(context, focus: feature))
+          : run;
 
   return [
     (
@@ -1262,7 +1266,7 @@ List<MenuSection> lumitMenus(
             ]),
             if (!kIsWeb)
               MenuEntry(l10n.backupMenuOpen, () => showBackups(context),
-                  needsPro: needsPro()),
+                  pro: badge(ProFeature.backup)),
             MenuEntry.divider(),
             // Closing a project puts an empty one in its place, because the shell
             // always has a document: the engine's `close` is what `newProject`
@@ -1297,12 +1301,14 @@ List<MenuSection> lumitMenus(
             if (!kIsWeb)
               MenuEntry(
                   l10n.backupMenuSaveVersion,
-                  project == null || (ui.account.pro && !ui.backup.sends)
-                      ? null
-                      : () => saveVersionFrb(context, app, ui,
-                          picker: savePicker),
+                  gated(
+                      ProFeature.backup,
+                      project == null || (ui.account.pro && !ui.backup.sends)
+                          ? null
+                          : () => saveVersionFrb(context, app, ui,
+                              picker: savePicker)),
                   action: 'file.save.version',
-                  needsPro: needsPro()),
+                  pro: badge(ProFeature.backup)),
             // The footage inside the `.lum`, so the one file can be handed to
             // somebody else. Read as the menu opens: a pack is a save, and
             // nothing else tells the bar that one has happened.
@@ -1380,9 +1386,12 @@ List<MenuSection> lumitMenus(
                   comp == null ? null : () => showVectorExportFrb(context),
                   action: 'file.export.vector'),
               if (!kIsWeb)
-                MenuEntry(l10n.menuExportRemote,
-                    comp == null ? null : () => exportRemoteFrb(context),
-                    action: 'export.remote', needsPro: needsPro()),
+                MenuEntry(
+                    l10n.menuExportRemote,
+                    gated(ProFeature.remoteExport,
+                        comp == null ? null : () => exportRemoteFrb(context)),
+                    action: 'export.remote',
+                    pro: badge(ProFeature.remoteExport)),
             ]),
             // Scripts, sharing this project and joining somebody else's, and
             // exports sent out for comments. A page runs and sends nothing.
@@ -1392,7 +1401,7 @@ List<MenuSection> lumitMenus(
               MenuEntry(
                   l10n.menuSharedProject, () => showShareFrb(context, app)),
               MenuEntry(l10n.menuReviewLinks, () => showReviewLinks(context),
-                  needsPro: needsPro()),
+                  pro: badge(ProFeature.previews)),
             ],
             MenuEntry.divider(),
             // The project's own settings, kept apart from Settings because Settings
@@ -1409,9 +1418,11 @@ List<MenuSection> lumitMenus(
             MenuEntry(l10n.menuRecover,
                 projectPath == null ? null : () => _recover(context, app)),
             if (!kIsWeb)
-              MenuEntry(l10n.backupMenuHistory,
-                  project == null ? null : () => showProjectHistory(context),
-                  needsPro: needsPro()),
+              MenuEntry(
+                  l10n.backupMenuHistory,
+                  gated(ProFeature.backup,
+                      project == null ? null : () => showProjectHistory(context)),
+                  pro: badge(ProFeature.backup)),
           ]
     ),
     (
@@ -2989,7 +3000,9 @@ Future<void> exportFrb(BuildContext context) async {
 /// window.
 Future<void> exportRemoteFrb(BuildContext context) async {
   final ui = context.read<LumitUiState>();
-  if (!ui.account.pro) return showProWindow(context);
+  if (!ui.account.pro) {
+    return showProWindow(context, focus: ProFeature.remoteExport);
+  }
   final comp = ui.selectedComp;
   if (comp == null) return;
   await showExportDialogFrb(
@@ -3559,7 +3572,7 @@ List<PlatformMenuItem> platformMenusFor(
       // renderer's rebuild-in-place machinery.
       final item = raw.current;
       // The system draws no badge, so a row for Lumit Pro says so in words.
-      final text = item.needsPro ? l10n.menuNeedsPro(item.text) : item.text;
+      final text = item.pro != null ? l10n.menuNeedsPro(item.text) : item.text;
       final label = switch (item.checked) {
         true => '✓ $text',
         false => '  $text',
@@ -4067,7 +4080,7 @@ class _MenuListState extends State<_MenuList> {
                   child: LumitTooltip(message: item.tip!, child: text),
                 ),
         ),
-        if (item.needsPro)
+        if (item.pro != null)
           const Padding(
             padding: EdgeInsetsDirectional.only(start: 16),
             child: Opacity(opacity: 0.6, child: ProBadge()),
