@@ -13332,10 +13332,6 @@
   "@proWaiting": {
     "description": "Line in the Lumit Pro window after the shop has been opened in the browser."
   },
-  "proWaitingCancel": "暂不",
-  "@proWaitingCancel": {
-    "description": "Link in the Lumit Pro window that stops waiting for the shop."
-  },
   "proYearly": "按年",
   "@proYearly": {
     "description": "One of the two ways to pay for Lumit Pro, on a two-way switch."

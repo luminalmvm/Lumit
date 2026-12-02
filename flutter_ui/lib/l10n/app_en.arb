@@ -25385,10 +25385,6 @@
   "@proWaiting": {
     "description": "Line in the Lumit Pro window after the shop has been opened in the browser."
   },
-  "proWaitingCancel": "Not now",
-  "@proWaitingCancel": {
-    "description": "Link in the Lumit Pro window that stops waiting for the shop."
-  },
   "proThanksHeadline": "You now have Lumit Pro",
   "@proThanksHeadline": {
     "description": "Large heading in the Lumit Pro window once the account has Pro."

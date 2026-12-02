@@ -22,10 +22,19 @@ class ProPicture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
     return RepaintBoundary(
-      child: CustomPaint(
-        painter: _PicturePainter(feature, t, loop, arrive, StyleSheet.solid),
-        child: const SizedBox.expand(),
+      child: Builder(
+        builder: (context) => CustomPaint(
+          painter: _PicturePainter(feature, t, loop, arrive, StyleSheet.solid,
+              ratio, () {
+            final box = context.findRenderObject();
+            return box is RenderBox && box.attached
+                ? box.getTransformTo(null)
+                : Matrix4.identity();
+          }),
+          child: const SizedBox.expand(),
+        ),
       ),
     );
   }
@@ -36,8 +45,12 @@ class _PicturePainter extends CustomPainter {
   final LumitTheme t;
   final Animation<double> loop, arrive;
   final bool solid;
+  final double ratio;
+  final Matrix4 Function() placed;
+  double _scale = 1, _top = 0;
 
-  _PicturePainter(this.feature, this.t, this.loop, this.arrive, this.solid)
+  _PicturePainter(this.feature, this.t, this.loop, this.arrive, this.solid,
+      this.ratio, this.placed)
       : super(repaint: Listenable.merge([loop, arrive]));
 
   Color get _ink => t.textPrimary;
@@ -102,10 +115,11 @@ class _PicturePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final scale =
         math.min(size.width / _stage.width, size.height / _stage.height);
+    _scale = scale;
+    _top = (size.height - _stage.height * scale) / 2;
     canvas
       ..save()
-      ..translate((size.width - _stage.width * scale) / 2,
-          (size.height - _stage.height * scale) / 2)
+      ..translate((size.width - _stage.width * scale) / 2, _top)
       ..scale(scale);
     switch (feature) {
       case ProFeature.relay:
@@ -126,27 +140,42 @@ class _PicturePainter extends CustomPainter {
     final v = (loop.value / 6) % 1, a = arrive.value;
     const hub = Offset(80, 42);
     const guests = [
-      Rect.fromLTWH(14, 12, 28, 19),
-      Rect.fromLTWH(14, 50, 28, 19),
-      Rect.fromLTWH(118, 31, 28, 19),
+      Rect.fromLTWH(14, 13.5, 28, 19),
+      Rect.fromLTWH(14, 51.5, 28, 19),
+      Rect.fromLTWH(118, 32.5, 28, 19),
     ];
     final over = Offset.zero & _stage;
+    final place = placed();
+    final sy = place.entry(1, 1), ty = place.entry(1, 3);
+    final k = _scale * sy * ratio;
+    final lineWidth = math.max(1.0, (1.4 * k).roundToDouble());
+    final atRow = (ty + (_top + hub.dy * _scale) * sy) * ratio;
+    final row = lineWidth.toInt().isOdd
+        ? atRow.floorToDouble() + 0.5
+        : atRow.roundToDouble();
+    final level = ((row / ratio - ty) / sy - _top) / _scale;
     for (final (i, guest) in guests.indexed) {
       final joined = _ease(_span(a, 0.15 + 0.22 * i, 0.5 + 0.22 * i));
+      final flat = guest.center.dx > hub.dx;
       final from = Offset(
-          guest.center.dx < hub.dx ? guest.right + 3 : guest.left - 3,
-          guest.center.dy);
-      final end = Offset.lerp(from, hub, joined)!;
+          flat ? guest.left - 3 : guest.right + 3,
+          flat ? level : guest.center.dy);
+      final to = flat ? Offset(hub.dx, level) : hub;
+      final end = Offset.lerp(from, to, joined)!;
       final path = Path()
         ..moveTo(from.dx, from.dy)
         ..lineTo(end.dx, end.dy);
-      canvas.drawPath(path, _stroke(_inkAt(0.16)));
-      if (joined > 0) canvas.drawPath(path, _sweep(over, alpha: 0.75 * joined));
+      final width = flat ? lineWidth / k : null;
+      canvas.drawPath(path, _stroke(_inkAt(0.16), width ?? 1.2));
+      if (joined > 0) {
+        canvas.drawPath(
+            path, _sweep(over, width: width ?? 1.4, alpha: 0.75 * joined));
+      }
       _computer(canvas, guest, joined);
       if (joined >= 1) {
         final along = (v * 2 + i / 3) % 1;
         final out = i.isEven;
-        final at = Offset.lerp(from, hub, out ? along : 1 - along)!;
+        final at = Offset.lerp(from, to, out ? along : 1 - along)!;
         final fade = math.sin(along * math.pi);
         _halo(canvas, at, 6, 0.5 * fade);
         canvas.drawCircle(at, 1.7, _sweepFill(over, fade));
@@ -340,7 +369,10 @@ class _PicturePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PicturePainter old) =>
-      old.feature != feature || old.t != t || old.solid != solid;
+      old.feature != feature ||
+      old.t != t ||
+      old.solid != solid ||
+      old.ratio != ratio;
 }
 
 class ProBand extends StatefulWidget {

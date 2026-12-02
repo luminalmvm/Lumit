@@ -535,10 +535,6 @@ class _ProWindowState extends State<_ProWindow>
             child: SizedBox(width: 20, height: 20, child: SyncRing())),
         const SizedBox(height: 10),
         note(l10n.proWaiting),
-        const SizedBox(height: 10),
-        action('not-now', l10n.proWaitingCancel,
-            () => setState(() => _waiting = false),
-            primary: false),
       ];
     }
     final preview = config?.preview ?? false;
