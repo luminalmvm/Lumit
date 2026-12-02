@@ -166,7 +166,9 @@ void main() {
   float grain = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
   ink += (grain - 0.5) / 255.0;
   colour = mix(colour * (1.0 - band) + vec4(ink, 1.0) * band,
-      colour + vec4(ink * band * (1.0 - colour.rgb), 0.0), drop);
+      mix(colour, vec4(ink, 1.0) * colour.a, 0.5 * band) +
+          vec4(ink * 0.5 * band * (1.0 - colour.rgb), 0.0),
+      drop);
 
   vec2 half_ = uSize * 0.5;
   float corner = min(uShape.x, min(half_.x, half_.y));

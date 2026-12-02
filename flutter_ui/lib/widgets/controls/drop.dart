@@ -304,6 +304,7 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
   ui.FragmentShader? _shader;
   Offset? _landed;
   Curve _rippleCurve = Curves.linear;
+  Duration _travel = Duration.zero;
   WaveInks? _inks;
   Color? _ground;
   int _seen = 0;
@@ -362,6 +363,8 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
     }
   }
 
+  static const Duration _fade = Duration(milliseconds: 200);
+
   void _land(Motion motion) {
     final at = _local(_carriedAt);
     if (at == null ||
@@ -372,8 +375,9 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
     }
     _landed = at;
     _rippleCurve = motion.ripple.curve;
+    _travel = motion.ripple.duration * (widget.spread == null ? 1.6 : 1);
     _ripple
-      ?..duration = motion.ripple.duration * (widget.spread == null ? 1.6 : 1)
+      ?..duration = _fade
       ..forward(from: 0);
   }
 
@@ -402,13 +406,15 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
       return;
     }
     final t = ripple.value;
+    final ms = t * _fade.inMicroseconds / 1000;
     DropWavePainter(
       shader: shader,
       wave: DropWave(at,
           spread: widget.spread,
           t: t,
-          eased: _rippleCurve.transform(t),
-          seconds: t * ripple.duration!.inMicroseconds / 1e6),
+          eased: _rippleCurve
+              .transform((ms * 1000 / _travel.inMicroseconds).clamp(0.0, 1.0)),
+          seconds: ms / 1000),
       inks: inks,
       ground: ground,
     ).paint(canvas, size, live);
@@ -432,7 +438,7 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
       final shader = scope.motion.carries && Wave.ready && !StyleSheet.solid
           ? _shader ??= Wave.shader()
           : null;
-      _inks = WaveInks.of(scope.theme, solid: false);
+      _inks = WaveInks.drop(scope.theme);
       _ground = scope.theme.m.panel;
       child = CustomPaint(
         foregroundPainter:

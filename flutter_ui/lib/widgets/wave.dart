@@ -373,6 +373,21 @@ class WaveInks {
     );
   }
 
+  factory WaveInks.drop(LumitTheme t) {
+    final accent = t.accent;
+    return WaveInks(
+      [
+        accent,
+        _turn(accent, 16, 0.06),
+        _turn(accent, -16),
+        _turn(accent, 0, 0.1),
+        _turn(accent, 32, -0.06),
+      ],
+      _turn(accent, 20, 0.12),
+      _turn(accent, -18, -0.12),
+      _turn(accent, 0, 0.16),
+    );
+  }
 }
 
 Color _turn(Color c, double hue, [double light = 0]) {
@@ -414,9 +429,8 @@ class DropWavePainter {
     final open = w.spread == null;
     final far = w.spread ?? _reach(size, w.origin);
     final radius = 6 + far * w.eased;
-    final fade = 1 - _smooth(0.22, open ? 0.85 : 0.9, w.t);
-    final energy = fade * _smooth(0, 0.1, w.t);
-    final soft = _soften(live, size, energy, 0.5);
+    final fade = (1 - _smooth(0, 1, w.t)) * _smooth(0, 0.15, w.t);
+    final soft = _soften(live, size, fade, 0.5);
     _paintWave(
       canvas,
       size,
@@ -424,9 +438,9 @@ class DropWavePainter {
       [
         w.origin.dx, w.origin.dy, 1, 0,
         0, radius, 1, 1,
-        w.seconds, energy, 0, 1,
+        w.seconds, fade, 0, 1,
         open ? 16 : 10, open ? 70 : 40, 0.6, 0,
-        open ? 80 : 50, open ? 140 : 80, 0.45 * fade * _smooth(0, 0.05, w.t), 0,
+        open ? 80 : 50, open ? 140 : 80, 0.45 * fade, 0,
         open ? 0.3 * fade : 0, 12, 0, open ? 36 : 24,
         0, (0.2 * radius).clamp(3.0, 28.0), 0, 1,
       ],
