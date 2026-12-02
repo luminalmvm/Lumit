@@ -1,5 +1,5 @@
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
@@ -45,6 +45,7 @@ import 'package:lumit_flutter/shell/menu_layer_frb.dart';
 import 'package:lumit_flutter/shell/over_budget_window.dart';
 import 'package:lumit_flutter/shell/project_history_window.dart'
     show saveVersionFrb;
+import 'package:lumit_flutter/shell/pro_window.dart' show showProWindow;
 import 'package:lumit_flutter/shell/project_settings_frb.dart';
 import 'package:lumit_flutter/shell/resolve_import.dart';
 import 'package:lumit_flutter/shell/resolve_project.dart';
@@ -72,6 +73,7 @@ import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
 import 'package:lumit_flutter/state/keymap.dart' show chordText;
+import 'package:lumit_flutter/state/pro_reminder.dart';
 import 'package:lumit_flutter/state/settings.dart'
     show LoopMode, ToolBarPosition, effectiveUiScale;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
@@ -462,7 +464,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         showFrameOverBudget(context, context.read<LumitState>(), over);
       }
     };
+    _proReminder = scheduleProReminder(
+        context.read<LumitState>(), context.read<LumitUiState>(), () {
+      if (mounted) unawaited(showProWindow(context));
+    });
   }
+
+  Timer? _proReminder;
 
   /// A project, an extension package, a style, a preset, a theme or a
   /// graphics template double-clicked, or an invite link clicked in a browser, while Lumit is
@@ -575,6 +583,7 @@ class _LumitAppViewState extends State<LumitAppView> {
   void dispose() {
     _captionUi?.captionSelection.typeRequest.removeListener(_frontCaptions);
     _share.removeListener(_offerConflicts);
+    _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackPointer);
     _escapeRelease?.call();

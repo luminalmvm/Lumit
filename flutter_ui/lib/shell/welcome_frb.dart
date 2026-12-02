@@ -48,6 +48,7 @@ import '../widgets/name_direction.dart';
 import 'about_window_frb.dart';
 import 'backups_window.dart';
 import 'menu_bar_frb.dart';
+import 'pro_invite_bar.dart';
 import 'project_history_window.dart'
     show BackupStill, backupErrorText, noticeMissingFootage;
 import 'update_chip.dart';
@@ -306,9 +307,17 @@ class _WelcomeScreenFrbState extends State<WelcomeScreenFrb> {
 
   Widget _cards() => SizedBox(
         width: welcomeColumnWidth,
-        child: StartCards(
-          onStarted: widget.onDone,
-          openPicker: widget.openPicker,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          verticalDirection: VerticalDirection.up,
+          children: [
+            const ProInviteBar(),
+            StartCards(
+              onStarted: widget.onDone,
+              openPicker: widget.openPicker,
+            ),
+          ],
         ),
       );
 
@@ -675,7 +684,15 @@ class EmptyStageFrb extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                StartCards(openPicker: openPicker, inShell: true),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  verticalDirection: VerticalDirection.up,
+                  children: [
+                    const ProInviteBar(),
+                    StartCards(openPicker: openPicker, inShell: true),
+                  ],
+                ),
                 // A recent row's fixed parts need about 270px with the
                 // padding, so a narrower Viewer leaves them out.
                 if (box.maxWidth >= 270) ...[
