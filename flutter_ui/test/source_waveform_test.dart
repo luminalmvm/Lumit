@@ -198,28 +198,33 @@ void main() {
   });
 
   testWidgets(
-      'wheel zoom keeps clip time visible while the next read is pending',
+      'the first paint at each zoom queries its own source sample boundaries',
       (tester) async {
     const width = 64;
     final waves = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
-    final reads = <Completer<Float32List>>[];
-    final pages = Completer<BridgeAudioPeaks>();
+    final opens = <Completer<SourceWaveQuery?>>[];
+    final requests = <Float64List>[];
     void want(double start, double span, {String source = 'file'}) {
       waves.want('clip', 'track', source, (t) => t, start, start + span,
-          span / width, (p, s) => pages.future, readView: (edges) {
-        expect(edges.first / 48000, closeTo(start, .000001));
-        final next = Completer<Float32List>();
-        reads.add(next);
+          span / width, (p, s) => throw StateError('unnecessary page read'),
+          warm: (0, 1024), open: (first, last) {
+        final next = Completer<SourceWaveQuery?>();
+        opens.add(next);
         return next.future;
       });
       waves.keep({'clip'});
     }
 
-    Float32List signal(double Function(int) amplitude) {
+    Float32List signal(Float64List samples) {
+      requests.add(samples);
       final values = Float32List(width * 3);
+      // A single short transient buried inside one full-view column.
       for (var x = 0; x < width; x++) {
-        values[x * 3] = -amplitude(x);
-        values[x * 3 + 1] = amplitude(x);
+        final peak = samples[x] < 801 * 48000 && samples[x + 1] > 800 * 48000
+            ? 1.0
+            : .0001;
+        values[x * 3] = -peak;
+        values[x * 3 + 1] = peak;
       }
       return values;
     }
@@ -243,41 +248,34 @@ void main() {
 
     int alpha(Uint8List rgba, int x, int y) => rgba[(y * width + x) * 4 + 3];
     want(0, 1024);
-    await paint(0, 1024);
-    reads.single.complete(signal((x) => x < 32 ? 0.0001 : 1));
+    opens.single.complete(signal);
     await tester.pump();
     final full = await paint(0, 1024);
-
-    // The lane can paint with the new axis before the panel's post-frame
-    // callback requests it. The right half of the source must stay loud.
-    final first = await paint(640, 256);
-    expect(alpha(first, 4, 8), greaterThan(0));
-    expect(reads.length, 1);
-    want(640, 256);
-    final pending = await paint(640, 256);
-    expect(listEquals(pending, first), isTrue);
-    final detail = await paint(800, 4);
-    want(800, 4);
-    expect(alpha(detail, 32, 8), greaterThan(0));
-
+    // Paint precedes the post-frame request during an actual wheel gesture.
+    for (final (start, span) in [
+      (640.0, 256.0),
+      (799.0, 4.0),
+      (799.25, 3.75)
+    ]) {
+      final first = await paint(start, span);
+      expect(requests.last.first, closeTo(start * 48000, .001));
+      expect(requests.last.last, closeTo((start + span) * 48000, .001));
+      final x = ((800.4 - start) * width / span).floor();
+      expect(alpha(first, x, 8), greaterThan(0));
+      expect(alpha(first, 2, 8), 0);
+      want(start, span);
+      expect(listEquals(await paint(start, span), first), isTrue);
+    }
     want(0, 1024);
     expect(listEquals(await paint(0, 1024), full), isTrue);
-    reads.last.complete(signal((x) => x.isEven ? 1 : 0.0001));
-    await tester.pump();
-    expect(listEquals(await paint(0, 1024), full), isTrue);
-    want(640, 256);
-    final exact = await paint(640, 256);
-    expect(alpha(exact, 10, 8), greaterThan(alpha(exact, 11, 8)));
-    expect(reads.length, 2);
-
-    // Neither the old waveform nor a late response can paint a relink.
-    want(320, 256);
-    await paint(320, 256);
+    expect(opens.length, 1);
     want(320, 256, source: 'replacement');
-    reads.last.complete(signal((_) => 1));
-    await tester.pump();
     expect(waves.hasSound('clip'), isFalse);
     expect((await paint(320, 256)).every((v) => v == 0), isTrue);
+    want(0, 1024);
+    opens.last.complete(null);
+    await tester.pump();
+    expect(listEquals(await paint(0, 1024), full), isTrue);
     waves.dispose();
   });
 
