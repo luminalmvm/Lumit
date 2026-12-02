@@ -1,33 +1,14 @@
-//! The zero-copy Viewer target: a GPU texture Flutter samples directly.
+//! GPU-memory presentation for the Windows Viewer.
 //!
-//! # In plain terms
+//! The renderer copies the finished BGRA frame into a texture shared with a
+//! D3D11 device on the same adapter. D3D11 copies it into the legacy-shared
+//! texture Flutter opens on its ANGLE device. Both copies preserve the
+//! display-encoded pixels in GPU memory.
 //!
-//! Normally the Viewer's picture makes a slow round trip every frame: the engine
-//! draws it on the graphics card, copies it *down* into ordinary memory, hands
-//! the bytes across to Flutter, and Flutter uploads them *back* onto the card to
-//! show them. This module removes that round trip on Windows. The engine draws
-//! into a special texture that is *shareable*: Windows can hand the same piece of
-//! graphics memory to another part of the program by name (an "NT handle").
-//! Flutter's Windows layer opens that handle and shows the texture on screen
-//! without any copy — the picture never leaves the graphics card.
-//!
-//! # How it works, precisely
-//!
-//! wgpu runs over Direct3D 12 on Windows. We reach *through* wgpu to its D3D12
-//! device (`Device::as_hal`), create a D3D12 texture in a **shared heap**
-//! (`D3D12_HEAP_FLAG_SHARED`), and export an NT handle for it
-//! (`ID3D12Device::CreateSharedHandle`). We then wrap that same D3D12 resource
-//! back up as a `wgpu::Texture` (`create_texture_from_hal`) so the normal render
-//! path can copy the finished, display-encoded frame into it. The handle is what
-//! Flutter's embedder opens as a `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle`
-//! surface (it re-opens the shared resource on its own D3D11/ANGLE device).
-//!
-//! The texture is `DXGI_FORMAT_B8G8R8A8_UNORM` and holds the *already sRGB-encoded*
-//! display bytes — byte-for-byte the same pixels the CPU read-back path produced,
-//! so Flutter shows them identically (it treats the texture as plain RGBA8888).
-//! We copy the engine's `Rgba8UnormSrgb` display texture into this `Rgba8Unorm`
-//! one; wgpu allows that copy because the two formats differ only in sRGB-ness
-//! (a verbatim byte copy, no re-encode).
+//! D3D12 creates the intermediate texture in a shared heap and gives D3D11
+//! an NT handle. Vulkan instead imports an allocation created by D3D11 and
+//! releases it in GENERAL layout before D3D11 reads it. Both renderers give
+//! Flutter the legacy handle of the final texture.
 //!
 //! # Synchronisation
 //!
@@ -35,7 +16,7 @@
 //! *submitted* is not *finished*: both `Queue::submit` and D3D11's `Flush` hand
 //! work to the driver and return immediately, while the GPU is still executing.
 //!
-//! 1. `poll(Wait)` after the wgpu copy, so D3D12 has finished writing the shared
+//! 1. `poll(Wait)` after the wgpu copy, so the renderer has finished writing the shared
 //!    resource before D3D11 reads it.
 //! 2. A D3D11 **event query** after the D3D11 `CopyResource`, so that copy has
 //!    finished before we tell anyone the frame is ready. Without it a reader on
@@ -63,10 +44,6 @@
 //! picture comes back wrong, the Viewer goes through memory for the rest of the
 //! run: wgpu reads each frame back and D3D11 uploads it on Flutter's card.
 //! Slower, but right, and the reason is written to the diagnostics file.
-//!
-//! The experimental Windows Vulkan renderer imports a D3D11 allocation on
-//! the matching adapter and releases it in GENERAL layout for the same final
-//! D3D11 copy. See `vulkan` for ownership transfers at that boundary.
 
 #![allow(unsafe_code)]
 
@@ -105,8 +82,7 @@ use windows::Win32::Graphics::Dxgi::{
 /// copy-compatible.
 const SHARED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
-/// A D3D12 texture in a shared heap, wrapped as a `wgpu::Texture`, plus the
-/// D3D11 hop that turns it into something Flutter can actually open.
+/// The renderer target and the D3D11 texture opened by Flutter.
 ///
 /// **Why the hop exists.** Flutter's `DxgiSharedHandle` external texture goes
 /// through ANGLE's `EGL_D3D_TEXTURE_2D_SHARE_HANDLE_ANGLE`, which takes a
@@ -385,7 +361,7 @@ impl SharedTexture {
         self.legacy_handle as usize as u64
     }
 
-    /// Copy the finished display texture (`Rgba8UnormSrgb`) into the shared
+    /// Copy the finished display texture (`Bgra8UnormSrgb`) into the shared
     /// texture and block until the GPU has finished, so the frame is complete
     /// before Flutter is told it is ready. `display` must match the shared
     /// texture's dimensions (the caller recreates on a size change).

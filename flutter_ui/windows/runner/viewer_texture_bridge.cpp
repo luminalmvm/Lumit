@@ -9,7 +9,7 @@ namespace {
 
 // Read a 64-bit unsigned value out of a method-call argument map. The standard
 // codec encodes a Dart int as int32 when it fits and int64 otherwise, so both
-// must be accepted — a shared-texture NT handle is a 64-bit pointer value, while
+// must be accepted — a DXGI shared handle is pointer-sized, while
 // width/height arrive as int32.
 uint64_t GetU64(const flutter::EncodableMap* map, const char* key) {
   if (map == nullptr) {
@@ -105,8 +105,8 @@ int64_t ViewerTextureBridge::Register(uint64_t handle, uint32_t width,
   auto entry = std::make_unique<Entry>();
   entry->descriptor = {};
   entry->descriptor.struct_size = sizeof(FlutterDesktopGpuSurfaceDescriptor);
-  // For kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle, |handle| is the NT HANDLE
-  // of the shared texture; the embedder opens it on its own D3D11/ANGLE device.
+  // For kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle, |handle| is the legacy DXGI handle
+  // of the final D3D11 texture; the embedder opens it on its own D3D11/ANGLE device.
   entry->descriptor.handle =
       reinterpret_cast<void*>(static_cast<uintptr_t>(handle));
   entry->descriptor.width = width;
