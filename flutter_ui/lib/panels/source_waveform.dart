@@ -419,8 +419,10 @@ class SourceWaveViews {
   void keep(Set<String> visible) {
     final before = _views.length;
     _views.removeWhere((id, _) => !visible.contains(id));
-    _unavailable
-        .removeWhere((extent) => !_views.values.any((v) => v.extent == extent));
+    if (_unavailable.isNotEmpty) {
+      final visibleExtents = {for (final view in _views.values) view.extent};
+      _unavailable.removeWhere((extent) => !visibleExtents.contains(extent));
+    }
     if (!_requestsChanged && before == _views.length) return;
     _requestsChanged = false;
     _pictures.removeWhere((id, cached) {

@@ -336,7 +336,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   bool _snap = true;
 
   late final CutColorStrips _strips = CutColorStrips(
-      CutColorStore.of(_ui!), _queueRefresh, () => _pictures.value++, this);
+      CutColorStore.of(_ui!), _stripSourceReady, () => _pictures.value++, this);
   late final SourceWaveViews _sourceWaves = SourceWaveViews(
     SourceWaveStore.of(_ui!), this);
 
@@ -1640,6 +1640,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   final _paths = <FootageReference, String>{};
   int? _mediaRevision;
+  Object? _lastPictureWindow;
+
+  void _stripSourceReady() {
+    _lastPictureWindow = null;
+    _queueRefresh();
+  }
   Object _waveKey(FootageReference footage, List<int> streams) => (
         footage,
         _paths.putIfAbsent(footage, footage.filePath),
@@ -1661,8 +1667,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final from = axis.frameAtExact(viewLeft).floor();
     final to = axis.frameAtExact(viewRight).ceil();
     final secondsPerPixel = 1 / (axis.perFrame * fps);
-    final clipsInView = <String>{};
     final mediaRevision = context.read<LumitState>().itemsRevision;
+    // A pick, focus change or toolbar rebuild does not move source samples.
+    // Async strip discovery explicitly reopens this window when it has data.
+    final window = (_tracks, mediaRevision, ui.model.heldRevision, viewLeft,
+        viewRight, axis.perFrame, fps, first, last, _drag.value);
+    if (_lastPictureWindow == window) return;
+    _lastPictureWindow = window;
+    final clipsInView = <String>{};
     if (_mediaRevision != mediaRevision) {
       _paths.clear();
       _mediaRevision = mediaRevision;
