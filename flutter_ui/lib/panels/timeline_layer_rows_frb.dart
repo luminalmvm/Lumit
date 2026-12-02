@@ -370,7 +370,7 @@ class FoldRow extends StatelessWidget {
           // header's inset added the 2 on top; the effect headings' milliseconds
           // stood 6px right of the layer totals they add up to.
           padding: EdgeInsets.only(
-              left: eye == null ? indent - rowInset : 0,
+              left: eye == null ? (indent - rowInset).clamp(0.0, double.infinity) : 0,
               right: outlineRowTrailing),
           child: eye == null
               ? body

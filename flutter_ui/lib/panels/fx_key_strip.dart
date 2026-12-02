@@ -153,6 +153,9 @@ class FxKeyStripScope extends InheritedWidget {
   static FxKeyStripScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<FxKeyStripScope>();
 
+  static bool quietNames(BuildContext context) =>
+      maybeOf(context)?._host.widget.panel == Panel.properties;
+
   /// The column a row reserves for its lane: zero outside the strip, and
   /// zero while it is stacked, where a lane has a line of its own.
   static double widthOf(BuildContext context) {

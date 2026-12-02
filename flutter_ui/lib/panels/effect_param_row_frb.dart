@@ -438,7 +438,7 @@ class EffectParamRowFrb extends StatelessWidget {
             ? labelStyle
             : t.body.copyWith(
                 color: Color.lerp(
-                    valueColumn == null ? t.body.color : t.textMuted,
+                    fxNameRest(context, t, quiet: valueColumn != null),
                     t.textPrimary,
                     lit)),
         overflow: TextOverflow.ellipsis,

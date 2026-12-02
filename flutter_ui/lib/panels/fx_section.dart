@@ -927,6 +927,9 @@ class _FxRenameFieldState extends State<FxRenameField> {
 /// [controlNeeds] is how wide the control has to stay for its number to read
 /// whole. The marks past it give way first: the link mark, then the key
 /// steps either side of the diamond, then the diamond.
+Color fxNameRest(BuildContext context, LumitTheme t, {bool quiet = false}) =>
+    quiet || FxKeyStripScope.quietNames(context) ? t.textMuted : t.body.color!;
+
 Widget fxTwoColumnRow({
   required BuildContext context,
   required Widget name,
@@ -939,8 +942,21 @@ Widget fxTwoColumnRow({
   double? compactControl,
   double? controlNeeds,
 }) {
-  final height = fxRowHeight(ThemeScope.of(context).theme);
+  final t = ThemeScope.of(context).theme;
+  final height = fxRowHeight(t);
   final strip = FxKeyStripScope.widthOf(context);
+  if (name is Text &&
+      name.style?.color == t.body.color &&
+      fxNameRest(context, t) != t.body.color) {
+    final words = name;
+    name = HoverMark(
+      builder: (context, lit) => Text(words.data ?? '',
+          style: words.style!
+              .copyWith(color: Color.lerp(t.textMuted, t.textPrimary, lit)),
+          maxLines: words.maxLines,
+          overflow: words.overflow),
+    );
+  }
   final under = FxKeyStripScope.stackedLane(context, lane);
   // A value edit on a row with keys picked in the strip moves them all.
   final picks = FxKeyStripScope.maybeOf(context);

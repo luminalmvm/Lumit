@@ -844,9 +844,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                   ? t.body.copyWith(color: widget.graphColours!.first)
                   : t.body.copyWith(
                       color: Color.lerp(
-                          widget.valueColumn == null
-                              ? t.body.color
-                              : t.textMuted,
+                          fxNameRest(context, t,
+                              quiet: widget.valueColumn != null),
                           t.textPrimary,
                           lit)),
               overflow: TextOverflow.ellipsis,
