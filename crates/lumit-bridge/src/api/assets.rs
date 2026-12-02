@@ -645,44 +645,40 @@ impl LayerReference {
     /// that is tracked out grows both ways.
     #[frb(sync)]
     pub fn set_text(&self, document: BridgeTextDocument) -> Result<(), BridgeError> {
+        let offset = self.item()?.start_offset.0;
+        self.put_text_held(text_document_of(document, offset)?)
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn put_text_held(
+        &self,
+        after: lumit_core::model::TextDocument,
+    ) -> Result<(), BridgeError> {
         let layer = self.item()?;
         let lumit_core::model::LayerKind::Text { document: before } = &layer.kind else {
             return Err(BridgeError::NotText);
         };
-        let offset = layer.start_offset.0;
-        let after = text_document_of(document, offset)?;
         let shift = lumit_text::restyle::shift(before, &after);
-
+        let comp = self.composition()?;
+        let moves = lumit_text::restyle::moves(&comp, self.layer_id, shift);
         let set = lumit_core::ops::Op::SetTextDocument {
             comp: self.comp_id,
             layer: self.layer_id,
             document: after,
             graph: None,
         };
-        if shift == (0.0, 0.0) {
+        if moves.is_empty() {
             return self.commit(set);
         }
         let mut ops = vec![set];
-        for (prop, mut property, shift) in [
-            (
-                lumit_core::model::TransformProp::AnchorX,
-                layer.transform.anchor_x.clone(),
-                shift.0,
-            ),
-            (
-                lumit_core::model::TransformProp::AnchorY,
-                layer.transform.anchor_y.clone(),
-                shift.1,
-            ),
-        ] {
-            shift_property(&mut property, shift);
-            ops.push(lumit_core::ops::Op::SetTransformProperty {
+        ops.extend(moves.into_iter().map(|(layer, prop, p)| {
+            lumit_core::ops::Op::SetTransformProperty {
                 comp: self.comp_id,
-                layer: self.layer_id,
+                layer,
                 prop,
-                animation: property.animation,
-            });
-        }
+                animation: p.animation,
+            }
+        }));
         self.commit(lumit_core::ops::Op::Batch { ops })
     }
 

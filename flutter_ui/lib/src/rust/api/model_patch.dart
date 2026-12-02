@@ -24,6 +24,7 @@ import 'shape.dart';
 import 'solid.dart';
 import 'template.dart';
 import 'template/copy.dart';
+import 'text_keys.dart';
 
 class BridgeModelPatch {
   final BridgeCompModel model;
