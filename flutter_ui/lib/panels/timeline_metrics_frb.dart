@@ -1,3 +1,4 @@
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -658,6 +659,7 @@ class LazyBlocks extends StatefulWidget {
     required this.viewport,
     required this.builder,
     this.raised,
+    this.bottomExtent,
   });
 
   /// The scroll this stack sits in. Listened to rather than rebuilt from
@@ -668,6 +670,9 @@ class LazyBlocks extends StatefulWidget {
   final List<double> heights;
 
   final double viewport;
+
+  /// Content height for a bottom-anchored scroll, measured in layout order.
+  final double? bottomExtent;
 
   final Widget Function(BuildContext context, int index) builder;
 
@@ -757,7 +762,12 @@ class _LazyBlocksState extends State<LazyBlocks> {
   }
 
   (int, int) _windowNow() {
-    _offset = positionOf(widget.controller)?.pixels ?? _offset;
+    final pixels = positionOf(widget.controller)?.pixels;
+    if (widget.bottomExtent case final extent?) {
+      _offset = max(0.0, extent - widget.viewport - (pixels ?? 0));
+    } else {
+      _offset = pixels ?? _offset;
+    }
     return blockWindow(widget.heights, _offset, widget.viewport);
   }
 

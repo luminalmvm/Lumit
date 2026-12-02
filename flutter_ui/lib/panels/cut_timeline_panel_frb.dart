@@ -91,6 +91,7 @@ import 'clip_fade_popover.dart' show clipFadeShapeName;
 import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
 import 'cut_timeline_tracks.dart';
+import 'cut_track_panes.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
 import 'cut_track_mix.dart';
 import 'source_waveform.dart';
@@ -194,6 +195,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The two halves' vertical scrolls, kept in step: they are one table.
   final ScrollController _vOutline = ScrollController();
   final ScrollController _vLane = ScrollController();
+  final ScrollController _audioOutline = ScrollController();
+  final ScrollController _audioLane = ScrollController();
   bool _syncingScroll = false;
 
   /// The lanes' horizontal scroll, anchored so a zoom holds a frame still.
@@ -406,6 +409,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // fetched for what is on screen alone.
     _hLane.addListener(_queueRefresh);
     _vLane.addListener(_queueRefresh);
+    _audioOutline.addListener(() => _followScroll(_audioOutline, _audioLane));
+    _audioLane.addListener(() => _followScroll(_audioLane, _audioOutline));
+    _audioLane.addListener(_queueRefresh);
     for (final input in [_overClip, _hover, _gainLive, _dropOn]) {
       input.addListener(_feedbackChanged);
     }
@@ -470,6 +476,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _zoomMotion.dispose();
     _vOutline.dispose();
     _vLane.dispose();
+    _audioOutline.dispose();
+    _audioLane.dispose();
     _hLane.dispose();
     _drag.dispose();
     _caught.dispose();
@@ -697,18 +705,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   /// The height a track opens at. A plain bar that isn't footage, a title, a
   /// solid, an adjustment or a composition, opens at the least height, so the
-  /// sound tracks under it stay in sight, and so does every picture track
-  /// while the panel is too short for them.
+  /// compact compositing layers take less room among the picture tracks.
   double _usualOf(CutTrack track) => !track.below &&
-          (_squeezed ||
-              (track.kind == CutTrackKind.plain &&
-                  track.entry.info.kind != BridgeLayerKind.footage))
+          track.kind == CutTrackKind.plain &&
+          track.entry.info.kind != BridgeLayerKind.footage
       ? _trackHeight * cutTrackMinScale
       : _trackHeight;
-
-  /// Whether the panel is too short to show the first sound track with the
-  /// picture tracks at their usual height. Worked out as the tracks are laid.
-  bool _squeezed = false;
 
   /// A track's height as it stands: where it was dragged to, the usual
   /// height otherwise, and on its way back while it settles.
@@ -1676,6 +1678,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         streams.join(',')
       );
 
+  (int, int) _visibleRows(CutTrackPane pane) {
+    final scroll = pane.audio ? _audioLane : _vLane;
+    final top = pane.contentTop(positionOf(scroll)?.pixels ?? 0);
+    final (first, last) = cutTracksBetween(_tops, top, top + pane.viewport);
+    return (first.clamp(pane.first, pane.end), last.clamp(pane.first, pane.end));
+  }
+
   void _refreshPictures() {
     final ui = _ui;
     if (ui == null || _trackHeight <= 0 || _laneViewport <= 0) return;
@@ -1684,10 +1693,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (axis.perFrame <= 0 || fps <= 0) return;
     final viewLeft = _hLane.hasClients ? _hLane.offset : 0.0;
     final viewRight = viewLeft + _laneViewport;
-    final top = _vLane.hasClients ? _vLane.offset : 0.0;
-    if (_tops.length != _tracks.length + 1) return;
-    final (first, last) =
-        cutTracksBetween(_tops, top, top + max(_laneHeight, _trackHeight));
+    if (_tops.length != _tracks.length + 1 || _laneHeight <= 0) return;
+    final windows = _panes(_laneHeight).map(_visibleRows).toList();
     final from = axis.frameAtExact(viewLeft).floor();
     final to = axis.frameAtExact(viewRight).ceil();
     final secondsPerPixel = 1 / (axis.perFrame * fps);
@@ -1695,7 +1702,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // A pick, focus change or toolbar rebuild does not move source samples.
     // Async strip discovery explicitly reopens this window when it has data.
     final window = (_tracks, mediaRevision, ui.model.heldRevision, viewLeft,
-        viewRight, axis.perFrame, fps, first, last, _drag.value);
+        viewRight, axis.perFrame, fps, windows.first, windows.last, _drag.value);
     if (_lastPictureWindow == window) return;
     _lastPictureWindow = window;
     final clipsInView = <String>{};
@@ -1710,8 +1717,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           return source == null ? null : (samples) => source.columns(samples: samples);
         };
     _strips.begin();
-    for (var i = first; i < last; i++) {
-      final track = _tracks[i];
+    final visibleTracks = [
+      for (final (first, last) in windows) ..._tracks.getRange(first, last),
+    ];
+    for (final track in visibleTracks) {
       if (track.layerWave || track.bus) {
         final comp = ui.selectedComp;
         if (comp == null) continue;
@@ -1774,7 +1783,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       // Audio can begin between frames, so allow for both rounded endpoints.
       final slack = track.sound || _soundOnPicture.isNotEmpty ? 1 : 0;
       if (_drag.value == null &&
-          (track.longestClip + slack) * axis.perFrame <= 2) continue;
+          (track.longestClip + slack) * axis.perFrame <= 2) {
+        continue;
+      }
       final (lo, hi) = track.window(from, to);
       for (var k = lo; k < hi; k++) {
         final clip = track.clips[k];
@@ -2072,7 +2083,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // Pressing a clip puts Effect controls back on it, off an overlap's rows.
     if (event.buttons != kSecondaryMouseButton) ui.cutOverlap.value = null;
     _headPicked = false;
-    final at = event.localPosition;
+    final at = _pointOnLanes(event.position) ?? event.localPosition;
     final index = cutTrackAt(_tracks, at.dy, _tops);
     final track = index == null ? null : _tracks[index];
     var hit = track == null ? null : cutClipGrabAt(track, _laneAxis, at.dx);
@@ -2543,17 +2554,22 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   void _move(PointerMoveEvent event) {
     if (_gainHeld != null) {
-      _gainMove(event.localPosition, event.delta.dy);
+      _gainMove(_pointOnLanes(event.position) ?? event.localPosition, event.delta.dy);
       return;
     }
     if (event.buttons == kMiddleMouseButton) {
       _scrollBy(_hLane, -event.delta.dx);
-      _scrollBy(_vLane, -event.delta.dy);
+      final box = _laneContent.currentContext?.findRenderObject() as RenderBox?;
+      final panes = _panes(_laneHeight);
+      final audio = panes.length == 2 && box != null &&
+          box.globalToLocal(event.position).dy >= panes.last.top;
+      _scrollBy(audio ? _audioLane : _vLane,
+          panes.first.fromBottom && !audio ? event.delta.dy : -event.delta.dy);
       return;
     }
     final held = _press;
     if (held == null || !_escape.running) return;
-    final at = event.localPosition;
+    final at = _pointOnLanes(event.position) ?? event.localPosition;
     // A trackpad or Magic Mouse click drifts a few pixels. The razor still
     // cuts where it was pressed. A real drag cuts nothing.
     final slop = held.tool == CutTool.razor ? kTouchSlop : _clickSlop;
@@ -3659,7 +3675,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   Offset? _pointOnLanes(Offset global) {
     final box = _laneContent.currentContext?.findRenderObject();
-    return box is RenderBox ? box.globalToLocal(global) : null;
+    if (box is! RenderBox || !box.hasSize) return null;
+    final at = box.globalToLocal(global);
+    final panes = _panes(box.size.height);
+    final pane = at.dy < panes.last.top ? panes.first : panes.last;
+    final controller = pane.audio ? _audioLane : _vLane;
+    final top = pane.contentTop(positionOf(controller)?.pixels ?? 0);
+    return Offset(at.dx, at.dy - pane.top + top);
   }
 
   /// Where [data] held at [global] would land: on the track under the
@@ -3938,9 +3960,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         comp.cutPlaceSolid(target: target, solid: solid, atFrame: frame)));
   }
 
-  Widget _landingBox(LumitTheme t, TimelineAxis axis, CutLanding landing) {
+  Widget _landingBox(LumitTheme t, TimelineAxis axis, CutLanding landing, double shift) {
     final track = landing.track;
-    final top = track == null ? _tops.last : _tops[track];
+    final top = (track == null ? _tops.last : _tops[track]) + shift;
     final height = track == null
         ? _trackHeight
         : _tops[track + 1] - _tops[track];
@@ -4032,18 +4054,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         anyOrder: ui.workspace.interface.cutTracksAnyOrder);
     _setNameStyle(t.small.copyWith(color: t.textSecondary));
     _trackHeight = t.density.laneRow * 2;
-    // In a short panel the picture tracks give way too, so the first sound
-    // track stays in sight.
-    _squeezed = false;
-    var heights = [for (final track in _tracks) _heightOf(track)];
-    final firstSound = _tracks.indexWhere((track) => track.below);
-    if (firstSound > 0 && _laneHeight > 0) {
-      final upTo = heights.take(firstSound + 1).fold(0.0, (a, b) => a + b);
-      if (upTo > _laneHeight) {
-        _squeezed = true;
-        heights = [for (final track in _tracks) _heightOf(track)];
-      }
-    }
+    final heights = [for (final track in _tracks) _heightOf(track)];
     _tops = cutTrackTops(heights);
 
     final markers = markersOf(comp);
@@ -4437,11 +4448,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     required List<double> heights,
     required double width,
   }) {
-    final divider = _tops[cutPictureCount(_tracks)];
     return SizedBox(
       width: width,
       child: Stack(children: [
-        Positioned.fill(child: _outlineColumn(t, ui, comp, heights, divider)),
+        Positioned.fill(child: _outlineColumn(t, ui, comp, heights)),
         // The heads' right edge: dragged, they grow or give the lanes room, as
         // Vegas's track list does. A double-click puts them back.
         Positioned(
@@ -4501,7 +4511,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   }
 
   Widget _outlineColumn(LumitTheme t, LumitUiState ui,
-      CompositionReference comp, List<double> heights, double divider) {
+      CompositionReference comp, List<double> heights) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -4515,99 +4525,121 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             color: t.surface1,
           ),
         ),
-        Expanded(
-          child: Stack(
-            children: [
-              LayoutBuilder(
-                builder: (context, box) => SingleChildScrollView(
-                  controller: _vOutline,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: box.maxHeight),
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: (e) {
-                        if (e.buttons != kSecondaryMouseButton ||
-                            e.pointer == cutMixMenuPointer) {
-                          return;
-                        }
-                        final y = e.localPosition.dy;
-                        if (y >= _tops.last) {
-                          _insertMenu(ui, e.position);
-                          return;
-                        }
-                        for (var i = 0; i < _tracks.length; i++) {
-                          if (y < _tops[i + 1]) {
-                            _headMenu(t, _tracks[i], e.position);
-                            return;
-                          }
-                        }
+        Expanded(child: _trackPanes(t, 'outline', (pane) {
+          final controller = pane.audio ? _audioOutline : _vOutline;
+          return SingleChildScrollView(
+            controller: controller, reverse: pane.fromBottom,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: pane.viewport),
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (e) {
+                  if (e.buttons != kSecondaryMouseButton ||
+                      e.pointer == cutMixMenuPointer) {
+                    return;
+                  }
+                  final row = cutTrackAt(_tracks, e.localPosition.dy - pane.shift, _tops);
+                  if (row == null || row < pane.first || row >= pane.end) {
+                    _insertMenu(ui, e.position);
+                  } else {
+                    _headMenu(t, _tracks[row], e.position);
+                  }
+                },
+                child: Stack(children: [
+                  Padding(padding: EdgeInsets.only(top: pane.leading),
+                    child: LazyBlocks(
+                      key: ValueKey(pane.audio ? 'ctl-audio-outline-blocks' : 'ctl-outline-blocks'),
+                      controller: controller,
+                      heights: heights.sublist(pane.first, pane.end),
+                      viewport: pane.viewport,
+                      bottomExtent: pane.fromBottom ? pane.extent : null,
+                      builder: (context, local) {
+                        final i = pane.first + local;
+                        return _trackHead(t, ui, comp, _tracks[i], heights[i]);
                       },
-                      child: LazyBlocks(
-                        key: const ValueKey<String>('ctl-outline-blocks'),
-                        controller: _vOutline,
-                        heights: heights,
-                        viewport: box.maxHeight,
-                        builder: (context, i) =>
-                            _trackHead(t, ui, comp, _tracks[i], heights[i]),
-                      ),
                     ),
                   ),
-                ),
-              ),
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: AnimatedBuilder(
-                    animation: _vOutline,
-                    builder: (context, _) {
-                      final scrolled = positionOf(_vOutline)?.pixels ?? 0;
-                      return Stack(children: [
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _SeamsPainter(
-                              tops: _tops,
-                              colour: rowSeamColour(t),
-                              scrolled: scrolled,
-                            ),
-                          ),
-                        ),
-                        if (!_anyOrder && _tracks.any((track) => track.below))
-                          _divider(t, divider - scrolled),
-                        ValueListenableBuilder<int?>(
-                          valueListenable: _reorderTo,
-                          builder: (context, to, _) {
-                            final from = _reorderFrom;
-                            if (to == null || from == null || to == from) {
-                              return const SizedBox.shrink();
-                            }
-                            final y = to > from ? _tops[to + 1] : _tops[to];
-                            return Positioned(
-                              left: 0,
-                              right: 0,
-                              top: y - scrolled - 1,
-                              height: 2,
-                              child: ColoredBox(color: t.accent),
-                            );
-                          },
-                        ),
-                      ]);
+                  Positioned.fill(child: IgnorePointer(child: CustomPaint(
+                    painter: _SeamsPainter(tops: _tops.sublist(pane.first, pane.end + 1),
+                        colour: rowSeamColour(t), scrolled: -pane.shift),
+                  ))),
+                  ValueListenableBuilder<int?>(
+                    valueListenable: _reorderTo,
+                    builder: (context, to, _) {
+                      final from = _reorderFrom;
+                      if (to == null || from == null || to == from ||
+                          to < pane.first || to >= pane.end) {
+                        return const SizedBox.shrink();
+                      }
+                      final y = to > from ? _tops[to + 1] : _tops[to];
+                      return Positioned(left: 0, right: 0, top: y + pane.shift - 1,
+                          height: 2, child: IgnorePointer(child: ColoredBox(color: t.accent)));
                     },
                   ),
-                ),
+                ]),
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        })),
         SizedBox(height: t.density.secondaryRow),
       ],
     );
   }
 
-  Widget _divider(LumitTheme t, double y) => Positioned(
-        left: 0,
-        right: 0,
-        top: y - 1,
-        height: 2,
-        child: IgnorePointer(child: ColoredBox(color: t.hairlineStrong)),
+  (double, double)? _dividerStart;
+
+  void _finishDivider() {
+    _dividerStart = null;
+    _ui?.workspace.settingsChanged();
+  }
+
+  List<CutTrackPane> _panes(double height) => cutTrackPanes(_tops,
+      _anyOrder ? 0 : cutPictureCount(_tracks), height, _settings.cutVideoFraction);
+
+  Widget _trackPanes(LumitTheme t, String part, Widget Function(CutTrackPane) build) =>
+      LayoutBuilder(
+        key: part == 'lanes' ? _laneContent : null,
+        builder: (context, box) {
+          final height = box.maxHeight;
+          final panes = _panes(height);
+          if (part == 'lanes' && _laneHeight != height) {
+            _laneHeight = height;
+            _queueRefresh();
+          }
+          if (panes.length == 1) return build(panes.first);
+          final video = panes.first, audio = panes.last;
+          final handle = audio.top - video.viewport;
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(height: video.viewport, child: build(video)),
+            SizedBox(height: handle, child: MouseRegion(
+              cursor: SystemMouseCursors.resizeUpDown,
+              child: GestureDetector(
+                key: ValueKey('ctl-divider-$part'),
+                behavior: HitTestBehavior.opaque,
+                dragStartBehavior: DragStartBehavior.down,
+                onVerticalDragStart: (d) => _dividerStart = (d.globalPosition.dy, video.viewport),
+                onVerticalDragUpdate: (d) {
+                  final start = _dividerStart;
+                  if (start == null || height == handle) return;
+                  final free = height - handle, margin = min(24.0, free / 2);
+                  final pixels = (start.$2 + d.globalPosition.dy - start.$1)
+                      .clamp(margin, free - margin);
+                  setState(() => _settings.cutVideoFraction = pixels / free);
+                  _queueRefresh();
+                },
+                onVerticalDragCancel: _finishDivider,
+                onVerticalDragEnd: (_) => _finishDivider(),
+                child: ColoredBox(color: t.surface1, child: Stack(alignment: Alignment.center, children: [
+                  Container(height: 1, color: t.hairlineStrong),
+                  if (part == 'outline') Container(width: 24, height: 3,
+                      decoration: BoxDecoration(color: t.textSecondary,
+                          borderRadius: BorderRadius.circular(2))),
+                ])),
+              ),
+            )),
+            Expanded(child: build(audio)),
+          ]);
+        },
       );
 
   void _reorderStart(CutTrack track) {
@@ -5001,7 +5033,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     children: [
                       Container(
                           height: t.density.ruler, color: t.timelineOutOfRange),
-                      Expanded(child: GutterScrollbar(controller: _vLane)),
+                      Expanded(child: _trackPanes(t, 'gutter', (pane) =>
+                          GutterScrollbar(controller: pane.audio ? _audioLane : _vLane))),
                     ],
                   ),
                 ),
@@ -5085,7 +5118,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       full: t.error,
     );
     final repaint = Listenable.merge([_drag, _hLane, _pictures]);
-    final divider = _tops[cutPictureCount(_tracks)];
     final blendNames = _blendLabels;
     final explicitSpeedRows = {for (final id in _speedShown) _trackOfClip[id]};
 
@@ -5118,20 +5150,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     comp: comp, axis: axis, revision: _cacheRevision!),
               ),
               Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    // The tracks were laid for the height the lanes had: a
-                    // new one lays them again, as a short panel squeezes.
-                    if (box.maxHeight != _laneHeight) {
-                      _laneHeight = box.maxHeight;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) setState(() {});
-                      });
-                    }
+                child: _trackPanes(t, 'lanes', (pane) {
+                    final controller = pane.audio ? _audioLane : _vLane;
                     return SingleChildScrollView(
-                      controller: _vLane,
+                      controller: controller, reverse: pane.fromBottom,
                       child: ConstrainedBox(
-                        constraints: BoxConstraints(minHeight: box.maxHeight),
+                        constraints: BoxConstraints(minHeight: pane.viewport),
                         child: Listener(
                           onPointerSignal: (event) {
                             if (event is! PointerScrollEvent) return;
@@ -5150,10 +5174,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                             });
                           },
                           child: Stack(
-                            // The box a released drag and a dropped file are
-                            // measured in: x along the axis, y down from the
-                            // top of the first track.
-                            key: _laneContent,
                             children: [
                               Positioned.fill(
                                 child: ColoredBox(color: t.surface1),
@@ -5166,12 +5186,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         style: t.small),
                                   ),
                                 ),
-                              LazyBlocks(
-                                key: const ValueKey<String>('ctl-lane-blocks'),
-                                controller: _vLane,
-                                heights: heights,
-                                viewport: box.maxHeight,
-                                builder: (context, i) => RepaintBoundary(
+                              Padding(padding: EdgeInsets.only(top: pane.leading),
+                                child: LazyBlocks(
+                                key: ValueKey(pane.audio ? 'ctl-audio-lane-blocks' : 'ctl-lane-blocks'),
+                                controller: controller,
+                                heights: heights.sublist(pane.first, pane.end),
+                                viewport: pane.viewport,
+                                bottomExtent: pane.fromBottom ? pane.extent : null,
+                                builder: (context, local) {
+                                  final i = pane.first + local;
+                                  return RepaintBoundary(
                                   child: CustomPaint(
                                     key: ValueKey<String>(
                                         'ctl-lane-${_tracks[i].id}'),
@@ -5222,27 +5246,26 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       ]),
                                     ),
                                   ),
-                                ),
-                              ),
+                                );
+                                },
+                              )),
                               Positioned.fill(
                                 child: IgnorePointer(
                                   child: CustomPaint(
                                     painter: _SeamsPainter(
-                                      tops: _tops,
+                                      tops: _tops.sublist(pane.first, pane.end + 1),
+                                      scrolled: -pane.shift,
                                       colour: rowSeamColour(t),
                                     ),
                                   ),
                                 ),
                               ),
-                              if (!_anyOrder &&
-                                  _tracks.any((track) => track.below))
-                                _divider(t, divider),
                               ValueListenableBuilder<Rect?>(
                                 valueListenable: _marquee,
                                 builder: (context, rect, _) => rect == null
                                     ? const SizedBox.shrink()
                                     : Positioned.fromRect(
-                                        rect: rect, child: const MarqueeBox()),
+                                        rect: rect.shift(Offset(0, pane.shift)), child: const MarqueeBox()),
                               ),
                               AnimatedBuilder(
                                 animation: Listenable.merge(
@@ -5277,9 +5300,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               ValueListenableBuilder<CutLanding?>(
                                 valueListenable: _landing,
                                 builder: (context, landing, _) =>
-                                    landing == null
+                                    landing == null ||
+                                        (landing.track ?? _tracks.length) < pane.first ||
+                                        (landing.track != null && landing.track! >= pane.end) ||
+                                        (landing.track == null && pane.end != _tracks.length)
                                         ? const SizedBox.shrink()
-                                        : _landingBox(t, axis, landing),
+                                        : _landingBox(t, axis, landing, pane.shift),
                               ),
                               ValueListenableBuilder<SnapTarget?>(
                                 valueListenable: _playheadCaught,
@@ -5288,14 +5314,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                     return const SizedBox.shrink();
                                   }
                                   final row = _tracks.indexWhere((track) => track.id == target.layerId);
-                                  if (row < 0) return const SizedBox.shrink();
+                                  if (row < pane.first || row >= pane.end) return const SizedBox.shrink();
                                   final clip = target.clipId == null ? null : _tracks[row].clip(target.clipId!);
                                   final atEnd = target.kind == SnapKind.layerOut ||
                                       (clip != null && target.frame == clip.endFrame.toDouble());
                                   return Positioned(
                                     key: const ValueKey('ctl-latched-edge'),
                                     left: axis.xOf(target.frame) + (atEnd ? -5 : 1),
-                                    top: _tops[row] + cutClipInset,
+                                    top: _tops[row] + pane.shift + cutClipInset,
                                     height: max(1.0, heights[row] - 2 * cutClipInset),
                                     width: 4,
                                     child: IgnorePointer(child: ColoredBox(
@@ -5324,7 +5350,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                   ({Offset at, int row, String text})?>(
                                 valueListenable: _hint,
                                 builder: (context, hint, _) {
-                                  if (hint == null) {
+                                  if (hint == null || hint.row < pane.first || hint.row >= pane.end) {
                                     return const SizedBox.shrink();
                                   }
                                   final x = hint.at.dx;
@@ -5342,7 +5368,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         ? x - 8 - pill
                                         : x + 8,
                                     top: _tops[min(hint.row,
-                                            _tops.length - 1)] +
+                                            _tops.length - 1)] + pane.shift +
                                         1,
                                     child: HintPill(text: hint.text),
                                   );
@@ -5361,7 +5387,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                   builder: (context, child) => MouseRegion(
                                     cursor: _laneCursor(razor),
                                     onHover: (e) =>
-                                        _hoverAt(e.localPosition, ui),
+                                        _hoverAt(e.localPosition - Offset(0, pane.shift), ui),
                                     onExit: (_) {
                                       _hover.value = null;
                                       _overClip.value = null;
@@ -5369,7 +5395,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                     child: child,
                                   ),
                                   child: Listener(
-                                    key: const ValueKey('ctl-lane-pointer'),
+                                    key: ValueKey(pane.audio ? 'ctl-audio-lane-pointer' : 'ctl-lane-pointer'),
                                     behavior: HitTestBehavior.opaque,
                                     onPointerDown: (e) => _down(e, ui),
                                     onPointerMove: _move,
@@ -5382,7 +5408,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               // taken hold of there, as Vegas draws velocity.
                               // Above the lanes' pointer, but only a line or a
                               // point takes a press: the rest falls through.
-                              for (var i = 0; i < _tracks.length; i++)
+                              for (var i = pane.first; i < pane.end; i++)
                                 if (_tracks[i].kind == CutTrackKind.picture &&
                                     _tracks[i].clips.isNotEmpty &&
                                     (_speedLines || _tracks[i].hasRetime || explicitSpeedRows.contains(i)) &&
@@ -5392,7 +5418,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         'ctl-speed-${_tracks[i].id}'),
                                     left: 0,
                                     width: axis.width,
-                                    top: _tops[i] + 3,
+                                    top: _tops[i] + pane.shift + 3,
                                     height: max(0, heights[i] - 6),
                                     // Its own layer, so a readout or a box
                                     // moving over the lanes repaints none of
@@ -5405,7 +5431,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               // A sound row's volume and pan, as Vegas's track
                               // envelopes: lines across the whole row, over
                               // the clips, taking only presses on themselves.
-                              for (var i = 0; i < _tracks.length; i++)
+                              for (var i = pane.first; i < pane.end; i++)
                                 if (_tracks[i].below &&
                                     heights[i] > 36 &&
                                     _toolOf(ui) == CutTool.select)
@@ -5419,7 +5445,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                             'ctl-${kind.name}-${_tracks[i].id}'),
                                         left: 0,
                                         width: axis.width,
-                                        top: _tops[i] + cutFadeHandleHeight,
+                                        top: _tops[i] + pane.shift + cutFadeHandleHeight,
                                         height: heights[i] -
                                             cutFadeHandleHeight -
                                             2,
@@ -5444,8 +5470,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                         ),
                       ),
                     );
-                  },
-                ),
+                  }),
               ),
             ],
           ),

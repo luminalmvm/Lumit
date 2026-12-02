@@ -81,14 +81,16 @@ class _GutterScrollbarState extends State<GutterScrollbar>
                 : constraints.maxWidth;
             if (track <= 0) return const SizedBox.expand();
             final extent =
-                (viewport / (viewport + range) * track).clamp(20.0, track);
+                (viewport / (viewport + range) * track).clamp(math.min(20.0, track), track).toDouble();
             final travel = track - extent;
-            final offset = travel <= 0 ? 0.0 : position.pixels / range * travel;
+            final reverse = axisDirectionIsReversed(position.axisDirection);
+            final pixels = reverse ? range - position.pixels : position.pixels;
+            final offset = travel <= 0 ? 0.0 : pixels / range * travel;
 
             void dragBy(double delta) {
               if (travel <= 0) return;
               controller.jumpTo(
-                  (position.pixels + delta / travel * range).clamp(0.0, range));
+                  (position.pixels + (reverse ? -delta : delta) / travel * range).clamp(0.0, range));
             }
 
             void hold(bool held) => _glow.mark(motion, held: held);
