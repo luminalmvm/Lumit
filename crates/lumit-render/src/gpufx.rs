@@ -6802,8 +6802,16 @@ mod tests {
                 lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
             assert_eq!(gpu, twice, "mode {mode} is not bit-stable");
         }
+    }
 
-        let (mut inst, sched, carriage) = particulate_fixture_3d(0, 4_000, projection);
+    #[test]
+    fn the_particulate_blend_modes_match_the_cpu_reference() {
+        let Some(ctx) = lumit_gpu::test_support::lease() else {
+            return;
+        };
+        let fx = ctx.fx();
+        let (w, h) = (128u32, 96u32);
+        let (mut inst, sched, carriage) = particulate_fixture_3d(0, 4_000, None);
         let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
         let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);
         for blend in [6u32, 2, 8, 11, 1, 25] {

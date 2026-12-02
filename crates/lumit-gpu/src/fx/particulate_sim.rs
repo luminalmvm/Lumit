@@ -296,7 +296,7 @@ impl SimPipelines {
             "fx-particulate-sim-out",
             &[buffer(10, storage(true)), buffer(11, B::Uniform)],
         );
-        let empty = &fx.particulate_empty_layout;
+        let empty = &fx.particulate.empty_layout;
         let step_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -308,7 +308,7 @@ impl SimPipelines {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("fx-particulate-sim-out"),
-                bind_group_layouts: &[&fx.particulate_layout, empty, empty, &out_layout],
+                bind_group_layouts: &[&fx.particulate.layout, empty, empty, &out_layout],
                 push_constant_ranges: &[],
             });
         let compute = |entry: &'static str, layout: &wgpu::PipelineLayout| {
@@ -538,7 +538,7 @@ impl FxEngine {
         });
         let empty = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-sim-empty"),
-            layout: &self.particulate_empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         let per_particle = work.cap.div_ceil(EVAL_WORKGROUP);

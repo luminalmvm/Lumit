@@ -121,12 +121,12 @@ impl ScenePipelines {
                     ),
                 ],
             });
-        let (empty, draw) = (&fx.particulate_empty_layout, &fx.particulate_draw_layout);
+        let (empty, draw) = (&fx.particulate.empty_layout, &fx.particulate.draw_layout);
         let keys_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("fx-particulate-scene-keys"),
-                bind_group_layouts: &[empty, draw, &fx.particulate_blend.tiles_layout],
+                bind_group_layouts: &[empty, draw, &fx.particulate.blend.tiles_layout],
                 push_constant_ranges: &[],
             });
         let draw_pl = ctx
@@ -340,7 +340,7 @@ impl FxEngine {
                 usage: U::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let blend = &self.particulate_blend;
+            let blend = &self.particulate.blend;
             let bind = |from: &wgpu::Buffer, to: &wgpu::Buffer| {
                 ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("fx-particulate-scene-sort"),

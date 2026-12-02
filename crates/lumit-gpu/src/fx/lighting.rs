@@ -562,10 +562,10 @@ impl LightingFx {
 const SQUARE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 impl LightingFx {
-    pub(super) fn start(ctx: &GpuContext) -> crate::compiling::Compiling<Self> {
+    pub(super) fn deferred(ctx: &GpuContext) -> super::OnFirstUse<Self> {
         let device = ctx.device.clone();
         let working = ctx.working();
-        crate::compiling::Compiling::start(move || Self::new(&device, working))
+        std::sync::LazyLock::new(Box::new(move || Self::new(&device, working)))
     }
 
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {

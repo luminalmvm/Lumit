@@ -259,10 +259,10 @@ impl FxEngine {
         let Some(layer) = layer else {
             return out;
         };
-        let pipes = &self.particulate_blend;
+        let pipes = &self.particulate.blend;
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-empty"),
-            layout: &self.particulate_empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         let finish_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -532,7 +532,7 @@ impl FxEngine {
         let field_view = field.unwrap_or(src).create_view(&Default::default());
         let draw_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-draw-bind"),
-            layout: &self.particulate_draw_layout,
+            layout: &self.particulate.draw_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -554,7 +554,7 @@ impl FxEngine {
         });
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-empty"),
-            layout: &self.particulate_empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         if let Lay::Tiles(base, _) = lay {
@@ -602,8 +602,8 @@ impl FxEngine {
                 ..Default::default()
             });
             rp.set_pipeline(match lay {
-                Lay::Add => &self.particulate_blend.draw_add,
-                _ => &self.particulate_draw,
+                Lay::Add => &self.particulate.blend.draw_add,
+                _ => &self.particulate.draw,
             });
             rp.set_bind_group(0, &empty, &[]);
             rp.set_bind_group(1, &draw_bind, &[]);
