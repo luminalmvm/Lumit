@@ -248,8 +248,8 @@ impl PackedPage {
     }
 }
 
-mod view;
-pub(crate) use view::cached_view;
+mod source;
+pub(crate) use source::SourceRange;
 
 fn append_range(bytes: &mut Vec<u8>, (lo, hi, squares): (i16, i16, i64), scale: f64) {
     for number in [

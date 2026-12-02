@@ -37,6 +37,11 @@ BridgeProxyState proxyPoll() =>
 /// cancelled proxy leaves nothing pretending to be a finished one.
 void proxyCancel() => BridgeLib.instance.api.crateApiFootageProxyCancel();
 
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WaveformSource>>
+abstract class WaveformSource implements RustOpaqueInterface {
+  Float32List columns({required List<double> samples});
+}
+
 /// A footage item's In and Out marks, in seconds of its own time. An end left
 /// unmarked is `None`, which reads as the item's own start or end.
 class BridgeFootageTrim {
@@ -488,6 +493,14 @@ class FootageReference {
   String? onlineRoom({required bool original}) =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceOnlineRoom(
           that: this, original: original);
+
+  /// Open a contiguous indexed part of the source for arbitrary zoom and pan.
+  Future<WaveformSource?> openWaveformSource(
+          {required int first,
+          required int last,
+          required List<int> streams}) =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceOpenWaveformSource(
+          that: this, first: first, last: last, streams: streams);
 
   /// Play this file's own sound from the top — the Project panel's preview
   /// (docs/07 §3.1). `false` when the file cannot be found on this machine,

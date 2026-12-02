@@ -23,6 +23,27 @@ pub struct FootageReference {
     pub id: Uuid,
 }
 
+/// Source-clock peaks shared by all viewport scales. Opening reads the disk
+/// index on a worker; subsequent column queries only touch resident memory.
+#[frb(opaque)]
+pub struct WaveformSource {
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    data: crate::wave_tiles::SourceRange,
+}
+
+impl WaveformSource {
+    #[frb(sync)]
+    pub fn columns(&self, samples: Vec<f64>) -> Vec<f32> {
+        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+        return self.data.columns(&samples).unwrap_or_default();
+        #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
+        {
+            let _ = samples;
+            Vec::new()
+        }
+    }
+}
+
 pub enum LumitMediaStatus {
     Missing,
     Ready,
@@ -186,6 +207,23 @@ impl FootageReference {
         Ok((Vec::new(), false))
     }
 
+    /// Open a contiguous indexed part of the source for arbitrary zoom and pan.
+    pub fn open_waveform_source(
+        &self,
+        first: u32,
+        last: u32,
+        streams: Vec<u32>,
+    ) -> Result<Option<WaveformSource>, BridgeError> {
+        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+        if let Some(path) = self.strip_source()?.map(|src| src.path) {
+            let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
+            return Ok(crate::wave_tiles::SourceRange::open(&sound, first, last)
+                .map(|data| WaveformSource { data }));
+        }
+        let _ = (first, last, streams);
+        Ok(None)
+    }
+
     /// Exact columns of a wide timeline window, when its source peaks are on disk.
     pub fn cached_waveform_view(
         &self,
@@ -195,7 +233,11 @@ impl FootageReference {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
         if let Some(path) = self.strip_source()?.map(|src| src.path) {
             let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
-            return Ok(crate::wave_tiles::cached_view(&sound, &samples).unwrap_or_default());
+            return Ok(
+                crate::wave_tiles::SourceRange::for_samples(&sound, &samples)
+                    .and_then(|source| source.columns(&samples))
+                    .unwrap_or_default(),
+            );
         }
         let _ = (samples, streams);
         Ok(Vec::new())

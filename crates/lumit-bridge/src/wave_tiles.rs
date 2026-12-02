@@ -3,7 +3,7 @@
 //! of the PCM and serve wider views without decoding the source again.
 
 mod index;
-pub(crate) use index::{cached_run, cached_view};
+pub(crate) use index::{cached_run, SourceRange};
 
 use crate::api::layer::BridgeAudioPeaks;
 use crate::peaks::PEAK_RATE;
