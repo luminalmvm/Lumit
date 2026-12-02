@@ -279,6 +279,53 @@ void main() {
     waves.dispose();
   });
 
+  testWidgets('filling the last interior gap enables exact source queries',
+      (tester) async {
+    final store = SourceWaveStore();
+    final prime = SourceWaveViews(store, tester);
+    for (final start in [0.0, 5.6]) {
+      prime.want('id', 'row', 'file', (t) => t, start, start + .1, .01,
+          (p, samples) async => page(p, samples));
+      prime.keep({'id'});
+      await tester.pump();
+    }
+    prime.dispose();
+    final views = SourceWaveViews(store, tester);
+    final built = <int>[];
+    var opens = 0, queries = 0;
+    views.want(
+        'id',
+        'row',
+        'file',
+        (t) => t,
+        0,
+        8,
+        8 / 256,
+        (p, samples) async {
+          built.add(p);
+          return page(p, samples);
+        },
+        warm: (0, 8),
+        open: (first, last) async {
+          opens++;
+          if (built.isEmpty) return null;
+          return (edges) {
+            queries++;
+            return Float32List((edges.length - 1) * 3);
+          };
+        });
+    views.keep({'id'});
+    await tester.pump();
+    final r = PictureRecorder();
+    views.paint(Canvas(r), 'id', const Rect.fromLTWH(0, 0, 256, 64), 0, 256,
+        8 / 256, 0, 0, const Color(0xffffffff));
+    r.endRecording().dispose();
+    expect(built, [1]);
+    expect(opens, 2);
+    expect(queries, 1);
+    views.dispose();
+  });
+
   test('a restored reverse strip keeps its chronological source colors',
       () async {
     final store = CutColorStore();

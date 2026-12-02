@@ -504,16 +504,6 @@ class SourceWaveViews {
       for (final source in _warm.keys) {
         if (store._silent.contains(source)) continue;
         final (next, last, read) = _warm[source]!;
-        if (next > last) {
-          if (_newPeaks.remove(source)) {
-            for (final v in _views.values) {
-              if (v.source == source && _unavailable.remove(v.extent)) {
-                _prepare(v);
-              }
-            }
-          }
-          continue;
-        }
         if (_views.values.any((v) =>
             v.source == source &&
             (v.query != null || _opening.contains(v.extent)) &&
@@ -525,18 +515,27 @@ class SourceWaveViews {
         while (i <= last && store._has((source, i, false))) {
           i++;
         }
+        if (i > last) {
+          _warm[source] = (i, last, read);
+          if (_newPeaks.remove(source)) {
+            for (final v in _views.values) {
+              if (v.source == source && _unavailable.remove(v.extent)) {
+                _prepare(v);
+              }
+            }
+          }
+          continue;
+        }
         final restore = _restore[source];
         final key = (source, i, false);
-        if (i <= last && restore != null && !_missing.contains(key)) {
+        if (restore != null && !_missing.contains(key)) {
           _warm[source] = (i, last, read);
           _restoreRun(key, math.min(256, last - i + 1), true, restore);
           return;
         }
         _warm[source] = (i + 1, last, read);
-        if (i <= last) {
-          _queue[(source, i, false)] = read;
-          break;
-        }
+        _queue[(source, i, false)] = read;
+        break;
       }
     }
     while (!_disposed && _running.length < 2 && _queue.isNotEmpty) {
