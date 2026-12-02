@@ -27,6 +27,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'library_parts.dart';
 import 'library_window.dart' show showLibrary;
+import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
 import 'pro_window.dart';
 import 'settings_window_frb.dart';
 import 'sign_in_window.dart';
@@ -318,6 +319,25 @@ class _ProfileCard extends StatelessWidget {
                               style: t.small.copyWith(
                                   color: t.textPrimary,
                                   fontWeight: FontWeight.w500)),
+                      ],
+                    ),
+                  ),
+                if (account != null && portfolioOffered(ui.account))
+                  MenuRow(
+                    key: const ValueKey('profile-portfolio'),
+                    onPressed: () => _leave(showPortfolio),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(l10n.portfolioTitle)),
+                        if (account.portfolio
+                            case (visible: 'public', address: final String a, removedAt: _, offline: _))
+                          Flexible(
+                            child: Text(a.replaceFirst(RegExp(r'^https?://'), ''),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.mono
+                                    .copyWith(fontSize: 10, color: t.textMuted)),
+                          ),
                       ],
                     ),
                   ),

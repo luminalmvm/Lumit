@@ -138,6 +138,7 @@ import 'vector_export_frb.dart';
 import 'export_queue_frb.dart';
 import 'library_window.dart';
 import 'recovery_dialog_frb.dart';
+import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
 import 'review_links_window.dart';
 import 'run_script_frb.dart';
 import 'project_settings_frb.dart';
@@ -1490,6 +1491,10 @@ List<MenuSection> lumitMenus(
                   l10n.menuSharedProject, () => showShareFrb(context, app)),
               MenuEntry(l10n.menuReviewLinks, () => showReviewLinks(context),
                   pro: badge(ProFeature.previews)),
+              if (portfolioOffered(ui.account))
+                MenuEntry(l10n.menuPortfolio, () => showPortfolio(context),
+                    action: 'portfolio.open',
+                    pro: badge(ProFeature.portfolio)),
             ],
             MenuEntry.divider(),
             // The project's own settings, kept apart from Settings because Settings

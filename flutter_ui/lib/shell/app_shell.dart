@@ -42,6 +42,8 @@ import 'package:lumit_flutter/panels/caption_layers.dart'
 import 'package:lumit_flutter/shell/menu_animation_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/menu_layer_frb.dart';
+import 'package:lumit_flutter/shell/portfolio_window.dart'
+    show portfolioOffered, showPortfolio;
 import 'package:lumit_flutter/shell/over_budget_window.dart';
 import 'package:lumit_flutter/shell/project_history_window.dart'
     show saveVersionFrb;
@@ -1572,6 +1574,12 @@ class _LumitAppViewState extends State<LumitAppView> {
         showExportQueueFrb(context: context);
       case 'library.open':
         showLibrary(context);
+      case 'portfolio.open':
+        if (portfolioOffered(ui.account)) {
+          unawaited(showPortfolio(context));
+        } else {
+          handled = false;
+        }
       case 'help.open':
         openLumitHelp(state);
       case 'viewer.controls.toggle':
@@ -1655,6 +1663,7 @@ bool _pressedOnce(String action) =>
       'export.queue.add',
       'export.queue.open',
       'library.open',
+      'portfolio.open',
       'help.open',
       'viewer.controls.toggle',
       'viewer.snap.grid.toggle',

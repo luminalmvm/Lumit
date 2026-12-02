@@ -483,6 +483,7 @@ Widget backupStrip(LumitTheme t,
         bool badge = true,
         Widget? mark,
         String words = '',
+        String more = '',
         BackupTone tone = BackupTone.quiet,
         int lines = 1,
         List<Widget> trailing = const []}) =>
@@ -501,8 +502,13 @@ Widget backupStrip(LumitTheme t,
           ],
           if (mark != null) ...[mark, const SizedBox(width: 7)],
           Expanded(
-            child: Text(
-              words,
+            child: Text.rich(
+              TextSpan(text: words, children: [
+                if (more.isNotEmpty)
+                  TextSpan(
+                      text: '   $more',
+                      style: TextStyle(color: t.textMuted)),
+              ]),
               key: const ValueKey('backup-strip-words'),
               style: t.small.copyWith(
                   color: switch (tone) {

@@ -155,6 +155,7 @@ Future<void> _start(List<String> args) async {
   // nothing anywhere.
   if (!kIsWeb) {
     ui.reviews.start();
+    ui.portfolio.start();
     ui.phones.start();
     ui.friendInvites.start();
     ui.library.start();

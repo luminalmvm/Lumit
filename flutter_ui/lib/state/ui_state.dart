@@ -117,6 +117,7 @@ import 'package:lumit_flutter/state/friend_invites.dart';
 import 'package:lumit_flutter/state/remote_exports_frb.dart';
 import 'package:lumit_flutter/state/phone_line_frb.dart';
 import 'package:lumit_flutter/state/playback_loop.dart';
+import 'package:lumit_flutter/state/portfolio.dart';
 import 'package:lumit_flutter/state/preview_progress.dart';
 import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/relay_door.dart';
@@ -491,6 +492,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   late final ReviewsState reviews = ReviewsState(account, profiles);
+  late final PortfolioState portfolio = PortfolioState(account);
   late final PhoneLine phones = PhoneLine(account, _app, workspace, reviews)
     ..onLibrary = (() => unawaited(library.syncNow()));
 
@@ -3692,6 +3694,7 @@ class LumitUiState extends ChangeNotifier {
     _lifecycle.dispose();
     _clock.dispose();
     reviews.dispose();
+    portfolio.dispose();
     remoteExports.dispose();
     phones.dispose();
     backup.dispose();

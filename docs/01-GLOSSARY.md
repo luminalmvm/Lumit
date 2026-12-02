@@ -21,6 +21,7 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 | **Shared project** | A project several people edit at once. The **host** shares it and owns the file, the **guests** join with an **invite**, which is written as an **invite link**. One that is **kept online** is held by Lumit's server, which cannot read it and puts the edits in order, so nobody's machine has to be on |
 | **Relay** | A server that passes a shared project's edits between a host and guests who cannot reach each other. It cannot read them. Somebody's own, or **Lumit's relay**, which comes with Lumit Pro |
 | **Shared preview** | An address where an export of a comp is watched in a browser and commented on, frame by frame. The window that lists them is **Previews**. The people watching are **reviewers**, never *viewers*, and each upload to the link is a **version**. Comes with Lumit Pro |
+| **Portfolio** | A public page of shared previews its maker chose, with a short profile, at a name of its own under lumitlab.com or the maker's own domain. An item on it stays a **preview**. The one shown large at the top is the **lead** in code, and **Feature** on the control. A **heading** splits it into parts. The people looking are **visitors**, never *reviewers*. Comes with Lumit Pro |
 | **Folder** | A group in the Project panel. Not *bin* |
 | **Comment** | A line of text kept on an asset. Scripts set and read it, as After Effects' item comment |
 | **Composition (comp)** | Resolution, frame rate, duration, background, and a layer stack or a node graph |

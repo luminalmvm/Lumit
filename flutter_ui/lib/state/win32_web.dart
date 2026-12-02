@@ -23,3 +23,5 @@ bool openInTab(String url) {
   web.window.open(url, '_blank', 'noopener');
   return true;
 }
+
+String countryName(String code) => code;

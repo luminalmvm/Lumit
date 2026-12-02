@@ -24,6 +24,7 @@ import '../state/tools.dart' show ToolModifier, ToolsState;
 import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
+import 'portfolio_window.dart' show showPortfolio;
 import 'share_dialog_frb.dart';
 import 'speech_install_dialog_frb.dart'
     show footageItemName, transcriptionStep, transcriptionTimeLeft;
@@ -107,6 +108,9 @@ class _ActivityHostState extends State<ActivityHost> {
       ..showConflicts = _showConflicts
       ..showForward = _askForward
       ..showUpdate = _offerUpdate;
+    _ui.portfolio
+      ..show = _showPortfolio
+      ..tell = _tellPortfolio;
     _export = (widget.poll ?? exportPoll)();
     _exportsLanded();
     _proxy = (widget.proxyPollFn ?? proxyPoll)();
@@ -385,6 +389,22 @@ class _ActivityHostState extends State<ActivityHost> {
     if (mounted) unawaited(offerLumitUpdate(context, _app, _ui));
   }
 
+  void _showPortfolio({String? review, bool card = false}) {
+    if (mounted) {
+      unawaited(showPortfolio(context, review: review, card: card));
+    }
+  }
+
+  void _tellPortfolio(String title, String review, VoidCallback see) =>
+      _app.postNotice(
+          title.isEmpty
+              ? l10n.portfolioPageTakenDownNotice
+              : l10n.portfolioTakenDownNotice(title),
+          error: true,
+          sticky: true,
+          action: l10n.portfolioSeeWhy,
+          onTap: see);
+
   @override
   void dispose() {
     if (_app.share.showActivity == _showActivity) {
@@ -394,6 +414,11 @@ class _ActivityHostState extends State<ActivityHost> {
         ..showConflicts = null
         ..showForward = null
         ..showUpdate = null;
+    }
+    if (_ui.portfolio.show == _showPortfolio) {
+      _ui.portfolio
+        ..show = null
+        ..tell = null;
     }
     statusLineExportStarted.removeListener(_tick);
     proxyJobChanged.removeListener(_tick);
