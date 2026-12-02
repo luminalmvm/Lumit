@@ -25,6 +25,7 @@ import '../theme/theme.dart';
 import '../theme/style_sheet.dart';
 import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
+import '../widgets/wave.dart';
 
 const double dialogTitleStrip = 30;
 
@@ -78,13 +79,24 @@ class DialogFrame extends StatelessWidget {
   /// darken what the eyedropper reads.
   final bool shadow;
 
+  final GlobalKey<WaveHostState>? wave;
+
   const DialogFrame(
-      {super.key, this.width, required this.children, this.shadow = true});
+      {super.key,
+      this.width,
+      required this.children,
+      this.shadow = true,
+      this.wave});
 
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
     return SizedBox(
       width: width,
       child: dialogSurface(
@@ -95,11 +107,14 @@ class DialogFrame extends StatelessWidget {
           spec: scope.motion.content,
           rise: scope.motion.contentRise,
           blur: scope.motion.contentBlur,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
-          ),
+          child: wave == null
+              ? column
+              : WaveHost(
+                  key: wave,
+                  corner: t.m.part(context, 'dialog').radius ?? t.m.rLg,
+                  ground: t.m.dialogBox(context).color ?? t.m.overlay,
+                  child: column,
+                ),
         ),
       ),
     );

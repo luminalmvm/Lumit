@@ -12,6 +12,7 @@ uniform vec4 uMove;
 uniform vec4 uLens;
 uniform vec4 uBand;
 uniform vec4 uRim;
+uniform vec4 uShape;
 uniform vec3 uInkA;
 uniform vec3 uInkB;
 uniform vec3 uInkC;
@@ -19,6 +20,8 @@ uniform vec3 uAhead;
 uniform vec3 uBehind;
 uniform sampler2D uWas;
 uniform sampler2D uSoft;
+uniform sampler2D uNow;
+uniform sampler2D uNowSoft;
 
 out vec4 fragColor;
 
@@ -51,6 +54,18 @@ float bell(float x, float width) {
   return exp(-u * u);
 }
 
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
 float fromFront(vec2 q, float spine, float radius, float squash, out float g,
     out vec2 away) {
   float mx = q.x * squash;
@@ -64,7 +79,6 @@ float fromFront(vec2 q, float spine, float radius, float squash, out float g,
 
 void main() {
   vec2 p = FlutterFragCoord().xy;
-  vec2 uv = p / uSize;
   float time = uMove.x;
   float energy = uMove.y;
   float pull = uMove.z;
@@ -81,17 +95,21 @@ void main() {
       awayQ.x * uLean.y + awayQ.y * uLean.x);
   float reach = max(length(q), 0.0001);
   vec2 turn = q / reach;
-  d += uLens.w *
-      (0.62 * sin(2.0 * atan(turn.y, turn.x) + 1.1 * time) +
-          0.38 * sin(3.0 * atan(turn.y, turn.x) - 1.5 * time + 1.7)) *
-      smoothstep(0.0, 160.0, reach);
+  float angle = atan(turn.y, turn.x);
+  float rough = 0.62 * noise(turn * 2.4 + vec2(0.31, -0.23) * time) +
+      0.38 * noise(turn * 5.5 + p * 0.006 + vec2(-0.5, 0.4) * time);
+  d += (uLens.w * (0.62 * sin(2.0 * angle + 1.1 * time) +
+            0.38 * sin(3.0 * angle - 1.5 * time + 1.7)) +
+          uShape.y * (2.0 * rough - 1.0)) *
+      smoothstep(0.0, 60.0, reach) * bell(d, 240.0);
 
   float lift = bell(d, uLens.y * (d > 0.0 ? 0.85 : 1.5));
   vec2 swollen = away * energy * uLens.x * lift;
   float far = max(length(raw), 0.0001);
   vec2 out_ = raw / far;
-  vec2 at = p - swollen + out_ * pull * exp(-far / 900.0);
-  vec2 split = (swollen - out_ * pull * exp(-far / 240.0)) * uLens.z;
+  float near = smoothstep(0.0, 60.0, far);
+  vec2 at = p - swollen + out_ * pull * exp(-far / 900.0) * near;
+  vec2 split = (swollen - 0.5 * out_ * pull * exp(-far / 240.0) * near) * uLens.z;
 
   vec4 was;
   if (dot(split, split) < 0.0625) {
@@ -112,15 +130,18 @@ void main() {
     was.a = m.a;
   }
   float haze = energy * bell(d, d > 0.0 ? uRim.w * 0.375 : uRim.w);
-  was = mix(was, texture(uSoft, at / uSize), smoothstep(0.0, 1.0, haze));
+  float soft = smoothstep(0.0, 0.8, haze);
+  was = mix(was, texture(uSoft, at / uSize), soft);
+  vec4 now = mix(texture(uNow, at / uSize), texture(uNowSoft, at / uSize), soft);
 
   float cover = mix(1.0, smoothstep(-48.0, 48.0, d), launched);
-  cover = mix(cover, clamp(length(swollen) * 2.0, 0.0, 1.0), drop);
-  vec4 colour = was * cover;
+  vec4 colour = mix(mix(now, was, cover),
+      was * clamp(max(length(swollen) * 1.5, haze * 2.5), 0.0, 1.0), drop) *
+      uShape.w;
 
   float glow = uBand.z;
   float solid = uBand.w;
-  float lobes = 0.5 + 0.5 * sin(3.0 * atan(turn.y, turn.x) + 0.9 * time);
+  float lobes = 0.5 + 0.5 * sin(3.0 * angle + 0.9 * time);
   float k = clamp(1.0 - d / uBand.x, 0.0, 1.0);
   float ahead = k * k * k * (k * (6.0 * k - 15.0) + 10.0);
   float behind = pow(
@@ -130,37 +151,44 @@ void main() {
       solid);
 
   float flow = 0.62 + 0.16 * turn.x + 0.10 * turn.y + 0.13 * time +
-      0.0015 * d + 0.05 * sin(0.009 * q.y + time);
+      0.0015 * d + 0.05 * sin(0.009 * q.y + time) + 0.25 * rough;
   vec3 lab = ring(flow);
-  lab = mix(lab, uAhead, 0.5 * bell(d - 30.0, 50.0));
-  lab = mix(lab, uBehind, 0.5 * bell(d + 84.0, 72.0));
-  lab.yz *= 1.22;
-  lab = mix(lab, vec3(0.99, 0.0, 0.0), 0.7 * bell(d + 8.0, 26.0) * (1.0 - solid));
+  lab = mix(lab, uAhead, 0.5 * bell(d - 0.2 * uBand.x, 0.33 * uBand.x));
+  lab = mix(lab, uBehind, 0.5 * bell(d + 0.25 * uBand.y, 0.21 * uBand.y));
+  lab.yz *= 1.45;
+  lab = mix(lab, vec3(0.99, 0.0, 0.0),
+      0.35 * bell(d + 8.0, 0.27 * uBand.x) * (1.0 - solid));
   vec3 ink = screen(lab);
   float grain = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
   ink += (grain - 0.5) / 255.0;
   colour = mix(colour * (1.0 - band) + vec4(ink, 1.0) * band,
-      colour + vec4(ink * band, 0.0), drop);
+      colour + vec4(ink * band * (1.0 - colour.rgb), 0.0), drop);
 
   vec2 half_ = uSize * 0.5;
-  vec2 corner = abs(p - half_) - half_;
-  float inset = -min(max(corner.x, corner.y), 0.0) - length(max(corner, 0.0));
+  float corner = min(uShape.x, min(half_.x, half_.y));
+  vec2 box = abs(p - half_) - (half_ - corner);
+  float inset = corner - length(max(box, 0.0)) - min(max(box.x, box.y), 0.0);
   float round_ = atan(p.y - half_.y, p.x - half_.x);
-  float thick = mix(0.35, 1.9,
-      (0.5 + 0.5 * sin(3.0 * round_ + 0.7 * time)) *
-          (0.6 + 0.4 * sin(5.0 * round_ - 0.45 * time + 1.3)));
+  vec2 rounding = vec2(cos(round_), sin(round_));
+  float lump = noise(rounding * 2.2 + vec2(0.23, 0.17) * time);
+  float thick = 0.1 + 3.4 * lump * lump * lump;
   float hug = bell(inset, uRim.y * thick);
   float g2;
   vec2 away2;
   float d2 = fromFront(q, 0.0, uRim.z, uFront.z, g2, away2);
-  float held = smoothstep(0.0, 90.0, -d) * smoothstep(-70.0, 70.0, d2) *
-      launched;
-  held = mix(held, 1.0, drop);
+  float passed = smoothstep(0.0, 90.0, -d) * launched;
   float pulse = 0.5 + 0.5 * sin(3.4 * time - 2.0 * round_);
-  float rim = hug * uRim.x * held * (0.7 + 0.3 * pulse) * (1.0 - solid);
-  vec3 rimInk = screen(ring(flow + 0.2 * pulse));
+  float rim = hug * uRim.x * passed * smoothstep(-70.0, 70.0, d2) *
+      (0.7 + 0.3 * pulse) * (1.0 - solid);
+  vec3 rimLab = ring(0.75 * round_ / 3.14159 + 0.08 * time + 0.3 * lump);
+  rimLab.yz *= 1.4;
+  vec3 rimInk = screen(rimLab);
+  float hair = bell(inset - 0.75, 0.9) * uShape.z * passed *
+      smoothstep(-70.0, 70.0, d2 + 140.0) * (1.0 - solid);
+  rimInk = mix(rimInk, vec3(1.0), 0.6 * pulse * hair / max(rim + hair, 0.001));
+  rim = clamp(rim + hair, 0.0, 1.0);
   colour = mix(colour * (1.0 - rim) + vec4(rimInk, 1.0) * rim,
-      colour + vec4(rimInk * rim, 0.0), drop);
+      colour + vec4(rimInk * rim * (1.0 - colour.rgb), 0.0), drop);
 
   fragColor = colour;
 }

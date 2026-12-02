@@ -31,7 +31,6 @@ import '../widgets/controls.dart';
 import '../widgets/wave.dart';
 import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
-import 'look_fade.dart';
 import 'pro_pictures.dart';
 import 'profile_chip.dart';
 import 'question_window.dart';
@@ -225,6 +224,7 @@ class _ProWindowState extends State<_ProWindow>
       vsync: this, value: 1, duration: const Duration(milliseconds: 1400));
   bool _moving = false;
   final _buyBox = GlobalKey();
+  final _wave = GlobalKey<WaveHostState>();
 
   AccountState get _account => widget.ui.account;
 
@@ -295,7 +295,7 @@ class _ProWindowState extends State<_ProWindow>
     if (!mounted) return;
     final from = boxRect(_buyBox.currentContext?.findRenderObject());
     final held =
-        (from == null ? null : LookFade.wave(context, from: from)) ??
+        (from == null ? null : _wave.currentState?.start(from)) ??
             Duration.zero;
     setState(() {
       _busy = _waiting = true;
@@ -363,6 +363,7 @@ class _ProWindowState extends State<_ProWindow>
         );
     return DialogFrame(
       width: _width,
+      wave: _wave,
       children: [
         dialogTitleBar(
           t,

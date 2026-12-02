@@ -1,7 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
+
+import '../state/window_backdrop.dart';
+import '../theme/style_sheet.dart';
+import 'controls/base.dart' show ThemeScope;
 
 class Wave {
   static ui.FragmentProgram? _program, _band;
@@ -39,24 +45,37 @@ class Wave {
   static Future<void> _warm() async {
     final dot = blank;
     final wave = shader()!, band = Wave.band()!;
-    for (var i = 0; i < 41; i++) {
+    for (var i = 0; i < 45; i++) {
       wave.setFloat(i, 1);
     }
     for (var i = 0; i < 18; i++) {
       band.setFloat(i, 1);
     }
-    wave
-      ..setImageSampler(0, dot)
-      ..setImageSampler(1, dot);
+    for (var i = 0; i < 4; i++) {
+      wave.setImageSampler(i, dot);
+    }
     final recorder = ui.PictureRecorder();
     Canvas(recorder)
-      ..drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..shader = wave)
+      ..drawRect(const Rect.fromLTWH(0, 0, 512, 512), Paint()..shader = wave)
       ..drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..shader = band);
     final picture = recorder.endRecording();
-    (await picture.toImage(8, 8)).dispose();
+    final drawn = await picture.toImage(512, 512);
     picture.dispose();
     wave.dispose();
     band.dispose();
+    final ratio = ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1;
+    final soft = [soften(drawn, ratio), soften(drawn, ratio * 0.5)];
+    final again = ui.PictureRecorder();
+    final canvas = Canvas(again);
+    for (final image in soft) {
+      canvas.drawImage(image, Offset.zero, Paint());
+    }
+    final both = again.endRecording();
+    (await both.toImage(8, 8)).dispose();
+    both.dispose();
+    for (final image in [drawn, ...soft]) {
+      image.dispose();
+    }
   }
 
   static ui.FragmentShader? shader() => _program?.fragmentShader();
@@ -85,8 +104,8 @@ class Wave {
           Paint()
             ..filterQuality = FilterQuality.medium
             ..imageFilter = ui.ImageFilter.blur(
-                sigmaX: 9 * ratio,
-                sigmaY: 9 * ratio,
+                sigmaX: 12 * ratio,
+                sigmaY: 12 * ratio,
                 tileMode: TileMode.clamp));
     final picture = recorder.endRecording();
     final soft = picture.toImageSync(w, h);
@@ -99,22 +118,22 @@ class WaveSpec {
   final Rect from;
   final Offset? touch;
   final bool solid;
-  final List<Color> inks;
-  final Color ahead, behind, dot;
+  final WaveInks inks;
+  final Color dot;
+  final double corner;
 
   const WaveSpec({
     required this.from,
     this.touch,
     this.solid = false,
     required this.inks,
-    required this.ahead,
-    required this.behind,
     required this.dot,
+    this.corner = 0,
   });
 
-  static const Duration duration = Duration(milliseconds: 2300);
-  static const double gather = 0.13, landed = 0.72;
-  static const double covered = gather + (landed - gather) * 0.8;
+  static const Duration duration = Duration(milliseconds: 2400);
+  static const double gather = 0.21, landed = 0.78;
+  static const double covered = gather + (landed - gather) * 0.4;
 }
 
 List<double> _lab(Color c, [double lighter = 0]) {
@@ -138,9 +157,56 @@ double _smooth(double a, double b, double x) {
   return t * t * (3 - 2 * t);
 }
 
+const Cubic _leave = Cubic(0.22, 1, 0.36, 1);
+
+double _reach(Size size, Offset origin) {
+  var reach = 0.0;
+  for (final corner in [
+    Offset.zero,
+    Offset(size.width, 0),
+    Offset(0, size.height),
+    Offset(size.width, size.height),
+  ]) {
+    reach = math.max(reach, (corner - origin).distance);
+  }
+  return reach;
+}
+
+void _paintWave(
+  Canvas canvas,
+  Size size,
+  ui.FragmentShader shader,
+  List<double> head,
+  WaveInks inks, {
+  required ui.Image was,
+  required ui.Image soft,
+  ui.Image? now,
+  ui.Image? nowSoft,
+  bool solid = false,
+}) {
+  var i = 0;
+  for (final value in [
+    size.width,
+    size.height,
+    ...head,
+    for (final ink in inks.inks) ..._lab(ink),
+    ..._lab(inks.ahead, solid ? 0 : 0.3),
+    ..._lab(inks.behind, solid ? 0 : -0.35),
+  ]) {
+    shader.setFloat(i++, value);
+  }
+  shader
+    ..setImageSampler(0, was, filterQuality: FilterQuality.low)
+    ..setImageSampler(1, soft, filterQuality: FilterQuality.low)
+    ..setImageSampler(2, now ?? was, filterQuality: FilterQuality.low)
+    ..setImageSampler(3, nowSoft ?? soft, filterQuality: FilterQuality.low);
+  canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+}
+
 class WavePainter extends CustomPainter {
   final ui.FragmentShader shader;
   final ui.Image was, soft;
+  final (ui.Image, ui.Image)? now;
   final WaveSpec spec;
   final Animation<double> run;
 
@@ -148,6 +214,7 @@ class WavePainter extends CustomPainter {
     required this.shader,
     required this.was,
     required this.soft,
+    this.now,
     required this.spec,
     required this.run,
   }) : super(repaint: run);
@@ -164,72 +231,61 @@ class WavePainter extends CustomPainter {
     final origin = from.center.translate(shift, 0);
     final radius0 = math.min(from.height, from.width) / 2;
     final spine0 = (half - radius0 - shift.abs()).clamp(0.0, 220.0);
-    final tilt = 0.22 * lean;
     const squash = 0.9;
-    var reach = 0.0;
-    for (final corner in [
-      Offset.zero,
-      Offset(size.width, 0),
-      Offset(0, size.height),
-      Offset(size.width, size.height),
-    ]) {
-      reach = math.max(reach, (corner - origin).distance);
-    }
-    reach += 130;
+    final reach = _reach(size, origin) + 130;
 
     final v = run.value;
     final gather = (v / WaveSpec.gather).clamp(0.0, 1.0);
     final travel = ((v - WaveSpec.gather) / (WaveSpec.landed - WaveSpec.gather))
         .clamp(0.0, 1.0);
     final launched = v >= WaveSpec.gather;
-    final eased = const Cubic(0.25, 0.5, 0.5, 1).transform(travel);
+    final eased = _leave.transform(travel);
+    final tilt = 0.4 * lean * _smooth(0, 0.1, travel);
     final seconds = v * WaveSpec.duration.inMilliseconds / 1000;
 
-    const inhale = 40.0;
+    const inhale = 56.0;
     final radius = launched
         ? radius0 + (reach - radius0) * eased
         : radius0 + inhale * (1 - Curves.easeIn.transform(gather));
     final spine = launched ? spine0 * (1 - _smooth(0, 0.3, eased)) : spine0;
-    final energy = launched ? 1 - _smooth(0.6, 0.98, travel) : 0.0;
+    final energy = launched ? 1 - _smooth(0.22, 0.62, travel) : 0.0;
     final glow =
-        launched ? 0.92 * (1 - _smooth(0.7, 1, travel)) : 0.36 * gather;
-    final pull = 14.0 *
+        launched ? 0.92 * (1 - _smooth(0.3, 0.7, travel)) : 0.33 * gather;
+    final pull = 10.0 *
         (launched
-            ? 1 - _smooth(0, 0.22, travel)
+            ? 1 - _smooth(0, 0.08, travel)
             : Curves.easeOut.transform(gather));
     final wipe = reach * Curves.easeInOut.transform(_smooth(0.3, 1, v));
 
-    var i = 0;
-    void put(Iterable<double> values) {
-      for (final value in values) {
-        shader.setFloat(i++, value);
-      }
-    }
-
-    put([size.width, size.height, origin.dx, origin.dy]);
-    put([math.cos(tilt), math.sin(tilt)]);
-    put([spine, radius, squash, 0]);
-    put([seconds, energy, pull, launched ? 1 : 0]);
-    put(const [28, 150, 0.78, 18]);
-    put([120, 280, glow, spec.solid ? 1 : 0]);
-    put([spec.solid ? 0 : 0.82, 14, wipe, 240]);
-    for (final ink in spec.inks) {
-      put(_lab(ink));
-    }
-    put(_lab(spec.ahead, spec.solid ? 0 : 0.3));
-    put(_lab(spec.behind, spec.solid ? 0 : -0.2));
-    shader
-      ..setImageSampler(0, was, filterQuality: FilterQuality.low)
-      ..setImageSampler(1, soft, filterQuality: FilterQuality.low);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+    _paintWave(
+      canvas,
+      size,
+      shader,
+      [
+        origin.dx, origin.dy, math.cos(tilt), math.sin(tilt),
+        spine, radius, squash, 0,
+        seconds, energy, pull, launched ? 1 : 0,
+        34, 160, 0.78, 16,
+        150, 340, glow, spec.solid ? 1 : 0,
+        spec.solid ? 0 : 0.95, 18, wipe, 260,
+        spec.corner, launched ? 26 : 6, spec.solid ? 0 : 0.7,
+        1 - _smooth(0.62, 0.76, v),
+      ],
+      spec.inks,
+      was: was,
+      soft: soft,
+      now: now?.$1,
+      nowSoft: now?.$2,
+      solid: spec.solid,
+    );
 
     if (spec.solid) return;
     final random = math.Random(7);
     final paint = Paint();
-    for (var n = 0; n < 56; n++) {
+    for (var n = 0; n < 64; n++) {
       final angle = random.nextDouble() * math.pi * 2;
       final lag = random.nextDouble();
-      final far = 30 + random.nextDouble() * 120;
+      final far = 30 + random.nextDouble() * 150;
       final big = 0.6 + random.nextDouble() * 1.2;
       final double along, alpha;
       if (!launched) {
@@ -238,13 +294,13 @@ class WavePainter extends CustomPainter {
         along = radius0 + 24 + far * (1 - hop);
         alpha = hop * (1 - hop) * 4;
       } else {
-        along = radius - 30 + far * (0.2 + lag) * 0.6;
-        alpha = (1 - _smooth(0.25 + 0.4 * lag, 0.6 + 0.4 * lag, travel)) *
+        along = radius - 40 - far * (0.2 + lag) * 0.8;
+        alpha = (1 - _smooth(0.3 + 0.4 * lag, 0.7 + 0.3 * lag, travel)) *
             _smooth(0, 0.06, travel);
       }
-      if (alpha <= 0.01) continue;
+      if (alpha <= 0.01 || along <= 0) continue;
       final direction = Offset(math.cos(angle), math.sin(angle) * 0.9);
-      paint.color = spec.dot.withValues(alpha: alpha.clamp(0.0, 1.0) * 0.9);
+      paint.color = spec.dot.withValues(alpha: alpha.clamp(0.0, 1.0) * 0.8);
       canvas.drawCircle(
           origin + Offset(direction.dx * (along + spine), direction.dy * along),
           big,
@@ -254,7 +310,7 @@ class WavePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(WavePainter old) =>
-      old.was != was || old.spec != spec || old.run != run;
+      old.was != was || old.now != now || old.spec != spec || old.run != run;
 }
 
 class BandPainter extends CustomPainter {
@@ -314,7 +370,9 @@ class WaveInks {
             .withLightness((hsl.lightness + lighter).clamp(0.0, 1.0))
             .toColor();
     return WaveInks(
-        [accent, turned(42, 0.1), turned(-34, 0.06)], turned(-52), turned(62));
+        [accent, turned(70, 0.12), turned(-55, 0.08)],
+        turned(150, 0.05),
+        turned(110));
   }
 }
 
@@ -375,49 +433,180 @@ class RingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final r = ring(size);
     if (r == null || (r.glow <= 0 && r.rim <= 0 && r.energy <= 0)) return;
-    final was = picture();
-    var i = 0;
-    for (final value in [
-      size.width,
-      size.height,
-      r.origin.dx,
-      r.origin.dy,
-      1.0,
-      0.0,
-      0.0,
-      r.radius,
-      1.0,
-      1.0,
-      r.seconds,
-      was == null ? 0.0 : r.energy,
-      0.0,
-      1.0,
-      4.0,
-      48.0,
-      0.22,
-      3.0,
-      44.0,
-      130.0,
-      r.glow,
-      0.0,
-      r.rim,
-      8.0,
-      0.0,
-      1.0,
-      for (final ink in inks.inks) ..._lab(ink),
-      ..._lab(inks.ahead, 0.3),
-      ..._lab(inks.behind, -0.2),
-    ]) {
-      shader.setFloat(i++, value);
-    }
-    final image = was ?? Wave.blank;
-    shader
-      ..setImageSampler(0, image, filterQuality: FilterQuality.low)
-      ..setImageSampler(1, image, filterQuality: FilterQuality.low);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+    final was = picture() ?? Wave.blank;
+    _paintWave(
+      canvas,
+      size,
+      shader,
+      [
+        r.origin.dx, r.origin.dy, 1, 0,
+        0, r.radius, 1, 1,
+        r.seconds, picture() == null ? 0 : r.energy, 0, 1,
+        4, 48, 0.22, 3,
+        44, 130, r.glow, 0,
+        r.rim, 8, 0, 1,
+        0, 0, 0, 1,
+      ],
+      inks,
+      was: was,
+      soft: was,
+    );
   }
 
   @override
   bool shouldRepaint(RingPainter old) =>
       old.shader != shader || old.inks != inks;
+}
+
+class WaveHost extends StatefulWidget {
+  final double corner;
+  final Color ground;
+  final Widget child;
+
+  const WaveHost(
+      {super.key,
+      required this.corner,
+      required this.ground,
+      required this.child});
+
+  @override
+  State<WaveHost> createState() => WaveHostState();
+}
+
+class WaveHostState extends State<WaveHost>
+    with SingleTickerProviderStateMixin {
+  final _boundary = GlobalKey();
+  late final _run = AnimationController(vsync: this)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) _end();
+    });
+  ui.Image? _was, _soft;
+  (ui.Image, ui.Image)? _now;
+  ui.FragmentShader? _shader;
+  WaveSpec? _spec;
+  Offset? _touch;
+  final _since = Stopwatch()..start();
+
+  Duration? start(Rect from) {
+    final scope = context.getInheritedWidgetOfExactType<ThemeScope>();
+    final box = _boundary.currentContext?.findRenderObject();
+    if (scope == null ||
+        !scope.motion.carries ||
+        !Wave.ready ||
+        WindowBackdrop.showing ||
+        box is! RenderRepaintBoundary ||
+        box.debugNeedsPaint) {
+      return null;
+    }
+    final shader = Wave.shader();
+    if (shader == null) return null;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final picture = box.toImageSync(pixelRatio: ratio);
+    final was = Wave.grounded(picture, widget.ground);
+    picture.dispose();
+    _end();
+    final t = scope.theme;
+    final solid = StyleSheet.solid;
+    final at = Rect.fromPoints(
+        box.globalToLocal(from.topLeft), box.globalToLocal(from.bottomRight));
+    final touch = _since.elapsedMilliseconds < 5000 ? _touch : null;
+    setState(() {
+      _was = was;
+      _soft = Wave.soften(was, ratio);
+      _shader = shader;
+      _spec = WaveSpec(
+        from: at,
+        touch: touch != null && at.inflate(8).contains(touch) ? touch : null,
+        solid: solid,
+        inks: WaveInks.of(t.accent, solid: solid),
+        dot: t.m.knob,
+        corner: widget.corner,
+      );
+    });
+    _run
+      ..duration = WaveSpec.duration
+      ..forward(from: 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) => WidgetsBinding.instance
+        .addPostFrameCallback((_) => unawaited(_take(box, ratio))));
+    return WaveSpec.duration * WaveSpec.covered;
+  }
+
+  Future<void> _take(RenderRepaintBoundary box, double ratio) async {
+    final was = _was;
+    if (!mounted || was == null || !box.attached || box.debugNeedsPaint) {
+      return;
+    }
+    final picture = await box.toImage(pixelRatio: ratio);
+    if (!mounted || _was != was) {
+      picture.dispose();
+      return;
+    }
+    final now = Wave.grounded(picture, widget.ground);
+    picture.dispose();
+    setState(() => _now = (now, Wave.soften(now, ratio)));
+  }
+
+  void _end() {
+    final (was, soft, now, shader) = (_was, _soft, _now, _shader);
+    if (was == null) return;
+    setState(() {
+      _was = _soft = _shader = _spec = null;
+      _now = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      was.dispose();
+      soft?.dispose();
+      now?.$1.dispose();
+      now?.$2.dispose();
+      shader?.dispose();
+    });
+  }
+
+  @override
+  void dispose() {
+    _run.dispose();
+    _was?.dispose();
+    _soft?.dispose();
+    _now?.$1.dispose();
+    _now?.$2.dispose();
+    _shader?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final spec = _spec;
+    return Stack(
+      children: [
+        Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (event) {
+            _touch = event.localPosition;
+            _since.reset();
+          },
+          child: RepaintBoundary(key: _boundary, child: widget.child),
+        ),
+        if (spec != null)
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _run,
+              builder: (context, wave) => AbsorbPointer(
+                  absorbing: _run.value < WaveSpec.covered, child: wave),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: WavePainter(
+                    shader: _shader!,
+                    was: _was!,
+                    soft: _soft!,
+                    now: _now,
+                    spec: spec,
+                    run: _run,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
