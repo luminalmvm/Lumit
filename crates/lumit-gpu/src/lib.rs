@@ -583,6 +583,7 @@ fn adapter_is_required(value: Option<&str>) -> bool {
 enum WindowsViewerMode {
     Dx12,
     Dx12Readback,
+    Vulkan,
     VulkanReadback,
 }
 
@@ -591,7 +592,8 @@ fn windows_viewer_mode() -> WindowsViewerMode {
     static MODE: std::sync::OnceLock<WindowsViewerMode> = std::sync::OnceLock::new();
     *MODE.get_or_init(
         || match std::env::var("LUMIT_EXPERIMENTAL_WINDOWS_GPU").as_deref() {
-            Ok("vulkan") => WindowsViewerMode::VulkanReadback,
+            Ok("vulkan") => WindowsViewerMode::Vulkan,
+            Ok("vulkan-readback") => WindowsViewerMode::VulkanReadback,
             Ok("dx12-readback") => WindowsViewerMode::Dx12Readback,
             _ => WindowsViewerMode::Dx12,
         },
@@ -608,7 +610,7 @@ fn engine_instance() -> wgpu::Instance {
     #[cfg(windows)]
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
         backends: match windows_viewer_mode() {
-            WindowsViewerMode::VulkanReadback => wgpu::Backends::VULKAN,
+            WindowsViewerMode::Vulkan | WindowsViewerMode::VulkanReadback => wgpu::Backends::VULKAN,
             _ => wgpu::Backends::DX12,
         },
         ..wgpu::InstanceDescriptor::from_env_or_default()

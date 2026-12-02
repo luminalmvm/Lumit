@@ -70,7 +70,7 @@ web-time = "1"
 # The shared test device and engines (src/test_support.rs), for downstream
 # crates' tests. Test-only by construction: no shipped path enables it.
 test-fixtures = []
-shared-texture = ["dep:windows"]
+shared-texture = ["dep:windows", "dep:ash"]
 shared-texture-linux = ["dep:ash"]
 shared-texture-macos = ["dep:metal", "dep:objc", "dep:core-foundation"]
 
@@ -87,12 +87,8 @@ features = [
     "Win32_Graphics_Dxgi_Common",
 ]
 
-# ash for the Linux DMA-BUF path only. Pinned to 0.38 to match the version
-# wgpu-hal 24 already links, so `vk::Image`/`vk::DeviceMemory` and the Vulkan
-# loaders unify with wgpu-hal's Vulkan backend (a different major would be a
-# distinct, incompatible type set). Linux-only and optional, so no other target
-# or build pulls it.
-[target.'cfg(target_os = "linux")'.dependencies.ash]
+# Match the Vulkan handle types used by wgpu-hal for Win32 and DMA-BUF interop.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies.ash]
 version = "0.38"
 optional = true
 default-features = false
