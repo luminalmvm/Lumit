@@ -484,21 +484,21 @@ pub fn camera_frame(
 /// runs and the `Compositor` outlives any one project, so the sets are cached
 /// per count and built on first use rather than the compositor being rebuilt.
 struct PipelineSet {
-    normal: wgpu::RenderPipeline,
-    add: wgpu::RenderPipeline,
-    multiply: wgpu::RenderPipeline,
-    plus: wgpu::RenderPipeline,
-    snapshot: wgpu::RenderPipeline,
+    normal: crate::DeferredRenderPipeline,
+    add: crate::DeferredRenderPipeline,
+    multiply: crate::DeferredRenderPipeline,
+    plus: crate::DeferredRenderPipeline,
+    snapshot: crate::DeferredRenderPipeline,
     /// The adjustment-layer seed, as a **draw** rather than a copy (trap 1):
     /// `copy_texture_to_texture` cannot cross sample counts, and copying into
     /// the resolve target instead would be discarded by the first pass's load.
     /// None in a set that cuts by depth, which never seeds.
-    seed: Option<wgpu::RenderPipeline>,
+    seed: Option<crate::DeferredRenderPipeline>,
     /// Scene depth: each 3D layer's distance, keeping the nearest. In the set
     /// that draws the front of a depth cut, the draw that lays a layer's own
     /// depth down, and None in the set that draws behind it.
-    depth: Option<wgpu::RenderPipeline>,
-    depth_clear: Option<wgpu::RenderPipeline>,
+    depth: Option<crate::DeferredRenderPipeline>,
+    depth_clear: Option<crate::DeferredRenderPipeline>,
 }
 
 /// A running weighted sum of textures, in fp32, fed one at a time.
@@ -541,9 +541,9 @@ pub struct Compositor {
     /// sub-frame, and `pipeline_accum_copy` resolves the fp32 sum back to the
     /// working format in a single final round. See [`Self::accumulate`].
     accum_layout: wgpu::BindGroupLayout,
-    pipeline_accum_f32: wgpu::RenderPipeline,
-    pipeline_accum_copy: wgpu::RenderPipeline,
-    pipeline_add_f32: wgpu::RenderPipeline,
+    pipeline_accum_f32: crate::DeferredRenderPipeline,
+    pipeline_accum_copy: crate::DeferredRenderPipeline,
+    pipeline_add_f32: crate::DeferredRenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// Bound at binding 3 when a layer has no matte.
@@ -691,90 +691,29 @@ impl Compositor {
                     bind_group_layouts: &[&accum_layout],
                     push_constant_ranges: &[],
                 });
-        let pipeline_accum_f32 =
-            ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("composite-accum-f32"),
-                    layout: Some(&accum_pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_layer"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs_accumulate_f32"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: wgpu::TextureFormat::Rgba32Float,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: None,
-                });
+        let accumulation = |label, entry, format| {
+            crate::fullscreen_pipeline(
+                &ctx.device,
+                &accum_pipeline_layout,
+                &shader,
+                format,
+                label,
+                "vs_layer",
+                entry,
+            )
+        };
+        let pipeline_accum_f32 = accumulation(
+            "composite-accum-f32",
+            "fs_accumulate_f32",
+            wgpu::TextureFormat::Rgba32Float,
+        );
         let pipeline_accum_copy =
-            ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("composite-accum-copy"),
-                    layout: Some(&accum_pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_layer"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs_copy_f32"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: ctx.working(),
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: None,
-                });
-        // Full-frame add of a cleared fp16 temp into the fp32 running sum, for
-        // per-layer motion blur (docs/06 §4). Same layout as the accumulate
-        // pipelines; the temp rides in at binding 0, the running sum at 6.
-        let pipeline_add_f32 = ctx
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("composite-add-f32"),
-                layout: Some(&accum_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_layer"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_add_f32"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba32Float,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: None,
-            });
+            accumulation("composite-accum-copy", "fs_copy_f32", ctx.working());
+        let pipeline_add_f32 = accumulation(
+            "composite-add-f32",
+            "fs_add_f32",
+            wgpu::TextureFormat::Rgba32Float,
+        );
         let sampler = ctx.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("composite-linear"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -824,23 +763,8 @@ impl Compositor {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        // Count 1 — today's picture, and every path that anti-aliasing is off
-        // for — is built up front so an un-anti-aliased frame costs exactly what
-        // it always did. Higher counts arrive on first use.
-        let mut pipelines = std::collections::HashMap::new();
-        pipelines.insert(
-            (1, ctx.working(), None),
-            std::sync::Arc::new(Self::build_set(
-                &ctx.device,
-                &shader,
-                &pipeline_layout,
-                1,
-                ctx.working(),
-                None,
-            )),
-        );
         Self {
-            pipelines: std::sync::Mutex::new(pipelines),
+            pipelines: Default::default(),
             shader,
             pipeline_layout,
             accum_layout,
@@ -961,38 +885,42 @@ impl Compositor {
                 bias: Default::default(),
             })
         };
-        let draw = |entry: &str,
+        let draw = |entry: &'static str,
                     state: Option<wgpu::BlendState>,
-                    label: &str,
+                    label: &'static str,
                     write_mask: wgpu::ColorWrites,
-                    depth_stencil: Option<wgpu::DepthStencilState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: shader,
-                    entry_point: Some("vs_layer"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: shader,
-                    entry_point: Some(entry),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: state,
-                        write_mask,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil,
-                multisample,
-                multiview: None,
-                cache: None,
-            })
+                    depth_stencil: Option<wgpu::DepthStencilState>|
+         -> crate::DeferredRenderPipeline {
+            let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
+            std::sync::LazyLock::new(Box::new(move || {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_layer"),
+                        buffers: &[],
+                        compilation_options: Default::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(entry),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: state,
+                            write_mask,
+                        })],
+                        compilation_options: Default::default(),
+                    }),
+                    primitive: Default::default(),
+                    depth_stencil,
+                    multisample,
+                    multiview: None,
+                    cache: None,
+                })
+            }))
         };
-        let make = |entry: &str, state: Option<wgpu::BlendState>, label: &str| {
+        let make = |entry: &'static str, state: Option<wgpu::BlendState>, label: &'static str| {
             draw(entry, state, label, wgpu::ColorWrites::ALL, tested(false))
         };
         // The nearest wins: layers that pass through each other cut in depth

@@ -74,7 +74,7 @@ mod minimax_tests;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
 
-type OnFirstUse<T> = std::sync::LazyLock<T, Box<dyn FnOnce() -> T + Send + Sync>>;
+use crate::OnFirstUse;
 type EffectPipeline = OnFirstUse<wgpu::ComputePipeline>;
 
 pub struct FxEngine {
@@ -119,7 +119,7 @@ pub struct FxEngine {
     /// it directly, between a layer's effect stack and its composite. Its own
     /// layout, for the shadow casters it reads.
     pub(crate) lighting: OnFirstUse<lighting::LightingFx>,
-    haze: volumetric::HazeSlot,
+    haze: OnFirstUse<volumetric::HazeFx>,
     ground: EffectPipeline,
     temperature: EffectPipeline,
     invert: EffectPipeline,
@@ -388,7 +388,7 @@ pub struct FxEngine {
     depth_points: std::sync::OnceLock<depth_points::Pipeline>,
     /// Points field: the nearest point to every pixel, found by jump
     /// flooding. Its three passes share one layout of their own.
-    points_field: points_field::PointsFieldPipelines,
+    points_field: OnFirstUse<points_field::PointsFieldPipelines>,
     layout: wgpu::BindGroupLayout,
     /// The adjustment blend's own layout: three sampled inputs (below,
     /// processed, coverage) where every effect kernel takes two.

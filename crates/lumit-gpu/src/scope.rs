@@ -195,9 +195,9 @@ pub fn strides(width: usize, height: usize) -> (usize, usize) {
 }
 
 pub struct ScopeEngine {
-    bin: wgpu::ComputePipeline,
-    peak: wgpu::ComputePipeline,
-    colourise: wgpu::ComputePipeline,
+    bin: crate::OnFirstUse<wgpu::ComputePipeline>,
+    peak: crate::OnFirstUse<wgpu::ComputePipeline>,
+    colourise: crate::OnFirstUse<wgpu::ComputePipeline>,
     bin_layout: wgpu::BindGroupLayout,
     colourise_layout: wgpu::BindGroupLayout,
     counts: wgpu::Buffer,
@@ -271,16 +271,21 @@ impl ScopeEngine {
                 push_constant_ranges: &[],
             });
 
-        let make = |layout: &wgpu::PipelineLayout, entry: &str, label: &str| {
-            ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let make = |layout: &wgpu::PipelineLayout,
+                    entry: &'static str,
+                    label: &'static str|
+         -> crate::OnFirstUse<wgpu::ComputePipeline> {
+            let (device, layout, shader) = (ctx.device.clone(), layout.clone(), shader.clone());
+            std::sync::LazyLock::new(Box::new(move || {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
-                    layout: Some(layout),
+                    layout: Some(&layout),
                     module: &shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
                     cache: None,
                 })
+            }))
         };
         let bin = make(&bin_pl, "bin", "scope-bin");
         let peak = make(&bin_pl, "peak_reduce", "scope-peak");

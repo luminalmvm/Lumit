@@ -640,7 +640,7 @@ impl Compositor {
                     seed_keep = Some(self.seed_draw(
                         ctx,
                         &mut encoder,
-                        pipelines.seed.as_ref(),
+                        pipelines.seed.as_deref(),
                         s,
                         attachment(wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)),
                         (width, height),

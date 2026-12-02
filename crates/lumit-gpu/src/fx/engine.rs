@@ -650,12 +650,8 @@ impl FxEngine {
         let lut = pipeline_on(&lut_pl, &lut_mod, "fx-lut", "lut_apply");
         let ocio = pipeline_on(&ocio_pl, &ocio_mod, "fx-ocio", "ocio_effect");
         let lens_flare = super::lens_flare::LazyFlare::new(ctx);
-        let points_field = super::points_field::PointsFieldPipelines::new(
-            ctx,
-            &module(include_str!("../fx_pointsfield.wgsl"), "fx-points-field"),
-        );
         Self {
-            points_field,
+            points_field: super::points_field::PointsFieldPipelines::deferred(ctx),
             particulate: super::particulate::ParticulatePipelines::deferred(ctx),
             lens_flare,
             kept: Default::default(),
@@ -686,7 +682,7 @@ impl FxEngine {
             vignette,
             exposure,
             lighting: super::lighting::LightingFx::deferred(ctx),
-            haze: super::volumetric::HazeSlot::start(ctx),
+            haze: super::volumetric::HazeFx::deferred(ctx),
             ground,
             temperature,
             invert,

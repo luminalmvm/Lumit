@@ -141,7 +141,7 @@ impl Compositor {
         let keep = self.seed_draw(
             ctx,
             encoder,
-            pipelines.seed.as_ref(),
+            pipelines.seed.as_deref(),
             frame,
             wgpu::RenderPassColorAttachment {
                 view: &view,

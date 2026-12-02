@@ -1527,13 +1527,51 @@ impl GpuContext {
     }
 }
 
-/// The two colour crossings (linearise, display) as render pipelines.
+type OnFirstUse<T> = std::sync::LazyLock<T, Box<dyn FnOnce() -> T + Send + Sync>>;
+type DeferredRenderPipeline = OnFirstUse<wgpu::RenderPipeline>;
+
+/// Single-target passes that draw a textured quad without blending or depth.
+fn fullscreen_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    target: wgpu::TextureFormat,
+    label: &'static str,
+    vertex: &'static str,
+    entry: &'static str,
+) -> DeferredRenderPipeline {
+    let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
+    std::sync::LazyLock::new(Box::new(move || {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some(vertex),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some(entry),
+                targets: &[Some(target.into())],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        })
+    }))
+}
+
 /// One working format's linearise pipelines: the plain pass, and the one with
-/// a baked colour artefact bound (docs/impl/ocio.md §5.2). They are built and
-/// kept together because a project working at one depth wants both.
+/// a baked colour artefact bound (docs/impl/ocio.md §5.2). Each variant compiles
+/// on its first draw at this working format.
 struct LinearisePair {
-    plain: wgpu::RenderPipeline,
-    ocio: wgpu::RenderPipeline,
+    plain: DeferredRenderPipeline,
+    ocio: DeferredRenderPipeline,
 }
 
 pub struct ColourEngine {
@@ -1552,25 +1590,25 @@ pub struct ColourEngine {
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     ocio_pipeline_layout: wgpu::PipelineLayout,
-    display: wgpu::RenderPipeline,
+    display: DeferredRenderPipeline,
     /// The display pass again, targeting BGRA — for the shared-texture Viewer,
     /// whose consumer (ANGLE inside Flutter) matches share-handle surfaces
     /// against its own B8G8R8A8 configs. Same shader, same hardware sRGB
     /// encode; only the channel order of the render target differs.
-    display_bgra: wgpu::RenderPipeline,
+    display_bgra: DeferredRenderPipeline,
     /// The display pass again, targeting [`DEEP_DISPLAY_FORMAT`] — the export's
     /// sixteen-bit route. Its shader does the sRGB encode by hand because no
     /// sixteen-bit sRGB format exists for the hardware to do it (see
     /// `colour.wgsl`); everything else about the pass is the same.
-    display16: wgpu::RenderPipeline,
+    display16: DeferredRenderPipeline,
     /// The four passes again with a baked colour artefact bound
     /// (docs/impl/ocio.md §5.2). Separate pipelines rather than a branch,
     /// because the render TARGET differs: an artefact's output is already
     /// display-encoded, so these write through a plain `Unorm` view where the
     /// built-in ones write through `UnormSrgb` and let the hardware encode.
-    display_ocio: wgpu::RenderPipeline,
-    display_bgra_ocio: wgpu::RenderPipeline,
-    display16_ocio: wgpu::RenderPipeline,
+    display_ocio: DeferredRenderPipeline,
+    display_bgra_ocio: DeferredRenderPipeline,
+    display16_ocio: DeferredRenderPipeline,
     layout: wgpu::BindGroupLayout,
     ocio_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -2127,44 +2165,28 @@ impl ColourEngine {
                     bind_group_layouts: &[&layout, &ocio_layout],
                     push_constant_ranges: &[],
                 });
-        let make_with = |pl: &wgpu::PipelineLayout,
-                         target: wgpu::TextureFormat,
-                         label: &'static str,
-                         entry: &'static str| {
-            let (device, pl, shader) = (ctx.device.clone(), pl.clone(), shader.clone());
-            compiling::Compiling::start(move || {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pl),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_fullscreen"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some(entry),
-                        targets: &[Some(target.into())],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: None,
-                })
-            })
+        let make = |target, label, entry| {
+            fullscreen_pipeline(
+                &ctx.device,
+                &pipeline_layout,
+                &shader,
+                target,
+                label,
+                "vs_fullscreen",
+                entry,
+            )
         };
-        let make = |target: wgpu::TextureFormat, label: &'static str, entry: &'static str| {
-            make_with(&pipeline_layout, target, label, entry)
+        let make_ocio = |target, label, entry| {
+            fullscreen_pipeline(
+                &ctx.device,
+                &ocio_pipeline_layout,
+                &shader,
+                target,
+                label,
+                "vs_fullscreen",
+                entry,
+            )
         };
-        let make_ocio = |target: wgpu::TextureFormat, label: &'static str, entry: &'static str| {
-            make_with(&ocio_pipeline_layout, target, label, entry)
-        };
-        // All eight are started here, so they compile side by side.
-        let linearise = make(WORKING_FORMAT, "linearise", "fs_copy");
-        let linearise_ocio = make_ocio(WORKING_FORMAT, "linearise-ocio", "fs_ocio");
         let display = make(SRGB_FORMAT, "display", "fs_copy");
         let display_bgra = make(
             wgpu::TextureFormat::Bgra8UnormSrgb,
@@ -2195,22 +2217,13 @@ impl ColourEngine {
             ..Default::default()
         });
         Self {
-            // Built on demand per working format; the sixteen-bit pair is the
-            // one nearly every project asks for, so it is made here rather
-            // than on the first frame.
-            linearise: std::sync::Mutex::new(std::collections::HashMap::from([(
-                WORKING_FORMAT,
-                LinearisePair {
-                    plain: linearise.wait(),
-                    ocio: linearise_ocio.wait(),
-                },
-            )])),
-            display: display.wait(),
-            display_bgra: display_bgra.wait(),
-            display16: display16.wait(),
-            display_ocio: display_ocio.wait(),
-            display_bgra_ocio: display_bgra_ocio.wait(),
-            display16_ocio: display16_ocio.wait(),
+            linearise: Default::default(),
+            display,
+            display_bgra,
+            display16,
+            display_ocio,
+            display_bgra_ocio,
+            display16_ocio,
             shader,
             pipeline_layout,
             ocio_pipeline_layout,
@@ -2255,29 +2268,16 @@ impl ColourEngine {
     }
 
     fn build_linearise(&self, ctx: &GpuContext, format: wgpu::TextureFormat) -> LinearisePair {
-        let make = |layout: &wgpu::PipelineLayout, label: &str, entry: &str| {
-            ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(layout),
-                    vertex: wgpu::VertexState {
-                        module: &self.shader,
-                        entry_point: Some("vs_fullscreen"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &self.shader,
-                        entry_point: Some(entry),
-                        targets: &[Some(format.into())],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: None,
-                })
+        let make = |layout, label, entry| {
+            fullscreen_pipeline(
+                &ctx.device,
+                layout,
+                &self.shader,
+                format,
+                label,
+                "vs_fullscreen",
+                entry,
+            )
         };
         LinearisePair {
             plain: make(&self.pipeline_layout, "linearise", "fs_copy"),

@@ -229,38 +229,14 @@ pub(super) struct HazeFx {
     noise_wrap: wgpu::Sampler,
 }
 
-/// The passes, compiled on the pool with the rest of the engine but never
-/// waited for until a comp first shows a light in the air.
-pub(super) struct HazeSlot {
-    compiling: std::sync::Mutex<Option<crate::compiling::Compiling<HazeFx>>>,
-    ready: std::sync::OnceLock<HazeFx>,
-}
-
-impl HazeSlot {
-    pub(super) fn start(ctx: &GpuContext) -> Self {
+impl HazeFx {
+    pub(super) fn deferred(ctx: &GpuContext) -> super::OnFirstUse<Self> {
         let device = ctx.device.clone();
         let queue = ctx.queue.clone();
-        let working = ctx.working();
-        Self {
-            compiling: std::sync::Mutex::new(Some(crate::compiling::Compiling::start(move || {
-                HazeFx::new(&device, &queue, working)
-            }))),
-            ready: std::sync::OnceLock::new(),
-        }
+        let format = ctx.working();
+        std::sync::LazyLock::new(Box::new(move || Self::new(&device, &queue, format)))
     }
 
-    fn get(&self, ctx: &GpuContext) -> &HazeFx {
-        self.ready.get_or_init(|| {
-            let started = self.compiling.lock().ok().and_then(|mut c| c.take());
-            started.map_or_else(
-                || HazeFx::new(&ctx.device, &ctx.queue, ctx.working()),
-                crate::compiling::Compiling::wait,
-            )
-        })
-    }
-}
-
-impl HazeFx {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, working: wgpu::TextureFormat) -> Self {
         let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
             binding,
@@ -569,7 +545,7 @@ impl FxEngine {
         maps: Option<&ShadowMaps>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        let fx = self.haze.get(ctx);
+        let fx = &*self.haze;
         let step = march_step(op);
         let (w, h) = (depth.width().div_ceil(step), depth.height().div_ceil(step));
         let volumes = &op.volumes[..op.volumes.len().min(MAX_VOLUMES)];
@@ -843,7 +819,7 @@ impl FxEngine {
         maps: Option<&ShadowMaps>,
     ) -> wgpu::Texture {
         let scatter = self.haze_scatter(ctx, depth, op, casters, maps);
-        let fx = self.haze.get(ctx);
+        let fx = &*self.haze;
         let (w, h) = (frame.width(), frame.height());
         let out = work_texture(ctx, w, h, "fx-haze-out");
         let hbuf = Self::haze_uniform(ctx, op);
