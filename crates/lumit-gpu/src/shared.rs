@@ -185,8 +185,12 @@ impl SharedTexture {
         let drawn_on = wgpu_luid(gpu);
         let shown_on = flutter_luid();
         let target = shown_on.or(drawn_on).ok_or_else(|| {
-            "shared texture: wgpu is not running on the D3D12 backend".to_string()
+            "shared texture: the display adapter could not be identified".to_string()
         })?;
+
+        if crate::windows_viewer_mode() != crate::WindowsViewerMode::Dx12 {
+            return Self::through_memory(gpu, target, width, height);
+        }
 
         if THROUGH_MEMORY.get().is_none() {
             let why = match (shown_on, drawn_on) {
@@ -863,11 +867,18 @@ mod tests {
     fn the_legacy_handle_yields_the_pixels_angle_style() {
         let (w, h) = (300, 70);
         let Ok(gpu) = GpuContext::headless() else {
-            eprintln!("skipping: no D3D12 adapter");
+            crate::no_adapter();
             return;
         };
-        let Some(luid) = wgpu_luid(&gpu) else {
-            eprintln!("skipping: not on D3D12");
+        let trial = crate::windows_viewer_mode() != crate::WindowsViewerMode::Dx12;
+        let drawn_on = wgpu_luid(&gpu);
+        let target = if trial {
+            flutter_luid().or(drawn_on)
+        } else {
+            drawn_on
+        };
+        let Some(luid) = target else {
+            crate::no_adapter();
             return;
         };
 
@@ -902,14 +913,22 @@ mod tests {
             extent,
         );
 
-        for made in [
-            SharedTexture::on_card(&gpu, w, h),
-            SharedTexture::through_memory(&gpu, luid, w, h),
-        ] {
+        let transports = if trial {
+            let shared = SharedTexture::new(&gpu, w, h).expect("create the trial Viewer transport");
+            assert!(matches!(shared.hop, Hop::Memory { .. }));
+            vec![Ok(shared)]
+        } else {
+            vec![
+                SharedTexture::on_card(&gpu, w, h),
+                SharedTexture::through_memory(&gpu, luid, w, h),
+            ]
+        };
+        for made in transports {
             let shared = match made {
                 Ok(shared) => shared,
                 Err(err) => {
                     eprintln!("skipping: {err}");
+                    crate::no_adapter();
                     return;
                 }
             };
