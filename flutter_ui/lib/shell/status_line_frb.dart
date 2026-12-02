@@ -179,28 +179,6 @@ class LineTrail extends StatelessWidget {
   }
 }
 
-class StatusLineFrb extends StatelessWidget {
-  const StatusLineFrb({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    final roomed = t.tokens.roomed;
-    return Container(
-      height: roomed ? 32 : 20,
-      color: roomed ? t.m.ground : t.m.panel,
-      padding: EdgeInsets.symmetric(horizontal: roomed ? 10 : 8),
-      child: const Row(
-        key: ValueKey('status-line'),
-        children: [
-          Flexible(child: LineLead(project: true)),
-          Flexible(child: LineClip(LineTrail())),
-        ],
-      ),
-    );
-  }
-}
-
 class LineClip extends StatelessWidget {
   final Widget child;
   final bool reverse;

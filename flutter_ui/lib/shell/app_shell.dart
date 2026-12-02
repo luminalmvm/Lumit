@@ -3,8 +3,7 @@ import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -55,7 +54,6 @@ import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/shell/share_dialog_frb.dart';
 import 'package:lumit_flutter/shell/splash.dart';
 import 'package:lumit_flutter/shell/activity.dart';
-import 'package:lumit_flutter/shell/status_line_frb.dart';
 import 'package:lumit_flutter/shell/tool_bar_frb.dart';
 import 'package:lumit_flutter/shell/tour_frb.dart';
 import 'package:lumit_flutter/theme/style_sheet.dart';
@@ -674,7 +672,6 @@ class _LumitAppViewState extends State<LumitAppView> {
     // The dock keeps its own inset either way.
     final rail = uiState.workspace.interface.toolBarPosition ==
         ToolBarPosition.left;
-    final mac = defaultTargetPlatform == TargetPlatform.macOS;
     return ActivityHost(
         child: Stack(children: [
       Column(
@@ -695,12 +692,11 @@ class _LumitAppViewState extends State<LumitAppView> {
             ],
           ),
         ),
-        if (mac) const StatusLineFrb(),
       ],
       ),
       PositionedDirectional(
         end: 14,
-        bottom: mac ? 44 : 28,
+        bottom: 28,
         child: const NoticeCorner(),
       ),
     ]));
