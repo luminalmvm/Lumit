@@ -181,7 +181,7 @@ After editing `crates/lumit-bridge/src/api/**`, run `.\scripts\codegen.ps1`. The
 
 | `flutter_ui/lib/` | What it is |
 |---|---|
-| `shell/` | Menu bar, tool bar, dock, status line, dialogues, settings, command palette |
+| `shell/` | Menu bar, tool bar, dock, top line marks, notices, dialogues, settings, command palette |
 | `panels/` | One file per panel: Viewer, Timeline, Graph editor, effect controls, project, scopes, audio |
 | `state/` | App state and Dart-side caches. Also profiles, and the account and what it asks Lumit's server for |
 | `widgets/` | Shared controls |

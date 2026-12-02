@@ -3,7 +3,8 @@ import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -673,6 +674,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     // The dock keeps its own inset either way.
     final rail = uiState.workspace.interface.toolBarPosition ==
         ToolBarPosition.left;
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
     return ActivityHost(
         child: Stack(children: [
       Column(
@@ -693,12 +695,12 @@ class _LumitAppViewState extends State<LumitAppView> {
             ],
           ),
         ),
-        const StatusLineFrb(),
+        if (mac) const StatusLineFrb(),
       ],
       ),
       PositionedDirectional(
         end: 14,
-        bottom: 48,
+        bottom: mac ? 44 : 28,
         child: const NoticeCorner(),
       ),
     ]));

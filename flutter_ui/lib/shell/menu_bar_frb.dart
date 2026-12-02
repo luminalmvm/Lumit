@@ -2071,6 +2071,13 @@ List<MenuSection> lumitMenus(
               checked: () => ui.tools.snapToLayers,
             ),
             MenuEntry.divider(),
+            MenuEntry.toggle(
+              l10n.menuMeasureRenderTimes,
+              () => ui.renderTimings
+                  .setMeasuring(!ui.renderTimings.measuring),
+              checked: () => ui.renderTimings.measuring,
+            ),
+            MenuEntry.divider(),
             // The 3D view of the view in front, After Effects' rows: a view
             // on one of the F10 to F12 shortcuts shows its key.
             MenuEntry.submenu(l10n.menuSwitch3dView, [
