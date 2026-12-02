@@ -532,6 +532,28 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _publishPick();
   }
 
+  // A click changes the painted selection and the panels observing cutClip.
+  // Leave row layout, the ruler and media scheduling out of the pointer path.
+  void _changePick(VoidCallback update) {
+    final previous = _selected;
+    update();
+    if (!identical(previous, _selected)) {
+      final rows = <int>{
+        for (final id in previous)
+          if (!_selected.contains(id))
+            if (_trackOfClip[id] case final at?) at,
+        for (final id in _selected)
+          if (!previous.contains(id))
+            if (_trackOfClip[id] case final at?) at,
+      };
+      for (final row in rows) {
+        final signal = _rowFeedback[_tracks[row].id];
+        if (signal != null) signal.value++;
+      }
+    }
+    _publishPick();
+  }
+
   /// The clip Effect controls shows: the pressed clip when the selection is
   /// that clip and no more than the clips linked to it, else none.
   void _publishPick() {
@@ -1745,6 +1767,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         continue;
       }
       if (!track.sound && track.allSolid) continue;
+      // The painter clips both media displays one pixel inside each edge.
+      // A row of narrower cuts has no source pixels to request at this zoom.
+      // Audio can begin between frames, so allow for both rounded endpoints.
+      final slack = track.sound || _soundOnPicture.isNotEmpty ? 1 : 0;
+      if (_drag.value == null &&
+          (track.longestClip + slack) * axis.perFrame <= 2) continue;
       final (lo, hi) = track.window(from, to);
       for (var k = lo; k < hi; k++) {
         final clip = track.clips[k];
@@ -1756,6 +1784,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             locked: track.entry.info.switches.locked);
         final (left, width) =
             cutPreviewBox(axis, clip, span, drag, sound: sound);
+        if (width <= 2) continue;
         final slip = cutSourceShift(clip, drag) / fps;
         final a = max(left, viewLeft);
         final b = min(left + width, viewRight);
@@ -2132,7 +2161,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           ? _rangeTo(id)
           : null;
       if (!keys.isShiftPressed) _rangeAnchor = id;
-      setState(() {
+      _changePick(() {
         if (range != null) {
           _selected = range;
         } else if (additive &&
@@ -2605,7 +2634,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       return;
     }
     if (_toggleOnUp case final id? when !held.moved) {
-      setState(() => _selected = {..._selected}..removeAll(_withMates(id)));
+      _changePick(() => _selected = {..._selected}..removeAll(_withMates(id)));
     }
     // A plain click on a clip already in a larger selection: the press kept
     // the selection so it could be dragged, and letting go without a drag
@@ -2614,7 +2643,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         when !held.moved && !held.additive && _toggleOnUp == null) {
       final id = clip.id.toString();
       final alone = _withMates(id);
-      if (!setEquals(_selected, alone)) setState(() => _selected = alone);
+      if (!setEquals(_selected, alone)) _changePick(() => _selected = alone);
     }
     // A track click seeks directly to the frame under the pointer.
     if (!held.moved && held.tool == CutTool.select) {
@@ -5116,6 +5145,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       fps: fps,
                                       hScroll: _hLane,
                                       selected: _selected,
+                                      currentSelection: () => _selected,
                                       drag: _drag,
                                       hover: _hover,
                                       overClip: _overClip,

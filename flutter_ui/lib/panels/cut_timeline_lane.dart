@@ -90,6 +90,7 @@ class CutTrackPainter extends CustomPainter {
   /// read live: the panel bumps the repaint notifier when one of them gains
   /// an answer.
   final Set<String> selected;
+  final Set<String> Function() currentSelection;
   final ValueListenable<CutDrag?> drag;
   final ValueListenable<CutHover?> hover;
 
@@ -133,6 +134,7 @@ class CutTrackPainter extends CustomPainter {
     required this.fps,
     required this.hScroll,
     required this.selected,
+    required this.currentSelection,
     required this.drag,
     required this.hover,
     required this.overClip,
@@ -203,8 +205,6 @@ class CutTrackPainter extends CustomPainter {
       final (lo, hi) = track.window(from, to);
       if (held == null && mark == null && dropOn.value == null &&
           gain.value == null && !track.sound && soundOnPicture.isEmpty &&
-          (!track.entry.info.switches.audible || track.allSolid ||
-              size.height - 2 * cutClipInset < audioClipHeader * 2) &&
           track.longestClip * axis.perFrame <= clipEdgeWidth &&
           !track.hasOverlaps && !track.hasFades) {
         _paintColourEdges(canvas, size.height, lo, hi, viewLeft);
@@ -406,7 +406,7 @@ class CutTrackPainter extends CustomPainter {
     for (var i = lo; i < hi; i++) {
       final clip = track.clips[i];
       final x = axis.xOf(clip.startFrame) - viewLeft;
-      final next = selected.isNotEmpty && selected.contains(clip.id.toString())
+      final next = currentSelection().isNotEmpty && currentSelection().contains(clip.id.toString())
           ? colours.picked : _labelOf(clip);
       if (next != colour || x > right) {
         if (colour != null) {
@@ -686,7 +686,7 @@ class CutTrackPainter extends CustomPainter {
     if (box.width <= clipEdgeWidth && held == null &&
         !(mark?.clips.contains(id) ?? false) && dropOn.value != id &&
         gain.value?.clip != id) {
-      final picked = selected.contains(id);
+      final picked = currentSelection().contains(id);
       canvas.drawRect(box, Paint()..color = picked ? colours.picked : label);
       if (sound) {
         _wave(canvas, clip, box, null, label, header: false);
@@ -702,7 +702,7 @@ class CutTrackPainter extends CustomPainter {
     final name = clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
     if (held != null) _reach(canvas, clip, box, held);
     _fill(canvas, box, label,
-        picked: selected.contains(id),
+        picked: currentSelection().contains(id),
         seamLeft: seamLeft,
         seamRight: seamRight);
     paintCopyEnds(canvas, box, clip.copy,
@@ -721,7 +721,7 @@ class CutTrackPainter extends CustomPainter {
     }
     // The buttons on the clip in hand or under the pointer only. A clip with
     // effects keeps its lit fx in the chips at rest.
-    final badges = overClip.value == id || selected.contains(id)
+    final badges = overClip.value == id || currentSelection().contains(id)
         ? cutBadgesOf(track, clip, box, axis, picture: !sound)
         : const <(CutBadge, Rect)>[];
     if (sound) {
@@ -1013,7 +1013,7 @@ class CutTrackPainter extends CustomPainter {
 
   void _drawWave(Canvas canvas, String id, Rect box, Color label,
       {double slip = 0, bool header = true, double gainDb = 0}) {
-    if (axis.perFrame <= 0 || fps <= 0) return;
+    if (axis.perFrame <= 0 || fps <= 0 || box.width <= 2) return;
     final area = Rect.fromLTRB(box.left, box.top + (header ? _soundHeader(box) : 1),
         box.right, box.bottom - 1);
     final viewport = hScroll.hasClients ? hScroll.offset : 0.0;
