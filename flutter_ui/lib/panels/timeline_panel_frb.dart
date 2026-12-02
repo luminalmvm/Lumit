@@ -5094,6 +5094,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               // back to the start of the comp.
               lit: candidate.isNotEmpty,
               wave: true,
+              spread: 190,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   // A panel narrower than the outline's columns shows a

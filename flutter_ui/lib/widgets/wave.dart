@@ -376,54 +376,27 @@ class WaveInks {
   }
 }
 
-class WaveRing {
+class DropWave {
   final Offset origin;
-  final double radius, energy, glow, rim, seconds;
+  final double? spread;
+  final double t, eased, seconds;
 
-  const WaveRing(this.origin,
-      {required this.radius,
-      this.energy = 0,
-      required this.glow,
-      required this.rim,
+  const DropWave(this.origin,
+      {this.spread,
+      required this.t,
+      required this.eased,
       required this.seconds});
-
-  factory WaveRing.sheen(
-          Offset origin, double p, double shown, double seconds) =>
-      WaveRing(origin,
-          radius: 8 + 260 * Curves.easeOut.transform(p),
-          glow: 0.22 * shown * _smooth(0, 0.2, p) * (1 - p),
-          rim: 0.24 * shown,
-          seconds: seconds);
-
-  factory WaveRing.landing(
-      Offset origin, Size size, double t, double eased, double seconds) {
-    var reach = 0.0;
-    for (final corner in [
-      Offset.zero,
-      Offset(size.width, 0),
-      Offset(0, size.height),
-      Offset(size.width, size.height),
-    ]) {
-      reach = math.max(reach, (corner - origin).distance);
-    }
-    return WaveRing(origin,
-        radius: 4 + (reach + 60) * eased,
-        energy: 1 - _smooth(0.45, 1, t),
-        glow: 0.13 * (1 - _smooth(0.3, 1, t)),
-        rim: 0.14 * (1 - _smooth(0.2, 1, t)),
-        seconds: seconds);
-  }
 }
 
-class RingPainter extends CustomPainter {
+class DropWavePainter extends CustomPainter {
   final ui.FragmentShader shader;
-  final WaveRing? Function(Size size) ring;
-  final ui.Image? Function() picture;
+  final DropWave? Function() wave;
+  final (ui.Image, ui.Image)? Function() picture;
   final WaveInks inks;
 
-  RingPainter({
+  DropWavePainter({
     required this.shader,
-    required this.ring,
+    required this.wave,
     required this.picture,
     required this.inks,
     super.repaint,
@@ -431,30 +404,36 @@ class RingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final r = ring(size);
-    if (r == null || (r.glow <= 0 && r.rim <= 0 && r.energy <= 0)) return;
-    final was = picture() ?? Wave.blank;
+    final w = wave();
+    if (w == null) return;
+    final pictures = picture();
+    final open = w.spread == null;
+    final far = w.spread ?? _reach(size, w.origin);
+    final t = w.t;
+    final radius = 6 + far * w.eased;
+    final fade = 1 - _smooth(0.22, open ? 0.85 : 0.9, t);
+    final glow = 0.45 * fade * _smooth(0, 0.05, t);
     _paintWave(
       canvas,
       size,
       shader,
       [
-        r.origin.dx, r.origin.dy, 1, 0,
-        0, r.radius, 1, 1,
-        r.seconds, picture() == null ? 0 : r.energy, 0, 1,
-        4, 48, 0.22, 3,
-        44, 130, r.glow, 0,
-        r.rim, 8, 0, 1,
-        0, 0, 0, 1,
+        w.origin.dx, w.origin.dy, 1, 0,
+        0, radius, 1, 1,
+        w.seconds, pictures == null ? 0 : fade * _smooth(0, 0.1, t), 0, 1,
+        open ? 16 : 10, open ? 70 : 40, 0.6, 0,
+        open ? 80 : 50, open ? 140 : 80, glow, 0,
+        open ? 0.3 * fade : 0, 12, 0, open ? 36 : 24,
+        0, (0.2 * radius).clamp(3.0, 28.0), 0, 1,
       ],
       inks,
-      was: was,
-      soft: was,
+      was: pictures?.$1 ?? Wave.blank,
+      soft: pictures?.$2 ?? Wave.blank,
     );
   }
 
   @override
-  bool shouldRepaint(RingPainter old) =>
+  bool shouldRepaint(DropWavePainter old) =>
       old.shader != shader || old.inks != inks;
 }
 

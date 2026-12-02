@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -8,7 +9,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
 import '../../theme/style_sheet.dart';
-import '../../theme/theme.dart';
 import '../dashed_outline.dart';
 import '../wave.dart';
 import 'base.dart';
@@ -282,7 +282,8 @@ class DropZone extends StatefulWidget {
   final double weight;
   final double wash;
   final bool wave;
-  final bool bend;
+  final double? spread;
+  final Listenable? fresh;
   final Widget? child;
 
   const DropZone({
@@ -291,7 +292,8 @@ class DropZone extends StatefulWidget {
     this.weight = 2,
     this.wash = 0,
     this.wave = false,
-    this.bend = true,
+    this.spread,
+    this.fresh,
     this.child,
   });
 
@@ -302,11 +304,11 @@ class DropZone extends StatefulWidget {
 class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
   AnimationController? _here;
   AnimationController? _took;
-  AnimationController? _sheen;
   AnimationController? _ripple;
   ui.FragmentShader? _shader;
-  ui.Image? _picture;
+  (ui.Image, ui.Image)? _picture;
   Offset? _landed;
+  Timer? _late;
   Curve _rippleCurve = Curves.linear;
   final _boundary = GlobalKey();
   int _seen = 0;
@@ -315,6 +317,12 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _seen = _landings;
+    if (widget.wave) {
+      _ripple = AnimationController(vsync: this)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) _stop();
+        });
+    }
   }
 
   @override
@@ -322,23 +330,11 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
     super.didUpdateWidget(old);
     if (widget.lit == old.lit) return;
     final motion = ThemeScope.of(context).motion;
-    final here =
-        _here ??= (AnimationController(vsync: this, value: old.lit ? 1 : 0)
-          ..addStatusListener((_) {
-            if (_here?.value == 0 && _here?.isAnimating == false) {
-              _sheen?.stop();
-            }
-          }));
+    final here = _here ??=
+        AnimationController(vsync: this, value: old.lit ? 1 : 0);
     if (widget.lit) {
       _seen = _landings;
       _go(here, motion.dropZone, 1);
-      if (widget.wave &&
-          !motion.sheen.isStill &&
-          Wave.ready &&
-          !StyleSheet.solid) {
-        (_sheen ??= AnimationController(vsync: this))
-            .repeat(period: motion.sheen.duration);
-      }
     } else if (_landings != _seen && motion.carries) {
       here.value = 0;
       (_took ??= AnimationController(vsync: this))
@@ -366,40 +362,67 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
         StyleSheet.solid) {
       return;
     }
-    _dropPicture();
+    _stop();
     _landed = at;
     _rippleCurve = motion.ripple.curve;
-    (_ripple ??= (AnimationController(vsync: this)
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) _dropPicture();
-      })))
-      ..duration = motion.ripple.duration
-      ..forward(from: 0);
-    if (!widget.bend) return;
-    SchedulerBinding.instance.addPostFrameCallback(
-        (_) => SchedulerBinding.instance.addPostFrameCallback((_) => _snap()));
+    final fresh = widget.fresh;
+    if (fresh == null) {
+      SchedulerBinding.instance.addPostFrameCallback(
+          (_) => SchedulerBinding.instance
+              .addPostFrameCallback((_) => unawaited(_snap())));
+      return;
+    }
+    void arrived() {
+      fresh.removeListener(arrived);
+      _late?.cancel();
+      SchedulerBinding.instance
+          .addPostFrameCallback((_) => unawaited(_snap()));
+      SchedulerBinding.instance.scheduleFrame();
+    }
+
+    fresh.addListener(arrived);
+    _late = Timer(const Duration(milliseconds: 150), arrived);
   }
 
-  void _snap() {
+  Future<void> _snap() async {
     final box = _boundary.currentContext?.findRenderObject();
     if (!mounted ||
-        _ripple?.isAnimating != true ||
+        _landed == null ||
         box is! RenderRepaintBoundary ||
         !box.hasSize) {
       return;
     }
-    final ground = context.getInheritedWidgetOfExactType<ThemeScope>();
-    final was =
-        box.toImageSync(pixelRatio: MediaQuery.devicePixelRatioOf(context));
-    _picture = ground == null ? was : Wave.grounded(was, ground.theme.m.panel);
-    if (ground != null) was.dispose();
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    final landed = _landed;
+    final shot = await box.toImage(pixelRatio: ratio);
+    if (!mounted || _landed != landed) {
+      shot.dispose();
+      return;
+    }
+    final scope = context.getInheritedWidgetOfExactType<ThemeScope>();
+    if (scope == null) {
+      shot.dispose();
+      return;
+    }
+    final was = Wave.grounded(shot, scope.theme.m.panel);
+    shot.dispose();
+    _picture = (was, Wave.soften(was, ratio * 0.5));
+    _ripple
+      ?..duration = scope.motion.ripple.duration *
+          (widget.spread == null ? 1.6 : 1)
+      ..forward(from: 0);
   }
 
-  void _dropPicture() {
+  void _stop() {
+    _late?.cancel();
+    _landed = null;
     final picture = _picture;
     _picture = null;
     if (picture != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => picture.dispose());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        picture.$1.dispose();
+        picture.$2.dispose();
+      });
     }
   }
 
@@ -410,31 +433,27 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
         : box.globalToLocal(global);
   }
 
-  WaveRing? _ring(Size size) {
+  DropWave? _wave() {
     final ripple = _ripple;
-    if (ripple != null && ripple.isAnimating) {
-      final t = ripple.value;
-      return WaveRing.landing(_landed!, size, t, _rippleCurve.transform(t),
-          t * ripple.duration!.inMicroseconds / 1e6);
-    }
-    final sheen = _sheen;
-    final shown = _here?.value ?? 0;
-    if (sheen == null || shown <= 0) return null;
-    return WaveRing.sheen(
-        _local(_carriedAt) ?? size.center(Offset.zero),
-        sheen.value,
-        shown,
-        (sheen.lastElapsedDuration?.inMicroseconds ?? 0) / 1e6);
+    final at = _landed;
+    if (ripple == null || !ripple.isAnimating || at == null) return null;
+    final t = ripple.value;
+    return DropWave(at,
+        spread: widget.spread,
+        t: t,
+        eased: _rippleCurve.transform(t),
+        seconds: t * ripple.duration!.inMicroseconds / 1e6);
   }
 
   @override
   void dispose() {
+    _late?.cancel();
     _here?.dispose();
     _took?.dispose();
-    _sheen?.dispose();
     _ripple?.dispose();
     _shader?.dispose();
-    _picture?.dispose();
+    _picture?.$1.dispose();
+    _picture?.$2.dispose();
     super.dispose();
   }
 
@@ -442,22 +461,21 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final wave = widget.wave;
-    final solid = StyleSheet.solid;
     var child = widget.child;
     if (wave) {
-      if (widget.bend) child = RepaintBoundary(key: _boundary, child: child);
-      final shader = scope.motion.carries && Wave.ready && !solid
+      child = RepaintBoundary(key: _boundary, child: child);
+      final shader = scope.motion.carries && Wave.ready && !StyleSheet.solid
           ? _shader ??= Wave.shader()
           : null;
       child = CustomPaint(
         foregroundPainter: shader == null
             ? null
-            : RingPainter(
+            : DropWavePainter(
                 shader: shader,
-                ring: _ring,
+                wave: _wave,
                 picture: () => _picture,
                 inks: WaveInks.of(scope.theme.accent, solid: false),
-                repaint: Listenable.merge([_here, _sheen, _ripple]),
+                repaint: _ripple,
               ),
         child: child,
       );
@@ -467,13 +485,10 @@ class _DropZoneState extends State<DropZone> with TickerProviderStateMixin {
         here: _here,
         took: _took,
         lit: widget.lit,
-        colour: wave && solid ? scope.theme.accent : scope.theme.m.drop,
+        colour: scope.theme.m.drop,
         weight: widget.weight,
         wash: widget.wash,
         arrive: scope.motion.carries ? scope.motion.settle.curve : null,
-        edge: wave && !solid && scope.motion.level == AnimationLevel.minimal
-            ? scope.theme.accent
-            : null,
       ),
       child: child,
     );
@@ -489,7 +504,6 @@ class _ZonePainter extends CustomPainter {
   final double weight;
   final double wash;
   final Curve? arrive;
-  final Color? edge;
 
   _ZonePainter({
     required this.here,
@@ -499,7 +513,6 @@ class _ZonePainter extends CustomPainter {
     required this.weight,
     required this.wash,
     required this.arrive,
-    this.edge,
   }) : super(repaint: Listenable.merge([here, took]));
 
   @override
@@ -513,20 +526,6 @@ class _ZonePainter extends CustomPainter {
     final inset = (arrive == null ? 0.0 : (1 - arrive!.transform(shown)) * 3) +
         4 * math.sin(math.pi * flash) * (1 - flash);
     final box = (Offset.zero & size).deflate(weight / 2 + inset);
-    final edge = this.edge;
-    if (edge != null && shown > 0) {
-      canvas
-        ..save()
-        ..clipRect(Offset.zero & size)
-        ..drawRect(
-            (Offset.zero & size).deflate(1),
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 6
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6)
-              ..color = edge.withValues(alpha: edge.a * 0.3 * shown))
-        ..restore();
-    }
     final fill = wash * shown + 0.05 * glow;
     if (fill > 0) {
       canvas.drawRect(Offset.zero & size,
@@ -549,6 +548,5 @@ class _ZonePainter extends CustomPainter {
       old.colour != colour ||
       old.weight != weight ||
       old.wash != wash ||
-      old.arrive != arrive ||
-      old.edge != edge;
+      old.arrive != arrive;
 }
