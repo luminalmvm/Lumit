@@ -116,6 +116,9 @@ pub struct VideoDecoder {
     input: AVFormatContextInput,
     decoder: AVCodecContext,
     stream_index: i32,
+    /// MP4 carries one HEVC picture per timed sample. Its decoder can omit
+    /// non-reference pictures with a known PTS before the requested frame.
+    skip_nonref_preroll: bool,
     index: FrameIndex,
     next_sequential: Option<usize>,
     /// The picture handed out last, with its pts. A conformed variable frame
@@ -263,7 +266,7 @@ impl VideoDecoder {
         // The source says how its frames are read, whoever built the index.
         let mut index = index;
         index.interpret = src.interpret;
-        let input = crate::probe::open_input(&src)?;
+        let mut input = crate::probe::open_input(&src)?;
         let (stream_index, time_base, par) = input
             .streams()
             .iter()
@@ -274,6 +277,12 @@ impl VideoDecoder {
             u32::try_from(par.width).unwrap_or(0),
             u32::try_from(par.height).unwrap_or(0),
         );
+        for stream in input.streams_mut() {
+            if stream.index != stream_index {
+                #[allow(clippy::unnecessary_cast)]
+                stream.set_discard(ffi::AVDISCARD_ALL as i32);
+            }
+        }
         let own = crate::probe::stand_in_size(input.metadata(), coded);
         let turns = crate::probe::quarter_turns(&par);
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
@@ -283,6 +292,18 @@ impl VideoDecoder {
             })
             .and_then(|width| thumbnail::reduced_decoder(&par, time_base, width));
         let reduced = small.is_some();
+        let skip_nonref_preroll = !reduced
+            && par.codec_id == ffi::AV_CODEC_ID_HEVC
+            && matches!(
+                par.field_order,
+                ffi::AV_FIELD_UNKNOWN | ffi::AV_FIELD_PROGRESSIVE
+            )
+            && input
+                .iformat()
+                .name()
+                .to_bytes()
+                .split(|&b| b == b',')
+                .any(|name| name == b"mov");
         let decoder = match small {
             Some(decoder) => decoder,
             None => {
@@ -297,6 +318,7 @@ impl VideoDecoder {
                 input,
                 decoder,
                 stream_index,
+                skip_nonref_preroll,
                 index,
                 next_sequential: Some(0),
                 last: None,
@@ -322,8 +344,7 @@ impl VideoDecoder {
         self.seeks
     }
 
-    /// Let go of the RGBA frame kept only to make the next frame sooner, for
-    /// a decoder that sits idle. Nothing it hands back changes.
+    /// Release scratch pixel buffers while this decoder sits idle.
     pub fn let_go_of_rgba(&mut self) {
         self.scalers.let_go_of_rgba();
     }
@@ -563,7 +584,7 @@ impl VideoDecoder {
         }
 
         loop {
-            let frame = self.next_decoded_frame()?;
+            let frame = self.next_decoded_frame(want_pts)?;
             let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
                 frame.pts
             } else {
@@ -583,7 +604,7 @@ impl VideoDecoder {
         }
     }
 
-    fn next_decoded_frame(&mut self) -> Result<AVFrame, MediaError> {
+    fn next_decoded_frame(&mut self, want_pts: i64) -> Result<AVFrame, MediaError> {
         loop {
             match self.decoder.receive_frame() {
                 Ok(frame) => return Ok(frame),
@@ -595,6 +616,23 @@ impl VideoDecoder {
                 match self.input.read_packet()? {
                     Some(packet) => {
                         if packet.stream_index == self.stream_index {
+                            if self.skip_nonref_preroll {
+                                // send_packet captures skip_frame for this packet, including
+                                // with frame threads. Compare presentation timestamps: a future
+                                // reference can arrive before the B-picture the caller wants.
+                                let skip =
+                                    packet.pts != ffi::AV_NOPTS_VALUE && packet.pts < want_pts;
+                                // SAFETY: this thread owns the codec context. Only the discard
+                                // policy for the next packet is changed.
+                                #[allow(unsafe_code)]
+                                unsafe {
+                                    self.decoder.deref_mut().skip_frame = if skip {
+                                        ffi::AVDISCARD_NONREF
+                                    } else {
+                                        ffi::AVDISCARD_DEFAULT
+                                    };
+                                }
+                            }
                             self.decoder.send_packet(Some(&packet))?;
                             break;
                         }
@@ -1376,6 +1414,47 @@ mod tests {
             dec.seeks() > before_back,
             "a backwards jump has to seek — that is what seeking is for"
         );
+    }
+
+    #[test]
+    fn hevc_seek_preroll_preserves_reordered_pictures() {
+        let Some(bin) = crate::index::tests_support::ffmpeg_bin() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("b-frames.mp4");
+        let encoded = std::process::Command::new(bin)
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=24"])
+            .args(["-frames:v", "96", "-c:v", "libx265", "-x265-params"])
+            .arg("keyint=24:min-keyint=24:scenecut=0:bframes=4:b-adapt=0:open-gop=0:pools=1:log-level=error")
+            .arg(&path)
+            .output()
+            .unwrap();
+        if !encoded.status.success()
+            && String::from_utf8_lossy(&encoded.stderr).contains("Unknown encoder")
+        {
+            return;
+        }
+        assert!(
+            encoded.status.success(),
+            "{}",
+            String::from_utf8_lossy(&encoded.stderr)
+        );
+        let index = build_frame_index(&path).unwrap();
+        let mut reference = VideoDecoder::open_with(&path, index.clone(), false).unwrap();
+        reference.skip_nonref_preroll = false;
+        let expected: Vec<_> = (0..96)
+            .map(|n| frame_hash(&reference.frame_rgba(n, None).unwrap()))
+            .collect();
+        let mut reader = VideoDecoder::open_with(&path, index, false).unwrap();
+        assert!(reader.skip_nonref_preroll);
+        for n in (0..96).rev().chain((0..96).step_by(5)).chain(0..96) {
+            assert_eq!(
+                frame_hash(&reader.frame_rgba(n, None).unwrap()),
+                expected[n],
+                "frame {n}"
+            );
+        }
     }
 
     #[test]
