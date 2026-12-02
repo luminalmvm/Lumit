@@ -95,6 +95,16 @@ class CutTrack {
       clips.any((c) => c.fadeIn.seconds > 0 || c.fadeOut.seconds > 0);
   late final int longestClip =
       clips.fold(0, (n, c) => max(n, (c.endFrame - c.startFrame).toInt()));
+  late final bool hasOverlaps = _overlaps();
+  late final List<bool> throughAt = List.generate(clips.length,
+      (i) => i > 0 && cutThroughEdit(clips[i - 1], clips[i]));
+
+  bool _overlaps() {
+    for (var i = 1; i < clips.length; i++) {
+      if (clips[i].startFrame < _reach[i - 1]) return true;
+    }
+    return false;
+  }
 
   CutTrack._(this.entry, this.id, this.kind, this.clips)
       : _reach = List<int>.filled(clips.length, 0) {

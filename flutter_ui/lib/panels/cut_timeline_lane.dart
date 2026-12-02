@@ -10,6 +10,7 @@
 // testing, through the same pure functions this draws from.
 
 import 'dart:math' show max, min, pi;
+import 'dart:typed_data' show Float32List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -200,6 +201,15 @@ class CutTrackPainter extends CustomPainter {
       _plainBar(canvas, size, held, locked);
     } else {
       final (lo, hi) = track.window(from, to);
+      if (held == null && mark == null && dropOn.value == null &&
+          gain.value == null && !track.sound && soundOnPicture.isEmpty &&
+          (!track.entry.info.switches.audible || track.allSolid ||
+              size.height - 2 * cutClipInset < audioClipHeader * 2) &&
+          track.longestClip * axis.perFrame <= clipEdgeWidth &&
+          !track.hasOverlaps && !track.hasFades) {
+        _paintColourEdges(canvas, size.height, lo, hi, viewLeft);
+        return;
+      }
       // Each visible clip's span with the drag in it, read again by the
       // joins and the fades below; null for a clip crossing to another
       // track, which has left this one.
@@ -219,7 +229,7 @@ class CutTrackPainter extends CustomPainter {
         return a != null &&
             b != null &&
             a.$2 == b.$1 &&
-            cutThroughEdit(track.clips[i], track.clips[i + 1]);
+            track.throughAt[i + 1];
       }
 
       // Copies being laid: the originals stay where they were.
@@ -250,6 +260,7 @@ class CutTrackPainter extends CustomPainter {
           for (var i = lo; i < hi; i++)
             if (held.clips.contains(track.clips[i].id.toString())) i,
       ];
+      late final seamPaint = _seamPaint();
       for (final i in order) {
         final clip = track.clips[i];
         final span = spans[i - lo];
@@ -265,7 +276,12 @@ class CutTrackPainter extends CustomPainter {
         final seamLeft = seam(i - 1);
         _clipBox(canvas, clip, box, held, mark,
             sound: sound, seamLeft: seamLeft, seamRight: seam(i));
-        if (seamLeft) _seam(canvas, box);
+        // A dotted through edit is one painted stripe. Recording each dash
+        // separately used to fill the display list when fitting many cuts.
+        if (seamLeft && box.height > 3) {
+          canvas.drawRect(Rect.fromLTRB(box.left - .5, box.top + 2,
+              box.left + .5, box.bottom - 1), seamPaint);
+        }
       }
       // Where two clips overlap the overlap is the transition, a dissolve
       // on a picture track and a crossfade on a sound track: the join,
@@ -360,6 +376,62 @@ class CutTrackPainter extends CustomPainter {
   /// and one that plays no picture on a picture track.
   bool _isSound(CutTrack on, BridgeClip clip) =>
       on.sound || soundOnPicture.contains(clip.id.toString());
+
+  Paint _seamPaint() {
+    final clear = colours.cross.withValues(alpha: 0);
+    return Paint()
+      ..shader = ui.Gradient.linear(
+          const Offset(0, cutClipInset + 2), const Offset(0, cutClipInset + 6),
+          [colours.cross, colours.cross, clear, clear], const [0, .5, .5, 1],
+          ui.TileMode.repeated);
+  }
+
+  Color _labelOf(BridgeClip clip) => switch (clip.label ?? clip.angle?.label) {
+    final own? => colours.labels[own % colours.labels.length],
+    null => colours.label,
+  };
+
+  /// At this scale an idle picture clip consists entirely of its colour edge.
+  /// Join touching rectangles of the same colour, preserving gaps, selected
+  /// clips and through-edit marks. Audio bands use the ordinary painter.
+  void _paintColourEdges(Canvas canvas, double height, int lo, int hi, double viewLeft) {
+    if (lo == hi) return;
+    canvas.save();
+    canvas.translate(viewLeft, 0);
+    final paint = Paint();
+    final seams = Float32List((hi - lo) * 4);
+    var count = 0;
+    Color? colour;
+    var left = 0.0, right = 0.0;
+    for (var i = lo; i < hi; i++) {
+      final clip = track.clips[i];
+      final x = axis.xOf(clip.startFrame) - viewLeft;
+      final next = selected.isNotEmpty && selected.contains(clip.id.toString())
+          ? colours.picked : _labelOf(clip);
+      if (next != colour || x > right) {
+        if (colour != null) {
+          canvas.drawRect(Rect.fromLTRB(left, cutClipInset, min(x, right),
+              height - cutClipInset), paint..color = colour);
+        }
+        colour = next;
+        left = x;
+      }
+      right = x + clipEdgeWidth;
+      if (i > lo && track.throughAt[i]) {
+        seams[count++] = x;
+        seams[count++] = cutClipInset + 2;
+        seams[count++] = x;
+        seams[count++] = height - cutClipInset - 1;
+      }
+    }
+    canvas.drawRect(Rect.fromLTRB(left, cutClipInset, right, height - cutClipInset),
+        paint..color = colour!);
+    if (count > 0 && height > 2 * cutClipInset + 3) {
+      canvas.drawRawPoints(ui.PointMode.lines,
+          Float32List.sublistView(seams, 0, count), _seamPaint()..strokeWidth = 1);
+    }
+    canvas.restore();
+  }
 
   /// The fades at the ends nothing overlaps, drawn as the Audio timeline
   /// draws a fade: the ramp the clip follows to transparent or to silence,
@@ -607,10 +679,7 @@ class CutTrackPainter extends CustomPainter {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
-    final label = switch (clip.label ?? clip.angle?.label) {
-      final own? => colours.labels[own % colours.labels.length],
-      null => colours.label,
-    };
+    final label = _labelOf(clip);
     // At the minimum hit width the colour edge fills the entire box. There
     // is still room vertically for audio, including a picture clip's band.
     // Preserve the usual feedback while a clip is being manipulated.
@@ -924,20 +993,6 @@ class CutTrackPainter extends CustomPainter {
         canvas.drawRect(
             Rect.fromLTWH(side * x / 16, side * y / 16, square, square), paint);
       }
-    }
-  }
-
-  /// The join at a through edit: a dotted line down the left edge of the box
-  /// after the cut. Between two angles of a multicam clip their colours
-  /// change across it.
-  void _seam(Canvas canvas, Rect box) {
-    final paint = Paint()
-      ..color = colours.cross
-      ..strokeWidth = 1;
-    const dot = 2.0;
-    for (var y = box.top + 2; y < box.bottom - 1; y += dot * 2) {
-      canvas.drawLine(Offset(box.left, y),
-          Offset(box.left, min(y + dot, box.bottom - 1)), paint);
     }
   }
 
