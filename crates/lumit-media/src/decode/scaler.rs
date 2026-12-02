@@ -34,6 +34,7 @@ pub(super) struct Scalers {
     /// Let go of while the decoder sits idle, so only decoders in use hold one.
     out: Option<AVFrame>,
     repack: Option<(Shape, ffi::AVPixelFormat, SwsContext)>,
+    repack_frames: Vec<AVFrame>,
 }
 
 impl Scalers {
@@ -100,14 +101,13 @@ impl Scalers {
         done(copy_tight_rows(data, stride, row_bytes, height_usize)?)
     }
 
-    /// Let go of the scaled frame, made again when next wanted. The contexts
-    /// are small and stay.
+    /// Release scratch pixel buffers. The small conversion contexts stay.
     pub(super) fn let_go_of_rgba(&mut self) {
         self.out = None;
+        self.repack_frames.clear();
     }
 
-    /// `src` in the planar `format` with no value changed. The frame is not
-    /// kept, as it is held on as the decoder's last picture.
+    /// Repack the source into the requested planar format, preserving its samples.
     pub(super) fn repack(
         &mut self,
         src: &AVFrame,
@@ -116,18 +116,31 @@ impl Scalers {
         let shape = Shape::of(src, src.width, src.height);
         let kept = match self.repack.take() {
             Some(kept) if (kept.0, kept.1) == (shape, format) => kept,
-            _ => (shape, format, repack_context(src, format)?),
+            _ => {
+                self.repack_frames.clear();
+                (shape, format, repack_context(src, format)?)
+            }
         };
         let (_, _, sws) = self.repack.insert(kept);
-        let mut out = AVFrame::new();
-        out.set_width(src.width);
-        out.set_height(src.height);
-        out.set_format(format);
-        out.alloc_buffer()
-            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-        sws.scale_frame(src, 0, src.height, &mut out)?;
-        // SAFETY: both frames are valid and ours; this copies plain fields and
-        // side data, never the planes.
+        // The last decoded picture can still be held by the caller. Reuse
+        // only planes with no other references, keeping at most two sets.
+        let free = self
+            .repack_frames
+            .iter()
+            .position(|f| f.is_writable().unwrap_or(false));
+        let mut planes = match free {
+            Some(i) => self.repack_frames.swap_remove(i),
+            None => scaled_frame(src.width, src.height, format)?,
+        };
+        sws.scale_frame(src, 0, src.height, &mut planes)?;
+        let mut out = planes.clone();
+        if self.repack_frames.len() == 2 {
+            self.repack_frames.remove(0);
+        }
+        self.repack_frames.push(planes);
+        // Copy metadata onto the returned frame alone. Reusable planes carry
+        // no previous picture's side data into this one.
+        // SAFETY: both frames are valid and ours; no pixel buffer is changed.
         #[allow(unsafe_code)]
         unsafe {
             ffi::av_frame_copy_props(out.as_mut_ptr(), src.as_ptr());
