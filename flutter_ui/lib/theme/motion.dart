@@ -149,6 +149,8 @@ class Motion {
 
   final MotionSpec makeWay;
 
+  final MotionSpec makeRoom;
+
   final MotionSpec lift;
 
   final MotionSpec settle;
@@ -215,6 +217,7 @@ class Motion {
     required this.modalScale,
     required this.scrim,
     required this.makeWay,
+    required this.makeRoom,
     required this.lift,
     required this.settle,
     required this.dropZone,
@@ -289,6 +292,7 @@ class Motion {
         modalScale: 1,
         scrim: MotionSpec.still,
         makeWay: MotionSpec.still,
+        makeRoom: MotionSpec.still,
         lift: MotionSpec.still,
         settle: MotionSpec.still,
         dropZone: MotionSpec.still,
@@ -346,6 +350,7 @@ class Motion {
       // Nothing is carried at this level (see [carries]), so there is nothing
       // to make way for and nothing to land.
       makeWay: MotionSpec.still,
+      makeRoom: snap,
       lift: MotionSpec.still,
       settle: MotionSpec.still,
       dropZone: snap,
@@ -397,6 +402,7 @@ class Motion {
     modalScale: 0.985,
     scrim: MotionSpec(_ms150, Curves.easeOut),
     makeWay: MotionSpec(_ms130, _out),
+    makeRoom: MotionSpec(_ms130, _out),
     lift: MotionSpec(_ms90, Curves.easeOut),
     settle: MotionSpec(_ms150, _land),
     dropZone: MotionSpec(_ms100, _out),
@@ -447,6 +453,7 @@ class Motion {
     modalScale: 0.96,
     scrim: MotionSpec(_ms150, Curves.easeOut),
     makeWay: MotionSpec(_ms150, _out),
+    makeRoom: MotionSpec(_ms180, _land),
     lift: MotionSpec(_ms110, Curves.easeOut),
     settle: MotionSpec(_ms150, _landSoft),
     dropZone: MotionSpec(_ms130, _out),

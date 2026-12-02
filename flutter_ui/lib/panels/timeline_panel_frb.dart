@@ -1321,11 +1321,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// reads as one cell rather than six ruled rows.
   List<(double, double)> _selectedSpans(List<LayerRow> rows) {
     final picked = _rowSelection.value.layers;
+    final shifts = _layerDrag.seams.value;
     final out = <(double, double)>[];
     var y = 0.0;
-    for (final row in rows) {
+    for (final (i, row) in rows.indexed) {
       if (picked.contains('${row.entry.layer.internallayerId}')) {
-        out.add((y, y + row.rowHeight));
+        final top = y + (shifts[i] ?? 0);
+        out.add((top, top + row.rowHeight));
       }
       y += row.height;
     }
@@ -4469,6 +4471,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// where the gesture is wired up.
   int _dropIndex(LumitUiState ui, List<BridgeLayerEntry> layers,
       List<double> heights, Offset global, DensityTokens density) {
+    final slot = _dropSlot(heights, global, density);
+    if (slot >= layers.length) return ui.model.layers.length;
+    final id = layers[slot].layer.internallayerId;
+    final at = ui.model.layers.indexWhere((e) => e.layer.internallayerId == id);
+    return at < 0 ? 0 : at;
+  }
+
+  int _dropSlot(List<double> heights, Offset global, DensityTokens density) {
     final box = _dropArea.currentContext?.findRenderObject();
     if (box is! RenderBox) return 0;
     // Everything above the stack: the navigator strip and its hairline (T5),
@@ -4479,11 +4489,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         density.navigatorBand -
         density.ruler +
         (_vLane.hasClients ? _vLane.offset : 0);
-    final slot = layerDropSlot(heights, y);
-    if (slot >= layers.length) return ui.model.layers.length;
-    final id = layers[slot].layer.internallayerId;
-    final at = ui.model.layers.indexWhere((e) => e.layer.internallayerId == id);
-    return at < 0 ? 0 : at;
+    return layerDropSlot(heights, y);
   }
 
   String? _replacing;
@@ -4554,31 +4560,42 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     );
   }
 
-  Widget _dropGhost(LumitTheme t, _DropLanding landing) {
+  Widget _dropGhost(
+      LumitTheme t, _DropLanding landing, List<double> heights) {
     final axis = TimelineAxis(
         frames: _laneFrames, width: _laneViewport * _zoom, inset: _axisPad);
     final length = min(landing.length, _laneFrames - landing.frame);
     final caught = landing.caught;
     return Stack(
       children: [
-        Positioned(
-          key: const ValueKey<String>('tl-drop-landing'),
-          left: axis.xOf(landing.frame.toDouble()),
-          top: landing.top + 1,
-          width: max(2.0, length * axis.perFrame),
-          height: max(2.0, t.density.laneRow - 2),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            alignment: Alignment.centerLeft,
-            decoration: BoxDecoration(
-              color: t.m.drop.withValues(alpha: 0.16),
-              border: Border.all(color: t.m.drop, width: 1.5),
-              borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
+        Positioned.fill(
+          child: ClipRect(
+            clipper: LayerGapClip(_layerDrag, heights, _vLane),
+            child: Stack(
+              children: [
+                Positioned(
+                  key: const ValueKey<String>('tl-drop-landing'),
+                  left: axis.xOf(landing.frame.toDouble()),
+                  top: landing.top + 1,
+                  width: max(2.0, length * axis.perFrame),
+                  height: max(2.0, t.density.laneRow - 2),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      color: t.m.drop.withValues(alpha: 0.16),
+                      border: Border.all(color: t.m.drop, width: 1.5),
+                      borderRadius:
+                          BorderRadius.circular(t.m.timeline.barRadius),
+                    ),
+                    child: Text(landing.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.small.copyWith(color: t.textPrimary)),
+                  ),
+                ),
+              ],
             ),
-            child: Text(landing.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.small.copyWith(color: t.textPrimary)),
           ),
         ),
         if (caught != null)
@@ -4977,8 +4994,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   ? null
                   : _dropLandingOf(ui, details.data, details.offset,
                       blockHeights, dropSnap, t.density);
+              _layerDrag.room(id != null
+                  ? null
+                  : (
+                      slot:
+                          _dropSlot(blockHeights, details.offset, t.density),
+                      height: t.density.laneRow,
+                    ));
             },
             onLeave: (_) {
+              _layerDrag.room(null);
               _dropLanding.value = null;
               _dropSnap = null;
               _dropCompFrames = null;
@@ -4988,6 +5013,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             },
             onAcceptWithDetails: (details) {
               _replacing = null;
+              _layerDrag.room(null, taken: true);
               final frame = _dropLandingOf(ui, details.data, details.offset,
                           blockHeights, dropSnap, t.density)
                       ?.frame ??
@@ -5530,6 +5556,20 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   ),
                 ),
               ),
+              Positioned(
+                top: t.density.navigatorBand + t.density.ruler,
+                left: 0,
+                right: scrollGutterWidth,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: LayerGapSlot(
+                    drag: _layerDrag,
+                    heights: blockHeights,
+                    scroll: _vOutline,
+                    child: const DropSlot(),
+                  ),
+                ),
+              ),
               // The gutter's thumb, which only shows in graph view, where the
               // two halves scroll apart. Over the seams, which cross the
               // gutter and would otherwise rule lines through it.
@@ -5550,7 +5590,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 bottom: 0,
                 child: IgnorePointer(
                   child: AnimatedBuilder(
-                    animation: Listenable.merge([_vOutline, _rowSelection]),
+                    animation: Listenable.merge(
+                        [_vOutline, _rowSelection, _layerDrag.seams]),
                     builder: (context, _) => CustomPaint(
                       key: const ValueKey('tl-gutter-fill'),
                       painter: _GutterFillPainter(
@@ -6097,7 +6138,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                             valueListenable: _dropLanding,
                             builder: (context, landing, _) => landing == null
                                 ? const SizedBox.shrink()
-                                : _dropGhost(t, landing),
+                                : _dropGhost(t, landing, blockHeights),
                           ),
                         ),
                       ),

@@ -11,12 +11,14 @@
 //
 // Split out of timeline_metrics_frb.dart, which re-exports it.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'timeline_metrics_frb.dart' show positionOf;
 
 /// A layer drag in flight: the index lifted, and the index it would land on.
 ///
@@ -264,6 +266,30 @@ class LayerDragState extends ValueNotifier<LayerDrag?> {
   bool get carries => _carries;
   bool _carries = true;
 
+  final ValueNotifier<LayerGap?> gap = ValueNotifier<LayerGap?>(null);
+
+  bool get gapTaken => _gapTaken;
+  bool _gapTaken = false;
+
+  void room(LayerGap? to, {bool taken = false}) {
+    _gapTaken = taken;
+    gap.value = to;
+  }
+
+  (double, double)? gapSpan(List<double> heights) {
+    final at = gap.value;
+    if (at == null) return null;
+    var top = 0.0;
+    for (var i = 0; i < at.slot && i < heights.length; i++) {
+      top += heights[i];
+    }
+    final shifts = seams.value;
+    return (
+      top + (shifts[at.slot - 1] ?? 0),
+      top + (at.slot < heights.length ? shifts[at.slot] ?? 0 : at.height),
+    );
+  }
+
   bool _disposed = false;
 
   /// Take the band away, for a block that is leaving the tree while it holds
@@ -337,8 +363,76 @@ class LayerDragState extends ValueNotifier<LayerDrag?> {
     band.dispose();
     seams.dispose();
     mark.dispose();
+    gap.dispose();
     super.dispose();
   }
+}
+
+typedef LayerGap = ({int slot, double height});
+
+class LayerGapClip extends CustomClipper<Rect> {
+  final LayerDragState drag;
+  final List<double> heights;
+  final ScrollController scroll;
+
+  LayerGapClip(this.drag, this.heights, this.scroll)
+      : super(reclip: Listenable.merge([drag.gap, drag.seams, scroll]));
+
+  @override
+  Rect getClip(Size size) {
+    final open = drag.gapSpan(heights);
+    if (open == null) return Rect.zero;
+    final scrolled = positionOf(scroll)?.pixels ?? 0;
+    return Rect.fromLTRB(
+        0, open.$1 - scrolled, size.width, open.$2 - scrolled);
+  }
+
+  @override
+  bool shouldReclip(LayerGapClip old) =>
+      old.drag != drag ||
+      old.scroll != scroll ||
+      !listEquals(old.heights, heights);
+}
+
+class LayerGapSlot extends StatelessWidget {
+  final LayerDragState drag;
+  final List<double> heights;
+  final ScrollController scroll;
+  final Widget child;
+
+  const LayerGapSlot({
+    super.key,
+    required this.drag,
+    required this.heights,
+    required this.scroll,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+        clipper: LayerGapClip(drag, heights, scroll),
+        child: AnimatedBuilder(
+          animation: Listenable.merge([drag.gap, scroll]),
+          child: child,
+          builder: (context, child) {
+            final gap = drag.gap.value;
+            if (gap == null) return const SizedBox.expand();
+            var top = -(positionOf(scroll)?.pixels ?? 0);
+            for (var i = 0; i < gap.slot && i < heights.length; i++) {
+              top += heights[i];
+            }
+            return Stack(children: [
+              Positioned(
+                top: top,
+                left: 0,
+                right: 0,
+                height: gap.height,
+                child: child!,
+              ),
+            ]);
+          },
+        ),
+      );
 }
 
 /// How much smaller than its slot a lifted block is drawn, on each side, in
@@ -393,6 +487,8 @@ class _Eased {
   Curve _curve = Curves.linear;
 
   double value = 0;
+
+  double get aim => _to;
 
   void jump(double to) {
     _controller?.stop();
@@ -534,6 +630,9 @@ class _LayerDragSlideState extends State<LayerDragSlide>
   void initState() {
     super.initState();
     widget.drag.addListener(_dragChanged);
+    widget.drag.gap.addListener(_gapChanged);
+    final gap = widget.drag.gap.value;
+    if (gap != null && widget.index >= gap.slot) _shift.jump(gap.height);
     // A block scrolled into view while a drag is already in flight stands
     // where the drag has put it, without travelling there.
     final drag = widget.drag.value;
@@ -558,9 +657,11 @@ class _LayerDragSlideState extends State<LayerDragSlide>
     super.didUpdateWidget(old);
     if (old.drag == widget.drag) return;
     old.drag.removeListener(_dragChanged);
+    old.drag.gap.removeListener(_gapChanged);
     if (_inHand) old.drag.carried.removeListener(_carried);
     _inHand = false;
     widget.drag.addListener(_dragChanged);
+    widget.drag.gap.addListener(_gapChanged);
     _shift.jump(0);
     _lift.jump(0);
   }
@@ -568,6 +669,7 @@ class _LayerDragSlideState extends State<LayerDragSlide>
   @override
   void dispose() {
     widget.drag.removeListener(_dragChanged);
+    widget.drag.gap.removeListener(_gapChanged);
     if (_inHand) widget.drag.carried.removeListener(_carried);
     if (_bandIsMine) {
       // After the frame: a notifier may not fire while the tree is being
@@ -592,6 +694,21 @@ class _LayerDragSlideState extends State<LayerDragSlide>
 
   void _carried() {
     _shift.jump(widget.drag.carried.value);
+    _repaint();
+  }
+
+  void _gapChanged() {
+    final motion = _motion;
+    if (motion == null) return;
+    final gap = widget.drag.gap.value;
+    final to = gap != null && widget.index >= gap.slot ? gap.height : 0.0;
+    if (widget.drag.gapTaken) {
+      _shift.jump(to);
+    } else if (to == _shift.aim) {
+      return;
+    } else {
+      _shift.go(to, motion.makeRoom);
+    }
     _repaint();
   }
 

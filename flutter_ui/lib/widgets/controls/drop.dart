@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
+import '../dashed_outline.dart';
 import 'base.dart';
 import 'motion.dart';
 
@@ -244,6 +245,28 @@ class _PuffPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PuffPainter old) => old.t != t || old.colour != colour;
+}
+
+class DropSlot extends StatelessWidget {
+  const DropSlot({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+      child: DashedOutline(
+        colour: t.m.inkAt(0.4),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: t.m.sunk,
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
+          ),
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
 }
 
 class DropZone extends StatefulWidget {
