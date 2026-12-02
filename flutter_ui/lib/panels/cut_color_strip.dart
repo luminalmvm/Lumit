@@ -297,6 +297,13 @@ class _View {
   _View(this.clip, this.direct, this.angle, this.sources);
 
   Iterable<_Section> sections(double from, double to, double width) sync* {
+    if (direct case final file? when !clip.retimed) {
+      if (to > from) {
+        final origin = rationalSeconds(clip.sourceIn);
+        yield _Section(file, from, to, (t) => origin + t, true);
+      }
+      return;
+    }
     final stops = [
       from,
       ..._turns(clip).where((t) => t > from && t < to),
@@ -675,12 +682,13 @@ class CutColorStrips {
     final id = clip.id.toString();
     CutFrameColors? direct;
     _Angle? angle;
-    final sources = <String, CutFrameColors>{};
+    var sources = const <String, CutFrameColors>{};
     FootageReference footage(BridgeClip c) => FootageReference(
         internalproject: layer.internalprojectId, internalid: c.source);
     if (!clip.sourceIsComp) {
       direct = _source(footage(clip), mediaRevision);
     } else if (clip.angle case final picked? when !picked.sound) {
+      sources = {};
       final row = LayerReference(
           internalprojectId: layer.internalprojectId,
           internalcompId: clip.source,
@@ -710,7 +718,11 @@ class CutColorStrips {
     } else {
       return;
     }
-    final view = _View(clip, direct, angle, sources);
+    final old = _views[id];
+    final view = angle == null && old != null &&
+            identical(old.clip, clip) && old.direct == direct
+        ? old
+        : _View(clip, direct, angle, sources);
     _views[id] = view;
     _visible.add(id);
     void warm(CutFrameColors src, BridgeClip placement) {
@@ -720,7 +732,15 @@ class CutColorStrips {
       _warm.add((source: src, first: math.min(a, b), last: math.max(a, b)));
     }
 
-    if (direct != null) warm(direct, clip);
+    if (direct != null) {
+      warm(direct, clip);
+      if (!clip.retimed) {
+        final origin = rationalSeconds(clip.sourceIn);
+        _spans.add((source: direct, first: direct.frame(origin + from) ~/ _frames,
+            last: direct.frame(origin + to) ~/ _frames));
+        return;
+      }
+    }
     if (angle != null) {
       for (final part in angle.parts) {
         final src = sources[part.clip.source.toString()];
