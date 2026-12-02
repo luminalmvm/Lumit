@@ -365,14 +365,23 @@ class WaveInks {
   factory WaveInks.of(LumitTheme t, {required bool solid}) {
     final accent = t.accent;
     if (solid) return WaveInks(List.filled(5, accent), accent, accent, accent);
-    Color label(int i) => t.labelColour(i);
     return WaveInks(
-      [accent, label(1), label(3), label(11), label(2)],
-      label(7),
-      label(3),
+      [accent, brandKeyJade, brandKeyBlueLight, _turn(accent, 28, 0.1), brandKeyBlue],
+      brandKeyLime,
+      brandKeyBlue,
       brandWordmarkPaper,
     );
   }
+
+}
+
+Color _turn(Color c, double hue, [double light = 0]) {
+  final hsl = HSLColor.fromColor(c);
+  return hsl
+      .withHue((hsl.hue + hue) % 360)
+      .withSaturation(math.min(1.0, hsl.saturation * 1.2))
+      .withLightness((hsl.lightness + light).clamp(0.0, 1.0))
+      .toColor();
 }
 
 class DropWave {
