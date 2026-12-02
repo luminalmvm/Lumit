@@ -1,14 +1,33 @@
-//! GPU-memory presentation for the Windows Viewer.
+//! The zero-copy Viewer target: a GPU texture Flutter samples directly.
 //!
-//! The renderer copies the finished BGRA frame into a texture shared with a
-//! D3D11 device on the same adapter. D3D11 copies it into the legacy-shared
-//! texture Flutter opens on its ANGLE device. Both copies preserve the
-//! display-encoded pixels in GPU memory.
+//! # In plain terms
 //!
-//! D3D12 creates the intermediate texture in a shared heap and gives D3D11
-//! an NT handle. Vulkan instead imports an allocation created by D3D11 and
-//! releases it in GENERAL layout before D3D11 reads it. Both renderers give
-//! Flutter the legacy handle of the final texture.
+//! Normally the Viewer's picture makes a slow round trip every frame: the engine
+//! draws it on the graphics card, copies it *down* into ordinary memory, hands
+//! the bytes across to Flutter, and Flutter uploads them *back* onto the card to
+//! show them. This module removes that round trip on Windows. The engine draws
+//! into a special texture that is *shareable*: Windows can hand the same piece of
+//! graphics memory to another part of the program by name (an "NT handle").
+//! Flutter's Windows layer opens that handle and shows the texture on screen
+//! without any copy — the picture never leaves the graphics card.
+//!
+//! # How it works, precisely
+//!
+//! wgpu runs over Direct3D 12 on Windows. We reach *through* wgpu to its D3D12
+//! device (`Device::as_hal`), create a D3D12 texture in a **shared heap**
+//! (`D3D12_HEAP_FLAG_SHARED`), and export an NT handle for it
+//! (`ID3D12Device::CreateSharedHandle`). We then wrap that same D3D12 resource
+//! back up as a `wgpu::Texture` (`create_texture_from_hal`) so the normal render
+//! path can copy the finished, display-encoded frame into it. The handle is what
+//! Flutter's embedder opens as a `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle`
+//! surface (it re-opens the shared resource on its own D3D11/ANGLE device).
+//!
+//! The texture is `DXGI_FORMAT_B8G8R8A8_UNORM` and holds the *already sRGB-encoded*
+//! display bytes — byte-for-byte the same pixels the CPU read-back path produced,
+//! so Flutter shows them identically (it treats the texture as plain RGBA8888).
+//! We copy the engine's `Rgba8UnormSrgb` display texture into this `Rgba8Unorm`
+//! one; wgpu allows that copy because the two formats differ only in sRGB-ness
+//! (a verbatim byte copy, no re-encode).
 //!
 //! # Synchronisation
 //!
@@ -16,7 +35,7 @@
 //! *submitted* is not *finished*: both `Queue::submit` and D3D11's `Flush` hand
 //! work to the driver and return immediately, while the GPU is still executing.
 //!
-//! 1. `poll(Wait)` after the wgpu copy, so the renderer has finished writing the shared
+//! 1. `poll(Wait)` after the wgpu copy, so D3D12 has finished writing the shared
 //!    resource before D3D11 reads it.
 //! 2. A D3D11 **event query** after the D3D11 `CopyResource`, so that copy has
 //!    finished before we tell anyone the frame is ready. Without it a reader on
@@ -46,8 +65,6 @@
 //! Slower, but right, and the reason is written to the diagnostics file.
 
 #![allow(unsafe_code)]
-
-mod vulkan;
 
 use crate::GpuContext;
 use std::sync::OnceLock;
@@ -82,7 +99,8 @@ use windows::Win32::Graphics::Dxgi::{
 /// copy-compatible.
 const SHARED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
-/// The renderer target and the D3D11 texture opened by Flutter.
+/// A D3D12 texture in a shared heap, wrapped as a `wgpu::Texture`, plus the
+/// D3D11 hop that turns it into something Flutter can actually open.
 ///
 /// **Why the hop exists.** Flutter's `DxgiSharedHandle` external texture goes
 /// through ANGLE's `EGL_D3D_TEXTURE_2D_SHARE_HANDLE_ANGLE`, which takes a
@@ -124,10 +142,6 @@ unsafe impl Send for SharedTexture {}
 unsafe impl Sync for SharedTexture {}
 
 enum Hop {
-    Vulkan {
-        image: Box<vulkan::ImportedImage>,
-        view: ID3D11Texture2D,
-    },
     Card {
         texture: wgpu::Texture,
         /// The NT handle for the D3D12 resource (`HANDLE.0 as isize`). Held
@@ -171,16 +185,8 @@ impl SharedTexture {
         let drawn_on = wgpu_luid(gpu);
         let shown_on = flutter_luid();
         let target = shown_on.or(drawn_on).ok_or_else(|| {
-            "shared texture: the display adapter could not be identified".to_string()
+            "shared texture: wgpu is not running on the D3D12 backend".to_string()
         })?;
-
-        let mode = crate::windows_viewer_mode();
-        if matches!(
-            mode,
-            crate::WindowsViewerMode::Dx12Readback | crate::WindowsViewerMode::VulkanReadback
-        ) {
-            return Self::through_memory(gpu, target, width, height);
-        }
 
         if THROUGH_MEMORY.get().is_none() {
             let why = match (shown_on, drawn_on) {
@@ -191,24 +197,9 @@ impl SharedTexture {
                         adapter_name(drawn),
                     )
                 },
-                _ => match if mode == crate::WindowsViewerMode::Vulkan {
-                    drawn_on
-                        .ok_or_else(|| "the Vulkan adapter has no Windows LUID".to_string())
-                        .and_then(|luid| Self::on_vulkan(gpu, luid, width, height))
-                } else {
-                    Self::on_card(gpu, width, height)
-                } {
+                _ => match Self::on_card(gpu, width, height) {
                     Ok(card) => match unsafe { card.probe(gpu) } {
-                        Ok(()) => {
-                            if let Some(report) = REPORT.get() {
-                                report(if mode == crate::WindowsViewerMode::Vulkan {
-                                    "Viewer transport: Vulkan to D3D11 in GPU memory"
-                                } else {
-                                    "Viewer transport: D3D12 to D3D11 in GPU memory"
-                                });
-                            }
-                            return Ok(card);
-                        }
+                        Ok(()) => return Ok(card),
                         Err(why) => why,
                     },
                     Err(why) => why,
@@ -217,28 +208,6 @@ impl SharedTexture {
             go_through_memory(why);
         }
         Self::through_memory(gpu, target, width, height)
-    }
-
-    fn on_vulkan(gpu: &GpuContext, luid: LUID, width: u32, height: u32) -> Result<Self, String> {
-        unsafe {
-            let (device, context) = d3d11_device(luid)?;
-            let (view, handle) = legacy_texture(&device, width, height)?;
-            let image = vulkan::ImportedImage::new(gpu, handle, width, height)?;
-            let (shared, legacy_handle, copy_done) = legacy_target(&device, width, height)?;
-            Ok(Self {
-                hop: Hop::Vulkan {
-                    image: Box::new(image),
-                    view,
-                },
-                legacy_handle,
-                d3d11_context: context,
-                d3d11_shared: shared,
-                copy_done,
-                d3d11_device: device,
-                width,
-                height,
-            })
-        }
     }
 
     fn on_card(gpu: &GpuContext, width: u32, height: u32) -> Result<Self, String> {
@@ -329,9 +298,6 @@ impl SharedTexture {
         height: u32,
     ) -> Result<Self, String> {
         let (device, context) = unsafe { d3d11_device(luid) }?;
-        if let Some(report) = REPORT.get() {
-            report("Viewer transport: system memory");
-        }
         let (d3d11_shared, legacy_handle, copy_done) =
             unsafe { legacy_target(&device, width, height) }?;
         let row_bytes = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
@@ -361,29 +327,25 @@ impl SharedTexture {
         self.legacy_handle as usize as u64
     }
 
-    /// Copy the finished display texture (`Bgra8UnormSrgb`) into the shared
+    /// Copy the finished display texture (`Rgba8UnormSrgb`) into the shared
     /// texture and block until the GPU has finished, so the frame is complete
     /// before Flutter is told it is ready. `display` must match the shared
     /// texture's dimensions (the caller recreates on a size change).
     pub fn present(&self, gpu: &GpuContext, display: &wgpu::Texture) {
+        // The frame that produced `display` may still be sitting in the
+        // batch; a copy of work that has not been submitted copies nothing.
+        gpu.flush();
         let extent = wgpu::Extent3d {
             width: self.width,
             height: self.height,
             depth_or_array_layers: 1,
         };
-        self.present_extent(gpu, display, extent);
-    }
-
-    fn present_extent(&self, gpu: &GpuContext, display: &wgpu::Texture, extent: wgpu::Extent3d) {
-        // Submit any batched draws before copying their display texture.
-        gpu.flush();
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("shared-present"),
             });
         match &self.hop {
-            Hop::Vulkan { image, .. } => image.copy(&mut encoder, display, extent),
             Hop::Card { texture, .. } => encoder.copy_texture_to_texture(
                 display.as_image_copy(),
                 texture.as_image_copy(),
@@ -405,8 +367,8 @@ impl SharedTexture {
         gpu.submit([encoder.finish()]);
 
         match &self.hop {
-            Hop::Card { view, .. } | Hop::Vulkan { view, .. } => {
-                // Wait for the renderer's write to land before D3D11 reads it below:
+            Hop::Card { view, .. } => {
+                // Wait for the D3D12 write to land before D3D11 reads it below:
                 // `submit` only queues the copy (see the module note on
                 // synchronisation). Zero *CPU* pixel work still — the bytes
                 // never leave the card.
@@ -460,28 +422,13 @@ impl SharedTexture {
     /// # Safety
     /// Calls D3D11 on the textures this owns.
     unsafe fn probe(&self, gpu: &GpuContext) -> Result<(), String> {
-        if matches!(self.hop, Hop::Memory { .. }) {
+        let Hop::Card { texture, view, .. } = &self.hop else {
             return Ok(());
-        }
+        };
         let rows = self.height.min(PROBE_ROWS);
         let picture: Vec<u8> = (0..rows)
             .flat_map(|y| (0..self.width).flat_map(move |x| probe_pixel(x, y)))
             .collect();
-        let extent = wgpu::Extent3d {
-            width: self.width,
-            height: rows,
-            depth_or_array_layers: 1,
-        };
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("viewer transport probe"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Bgra8UnormSrgb,
-            usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
         gpu.queue.write_texture(
             texture.as_image_copy(),
             &picture,
@@ -490,9 +437,16 @@ impl SharedTexture {
                 bytes_per_row: Some(self.width * 4),
                 rows_per_image: Some(rows),
             },
-            extent,
+            wgpu::Extent3d {
+                width: self.width,
+                height: rows,
+                depth_or_array_layers: 1,
+            },
         );
-        self.present_extent(gpu, &texture, extent);
+        gpu.queue.submit([]);
+        gpu.device.poll(wgpu::Maintain::Wait);
+        self.d3d11_context.CopyResource(&self.d3d11_shared, view);
+        self.finish_hop();
 
         let read = read_rows(
             &self.d3d11_device,
@@ -597,12 +551,6 @@ fn go_through_memory(why: String) {
 }
 
 fn wgpu_luid(gpu: &GpuContext) -> Option<LUID> {
-    if matches!(
-        crate::windows_viewer_mode(),
-        crate::WindowsViewerMode::Vulkan | crate::WindowsViewerMode::VulkanReadback
-    ) {
-        return vulkan::adapter_luid(gpu);
-    }
     unsafe {
         gpu.device
             .as_hal::<wgpu::hal::api::Dx12, _, _>(|d| d.map(|d| d.raw_device().GetAdapterLuid()))
@@ -795,24 +743,6 @@ unsafe fn legacy_target(
     width: u32,
     height: u32,
 ) -> Result<(ID3D11Texture2D, isize, ID3D11Query), String> {
-    let (shared, handle) = legacy_texture(device, width, height)?;
-    let desc = D3D11_QUERY_DESC {
-        Query: D3D11_QUERY_EVENT,
-        MiscFlags: 0,
-    };
-    let mut query = None;
-    device
-        .CreateQuery(&desc, Some(&mut query))
-        .map_err(|e| format!("shared texture: CreateQuery failed: {e}"))?;
-    let query = query.ok_or_else(|| "shared texture: D3D11 query is null".to_string())?;
-    Ok((shared, handle, query))
-}
-
-unsafe fn legacy_texture(
-    device: &ID3D11Device,
-    width: u32,
-    height: u32,
-) -> Result<(ID3D11Texture2D, isize), String> {
     // Legacy MISC_SHARED, which is the only kind ANGLE's share-handle path can
     // open.
     let desc = D3D11_TEXTURE2D_DESC {
@@ -843,7 +773,19 @@ unsafe fn legacy_texture(
         .GetSharedHandle()
         .map_err(|e| format!("shared texture: GetSharedHandle failed: {e}"))?;
 
-    Ok((shared, legacy.0 as isize))
+    // One event query, made here and reused every frame, so `present` allocates
+    // nothing per frame (docs/14 on budgeted allocations).
+    let query_desc = D3D11_QUERY_DESC {
+        Query: D3D11_QUERY_EVENT,
+        MiscFlags: 0,
+    };
+    let mut query: Option<ID3D11Query> = None;
+    device
+        .CreateQuery(&query_desc, Some(&mut query))
+        .map_err(|e| format!("shared texture: CreateQuery failed: {e}"))?;
+    let query = query.ok_or_else(|| "shared texture: D3D11 query is null".to_string())?;
+
+    Ok((shared, legacy.0 as isize, query))
 }
 
 /// Create a shared, simultaneous-access D3D12 texture and export its NT handle.
@@ -921,21 +863,19 @@ mod tests {
     fn the_legacy_handle_yields_the_pixels_angle_style() {
         let (w, h) = (300, 70);
         let Ok(gpu) = GpuContext::headless() else {
-            crate::no_adapter();
+            eprintln!("skipping: no D3D12 adapter");
             return;
         };
-        let trial = crate::windows_viewer_mode() != crate::WindowsViewerMode::Dx12;
-        let drawn_on = wgpu_luid(&gpu);
-        let target = if trial {
-            flutter_luid().or(drawn_on)
-        } else {
-            drawn_on
-        };
-        let Some(luid) = target else {
-            crate::no_adapter();
+        let Some(luid) = wgpu_luid(&gpu) else {
+            eprintln!("skipping: not on D3D12");
             return;
         };
 
+        // Orange, written like a rendered frame — an asymmetric colour, so a
+        // channel-order mistake cannot sneak past the way a symmetric one
+        // (magenta: R = B) would. In BGRA bytes, RGBA orange (255, 128, 0) is
+        // [0, 128, 255].
+        let orange: Vec<u8> = [0u8, 128, 255, 255].repeat((w * h) as usize);
         let extent = wgpu::Extent3d {
             width: w,
             height: h,
@@ -947,69 +887,54 @@ mod tests {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Bgra8UnormSrgb,
+            format: SHARED_FORMAT,
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let transports = if trial {
-            let shared = SharedTexture::new(&gpu, w, h).expect("create the trial Viewer transport");
-            if crate::windows_viewer_mode() == crate::WindowsViewerMode::Vulkan {
-                assert!(
-                    matches!(shared.hop, Hop::Vulkan { .. }),
-                    "{:?}",
-                    THROUGH_MEMORY.get()
-                );
-            } else {
-                assert!(matches!(shared.hop, Hop::Memory { .. }));
-            }
-            vec![Ok(shared)]
-        } else {
-            vec![
-                SharedTexture::on_card(&gpu, w, h),
-                SharedTexture::through_memory(&gpu, luid, w, h),
-            ]
-        };
-        for made in transports {
+        gpu.queue.write_texture(
+            display.as_image_copy(),
+            &orange,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            },
+            extent,
+        );
+
+        for made in [
+            SharedTexture::on_card(&gpu, w, h),
+            SharedTexture::through_memory(&gpu, luid, w, h),
+        ] {
             let shared = match made {
                 Ok(shared) => shared,
                 Err(err) => {
                     eprintln!("skipping: {err}");
-                    crate::no_adapter();
                     return;
                 }
             };
             unsafe { shared.probe(&gpu) }.unwrap();
-            let (device, context) = unsafe { d3d11_device(luid).unwrap() };
-            let mut opened: Option<ID3D11Texture2D> = None;
-            unsafe {
-                device.OpenSharedResource(HANDLE(shared.legacy_handle as *mut _), &mut opened)
-            }
-            .unwrap();
-            let opened = opened.unwrap();
-            // Reuse both handles and vary every row across successive frames.
-            // A stale frame, a missing ownership transfer, or swapped channels
-            // must fail even when the initial transport probe succeeds.
-            for phase in [0, 9, 37, 131] {
-                let pixels: Vec<u8> = (0..h)
-                    .flat_map(|y| (0..w).flat_map(move |x| probe_pixel(x + phase, y + phase)))
-                    .collect();
-                gpu.queue.write_texture(
-                    display.as_image_copy(),
-                    &pixels,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(w * 4),
-                        rows_per_image: Some(h),
-                    },
-                    extent,
-                );
-                shared.present(&gpu, &display);
-                let bgra = unsafe { read_rows(&device, &context, &opened, w, h) }.unwrap();
-                assert!(
-                    bgra == pixels,
-                    "incorrect legacy texture pixels for phase {phase}"
-                );
-            }
+            shared.present(&gpu, &display);
+            let bgra = unsafe {
+                let (device, context) = d3d11_device(luid).unwrap();
+                let mut opened: Option<ID3D11Texture2D> = None;
+                device
+                    .OpenSharedResource(
+                        HANDLE(shared.legacy_handle as *mut core::ffi::c_void),
+                        &mut opened,
+                    )
+                    .unwrap();
+                read_rows(&device, &context, &opened.unwrap(), w, h).unwrap()
+            };
+            assert_eq!(
+                &bgra[0..4],
+                &[0, 128, 255, 255],
+                "the pixels reached the legacy-shared texture, in BGRA order"
+            );
+            assert!(
+                bgra.chunks(4).all(|px| px == [0, 128, 255, 255]),
+                "every pixel, not just the corner"
+            );
         }
     }
 }

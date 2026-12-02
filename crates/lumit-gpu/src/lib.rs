@@ -576,43 +576,16 @@ fn adapter_is_required(value: Option<&str>) -> bool {
     matches!(value, Some(v) if !v.is_empty() && v != "0")
 }
 
-/// Process-local Windows comparison modes. The readback control gives both
-/// APIs the same route into Flutter when timing the experimental renderer.
-#[cfg(windows)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WindowsViewerMode {
-    Dx12,
-    Dx12Readback,
-    Vulkan,
-    VulkanReadback,
-}
-
-#[cfg(windows)]
-fn windows_viewer_mode() -> WindowsViewerMode {
-    static MODE: std::sync::OnceLock<WindowsViewerMode> = std::sync::OnceLock::new();
-    *MODE.get_or_init(
-        || match std::env::var("LUMIT_EXPERIMENTAL_WINDOWS_GPU").as_deref() {
-            Ok("vulkan") => WindowsViewerMode::Vulkan,
-            Ok("vulkan-readback") => WindowsViewerMode::VulkanReadback,
-            Ok("dx12-readback") => WindowsViewerMode::Dx12Readback,
-            _ => WindowsViewerMode::Dx12,
-        },
-    )
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn engine_instance() -> wgpu::Instance {
     // `from_env_or_default` supplies the rest of the descriptor (flags, the
     // DX12 shader compiler, the GLES minor version) from `WGPU_*`, so those
     // stay tunable — but `backends` is set explicitly *after* it, so the pin
-    // wins and `WGPU_BACKEND` cannot move it. Windows trials pair each
-    // renderer with a compatible Viewer transport via windows_viewer_mode().
+    // wins and `WGPU_BACKEND` cannot move it. That is intended: an
+    // environment variable must not be able to break the Viewer.
     #[cfg(windows)]
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: match windows_viewer_mode() {
-            WindowsViewerMode::Vulkan | WindowsViewerMode::VulkanReadback => wgpu::Backends::VULKAN,
-            _ => wgpu::Backends::DX12,
-        },
+        backends: wgpu::Backends::DX12,
         ..wgpu::InstanceDescriptor::from_env_or_default()
     });
     // On a hybrid iGPU+dGPU box (e.g. AMD + Nvidia) mixing GL and Vulkan into one
@@ -1350,8 +1323,11 @@ impl GpuContext {
     }
 
     pub fn headless() -> Result<Self, GpuError> {
-        // Request exactly one backend so the device matches the Viewer's
-        // transport, including the opt-in Windows Vulkan trial.
+        // The backend is pinned on all three platforms, in every build. Two
+        // reasons: the zero-copy Viewer hand-off reaches through wgpu to a
+        // *specific* backend's device, and with the CPU read-back transport
+        // gone there is no build left that wants a mixed-backend instance.
+        // Pinning also fixes the hybrid iGPU+dGPU case described below.
         //
         // `WGPU_POWER_PREF=low` puts the engine on the integrated card of a
         // two-card machine, so it can be timed as a laptop without one.
