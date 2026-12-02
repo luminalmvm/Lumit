@@ -145,7 +145,7 @@ import 'settings_window_frb.dart';
 import 'share_dialog_frb.dart';
 import 'theme_name_dialog.dart';
 import 'status_line_frb.dart'
-    show LineBubble, LineClip, LineLead, LineTrail, ProjectMark;
+    show LineBubble, LineClip, LineTrail, ProjectMark;
 import 'tool_bar_frb.dart' show LumitTopLineToolsFrb;
 import 'tour_frb.dart';
 import 'pop_out.dart' show popOutAvailable;
@@ -883,7 +883,6 @@ class LumitMenuBarFrb extends StatelessWidget {
                   children: mac != null
                       ? [
                           ...hotkeys,
-                          if (c.maxWidth >= 600) const LineLead(),
                           if (boxWidth > 0) ...box,
                           if (side >= (onRail ? 640 : 460)) ...[
                             const SizedBox(width: 8),
@@ -908,9 +907,11 @@ class LumitMenuBarFrb extends StatelessWidget {
                     // the menus and the box at once (the chord still opens
                     // the palette).
                     if (boxWidth > 0) ...box,
-                    if (c.maxWidth >= 700) ...[
+                    if (onRail && room >= 1600) ...[
                       const SizedBox(width: 8),
-                      LineLead(project: onRail && room >= 1600),
+                      const Flexible(
+                          child: ProjectMark(
+                              maxWidth: 140, wrap: LineBubble.new)),
                     ],
                   ],
                 ),
@@ -932,6 +933,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                     Flexible(
                         child: LineClip(
                             LineTrail(
+                                account: c.maxWidth >= (mac != null ? 600 : 700),
                                 cache: mac != null
                                     ? far >= 420
                                         ? 2

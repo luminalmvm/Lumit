@@ -89,39 +89,10 @@ class LineBubble extends StatelessWidget {
   }
 }
 
-class LineLead extends StatelessWidget {
-  final bool project;
-  const LineLead({super.key, this.project = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    final ui = context.read<LumitUiState>();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!kIsWeb)
-          const LineBubble(Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [ProfileChip(), UpdateChip()],
-          )),
-        if (ui.updates.runningNightly) LineBubble(_nightly(t)),
-        ListenableBuilder(
-          listenable: ui.reviews,
-          builder: (context, _) => !ui.reviews.wantsAttention
-              ? const SizedBox.shrink()
-              : const LineBubble(ReviewChip()),
-        ),
-        if (project)
-          Flexible(child: ProjectMark(maxWidth: 140, wrap: LineBubble.new)),
-      ],
-    );
-  }
-}
-
 class LineTrail extends StatelessWidget {
   final int cache;
-  const LineTrail({super.key, this.cache = 2});
+  final bool account;
+  const LineTrail({super.key, this.cache = 2, this.account = true});
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +141,19 @@ class LineTrail extends StatelessWidget {
                   style: t.small.copyWith(color: t.textMuted),
                 )),
         ),
+        if (account && !kIsWeb)
+          const LineBubble(Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [ProfileChip(), UpdateChip()],
+          )),
+        if (account && ui.updates.runningNightly) LineBubble(_nightly(t)),
+        if (account)
+          ListenableBuilder(
+            listenable: ui.reviews,
+            builder: (context, _) => !ui.reviews.wantsAttention
+                ? const SizedBox.shrink()
+                : const LineBubble(ReviewChip()),
+          ),
         if (cache > 0)
           LineBubble(
               RepaintBoundary(child: CacheMeterFrb(number: cache > 1))),

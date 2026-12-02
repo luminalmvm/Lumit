@@ -105,8 +105,9 @@ void main() {
           }
           if (position == ToolBarPosition.top) {
             double at(String key) => tester.getRect(inTopLine(key)).left;
-            expect(at('status-profile'), lessThan(at('command-box')));
             expect(at('command-box'), lessThan(at('status-saved')));
+            expect(at('status-saved'), lessThan(at('status-profile')));
+            expect(at('status-profile'), lessThan(at('cache-meter')));
           }
           expect(tester.takeException(), isNull, reason: '$shape, $position');
         }
