@@ -29,6 +29,7 @@ import 'package:lumit_flutter/state/files.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/files_web.dart';
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/updates.dart' show versionFromBootLine;
+import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
 
 // main.dart is the entry point and nothing else; the shell's parts live beside
@@ -120,7 +121,8 @@ Future<void> _start(List<String> args) async {
   _splash = await BootSplash.open(
       version: versionFromBootLine(lumitVersion()) ?? '',
       step: l10n.bootLoadingExtensions,
-      accent: ui.workspace.themedSplash ? ui.workspace.theme.accent : null);
+      theme: ui.workspace.themedSplash ? ui.workspace.theme : null,
+      still: ui.workspace.animationLevel != AnimationLevel.all);
   // Every plugin is in before anything opens, so a project never draws one as
   // missing because the scan had not reached it yet.
   await _scanPlugins();
