@@ -73,11 +73,12 @@ pub(super) fn reduced_decoder(
     // aspect ratio and chroma alignment. Keep HD above the scaler's BT.709
     // fallback threshold when the stream doesn't name its matrix.
     let (mut w, mut h) = (par.width, par.height);
-    while w.max(h) >= 1536
-        && w % 4 == 0
+    // Keep at least eight input samples across each final thumbnail pixel.
+    // A wide VOD otherwise downloads an HD surface for a 24-pixel strip.
+    while w % 4 == 0
         && h % 4 == 0
         && w.min(h) / 2 >= 64
-        && (w.min(h) / 2) as u32 >= target
+        && (w / 2) as u32 >= target.saturating_mul(8)
         && (par.color_space != ffi::AVCOL_SPC_UNSPECIFIED || par.height < 720 || h / 2 >= 720)
     {
         w /= 2;
@@ -138,7 +139,7 @@ mod tests {
         let src = MediaSource::from(&file);
         let mut reference = VideoDecoder::open_with(&src, index.clone(), false).unwrap();
         let mut small = ThumbnailDecoder::open(&src, index, 24).unwrap();
-        for n in [0, 1, 2, 3, 25, 26, 13, 35, 9] {
+        for n in (0..36).chain([25, 26, 13, 35, 9]) {
             let frame = small.frame(n).unwrap();
             let original = reference.frame_rgba(n, Some(24)).unwrap();
             assert_eq!(

@@ -131,8 +131,8 @@ mod native {
     use std::fs::{File, OpenOptions};
     use std::io::{BufReader, Read, Seek, SeekFrom, Write};
     use std::path::{Path, PathBuf};
-    use std::sync::{mpsc, Arc, OnceLock};
-    use std::time::Duration;
+    use std::sync::{mpsc, OnceLock};
+    use std::time::{Duration, Instant};
 
     // A warm strip needs only these two values to map seconds to colors.
     // Opening the container and unpacking its full timestamp table is for
@@ -358,19 +358,16 @@ mod native {
     }
 
     type Run = (Vec<u32>, bool);
-    mod read_ahead;
-    use read_ahead::ReadAhead;
 
     type Request = (MediaSource, String, u32, i32, mpsc::Sender<Option<Run>>);
     fn worker(rx: mpsc::Receiver<Request>) {
         let mut readers = VecDeque::<Reader>::new();
-        let mut ahead = ReadAhead::default();
-        let mut location: Option<(MediaSource, String, Arc<CacheFiles>)> = None;
+        let mut next_decode = Instant::now();
+        let mut location: Option<(MediaSource, String, CacheFiles)> = None;
         loop {
             let (src, key, page, pages, reply) = match rx.recv_timeout(Duration::from_secs(8)) {
                 Ok(request) => request,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    ahead = ReadAhead::default();
                     location = None;
                     readers.clear();
                     continue;
@@ -387,7 +384,7 @@ mod native {
                     let dir =
                         lumit_project::media_index_dir().map(|dir| dir.join("frame-colors-v1"));
                     let (key, files) = CacheFiles::for_source(&src, dir);
-                    location.insert((src.clone(), key, Arc::new(files)))
+                    location.insert((src.clone(), key, files))
                 }
             };
             if *expected != key {
@@ -402,16 +399,26 @@ mod native {
             }
             // On a miss build only the requested edge of a reverse span.
             let pages = pages.max(1) as u32;
-            let colors = ahead
-                .take(&key, page, pages)
-                .or_else(|| files.read(page, pages).map(|colors| (colors, false)))
+            let colors = files
+                .read(page, pages)
+                .map(|colors| (colors, false))
                 .or_else(|| {
                     let mut reader = match readers.iter().position(|r| r.source == src) {
                         Some(i) => readers.remove(i)?,
                         None => Reader::open(src)?,
                     };
-                    ahead.start(&reader, &key, files, page, pages);
+                    // The small analysis surface lets one sequential decoder
+                    // feed the strip. Leave room between batches for other
+                    // video clients. A cache hit never waits on the decoder.
+                    if reader.accelerated() {
+                        std::thread::sleep(next_decode.saturating_duration_since(Instant::now()));
+                    }
+                    let start = Instant::now();
                     let colors = reader.page(page);
+                    if reader.accelerated() {
+                        next_decode =
+                            Instant::now() + (start.elapsed() / 5).min(Duration::from_millis(12));
+                    }
                     readers.push_back(reader);
                     if readers.len() > 2 {
                         readers.pop_front();
@@ -420,9 +427,6 @@ mod native {
                     files.write(page, &colors);
                     Some((colors, true))
                 });
-            if let Some((colors, _)) = &colors {
-                ahead.delivered(page, colors.len());
-            }
             let _ = reply.send(colors);
         }
     }
