@@ -197,6 +197,90 @@ void main() {
     waves.dispose();
   });
 
+  testWidgets(
+      'wheel zoom keeps clip time visible while the next read is pending',
+      (tester) async {
+    const width = 64;
+    final waves = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    final reads = <Completer<Float32List>>[];
+    final pages = Completer<BridgeAudioPeaks>();
+    void want(double start, double span, {String source = 'file'}) {
+      waves.want('clip', 'track', source, (t) => t, start, start + span,
+          span / width, (p, s) => pages.future, readView: (edges) {
+        expect(edges.first / 48000, closeTo(start, .000001));
+        final next = Completer<Float32List>();
+        reads.add(next);
+        return next.future;
+      });
+      waves.keep({'clip'});
+    }
+
+    Float32List signal(double Function(int) amplitude) {
+      final values = Float32List(width * 3);
+      for (var x = 0; x < width; x++) {
+        values[x * 3] = -amplitude(x);
+        values[x * 3 + 1] = amplitude(x);
+      }
+      return values;
+    }
+
+    Future<Uint8List> paint(double start, double span) async {
+      final step = span / width, left = start / step;
+      final rec = PictureRecorder();
+      final canvas = Canvas(rec)..translate(-left, 0);
+      waves.paint(canvas, 'clip', Rect.fromLTWH(0, 0, 1024 / step, 64), left,
+          left + width, step, 0, 0, const Color(0xffffffff));
+      final pic = rec.endRecording();
+      final data = await tester.runAsync(() async {
+        final image = await pic.toImage(width, 64);
+        final bytes = await image.toByteData(format: ImageByteFormat.rawRgba);
+        image.dispose();
+        return bytes!.buffer.asUint8List();
+      });
+      pic.dispose();
+      return data!;
+    }
+
+    int alpha(Uint8List rgba, int x, int y) => rgba[(y * width + x) * 4 + 3];
+    want(0, 1024);
+    await paint(0, 1024);
+    reads.single.complete(signal((x) => x < 32 ? 0.0001 : 1));
+    await tester.pump();
+    final full = await paint(0, 1024);
+
+    // The lane can paint with the new axis before the panel's post-frame
+    // callback requests it. The right half of the source must stay loud.
+    final first = await paint(640, 256);
+    expect(alpha(first, 4, 8), greaterThan(0));
+    expect(reads.length, 1);
+    want(640, 256);
+    final pending = await paint(640, 256);
+    expect(listEquals(pending, first), isTrue);
+    final detail = await paint(800, 4);
+    want(800, 4);
+    expect(alpha(detail, 32, 8), greaterThan(0));
+
+    want(0, 1024);
+    expect(listEquals(await paint(0, 1024), full), isTrue);
+    reads.last.complete(signal((x) => x.isEven ? 1 : 0.0001));
+    await tester.pump();
+    expect(listEquals(await paint(0, 1024), full), isTrue);
+    want(640, 256);
+    final exact = await paint(640, 256);
+    expect(alpha(exact, 10, 8), greaterThan(alpha(exact, 11, 8)));
+    expect(reads.length, 2);
+
+    // Neither the old waveform nor a late response can paint a relink.
+    want(320, 256);
+    await paint(320, 256);
+    want(320, 256, source: 'replacement');
+    reads.last.complete(signal((_) => 1));
+    await tester.pump();
+    expect(waves.hasSound('clip'), isFalse);
+    expect((await paint(320, 256)).every((v) => v == 0), isTrue);
+    waves.dispose();
+  });
+
   test('a restored reverse strip keeps its chronological source colors',
       () async {
     final store = CutColorStore();

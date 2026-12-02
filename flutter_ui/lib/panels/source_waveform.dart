@@ -195,7 +195,7 @@ class _Window {
   final double Function(double) time;
   final SourceWaveRead read;
   final Object mapping;
-  final Object viewport;
+  final ({double start, double end, double step}) viewport;
   final SourceWaveViewRead? readView;
   final List<(int, int, bool)> spans;
   _Window(this.source, this.row, this.time, this.read, this.spans, this.mapping,
@@ -207,11 +207,61 @@ class _Window {
           span.$3 == key.$3 && span.$1 <= key.$2 && key.$2 <= span.$2);
 }
 
+// Clip-local time keeps a restored window aligned as the lane scrolls, moves
+// or zooms. The last column may cover only a fraction of a pixel.
+typedef _Grid = ({double start, double end, double step, int width});
+
 class _WideWave {
-  final Object geometry;
+  final _Grid grid;
   Float32List? columns;
   bool pending = true, retryWhenComplete = false;
-  _WideWave(this.geometry);
+  _WideWave(this.grid);
+
+  int get channels => columns!.length ~/ (3 * grid.width);
+
+  int columnAt(double time) =>
+      ((time - grid.start) / grid.step).floor().clamp(0, grid.width - 1);
+}
+
+class _WaveHistory {
+  // Keep the broadest window for zooming back out and the three most recent
+  // windows for detail. A pending or partial response never replaces one.
+  _WideWave? overview;
+  final recent = <_WideWave>[];
+
+  void remember(_WideWave wave) {
+    final old = overview;
+    if (old == null ||
+        wave.grid.end - wave.grid.start >= old.grid.end - old.grid.start) {
+      overview = wave;
+    }
+    recent.removeWhere((w) => w.grid == wave.grid);
+    recent.insert(0, wave);
+    if (recent.length > 3) recent.removeLast();
+  }
+
+  _WideWave? exact(_Grid grid) {
+    if (overview?.grid == grid) return overview;
+    for (final wave in recent) {
+      if (wave.grid == grid) return wave;
+    }
+    return null;
+  }
+
+  _WideWave? covering(double time) {
+    var best = overview;
+    if (best != null && (time < best.grid.start || time >= best.grid.end)) {
+      best = null;
+    }
+    for (final wave in recent) {
+      if (time >= wave.grid.start &&
+          time < wave.grid.end &&
+          (best == null || wave.grid.step < best.grid.step)) {
+        best = wave;
+      }
+    }
+    return best;
+  }
 }
 
 /// Only the small scheduler and animation belong to the visible panel.
@@ -221,6 +271,7 @@ class SourceWaveViews {
   final _queue = <_Key, SourceWaveRead>{};
   final _running = <_Key>{};
   final _wide = <String, _WideWave>{};
+  final _history = <String, _WaveHistory>{};
   bool _readingView = false;
   final _failed = <_Key, DateTime>{};
   final _arrived = <_Key, double>{};
@@ -268,7 +319,7 @@ class SourceWaveViews {
 
   bool contains(String id) => _views.containsKey(id);
   bool hasSound(String id) =>
-      _wide[id]?.columns != null || store.hasSound(_views[id]?.source ?? id);
+      _history.containsKey(id) || store.hasSound(_views[id]?.source ?? id);
 
   void want(String id, String row, Object source, double Function(double) time,
       double start, double end, double secondsPerPixel, SourceWaveRead read,
@@ -308,29 +359,34 @@ class SourceWaveViews {
     if (old == null || old.source != source || !listEquals(old.spans, spans)) {
       _requestsChanged = true;
     }
-    if (store.hasSound(source) &&
-        (old == null ||
-            old.source != source ||
-            old.time(start) != time(start) ||
-            old.time(end) != time(end))) {
+    final map = mapping ?? time(0);
+    final viewport = (start: start, end: end, step: secondsPerPixel);
+    final remapped = old?.source != source || old?.mapping != map;
+    if (remapped) _history.remove(id);
+    if (remapped || old?.viewport != viewport) {
+      if (_wide.remove(id) != null) _requestsChanged = true;
+      // The panel publishes its requested range after the lane paints. A
+      // wheel event can therefore cross the wide/detail boundary in either
+      // order. Paint the new request even when all its data is in memory.
       _dirty.add(row);
       if (!_ticker.isActive) _ticker.start();
     }
-    final map = mapping ?? time(0);
-    final viewport = (source, map, start, end, secondsPerPixel);
-    if (old?.viewport != viewport && _wide.remove(id) != null) {
+    final wide = (end - start) <= 32768 * secondsPerPixel &&
+        spans.any((s) => !s.$3 && s.$2 - s.$1 >= 64) &&
+        !spans.any((s) => s.$3);
+    final visibleRead = wide ? readView : null;
+    if ((old?.readView == null) != (visibleRead == null)) {
       _requestsChanged = true;
     }
-    final wide =
-        spans.any((s) => !s.$3 && s.$2 - s.$1 >= 64) && !spans.any((s) => s.$3);
-    _views[id] = _Window(
-        source, row, time, read, spans, map, viewport, wide ? readView : null);
+    _views[id] =
+        _Window(source, row, time, read, spans, map, viewport, visibleRead);
   }
 
   void keep(Set<String> visible) {
     final before = _views.length;
     _views.removeWhere((id, _) => !visible.contains(id));
     _wide.removeWhere((id, _) => !visible.contains(id));
+    _history.removeWhere((id, _) => !visible.contains(id));
     if (!_requestsChanged && before == _views.length) return;
     _requestsChanged = false;
     _pictures.removeWhere((id, cached) {
@@ -348,6 +404,15 @@ class SourceWaveViews {
       final wide = _wide[entry.key];
       if (wide != null && (wide.pending || wide.columns != null)) continue;
       if (store._silent.contains(v.source)) continue;
+      if (v.readView != null && wide == null) {
+        // A picture clip uses the presence of sound to lay out its band.
+        // One page can establish that while the first paint requests columns.
+        if (!hasSound(entry.key)) {
+          final key = (v.source, v.spans.first.$1, false);
+          if (!_running.contains(key)) _queue[key] = v.read;
+        }
+        continue;
+      }
       for (final (first, last, samples) in v.spans) {
         for (var i = first; i <= last; i++) {
           final key = (v.source, i, samples);
@@ -407,8 +472,12 @@ class SourceWaveViews {
   }
 
   void _pump() {
-    if (_restoring || _readingView) return;
-    if (!_disposed && !_paused && _queue.isEmpty && _running.isEmpty) {
+    if (_restoring) return;
+    if (!_disposed &&
+        !_paused &&
+        !_readingView &&
+        _queue.isEmpty &&
+        _running.isEmpty) {
       for (final source in _warm.keys) {
         if (store._silent.contains(source)) continue;
         final (next, last, read) = _warm[source]!;
@@ -489,12 +558,17 @@ class SourceWaveViews {
     }
   }
 
-  Float32List? _wideColumns(String id, _Window v, Object geometry, int width,
+  Float32List? _wideColumns(String id, _Window v, _Grid grid,
       double Function(double x) sample, double left, double right) {
     final read = v.readView;
-    if (read == null || width > 32768) return null;
+    final width = grid.width;
+    if (read == null || width > 32768 || grid.step != v.viewport.step) {
+      return null;
+    }
+    final saved = _history[id]?.exact(grid);
+    if (saved != null) return saved.columns;
     final old = _wide[id];
-    if (old != null && old.geometry == geometry) {
+    if (old != null && old.grid == grid) {
       if (!old.retryWhenComplete ||
           _queue.isNotEmpty ||
           _running.isNotEmpty ||
@@ -509,7 +583,7 @@ class SourceWaveViews {
       old.retryWhenComplete = false;
     }
     if (_readingView) return null;
-    final view = _wide[id] = _WideWave(geometry);
+    final view = _wide[id] = _WideWave(grid);
     _readingView = true;
     final edges = Float64List(width + 1);
     for (var x = 0; x <= width; x++) {
@@ -518,10 +592,16 @@ class SourceWaveViews {
     read(edges).then((values) {
       if (values.length == width * 3 || values.length == width * 6) {
         view.columns = values;
+        final current = _views[id];
+        if (!_disposed &&
+            current?.source == v.source &&
+            current?.mapping == v.mapping) {
+          (_history[id] ??= _WaveHistory()).remember(view);
+        }
       } else {
         // A new import can finish while this exact view stays on screen.
         // Remember its completed result for the next launch, once.
-        view.retryWhenComplete = old?.geometry != geometry;
+        view.retryWhenComplete = old?.grid != grid;
       }
     }, onError: (Object _) {}).whenComplete(() {
       if (_disposed) return;
@@ -531,7 +611,7 @@ class SourceWaveViews {
       keep(_views.keys.toSet());
       // A second wide row may have waited while this query was in flight.
       for (final entry in _views.entries) {
-        if (entry.value.readView != null) {
+        if (entry.key == id || entry.value.readView != null) {
           _pictures.remove(entry.key)?.$2.dispose();
           _dirty.add(entry.value.row);
         }
@@ -551,15 +631,15 @@ class SourceWaveViews {
     final width = (right - left).ceil();
     double sample(double x) =>
         math.max(0.0, v.time((x - box.left) * spp + slip) * _rate);
-    final columns = _wideColumns(
-        id,
-        v,
-        (v.viewport, box.left, left, right, spp, slip),
-        width,
-        sample,
-        left,
-        right);
-    if (columns == null && !store.hasSound(v.source)) return;
+    final grid = (
+      start: (left - box.left) * spp + slip,
+      end: (right - box.left) * spp + slip,
+      step: spp,
+      width: width
+    );
+    final columns = _wideColumns(id, v, grid, sample, left, right);
+    final history = _history[id];
+    if (columns == null && history == null && !store.hasSound(v.source)) return;
     // Skia's path vertices are floats. At the far end of a long zoomed lane
     // adjacent columns can round to the same coordinate. Keep the path near
     // zero and position its picture with an exactly representable origin.
@@ -572,8 +652,22 @@ class SourceWaveViews {
       destination.restore();
     }
 
-    final geometry =
-        (v.source, v.mapping, box, left, right, spp, slip, gainDb, ink);
+    final awaitingWide = v.readView != null &&
+        grid.step == v.viewport.step &&
+        _wide[id]?.pending != false;
+    final geometry = (
+      v.source,
+      v.mapping,
+      box,
+      left,
+      right,
+      spp,
+      slip,
+      gainDb,
+      ink,
+      columns,
+      awaitingWide
+    );
     final moving = columns == null && animate && _arrived.keys.any(v.includes);
     if (_pictures[id] case final cached?
         when !moving && cached.$1 == geometry) {
@@ -607,9 +701,16 @@ class SourceWaveViews {
       final from = math.min(a, b), to = math.max(a, b);
       final pageIndex = (from / (_cells * _block)).floor();
       final summary = store._pages[(v.source, pageIndex, false)];
-
-      final channels = columns != null
-          ? columns.length ~/ (3 * width)
+      // Draw the same clip time from a completed window until the new exact
+      // data arrives. Never extend a preview past the range it represents.
+      final time = grid.start + (x + (r - l) * .5) * spp;
+      final preview = columns == null && (summary == null || awaitingWide)
+          ? history?.covering(time)
+          : null;
+      final data = columns ?? preview?.columns;
+      final column = preview?.columnAt(time) ?? x;
+      final channels = data != null
+          ? (preview?.channels ?? data.length ~/ (3 * width))
           : summary?.channels ?? 2;
       final separate = box.height >= 36;
       final h = separate ? box.height / channels : box.height;
@@ -624,12 +725,12 @@ class SourceWaveViews {
       }
       for (var c = 0; c < channels; c++) {
         final e = _Range();
-        if (columns == null) {
+        if (data == null) {
           _interval(v.source, c, from, to, e);
         } else {
-          final i = (x * channels + c) * 3;
-          final rms = columns[i + 2];
-          e.add(columns[i], columns[i + 1], rms * rms, 1);
+          final i = (column * channels + c) * 3;
+          final rms = data[i + 2];
+          e.add(data[i], data[i + 1], rms * rms, 1);
         }
         if (e.count == 0) {
           close(c);
@@ -726,6 +827,8 @@ class SourceWaveViews {
     _disposed = true;
     _ticker.dispose();
     _queue.clear();
+    _wide.clear();
+    _history.clear();
     _views.clear();
   }
 }
