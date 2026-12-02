@@ -122,7 +122,8 @@ Future<void> _start(List<String> args) async {
       version: versionFromBootLine(lumitVersion()) ?? '',
       step: l10n.bootLoadingExtensions,
       theme: ui.workspace.themedSplash ? ui.workspace.theme : null,
-      still: ui.workspace.animationLevel != AnimationLevel.all);
+      still: ui.workspace.animationLevel != AnimationLevel.all,
+      pro: ui.profiles.current.account?.pro ?? false);
   // Every plugin is in before anything opens, so a project never draws one as
   // missing because the scan had not reached it yet.
   await _scanPlugins();

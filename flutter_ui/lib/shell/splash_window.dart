@@ -25,6 +25,8 @@ import '../state/workspace.dart';
 import '../theme/brand.dart';
 import '../theme/theme.dart';
 import 'splash_field.dart';
+import 'splash_pro_badge.dart';
+import 'splash_raise.dart';
 import 'wordmark.dart';
 import 'package:lumit_flutter/state/page.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/page_web.dart';
@@ -44,7 +46,7 @@ const double _textSize = 12;
 
 class BootSplash {
   BootSplash._(this._scale, this._art, this._wordmark, this._version,
-      LumitTheme? theme, this._still)
+      LumitTheme? theme, this._still, this._pro)
       : _light = theme?.mode == ThemeMode2.light,
         _ink = theme?.mode == ThemeMode2.light
             ? brandWordmarkInk
@@ -75,6 +77,8 @@ class BootSplash {
   final SplashRamp _ramp;
   final bool _still;
 
+  final bool _pro;
+
   final bool _light;
   final ui.Color _ink;
 
@@ -100,12 +104,13 @@ class BootSplash {
       {required String version,
       required String step,
       LumitTheme? theme,
-      bool still = false}) async {
+      bool still = false,
+      bool pro = false}) async {
     try {
       final scale = await _channel.invokeMethod<double>('splashScale');
       if (scale == null || scale <= 0) return null;
       final splash = BootSplash._(
-          scale, await _picture(), await _lettering(theme?.mode == ThemeMode2.light), version, theme, still)
+          scale, await _picture(), await _lettering(theme?.mode == ThemeMode2.light), version, theme, still, pro)
         .._step = step;
       if (!await splash._draw()) return null;
       if (!still && splash._art == null) {
@@ -227,11 +232,26 @@ class BootSplash {
 
     final wordmark = _wordmark;
     if (wordmark != null) {
-      canvas.save();
-      canvas.translate(_wordmarkAt.dx, _wordmarkAt.dy);
-      canvas.scale(_wordmarkHeight / wordmark.size.height);
-      canvas.drawPicture(wordmark.picture);
-      canvas.restore();
+      final box = ui.Rect.fromLTWH(
+          _wordmarkAt.dx,
+          _wordmarkAt.dy,
+          wordmark.size.width * _wordmarkHeight / wordmark.size.height,
+          _wordmarkHeight);
+      paintRaised(canvas, box, _light, () {
+        canvas.save();
+        canvas.translate(_wordmarkAt.dx, _wordmarkAt.dy);
+        canvas.scale(_wordmarkHeight / wordmark.size.height);
+        canvas.drawPicture(wordmark.picture);
+        canvas.restore();
+      });
+      if (_pro) {
+        paintSplashProBadge(
+            canvas,
+            _wordmarkAt.dx +
+                wordmark.size.width * _wordmarkHeight / wordmark.size.height +
+                12,
+            _wordmarkAt.dy + _wordmarkHeight / 2);
+      }
     }
 
     final quiet = _ink.withValues(alpha: 0.62);

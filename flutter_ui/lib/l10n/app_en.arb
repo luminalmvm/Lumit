@@ -35458,5 +35458,9 @@
   "fxColourAndAlpha": "Colour and alpha",
   "@fxColourAndAlpha": {
     "description": "Effect controls: a choice of Minimax's Channels. Red, green, blue and transparency are all changed."
+  },
+  "proReminder": "If you enjoy Lumit, try Pro for extra features and to support development.",
+  "@proReminder": {
+    "description": "Status line notice that comes back now and then for someone without Lumit Pro, until they close it. Its button, Get Lumit Pro, opens the Lumit Pro window."
   }
 }
