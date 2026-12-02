@@ -300,6 +300,25 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final ValueNotifier<CutHover?> _hover = ValueNotifier<CutHover?>(null);
 
   final ValueNotifier<String?> _overClip = ValueNotifier<String?>(null);
+  final _rowFeedback = <String, ValueNotifier<int>>{};
+  Set<String> _feedbackRows = const {};
+
+  /// Redraw both ends of a pointer move, including linked edges on other
+  /// tracks. Unrelated rows keep their recorded waveforms and clip pictures.
+  void _feedbackChanged() {
+    final rows = {
+      for (final id in [
+        _overClip.value, _dropOn.value, _gainLive.value?.clip,
+        ...?_hover.value?.clips,
+      ])
+        if (_trackOfClip[id] case final at?) _tracks[at].id,
+    };
+    for (final row in {..._feedbackRows, ...rows}) {
+      final signal = _rowFeedback[row];
+      if (signal != null) signal.value++;
+    }
+    _feedbackRows = rows;
+  }
 
   final ValueNotifier<({String clip, double db})?> _gainLive =
       ValueNotifier(null);
@@ -386,6 +405,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // fetched for what is on screen alone.
     _hLane.addListener(_queueRefresh);
     _vLane.addListener(_queueRefresh);
+    for (final input in [_overClip, _hover, _gainLive, _dropOn]) {
+      input.addListener(_feedbackChanged);
+    }
     _ui = Provider.of<LumitUiState>(context, listen: false);
     _ui!.playing.addListener(_syncWaveMotion);
     _cacheRevision = Listenable.merge([_ui!.frameArrived, _ui!.cacheChanged]);
@@ -460,6 +482,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _overBadge.dispose();
     _marquee.dispose();
     _pictures.dispose();
+    for (final signal in _rowFeedback.values) {
+      signal.dispose();
+    }
     _rangePreview.dispose();
     for (final text in _names.values) {
       text.dispose();
@@ -1484,6 +1509,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       for (final track in _tracks) ...[track.id, '${track.id}-sound'],
     };
     _heightsHere?.removeWhere((id, _) => !rows.contains(id));
+    _rowFeedback.removeWhere((id, signal) {
+      if (rows.contains(id)) return false;
+      signal.dispose();
+      return true;
+    });
     // A clip's link and its group, and the links of the clips in its group,
     // so a grouped picture clip brings its sound along.
     _mates = CutClipLinks(byLink.values);
@@ -2429,41 +2459,30 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// not with a tool that has no use for an edge.
   void _hoverAt(Offset at, LumitUiState ui) {
     final row = cutTrackAt(_tracks, at.dy, _tops);
-    final under =
-        row == null ? null : cutClipGrabAt(_tracks[row], _laneAxis, at.dx);
-    _overGain.value = _press == null &&
-        row != null &&
-        under != null &&
-        _toolOf(ui) == CutTool.select &&
-        _onGainLine(_tracks[row], row, under.clip, at);
-    _overBadge.value = _press == null &&
-        row != null &&
-        under != null &&
-        _toolOf(ui) == CutTool.select &&
-        _fadeAt(ui, _tracks[row], row, at, CutTool.select) == null &&
-        _badgeAt(_tracks[row], row, under.clip, at) != null;
+    final track = row == null ? null : _tracks[row];
+    final tool = _toolOf(ui);
+    final under = track == null ? null : cutClipGrabAt(track, _laneAxis, at.dx);
+    final fade = _press == null ? _fadeAt(ui, track, row, at, tool) : null;
+    final canPick = _press == null && tool == CutTool.select;
+    _overGain.value = canPick && under != null &&
+        _onGainLine(track!, row!, under.clip, at);
+    _overBadge.value = canPick && under != null && fade == null &&
+        _badgeAt(track!, row!, under.clip, at) != null;
     _overClip.value = _press == null ? under?.clip.id.toString() : null;
     CutHover? next;
     if (_press == null && !HardwareKeyboard.instance.isAltPressed) {
-      final tool = _toolOf(ui);
-      final index = cutTrackAt(_tracks, at.dy, _tops);
-      final track = index == null ? null : _tracks[index];
-      final hit = track == null ? null : cutClipGrabAt(track, _laneAxis, at.dx);
       // The handle before the edge, the order a press takes them in.
-      if (_fadeAt(ui, track, index, at, tool) case final fade?) {
+      if (fade != null) {
         next = (
           clips: _withMates(fade.clip.id.toString()),
           grab: fade.grab,
           fade: fade.into,
         );
-      } else if (hit != null &&
-          hit.grab != BarGrab.move &&
-          (tool == CutTool.select ||
-              tool == CutTool.ripple ||
-              tool == CutTool.roll)) {
+      } else if (under != null && under.grab != BarGrab.move &&
+          (tool == CutTool.select || tool == CutTool.ripple || tool == CutTool.roll)) {
         next = (
-          clips: _withMates(hit.clip.id.toString()),
-          grab: hit.grab,
+          clips: _withMates(under.clip.id.toString()),
+          grab: under.grab,
           fade: null,
         );
       }
@@ -4985,9 +5004,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       drop: t.accent,
       full: t.error,
     );
-    final repaint = Listenable.merge([
-      _drag, _hover, _overClip, _hLane, _pictures, _dropOn, _gainLive,
-    ]);
+    final repaint = Listenable.merge([_drag, _hLane, _pictures]);
     final divider = _tops[cutPictureCount(_tracks)];
     final blendNames = _blendLabels;
     final explicitSpeedRows = {for (final id in _speedShown) _trackOfClip[id]};
@@ -5117,7 +5134,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       ),
                                       radius: clipRadius(t),
                                       repaint: Listenable.merge([
-                                        repaint, _sourceWaves.animationFor(_tracks[i].id),
+                                        repaint,
+                                        _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
+                                        _sourceWaves.animationFor(_tracks[i].id),
                                       ]),
                                     ),
                                   ),
