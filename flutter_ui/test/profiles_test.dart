@@ -29,7 +29,7 @@ void main() {
       () async {
     final w = _workspace('profiles-switch');
     final profiles = ProfilesState(w, AccountState(), afterApply: () {});
-    final mine = profiles.current;
+    final mine = profiles.current..hadPro = true;
     profiles.rename(mine, 'Mack');
     w.setScheme(LumitColorScheme.darkBlue);
     w.setAutosave(7, 5);
@@ -56,6 +56,7 @@ void main() {
     final next = ProfilesState(Workspace()..load(), AccountState(),
         afterApply: () {});
     expect(next.all.map((p) => p.name), ['Mack', 'Client desk']);
+    expect(next.all.map((p) => p.hadPro), [true, false]);
     expect(next.current.name, 'Client desk');
     expect(next.workspace.colorScheme, LumitColorScheme.light);
   });

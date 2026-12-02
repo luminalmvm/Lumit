@@ -30,6 +30,7 @@ import 'timeline_layer_menu_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+import 'timeline_switch.dart';
 import 'transform_rows_frb.dart' show hasThreeDSwitch, hasVisibilitySwitch;
 
 /// The blend-mode names, fetched once per session: the list is static for the
@@ -447,9 +448,8 @@ class _OutlineRowState extends State<OutlineRow> {
   Widget _rowBody(BuildContext context, LumitTheme t, BridgeLayerInfo info) {
     // The pitch outside, the drawn row inside: Lantern leaves a pixel of
     // ground at each edge of the row and rounds it, as the fold rows do.
-    final body = Container(
+    final body = SizedBox(
         height: t.density.laneRow,
-        padding: EdgeInsets.symmetric(vertical: laneRowGap(t)),
         child: Container(
             key: ValueKey<String>('tl-rowbody-${layer.internallayerId}'),
             decoration: BoxDecoration(
@@ -462,9 +462,9 @@ class _OutlineRowState extends State<OutlineRow> {
               color: LayerLift.of(context)
                   ? null
                   : widget.selected
-                      ? rowSelectionFill(t)
+                      ? t.m.fill
                       : widget.highlighted
-                          ? rowSelectionFill(t).withValues(alpha: 0.45)
+                          ? t.m.wash
                           : null,
               // No seam of its own: the overlay draws the seams for the whole
               // outline, and a border here drew a *second* line a fraction of a
@@ -472,11 +472,12 @@ class _OutlineRowState extends State<OutlineRow> {
               // a trackpad leaves fractional, so the two lines pulled apart as the
               // table scrolled and the outline's rows read a hair taller than the
               // lanes beside them.
-              borderRadius: t.shape == ThemeShape.lantern
-                  ? BorderRadius.circular(t.tokens.controlRadius)
-                  : null,
+              borderRadius: BorderRadius.horizontal(
+                  left: Radius.circular(t.m.timeline.rowRadius)),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            margin: EdgeInsets.only(left: t.m.timeline.trayInset),
+            padding:
+                EdgeInsets.only(left: 8 - t.m.timeline.trayInset, right: 8),
             child: Row(
               children: [
                 for (var i = 0; i < widget.groupOrder.length; i++) ...[
@@ -523,8 +524,8 @@ class _OutlineRowState extends State<OutlineRow> {
         if (widget.others.isNotEmpty)
           Positioned(
             left: 0,
-            top: laneRowGap(t),
-            bottom: laneRowGap(t),
+            top: 0,
+            bottom: 0,
             width: _othersBarWidth,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -577,12 +578,9 @@ class _OutlineRowState extends State<OutlineRow> {
                   offMark: LumitIcons.muted,
                   tip: switches.audible ? l10n.switchAudible : l10n.switchMuted)
               : blank,
-          // A ringed dot, dimmed until soloed — the set has one solo mark, so
-          // this pair is told apart by strength rather than by shape.
           SwitchCell.solo => _switch(
               context, id, 'solo', null, switches.solo, BridgeLayerSwitch.solo,
               mark: LumitIcons.solo,
-              offMark: LumitIcons.solo,
               tip: l10n.switchSoloAlone(
                   switches.solo ? l10n.switchSoloed : l10n.switchSolo)),
           SwitchCell.locked => _switch(context, id, 'locked', null,
@@ -771,15 +769,14 @@ class _OutlineRowState extends State<OutlineRow> {
               LumitIcon.motionBlur,
               switches.motionBlur,
               BridgeLayerSwitch.motionBlur,
-              tip: l10n.switchMotionBlur,
-              recedes: true),
+              tip: l10n.switchMotionBlur),
           // Blank on a camera and a light: both are three-dimensional by being
           // what they are, so a switch there would be one you cannot turn off
           // (docs/impl/camera.md §1).
           ModeCell.threeD => hasThreeDSwitch(info.kind)
               ? _switch(context, id, '3d', LumitIcon.cube3d, switches.threeD,
                   BridgeLayerSwitch.threeD,
-                  tip: l10n.switchThreeD, recedes: true)
+                  tip: l10n.switchThreeD)
               : blank,
           // The adjustment cell, where accepts lights used to stand. An
           // ordinary switch cell like the ones beside it: it writes
@@ -798,8 +795,7 @@ class _OutlineRowState extends State<OutlineRow> {
                   switches.adjustment, BridgeLayerSwitch.adjustment,
                   tip: switches.adjustment
                       ? l10n.tipAdjustmentOn
-                      : l10n.tipAdjustmentOff,
-                  recedes: true)
+                      : l10n.tipAdjustmentOff)
               : blank,
           // The Flow cell: shaped exactly like a switch but writing the
           // layer's interpolation policy rather than a `BridgeLayerSwitch`,
@@ -808,7 +804,6 @@ class _OutlineRowState extends State<OutlineRow> {
           ModeCell.flow => hasFlow(info.kind)
               ? _switch(context, id, 'flow', LumitIcon.flow, info.flow, null,
                   tip: info.flow ? l10n.tipFlowOn : l10n.tipFlowOff,
-                  recedes: true,
                   onSet: (to) {
                   // A locked layer refuses, and quietly.
                   try {
@@ -820,7 +815,7 @@ class _OutlineRowState extends State<OutlineRow> {
           ModeCell.collapse => info.kind == BridgeLayerKind.precomp
               ? _switch(context, id, 'collapse', LumitIcon.collapse,
                   switches.collapse, BridgeLayerSwitch.collapse,
-                  tip: l10n.tipCollapseTransformations, recedes: true)
+                  tip: l10n.tipCollapseTransformations)
               : blank,
         };
     final shown = modeCellsFor(width);
@@ -858,6 +853,7 @@ class _OutlineRowState extends State<OutlineRow> {
             all: widget.stack,
             width: matteWidth,
             toggleRoom: widget.matteToggles,
+            resting: _resting,
             onChanged: widget.onChanged,
           ),
         ),
@@ -883,6 +879,7 @@ class _OutlineRowState extends State<OutlineRow> {
           info: info,
           all: widget.stack,
           width: width,
+          resting: _resting,
           onChanged: widget.onChanged,
         ),
       );
@@ -958,7 +955,13 @@ class _OutlineRowState extends State<OutlineRow> {
               // A copy of a graphics template goes by its first text
               // control until the layer is renamed.
               child: Text(shownLayerName(info),
-                  style: widget.selected ? t.bodyPrimary : t.body,
+                  style: widget.selected
+                      ? t.bodyPrimary
+                      : hasVisibilitySwitch(info.kind,
+                                  hasPicture: widget.hasPicture) &&
+                              !info.switches.visible
+                          ? t.body.copyWith(color: t.textDisabled)
+                          : t.body,
                   textDirection: nameDirection(shownLayerName(info)),
                   textAlign: TextAlign.left,
                   overflow: TextOverflow.ellipsis),
@@ -1061,7 +1064,6 @@ class _OutlineRowState extends State<OutlineRow> {
     String? tip,
     ValueChanged<bool>? onSet,
     bool dim = false,
-    bool recedes = false,
   }) {
     final t = ThemeScope.of(context).theme;
     final project = Provider.of<LumitState>(context, listen: false).project;
@@ -1118,56 +1120,20 @@ class _OutlineRowState extends State<OutlineRow> {
     // The eye and the speaker are the exception: off, they keep `text_muted`
     // and their struck glyph at rest too. A hidden or silenced layer has to
     // be obvious.
-    final loud = name == 'visible' || name == 'audible';
-    // A mode at its default draws nothing until the pointer is on the row, so
-    // the one row that differs is the one that shows. The cell keeps its
-    // place and its click.
-    final ink = dim
-        ? t.textDisabled
-        : on
-            ? t.textPrimary
-            : loud || !_resting
-                ? t.textMuted
-                : recedes
-                    ? t.textDisabled.withValues(alpha: 0)
-                    : t.textDisabled;
-    // The one switch the pointer is on comes up a step further than its
-    // row, so which of the twelve a click would take is plain.
-    Widget face(double lit) {
-      final lifted = on ? ink : Color.lerp(ink, t.textSecondary, lit)!;
-      return mark != null
-          ? glyph.LumitIcon(on || offMark == null ? mark : offMark,
-              size: iconSize, colour: lifted)
-          : lumitIcon(on || offIcon == null ? icon! : offIcon,
-              size: iconSize, color: lifted);
-    }
-
     final cell = GestureDetector(
       key: ValueKey<String>('tl-$name-$id'),
       behavior: HitTestBehavior.opaque,
       onTap: press,
-      child: HoverMark(
-        builder: (context, lit) => SizedBox(
-          width: switchCellWidth,
-          height: t.density.laneRow,
-          // **On whole pixels, not centred** (§6.20). A 16px glyph centred in
-          // a 23px row starts at 3.5, and the icons carry a half-pixel nudge
-          // of their own to land their strokes on pixel centres: the two
-          // halves added up, so the whole switch column drew a pixel down and
-          // to the right of the grid, with the strokes smeared across it. The
-          // cell is the same size and takes the same click; only the paint
-          // moves, and it moves back onto the grid the nudge assumes.
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: wholePixelInset(switchCellWidth, iconSize),
-                top: wholePixelInset(t.density.laneRow, iconSize),
-              ),
-              child: face(lit),
-            ),
-          ),
-        ),
+      child: SwitchFace(
+        on: on,
+        height: t.density.laneRow,
+        loud: name == 'visible' || name == 'audible',
+        resting: _resting,
+        dim: dim,
+        mark: mark,
+        offMark: offMark,
+        icon: icon,
+        offIcon: offIcon,
       ),
     );
     final painted = DragTarget<_SwitchPaint>(
@@ -1235,11 +1201,16 @@ class _OutlineRowState extends State<OutlineRow> {
     final value = current < modes.length ? current : 0;
     // The cell's share of its group: a dropdown that overflows its cell is a
     // layout error, not a cosmetic one, and the label ellipsises to fit.
-    return SizedBox(
+    return restingPicker(
+      context,
+      resting: _resting,
+      unset: value == 0,
+      picker: (plain) => SizedBox(
       width: width,
       child: BareDropdown<int>(
         key: ValueKey<String>('tl-blend-${layer.internallayerId}'),
         dense: true,
+        plain: plain,
         value: value,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),
@@ -1247,6 +1218,7 @@ class _OutlineRowState extends State<OutlineRow> {
           layer.setBlend(index: i);
           widget.onChanged();
         },
+      ),
       ),
     );
   }

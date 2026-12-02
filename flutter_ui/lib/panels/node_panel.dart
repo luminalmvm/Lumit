@@ -1006,7 +1006,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
               child: Container(
                 height: t.density.laneRow,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                color: t.surface2.withValues(alpha: lit),
+                color: t.m.wash.withValues(alpha: t.m.wash.a * lit),
                 child: Row(
                   children: [
                     SizedBox(
@@ -1059,7 +1059,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
               child: Container(
                 height: t.density.laneRow,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                color: t.surface2.withValues(alpha: lit),
+                color: t.m.wash.withValues(alpha: t.m.wash.a * lit),
                 child: Row(
                   children: [
                     SizedBox(
@@ -1218,8 +1218,10 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     frameless: true,
                     padding: const EdgeInsets.all(1),
                     onPressed: () => ui.setAtSelectedEffect(!on),
-                    child: glyph.LumitIcon(LumitIcons.visible,
-                        size: iconSize, colour: on ? t.accent : t.textMuted),
+                    child: ToggleGlyph(LumitIcons.visible,
+                        on: on,
+                        size: iconSize,
+                        colour: on ? t.textPrimary : t.textMuted),
                   ),
                 ),
               ),

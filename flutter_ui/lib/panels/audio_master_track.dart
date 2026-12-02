@@ -459,7 +459,7 @@ class PinnedLane extends StatelessWidget {
     return SizedBox(
       height: height,
       child: ColoredBox(
-        color: t.surface1,
+        color: t.m.timeline.ground,
         child: AnimatedBuilder(
           animation: hScroll,
           builder: (context, _) => ClipRect(

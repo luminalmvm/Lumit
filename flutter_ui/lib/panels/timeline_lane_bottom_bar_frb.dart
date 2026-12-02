@@ -8,7 +8,6 @@ import '../widgets/smooth_zoom.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
-import 'timeline_zoom_dial.dart';
 
 /// The two landscapes flanking the zoom slider. Painter-drawn, so the 16px
 /// floor — which is about an icon-set glyph's 1.5-unit stroke falling on less
@@ -52,12 +51,6 @@ class LaneBottomBar extends StatelessWidget {
   final bool? magnet;
   final VoidCallback? onToggleMagnet;
 
-  /// The lanes' pixels per frame and the comp's rate, for Desk's dial
-  /// reading: how many frames one ruler tick spans at this zoom. Zero draws
-  /// no reading.
-  final double perFrame;
-  final double fps;
-
   /// What the view under this bar adds after the magnet: the graph's key
   /// commands and framing buttons. Empty for the lanes.
   final List<FoldItem> viewButtons;
@@ -73,35 +66,8 @@ class LaneBottomBar extends StatelessWidget {
     this.onZoomDragEnd,
     this.magnet,
     this.onToggleMagnet,
-    this.perFrame = 0,
-    this.fps = 0,
     this.viewButtons = const [],
   });
-
-  List<Widget> _dial(LumitTheme t) {
-    final seconds =
-        engravedTickSeconds(pixelsPerSecond: perFrame * fps, fps: fps);
-    final frames = seconds <= 0 ? 0 : (seconds * fps).round().clamp(1, 1 << 30);
-    return [
-      LumitTooltip(
-        message: l10n.tipZoomPercent('${(zoom * 100).round()}'),
-        child: TimelineZoomDial(
-          value: zoomSliderPosition(zoom, maxZoom),
-          onChangeStart: onZoomDragStart,
-          onChangeEnd: onZoomDragEnd,
-          onChangeLive: (v) => onZoomLive(zoomForSliderPosition(v, maxZoom)),
-          onChanged: (v) => onZoom(zoomForSliderPosition(v, maxZoom)),
-        ),
-      ),
-      const SizedBox(width: 6),
-      if (frames > 0)
-        Text(
-          l10n.timelineTickReadout('$frames'),
-          key: const ValueKey('tl-zoom-readout'),
-          style: t.mono.copyWith(fontSize: 9, color: t.textMuted),
-        ),
-    ];
-  }
 
   /// The zoom slider between its two landscapes, and the magnet — the run this
   /// bar carries in **every** view, at the left edge of the lane area in every
@@ -202,9 +168,7 @@ class LaneBottomBar extends StatelessWidget {
       // whole; every other one is a strip with no handle on it.
       key: const ValueKey('tl-lane-bottom-bar'),
       height: t.density.secondaryRow,
-      // A panel bottom bar, and so `surface_2` — the same value the panel
-      // header wears at the other end of the panel.
-      color: t.surface2,
+      color: t.m.panel,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: LayoutBuilder(
         builder: (context, box) => Row(
@@ -227,41 +191,37 @@ class LaneBottomBar extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (t.shape == ThemeShape.desk)
-                        ..._dial(t)
-                      else ...[
-                        _zoomEnd(t, inward: false),
-                        const SizedBox(width: 4),
-                        LumitTooltip(
-                          message:
-                              l10n.tipZoomPercent('${(zoom * 100).round()}'),
-                          child: HouseSlider(
-                            key: const ValueKey('tl-zoom-slider'),
-                            // The slider runs on the *logarithm* of the zoom,
-                            // so equal travel buys equal ratio, the same reason
-                            // the flight interpolates that way. A linear one
-                            // would spend nine tenths of its length in the last
-                            // few frames of a long comp.
-                            value: zoomSliderPosition(zoom, maxZoom),
-                            min: 0,
-                            max: 1,
-                            width: 96,
-                            showValue: false,
-                            // Dragged, the zoom follows the finger with no
-                            // flight; tapped, it flies to where the track was
-                            // clicked. The drag's ends bracket the gesture so
-                            // the panel anchors once.
-                            onChangeStart: onZoomDragStart,
-                            onChangeEnd: onZoomDragEnd,
-                            onChangeLive: (v) =>
-                                onZoomLive(zoomForSliderPosition(v, maxZoom)),
-                            onChanged: (v) =>
-                                onZoom(zoomForSliderPosition(v, maxZoom)),
-                          ),
+                      _zoomEnd(t, inward: false),
+                      const SizedBox(width: 4),
+                      LumitTooltip(
+                        message:
+                            l10n.tipZoomPercent('${(zoom * 100).round()}'),
+                        child: HouseSlider(
+                          key: const ValueKey('tl-zoom-slider'),
+                          // The slider runs on the *logarithm* of the zoom,
+                          // so equal travel buys equal ratio, the same reason
+                          // the flight interpolates that way. A linear one
+                          // would spend nine tenths of its length in the last
+                          // few frames of a long comp.
+                          value: zoomSliderPosition(zoom, maxZoom),
+                          min: 0,
+                          max: 1,
+                          width: 96,
+                          showValue: false,
+                          // Dragged, the zoom follows the finger with no
+                          // flight; tapped, it flies to where the track was
+                          // clicked. The drag's ends bracket the gesture so
+                          // the panel anchors once.
+                          onChangeStart: onZoomDragStart,
+                          onChangeEnd: onZoomDragEnd,
+                          onChangeLive: (v) =>
+                              onZoomLive(zoomForSliderPosition(v, maxZoom)),
+                          onChanged: (v) =>
+                              onZoom(zoomForSliderPosition(v, maxZoom)),
                         ),
-                        const SizedBox(width: 4),
-                        _zoomEnd(t, inward: true),
-                      ],
+                      ),
+                      const SizedBox(width: 4),
+                      _zoomEnd(t, inward: true),
                     ],
                   ),
                 ),
@@ -284,13 +244,15 @@ class LaneBottomBar extends StatelessWidget {
                             key: const ValueKey('tl-magnet'),
                             small: true,
                             frameless: true,
+                            active: on,
                             padding: t.shape == ThemeShape.lantern
                                 ? EdgeInsets.zero
                                 : const EdgeInsets.symmetric(horizontal: 4),
                             onPressed: onToggleMagnet,
-                            child: lumitIcon(LumitIcon.magnet,
+                            child: lumitToggle(LumitIcon.magnet,
+                                on: on,
                                 size: iconSize,
-                                color: on ? t.accent : t.textMuted),
+                                color: on ? t.textPrimary : t.textMuted),
                           ),
                         ),
                       ),

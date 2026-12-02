@@ -716,7 +716,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
               height: 18,
               decoration: BoxDecoration(
                 color: shown,
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 border: Border.all(
                     color:
                         Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),

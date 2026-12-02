@@ -49,6 +49,7 @@ import '../state/copies.dart';
 import '../state/dock.dart' show Panel;
 import '../state/motion_paths.dart' show motionPathWith;
 import '../state/staged_edit.dart';
+import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart';
 import '../widgets/share_marks.dart';
 import '../shell/menu_bar_frb.dart' show menuEntriesFlyout;
@@ -2614,7 +2615,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         },
         pointer: _pointer,
         readoutStyle: t.small.copyWith(color: t.textPrimary),
-        plate: t.surface0.withValues(alpha: 0.85),
+        plate: t.m,
       ),
     );
 
@@ -4948,7 +4949,7 @@ class _GizmoPainter extends CustomPainter {
   final List<String> readout;
   final Offset pointer;
   final TextStyle readoutStyle;
-  final Color plate;
+  final Materials plate;
 
   const _GizmoPainter({
     required this.selected,
@@ -5115,7 +5116,7 @@ class _GizmoPainter extends CustomPainter {
       );
     }
     paintGizmoReadout(canvas, pointer, readout,
-        style: readoutStyle, plate: plate);
+        style: readoutStyle, m: plate);
 
     final band = marquee;
     if (band != null) paintMarquee(canvas, band, accent);

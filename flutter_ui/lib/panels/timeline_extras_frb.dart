@@ -24,7 +24,8 @@ import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart';
 import '../shell/flowchart_frb.dart' show openFlowchartFrb;
 import '../shell/menu_bar_frb.dart' show stepToMarkerFrb, trimCompAction;
-import '../shell/dock_widget.dart' show DockPaneHandle, dockTopLine;
+import '../shell/dock_widget.dart'
+    show DockPaneFocus, DockPaneHandle, DockTabMark, dockTopLine;
 import '../state/comp_time.dart';
 import '../state/playhead_drag.dart';
 import '../state/timeline_columns.dart';
@@ -45,7 +46,7 @@ import 'timeline_snap.dart';
 /// Clicking a tab fronts it; its × closes the tab (docs/07 §4: one tab per
 /// *open* comp — the comp itself stays in the project, and fronting it from the
 /// Project panel opens it again).
-/// A composition tab under Studio and Desk: the height of a project row,
+/// A composition tab under Studio: the height of a project row,
 /// centred in the strip, so the tab is a chip and not the strip itself.
 const double compTabHeight = 18;
 
@@ -90,7 +91,10 @@ class CompTabsFrb extends StatelessWidget {
 
     return dockTopLine(context, (room) => Container(
       height: t.density.headerStrip,
-      color: t.surface1,
+      color: t.m.panel,
+      foregroundDecoration: BoxDecoration(
+          border:
+              Border(bottom: BorderSide(color: t.m.line, width: t.m.edge))),
       padding: room,
       child: Row(
         children: [
@@ -99,10 +103,24 @@ class CompTabsFrb extends StatelessWidget {
           // the container these tabs belong to rather than one of them.
           // It lifts the pane too, since a Timeline standing alone has no tab.
           DockPaneHandle(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(t.kickerCase(title ?? l10n.panelTimeline),
-                  style: t.kickerOn),
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(t.paneTitleCase(title ?? l10n.panelTimeline),
+                        style: t.paneTitleOn),
+                  ),
+                ),
+                const PositionedDirectional(
+                  start: 10,
+                  end: 10,
+                  bottom: 0,
+                  height: 1.5,
+                  child: DockTabMark(),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -171,7 +189,7 @@ class CompTabsFrb extends StatelessWidget {
     final onMode = this.onMode;
     return dockTopLine(context, (room) => Container(
       height: lanternTimelineLine,
-      color: t.surface1,
+      color: t.m.panel,
       padding: const EdgeInsets.symmetric(horizontal: 10) + room,
       child: Stack(
         alignment: Alignment.centerLeft,
@@ -181,18 +199,31 @@ class CompTabsFrb extends StatelessWidget {
           Positioned.fill(
             child: DockPaneHandle(
               child: Center(
-                child: Text(t.kickerCase(title ?? l10n.panelTimeline),
-                    key: const ValueKey('tl-title'), style: t.kickerOn),
+                child: Container(
+                  height: Segment.height,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: t.m.raisedBox(context, const {}),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                        t.paneTitleCase(title ?? l10n.panelTimeline),
+                        key: const ValueKey('tl-title'),
+                        style: t.paneTitleOn),
+                  ),
+                ),
               ),
             ),
           ),
           Row(
             children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration:
-                    BoxDecoration(color: t.accent, shape: BoxShape.circle),
+              DockPaneFocus(
+                builder: (context, focused) => Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                      color: focused ? t.m.accentLine : t.m.lineStrong,
+                      shape: BoxShape.circle),
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -201,9 +232,13 @@ class CompTabsFrb extends StatelessWidget {
                   child: EdgeFade(
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: Segment(
+                      child: SizedBox(
                         key: const ValueKey('tl-comp-tabs'),
-                        children: _tabs(context, t, comps, selected),
+                        height: Segment.height,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: _tabs(context, t, comps, selected),
+                        ),
                       ),
                     ),
                   ),
@@ -304,7 +339,7 @@ class CompTabsFrb extends StatelessWidget {
               feedback: Container(
                 height: t.density.headerStrip,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                color: t.surface2,
+                decoration: t.m.raisedBox(context, const {}),
                 child: Center(child: Text(comps[i].$2, style: t.small)),
               ),
               childWhenDragging: const SizedBox.shrink(),
@@ -334,58 +369,94 @@ class CompTabsFrb extends StatelessWidget {
   }
 }
 
-/// A segmented pill: a well track with the options inside it, the one in
-/// force filled a step lighter and inset by the pill margin. Its corners are
-/// the shape's action corners, so it is a capsule only under Lantern.
+/// A segmented switch: a sunk tray with the options inside it, the one in
+/// force a raised chip. Its corners nest by the padding.
 class Segment extends StatelessWidget {
   final List<Widget> children;
-  const Segment({super.key, required this.children});
+  final double? tall;
+  const Segment({super.key, required this.children, this.tall});
 
   static const double height = 22;
+
+  static double _pad(LumitTheme t) => min(t.m.pad, 3);
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final m = t.m;
     return Container(
-      height: height,
-      padding: EdgeInsets.all(t.tokens.pillInset),
-      decoration: BoxDecoration(
-        color: t.surface0,
-        borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+      height: tall ?? height,
+      padding: EdgeInsets.all(_pad(t)),
+      decoration: m.trayBox(context),
+      foregroundDecoration: m.trayEdge(),
+      child: SlideTray(
+        chip: m.raisedBox(context, const {},
+            radius: max(0.0, m.trayRadius - _pad(t))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: children),
     );
   }
 }
 
-class SegmentOption extends StatelessWidget {
+class SegmentOption extends StatefulWidget {
   final bool active;
   final VoidCallback onTap;
   final Widget child;
+  final bool focusable;
   const SegmentOption(
       {super.key,
       required this.active,
       required this.onTap,
-      required this.child});
+      required this.child,
+      this.focusable = false});
+
+  @override
+  State<SegmentOption> createState() => _SegmentOptionState();
+}
+
+class _SegmentOptionState extends State<SegmentOption> {
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return GestureDetector(
+    final m = t.m;
+    final radius = max(0.0, m.trayRadius - Segment._pad(t));
+    final slides = SlideTray.around(context);
+    final face = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: HoverMark(
+      onTap: widget.onTap,
+      child: SlideTarget(
+        active: widget.active,
+        child: HoverMark(
         builder: (context, lit) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? t.surface2 : t.surface2.withValues(alpha: 0.5 * lit),
-            borderRadius: BorderRadius.circular(
-                max(0.0, t.tokens.actionRadius - t.tokens.pillInset)),
-          ),
-          child: child,
+          decoration: widget.active
+              ? (slides
+                  ? null
+                  : m.raisedBox(context, const {}, radius: radius))
+              : BoxDecoration(
+                  color: m.wash.withValues(alpha: m.wash.a * lit),
+                  borderRadius: BorderRadius.circular(radius),
+                ),
+          foregroundDecoration:
+              _focused ? m.focusRing(radius: radius, inset: true) : null,
+          child: widget.child,
+        ),
         ),
       ),
+    );
+    if (!widget.focusable) return face;
+    return FocusableActionDetector(
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap();
+          return null;
+        }),
+      },
+      onShowFocusHighlight: (on) => setState(() => _focused = on),
+      child: face,
     );
   }
 }
@@ -464,7 +535,7 @@ Future<T?> showMenuAt<T>({
 /// chip cannot brighten, being a colour somebody chose, so it is outlined
 /// instead. Painted over the chip, so it insets nothing.
 BoxDecoration chipRing(LumitTheme t, double lit) => BoxDecoration(
-      borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rSm),
       border: Border.all(color: t.textPrimary.withValues(alpha: 0.7 * lit)),
     );
 
@@ -507,12 +578,12 @@ Widget labelChips(
                   decoration: BoxDecoration(
                     color: t.labelColour(i),
                     borderRadius:
-                        BorderRadius.circular(t.tokens.controlRadius),
+                        BorderRadius.circular(t.tokens.rSm),
                   ),
                   foregroundDecoration: i == selected
                       ? BoxDecoration(
                           borderRadius:
-                              BorderRadius.circular(t.tokens.controlRadius),
+                              BorderRadius.circular(t.tokens.rSm),
                           border: Border.all(color: t.textPrimary))
                       : chipRing(t, lit),
                 ),
@@ -702,7 +773,7 @@ class MarkerColourChips extends StatelessWidget {
             margin: const EdgeInsets.all(2),
             decoration: BoxDecoration(
               color: colour == null ? t.marker : t.labelColour(colour),
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               // The chip in force wears a ring in the text colour, which reads
               // against every colour in the palette.
               border: on ? Border.all(color: t.textPrimary, width: 1.5) : null,
@@ -824,52 +895,23 @@ class _CompTabState extends State<_CompTab> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final round = t.tokens.actionRadius == ShapeTokens.stadium;
-    final desk = t.shape == ThemeShape.desk;
+    final round = t.tokens.rAction == ShapeTokens.stadium;
     final name = widget.name;
     final active = widget.active;
     final dropping = widget.dropping;
     final tab = Container(
           height: round ? null : compTabHeight,
           constraints: const BoxConstraints(maxWidth: 200),
-          padding: const EdgeInsets.only(left: 10, right: 10),
-          // **The pointer says the tab is a control**. A tab that is
-          // not the open one answered a hover with nothing at all, so there
-          // was no way to tell a name from a name you could press. It wears
-          // the value well's own hover face — one pixel of `hairlineStrong`
-          // (docs/15 §3.1) — and it is a *foreground* decoration so it costs
-          // no layout: a border in the box's own decoration insets the child
-          // and every tab beside it would shift as the pointer crossed.
-          foregroundDecoration: _hover && !active && !dropping
-              ? BoxDecoration(
-                  border: Border.all(color: t.hairlineStrong, width: 1),
-                  borderRadius: round
-                      ? BorderRadius.circular(t.tokens.actionRadius)
-                      : null,
-                )
-              : null,
+          padding: EdgeInsets.symmetric(horizontal: round ? 10 : 11),
           decoration: BoxDecoration(
             color: dropping
-                ? t.accent.withValues(alpha: 0.18)
-                : (active && !desk ? (round ? t.surface2 : t.surface1) : null),
-            // **No accent tick, and no seams** (§12A.1): the seated surface
-            // colour alone marks the open composition, exactly as the mockup
-            // draws it — it computes no border on any tab. The accent's "active
-            // tab tick" (§3.1) is the workspace tabs', not these, and the
-            // hairlines that used to rule each seam only turned the strip into a
-            // grid over a header that already reads as one row.
-            //
-            // The sides are still *reserved*, transparent: a tab that lost its
-            // border would be two pixels narrower than the same tab in Round,
-            // and every tab would shift the moment the shape changed.
-            border: round
-                ? null
-                : Border.symmetric(
-                    vertical:
-                        BorderSide(color: t.hairline.withValues(alpha: 0)),
-                  ),
-            borderRadius:
-                round ? BorderRadius.circular(t.tokens.actionRadius) : null,
+                ? t.m.drop.withValues(alpha: 0.14)
+                : active
+                    ? t.m.fill
+                    : _hover && !active
+                        ? t.m.wash
+                        : null,
+            borderRadius: BorderRadius.circular(t.tokens.rAction),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -884,9 +926,8 @@ class _CompTabState extends State<_CompTab> {
                     message: name,
                     child: Text(
                       name,
-                      style: active
-                          ? t.bodyPrimary
-                          : t.body.copyWith(color: t.textMuted),
+                      style: t.bodyStrong.copyWith(
+                          color: active ? t.textPrimary : t.textMuted),
                       textDirection: nameDirection(name),
                       maxLines: 1,
                       softWrap: false,
@@ -924,22 +965,7 @@ class _CompTabState extends State<_CompTab> {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         onSecondaryTapUp: (d) => widget.onMenu(d.globalPosition),
-        child: !desk
-            ? tab
-            : Stack(
-                children: [
-                  tab,
-                  if (active)
-                    Positioned(
-                      key: const ValueKey('tl-tab-rule'),
-                      left: 10,
-                      right: 10,
-                      bottom: 0,
-                      height: 2,
-                      child: IgnorePointer(child: ColoredBox(color: t.accent)),
-                    ),
-                ],
-              ),
+        child: tab,
       ),
     );
   }
@@ -1003,6 +1029,18 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   }
 }
 
+Widget restingPicker(BuildContext context,
+    {required bool resting,
+    required bool unset,
+    required Widget Function(bool plain) picker}) {
+  final quiet = resting &&
+      !Provider.of<LumitUiState>(context, listen: false)
+          .workspace
+          .interface
+          .layerPickersAlways;
+  return Opacity(opacity: quiet && unset ? 0 : 1, child: picker(quiet));
+}
+
 /// The parent picker: every *other* layer in the comp, plus None.
 ///
 /// A layer cannot parent to itself, so it is not in its own list — the engine
@@ -1028,15 +1066,23 @@ class ParentPickerFrb extends StatelessWidget {
     required this.all,
     required this.onChanged,
     this.width = parentCellWidth,
+    this.resting = false,
   });
+
+  final bool resting;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return restingPicker(
+      context,
+      resting: resting,
+      unset: info.parent == null,
+      picker: (plain) => SizedBox(
       width: width,
       child: LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
         dense: true,
+        plain: plain,
         layers: all,
         value: info.parent,
         empty: l10n.none,
@@ -1057,6 +1103,7 @@ class ParentPickerFrb extends StatelessWidget {
           }
           onChanged();
         },
+      ),
       ),
     );
   }
@@ -1088,7 +1135,10 @@ class MattePickerFrb extends StatelessWidget {
     required this.onChanged,
     required this.toggleRoom,
     this.width = matteFaceWidth,
+    this.resting = false,
   });
+
+  final bool resting;
 
   void _set(BridgeMatte? matte) {
     try {
@@ -1106,23 +1156,21 @@ class MattePickerFrb extends StatelessWidget {
     final faceWidth =
         toggleRoom ? (width - matteToggleWidth).clamp(40.0, width) : width;
 
-    return SizedBox(
+    return restingPicker(
+      context,
+      resting: resting,
+      unset: matte == null,
+      picker: (plain) => SizedBox(
       width: width,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            // **The face is the mockup's 84, matte or no matte** (owner,
-            // 2026-08-24): the two mode toggles are 28px between them, and
-            // that room is theirs on every row of a comp that has a matte
-            // somewhere — including the rows that have none, so the blend
-            // column stays a column. On a comp with no matte at all the cell
-            // is the face and nothing else, and the dropdown still
-            // does not swell into room it is not given.
             width: faceWidth,
             child: LayerPicker(
               key: ValueKey<String>('tl-matte-${layer.internallayerId}'),
               dense: true,
+              plain: plain,
               layers: all,
               value: matte?.layer,
               empty: l10n.noMatte,
@@ -1168,6 +1216,7 @@ class MattePickerFrb extends StatelessWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -1482,8 +1531,8 @@ class TimelineCacheBar extends StatefulWidget {
   /// own below it: the mockup draws the cached segments on the band, and a
   /// separate strip cut the band three pixels short of the lanes.
   ///
-  /// The widget itself draws at `density.cacheBar`, which Desk and Lantern
-  /// set to 4; this number is the Studio literal the tests measure against.
+  /// The widget itself draws at `density.cacheBar`, which Lantern sets
+  /// to 4; this number is the Studio literal the tests measure against.
   static const double height = 3;
 
   const TimelineCacheBar({
@@ -1578,9 +1627,8 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
         painter: _CacheBarPainter(
           tiers: _tiers,
           axis: widget.axis,
-          held: t.success,
-          onDisk: t.cacheDisk,
-          rounded: t.shape == ThemeShape.lantern,
+          held: t.m.inkAt(0.24),
+          onDisk: t.cacheDisk.withValues(alpha: 0.6),
         ),
       ),
     );
@@ -1632,7 +1680,7 @@ class TimelineAxis implements CacheBarAxis {
   /// is the corner's radius and one more, so whatever stands on the first or
   /// the last frame is clear of the curve the whole way down.
   static double padFor(LumitTheme t) =>
-      t.tokens.roomed ? max(pad, t.tokens.sectionRadius + 1) : pad;
+      t.tokens.roomed ? max(pad, t.tokens.rMd + 1) : pad;
 
   double get span => max(0.0, width - inset * 2);
 
@@ -1648,31 +1696,6 @@ class TimelineAxis implements CacheBarAxis {
   /// How many frames a *travel* of [dx] pixels is worth. Not [frameAtExact]:
   /// a distance has no origin, so the padding must not be taken off it.
   double framesOfPx(double dx) => perFrame <= 0 ? 0 : dx / perFrame;
-}
-
-/// What the ruler's painters need to know about the shape they stand under,
-/// worked out once in the ruler's build and handed down: a painter has no
-/// context of its own, so the shape reaches it as a value it can compare.
-class RulerStyle {
-  final ThemeShape shape;
-
-  final double cacheBar;
-
-  const RulerStyle({required this.shape, required this.cacheBar});
-
-  RulerStyle.of(LumitTheme t)
-      : this(shape: t.shape, cacheBar: t.density.cacheBar);
-
-  bool get engraved => shape == ThemeShape.desk;
-
-  bool get round => shape == ThemeShape.lantern;
-
-  @override
-  bool operator ==(Object other) =>
-      other is RulerStyle && other.shape == shape && other.cacheBar == cacheBar;
-
-  @override
-  int get hashCode => Object.hash(shape, cacheBar);
 }
 
 class TimelineRuler extends StatefulWidget {
@@ -2195,7 +2218,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
     final axis = widget.axis;
     final work = _work;
     final markers = markersOf(comp);
-    final style = RulerStyle.of(t);
+    final look = t.m.timeline;
+    final waist = (widget.height / 2).floorToDouble();
 
     return Listener(
       // Heard after a flag's own listener, which is nearer the pointer, so by
@@ -2273,11 +2297,11 @@ class _TimelineRulerState extends State<TimelineRuler> {
           _groundMenu(d.globalPosition, axis.frameAt(d.localPosition.dx)),
       child: Container(
         height: widget.height,
-        // **The lane ground, not a strip of its own**: the mockup
-        // draws the whole lane pane — ruler, cache bar and lanes — on one
-        // colour, so the clock reads as the top of the time area rather than
-        // as a bar bolted above it.
-        color: t.timelineOutOfRange,
+        color: look.ground,
+        foregroundDecoration: BoxDecoration(
+          border: Border(
+              bottom: BorderSide(color: look.seam, width: t.m.edge)),
+        ),
         child: Stack(
           children: [
             Positioned.fill(
@@ -2295,9 +2319,10 @@ class _TimelineRulerState extends State<TimelineRuler> {
                                   .model
                                   .startFrame /
                               widget.fps,
-                      style: style,
-                      tick: t.hairlineStrong,
-                      minorTick: t.hairline,
+                      inset: t.m.timeline.headRound
+                          ? PlayheadMarker.halfWidthOf(t) + 2
+                          : 4,
+                      tick: t.m.lineStrong,
                       // Mono at 9, per §7.1: a clock is a number, and the
                       // ruler's numbers set in the face every other number
                       // in the interface does.
@@ -2328,32 +2353,30 @@ class _TimelineRulerState extends State<TimelineRuler> {
               left: axis.xOf(work.start),
               width:
                   (axis.xOf(work.end) - axis.xOf(work.start)).clamp(1.0, 1e6),
-              // Lantern's band is a rail between its two handles: centred on
-              // them and a little shorter, so each pill stands proud of the
-              // band it ends.
-              top: style.round
-                  ? workAreaPillTop(widget.height) + workAreaSoftInset
-                  : widget.height / 2,
-              height: style.round
-                  ? workAreaPillHeight - workAreaSoftInset * 2
-                  : null,
-              bottom: style.round ? null : 0,
+              bottom: t.density.cacheBar + 2,
+              height: workAreaBandHeight,
               child: IgnorePointer(
                 child: Container(
                   key: const ValueKey('tl-work-area'),
-                  // Desk paints no band here: the ground dimming outside the
-                  // work area says it, and the widget stays so its gestures
-                  // and keys do. Lantern fills it accent-soft and keeps its
-                  // ends square, so the band runs into its two handles
-                  // rather than curling away short of them.
-                  decoration: style.engraved
-                      ? const BoxDecoration()
-                      : style.round
-                          ? BoxDecoration(
-                              color: t.accent
-                                  .withValues(alpha: workAreaSoftFillAlpha),
-                            )
-                          : workAreaBand(t, fillAlpha: workAreaRulerFillAlpha),
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: t.m.inkAt(0.08),
+                    borderRadius:
+                        BorderRadius.circular(max(0, t.m.rSm - 2)),
+                  ),
+                  child: Stack(
+                    children: [
+                      for (final atStart in const [true, false])
+                        Positioned(
+                          left: atStart ? 0 : null,
+                          right: atStart ? null : 0,
+                          top: 0,
+                          bottom: 0,
+                          width: 2,
+                          child: ColoredBox(color: workAreaEdgeColour(t)),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2367,7 +2390,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
               Positioned(
                 left: 0,
                 right: 0,
-                top: widget.height / 2,
+                top: waist,
                 bottom: t.density.cacheBar,
                 child: IgnorePointer(
                   child: CustomPaint(
@@ -2475,40 +2498,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                         _escape.end();
                         _abandonWorkDrag();
                       },
-                      // **A drawn tab** (owner's reference image).
-                      // The handles used to draw nothing at all and let the
-                      // band's own edge stand for them — which worked while
-                      // the band ran the ruler's whole height, and stopped
-                      // working the moment the highlight went back to the
-                      // second row: an edge drawn on the lower row cannot be
-                      // the visible half of a handle that reaches the top of
-                      // the ruler. So the tab is drawn, and it is drawn over
-                      // both rows — up to just under the clock, rather than
-                      // the whole of the reach it grabs.
-                      //
-                      // The tab is drawn from below the clock's labels down
-                      // (owner, 2026-08-25); the grab is still the ruler's
-                      // whole height, so nothing about taking hold of an edge
-                      // changes with the mark on it.
-                      child: Padding(
-                        padding:
-                            const EdgeInsets.only(top: workAreaHandleTopInset),
-                        child: Center(
-                          child: SizedBox(
-                            width: style.round ? 6 : workAreaHandleTabWidth,
-                            height: style.round ? workAreaPillHeight : null,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: workAreaHandleColour(t),
-                                borderRadius: BorderRadius.circular(style.round
-                                    ? ShapeTokens.stadium
-                                    : workAreaHandleRadius),
-                              ),
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                        ),
-                      ),
+                      child: const SizedBox.expand(),
                     ),
                   ),
                 ),
@@ -2598,7 +2588,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                                 decoration: BoxDecoration(
                                   color: markerColour(t, marker),
                                   borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(1)),
+                                      top: Radius.circular(ShapeTokens.stadium)),
                                 ),
                               ),
                             ),
@@ -2679,7 +2669,6 @@ class _TimelineRulerState extends State<TimelineRuler> {
                         : MarkerFlag(
                             label: marker.label,
                             fill: markerColour(t, marker),
-                            pill: t.surface4,
                             text: markerLabelStyle(t),
                           ),
                   ),
@@ -2693,7 +2682,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 top: 0,
                 bottom: 0,
                 width: 1,
-                child: IgnorePointer(child: ColoredBox(color: t.accent)),
+                child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
               ),
             if (widget.cache != null)
               Positioned(
@@ -3050,11 +3039,6 @@ class MarkerFlag extends StatefulWidget {
   final String label;
 
   final Color fill;
-
-  /// The pill behind the label. A surface, not the marker's own colour: the
-  /// writing is read, the triangle is aimed at, and giving them one value made
-  /// the label the louder of the two.
-  final Color pill;
   final TextStyle text;
 
   /// The triangle's footprint. The whole flag is placed at
@@ -3074,7 +3058,6 @@ class MarkerFlag extends StatefulWidget {
     super.key,
     required this.label,
     required this.fill,
-    required this.pill,
     required this.text,
   });
 
@@ -3130,14 +3113,9 @@ class _MarkerFlagState extends State<MarkerFlag> {
               padding: const EdgeInsets.only(
                   left: MarkerFlag.width / 2 + 3, right: 4),
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: _lift(widget.pill, t.textPrimary),
-                borderRadius: BorderRadius.only(
-                  topRight: Radius.circular(markerPillRadius(t)),
-                  bottomRight: Radius.circular(markerPillRadius(t)),
-                  topLeft: Radius.circular(markerPillRadius(t)),
-                ),
-              ),
+              decoration: t.m.raisedBox(
+                  context, {if (_hovered) WidgetState.hovered},
+                  radius: t.m.timeline.markerRadius),
               child: Text(
                 label,
                 maxLines: 1,
@@ -3789,66 +3767,51 @@ int? markerFrameFrb(CompositionReference comp, String label) {
   return null;
 }
 
-/// The playhead: a hairline down the whole area with a head at the top.
-///
-/// The head is the familiar editor marker — a bare hairline is findable only by
-/// hunting along the ruler, and at a glance it reads as a row seam rather than
-/// as where you are. The notch through it is drawn in the darkest surface (so
-/// black on a dark scheme, white on a light one), which is what makes the head
-/// read as the line running *into* it rather than a shape parked near it.
-///
-/// Centred on the frame, so a caller positions it at `xOf(frame) - halfWidth`.
+/// The playhead: a line down the whole area with a head at the top.
+/// Centred on the frame, so a caller positions it at
+/// `xOf(frame) - halfWidthOf(t)`.
 class PlayheadMarker extends StatelessWidget {
   const PlayheadMarker({super.key});
 
-  static const double halfWidth = 5;
+  static const double headTop = 3;
 
-  /// How tall the head is — the mockup's own 6. It sits at the very
-  /// top of the ruler, with the labels: in the lower half the work-area band
-  /// would sit over it.
-  static const double headHeight = 6;
+  static double widthOf(LumitTheme t) {
+    final look = t.m.timeline;
+    return look.head.width + (look.headRound ? 4 : 0);
+  }
 
-  /// Half the head's width per shape: Studio's 10 wide, Desk's 11 by 8 and
-  /// Lantern's 12px round pin. A caller positions the marker at
-  /// `xOf(frame) - halfWidthFor(shape)` so the stem lands on the frame.
-  static double halfWidthFor(ThemeShape shape) => switch (shape) {
-        ThemeShape.studio => halfWidth,
-        ThemeShape.desk => 5,
-        ThemeShape.lantern => 6,
-      };
+  static double halfWidthOf(LumitTheme t) => widthOf(t) / 2;
 
-  static double headHeightFor(ThemeShape shape) => switch (shape) {
-        ThemeShape.studio => headHeight,
-        ThemeShape.desk => 10,
-        ThemeShape.lantern => 12,
-      };
-
-  static double stemFor(ThemeShape shape) =>
-      shape == ThemeShape.lantern ? 2 : 1;
+  static double headHeightOf(LumitTheme t) =>
+      headTop + t.m.timeline.head.height;
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final width = halfWidthFor(t.shape) * 2;
+    final look = t.m.timeline;
+    final width = widthOf(t);
     return IgnorePointer(
       child: SizedBox(
-        // An even width, so the stem lands on the frame rather than half a
-        // pixel past it.
         width: width,
-        child: Column(
+        child: Stack(
+          alignment: Alignment.topCenter,
           children: [
-            CustomPaint(
-              size: Size(width, headHeightFor(t.shape)),
-              painter: _PlayheadHeadPainter(
-                head: t.accent,
-                notch: t.surface0,
-                ring: t.surface1,
-                shape: t.shape,
-              ),
+            Positioned(
+              top: headTop + look.head.height / 2,
+              bottom: 0,
+              width: look.stem,
+              child: ColoredBox(color: t.m.accentLine),
             ),
-            Expanded(
-              child: SizedBox(
-                  width: stemFor(t.shape), child: ColoredBox(color: t.accent)),
+            Positioned(
+              top: headTop - (width - look.head.width) / 2,
+              child: CustomPaint(
+                size: Size(width, look.head.height + width - look.head.width),
+                painter: _PlayheadHeadPainter(
+                  head: t.m.accentLine,
+                  ring: look.ground,
+                  round: look.headRound,
+                ),
+              ),
             ),
           ],
         ),
@@ -3888,8 +3851,7 @@ class PlayheadOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final half =
-        PlayheadMarker.halfWidthFor(ThemeScope.of(context).theme.shape);
+    final half = PlayheadMarker.halfWidthOf(ThemeScope.of(context).theme);
     return Positioned(
       left: 0,
       top: 0,
@@ -3927,7 +3889,7 @@ class SharePlayheads extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final share = Provider.of<LumitState>(context, listen: false).share;
-    final stem = PlayheadMarker.stemFor(t.shape);
+    final stem = t.m.timeline.stem;
     return Positioned(
       left: 0,
       top: 0,
@@ -3995,8 +3957,8 @@ class ShareNotes extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: t.personColour(
                                 share.colourOf(note.name, mine: note.mine)),
-                            borderRadius: const BorderRadius.only(
-                                topRight: Radius.circular(2),
+                            borderRadius: BorderRadius.only(
+                                topRight: Radius.circular(t.tokens.rSm - t.tokens.pad),
                                 bottomRight: Radius.circular(_flag)),
                           ),
                         ),
@@ -4095,62 +4057,38 @@ class _ShareKeysPainter extends CustomPainter {
 
 class _PlayheadHeadPainter extends CustomPainter {
   final Color head;
-  final Color notch;
-
   final Color ring;
-  final ThemeShape shape;
+  final bool round;
 
   const _PlayheadHeadPainter({
     required this.head,
-    required this.notch,
     required this.ring,
-    required this.shape,
+    required this.round,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final mid = size.width / 2;
-    if (shape == ThemeShape.desk) {
-      final centre = Offset(mid, size.height / 2);
-      canvas.drawCircle(centre, mid, Paint()..color = head);
-      canvas.drawCircle(centre, 1.5, Paint()..color = notch);
-      return;
-    }
-    if (shape == ThemeShape.lantern) {
-      final centre = Offset(mid, size.height / 2);
-      canvas.drawCircle(centre, mid, Paint()..color = head);
-      canvas.drawCircle(
-          centre,
-          mid - 1.5,
-          Paint()
-            ..color = ring
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5);
+    if (round) {
+      final centre = size.center(Offset.zero);
+      canvas.drawCircle(centre, size.width / 2, Paint()..color = ring);
+      canvas.drawCircle(centre, size.width / 2 - 2, Paint()..color = head);
       return;
     }
     canvas.drawPath(
       Path()
         ..moveTo(0, 0)
         ..lineTo(size.width, 0)
-        ..lineTo(mid, size.height)
+        ..lineTo(size.width, size.height * 0.58)
+        ..lineTo(size.width / 2, size.height)
+        ..lineTo(0, size.height * 0.58)
         ..close(),
       Paint()..color = head,
-    );
-    canvas.drawLine(
-      Offset(mid, size.height * 0.45),
-      Offset(mid, size.height),
-      Paint()
-        ..color = notch
-        ..strokeWidth = 1,
     );
   }
 
   @override
   bool shouldRepaint(_PlayheadHeadPainter old) =>
-      old.head != head ||
-      old.notch != notch ||
-      old.ring != ring ||
-      old.shape != shape;
+      old.head != head || old.ring != ring || old.round != round;
 }
 
 /// Where a drag's global position falls in the ruler's own pixels, which is
@@ -4196,19 +4134,6 @@ double rulerLabelStepSeconds({required double pixelsPerSecond}) {
 /// a second: more than the layer Timeline's full zoom gives at the usual rates
 /// and widths, so every zoom it reaches is labelled as it always was.
 const double rulerFineFrom = 6000;
-
-/// The finest tick Desk's engraved scale draws at this zoom, in seconds: four
-/// frames when they stand 30px apart, else one second when seconds do, else
-/// the labelled step. The dial's reading says this in frames.
-double engravedTickSeconds(
-    {required double pixelsPerSecond, required double fps}) {
-  const minPixels = 30.0;
-  if (fps <= 0 || pixelsPerSecond <= 0) return 0;
-  final fourFrames = 4 / fps;
-  if (fourFrames * pixelsPerSecond >= minPixels) return fourFrames;
-  if (pixelsPerSecond >= minPixels) return 1;
-  return rulerLabelStepSeconds(pixelsPerSecond: pixelsPerSecond);
-}
 
 /// The minor-tick step for a ruler, in seconds: the finest division that still
 /// gives each tick room to be read, and **never finer than one frame** — so
@@ -4258,160 +4183,28 @@ double rulerMinorStepSeconds({
   return labelStep;
 }
 
-/// The work-area band (docs/15 §12A.1): **one** band in `animated`
-/// running from the ruler's lower half, behind the cache bar, down through the
-/// lanes — the span the Viewer previews and the export writes.
-///
-/// [fillAlpha] varies with what the piece is lying on — heavier over the
-/// ruler's own surface than over the lane ground — and the edges never do,
-/// because it is the two edges lining up that make three drawn pieces read as
-/// one band. They are also the two handles: what you grab is the line you see.
-BoxDecoration workAreaBand(LumitTheme t, {required double fillAlpha}) =>
-    BoxDecoration(
-      color: t.animated.withValues(alpha: fillAlpha),
-      border: Border.symmetric(
-        vertical: BorderSide(color: workAreaEdgeColour(t)),
-      ),
-    );
+Color workAreaEdgeColour(LumitTheme t) => t.m.inkAt(0.5);
 
-Color workAreaEdgeColour(LumitTheme t) => t.animated.withValues(alpha: 0.5);
+const double workAreaBandHeight = 10;
 
-/// A work-area **handle**'s tab (the owner's reference image).
-///
-/// The band's own colour at full strength, never a second hex and never an
-/// alpha: a tab drawn through is a tab whose colour changes with whatever it
-/// happens to be standing over — the clock, a tick, the band — and the pair
-/// read as smudges rather than as the two things you take hold of. There is no
-/// hover step, because there is nowhere above solid to go; the pointer already
-/// says the handle is live by turning into the resize cursor.
-Color workAreaHandleColour(LumitTheme t) => switch (t.shape) {
-      ThemeShape.studio => t.animated,
-      ThemeShape.desk => t.hairlineStrong,
-      ThemeShape.lantern => t.accent,
-    };
-
-const double workAreaSoftFillAlpha = 0.18;
-
-const double workAreaPillHeight = 18;
-
-double workAreaPillTop(double height) =>
-    workAreaHandleTopInset +
-    (height - workAreaHandleTopInset - workAreaPillHeight) / 2;
-
-const double workAreaSoftInset = 2;
-
-/// How wide the drawn tab is, inside the [_workHandleWidth] it grabs across.
-/// Narrow, because it is a mark on an edge rather than a bar of its own —
-/// **four rather than three** (owner, 2026-08-25): three was thin enough to
-/// look like the band's edge doubled, and the tab has to read as the thing you
-/// take hold of.
-const double workAreaHandleTabWidth = 4;
-
-/// The tab's corner (owner, 2026-08-25): **a rectangle with the corners taken
-/// off**, not a stadium. It was half the tab's own width, which at three px
-/// was a hairline's worth of rounding and at four would have made a pill — and
-/// a pill reads as a pull-tab from a different interface. One pixel is enough
-/// to stop the corners looking cut.
-const double workAreaHandleRadius = 1;
-
-/// Where the tab starts, measured down from the ruler's top (owner,
-/// 2026-08-25): **below the clock's labels**, which are painted four px in
-/// and set at nine. The handle still stands up out of the band and into the
-/// ruler's upper row, but it stops short of the numbers rather than running
-/// alongside them. What it *grabs* is unchanged: the whole ruler height is
-/// still the edge's to catch.
-const double workAreaHandleTopInset = 18;
-
-/// What a marker's label is set in: the clock's own face and size, mono at 9.
-/// A marker's label is a cue read at a glance beside the clock, and at 9 with
-/// no leading the pill still fits the ruler's 12px lower row.
-TextStyle markerLabelStyle(LumitTheme t) =>
-    t.mono.copyWith(fontSize: 9, color: t.textPrimary, height: 1);
-
-double markerPillRadius(LumitTheme t) =>
-    t.shape == ThemeShape.lantern ? ShapeTokens.stadium : 2;
-
-Color rowSelectionFill(LumitTheme t) => switch (t.shape) {
-      ThemeShape.lantern => t.accent.withValues(alpha: accentSoftAlpha),
-      ThemeShape.desk => t.accent.withValues(alpha: 0.14),
-      ThemeShape.studio => t.selectionFill,
-    };
-
-const double accentSoftAlpha = 0.26;
-
-const double deskBarMix = 0.30;
-
-const double lanternBarAlpha = 0.55;
-
-/// The band's fill over the ruler's surface, and over the lane ground. Two
-/// values because the two grounds are not the same value; one band either way.
-/// Both are the mockup's own alphas.
-const double workAreaRulerFillAlpha = 0.10;
-const double workAreaLaneFillAlpha = 0.04;
-
-/// How a layer bar — and every clip inside a Sequence layer — fills, as a
-/// share of its label colour (§12A.1).
-///
-/// The bar is that colour *thinned* over the lane's ground rather than the
-/// colour itself: at full strength a stack of layers is a row of bright slabs
-/// and the eye has nothing left over for the selection or the playhead. Every
-/// value here is applied to the token, never written as a second hex, so a
-/// recoloured layer recolours its bar and its clips in any theme.
-const double clipFillAlpha = 0.38;
+/// What a marker's label is set in: 9.5 with no leading, so the chip still
+/// fits the ruler's 12px lower row.
+TextStyle markerLabelStyle(LumitTheme t) => t.small.copyWith(
+    fontSize: 9.5,
+    fontWeight: FontWeight.w500,
+    color: t.textPrimary,
+    height: 1);
 
 /// The waveform of a clip on the Cut or Audio timeline, in the clip's own
 /// colour: the label lifted toward the text colour, so it reads bright on the
 /// tint the clip is filled with, and dark on a light scheme. The bands keep
 /// the theme's order, a dim body under a bright treble.
 WaveformColours clipWaveColours(Color label, Color text) => WaveformColours(
-      rest: Color.lerp(label, text, 0.5)!,
+      rest: Color.lerp(label, text, 0.55)!,
       low: Color.lerp(label, text, 0.15)!,
       mid: Color.lerp(label, text, 0.45)!,
       high: Color.lerp(label, text, 0.8)!,
     );
-
-const double sharpClipRadius = 0;
-
-/// The corner a layer bar or clip wears: the shape's content radius, except
-/// that Studio draws square ends on purpose, whatever its token says.
-double clipRadius(LumitTheme t) => switch (t.shape) {
-      ThemeShape.desk || ThemeShape.lantern => t.tokens.contentRadius,
-      ThemeShape.studio => sharpClipRadius,
-    };
-
-/// The rule between two rows of the table: Lantern draws none, the row pitch
-/// carries a gap instead, so its seams paint clear.
-Color rowSeamColour(LumitTheme t) => t.shape == ThemeShape.lantern
-    ? t.hairline.withValues(alpha: 0)
-    : t.hairline;
-
-/// The ground a row leaves above and below what it draws. Lantern's 28 pitch
-/// draws 26 of row with a pixel clear at each edge; the other shapes fill
-/// the pitch and rule it.
-double laneRowGap(LumitTheme t) => t.shape == ThemeShape.lantern ? 1 : 0;
-
-/// A bar's own height inside a lane row (§12A.6's table). A plain
-/// constant, because it is one of the rows the table gives the same height
-/// under both densities — only the ground around it changes.
-const double clipBarHeight = 16;
-
-/// The ground left above (and below) the bar: whatever the row has over.
-///
-/// **A fraction under Regular**, where a 16 bar sits in a 23 row and the
-/// inset is 3.5. That is not a defect: Flutter's lengths are logical pixels,
-/// and half of one is a real distance the compositor resolves — the bar is
-/// centred either way, which is the claim §12A.6 makes about it.
-double clipBarInsetFor(DensityTokens d) => (d.laneRow - clipBarHeight) / 2;
-
-double clipBarHeightOf(LumitTheme t) =>
-    t.shape == ThemeShape.lantern ? 18 : clipBarHeight;
-
-double clipBarInsetOf(LumitTheme t) =>
-    (t.density.laneRow - clipBarHeightOf(t)) / 2;
-
-/// The same fill on a selected bar. Brighter as well as lighter, so selection
-/// beats every label colour in the palette (§6.1).
-const double clipFillSelectedAlpha = 0.62;
 
 /// The solid mark at a bar's or a clip's start, in the label's full colour:
 /// what makes a desaturated fill still land with a snap.
@@ -4476,40 +4269,26 @@ String rulerLabelOf(double seconds) {
 /// waist upward only, so a subdivided ruler still reads as a row of labels
 /// rather than as a comb.
 class _RulerTicksPainter extends CustomPainter {
-  /// How far a labelled tick reaches either side of the ruler's waist, and how
-  /// far a minor tick reaches above it — the mockup's own pair, with
-  /// the labelled one now drawn twice, once up and once down.
-  static const double labelledTick = 7;
   static const double minorTickLength = 4;
 
   final TimelineAxis axis;
   final double fps;
   final Color tick;
-
-  final Color minorTick;
   final TextStyle label;
 
-  final RulerStyle style;
-
-  /// The lanes' scroll, given only while the labels are finer than half a
-  /// second: the ruler then draws the stretch about the view and follows
-  /// the scroll, rather than laying out a label every few pixels of a lane
-  /// millions wide.
   final ScrollPosition? scroll;
 
-  /// The time the comp's clock reads at its first frame, in seconds: its
-  /// Start timecode. The labels read the clock's time, and the ticks fall
-  /// on its whole steps.
   final double start;
+
+  final double inset;
 
   const _RulerTicksPainter({
     required this.axis,
     required this.fps,
     this.start = 0,
+    this.inset = 4,
     required this.tick,
-    required this.minorTick,
     required this.label,
-    required this.style,
     this.scroll,
   }) : super(repaint: scroll);
 
@@ -4525,9 +4304,6 @@ class _RulerTicksPainter extends CustomPainter {
     );
   }
 
-  /// Labels already laid out, by their text. A zoom draws the same few again
-  /// on every frame of its flight, and laying one out costs far more than
-  /// drawing it.
   static final Map<String, TextPainter> _laidOut = {};
   static TextStyle? _laidOutIn;
 
@@ -4536,7 +4312,7 @@ class _RulerTicksPainter extends CustomPainter {
     return step <= 0 ? at : (at / step - 1e-9).ceilToDouble() * step;
   }
 
-  TextPainter _labelAt(double seconds) {
+  TextPainter _labelAt(double seconds, TextStyle label) {
     if (_laidOutIn != label || _laidOut.length > 2000) {
       for (final text in _laidOut.values) {
         text.dispose();
@@ -4553,48 +4329,8 @@ class _RulerTicksPainter extends CustomPainter {
     );
   }
 
-  /// Desk's engraved scale: a tick every four frames at 4, every second at 8
-  /// and every labelled step at 14, all rising from the waist into the upper
-  /// half, and none drawn closer than 30px to its neighbour.
-  void _paintEngraved(Canvas canvas, Size size, double mid, double seconds,
-      double pxPerSec, double step, Paint paint, Paint quiet) {
-    final (from, to) = _span(seconds);
-    final fourFrames = 4 / fps;
-    final finest = engravedTickSeconds(pixelsPerSecond: pxPerSec, fps: fps);
-    if (finest <= fourFrames && fourFrames < 1) {
-      for (var d = _first(fourFrames, from);
-          d <= start + to + 1e-9;
-          d += fourFrames) {
-        final x = axis.xOf((d - start) * fps);
-        canvas.drawLine(Offset(x, mid - 4), Offset(x, mid), quiet);
-      }
-    }
-    if (finest <= 1 && step > 1) {
-      for (var d = _first(1, from);
-          d <= start + to + 1e-9;
-          d += 1) {
-        final x = axis.xOf((d - start) * fps);
-        canvas.drawLine(Offset(x, mid - 8), Offset(x, mid), quiet);
-      }
-    }
-    for (var d = _first(step, from);
-        d <= start + to + 1e-9;
-        d += step) {
-      final x = axis.xOf((d - start) * fps);
-      canvas.drawLine(Offset(x, mid - 14), Offset(x, mid), paint);
-      _labelAt(d).paint(canvas, Offset(x + 4, 4));
-    }
-  }
-
   @override
   void paint(Canvas canvas, Size size) {
-    // The waist is still where the ticks are hung from and where the labels
-    // stop — it is simply no longer *drawn*.
-    final mid = size.height / 2;
-    final quiet = Paint()
-      ..color = minorTick
-      ..strokeWidth = 1;
-
     if (axis.frames <= 0 || fps <= 0 || size.width <= 0) return;
     final seconds = axis.frames / fps;
     final pxPerSec = axis.perFrame * fps;
@@ -4603,21 +4339,17 @@ class _RulerTicksPainter extends CustomPainter {
     final paint = Paint()
       ..color = tick
       ..strokeWidth = 1;
-    if (style.engraved) {
-      _paintEngraved(canvas, size, mid, seconds, pxPerSec, step, paint, quiet);
-      return;
-    }
-
+    final (from, to) = _span(seconds);
+    final mid = (size.height / 2).floorToDouble();
     final minor = rulerMinorStepSeconds(
         pixelsPerSecond: pxPerSec, labelStep: step, fps: fps);
-    final (from, to) = _span(seconds);
     if (minor < step) {
       for (var d = _first(minor, from);
           d <= start + to + 1e-9;
           d += minor) {
         final x = axis.xOf((d - start) * fps);
         canvas.drawLine(
-            Offset(x, mid - minorTickLength), Offset(x, mid), quiet);
+            Offset(x, mid - minorTickLength), Offset(x, mid), paint);
       }
     }
 
@@ -4625,28 +4357,115 @@ class _RulerTicksPainter extends CustomPainter {
         d <= start + to + 1e-9;
         d += step) {
       final x = axis.xOf((d - start) * fps);
-      // Seven pixels of labelled tick against the minor ticks' four — the
-      // mockup's own pair — drawn **through** the waist and the same
-      // distance again below it, so the ruler reads as one band.
-      canvas.drawLine(
-          Offset(x, mid - labelledTick), Offset(x, mid + labelledTick), paint);
-      // Labels sit just right of their tick, at the top of the upper half; the
-      // last one may clip out at the comp's end rather than jumping inside,
-      // which would misplace it.
-      _labelAt(d).paint(canvas, Offset(x + 4, 4));
+      canvas.drawLine(Offset(x, 5), Offset(x, mid), paint);
+      _labelAt(d, label).paint(canvas, Offset(x + inset, 4));
     }
   }
 
   @override
   bool shouldRepaint(_RulerTicksPainter old) =>
       old.fps != fps ||
-      old.style != style ||
       old.start != start ||
+      old.inset != inset ||
       old.tick != tick ||
-      old.minorTick != minorTick ||
+      old.label != label ||
       old.axis.frames != axis.frames ||
       old.axis.width != axis.width ||
       old.scroll != scroll;
+}
+
+class LaneTray extends StatelessWidget {
+  const LaneTray({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final look = t.m.timeline;
+    final style = t.m.part(context, 'lane');
+    final radius = style.radius ?? look.trayRadius;
+    final card = look.trayInset > 0;
+    return Padding(
+      padding: EdgeInsets.only(right: look.trayInset, bottom: look.trayInset),
+      child: Container(
+        key: const ValueKey('tl-tray'),
+        clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
+        decoration: t.m.trayBox(context, radius: radius, style: style),
+        foregroundDecoration: card
+            ? t.m.trayEdge(radius: radius, style: style)
+            : BoxDecoration(
+                border: Border(
+                    left: BorderSide(color: t.m.lineStrong, width: t.m.edge)),
+              ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class LaneEdgeFades extends StatelessWidget {
+  const LaneEdgeFades({
+    super.key,
+    required this.scroll,
+    required this.extent,
+    required this.top,
+  });
+
+  final ScrollController scroll;
+  final double extent;
+  final double top;
+
+  static const double width = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    final ground = ThemeScope.of(context).theme.m.timeline.ground;
+    Widget fade(bool shown, bool left) => SizedBox(
+          width: width,
+          child: shown
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: left
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      end: left ? Alignment.centerLeft : Alignment.centerRight,
+                      colors: [ground.withValues(alpha: 0), ground],
+                    ),
+                  ),
+                )
+              : null,
+        );
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: top,
+      bottom: 0,
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: LayoutBuilder(
+            builder: (context, box) => ListenableBuilder(
+              listenable: scroll,
+              builder: (context, _) {
+                final p = positionOf(scroll);
+                final at = p != null && p.hasPixels ? p.pixels : 0.0;
+                return Row(
+                  key: const ValueKey('tl-edge-fades'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    fade(at > 0.5, true),
+                    const Spacer(),
+                    fade(at < extent - box.maxWidth - 0.5, false),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Collapse per-frame strip bytes into the fewest contiguous runs, so a
@@ -4699,25 +4518,6 @@ double cacheTierOpacity(int divisor) => switch (divisor) {
       _ => 0.4,
     };
 
-/// How **tall** a run is drawn, as a share of the bar, by the same divisor
-/// (docs/15 §6.3 and §11's never-colour-alone rule).
-///
-/// The tiers used to differ in brightness alone, which is the one distinction
-/// somebody with no colour vision — or anybody at all glancing at a 3px stripe
-/// — cannot read: a bar mixing full and half-size frames looked like one green
-/// that changed shade at random. Coarser now also sits shorter, against the
-/// bar's floor, so the difference has a shape as well as a tone. §6.3 always
-/// specified this and deferred it; the deferral is what is ending, not the
-/// design.
-///
-/// The steps mirror [cacheTierOpacity] exactly, including the folding of a
-/// third in with a quarter and an unknown divisor.
-double cacheTierHeight(int divisor) => switch (divisor) {
-      1 => 1.0,
-      2 => 0.7,
-      _ => 0.45,
-    };
-
 class _CacheBarPainter extends CustomPainter {
   final Uint8List tiers;
   final CacheBarAxis axis;
@@ -4728,14 +4528,11 @@ class _CacheBarPainter extends CustomPainter {
   final Color held;
   final Color onDisk;
 
-  final bool rounded;
-
   const _CacheBarPainter({
     required this.tiers,
     required this.axis,
     required this.held,
     required this.onDisk,
-    this.rounded = false,
   });
 
   @override
@@ -4749,8 +4546,9 @@ class _CacheBarPainter extends CustomPainter {
       // engine draws as the plainest "something is held" rather than as
       // nothing.
       final storage = cacheStorageOf(byte);
-      paint.color = (storage == 3 || storage == 4 ? onDisk : held)
-          .withValues(alpha: cacheTierOpacity(cacheDivisorOf(byte)));
+      final colour = storage == 3 || storage == 4 ? onDisk : held;
+      paint.color = colour.withValues(
+          alpha: colour.a * cacheTierOpacity(cacheDivisorOf(byte)));
       final left = axis.xOf(start).clamp(0.0, size.width);
       // The run's right edge is the left edge of the frame after it, so a run
       // covers its last frame rather than stopping at that frame's start. At
@@ -4760,23 +4558,11 @@ class _CacheBarPainter extends CustomPainter {
       // does. A composition longer than the panel is wide in pixels reaches
       // exactly that case at its last frame.
       final right = axis.xOf(end).clamp(left, size.width);
-      // Coarser sits shorter, against the bar's floor, so the tier reads
-      // without relying on the shade alone (docs/15 §6.3).
-      final top = size.height * (1 - cacheTierHeight(cacheDivisorOf(byte)));
-      final rect = Rect.fromLTRB(
-          left, top, max(right, min(left + 1, size.width)), size.height);
-      if (rounded) {
-        // The gap is taken off the run's end, so a run of a frame or two
-        // keeps a width to be seen at.
-        final end = rect.width > 3 ? rect.right - 2 : rect.right;
-        canvas.drawRRect(
-            RRect.fromRectAndRadius(
-                Rect.fromLTRB(rect.left, rect.top, end, rect.bottom),
-                Radius.circular(size.height / 2)),
-            paint);
-      } else {
-        canvas.drawRect(rect, paint);
-      }
+      final bottom = size.height - 1;
+      canvas.drawRect(
+          Rect.fromLTRB(left, bottom - 2,
+              max(right, min(left + 1, size.width)), bottom),
+          paint);
     }
   }
 
@@ -4791,8 +4577,7 @@ class _CacheBarPainter extends CustomPainter {
       old.axis.frames != axis.frames ||
       old.axis.xOf(axis.frames) != axis.xOf(axis.frames) ||
       old.held != held ||
-      old.onDisk != onDisk ||
-      old.rounded != rounded;
+      old.onDisk != onDisk;
 }
 
 /// The Timeline's two-tone ground: the work area at one value, and a

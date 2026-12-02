@@ -756,7 +756,7 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
           const SizedBox(width: 4),
           Expanded(
             child: Text(t.propertyCase(strokeValueLabel(widget.value)),
-                style: t.body, overflow: TextOverflow.ellipsis),
+                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
           ),
           if (keys.trailingNavigator case final nav?) nav,
           SizedBox(
@@ -922,7 +922,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
               child: Text(
                   t.propertyCase(
                       textAnimatorValueLabel(widget.value, widget.animator)),
-                  style: t.body,
+                  style: t.body.copyWith(color: t.textMuted),
                   overflow: TextOverflow.ellipsis),
             ),
           ),
@@ -1279,7 +1279,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
               child: Text(
                   t.propertyCase(
                       shapeValueLabel(widget.value, stop: widget.stop)),
-                  style: t.body, overflow: TextOverflow.ellipsis),
+                  style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
             ),
             ControlMark(control),
           ]),
@@ -1579,7 +1579,7 @@ class ShapePaintRow extends StatelessWidget {
         const SizedBox(width: 24),
         Expanded(
           child: Text(t.propertyCase(shapePaintLabel(which)),
-              style: t.body, overflow: TextOverflow.ellipsis),
+              style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
         ),
         SizedBox(
           width: valueColumn.width,
@@ -1771,7 +1771,7 @@ class AnimatorSettingRow extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: onLabelTap,
             child: Text(t.propertyCase(_label),
-                style: t.body, overflow: TextOverflow.ellipsis),
+                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
           ),
         ),
         SizedBox(
@@ -1866,7 +1866,7 @@ class AnimatorLinkRow extends StatelessWidget {
                 t.propertyCase(offset
                     ? l10n.textAnimatorLinkOffset
                     : l10n.textAnimatorLink),
-                style: t.body,
+                style: t.body.copyWith(color: t.textMuted),
                 overflow: TextOverflow.ellipsis),
           ),
         ),

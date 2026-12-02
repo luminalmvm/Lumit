@@ -941,10 +941,6 @@
   "@backupProEnded": {
     "description": "Bottom-strip notice, said once when Lumit Pro ends while a project that was being backed up is open."
   },
-  "backupProHeadline": "يأتي النسخ الاحتياطي والسجل مع Lumit Pro.",
-  "@backupProHeadline": {
-    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
-  },
   "backupPutBack": "استعادة",
   "@backupPutBack": {
     "description": "Project history window: button, and the button that confirms it. Makes the chosen version the project again."
@@ -8880,10 +8876,6 @@
   "@proWaiting": {
     "description": "Line in the Lumit Pro window after the shop has been opened in the browser."
   },
-  "proWaitingCancel": "ليس الآن",
-  "@proWaitingCancel": {
-    "description": "Link in the Lumit Pro window that stops waiting for the shop."
-  },
   "proYearly": "سنوي",
   "@proYearly": {
     "description": "One of the two ways to pay for Lumit Pro, on a two-way switch."
@@ -9571,10 +9563,6 @@
   "@reviewMore": {
     "description": "Previews window: what the three-dot button at the end of a row is called. It opens the row's menu."
   },
-  "reviewNeedsPro": "المعاينات جزء من Lumit Pro.",
-  "@reviewNeedsPro": {
-    "description": "Settings, Account: under the switch for emails about new comments, for an account without Lumit Pro."
-  },
   "reviewNoComments": "لا توجد تعليقات بعد.",
   "@reviewNoComments": {
     "description": "Previews window: a version nobody has commented on."
@@ -9752,10 +9740,6 @@
   "reviewPasswordSet": "تعيين",
   "@reviewPasswordSet": {
     "description": "Previews window: button beside the password field that puts the typed password on the link. A verb."
-  },
-  "reviewProHeadline": "تأتي المعاينات مع Lumit Pro.",
-  "@reviewProHeadline": {
-    "description": "Heading in the Previews window for someone without Lumit Pro, over a button that opens the Lumit Pro window."
   },
   "reviewRange": "من {from} إلى {to}",
   "@reviewRange": {
@@ -11163,10 +11147,6 @@
   "settingsSync": "المزامنة",
   "@settingsSync": {
     "description": "Group heading on the Account page of Settings."
-  },
-  "settingsSyncNeedsPro": "المزامنة جزء من Lumit Pro.",
-  "@settingsSyncNeedsPro": {
-    "description": "Line in the Sync group of Settings for an account without Pro."
   },
   "settingsSyncNow": "المزامنة الآن",
   "@settingsSyncNow": {
@@ -13734,15 +13714,6 @@
       },
       "last": {
         "type": "int"
-      }
-    }
-  },
-  "timelineTickReadout": "1 تدريجة = {frames} f",
-  "@timelineTickReadout": {
-    "description": "Timeline: the zoom dial's reading in the lane bottom bar, how many frames one ruler tick spans.",
-    "placeholders": {
-      "frames": {
-        "type": "String"
       }
     }
   },

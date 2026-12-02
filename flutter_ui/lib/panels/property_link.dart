@@ -100,7 +100,7 @@ class LinkMark extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  glyph.LumitIcon(LumitIcons.link, size: 14, colour: t.accent),
+                  glyph.LumitIcon(LumitIcons.link, size: 14, colour: t.textPrimary),
                   const SizedBox(width: 6),
                   Text(name, style: t.small),
                 ],
@@ -155,8 +155,8 @@ class LinkDrop extends StatelessWidget {
           : DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
-                color: t.accent.withValues(alpha: 0.12),
-                border: Border.all(color: t.accent),
+                color: t.m.drop.withValues(alpha: 0.1),
+                border: Border.all(color: t.m.drop),
               ),
               child: child,
             ),

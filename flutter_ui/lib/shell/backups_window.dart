@@ -72,6 +72,9 @@ Future<String?> bringBackedUp(LumitUiState ui, BackupProject project,
 Future<void> showBackups(BuildContext context, {bool full = false}) {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
+  if (proGated(ui, ProFeature.backup)) {
+    return showProWindow(context, focus: ProFeature.backup);
+  }
   return showLumitModal<void>(
     context: context,
     id: 'backups',
@@ -233,27 +236,6 @@ class _BackupsState extends State<_Backups> {
       onClose: widget.close,
       keyPrefix: 'backups',
     );
-    // Without Pro, and with nothing in backup from when there was: what
-    // this is, and the way to it. Not before the server has answered, since
-    // an account whose Pro has ended still has its projects.
-    if (all.isEmpty && !_account.pro) {
-      final answered = _backup.listed ||
-          _backup.listError != null ||
-          !_account.signedIn;
-      return DialogFrame(
-        width: proWindowWidth,
-        children: [
-          title,
-          if (answered)
-            ProOffer(
-              headline: l10n.backupProHeadline,
-              preview: _account.config?.preview ?? false,
-            )
-          else
-            backupWaitingLine,
-        ],
-      );
-    }
     final line = _line(all);
     return DialogFrame(
       width: line == null ? backupsWidth : proWindowWidth,
@@ -262,7 +244,7 @@ class _BackupsState extends State<_Backups> {
         // Pro has ended and the projects are still there: the strip says so,
         // and the search box stays.
         if (!_account.pro && _said == null)
-          backupEndedStrip(context, t, trailing: [
+          proEndedStrip(context, t, focus: ProFeature.backup, trailing: [
             if (all.length > 8) ...[const SizedBox(width: 16), _searchBox(t)],
           ])
         else
@@ -398,13 +380,10 @@ class _CardState extends State<_Card> {
           child: AnimatedContainer(
             duration: step.duration,
             curve: step.curve,
-            padding: const EdgeInsets.all(_inset),
-            decoration: BoxDecoration(
-              color: _hover ? t.surface2 : t.surface1,
-              borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-              border:
-                  Border.all(color: _hover ? t.hairlineStrong : t.hairline),
-            ),
+            padding: const EdgeInsets.all(_inset + 1),
+            decoration: t.m.raisedBox(
+                context, {if (_hover) WidgetState.hovered},
+                radius: t.m.rMd),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -416,7 +395,7 @@ class _CardState extends State<_Card> {
                       BackupStill(widget.backup, project.id, head),
                       if (widget.fetching)
                         Container(
-                          color: t.surface0.withValues(alpha: 0.72),
+                          color: t.m.sunk.withValues(alpha: 0.72),
                           alignment: Alignment.center,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,

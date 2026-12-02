@@ -163,7 +163,7 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.body.copyWith(
-                      color: Color.lerp(t.body.color, t.textPrimary, lit))),
+                      color: Color.lerp(t.textMuted, t.textPrimary, lit))),
             ),
           ),
         ),

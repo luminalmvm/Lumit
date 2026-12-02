@@ -116,12 +116,12 @@ class HandleRingState extends State<HandleRing> {
         height: widget.size,
         child: Center(
           child: SizedBox(
-            width: 8,
-            height: 8,
+            width: 7,
+            height: 7,
             child: CustomPaint(
               painter: HandleDotPainter(
-                colour: t.accent,
-                fill: t.surface0,
+                colour: t.textPrimary,
+                fill: t.m.sunk,
                 hovered: _hovered,
               ),
             ),

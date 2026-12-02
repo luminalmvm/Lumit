@@ -43,7 +43,7 @@ class LumitIcon extends StatelessWidget {
     // Restyled to the weight in force, or replaced by the person's own file.
     // A glyph drawn outside any theme (a test, a bare probe) is the set's.
     final scope = ThemeScope.maybeOf(context);
-    var svg = scope == null ? glyph : IconStyle.resolve(glyph, scope.theme);
+    var svg = scope == null ? glyph : IconStyle.resolve(glyph, scope.theme, size);
     // A file in colours of its own keeps them. Only its `currentColor` parts
     // follow the tint, and it greys out where a tinted icon would dim.
     final own = scope != null && IconStyle.keepsColours(svg);

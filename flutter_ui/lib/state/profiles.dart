@@ -114,6 +114,8 @@ class Profile {
   /// been asked again.
   CloudAccount? account;
 
+  bool hadPro;
+
   /// Whether it syncs at all, and the groups that are left out when it does.
   bool sync;
   final Set<ProfileGroup> unsynced;
@@ -128,6 +130,7 @@ class Profile {
     required this.name,
     this.colour = 1,
     this.account,
+    this.hadPro = false,
     this.sync = true,
     Set<ProfileGroup>? unsynced,
     this.libraryHome,
@@ -140,6 +143,7 @@ class Profile {
         'name': name,
         'colour': colour,
         if (account != null) 'account': account!.toJson(),
+        if (hadPro) 'had_pro': true,
         'sync': sync,
         'unsynced': [for (final g in unsynced) g.name],
         if (libraryHome != null) 'library_home': libraryHome,
@@ -155,6 +159,7 @@ class Profile {
       colour: j['colour'] is int ? j['colour'] as int : 1,
       account:
           who is Map<String, dynamic> ? CloudAccount.from(who) : null,
+      hadPro: j['had_pro'] == true,
       sync: j['sync'] != false,
       unsynced: {
         if (j['unsynced'] case final List<dynamic> off)
@@ -286,6 +291,8 @@ class ProfilesState extends ChangeNotifier {
 
   final List<Profile> all = [];
   late Profile current;
+
+  bool get proLapsed => current.hadPro && !account.pro;
 
   /// Called before a switch puts the library away, and after it has taken
   /// the next one out, for whoever keeps the library in step.
@@ -463,6 +470,9 @@ class ProfilesState extends ChangeNotifier {
   void _accountChanged() {
     final now = account.account;
     current.account = now;
+    if (now != null && (now.pro || now.subscription != null)) {
+      current.hadPro = true;
+    }
     // A profile nobody named takes the name its account goes by.
     if (now != null && current.name.trim().isEmpty) current.name = now.name;
     _save();

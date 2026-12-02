@@ -28,6 +28,7 @@ import '../widgets/drag_escape.dart';
 import 'audio_timeline_clips_frb.dart';
 import 'audio_timeline_rows_frb.dart';
 import 'clip_fades.dart';
+import 'graph_painters.dart' show HandleDotPainter;
 import 'timeline_bar_frb.dart' show BarGrab;
 import 'timeline_extras_frb.dart';
 import 'timeline_snap.dart';
@@ -37,9 +38,9 @@ const double audioFadeHandleHeight = 14;
 const double _handleHeight = audioFadeHandleHeight;
 const double _handleMark = 5;
 
-/// How strongly the room under a ramp is filled. Light: it says which part of
-/// the clip is quiet, and the wave under it has to stay readable.
-const double clipFadeFillAlpha = 0.14;
+Color fadeCurveColour(LumitTheme t) => t.m.inkAt(0.6);
+
+Color fadeWedgeColour(LumitTheme t) => t.m.sunk.withValues(alpha: 0.35);
 
 /// A corner drag, let go: [clip] is null on an unconverted Audio layer, whose
 /// bar is its one clip before the conversion is made, and the seconds are the
@@ -309,8 +310,8 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
                 for (final clip in _clips) clip.id.toString(): clip.gainDb,
               },
               axis: widget.axis,
-              rising: t.curve.first,
-              falling: t.curve.length > 1 ? t.curve[1] : t.curve.first,
+              curve: fadeCurveColour(t),
+              wedge: fadeWedgeColour(t),
             ),
           ),
         ),
@@ -381,17 +382,10 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
             child: Align(
             alignment: Alignment.topCenter,
             child: Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Transform.rotate(
-                angle: math.pi / 4,
-                child: Container(
-                  width: _handleMark,
-                  height: _handleMark,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: t.textSecondary),
-                    color: t.surface1,
-                  ),
-                ),
+              padding: const EdgeInsets.only(top: 2),
+              child: CustomPaint(
+                size: const Size.square(_handleMark + 2),
+                painter: HandleDotPainter(colour: t.m.ink, fill: t.m.sunk),
               ),
             ),
           ),
@@ -431,15 +425,15 @@ class ClipFadePainter extends CustomPainter {
   final Map<String, double> gains;
 
   final TimelineAxis axis;
-  final Color rising;
-  final Color falling;
+  final Color curve;
+  final Color wedge;
 
   const ClipFadePainter({
     required this.ramps,
     required this.gains,
     required this.axis,
-    required this.rising,
-    required this.falling,
+    required this.curve,
+    required this.wedge,
   });
 
   /// Where the ramps of [clip] top out on a lane [height] pixels tall: its own
@@ -470,19 +464,17 @@ class ClipFadePainter extends CustomPainter {
           curve.lineTo(point.dx, point.dy);
         }
       }
-      final colour = ramp.into ? rising : falling;
       canvas.drawPath(
         Path.from(curve)
-          ..lineTo(right, bottom)
-          ..lineTo(left, bottom)
+          ..lineTo(ramp.into ? left : right, top)
           ..close(),
-        Paint()..color = colour.withValues(alpha: clipFadeFillAlpha),
+        Paint()..color = wedge,
       );
       canvas.drawPath(
         curve,
         Paint()
-          ..color = colour
-          ..strokeWidth = 1.2
+          ..color = this.curve
+          ..strokeWidth = 1
           ..style = PaintingStyle.stroke,
       );
     }
@@ -493,6 +485,6 @@ class ClipFadePainter extends CustomPainter {
       old.ramps != ramps ||
       !mapEquals(old.gains, gains) ||
       old.axis != axis ||
-      old.rising != rising ||
-      old.falling != falling;
+      old.curve != curve ||
+      old.wedge != wedge;
 }

@@ -59,7 +59,7 @@ String reviewFacts(ReviewVersion version) =>
 Widget reviewTag(LumitTheme t, String word) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
         border: Border.all(color: t.hairlineStrong),
       ),
       child: Text(word,
@@ -90,7 +90,7 @@ Widget _timecode(LumitTheme t, String id, String timecode,
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
           decoration: BoxDecoration(
             color: t.surface2,
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             border: Border.all(color: t.hairline),
           ),
           child: Text(
@@ -354,7 +354,7 @@ class ReviewPicture extends StatelessWidget {
         whole ? (window.width - 96, window.height - 96) : (160.0, 72.0);
     final scale = math.min(1.0, math.min(wide / w, tall / h));
     final empty = CustomPaint(painter: ProWashPainter(t.surface2, 0.2));
-    final radius = BorderRadius.circular(t.tokens.controlRadius);
+    final radius = BorderRadius.circular(t.tokens.rSm);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -427,15 +427,15 @@ class ReviewLinkRow extends StatelessWidget {
           height: reviewLinkRowHeight,
           padding: EdgeInsetsDirectional.only(start: chosen ? 10 : 12, end: 12),
           decoration: BoxDecoration(
-            color: chosen ? t.surface2 : t.surface2.withValues(alpha: lit),
+            color: chosen ? t.m.fill : t.m.wash.withValues(alpha: t.m.wash.a * lit),
             border: chosen
-                ? Border(left: BorderSide(color: t.accent, width: 2))
+                ? Border(left: BorderSide(color: t.m.inkAt(0), width: 2))
                 : null,
           ),
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 child: SizedBox(
                     width: 64, height: 36, child: ReviewPoster(link, newest)),
               ),
@@ -558,7 +558,7 @@ class ReviewStill extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   stops: const [0, 1],
-                  colors: [t.surface1.withValues(alpha: 0.6), t.surface1],
+                  colors: [t.m.overlay.withValues(alpha: 0.6), t.m.overlay],
                 ),
               ),
             ),
@@ -916,7 +916,7 @@ class _ReviewCommentRowState extends State<ReviewCommentRow> {
                   decoration: BoxDecoration(
                     color: style.color!.withValues(alpha: 0.14),
                     borderRadius:
-                        BorderRadius.circular(t.tokens.controlRadius),
+                        BorderRadius.circular(t.tokens.rSm),
                   ),
                   child: Text(name, style: t.body.merge(style)),
                 ),
@@ -957,11 +957,12 @@ class _ReviewCommentRowState extends State<ReviewCommentRow> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: shown ? t.surface2 : null,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(
-                  color: shown ? t.hairlineStrong : t.surface1),
+                  color: shown ? t.hairlineStrong : t.m.inkAt(0)),
             ),
-            child: glyph.LumitIcon(LumitIcons.paint,
+            child: ToggleGlyph(LumitIcons.paint,
+                on: shown,
                 size: 12,
                 colour: shown ? t.textPrimary : t.textMuted,
                 semanticLabel: l10n.reviewDrawing),

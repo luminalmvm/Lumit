@@ -33,7 +33,6 @@ import '../widgets/escape_ladder.dart';
 import 'captions_states_frb.dart' show captionsMark;
 import 'captions_tools_frb.dart' show popupBelow;
 import 'fx_section.dart';
-import 'keyframe_controls_frb.dart' show stopwatchGlyph;
 import 'placeholder.dart';
 import 'template_foot.dart';
 import 'template_reveal.dart';
@@ -377,7 +376,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     bool Function(Offset global)? below,
     required Widget child,
   }) {
-    final edge = BorderSide(color: t.accent, width: fxDropLineWidth);
+    final edge = BorderSide(color: t.m.drop, width: fxDropLineWidth);
     return DragTarget<TemplateControlsDrag>(
       onWillAcceptWithDetails: (d) => accepts?.call(d.data.ids) ?? true,
       // A line that would turn the drop down hears the move too, and shows
@@ -855,7 +854,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
               key: const ValueKey('template-changed'),
               padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 border: Border.all(color: t.hairlineStrong),
               ),
               child: Text(l10n.templateChanged,
@@ -941,7 +940,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
       Container(
         key: key,
         decoration: BoxDecoration(
-          color: picked ? t.selectionFill : null,
+          color: picked ? t.m.fill : null,
           border: Border(bottom: BorderSide(color: t.hairline)),
         ),
         padding: const EdgeInsets.fromLTRB(10, 2, 10, 2),
@@ -1023,7 +1022,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
       );
     }
     if (control.animated) {
-      return glyph.LumitIcon(stopwatchGlyph(t),
+      return glyph.LumitIcon(LumitIcons.stopwatch,
           key: ValueKey<String>('template-keyed-${control.id}'),
           size: iconSize,
           colour: t.animated);
@@ -1068,8 +1067,8 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: t.surface2,
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-            border: Border.all(color: t.accent),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
+            border: Border.all(color: t.m.drop),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

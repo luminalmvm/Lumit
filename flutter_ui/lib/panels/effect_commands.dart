@@ -282,7 +282,7 @@ class EffectCommands {
     ui.presetsChanged.value++;
     if (context.mounted) {
       Provider.of<LumitState>(context, listen: false)
-          .postNotice(l10n.presetSavedNotice);
+          .postNotice(l10n.presetSavedNotice, done: true);
     }
   }
 

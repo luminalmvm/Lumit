@@ -26,7 +26,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
-import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/custom_easings.dart';
@@ -160,7 +159,7 @@ Future<void> showEasingPopup({
         return Container(
           decoration: BoxDecoration(
             color: t.surface2,
-            borderRadius: BorderRadius.circular(t.tokens.floatRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rLg),
             border: Border.all(color: t.hairlineStrong),
           ),
           child: SizedBox(
@@ -629,7 +628,7 @@ class _EasingEditorState extends State<EasingEditor>
           _iconButton(
             t,
             key: 'easing-live',
-            glyph: LumitIcons.link,
+            glyph: glyphFor(LumitIcons.link, on: _live),
             tip: l10n.easingLiveApply,
             active: _live,
             onPressed: () => setState(() => _live = !_live),
@@ -638,7 +637,7 @@ class _EasingEditorState extends State<EasingEditor>
             _iconButton(
               t,
               key: 'easing-dynamic',
-              glyph: LumitIcons.graph,
+              glyph: glyphFor(LumitIcons.graph, on: _dynamic),
               tip: l10n.easingBounceAndElastic,
               active: _dynamic,
               onPressed: () => _show(_other),
@@ -691,7 +690,6 @@ class _EasingEditorState extends State<EasingEditor>
             HouseButton(
               key: const ValueKey('easing-apply'),
               small: true,
-              primary: true,
               onPressed:
                   apply == null ? null : () => apply(_curve, EaseSides.both),
               child: Text(l10n.apply,
@@ -768,12 +766,12 @@ class _EasingEditorState extends State<EasingEditor>
           active: active,
           padding: const EdgeInsets.all(3),
           onPressed: onPressed,
-          child: LumitIcon(
+          child: ToggleGlyph(
             glyph,
             colour: onPressed == null
                 ? t.textDisabled
                 : active
-                    ? t.accent
+                    ? t.textPrimary
                     : t.textSecondary,
           ),
         ),
@@ -1071,7 +1069,7 @@ class _EasingEditorState extends State<EasingEditor>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style:
-                    t.caption.copyWith(color: current ? t.accent : t.textMuted),
+                    t.caption.copyWith(color: current ? t.textPrimary : t.textMuted),
               ),
             ),
         ],

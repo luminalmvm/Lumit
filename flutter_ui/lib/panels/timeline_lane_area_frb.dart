@@ -734,18 +734,11 @@ class LayerArea extends StatelessWidget {
                               // The lower reach of the one band the ruler
                               // starts (§12A.1) — behind the bars, the keys
                               // and the marquee, because it is the ground they
-                              // stand on. Desk paints nothing in, and
-                              // Lantern's lanes stand on a surface2 band.
-                              inside: switch (t.shape) {
-                                ThemeShape.studio => Color.alphaBlend(
-                                    t.animated.withValues(
-                                        alpha: workAreaLaneFillAlpha),
-                                    t.surface1),
-                                ThemeShape.desk => t.surface1,
-                                ThemeShape.lantern => t.surface2,
-                              },
-                              outside: t.timelineOutOfRange,
-                              edge: workAreaEdgeColour(t),
+                              // stand on. Lantern's lanes stand on a surface2
+                              // band.
+                              inside: t.m.timeline.ground,
+                              outside: t.m.timeline.outside,
+                              edge: t.m.line,
                             ),
                             // Behind the bars: dragging empty lane space boxes up
                             // keyframes (docs/07 §4.3); bars and key handles above
@@ -838,11 +831,10 @@ class LayerArea extends StatelessWidget {
                                           null
                                       ? BoxDecoration(
                                           border: Border.all(
-                                            color:
-                                                t.accent.withValues(alpha: 0.5),
+                                            color: t.m.inkAt(0.5),
                                           ),
                                           borderRadius:
-                                              BorderRadius.circular(3),
+                                              BorderRadius.circular(t.tokens.rSm),
                                         )
                                       : null,
                                   child: Column(
@@ -1087,9 +1079,9 @@ class LayerArea extends StatelessWidget {
                               preview: workPreview,
                               committed: work,
                               axis: axis,
-                              inside: t.surface1.withValues(alpha: 0),
+                              inside: t.m.inkAt(0),
                               outside:
-                                  t.timelineOutOfRange.withValues(alpha: 0.55),
+                                  t.m.timeline.outside.withValues(alpha: 0.55),
                             ),
                             // The markers' regions, over the bars for the same
                             // reason: a region is there to line a layer up
@@ -1137,14 +1129,14 @@ class LayerArea extends StatelessWidget {
                                     foregroundPainter:
                                         switch (layerDrag.mark.value) {
                                       final y? => DropMarkPainter(
-                                          y: y, colour: t.accent),
+                                          y: y, colour: t.m.drop),
                                       null => null,
                                     },
                                     painter: RowDividerPainter(
                                       step: rows.isEmpty
                                           ? 0
                                           : t.density.laneRow,
-                                      colour: rowSeamColour(t),
+                                      colour: t.m.timeline.seam,
                                       // Only the fraction: rounding is
                                       // invariant under whole-pixel shifts,
                                       // so a whole-pixel scroll changes

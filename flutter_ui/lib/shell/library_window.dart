@@ -34,7 +34,7 @@ import '../widgets/escape_ladder.dart';
 import 'dialog_frame.dart';
 import 'library_parts.dart';
 import 'pro_window.dart';
-import 'profile_chip.dart' show ProBadge, SyncRing;
+import 'profile_chip.dart' show ProBadge;
 import 'project_history_window.dart' show backupWhen;
 import 'settings_account.dart' show askBefore;
 
@@ -832,9 +832,9 @@ class _LibraryWindowState extends State<LibraryWindow> {
                       curve: scope.motion.dropZone.curve,
                       decoration: BoxDecoration(
                         borderRadius:
-                            BorderRadius.circular(t.tokens.floatRadius),
+                            BorderRadius.circular(t.tokens.rLg),
                         border: Border.all(
-                            color: t.accent.withValues(alpha: _dragging ? 1 : 0),
+                            color: t.m.drop.withValues(alpha: _dragging ? 1 : 0),
                             width: 1.5),
                       ),
                     ),
@@ -852,7 +852,6 @@ class _LibraryWindowState extends State<LibraryWindow> {
         key: const ValueKey('library-title-strip'),
         height: _strip + 1,
         decoration: BoxDecoration(
-          color: t.surface2,
           border: Border(bottom: BorderSide(color: t.hairline)),
         ),
         padding: const EdgeInsets.symmetric(horizontal: _pad),
@@ -871,7 +870,6 @@ class _LibraryWindowState extends State<LibraryWindow> {
                 focusNode: _searchFocus,
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                fill: t.surface2,
                 hint: l10n.librarySearch,
                 leading: glyph.LumitIcon(LumitIcons.search,
                     size: 12, colour: t.textMuted),
@@ -907,9 +905,9 @@ class _LibraryWindowState extends State<LibraryWindow> {
     final (words, tone) = libraryStatusWords(_library);
     final colour = libraryToneColour(t, tone);
     final Widget? mark = switch (tone) {
-      LibraryTone.good =>
-        glyph.LumitIcon(LumitIcons.tick, size: 12, colour: t.success),
-      LibraryTone.busy => const SizedBox(width: 11, height: 11, child: SyncRing()),
+      LibraryTone.good ||
+      LibraryTone.busy =>
+        DoneMark(done: tone == LibraryTone.good, plain: true),
       LibraryTone.warn => Container(
           width: 6,
           height: 6,
@@ -935,7 +933,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
     }
     final pressable = HoverFill(
       cursor: SystemMouseCursors.click,
-      radius: BorderRadius.circular(t.tokens.controlRadius),
+      radius: BorderRadius.circular(t.tokens.rSm),
       child: GestureDetector(
         key: const ValueKey('library-status-press'),
         behavior: HitTestBehavior.opaque,
@@ -1009,10 +1007,10 @@ class _LibraryWindowState extends State<LibraryWindow> {
           padding: EdgeInsetsDirectional.only(
               start: on ? _pad - _navTick : _pad, end: _pad),
           decoration: BoxDecoration(
-            color: on ? t.surface2 : null,
+            color: on ? t.m.fill : null,
             border: on
                 ? Border(
-                    left: BorderSide(color: t.accent, width: _navTick))
+                    left: BorderSide(color: t.m.inkAt(0), width: _navTick))
                 : null,
           ),
           child: Row(
@@ -1325,7 +1323,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
                 frameless: true,
                 small: true,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                onPressed: () => showProWindow(context),
+                onPressed: () =>
+                    showProWindow(context, focus: ProFeature.sync),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1407,12 +1406,11 @@ class _ItemRow extends StatelessWidget {
       onDoubleTap: onOpen,
       onSecondaryTapDown: (d) => onMenu(d.globalPosition),
       child: HoverFill(
-        faint: true,
         child: AnimatedContainer(
           duration: scope.motion.mark.duration,
           curve: scope.motion.mark.curve,
           height: _itemRow,
-          color: selected ? t.surface2 : t.surface2.withValues(alpha: 0),
+          color: selected ? t.m.fill : t.m.inkAt(0),
           padding: const EdgeInsets.symmetric(horizontal: _pad),
           child: Row(
             children: [
@@ -1517,12 +1515,11 @@ class _DeletedRow extends StatelessWidget {
       onTapDown: (_) => onTap(),
       onSecondaryTapDown: (d) => onMenu(d.globalPosition),
       child: HoverFill(
-        faint: true,
         child: AnimatedContainer(
           duration: scope.motion.mark.duration,
           curve: scope.motion.mark.curve,
           height: _itemRow,
-          color: selected ? t.surface2 : t.surface2.withValues(alpha: 0),
+          color: selected ? t.m.fill : t.m.inkAt(0),
           padding: const EdgeInsets.symmetric(horizontal: _pad),
           child: Row(
             children: [
@@ -1793,11 +1790,11 @@ class _DetailState extends State<_Detail> {
       face = Container(
         height: 28,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           border: Border.all(color: t.hairlineStrong),
         ),
         foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           border: Border.all(color: t.hairlineStrong),
         ),
         clipBehavior: Clip.antiAlias,
@@ -1805,7 +1802,7 @@ class _DetailState extends State<_Detail> {
       );
     } else if (e.kind == LibraryKind.templates && e.pathHere != null) {
       face = ClipRRect(
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
         child: SizedBox(
           height: 72,
           child: AspectRatio(
@@ -1835,8 +1832,8 @@ class _DetailState extends State<_Detail> {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               alignment: AlignmentDirectional.centerStart,
               decoration: BoxDecoration(
-                color: t.surface3,
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                color: t.m.press,
+                borderRadius: BorderRadius.circular(t.m.rSm),
               ),
               child: Text(name,
                   style: t.small.copyWith(color: t.textPrimary),
@@ -1860,7 +1857,6 @@ class _DetailState extends State<_Detail> {
       padding: const EdgeInsets.symmetric(horizontal: _pad),
       alignment: AlignmentDirectional.centerStart,
       decoration: BoxDecoration(
-        color: t.surface2,
         border: Border(bottom: BorderSide(color: t.hairline)),
       ),
       child: face,
@@ -2074,7 +2070,7 @@ class _ConflictBlock extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rMd),
       ),
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       child: Column(
@@ -2105,9 +2101,9 @@ class _ConflictBlock extends StatelessWidget {
                 border: Border.all(
                     color: !other.contains(line) ||
                             (!differs && other.indexOf(line) != i)
-                        ? t.accent
+                        ? t.m.inkAt(0.75)
                         : t.hairline),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
               ),
               child: Text(line,
                   style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis),

@@ -369,7 +369,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
           onHorizontalDragEnd: (_) => playheadDragged(false),
           onHorizontalDragCancel: () => playheadDragged(false),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             child: SizedBox(
               height: height,
               child: Stack(

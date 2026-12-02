@@ -24,6 +24,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'model_fold_rows.dart' show modelRowsById;
 import 'viewer_gizmo.dart' show LayerBox;
 import 'viewer_gizmo_3d.dart';
+import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart' show ThemeScope;
 import '../widgets/drag_escape.dart';
 
@@ -371,7 +372,7 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
               outline: t.surface0,
               drivenTint: t.port.number,
               readoutStyle: t.small.copyWith(color: t.textPrimary),
-              plate: t.surface0.withValues(alpha: 0.85),
+              plate: t.m,
             ),
           ),
         ),
@@ -395,7 +396,7 @@ class _PartPainter extends CustomPainter {
   final Color outline;
   final Color drivenTint;
   final TextStyle readoutStyle;
-  final Color plate;
+  final Materials plate;
 
   _PartPainter({
     required this.layer,
@@ -454,7 +455,7 @@ class _PartPainter extends CustomPainter {
     canvas.drawCircle(g.centre, 3.5, Paint()..color = outline);
     canvas.drawCircle(g.centre, 2.5, Paint()..color = line);
     if (pointer case final at?) {
-      paintGizmoReadout(canvas, at, readout, style: readoutStyle, plate: plate);
+      paintGizmoReadout(canvas, at, readout, style: readoutStyle, m: plate);
     }
   }
 

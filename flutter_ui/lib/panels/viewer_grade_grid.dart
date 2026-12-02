@@ -309,9 +309,10 @@ class _ViewerGradeGridState extends State<ViewerGradeGrid> {
       },
       child: Container(
         decoration: BoxDecoration(
-          color: t.surface1,
+          color: t.m.panel,
           border: Border.all(
-              color: c.lit ? t.accent : t.hairline, width: c.lit ? 1.5 : 1),
+              color: c.lit ? t.m.inkAt(0.75) : t.m.line,
+              width: c.lit ? 1.5 : 1),
         ),
         child: Stack(
           fit: StackFit.expand,

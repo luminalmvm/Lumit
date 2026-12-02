@@ -3,6 +3,7 @@ import 'dart:io' hide Platform;
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/icons/icon_style.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -78,6 +79,7 @@ void main() {
       quantiseSound: false,
       projectThumbnails: true,
       timelineMinimap: true,
+      layerPickersAlways: true,
       compact: true,
       viewerBars: ViewerBars.bottom,
       toolBarPosition: ToolBarPosition.left,
@@ -146,6 +148,7 @@ void main() {
     expect(back.quantiseSound, isFalse);
     expect(back.projectThumbnails, isTrue);
     expect(back.timelineMinimap, isTrue);
+    expect(back.layerPickersAlways, isTrue);
     expect(back.compact, isTrue);
     expect(back.viewerBars, ViewerBars.bottom);
     expect(back.toolBarPosition, ToolBarPosition.left);
@@ -176,7 +179,7 @@ void main() {
     expect(back.transcriptLift, isTrue);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 69);
+    expect(all.toJson().keys.length, 70);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
@@ -256,6 +259,43 @@ void main() {
     expect((back.accentOverride!.r * 255).round(), 0x80);
     expect(back.theme.tokens, ShapeTokens.lantern);
     expect((back.theme.accent.r * 255).round(), 0x80);
+
+    final desk = Workspace()
+      ..applyJson({
+        ...j,
+        'theme_shape': 'desk',
+        'color_scheme': 'graphite',
+        'interface': {'tool_bar_position': 'auto', 'icon_set': 'styleChoice'},
+      });
+    expect(desk.themeShape, ThemeShape.studio);
+    expect(desk.colorScheme, LumitColorScheme.graphite);
+    expect(desk.interface.toolBarPosition, ToolBarPosition.left);
+    expect(desk.interface.iconSet, IconSet.engraved);
+    expect(desk.interface.viewerBars, ViewerBars.deck);
+    expect(desk.interface.timelineMinimap, isFalse);
+    final lantern = Workspace()
+      ..applyJson({
+        ...j,
+        'interface': {
+          'tool_bar_position': 'auto',
+          'icon_set': 'styleChoice',
+          'viewer_bars': 'auto',
+        },
+      });
+    expect(lantern.interface.toolBarPosition, ToolBarPosition.top);
+    expect(lantern.interface.iconSet, IconSet.regular);
+    expect(lantern.interface.viewerBars, ViewerBars.deck);
+    expect(lantern.interface.timelineMinimap, isTrue);
+    expect(lantern.interface.labelCase, LabelCase.sentence);
+    final studio = Workspace()
+      ..applyJson({...j, 'theme_shape': 'studio', 'interface': <String, dynamic>{}});
+    expect(studio.interface.viewerBars, ViewerBars.split);
+    expect(studio.interface.timelineMinimap, isFalse);
+    expect(Workspace().interface.viewerBars, ViewerBars.split);
+    expect(Workspace().interface.timelineMinimap, isFalse);
+    expect(studio.interface.layerPickersAlways, isFalse);
+    expect(Workspace().interface.layerPickersAlways, isFalse);
+    expect(Workspace().interface.labelCase, LabelCase.sentence);
   });
 
   /// **The autosave cadence is settings, not project data** (docs/10

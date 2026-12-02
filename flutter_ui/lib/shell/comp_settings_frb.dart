@@ -711,11 +711,11 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                   width: 24,
                   height: dialogControlHeight,
                   child: Center(
-                    child: lumitIcon(
+                    child: lumitToggle(
                       _locked ? LumitIcon.link : LumitIcon.unlink,
                       size: iconSize,
                       color: _locked
-                          ? t.accent
+                          ? t.textPrimary
                           : Color.lerp(t.textMuted, t.textPrimary, lit)!,
                     ),
                   ),
@@ -858,7 +858,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                   color: _backgroundColour,
                   border: Border.all(
                       color: Color.lerp(t.hairline, t.textPrimary, 0.7 * lit)!),
-                  borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rMd),
                 ),
               ),
             ),

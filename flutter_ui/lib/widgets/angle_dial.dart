@@ -103,7 +103,7 @@ class _AngleDialState extends State<AngleDial> {
       painter: _DialPainter(
         degrees: widget.degrees,
         rim: widget.enabled ? t.hairlineStrong : t.hairline,
-        hand: widget.enabled ? t.accent : t.textDisabled,
+        hand: widget.enabled ? t.textPrimary : t.textDisabled,
         face: t.surface2,
       ),
     );

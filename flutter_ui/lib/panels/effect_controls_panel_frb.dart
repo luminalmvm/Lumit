@@ -96,7 +96,7 @@ import 'layer_fold_frb.dart'
         transformGroupPath,
         transformPath;
 import '../widgets/share_marks.dart';
-import 'timeline_extras_frb.dart' show DoubleTap, clipRadius, showMenuAt;
+import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'timeline_metrics_frb.dart' show dimmedIf;
 import 'transform_rows_frb.dart';
 import '../state/clipboard.dart';
@@ -1117,7 +1117,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       clip: clipId, atFrame: ui.playheadFrame.value);
                   if (mounted) changed();
                 },
-                builder: (context, candidate, _) => _DropGround(
+                builder: (context, candidate, _) => DropZone(
+                  weight: 1,
+                  wash: 0.06,
                   lit: candidate.isNotEmpty,
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
@@ -1419,7 +1421,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   } catch (_) {}
                   ui.model.refresh();
                 },
-                builder: (context, candidate, _) => _DropGround(
+                builder: (context, candidate, _) => DropZone(
+                  weight: 1,
+                  wash: 0.06,
                   lit: candidate.isNotEmpty,
                   child: GestureDetector(
                     key: const ValueKey('fx-group-ground'),
@@ -1610,7 +1614,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               await details.data.landOn(layer, atFrame: ui.playheadFrame.value);
               ui.model.refresh();
             },
-            builder: (context, candidate, _) => _DropGround(
+            builder: (context, candidate, _) => DropZone(
+                  weight: 1,
+                  wash: 0.06,
               lit: candidate.isNotEmpty,
               // **A click on nothing clears the pick.** Every other surface
               // in the editor works this way — the Timeline's lane ground,
@@ -2383,29 +2389,6 @@ class AtPlayhead extends StatelessWidget {
 /// The ground an effect is dropped on, lit while one is over it. It lights up
 /// as the dock's own drop preview does, and the edge is drawn over [child] so
 /// nothing in it shifts.
-class _DropGround extends StatelessWidget {
-  final bool lit;
-  final Widget child;
-
-  const _DropGround({required this.lit, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final accent = scope.theme.accent;
-    final step = scope.motion.dropZone;
-    return AnimatedContainer(
-      duration: step.duration,
-      curve: step.curve,
-      decoration:
-          BoxDecoration(color: accent.withValues(alpha: lit ? 0.06 : 0)),
-      foregroundDecoration: BoxDecoration(
-          border: Border.all(color: accent.withValues(alpha: lit ? 1 : 0))),
-      child: child,
-    );
-  }
-}
-
 class _ClipBlendRow extends StatelessWidget {
   final int? blend;
   final ValueChanged<int?> onChanged;
@@ -2501,16 +2484,10 @@ class _Header extends StatelessWidget {
                 const SizedBox(width: 8),
                 LumitTooltip(
                   message: layer,
-                  child: Container(
+                  child: HouseBadge(
                     key: const ValueKey('fx-clip-mark'),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: t.accent),
-                      borderRadius: BorderRadius.circular(clipRadius(t)),
-                    ),
-                    child: Text(t.kickerCase(mark ?? l10n.effectControlsClip),
-                        style: t.kicker.copyWith(color: t.accent)),
+                    label: t.kickerCase(mark ?? l10n.effectControlsClip),
+                    dot: false,
                   ),
                 ),
               ],
@@ -4118,7 +4095,7 @@ Widget? effectBadgeRow(
         Text(
           sentence,
           key: ValueKey<String>('fx-badge-reason-$id'),
-          style: t.small.copyWith(color: t.accent),
+          style: t.small.copyWith(color: t.textSecondary),
         ),
         if (detail != null && detail.isNotEmpty && reason != 'lfx_missing')
           Text(

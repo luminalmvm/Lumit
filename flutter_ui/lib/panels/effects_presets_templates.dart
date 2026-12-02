@@ -641,10 +641,10 @@ class _TemplateTileState extends State<_TemplateTile> {
               child: Container(
                 decoration: BoxDecoration(
                   color: t.surface0,
-                  borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rSm),
                   border: Border.all(
                     color: widget.picked
-                        ? t.accent
+                        ? t.m.inkAt(0.75)
                         : _over
                             ? t.hairlineStrong
                             : t.hairline,
@@ -685,11 +685,12 @@ class _TemplateTileState extends State<_TemplateTile> {
                       onTap: widget.onToggleFavourite,
                       child: Padding(
                         padding: const EdgeInsets.all(3),
-                        child: lumitIcon(
+                        child: lumitToggle(
                           LumitIcon.star,
+                          on: widget.favourite,
                           size: iconSize,
                           color: widget.favourite
-                              ? t.accent
+                              ? t.textPrimary
                               : Color.lerp(
                                   t.textMuted, t.textPrimary, lit)!,
                         ),
@@ -744,10 +745,9 @@ class _TemplateTileState extends State<_TemplateTile> {
         ),
       ),
     );
-    return Draggable<TemplateDragData>(
+    return LiftDraggable<TemplateDragData>(
       data: TemplateDragData(template.path, template.name,
           seconds: template.seconds),
-      dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

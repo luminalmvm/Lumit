@@ -32,7 +32,7 @@ import 'mixer_meter.dart';
 import 'mixer_panel_frb.dart' show meterRows, mixValueRows, panLabel;
 import 'mixer_rack.dart';
 import 'timeline_extras_frb.dart'
-    show iconForKind, rowSelectionFill, showMenuAt;
+    show iconForKind, showMenuAt;
 import 'timeline_outline_row_frb.dart' show RowRenameField;
 
 /// How tall the rows that must stand level across the desk are.
@@ -62,7 +62,7 @@ class RackLayout {
 
 Color automationInk(LumitTheme t, BridgeAutomationMode mode, bool keyed) =>
     switch (mode) {
-      BridgeAutomationMode.read => keyed ? t.accent : t.textMuted,
+      BridgeAutomationMode.read => keyed ? t.textPrimary : t.textMuted,
       BridgeAutomationMode.write => t.error,
       _ => t.warning,
     };
@@ -473,7 +473,7 @@ class _MixerStripState extends State<MixerStrip> {
                 curve: mark.curve,
                 decoration: BoxDecoration(
                   color: on
-                      ? Color.alphaBlend(rowSelectionFill(t), ground)
+                      ? Color.alphaBlend(t.m.fill, ground)
                       : ground,
                   border: Border(right: BorderSide(color: t.hairline)),
                 ),

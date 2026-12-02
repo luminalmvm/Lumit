@@ -93,15 +93,16 @@ The window resizes from its corner and opens where it was left.
 
 ## Appearance
 
-- **Style**: how the interface is built, **Studio**, **Desk** or **Lantern**, then any styles
+- **Style**: how the interface is built, **Studio** or **Lantern**, then any styles
   of your own. **Your styles** takes a style in with **Import…**, packs the one in use into
   a file with **Make a package**, and opens the folder with **Show folder**.
   See [Make a theme](/make/themes/#a-style). **Reduce transparency** draws a style's
-  see-through parts solid. **Label case** sets how panel titles, headings and other labels
-  are cased: **Style's choice**, **All caps**, **First letter** or **Lower case**. Left to the
-  style, Studio writes the first letter as a capital, Desk is lower case and Lantern is all
-  caps.
-  **Room**, shown with Lantern only, is **Style's choice**, **Day** or **Night**.
+  see-through parts solid, and the chips over the picture in the Viewer. **Label case** sets
+  how panel titles are cased: **All caps**, **First letter** or **Lower case**. A style file
+  that sets a label case sets it for every label, panel titles included.
+  **Room**, shown with Lantern only, is **By theme**, **Day** or **Night**. By theme gives a
+  dark colour scheme the night room and a light one the day room.
+  Settings saved with the Desk style open in Studio.
   The sidebar, the page heading and the cards are drawn differently under each style.
 - **Theme**: **Accent** has six colours, with the accent in force written beside them, and
   pointing at one previews it. **Colour scheme** is a grid of pictures under **Dark**,
@@ -123,22 +124,22 @@ The window resizes from its corner and opens where it was left.
   **Align to the first picked layer** lines the selection up with the first layer picked
   rather than the box round them all. See [Align](/panels/align/).
   **Viewer bars** places the Viewer's bars: **Split, top and bottom**, **One bar, at the
-  top**, **One bar, at the bottom** or **Deck**. **Toolbar position** is **Style's choice**,
-  **Top** or **Left**, and the toolbar's own right-click menu has the same three. **Options
+  top**, **One bar, at the bottom** or **Deck**. **Toolbar position** is **Top** or
+  **Left**, and the toolbar's own right-click menu has the same two. **Options
   beside the tool** opens the armed tool's [options](/panels/toolbar/#tool-options) beside
   its button, with the toolbar at the top. **Range
   sliders** draws a track beside a ranged parameter's number. **Command
   box in the top line** shows the search box that opens the command palette. On Linux,
   **Lumit's own title bar** replaces the system's, from the next start. **Icon set** draws
-  the icons **Regular**, **Engraved** or **Bold**. Viewer bars, Toolbar position and Icon
-  set can also be left to the **Style's choice**. **Custom icons** reads your own icons from
+  the icons **Regular**, **Engraved** or **Bold**. **Custom icons** reads your own icons from
   the folder it shows, one SVG per icon named after it, and counts how many it replaces.
   The folder is read again when Lumit's window comes back to the front. See
   [Make an icon set](/make/icons/).
 - **Panels**: whether footage rows in the Project panel carry thumbnails, whether layer names
-  are drawn on the lane bars, whether [markers](/use/markers/) draw lines down the rows
-  (**Marker lines**), and whether a minimap of the bars is drawn under the lanes (**Minimap
-  under the lanes**, on by default in Lantern). **Wires** sets how each wire in a
+  are drawn on the lane bars, whether the blend, matte and parent pickers in layer
+  rows are always drawn in their boxes (**Always show layer pickers**), whether
+  [markers](/use/markers/) draw lines down the rows (**Marker lines**), and whether a minimap of the bars is drawn under the lanes (**Minimap
+  under the lanes**). **Wires** sets how each wire in a
   node graph runs between its two sockets: **Curved**, **Angled**, which turns only at 45 or
   90 degrees, or **Hanging**, which droops like a slack cable.
 - **Waveforms**: **Style** is **Plain** or **Frequency**, which splits the waveform into low,
@@ -148,6 +149,41 @@ The window resizes from its corner and opens where it was left.
 A `splash.png` in Lumit's settings folder, `%APPDATA%\lumit` on Windows and
 `~/.config/lumit` on macOS and Linux, replaces the picture on the start-up splash. The
 splash is 640 by 500.
+
+### What each Motion level plays
+
+**Motion** is under **Interface**. Studio's motion is quicker and has no spring. Lantern's
+lands a little past its mark and comes back.
+
+| Motion | Full | Minimal | None |
+| --- | --- | --- | --- |
+| A digit changing while a number is dragged | The new digit rises in and the old one leaves, upwards for a rising number and downwards for a falling one. A digit that is spinning is drawn plainly | Changes at once | Changes at once |
+| A menu or dropdown opening | Grows from the corner it opened at | A 50 ms fade | Appears at once |
+| A menu or dropdown closing | Fades back towards its corner | Goes at once | Goes at once |
+| A dialogue opening | Fades and grows into place | A 50 ms fade | Appears at once |
+| A dialogue closing | Fades and shrinks, with the dimming behind it | Goes at once | Goes at once |
+| A tooltip | Fades in after half a second, slides to the next control while the pointer moves along a bar, and goes at once | Appears and goes at once | Appears and goes at once |
+| The chip in a segmented switch and on the workspace names | Slides to the new choice | Moves in 50 ms | Moves at once |
+| The mark on the current tab of a panel group | Slides to the tab that comes forward | Moves in 50 ms | Moves at once |
+| A tick box being ticked | The tick is drawn | Ticked at once | Ticked at once |
+| A switch | The knob travels | The knob moves in 50 ms | Moves at once |
+| An icon with two states, such as a layer switch, Play or Snap | One icon turns into the other: the eye shuts, the padlock opens, Play folds into Pause | A 50 ms fade | Changes at once |
+| A number that cannot be read | The field shakes and its edge turns red | The edge turns red | The edge turns red |
+| A notice of a finished job, a finished export, and an addon just installed in **Settings ▸ Addons** | A disc pops and its tick is drawn | The mark is there at once | The mark is there at once |
+| A notice in the corner | Rises in from below. The pile springs apart under the pointer. A dismissed card slides right and fades, and one that times out sinks and fades. A job's ring turns into its tick in the same card | A 50 ms fade, and the pile opens in 50 ms. A still ring, then the tick | Appears, opens and goes at once |
+| An addon being installed after its download, and the account and library sync marks | A ring turns, then the tick is drawn | A still ring, then the tick | A still ring, then the tick |
+| A progress bar while work runs | A highlight crosses the fill | No highlight | No highlight |
+| A twirl | The triangle turns and the rows under it rise in | The triangle turns in 50 ms | Changes at once |
+| Reordering layers | The layer is carried and the rows it passes step aside | A line marks the place | A line marks the place |
+| Footage, a composition, an effect, a preset or a template being dragged | The chip lifts and leans with its speed. Dropped, it settles into the place. Outside the Timeline and the Viewer, a ring spreads from it. Let go elsewhere, it flies back to its row | The chip follows the pointer | The chip follows the pointer |
+| Layers making room for a drop in the Timeline | The rows slide down a row | Slide in 50 ms | Move at once |
+| The outline of a place that takes a drop | Grows to the edge. Outside the Timeline and the Viewer, it flashes as the drop lands | A 50 ms fade | Appears at once |
+| Hover | Fades in, and out more slowly | A 50 ms fade | Lights at once |
+| **Get Lumit Pro** being pressed in the Lumit Pro window | The window changes to waiting for the payment, and a band of colour spreads from where the button was across it, bending and blurring it as it passes. Colour stays round the window's edges for a moment, then clears. With **Reduce transparency** on, the band is a line in the accent colour | Changes at once | Changes at once |
+| The pictures in the Lumit Pro window | Draw themselves in, then loop while Lumit is in front | Still | Still |
+
+The cache meters, the timecode, and values that change during playback do not animate at
+any level.
 
 ### The theme editor
 
@@ -320,7 +356,7 @@ What the export dialogue opens on.
   graphics card, and frames parked on disk. Each **Budget** is typed or dragged in
   megabytes, from 64. The graphics card's budget is held to half of the **Graphics memory**
   budget under **Resource governor**. A higher figure can be entered, and the field and the
-  status line's meter read the figure that applies. It is not held with a card that reports
+  top line's meter read the figure that applies. It is not held with a card that reports
   no memory figure. Each tier shows what is **In use**, with **Clear**, and clearing the
   disk tier asks first. The disk cache's location is set here too: **Where** is **With Lumit**,
   **Beside the project** or **A folder I choose**, and **Applies to** makes the choice for

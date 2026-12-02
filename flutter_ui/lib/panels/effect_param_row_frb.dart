@@ -436,8 +436,11 @@ class EffectParamRowFrb extends StatelessWidget {
         t.propertyCase(engineLabel(param.label)),
         style: _off || graphColour != null
             ? labelStyle
-            : t.body
-                .copyWith(color: Color.lerp(t.body.color, t.textPrimary, lit)),
+            : t.body.copyWith(
+                color: Color.lerp(
+                    fxNameRest(context, t, quiet: valueColumn != null),
+                    t.textPrimary,
+                    lit)),
         overflow: TextOverflow.ellipsis,
       );
       final why = disabledReason;
@@ -2204,7 +2207,7 @@ class EffectParamRowFrb extends StatelessWidget {
                   height: 18,
                   decoration: BoxDecoration(
                     color: shown,
-                    borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rSm),
                     border: Border.all(
                         color: Color.lerp(
                             t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
@@ -2977,11 +2980,12 @@ class EffectPointRowFrb extends StatelessWidget {
                   width: 18,
                   height: 18,
                   child: Center(
-                    child: LumitIcon(
-                      linked ? LumitIcons.link : LumitIcons.unlink,
+                    child: ToggleGlyph(
+                      LumitIcons.link,
+                      on: linked,
                       size: iconSize,
                       colour: linked
-                          ? t.accent
+                          ? t.textPrimary
                           : Color.lerp(t.textMuted, t.textPrimary, lit),
                     ),
                   ),
@@ -4180,11 +4184,12 @@ class DropperButton extends StatelessWidget {
                 width: dropperWidth,
                 height: 18,
                 child: Center(
-                  child: LumitIcon(
+                  child: ToggleGlyph(
                     glyph,
+                    on: lit,
                     size: iconSize,
                     colour: lit
-                        ? t.accent
+                        ? t.textPrimary
                         : Color.lerp(t.textSecondary, t.textPrimary, over),
                   ),
                 ),
@@ -4744,9 +4749,9 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
                           horizontal: 6, vertical: 3),
                       decoration: BoxDecoration(
                         color: t.surface0,
-                        borderRadius: wellCorners(t),
-                        border: wellBorder(t,
-                            Color.lerp(t.hairline, t.hairlineStrong, lit)!),
+                        borderRadius: BorderRadius.circular(t.tokens.rSm),
+                        border: Border.all(
+                            color: Color.lerp(t.hairline, t.hairlineStrong, lit)!),
                       ),
                       child: Text.rich(
                         expressionLine(context, widget.value),

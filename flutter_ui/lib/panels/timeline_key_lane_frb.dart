@@ -483,6 +483,7 @@ class _KeyLaneState extends State<KeyLane> {
               axis: widget.axis,
               colour: t.animated,
               chosen: t.textPrimary,
+              corner: t.m.keyCorner,
               hovered: dense ? null : _hovered,
               hoverOf: dense ? _hoverIx : null,
               // The same size and the same shapes in both modes: a key says
@@ -505,7 +506,7 @@ class _KeyLaneState extends State<KeyLane> {
             bottom: 0,
             width: 1,
             child: IgnorePointer(
-              child: ColoredBox(color: t.accent),
+              child: ColoredBox(color: t.m.accentLine),
             ),
           ),
         if (dense)

@@ -414,9 +414,10 @@ class LayerSettingRowFrb extends StatelessWidget {
           ),
         ),
     };
-    final name = Text(t.propertyCase(setting.label),
-        style: t.body, overflow: TextOverflow.ellipsis);
     final col = valueColumn;
+    final name = Text(t.propertyCase(setting.label),
+        style: col == null ? t.body : t.body.copyWith(color: t.textMuted),
+        overflow: TextOverflow.ellipsis);
     if (col == null) {
       return ParamRowMenu(
         menu: menu,

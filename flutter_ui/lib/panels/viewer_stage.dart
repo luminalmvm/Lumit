@@ -1389,7 +1389,7 @@ class ViewerStage extends StatelessWidget {
                 onGuideMenu: (index, details) => showViewerGuideMenu(
                     context, uiState, menus, index, details),
                 labelStyle: t.mono,
-                band: t.surface2,
+                band: t.m.panel,
                 line: t.hairlineStrong,
                 label: t.textMuted,
                 // The one saturated mark the neutrality zone allows over the
@@ -1506,15 +1506,8 @@ class ViewerStage extends StatelessWidget {
                   onTap: () => unawaited(showSettingsWindowFrb(context,
                       initialPage: SettingsPage.previewAndCache,
                       row: l10n.settingsLargestPicture)),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: t.surface2,
-                      border: Border.all(color: t.warning),
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
-                    ),
+                  child: GlassChip(
+                    ring: t.warning,
                     child: Text(l10n.viewerPictureCutMark,
                         style: t.small.copyWith(color: t.warning)),
                   ),
@@ -1535,14 +1528,9 @@ class ViewerStage extends StatelessWidget {
               return const SizedBox.shrink();
             }
             final t = ThemeScope.of(context).theme;
-            return Container(
+            return GlassChip(
               key: const ValueKey('viewer-stand-in'),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: t.surface2,
-                border: Border.all(color: t.textMuted),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-              ),
+              ring: t.textMuted,
               child: Text(
                   standIn.preparing
                       ? l10n.viewerPreparingEffectMark
@@ -1954,13 +1942,9 @@ class _MissingBadgeState extends State<_MissingBadge> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     if (_missing == 0) return const SizedBox.shrink();
-    return Container(
+    return GlassChip(
       key: const ValueKey('viewer-missing'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: t.surface2,
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1999,19 +1983,17 @@ class ViewerGpuMismatchNotice extends StatelessWidget {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
-                child: Container(
+                child: Padding(
                   key: const ValueKey('viewer-gpu-mismatch'),
-                  margin: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
+                  child: GlassChip(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: t.surface2,
-                    borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-                  ),
                   child: Text(
                     l10n.viewerGpuMismatch,
                     textAlign: TextAlign.center,
                     style: t.small.copyWith(color: t.warning),
+                  ),
                   ),
                 ),
               ),
@@ -2542,9 +2524,9 @@ class _PointersPainter extends CustomPainter {
       final plate = RRect.fromRectAndRadius(
         Rect.fromLTWH(at.dx + _dot + _gap, at.dy + _dot,
             name.width + _padX * 2, name.height + _padY * 2),
-        Radius.circular(theme.tokens.controlRadius),
+        Radius.circular(theme.m.rSm),
       );
-      canvas.drawRRect(plate, Paint()..color = theme.surface0);
+      canvas.drawRRect(plate, Paint()..color = theme.m.glass);
       canvas.drawRRect(
         plate,
         Paint()
@@ -2656,21 +2638,16 @@ class ViewerTag extends StatelessWidget {
           left: viewerTagLeft + band,
           top: viewerTagTop + band,
           child: IgnorePointer(
-            child: Container(
+            child: GlassChip(
               key: const ValueKey('viewer-tag'),
               constraints: const BoxConstraints(maxWidth: viewerTagMaxWidth),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: t.surface0.withValues(alpha: viewerChipPlate),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-              ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(
                   child: Text(
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: t.small.copyWith(color: t.animated),
+                    style: t.small.copyWith(color: t.textPrimary),
                   ),
                 ),
                 if (more > 0) ...[
@@ -2690,5 +2667,4 @@ class ViewerTag extends StatelessWidget {
   }
 }
 
-const double viewerChipPlate = 0.85;
 const double viewerTagMaxWidth = 220;

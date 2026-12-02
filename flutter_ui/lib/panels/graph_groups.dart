@@ -969,7 +969,7 @@ class GraphGroupWash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final corner = Radius.circular(t.tokens.cardRadius);
+    final corner = Radius.circular(t.m.rLg);
     final head = graphGroupHead * scale;
     return Stack(
       children: [
@@ -1072,9 +1072,9 @@ class GraphNoteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final card = BoxDecoration(
-      color: Color.alphaBlend(colour.withValues(alpha: 0.18), t.surface1),
+      color: Color.alphaBlend(colour.withValues(alpha: 0.18), t.m.raised),
       border: Border(left: BorderSide(color: colour, width: 2)),
-      borderRadius: BorderRadius.circular(t.tokens.cardRadius),
+      borderRadius: BorderRadius.circular(t.m.rLg),
     );
     if (editing) {
       return Listener(
@@ -1285,7 +1285,7 @@ class _GroupDetailsFormState extends State<_GroupDetailsForm> {
                           decoration: BoxDecoration(
                             color: t.labelColour(i),
                             borderRadius:
-                                BorderRadius.circular(t.tokens.controlRadius),
+                                BorderRadius.circular(t.tokens.rSm),
                           ),
                           foregroundDecoration:
                               chipRing(t, i == _colour ? 1 : lit),
@@ -1416,7 +1416,7 @@ class _SavedGroupsState extends State<_SavedGroups> {
             onTap: onTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: glyph.LumitIcon(icon,
+              child: ToggleGlyph(icon,
                   size: graphIconSize,
                   colour: on
                       ? t.textPrimary
@@ -1485,7 +1485,8 @@ class _SavedGroupsState extends State<_SavedGroups> {
                             _mark(
                                 t,
                                 'graph-saved-shelf-${saved.details.name}',
-                                LumitIcons.puppetPin,
+                                glyphFor(LumitIcons.puppetPin,
+                                    on: saved.details.shelf),
                                 l10n.graphGroupShelf,
                                 () => _pin(saved),
                                 on: saved.details.shelf),

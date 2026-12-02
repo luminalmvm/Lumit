@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
+import '../shell/window_frame.dart' show heardMacChrome;
 import 'window_backdrop.dart';
 import 'workspace.dart';
 
@@ -94,6 +95,8 @@ void listenToRunner({required VoidCallback hidden}) {
         hidden();
       case 'backdrop':
         WindowBackdrop.refresh();
+      case 'chrome':
+        heardMacChrome(call.arguments);
       case 'maximiseHover':
         final window = _windowNamed(call.arguments);
         if (window == null) {

@@ -53,6 +53,76 @@ class MainFlutterWindow: NSWindow {
   private var statusItem: NSStatusItem?
   private var windowChannel: FlutterMethodChannel?
 
+  /// How tall Lumit's top line is (lib/shell/window_frame.dart), so the
+  /// window's buttons sit in its middle, and what the line was last told.
+  private var lineHeight: CGFloat = 0
+  private var toldChrome: NSDictionary?
+
+  private func placeWindowButtons() {
+    guard lineHeight > 0, !styleMask.contains(.fullScreen),
+      let close = standardWindowButton(.closeButton),
+      let container = close.superview?.superview
+    else { return }
+    let height = max(lineHeight, close.frame.height + 4)
+    var bar = container.frame
+    bar.size.height = height
+    bar.origin.y = frame.height - height
+    container.frame = bar
+    for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+      guard let button = standardWindowButton(kind) else { continue }
+      button.setFrameOrigin(
+        NSPoint(x: button.frame.origin.x, y: ((height - button.frame.height) / 2).rounded()))
+    }
+  }
+
+  /// What the top line keeps clear of, in points from the window's top left:
+  /// the window's buttons, the menu bar when full screen, and the camera.
+  private func chrome() -> NSDictionary {
+    let full = styleMask.contains(.fullScreen)
+    var left: CGFloat = 0
+    var right: CGFloat = 0
+    var top: CGFloat = 0
+    var answer: [String: Any] = ["fullScreen": full]
+    let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+      .compactMap { standardWindowButton($0) }
+      .filter { !$0.isHidden && $0.superview != nil }
+      .map { $0.superview!.convert($0.frame, to: nil) }
+    if !full, let first = buttons.first {
+      let span = buttons.reduce(first) { $0.union($1) }
+      if span.midX < frame.width / 2 {
+        left = span.maxX + span.minX
+      } else {
+        right = 2 * frame.width - span.minX - span.maxX
+      }
+    }
+    if full, let screen = screen {
+      var band = max(NSApp.mainMenu?.menuBarHeight ?? 0, NSStatusBar.system.thickness)
+      if #available(macOS 12.0, *) {
+        band = max(band, screen.safeAreaInsets.top)
+      }
+      top = max(0, band - (screen.frame.maxY - frame.maxY))
+    }
+    if #available(macOS 12.0, *), let screen = screen,
+      let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea,
+      r.minX > l.maxX, frame.maxY - top > screen.frame.maxY - screen.safeAreaInsets.top
+    {
+      let local = screen.frame.contains(NSPoint(x: l.midX, y: l.midY)) ? 0 : screen.frame.minX
+      answer["notch"] = [Double(l.maxX + local - frame.minX), Double(r.minX + local - frame.minX)]
+    }
+    answer["left"] = Double(left)
+    answer["right"] = Double(right)
+    answer["top"] = Double(top)
+    return answer as NSDictionary
+  }
+
+  private func tellChrome() {
+    placeWindowButtons()
+    let now = chrome()
+    guard now != toldChrome else { return }
+    toldChrome = now
+    windowChannel?.invokeMethod("chrome", arguments: now)
+  }
+
   /// The start-up splash (lib/shell/splash_window.dart) while it is up: a
   /// window of its own, the shape of its picture.
   private var splash: NSWindow?
@@ -408,8 +478,23 @@ class MainFlutterWindow: NSWindow {
         performClose(nil)
       }
       result(window.isZoomed)
-    case "drag", "state", "maximiseButton":
-      // The system's title bar stays on macOS, and moves the window itself.
+    case "drag":
+      // The top line stands in the title bar, so a drag on it is handed back.
+      if floating == nil, !styleMask.contains(.fullScreen), let event = currentEvent,
+        event.type == .leftMouseDown || event.type == .leftMouseDragged
+      {
+        performDrag(with: event)
+      }
+      result(window.isZoomed)
+    case "titleDoubleClick":
+      // What System Settings says a double-click on a title bar does.
+      switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+      case "Minimize": window.miniaturize(nil)
+      case "None": break
+      default: window.zoom(nil)
+      }
+      result(window.isZoomed)
+    case "state", "maximiseButton":
       result(window.isZoomed)
     case "beginResize":
       result(nil)
@@ -564,6 +649,10 @@ class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
+    // Lumit's top line is the title bar, with the system's buttons kept in it.
+    styleMask.insert(.fullSizeContentView)
+    titlebarAppearsTransparent = true
+    titleVisibility = .hidden
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
@@ -593,7 +682,8 @@ class MainFlutterWindow: NSWindow {
 
     // macOS draws the window's buttons itself, so this channel carries what
     // Settings says about running in the background, Dart asking for the
-    // window back, and the floating windows and displays.
+    // window back, the floating windows and displays, and what the top line
+    // keeps clear of.
     let window = FlutterMethodChannel(
       name: "lumit/window",
       binaryMessenger: flutterViewController.engine.binaryMessenger)
@@ -621,6 +711,14 @@ class MainFlutterWindow: NSWindow {
         return
       case "keyboardKeys":
         result(MainFlutterWindow.keyboardKeys(call.arguments as? [Int] ?? []))
+        return
+      case "chrome":
+        guard let self = self else { return result(nil) }
+        let line = (call.arguments as? [String: Any])?["line"] as? Double ?? 0
+        self.lineHeight = CGFloat(line)
+        self.placeWindowButtons()
+        self.toldChrome = self.chrome()
+        result(self.toldChrome)
         return
       default:
         if let self = self {
@@ -662,6 +760,18 @@ class MainFlutterWindow: NSWindow {
     ) { [weak self] _ in
       self?.whenStill(0, after: 0.5) {
         self?.windowChannel?.invokeMethod("displaysChanged", arguments: nil)
+        self?.tellChrome()
+      }
+    }
+    // The top line follows the window's buttons in and out of full screen,
+    // and the camera from one display to another.
+    for name in [
+      NSWindow.didResizeNotification, NSWindow.didEnterFullScreenNotification,
+      NSWindow.didExitFullScreenNotification, NSWindow.didChangeScreenNotification,
+    ] {
+      NotificationCenter.default.addObserver(forName: name, object: self, queue: .main) {
+        [weak self] _ in
+        self?.tellChrome()
       }
     }
     // Another keyboard layout picked, from the menu bar or by a shortcut.

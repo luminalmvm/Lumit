@@ -174,10 +174,10 @@ class _ScreenDropperState extends State<_ScreenDropper> {
               child: Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
-                  color: t.surface3,
-                  borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-                  border: Border.all(color: t.hairlineStrong),
-                  boxShadow: t.tokens.cardShadow,
+                  color: t.m.overlay,
+                  borderRadius: BorderRadius.circular(t.m.rSm),
+                  border: Border.all(color: t.m.inkAt(0)),
+                  boxShadow: t.m.popShadow,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -188,7 +188,7 @@ class _ScreenDropperState extends State<_ScreenDropper> {
                       decoration: BoxDecoration(
                         color: colour,
                         borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
+                            BorderRadius.circular(t.tokens.rSm),
                         border: Border.all(color: t.hairlineStrong),
                       ),
                     ),

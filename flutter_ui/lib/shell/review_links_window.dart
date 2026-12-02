@@ -41,9 +41,11 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
+import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
 import 'pro_window.dart';
 import 'profile_chip.dart';
+import 'project_history_window.dart' show proEndedStrip;
 import 'review_drawing.dart';
 import 'review_link_page.dart';
 import 'review_link_parts.dart';
@@ -68,6 +70,10 @@ enum _Page { comments, link }
 Future<void> showReviewLinks(BuildContext context,
     {String? link, CompositionReference? send}) async {
   final ui = context.read<LumitUiState>();
+  if (proGated(ui, ProFeature.previews) ||
+      (send != null && !ui.account.pro)) {
+    return showProWindow(context, focus: ProFeature.previews);
+  }
   final app = context.read<LumitState>();
   final reviews = ui.reviews;
   // A send that failed while the window was shut is said once, as it opens.
@@ -705,12 +711,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     // Sending is what needs Lumit Pro. An account that had it once still has
     // its links, and can read and delete them. A send under way when Pro
     // ended stays in sight until it lands or is refused.
-    if (!widget.ui.account.pro &&
-        !busy &&
-        (_reviews.links.isEmpty || _sendFor != null)) {
-      return _offer(t);
-    }
-    if (_sendFor != null || busy) {
+    if ((_sendFor != null && widget.ui.account.pro) || busy) {
       return ReviewSendFace(
         ui: widget.ui,
         app: widget.app,
@@ -750,7 +751,8 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   VoidCallback? get _sendPress {
     final comp = widget.ui.selectedComp;
     return !widget.ui.account.pro
-        ? () => unawaited(showProWindow(context))
+        ? () => unawaited(
+            showProWindow(context, focus: ProFeature.previews))
         : comp == null
             ? null
             : () => setState(() {
@@ -763,16 +765,11 @@ class _ReviewWindowState extends State<_ReviewWindow> {
       _error ??
       (_reviews.failure == null ? null : reviewErrorText(_reviews.failure!));
 
-  Widget _offer(LumitTheme t) => DialogFrame(
-        width: reviewNarrowWidth,
-        children: [
-          _titleBar(t),
-          ProOffer(
-            headline: l10n.reviewProHeadline,
-            preview: widget.ui.account.config?.preview ?? false,
-          ),
-        ],
-      );
+  Widget? _endedStrip(LumitTheme t) => widget.ui.account.pro
+      ? null
+      : proEndedStrip(context, t,
+          focus: ProFeature.previews,
+          files: () => unawaited(showBackups(context)));
 
   Widget _none(LumitTheme t) {
     final failure = _failure;
@@ -780,6 +777,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
       width: reviewNarrowWidth,
       children: [
         _titleBar(t),
+        if (_endedStrip(t) case final strip?) strip,
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
           child: !_reviews.loaded && failure == null
@@ -816,6 +814,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
         width: reviewWindowWidth,
         children: [
           _titleBar(t),
+          if (_endedStrip(t) case final strip?) strip,
           SizedBox(
             height: _bodyHeight,
             child: Row(
@@ -832,7 +831,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                       ]),
                       child: ReviewScroll(
                         controller: _listScroll,
-                        ground: t.surface1,
+                        ground: t.m.overlay,
                         child: Padding(
                           padding:
                               const EdgeInsets.symmetric(vertical: _listMargin),
@@ -950,7 +949,8 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                   key: const ValueKey('review-send-version'),
                   small: true,
                   onPressed: !widget.ui.account.pro
-                      ? () => unawaited(showProWindow(context))
+                      ? () => unawaited(showProWindow(context,
+                          focus: ProFeature.previews))
                       : () => setState(() {
                             _sendFor = _comp;
                             _sendInto = review;
@@ -996,7 +996,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 )
               : ReviewScroll(
                   controller: _detailScroll,
-                  ground: t.surface1,
+                  ground: t.m.overlay,
                   child: turn(Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                     child: Column(

@@ -41,7 +41,9 @@ import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'clip_fades.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'spectral_lane_frb.dart';
+import 'audio_timeline_fades_frb.dart' show fadeCurveColour;
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt;
+import 'timeline_clip.dart' show clipMarks;
 import 'timeline_extras_frb.dart';
 import 'timeline_snap.dart';
 import 'volume_band_frb.dart';
@@ -864,24 +866,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
       child: AnimatedContainer(
         duration: ThemeScope.of(context).motion.mark.duration,
         curve: ThemeScope.of(context).motion.mark.curve,
-        decoration: BoxDecoration(
-          color: label.withValues(
-              alpha: picked ? clipFillSelectedAlpha : clipFillAlpha),
-          border: Border.all(
-              color: picked
-                  ? (t.shape == ThemeShape.desk ? t.accent : t.textPrimary)
-                  : t.surface0),
-          borderRadius: BorderRadius.circular(clipRadius(t)),
-        ),
-        // The edge again over the content, which would otherwise cover it where
-        // the corner curves.
-        foregroundDecoration: BoxDecoration(
-          border: Border.all(
-              color: picked
-                  ? (t.shape == ThemeShape.desk ? t.accent : t.textPrimary)
-                  : t.surface0),
-          borderRadius: BorderRadius.circular(clipRadius(t)),
-        ),
+        decoration:
+            t.m.barBox(context, label, selected: picked, strength: 0.7),
         clipBehavior: Clip.hardEdge,
         child: Stack(children: [
           // The box's own pointer, under the header's controls: a press
@@ -909,6 +895,15 @@ class _AudioClipStripState extends State<AudioClipStrip> {
               ),
             ),
           ),
+          Positioned.fill(
+            key: ValueKey<String>('atl-clip-edge-${clip.id}'),
+            child: IgnorePointer(
+              child: CustomPaint(
+                  painter: clipMarks(t.m, label,
+                      selected: picked,
+                      radius: t.m.barPart(context, selected: picked).radius)),
+            ),
+          ),
           ..._gainParts(t, clip),
         ]),
       ),
@@ -928,6 +923,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     final box = math.max(0.0, widget.height - 4);
     final y = audioClipGainY(held?.db ?? clip.gainDb, widget.height) - 2;
     final usual = held == null && clip.gainDb == 0;
+    final ink = fadeCurveColour(t);
     final line = Padding(
       padding:
           const EdgeInsets.symmetric(vertical: (_gainHit - _gainStroke) / 2),
@@ -935,9 +931,9 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           ? ValueListenableBuilder<String?>(
               valueListenable: _over,
               builder: (context, over, _) => ColoredBox(
-                  color: over == id ? t.accent : t.accent.withValues(alpha: 0)),
+                  color: over == id ? ink : ink.withValues(alpha: 0)),
             )
-          : ColoredBox(color: t.accent),
+          : ColoredBox(color: ink),
     );
     return [
       Positioned(
@@ -996,14 +992,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     final boxLeft = _place(clip).$1;
     return Stack(children: [
       Positioned(
-        key: ValueKey<String>('atl-clip-edge-${clip.id}'),
-        left: 0,
-        top: 0,
-        bottom: 0,
-        width: clipEdgeWidth,
-        child: ColoredBox(color: label),
-      ),
-      Positioned(
         left: 0,
         right: 0,
         top: 0,
@@ -1032,6 +1020,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                   gainDb:
                       clip.gainDb + widget.track.entry.info.audioGainDb,
                   full: t.error,
+                  centre: t.m.line,
                 ),
               ),
       ),
@@ -1059,13 +1048,15 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     final open = widget.openClips.contains(clip.id.toString());
     final bypassed = !clip.fx;
     final room = width >= audioClipHeaderMinWidth;
+    final ink = t.m.barLabel(
+        t.labelColour(clip.label ?? widget.track.entry.info.label));
     // On a plate of the ground, because a muted glyph is lost on a busy wave.
     Widget waits(bool always, Widget control) => ValueListenableBuilder<String?>(
           valueListenable: _over,
           builder: (context, over, child) => Opacity(
             opacity: always || over == clip.id.toString() ? 1 : 0,
             child: ColoredBox(
-                color: t.surface0.withValues(alpha: 0.7), child: child),
+                color: t.m.raised.withValues(alpha: 0.85), child: child),
           ),
           child: control,
         );
@@ -1080,12 +1071,12 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    t.surface0.withValues(alpha: 0.55),
-                    t.surface0.withValues(alpha: 0),
+                    t.m.sunk.withValues(alpha: 0.35),
+                    t.m.sunk.withValues(alpha: 0),
                   ],
                 ),
                 borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(clipRadius(t))),
+                    top: Radius.circular(t.m.timeline.barRadius)),
               ),
             ),
           ),
@@ -1094,7 +1085,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           padding: const EdgeInsets.only(left: clipEdgeWidth + 3, right: 2),
           child: Row(children: [
             if (clipHolds(clip)) ...[
-              lumitIcon(LumitIcon.pause, size: _headerIcon, color: t.textPrimary),
+              lumitIcon(LumitIcon.pause, size: _headerIcon, color: ink),
               const SizedBox(width: 2),
             ],
             // The press goes through the name to the box, so a clip can be
@@ -1104,7 +1095,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                 child: Text(
                   clip.sourceName,
                   key: ValueKey<String>('atl-clip-name-${clip.id}'),
-                  style: t.small.copyWith(color: t.textPrimary),
+                  style: t.small.copyWith(fontSize: 10, color: ink),
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
@@ -1120,8 +1111,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                   key: ValueKey<String>('atl-clip-gain-${clip.id}'),
                   padding: const EdgeInsets.symmetric(horizontal: 3),
                   decoration: BoxDecoration(
-                    color: t.surface0.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(clipRadius(t)),
+                    color: t.m.raised.withValues(alpha: 0.9),
+                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
                   ),
                   child: Text(clipGainWords(clip.gainDb),
                       style: t.mono.copyWith(
@@ -1142,8 +1133,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                       ? l10n.switchEffectsOn
                       : l10n.switchEffectsBypassed,
                   on: bypassed,
-                  icon: (ink) =>
-                      lumitIcon(LumitIcon.fx, size: _headerIcon, color: ink),
+                  icon: (ink) => lumitToggle(LumitIcon.fx,
+                      on: clip.fx, size: _headerIcon, color: ink),
                   onPressed: widget.onToggleFx,
                 ),
               ),

@@ -70,7 +70,7 @@ class _AboutWindow extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  LumitWordmark(height: 22, ground: t.surface1),
+                  LumitWordmark(height: 22, ground: t.m.overlay),
                   const SizedBox(width: 8),
                   Text(versionFromBootLine(log.firstOrNull ?? '') ?? '',
                       style: dialogMono(t)),

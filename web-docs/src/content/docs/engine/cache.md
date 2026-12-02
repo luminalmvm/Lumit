@@ -24,7 +24,7 @@ There are three tiers to the cache. The cache works on a first in, first out app
 When a cache is filled, it removes the oldest frame, and the frame is demoted to the
 next cache. If the frame is demoted out of the disk cache, it is deleted.
 
-Caches can be cleared by clicking on the cache in Lumit's bottom strip, or within settings.
+Caches can be cleared by clicking on the cache in Lumit's top line, or within settings.
 
 :::note
 In practice, we actually try to perform a calculation of a frame's render time, against

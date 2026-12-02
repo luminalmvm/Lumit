@@ -180,7 +180,7 @@ Not interchangeable.
 | **Workspace** | A saved panel layout |
 | **Profile** | One person's settings on a machine: appearance, shortcuts, layout, preferences and what they have saved. Never anything about the machine |
 | **Account** | A Lumit account, which a profile can be signed in to. Optional |
-| **Lumit Pro** | The paid plan on an account: Lumit's relay, **sync**, which keeps a profile the same on every machine, and **backup** |
+| **Lumit Pro** | The paid plan on an account: Lumit's relay, projects kept online, shared previews, the phone app, remote export, **backup**, and **sync**, which keeps a profile the same on every machine |
 | **Backup** | A copy of a project that Lumit Pro keeps each time it is saved. Its earlier saves are its **history** |
 | **Remote export** | An export one of an account's computers does for another. The computer that asks **sends** it, and the file comes back or stays where it was made. Comes with Lumit Pro |
 | **Graph panel** | Draws a layer's effects as nodes and wires. Not the evaluation graph |

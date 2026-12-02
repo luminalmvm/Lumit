@@ -122,7 +122,7 @@ class ProBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final radius = BorderRadius.circular(
-        t.tokens.actionRadius == 0 ? 0 : math.max(3, t.tokens.controlRadius));
+        t.tokens.rAction == 0 ? 0 : math.max(3, t.tokens.rSm));
     return Container(
       padding: const EdgeInsets.all(1),
       decoration: BoxDecoration(gradient: proSweep, borderRadius: radius),
@@ -161,7 +161,7 @@ class _ProfileChipState extends State<ProfileChip> {
     // edge, and the gap it carries under itself stands it off the strip.
     await showLumitPopup<void>(
       context: context,
-      position: box.localToGlobal(Offset.zero),
+      position: lineAnchor(box),
       builder: (close) => Padding(
         padding: EdgeInsets.only(bottom: box.size.height + 10),
         child: _ProfileCard(ui: ui, close: () => close(null), host: context),
@@ -424,7 +424,7 @@ class _ProInviteState extends State<_ProInvite> {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final radius = BorderRadius.circular(
-        math.max(t.tokens.controlRadius, t.tokens.sectionRadius));
+        math.max(t.tokens.rSm, t.tokens.rMd));
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -517,7 +517,7 @@ class _SyncLine extends StatelessWidget {
         final well = !libraryLeads && status == SyncStatus.idle;
         return HoverFill(
           cursor: SystemMouseCursors.click,
-          radius: BorderRadius.circular(t.tokens.controlRadius),
+          radius: BorderRadius.circular(t.tokens.rSm),
           child: GestureDetector(
             key: const ValueKey('profile-sync-open'),
             behavior: HitTestBehavior.opaque,
@@ -529,12 +529,10 @@ class _SyncLine extends StatelessWidget {
                   SizedBox(
                     width: 14,
                     height: 14,
-                    child: busy
-                        ? const SyncRing()
-                        : glyph.LumitIcon(
-                            well ? LumitIcons.tick : LumitIcons.loop,
-                            size: 14,
-                            colour: well ? t.success : colour),
+                    child: busy || well
+                        ? DoneMark(done: well, plain: true, size: 14)
+                        : glyph.LumitIcon(LumitIcons.loop,
+                            size: 14, colour: colour),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -593,7 +591,7 @@ class _SyncRingState extends State<SyncRing>
     final turn = _turn;
     final ring = CustomPaint(
       painter: _RingPainter(
-          t.hairlineStrong, widget.stroke, turn == null ? null : t.accent),
+          t.hairlineStrong, widget.stroke, turn == null ? null : t.textPrimary),
     );
     return turn == null ? ring : RotationTransition(turns: turn, child: ring);
   }

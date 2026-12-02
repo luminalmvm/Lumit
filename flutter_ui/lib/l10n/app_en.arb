@@ -2596,6 +2596,10 @@
   "@roomNight": {
     "description": "Settings window, Appearance: the dark room for the Lantern shape's cards."
   },
+  "roomByTheme": "By theme",
+  "@roomByTheme": {
+    "description": "Settings window, Appearance, Room dropdown: the default option. The room follows the colour theme: night under a dark theme, day under a light one."
+  },
   "rotoAddTheEffect": "No Roto brush on this layer",
   "@rotoAddTheEffect": {
     "description": "Status-area line when the Refine edge tool is used on a layer that carries no Roto brush effect. (The Roto brush tool itself adds the effect with the first stroke.)"
@@ -2764,7 +2768,7 @@
   },
   "iconSetEngraved": "Engraved",
   "@iconSetEngraved": {
-    "description": "Icon set option: thin cut lines, 1.25 pixels, the Desk style's own."
+    "description": "Icon set option: thin cut lines, 1.25 pixels."
   },
   "iconSetBold": "Bold",
   "@iconSetBold": {
@@ -2801,7 +2805,7 @@
   },
   "styleNoBase": "there's no style called {name}",
   "@styleNoBase": {
-    "description": "Why a style file's @base line was skipped: it names a style that isn't Studio, Desk or Lantern.",
+    "description": "Why a style file's @base line was skipped: it names a style that isn't Studio or Lantern.",
     "placeholders": {"name": {"type": "String"}}
   },
   "styleNoColon": "{text} has no colon",
@@ -2897,25 +2901,21 @@
   "@stylePackageOverItself": {
     "description": "Status line, after Make a package: the place chosen for the package is the style's own file, which it would replace."
   },
-  "styleChoice": "Style's choice",
-  "@styleChoice": {
-    "description": "Settings window, Appearance: the option in the Viewer bars and Toolbar position dropdowns that leaves the arrangement to the chosen interface style."
-  },
   "settingsLabelCase": "Label case",
   "@settingsLabelCase": {
-    "description": "Settings window, Appearance: the name of the row choosing how panel titles, headings and other labels are cased. Its first option leaves it to the interface style."
+    "description": "Settings window, Appearance: the name of the row choosing how panel titles are cased. Every other label stays as written."
   },
   "labelCaseCaps": "All caps",
   "@labelCaseCaps": {
-    "description": "Label case option: every label in capital letters."
+    "description": "Label case option: panel titles in capital letters."
   },
   "labelCaseSentence": "First letter",
   "@labelCaseSentence": {
-    "description": "Label case option: only the first letter of a label is a capital."
+    "description": "Label case option: only the first letter of a panel title is a capital."
   },
   "labelCaseLower": "Lower case",
   "@labelCaseLower": {
-    "description": "Label case option: every label in small letters."
+    "description": "Label case option: panel titles in small letters."
   },
   "settingsRangeSliders": "Range sliders",
   "@settingsRangeSliders": {
@@ -2932,10 +2932,6 @@
   "settingsToolOptionsBeside": "Options beside the tool",
   "@settingsToolOptionsBeside": {
     "description": "Settings window and the toolbar's right-click menu: the switch that opens the armed tool's options right beside its button instead of after the tools."
-  },
-  "shapeDesk": "Desk",
-  "@shapeDesk": {
-    "description": "Settings window: the Desk choice for the Shape setting, flush panels on a four-pixel module."
   },
   "shapeLantern": "Lantern",
   "@shapeLantern": {
@@ -13870,7 +13866,7 @@
   },
   "viewerBarsSplit": "Split, top and bottom",
   "@viewerBarsSplit": {
-    "description": "Settings window, Appearance: one of the three arrangements of the Viewer's chrome, and the default. The magnification, quality and colour pickers sit in a strip above the picture; everything else in the bar below it."
+    "description": "Settings window, Appearance: one of the arrangements of the Viewer's chrome, and the default. The magnification, quality and colour pickers sit in a strip above the picture; everything else in the bar below it."
   },
   "viewerBarsTop": "One bar, at the top",
   "@viewerBarsTop": {
@@ -16814,7 +16810,7 @@
   },
   "settingsShape": "Style",
   "@settingsShape": {
-    "description": "Settings window, Appearance: the name of the row choosing the interface style, Studio, Desk or Lantern."
+    "description": "Settings window, Appearance: the name of the row choosing the interface style, Studio or Lantern."
   },
   "settingsStyle": "Style",
   "@settingsStyle": {
@@ -19329,6 +19325,10 @@
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
   },
+  "settingsLayerPickersAlways": "Always show layer pickers",
+  "@settingsLayerPickersAlways": {
+    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether the Blend, Matte and Parent pickers in the Timeline's layer rows are always drawn in their boxes. Off, a picker at its default is not drawn until the pointer is over its row, and one that is set shows as a plain word. Off by default."
+  },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
     "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the Cut timeline and the Audio timeline. On by default."
@@ -19339,7 +19339,7 @@
   },
   "settingsTimelineMinimap": "Minimap under the lanes",
   "@settingsTimelineMinimap": {
-    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether a thin strip under the Timeline's lanes draws every layer's bar in miniature, with the part in view as a window that drags to scroll. On by default in the Lantern style, off in the others."
+    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether a thin strip under the Timeline's lanes draws every layer's bar in miniature, with the part in view as a window that drags to scroll. Off by default."
   },
   "settingsGroupNodeGraphs": "Node graphs",
   "@settingsGroupNodeGraphs": {
@@ -21315,6 +21315,26 @@
       }
     }
   },
+  "activityTip": "Activity",
+  "@activityTip": {
+    "description": "Tooltip on the activity mark at the right of the top line: a ring while a job runs, and a list of running jobs and recent notices when pressed. One word."
+  },
+  "activityNone": "Nothing yet",
+  "@activityNone": {
+    "description": "The one line in the activity list when no job is running and nothing has been said this run."
+  },
+  "exportingNotice": "Exporting",
+  "@exportingNotice": {
+    "description": "Corner notice while an export runs, beside a ring and a Cancel button. It turns into the result when the export ends. One word."
+  },
+  "makingProxyNotice": "Making a proxy",
+  "@makingProxyNotice": {
+    "description": "Corner notice while a proxy is made, beside a ring and a Cancel button. It turns into the result when the proxy is made."
+  },
+  "menuMeasureRenderTimes": "Measure render times",
+  "@menuMeasureRenderTimes": {
+    "description": "View menu: a ticked row that turns measuring on or off. While it is on, the Timeline and Effect controls show what each layer and effect cost."
+  },
   "statusNightly": "Nightly",
   "@statusNightly": {
     "description": "A small label on the status line, shown only in a nightly build, saying that this is one. One word."
@@ -22678,15 +22698,6 @@
   "@planeFailedCancelled": {
     "description": "Status line on an effect that reads a shot with a trained model, when the analysis stopped before it had read anything to keep."
   },
-  "timelineTickReadout": "1 tick = {frames} f",
-  "@timelineTickReadout": {
-    "description": "Timeline: the zoom dial's reading in the lane bottom bar, how many frames one ruler tick spans.",
-    "placeholders": {
-      "frames": {
-        "type": "String"
-      }
-    }
-  },
   "panelText": "Text",
   "@panelText": {
     "description": "The name of the panel that sets a text layer's font, size, spacing and outline. A panel name, so a noun."
@@ -23344,7 +23355,7 @@
   },
   "firstRunStyle": "Style",
   "@firstRunStyle": {
-    "description": "First-run screen: the name of the row that picks one of the three interface styles, Studio, Desk and Lantern."
+    "description": "First-run screen: the name of the row that picks one of the two interface styles, Studio and Lantern."
   },
   "firstRunContinue": "Continue",
   "@firstRunContinue": {
@@ -25374,10 +25385,6 @@
   "@proWaiting": {
     "description": "Line in the Lumit Pro window after the shop has been opened in the browser."
   },
-  "proWaitingCancel": "Not now",
-  "@proWaitingCancel": {
-    "description": "Link in the Lumit Pro window that stops waiting for the shop."
-  },
   "proThanksHeadline": "You now have Lumit Pro",
   "@proThanksHeadline": {
     "description": "Large heading in the Lumit Pro window once the account has Pro."
@@ -25731,10 +25738,6 @@
   "backupSettingsOn": "Back up projects when they are saved",
   "@backupSettingsOn": {
     "description": "Switch on the Account page of Settings."
-  },
-  "backupProHeadline": "Part of Lumit Pro",
-  "@backupProHeadline": {
-    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
   },
   "backupMenuSaveVersion": "Save a version…",
   "@backupMenuSaveVersion": {
@@ -26214,10 +26217,6 @@
   "@settingsSyncOn": {
     "description": "Checkbox on the Account page of Settings: keep this profile's settings on Lumit's server and in step across machines."
   },
-  "settingsSyncNeedsPro": "Sync is part of Lumit Pro.",
-  "@settingsSyncNeedsPro": {
-    "description": "Line in the Sync group of Settings for an account without Pro."
-  },
   "settingsSyncNow": "Sync now",
   "@settingsSyncNow": {
     "description": "Button in the Sync group of Settings."
@@ -26290,10 +26289,6 @@
   "reviewTitle": "Previews",
   "@reviewTitle": {
     "description": "Title strip of the Previews window, and the tooltip of its button on the status line."
-  },
-  "reviewProHeadline": "Part of Lumit Pro",
-  "@reviewProHeadline": {
-    "description": "Heading in the Previews window for someone without Lumit Pro, over a button that opens the Lumit Pro window."
   },
   "reviewEmpty": "No previews yet.",
   "@reviewEmpty": {
@@ -26973,10 +26968,6 @@
   "@settingsReviewMail": {
     "description": "Settings, Account: switch that says whether the account is emailed when someone comments on one of its previews."
   },
-  "reviewNeedsPro": "Previews are part of Lumit Pro.",
-  "@reviewNeedsPro": {
-    "description": "Settings, Account: under the switch for emails about new comments, for an account without Lumit Pro."
-  },
   "proFeatureReviewTitle": "Previews",
   "@proFeatureReviewTitle": {
     "description": "Third feature in the Lumit Pro window."
@@ -27104,6 +27095,27 @@
   "proFeatureOnlineBody": "Guests can edit while you are away.",
   "@proFeatureOnlineBody": {
     "description": "What the Lumit Pro feature Projects kept online does: people with the invite can open the shared project and edit it when the host's computer is off."
+  },
+  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits, your portfolio and online files are removed after {days} days.",
+  "@proExpired": {
+    "description": "Warning shown to an account whose Lumit Pro subscription has ended: at the top of the Backups, Project history and Previews windows, and in the Lumit Pro window. Beside it are the buttons Renew Pro and Open from backup. Lumit Pro is a product name: do not translate it. {days} is a number of days.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "proRenew": "Renew Pro…",
+  "@proRenew": {
+    "description": "Button beside the warning that Lumit Pro has ended, at the top of the Backups, Project history and Previews windows. It opens the Lumit Pro window, where Pro is bought again. Pro is short for Lumit Pro, a product name: do not translate it. The ellipsis says a window opens."
+  },
+  "proFeaturePhoneTitle": "Lumit on your phone",
+  "@proFeaturePhoneTitle": {
+    "description": "A feature in the Lumit Pro window: the Lumit app for iPhone and Android, paired with this computer."
+  },
+  "proFeaturePhoneBody": "Start and follow exports from your iPhone or Android.",
+  "@proFeaturePhoneBody": {
+    "description": "What the Lumit Pro feature Lumit on your phone does: a paired phone starts exports on this computer and shows how they are going."
   },
   "shareOnlineOriginal": "{name} (original)",
   "@shareOnlineOriginal": {
@@ -35489,6 +35501,6 @@
   },
   "proReminder": "If you enjoy Lumit, try Pro for extra features and to support development.",
   "@proReminder": {
-    "description": "Status line notice that comes back now and then for someone without Lumit Pro, until they close it. Its button, Get Lumit Pro, opens the Lumit Pro window."
+    "description": "Notice that comes back now and then for someone without Lumit Pro, until they close it. Its button, Get Lumit Pro, opens the Lumit Pro window."
   }
 }

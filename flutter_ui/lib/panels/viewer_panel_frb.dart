@@ -290,7 +290,7 @@ class _ViewerPanelLayoutState extends State<ViewerPanelFrb>
           border: Border.all(
             // Always drawn, transparent when it is not the active one: a
             // border that comes and goes resizes the picture under it.
-            color: active ? t.accent : t.accent.withValues(alpha: 0),
+            color: active ? t.m.accentLine : t.m.inkAt(0),
             width: 1,
           ),
         ),
@@ -761,7 +761,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     _zoomFlight = scope.motion.zoom;
     final round = t.tokens.roomed;
 
-    final arrangement = ui.workspace.interface.viewerBarsFor(t.shape);
+    final arrangement = ui.workspace.interface.viewerBars;
     final split = arrangement == ViewerBars.split;
     final deck = arrangement == ViewerBars.deck;
 
@@ -857,11 +857,14 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               ? const []
               : [
                   DockPaneHandle(
-                    child: Text(
-                        t.kickerCase(viewport
-                            ? l10n.panel3dViewport
-                            : l10n.panelViewer),
-                        style: t.kickerOn),
+                    child: viewerTitle(
+                      t,
+                      Text(
+                          t.paneTitleCase(viewport
+                              ? l10n.panel3dViewport
+                              : l10n.panelViewer),
+                          style: t.paneTitleOn),
+                    ),
                   ),
                   viewerBarGapBox(viewerBarGap),
                   ...viewerPickers(
@@ -924,7 +927,10 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
                   ).ofScreen(box.globalToLocal(details.offset));
             _dropOnPicture(ui, comp, details.data, at);
           },
-          builder: (context, candidates, rejects) => Listener(
+          builder: (context, candidates, rejects) => DropZone(
+          lit: candidates.isNotEmpty,
+          quiet: true,
+          child: Listener(
           // The middle button pans, like in other software, except where it
           // moves the camera: in a 3D viewport, and with Alt in a 3D scene.
           onPointerMove: (event) {
@@ -1006,7 +1012,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             )),
             menus: _menus,
           ),
-        ),
+        )),
         );
       },
     );
@@ -1098,7 +1104,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-              boxShadow: wipe == null ? t.tokens.cardShadow : null,
+              boxShadow: wipe == null ? t.m.cardShadow : null,
             ),
             clipBehavior: Clip.antiAlias,
             child: picture,
@@ -1631,7 +1637,7 @@ class FootageStageFrb extends StatelessWidget {
     }
     final gap = SizedBox(height: t.tokens.tileGap);
     return menu(ColoredBox(
-      color: t.room,
+      color: t.m.ground,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1641,7 +1647,7 @@ class FootageStageFrb extends StatelessWidget {
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-                boxShadow: t.tokens.cardShadow,
+                boxShadow: t.m.cardShadow,
               ),
               clipBehavior: Clip.antiAlias,
               child: picture,

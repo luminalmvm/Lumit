@@ -33,7 +33,7 @@ class BorderBeam extends StatefulWidget {
   final BeamMode mode;
   final double radius;
 
-  final Color fill, edge;
+  final Color? fill, edge;
 
   final double strength;
 
@@ -42,8 +42,8 @@ class BorderBeam extends StatefulWidget {
     this.child,
     this.mode = BeamMode.both,
     required this.radius,
-    required this.fill,
-    required this.edge,
+    this.fill,
+    this.edge,
     this.strength = 1,
   });
 
@@ -108,7 +108,7 @@ class _BeamPainter extends CustomPainter {
   final ValueListenable<double> time;
   final double strength;
   final bool front;
-  final Color fill, edge;
+  final Color? fill, edge;
 
   final int version;
 
@@ -505,7 +505,7 @@ class _Beam {
       });
 
   void paintBehind(Canvas canvas, Size size, double t, double strength,
-      Color fill, Color edge) {
+      Color? fill, Color? edge) {
     _makeFor(size);
     final box = Offset.zero & size;
     final outer = RRect.fromRectAndRadius(box, Radius.circular(_radius));
@@ -541,8 +541,10 @@ class _Beam {
           _fadedTo(look.bloom * arrive));
     }
 
-    canvas.drawRRect(outer, _boxPaint..color = fill);
-    canvas.drawRRect(outer.deflate(0.5), _edgePaint..color = edge);
+    if (fill != null) canvas.drawRRect(outer, _boxPaint..color = fill);
+    if (edge != null) {
+      canvas.drawRRect(outer.deflate(0.5), _edgePaint..color = edge);
+    }
   }
 
   void paintFront(Canvas canvas, Size size, double t, double strength) {

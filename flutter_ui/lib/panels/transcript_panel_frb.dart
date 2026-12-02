@@ -2136,7 +2136,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           HouseButton(
             key: const ValueKey('transcript-transcribe'),
             small: true,
-            primary: true,
             onPressed: _transcribe,
             child: Text(l10n.transcriptTranscribe),
           ),
@@ -2244,11 +2243,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         final layout = _layoutFor(t, width);
         final colours = TranscriptPaint(
           accent: t.accent,
-          selectionFill: t.selectionFill,
+          selectionFill: t.m.fill,
           marker: t.marker,
           surface3: t.surface3,
           hairlineStrong: t.hairlineStrong,
-          radius: t.tokens.controlRadius,
+          radius: t.tokens.rSm,
         );
         return Listener(
           onPointerDown: _onPointerDown,
@@ -2322,7 +2321,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       final picked = marks.selection.contains(block.from);
       return Container(
         key: ValueKey<String>('transcript-break-${block.from}'),
-        color: picked ? t.selectionFill : null,
+        color: picked ? t.m.fill : null,
         child: Row(children: [
           Expanded(child: Container(height: 1, color: t.hairline)),
           Padding(
@@ -2481,7 +2480,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                     padding: EdgeInsets.zero,
                     onPressed: press,
                     child: Center(
-                      child: glyph.LumitIcon(glyphName,
+                      child: ToggleGlyph(glyphName,
                           colour: press == null
                               ? t.textDisabled
                               : on
@@ -2573,8 +2572,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                   action: 'transcript.pauses',
                   tip: l10n.transcriptPauses),
               const SizedBox(width: 6),
-              mark('transcript-follow', LumitIcons.fitToView,
-                  l10n.transcriptFollow, _toggleFollow,
+              mark(
+                  'transcript-follow',
+                  glyphFor(LumitIcons.fitToView, on: _s.transcriptFollow),
+                  l10n.transcriptFollow,
+                  _toggleFollow,
                   on: _s.transcriptFollow),
             ],
             const SizedBox(width: 4),

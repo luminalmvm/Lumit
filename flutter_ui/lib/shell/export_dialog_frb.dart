@@ -2519,11 +2519,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       height: dialogControlHeight,
       alignment: AlignmentDirectional.centerStart,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: t.surface0,
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-      ),
+      decoration: t.m.wellFace(),
       child: lead == null
           ? words
           : Row(children: [
@@ -2632,7 +2628,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           text = l10n.exportRemoteFetching(percent(done, total));
         case BridgeShareAsking_Done(:final path):
           _waitTimer?.cancel();
-          app.postNotice(l10n.exportRemoteDone(_leaf(path)));
+          app.postNotice(l10n.exportRemoteDone(_leaf(path)), done: true);
           return widget.onClose();
         case BridgeShareAsking_Failed(:final why):
           return failed(switch (why) {
@@ -2687,7 +2683,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rMd),
             border: Border.all(
                 color: on ? t.hairlineStrong : const Color(0x00000000)),
           ),
@@ -3208,10 +3204,10 @@ class _ExportDialogState extends State<_ExportDialog> {
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rMd),
             border: Border.all(
                 color: Focus.of(context).hasFocus
-                    ? t.accent
+                    ? t.m.accentLine
                     : on
                         ? t.hairlineStrong
                         : const Color(0x00000000)),

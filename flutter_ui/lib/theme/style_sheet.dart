@@ -1,11 +1,11 @@
 // A style of your own: a small stylesheet that dresses Lumit's parts.
 //
-// A style file is written like CSS. `@base` picks Studio, Desk or Lantern to
+// A style file is written like CSS. `@base` picks Studio or Lantern to
 // start from, `:root` sets the style's variables (corners, gaps, faces), and
 // each rule dresses one kind of part, everywhere or only inside one panel:
 //
 //   @base lantern;
-//   :root { --control-radius: 4; }
+//   :root { --radius-sm: 4; }
 //   pane { background: var(--surface1) 60%; radius: 14; }
 //   timeline button:hover { background: #ffffff22; }
 //
@@ -289,7 +289,9 @@ class StyleSheet {
     String? baseName;
     text = text.replaceAllMapped(RegExp(r'@base\s+([^;\s]+)\s*;'), (m) {
       baseName = m[1]!;
-      final found = ThemeShape.values.asNameMap()[m[1]!.toLowerCase()];
+      final named = m[1]!.toLowerCase();
+      final found =
+          ThemeShape.values.asNameMap()[named == 'desk' ? 'studio' : named];
       if (found != null) {
         base = found;
       } else if (schemeNamed(m[1]!) == null) {
@@ -380,7 +382,8 @@ class StyleSheet {
       final classes = <String>{};
       final states = <String>{};
       for (final s in RegExp(r'([.:])([a-z0-9-]+)').allMatches(m[2]!)) {
-        (s[1] == '.' ? classes : states).add(_key(s[2]!));
+        final k = _key(s[2]!);
+        (s[1] == '.' ? classes : states).add(k == 'selected' ? 'on' : k);
       }
       out.add(_Compound(name, classes, states));
     }
@@ -412,9 +415,16 @@ class StyleSheet {
       return _fonts.containsKey(own) ? _families[own] ?? fallback : v;
     }
 
+    double first(List<String> ks, double fallback) =>
+        ks.map((k) => _number(_vars[k], null)).nonNulls.firstOrNull ??
+        fallback;
     return ShapeTokens(
-      controlRadius: num('controlradius', b.controlRadius),
-      floatRadius: num('floatradius', b.floatRadius),
+      rSm: first(['radiussm', 'controlradius', 'wellradius', 'contentradius'],
+          b.rSm),
+      rMd: first(['radiusmd', 'sectionradius'], b.rMd),
+      rLg: first(['radiuslg', 'floatradius'], b.rLg),
+      rAction: num('actionradius', b.rAction),
+      pad: num('pad', b.pad),
       cardRadius: num('cardradius', b.cardRadius),
       cardPadding: num('cardpadding', b.cardPadding),
       tileGap: num('tilegap', b.tileGap),
@@ -422,15 +432,12 @@ class StyleSheet {
       cardShadow: _vars.containsKey('cardshadow')
           ? _shadows(_vars['cardshadow']!, null).$1
           : b.cardShadow,
+      edge: _number(_vars['edge'], null) ?? b.edge,
       labelCase: LabelCase.values.asNameMap()[_vars['labelcase']?.trim()] ??
           b.labelCase,
       titleCentred: flag('titlecentred', b.titleCentred),
       headerDot: flag('headerdot', b.headerDot),
       strokeWeight: num('strokeweight', b.strokeWeight),
-      sectionRadius: num('sectionradius', b.sectionRadius),
-      actionRadius: num('actionradius', b.actionRadius),
-      wellRadius: num('wellradius', b.wellRadius),
-      contentRadius: num('contentradius', b.contentRadius),
       // A see-through window shows through the room, so it has one unless
       // the style says otherwise.
       roomed: flag('roomed', b.roomed || backdrop != Backdrop.none),
@@ -473,6 +480,10 @@ class StyleSheet {
     return _resolved.putIfAbsent(
         key, () => _resolve(t, _key(part), chain, states, classes));
   }
+
+  PartStyle root(LumitTheme t, String part) => _rules.isEmpty
+      ? PartStyle.none
+      : _resolve(t, _key(part), const [], const {}, const {});
 
   PartStyle _resolve(LumitTheme t, String part, List<String> chain,
       Set<String> states, Set<String> classes) {

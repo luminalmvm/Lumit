@@ -11,7 +11,6 @@ import 'pro_window.dart' show showProWindow;
 import 'profile_chip.dart';
 
 const double proBarHeight = 50;
-const double _proBarRadius = 14;
 
 class ProInviteBar extends StatelessWidget {
   const ProInviteBar({super.key});
@@ -33,45 +32,26 @@ class ProInviteBar extends StatelessWidget {
   }
 }
 
-class _Bar extends StatefulWidget {
+class _Bar extends StatelessWidget {
   const _Bar();
-
-  @override
-  State<_Bar> createState() => _BarState();
-}
-
-class _BarState extends State<_Bar> {
-  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+    return BorderBeam(
+      mode: BeamMode.inside,
+      radius: t.m.rMd,
+      child: HouseCard(
         key: const ValueKey('pro-invite-bar'),
-        behavior: HitTestBehavior.opaque,
         onTap: () => unawaited(showProWindow(context)),
-        child: BorderBeam(
-          mode: BeamMode.inside,
-          radius: _proBarRadius,
-          fill: _hover ? t.surface2 : t.surface1,
-          edge: _hover ? t.hairlineStrong : t.hairline,
-          child: SizedBox(
-            height: proBarHeight,
-            child: Center(
-              child: proSwept(
-                Text(
-                  l10n.proBuy,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      t.bodyStrong.copyWith(color: t.textPrimary, fontSize: 13),
-                ),
-              ),
-            ),
+        height: proBarHeight,
+        alignment: Alignment.center,
+        child: proSwept(
+          Text(
+            l10n.proBuy,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.bodyStrong.copyWith(color: t.textPrimary, fontSize: 13),
           ),
         ),
       ),

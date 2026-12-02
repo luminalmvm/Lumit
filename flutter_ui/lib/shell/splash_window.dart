@@ -52,6 +52,7 @@ class BootSplash {
             ? brandWordmarkInk
             : brandWordmarkPaper,
         _ramp = _rampFor(theme),
+        _round = theme?.tokens.rLg ?? 14,
         _lightA = theme == null
             ? brandKeyJade
             : theme.mode == ThemeMode2.light
@@ -75,6 +76,7 @@ class BootSplash {
   final ui.Color _lightA, _lightB;
 
   final SplashRamp _ramp;
+  final double _round;
   final bool _still;
 
   final bool _pro;
@@ -296,7 +298,7 @@ class BootSplash {
 
   void _paintCard(ui.Canvas canvas) {
     final shape =
-        ui.RRect.fromRectAndRadius(_card, const ui.Radius.circular(14));
+        ui.RRect.fromRectAndRadius(_card, ui.Radius.circular(_round));
     canvas.drawRRect(
         shape.shift(const ui.Offset(0, 10)),
         ui.Paint()

@@ -13,8 +13,6 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/audio_timeline_fades_frb.dart'
     show ClipFadePainter;
 import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
-    show clipFillAlpha;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
 import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane;
@@ -25,7 +23,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
-    show SubmenuRow, closeLumitPopups, lumitPopupOpen;
+    show SubmenuRow, ThemeScope, closeLumitPopups, lumitPopupOpen;
 
 import 'frb_test_support.dart';
 
@@ -533,7 +531,12 @@ void main() {
     await settleFrb(tester, minRounds: 2);
     expect(p.top.getClips().single.fx, isFalse,
         reason: "the clip's own switch bypasses the clip's own stack");
-    expect(fillAlpha(tester, clip), closeTo(clipFillAlpha, 0.001),
+    final rest = ThemeScope.of(tester.element(
+            find.byKey(ValueKey<String>('atl-clip-${clip.id}'))))
+        .theme
+        .m
+        .barTint(strength: 0.7);
+    expect(fillAlpha(tester, clip), closeTo(rest, 0.001),
         reason: 'pressing a control is not also picking the clip under it');
 
     await tester

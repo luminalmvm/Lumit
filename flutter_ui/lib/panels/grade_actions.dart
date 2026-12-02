@@ -427,7 +427,7 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
     return null;
   }
   ui.presetsChanged.value++;
-  app.postNotice(l10n.gradeLookSavedNotice);
+  app.postNotice(l10n.gradeLookSavedNotice, done: true);
   return name;
 }
 
@@ -453,7 +453,7 @@ Future<void> exportShotLut(LumitState app, LumitUiState ui,
     app.postNotice(l10n.gradeLutFailed, error: true);
     return;
   }
-  app.postNotice(l10n.gradeLutExported);
+  app.postNotice(l10n.gradeLutExported, done: true);
 }
 
 /// Ask for a `.cdl`, `.cc` or `.ccc` and lay it on the current shot as a CDL
@@ -525,7 +525,8 @@ Future<void> exportCdlFile(LumitState app, LumitUiState ui, UuidValue node,
     app.postNotice(l10n.gradeCdlExportFailed, error: true);
     return;
   }
-  app.postNotice(exact ? l10n.gradeCdlExported : l10n.gradeCdlFitted);
+  app.postNotice(exact ? l10n.gradeCdlExported : l10n.gradeCdlFitted,
+      done: true);
 }
 
 Future<void> applyStillGrade(LumitState app, LumitUiState ui, String path,

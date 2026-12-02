@@ -41,6 +41,7 @@ import '../state/comp_time.dart';
 import '../state/staged_edit.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
+import '../theme/theme.dart' show ShapeTokens;
 import '../widgets/angle_dial.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -842,7 +843,11 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               style: widget.graphColours?.isNotEmpty ?? false
                   ? t.body.copyWith(color: widget.graphColours!.first)
                   : t.body.copyWith(
-                      color: Color.lerp(t.body.color, t.textPrimary, lit)),
+                      color: Color.lerp(
+                          fxNameRest(context, t,
+                              quiet: widget.valueColumn != null),
+                          t.textPrimary,
+                          lit)),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -857,7 +862,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                   height: 5,
                   decoration: BoxDecoration(
                     color: colour,
-                    borderRadius: BorderRadius.circular(3),
+                    borderRadius: BorderRadius.circular(ShapeTokens.stadium),
                   ),
                 ),
               ),

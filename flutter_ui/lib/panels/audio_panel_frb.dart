@@ -596,7 +596,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
               padding: const EdgeInsets.symmetric(horizontal: 5),
               decoration: BoxDecoration(
                 border: Border.all(color: t.hairlineStrong),
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
               ),
               child: Text(glyphText,
                   style: t.mono.copyWith(
@@ -725,7 +725,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                     decoration: BoxDecoration(
                       color: t.labelColour(picked.info.label),
                       borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
+                          BorderRadius.circular(t.tokens.rSm),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -819,7 +819,7 @@ class _LevelsBlock extends StatelessWidget {
                     child: CustomPaint(
                       painter: LevelBarsPainter(
                         frame: feed.frame,
-                        trough: t.surface2,
+                        trough: t.m.inkAt(0.13),
                         edge: t.hairline,
                         body: t.success,
                         cap: t.warning,
@@ -1241,9 +1241,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                 width: 22,
                 height: 18,
                 alignment: Alignment.center,
-                color: shape == option
-                    ? t.accent.withValues(alpha: 0.18)
-                    : t.accent.withValues(alpha: 0),
+                color: shape == option ? t.m.fill : t.m.inkAt(0),
                 child: FadeCurveGlyph(
                   gain: gain,
                   falling: !rising,
@@ -1285,7 +1283,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
         Container(
           decoration: BoxDecoration(
             border: Border.all(color: t.hairline),
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
           ),
           clipBehavior: Clip.antiAlias,
           child: Row(mainAxisSize: MainAxisSize.min, children: [

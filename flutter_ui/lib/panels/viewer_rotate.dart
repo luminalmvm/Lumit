@@ -42,6 +42,7 @@ import '../state/comp_time.dart'
     show sampledOrientation, sampledScalar, timeOfFrame;
 import '../state/staged_edit.dart';
 import '../state/tools.dart' show GizmoAxes, RotateSets;
+import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart' show ThemeScope;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show asOneUndoStep;
@@ -325,7 +326,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
                 heldRing: _ring?.axis,
                 readout: _rings == null ? const [] : _readout(),
                 readoutStyle: t.small.copyWith(color: t.textPrimary),
-                plate: t.surface0.withValues(alpha: 0.85),
+                plate: t.m,
               ),
             ),
           ),
@@ -698,7 +699,7 @@ class _RotateCursorPainter extends CustomPainter {
   final int? heldRing;
   final List<String> readout;
   final TextStyle readoutStyle;
-  final Color plate;
+  final Materials plate;
 
   const _RotateCursorPainter({
     required this.at,
@@ -732,7 +733,7 @@ class _RotateCursorPainter extends CustomPainter {
     final centre = at;
     if (centre == null) return;
     paintGizmoReadout(canvas, centre, readout,
-        style: readoutStyle, plate: plate);
+        style: readoutStyle, m: plate);
     canvas.save();
     canvas.translate(centre.dx, centre.dy);
     // The arc is drawn round the pointer and turned so its middle faces away

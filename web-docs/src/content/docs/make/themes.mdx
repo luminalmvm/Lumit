@@ -87,7 +87,7 @@ The Viewer surround, the sockets and the label colours are not in the theme edit
 @base lantern;
 
 :root {
-  --control-radius: 4;
+  --radius-sm: 4;
   --card-radius: 20;
   --tile-gap: 14;
   --window-inset: 14;
@@ -107,12 +107,12 @@ tab:on          { background: var(--accent) 35%; }
 A style is a `.lumstyle` file in the styles folder, or in a folder of its own inside it
 beside its pictures and fonts. **Settings ▸ Appearance ▸ Your styles ▸ Show folder** opens the
 folder: `%APPDATA%\lumit\styles` on Windows and `~/.config/lumit/styles` on macOS and Linux.
-Each style is listed in **Style** under the three built in, by its file's name. Lumit
+Each style is listed in **Style** under the two built in, by its file's name. Lumit
 redraws when a style's file is saved.
 
-`@base` is the built-in style it starts from: `studio`, `desk` or `lantern`. Without it,
-the base is `studio`. A line Lumit cannot read is skipped, and **Your styles** shows the
-first, such as `Line 4: there's no setting called colr`.
+`@base` is the built-in style it starts from: `studio` or `lantern`. Without it, the base
+is `studio`, and `desk` is read as `studio`. A line Lumit cannot read is skipped, and
+**Your styles** shows the first, such as `Line 4: there's no setting called colr`.
 
 <Shot file="themes-style-error.webp" caption="A style with a misspelt setting, and the line that names it under Your styles."/>
 
@@ -122,14 +122,18 @@ first, such as `Line 4: there's no setting called colr`.
 
 | Variable | What it sets |
 | --- | --- |
-| `--control-radius`, `--float-radius`, `--card-radius` | Corners of controls, menus and panels |
-| `--section-radius`, `--action-radius`, `--well-radius`, `--content-radius` | Corners of sections, buttons, value boxes and layer bars |
+| `--radius-sm` | Corners of controls, value boxes and layer bars |
+| `--radius-md` | Corners of sections and node boxes |
+| `--radius-lg` | Corners of menus and dialogues |
+| `--pad` | The padding between a shape and one inside it. The inner corner is the outer less this. |
+| `--action-radius`, `--card-radius` | Corners of buttons and of panels |
+| `--edge` | The width of the ring round a control, a value box or a menu |
 | `--pill-inset` | The gap between a pill and the fill inside it |
 | `--card-padding` | The space inside a panel that stands on the room, round its contents |
 | `--tile-gap`, `--window-inset` | The gap between panels and round the window |
 | `--card-shadow` | The shadow under Lantern's panels, written as a rule's `shadow` |
 | `--stroke-weight` | The icons' line weight |
-| `--label-case` | `caps`, `lower` or `sentence` |
+| `--label-case` | `caps`, `lower` or `sentence`, for every label |
 | `--title-centred` | Whether a panel's title sits centred on its strip |
 | `--header-dot` | Whether a panel's header has a dot before its title |
 | `--roomed` | Whether panels stand apart on the room |
@@ -141,6 +145,9 @@ first, such as `Line 4: there's no setting called colr`.
 | `--room-blur` | How far a room picture is blurred |
 | `--icons` | A folder of icons, as `url("icons")`. See [Make an icon set](/make/icons/). |
 | `--backdrop` | `tint` or `blur`. See [See-through windows](#see-through-windows). |
+
+`--control-radius`, `--well-radius` and `--content-radius` are still read as `--radius-sm`,
+`--section-radius` as `--radius-md` and `--float-radius` as `--radius-lg`.
 
 A number may end in `px`. A switch is `true` or `false`, or `yes` or `no`. A `url()` is read
 from the style's folder.
@@ -184,6 +191,13 @@ panel part:state { property: value; }
 | `row` | A row in a menu |
 | `dialog` | A dialogue, and the Settings window |
 | `tooltip` | A tooltip |
+| `lane` | The tray the Timeline's lanes lie in |
+| `bar` | A layer bar or a clip. `:selected` is a picked one and `:muted` one that is hidden or muted. |
+| `check` | A tick box, a radio button or a switch. `:on` is a ticked one. |
+| `slider` | A slider: `colour` is its fill, `background` its knob and `radius` its corners |
+| `scrollbar` | A scrollbar's thumb |
+| `node` | A box in a node graph |
+| `badge` | A status word in its pill |
 
 A name before the part limits the rule to inside it: `timeline button` dresses only the
 Timeline's buttons. The names are `menu`, `dialog`, `menubar`, `toolbar` and the panels:
@@ -198,7 +212,7 @@ Timeline's buttons. The names are `menu`, `dialog`, `menubar`, `toolbar` and the
 | --- | --- |
 | `:hover` | The pointer is over it |
 | `:pressed` | It is held down |
-| `:on` | It is the one in force: a fronted tab, a ticked button, a picked row |
+| `:on` | It is the one in force: a fronted tab, a ticked button, a picked row. `:selected` is read as `:on`. |
 | `:disabled` | It can't be pressed |
 | `:focus` | It has the keyboard |
 | `:active` | A panel that has the focus |
@@ -277,7 +291,7 @@ there comes in under that name and a number.
 A style travels as one `.lumstyle` file. **Your styles ▸ Make a package** packs the style in
 use into one, with the pictures, icons and fonts in its folder. A style is taken in by a
 double-click, a drop on the window or **Your styles ▸ Import…**, and is in use at once.
-**Undo** on the status line puts the look before it back. A zipped style folder is read too,
+**Undo** on the notice puts the look before it back. A zipped style folder is read too,
 and a style file in a folder of its own name comes with the folder. A style of the same name
 is replaced after a question.
 

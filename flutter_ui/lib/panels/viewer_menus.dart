@@ -274,7 +274,6 @@ List<Widget> viewerSpeedRows(LumitUiState ui, VoidCallback close) => [
 
 List<Widget> viewerBarRows(LumitUiState ui, VoidCallback close) => [
       for (final (bars, text) in [
-        (ViewerBars.auto, l10n.styleChoice),
         (ViewerBars.split, l10n.viewerBarsSplit),
         (ViewerBars.top, l10n.viewerBarsTop),
         (ViewerBars.bottom, l10n.viewerBarsBottom),
@@ -474,7 +473,7 @@ Future<void> saveViewerFrame(
     final png = await image.toByteData(format: dartui.ImageByteFormat.png);
     image.dispose();
     await File(path).writeAsBytes(Uint8List.sublistView(png!));
-    state.postNotice(l10n.viewerFrameSaved);
+    state.postNotice(l10n.viewerFrameSaved, done: true);
   } catch (_) {
     state.postNotice(l10n.viewerFrameNotSaved);
   }

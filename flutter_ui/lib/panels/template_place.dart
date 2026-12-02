@@ -213,6 +213,6 @@ Future<void> installTemplateFiles(BuildContext context, LumitState app,
     if (at == null) continue;
     ui.presetsChanged.value++;
     final added = listTemplates().where((t) => t.path == at).firstOrNull;
-    app.postNotice(l10n.templateAdded(added?.name ?? name));
+    app.postNotice(l10n.templateAdded(added?.name ?? name), done: true);
   }
 }

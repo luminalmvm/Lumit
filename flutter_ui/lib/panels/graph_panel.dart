@@ -88,7 +88,6 @@ import 'graph_groups.dart';
 import 'node_menus.dart';
 import 'graph_ties.dart';
 import '../state/clipboard.dart' show ClipboardKind;
-import 'fx_section.dart' show fxEnableMarkScale;
 import 'control_rows.dart' show paramControlRow;
 import 'layer_fold_frb.dart' show effectPath;
 import '../state/share.dart';
@@ -124,12 +123,7 @@ const double graphSocketSize = 9;
 /// steps evenly whatever each of them is.
 const double graphBadgeSize = 14;
 
-/// The enable tick's cell. The Effect controls heading draws the 14px
-/// checkbox [fxEnableMarkScale] larger, and the node header wears that same
-/// mark at that same size, so the cell that holds it is that much larger than
-/// the marks beside it — the tick is one control on two surfaces, not two
-/// drawings of one.
-const double graphEnableSize = graphBadgeSize * fxEnableMarkScale;
+const double graphEnableSize = graphBadgeSize * 11 / 9;
 
 /// The twirl glyph on a node header, smaller than the house default because
 /// the header is 21px rather than the 24 an Effect controls heading has
@@ -303,8 +297,7 @@ const double graphDragSlop = 3;
 /// own viz family — `curve[0]`, the household ramp's lead — washed over the
 /// ordinary header ground, so a programmable box reads at a glance without a
 /// third colour system beside the port legend and the label palette.
-Color graphShaderHeader(LumitTheme t) =>
-    Color.alphaBlend(t.curve.first.withValues(alpha: 0.14), t.surface2);
+Color graphShaderKind(LumitTheme t) => t.curve.first;
 
 Color portColour(LumitTheme t, BridgePortType type) => switch (type) {
       BridgePortType.image ||
@@ -3951,8 +3944,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                           painter: GraphGroundPainter(
                             pan: _pan,
                             zoom: _zoom,
-                            grid: t.surface2,
-                            ground: t.surface0,
+                            grid: t.m.line,
+                            ground: t.m.sunk,
                           ),
                         ),
                       ),
@@ -4004,7 +3997,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                                         child: DecoratedBox(
                                           decoration: BoxDecoration(
                                             borderRadius: BorderRadius.circular(
-                                                t.tokens.cardRadius + 3),
+                                                t.m.rMd + 3),
                                             border: Border.all(
                                                 color: t.personColour(colour),
                                                 width: 1.5),
@@ -4069,14 +4062,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
             child: DragTarget<EffectDragData>(
               onAcceptWithDetails: (details) =>
                   _dropped(details.data, details.offset),
-              builder: (context, candidate, _) => candidate.isEmpty
-                  ? const SizedBox.expand()
-                  : IgnorePointer(
-                      child: Container(
-                        decoration: BoxDecoration(
-                            border: Border.all(color: t.accent, width: 2)),
-                      ),
-                    ),
+              builder: (context, candidate, _) => DropZone(
+                lit: candidate.isNotEmpty,
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
           handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),
@@ -4102,10 +4091,13 @@ Widget graphToolSwitch(
         key: key,
         small: true,
         frameless: true,
+        active: on,
         padding: const EdgeInsets.symmetric(horizontal: 4),
         onPressed: onPressed,
-        child: glyph.LumitIcon(icon,
-            size: graphIconSize, colour: on ? t.accent : t.textMuted),
+        child: ToggleGlyph(icon,
+            on: on,
+            size: graphIconSize,
+            colour: on ? t.textPrimary : t.textMuted),
       ),
     );
 
@@ -4366,7 +4358,7 @@ class _GraphPainter extends CustomPainter {
             (
               wire,
               edge != null && edge == dropWire
-                  ? theme.animated
+                  ? theme.textPrimary
                   : portColour(theme, type),
               (edge != null && edge == dropWire) || _lit(wire) ? 2.0 : 1.0,
             ),

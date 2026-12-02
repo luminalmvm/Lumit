@@ -30,7 +30,7 @@ class EasingBoxPainter extends CustomPainter {
     final t = theme;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-          Offset.zero & size, Radius.circular(t.tokens.wellRadius)),
+          Offset.zero & size, Radius.circular(t.tokens.rSm)),
       Paint()..color = t.surface0,
     );
 
@@ -106,7 +106,7 @@ class EasingBoxPainter extends CustomPainter {
     for (final (handle, p) in [(1, p1), (2, p2)]) {
       final r = lit == handle ? 6.0 : 4.5;
       canvas.drawCircle(p, r + 1.5, Paint()..color = t.surface0);
-      canvas.drawCircle(p, r, Paint()..color = t.accent);
+      canvas.drawCircle(p, r, Paint()..color = t.textPrimary);
     }
   }
 
@@ -156,7 +156,7 @@ class EasingPreviewPainter extends CustomPainter {
           Offset(at(time), y), 3, Paint()..color = theme.textDisabled);
     }
     final x = at(curve.valueAt(time)).clamp(3.0, size.width - 3).toDouble();
-    canvas.drawCircle(Offset(x, y), 4.5, Paint()..color = theme.accent);
+    canvas.drawCircle(Offset(x, y), 4.5, Paint()..color = theme.textPrimary);
   }
 
   @override
@@ -185,7 +185,7 @@ class EasingTilePainter extends CustomPainter {
     if (!current) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Offset.zero & size, Radius.circular(theme.tokens.wellRadius)),
+            Offset.zero & size, Radius.circular(theme.tokens.rSm)),
         Paint()..color = theme.surface0,
       );
     }

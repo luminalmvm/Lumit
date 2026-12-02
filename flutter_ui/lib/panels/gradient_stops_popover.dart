@@ -82,8 +82,8 @@ class GradientRampPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(box);
     const cell = 5.0;
-    canvas.drawRect(box, Paint()..color = theme.surface0);
-    final check = Paint()..color = theme.surface4;
+    canvas.drawRect(box, Paint()..color = theme.m.sunk);
+    final check = Paint()..color = theme.m.lineStrong;
     for (var row = 0; row * cell < box.height; row++) {
       for (var col = row.isEven ? 0 : 1; col * cell < box.width; col += 2) {
         canvas.drawRect(
@@ -466,18 +466,8 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
     final t = ThemeScope.of(context).theme;
     return Container(
       width: _width,
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-        boxShadow: t.floatShadow,
-      ),
-      // The edge again over the content, which would otherwise cover it where
-      // the corner curves.
-      foregroundDecoration: BoxDecoration(
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-      ),
+      padding: const EdgeInsets.all(1),
+      decoration: t.m.overlayBox(context),
       clipBehavior: Clip.antiAlias,
       child: Entrance.content(
         spec: ThemeScope.of(context).motion.content,
@@ -698,7 +688,7 @@ class _HandlesPainter extends CustomPainter {
       canvas.drawPath(
         shape,
         Paint()
-          ..color = (h.selected ? theme.accent : theme.textMuted)
+          ..color = (h.selected ? theme.textPrimary : theme.textMuted)
               .withValues(alpha: fade)
           ..strokeWidth = h.selected ? 1.5 : 1
           ..style = PaintingStyle.stroke,

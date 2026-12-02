@@ -176,7 +176,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       app.postNotice(l10n.galleryExportFailed, error: true);
       return;
     }
-    app.postNotice(l10n.galleryStillExported);
+    app.postNotice(l10n.galleryStillExported, done: true);
   }
 
   Future<void> _exportLut(BridgeStill still) async {
@@ -195,7 +195,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       app.postNotice(l10n.gradeLutFailed, error: true);
       return;
     }
-    app.postNotice(l10n.gradeLutExported);
+    app.postNotice(l10n.gradeLutExported, done: true);
   }
 
   bool _onKey(KeyEvent e) {
@@ -355,7 +355,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
           _memories(t),
           Expanded(
             child: Container(
-              color: t.surface0,
+              color: t.m.panel,
               child: LayoutBuilder(builder: (context, box) => _grid(t, box)),
             ),
           ),
@@ -479,7 +479,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
   /// was kept from. A click lays it on the current shot; a right-click keeps
   /// the current grade in it, or empties it.
   Widget _memories(LumitTheme t) => Container(
-        color: t.surface0,
+        color: t.m.panel,
         padding: const EdgeInsets.fromLTRB(_gap, _gap, _gap, 0),
         child: LayoutBuilder(builder: (context, box) {
           const gap = 4.0;
@@ -525,10 +525,8 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
             // Never shorter than its number in a narrow pane.
             height: width * 9 / 16 < 18 ? 18 : width * 9 / 16,
             decoration: BoxDecoration(
-              color: memory == null
-                  ? Color.lerp(t.surface0, t.surface1, over)
-                  : t.surface2,
-              borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+              color: memory == null ? t.m.over(t.m.sunk, 0.04 * over) : t.m.raised,
+              borderRadius: BorderRadius.circular(t.m.rSm),
               border: Border.all(
                   color: memory != null && over > 0.5
                       ? t.hairlineStrong
@@ -552,9 +550,8 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
                     decoration: memory == null
                         ? null
                         : BoxDecoration(
-                            color: t.surface1,
-                            borderRadius:
-                                BorderRadius.circular(t.tokens.actionRadius),
+                            color: t.m.panel,
+                            borderRadius: BorderRadius.circular(t.m.rSm - 1),
                           ),
                     child: Text('$n',
                         style: t.caption.copyWith(
@@ -608,10 +605,10 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       height: picture,
       child: Container(
         decoration: BoxDecoration(
-          color: t.surface1,
+          color: t.m.sunk,
           border: Border.all(
               color: picked
-                  ? t.accent
+                  ? t.m.inkAt(0.75)
                   : compared
                       ? t.hairlineStrong
                       : t.hairline,

@@ -292,7 +292,7 @@ class VolumeBand extends StatefulWidget {
   final void Function(int index, bool additive)? onSelectKey;
 
   /// The keyed line's colour, and the flat line a value with no keys draws.
-  /// Null takes the band's own: accent for volume, warning for pan.
+  /// Null takes the band's own: ink for volume, warning for pan.
   final Color? line;
   final Color? flat;
 
@@ -937,8 +937,8 @@ class VolumeBandState extends State<VolumeBand> {
     final held = _drag;
     final id = _target.id;
     // Pan in the warning tone, so the two lines on one lane never read as
-    // each other. A lane hands its own: accent keyed, a hairline flat.
-    final line = widget.line ?? (_pan ? t.warning : t.accent);
+    // each other. A lane hands its own: ink keyed, a hairline flat.
+    final line = widget.line ?? (_pan ? t.warning : t.m.inkAt(0.6));
     return MouseRegion(
       cursor: SystemMouseCursors.resizeUpDown,
       // Only where the band itself answers (the painter's hitTest): the

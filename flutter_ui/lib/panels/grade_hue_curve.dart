@@ -378,7 +378,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
         points: _points,
         input: widget.input,
         stripHeight: _strip,
-        ground: t.surface1,
+        ground: t.m.sunk,
         grid: t.hairline,
         middle: t.hairlineStrong,
         line: !widget.enabled
@@ -386,7 +386,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
             : widget.keyed
                 ? t.animated
                 : t.textPrimary,
-        knob: widget.enabled ? t.accent : t.textDisabled,
+        knob: widget.enabled ? t.textPrimary : t.textDisabled,
         enabled: widget.enabled,
       ),
     );
@@ -555,7 +555,7 @@ class GradeVectorSwatches extends StatelessWidget {
                           ? hsvToRgb(i * 60.0, 0.6, 0.85)
                           : hsvToRgb(0, 0, 0.42),
                       borderRadius:
-                          BorderRadius.circular(t.tokens.actionRadius / 2),
+                          BorderRadius.circular(t.m.markRadius),
                       border: Border.all(
                           color: Color.lerp(t.hairline, t.textPrimary, over)!,
                           width: 1),

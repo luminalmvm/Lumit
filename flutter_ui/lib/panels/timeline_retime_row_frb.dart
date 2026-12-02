@@ -191,7 +191,7 @@ class _RetimeRowState extends State<RetimeRow> {
                             overflow: TextOverflow.ellipsis,
                             style: t.body.copyWith(
                                 color: Color.lerp(
-                                    t.body.color, t.textPrimary, lit))),
+                                    t.textMuted, t.textPrimary, lit))),
                       ),
                       if (_speedAt(frame) case final speed?) ...[
                         const SizedBox(width: 8),

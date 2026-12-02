@@ -309,12 +309,8 @@ class _FlowchartState extends State<_Flowchart> {
             top: top,
             width: width,
             child: Container(
-              decoration: BoxDecoration(
-                color: t.surface1,
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-                border: Border.all(color: t.hairline, width: _edge),
-                boxShadow: t.floatShadow,
-              ),
+              padding: const EdgeInsets.all(_edge),
+              decoration: t.m.overlayBox(context),
               child: Entrance.content(
                 spec: ThemeScope.of(context).motion.content,
                 rise: ThemeScope.of(context).motion.contentRise,
@@ -387,7 +383,7 @@ class _FlowchartState extends State<_Flowchart> {
                 side: _side,
                 row: _row,
                 rest: t.hairlineStrong,
-                hot: t.accent,
+                hot: t.textPrimary,
               ),
             ),
           ),
@@ -443,12 +439,10 @@ class _FlowchartState extends State<_Flowchart> {
     bool centre = false,
   }) {
     final fill = centre
-        ? (hot ? t.accent : t.accent.withValues(alpha: 0.16))
-        : (hot ? t.surface3 : null);
-    final edge = centre ? t.accent : (hot ? t.hairlineStrong : t.hairline);
-    final style = centre && hot
-        ? t.body.copyWith(color: accentInk(t))
-        : (hot || centre ? t.bodyPrimary : t.body);
+        ? (hot ? t.m.press : t.m.fill)
+        : (hot ? t.m.fill : null);
+    final edge = centre ? t.m.inkAt(0.75) : (hot ? t.hairlineStrong : t.hairline);
+    final style = hot || centre ? t.bodyPrimary : t.body;
     return Positioned(
       key: key,
       left: left,
@@ -467,7 +461,7 @@ class _FlowchartState extends State<_Flowchart> {
             padding: const EdgeInsets.symmetric(horizontal: _pillPad),
             decoration: BoxDecoration(
               color: fill,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(color: edge, width: 1),
             ),
             child: Text(name,

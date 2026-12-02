@@ -246,7 +246,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
                 top: boxTop,
                 height: boxBottom - boxTop,
                 width: 1,
-                child: IgnorePointer(child: ColoredBox(color: t.accent)),
+                child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
               ),
             // The box ignores pointers: it covers the very keys it holds, and
             // one that ate their clicks would make a selected key the one key
@@ -655,9 +655,8 @@ class LaneKeysPainter extends CustomPainter {
   /// rather than the things you drag (§12A.1).
   final double half;
 
-  /// Each key's two halves — the shape of the interpolation coming in and the
-  /// one going out — or null on a shut layer's summary row, where a
-  /// plain diamond is all a mark that cannot be aimed at has to say.
+  final double corner;
+
   final List<(KeyShape, KeyShape)>? shapes;
 
   /// The key under the pointer, drawn **half way** from [colour] to [chosen]
@@ -684,6 +683,7 @@ class LaneKeysPainter extends CustomPainter {
     required this.colour,
     required this.chosen,
     this.half = laneKeyHalf,
+    this.corner = 0,
     this.shapes,
     this.hovered,
     this.hoverOf,
@@ -706,10 +706,10 @@ class LaneKeysPainter extends CustomPainter {
     final caught = Paint()..color = chosen;
     final under = Paint()..color = Color.lerp(colour, chosen, 0.5)!;
     final hovered = hoverOf == null ? this.hovered : hoverOf!.value;
-    // Where the last plain mark of each shape was drawn: a mark within a pixel
-    // of an identical one adds nothing the eye can find — the marks are twelve
-    // pixels wide — so a lane of per-frame keys zoomed out to a solid band
-    // draws the band, not every diamond in it.
+    final round = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = corner * 2
+      ..strokeJoin = StrokeJoin.round;
     var lastX = double.negativeInfinity;
     var lastShape = (KeyShape.diamond, KeyShape.diamond);
     for (var i = 0; i < frames.length; i++) {
@@ -735,7 +735,11 @@ class LaneKeysPainter extends CustomPainter {
       }
       // One path, one call: two anti-aliased halves meeting on the centre line
       // left a seam down the middle of every mark (§5).
-      canvas.drawPath(keyMarkPath((into, out), x, mid, half), state);
+      final mark = keyMarkPath((into, out), x, mid, half - corner * 1.4142);
+      canvas.drawPath(mark, state);
+      if (corner > 0) {
+        canvas.drawPath(mark, round..color = state.color);
+      }
     }
     if (rings.isEmpty) return;
     final ring = Paint()
@@ -766,6 +770,7 @@ class LaneKeysPainter extends CustomPainter {
       old.colour != colour ||
       old.chosen != chosen ||
       old.half != half ||
+      old.corner != corner ||
       old.hovered != hovered ||
       old.hoverOf != hoverOf ||
       !listEquals(old.rings, rings) ||
