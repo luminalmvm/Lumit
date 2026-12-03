@@ -64,7 +64,15 @@ class Converter {
     }
     if (family_ == UINT32_MAX)
       throw std::runtime_error("Vulkan device has no enabled compute queue");
-    vkGetDeviceQueue(device_, family_, 0, &queue_);
+    VkDeviceQueueInfo2 queue_info{VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2};
+    queue_info.queueFamilyIndex = family_;
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(60, 32, 100)
+    // FFmpeg-owned devices may create internally synchronized queues. Vulkan
+    // requires the retrieval flags to match the flags used at device creation.
+    queue_info.flags = hw_->queue_flags;
+#endif
+    vkGetDeviceQueue2(device_, &queue_info, &queue_);
+    if (!queue_) throw std::runtime_error("get FFmpeg compute queue");
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW =
         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
