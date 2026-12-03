@@ -140,6 +140,8 @@ Every translation comes from the community. Pick a language on the [translation 
 
 ## Building from source
 
+Before the first Cargo build, run `python3 scripts/prepare-crates.py` from the repository root. It verifies the published crates and applies Lumit's Vulkan and FFmpeg patches. Use `--offline` with populated Cargo registry caches.
+
 The engine is Rust and wgpu, in `crates/`. The interface is Flutter, in `flutter_ui/`, and the two meet at `crates/lumit-bridge`.
 
 You need Rust stable (pinned by `rust-toolchain.toml`), **FFmpeg 8.x or 9.x** for media, and **LLVM 18** for the binding generator. Use headers, import libraries and runtime libraries from the same build. Newer LLVM silently generates broken bindings, so 18 is pinned on Windows and Linux.

@@ -1,0 +1,71 @@
+diff --git a/src/avcodec/codec.rs b/src/avcodec/codec.rs
+index 4868ea1df..0015157ee 100644
+--- a/src/avcodec/codec.rs
++++ b/src/avcodec/codec.rs
+@@ -86,6 +86,48 @@ impl Iterator for AVCodecIter {
+     }
+ }
+ 
++// FFmpeg 7.1 introduced a public query for these lists. FFmpeg 9 removed
++// the deprecated AVCodec fields. Keep None for unrestricted configurations.
++#[cfg(feature = "ffmpeg7_1")]
++impl AVCodec {
++    /// The caller must choose the element type documented for this configuration.
++    unsafe fn supported_values<T>(&self, config: AVCodecConfig) -> Option<&[T]> {
++        let mut data = ptr::null();
++        let mut count = 0;
++        let result = unsafe {
++            ffi::avcodec_get_supported_config(
++                ptr::null(),
++                self.as_ptr(),
++                config,
++                0,
++                &mut data,
++                &mut count,
++            )
++        };
++        if result < 0 || data.is_null() {
++            return None;
++        }
++        Some(unsafe { slice::from_raw_parts(data.cast(), usize::try_from(count).ok()?) })
++    }
++
++    pub fn supported_framerates(&self) -> Option<&[AVRational]> {
++        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_FRAME_RATE) }
++    }
++
++    pub fn pix_fmts(&self) -> Option<&[AVPixelFormat]> {
++        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_PIX_FORMAT) }
++    }
++
++    pub fn supported_samplerates(&self) -> Option<&[i32]> {
++        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_SAMPLE_RATE) }
++    }
++
++    pub fn sample_fmts(&self) -> Option<&[AVSampleFormat]> {
++        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_SAMPLE_FORMAT) }
++    }
++}
++
++#[cfg(not(feature = "ffmpeg7_1"))]
+ impl<'codec> AVCodec {
+     /// Return supported framerates of this [`AVCodec`].
+     pub fn supported_framerates(&'codec self) -> Option<&'codec [AVRational]> {
+diff --git a/src/avcodec/parser.rs b/src/avcodec/parser.rs
+index 1367bab7f..d6c0d0781 100644
+--- a/src/avcodec/parser.rs
++++ b/src/avcodec/parser.rs
+@@ -10,11 +10,8 @@ wrap!(AVCodecParserContext: ffi::AVCodecParserContext);
+ impl AVCodecParserContext {
+     /// Allocate a [`AVCodecParserContext`] with given [`AVCodecID`].
+     pub fn init(codec_id: AVCodecID) -> Option<Self> {
+-        // For MSVC enum is i32, otherwises enum is u32.
+-        // ref: https://github.com/rust-lang/rust-bindgen/issues/1361
+-        #[cfg(not(target_env = "msvc"))]
+-        let codec_id = codec_id as i32;
+-        unsafe { ffi::av_parser_init(codec_id) }
++        // FFmpeg 8 takes C int here, while 9 takes the target's AVCodecID enum.
++        unsafe { ffi::av_parser_init(codec_id.try_into().ok()?) }
+             .upgrade()
+             .map(|x| unsafe { Self::from_raw(x) })
+     }

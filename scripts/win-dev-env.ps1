@@ -46,6 +46,9 @@ param(
     [switch]$Persist
 )
 
+& python (Join-Path $PSScriptRoot "prepare-crates.py")
+if ($LASTEXITCODE) { throw "Could not prepare patched Cargo dependencies" }
+
 function Find-FfmpegDir {
     param([string]$Explicit)
 

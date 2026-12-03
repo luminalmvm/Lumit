@@ -17,6 +17,8 @@ The user manual is docs.lumitlab.com, built from `web-docs/`.
 
 ## 1. Build and run
 
+Before the first Cargo build, run `python3 scripts/prepare-crates.py` from the repository root. It verifies the published crates and applies Lumit's Vulkan and FFmpeg patches. Use `--offline` with populated Cargo registry caches.
+
 | Tool | Version | Why |
 |---|---|---|
 | Rust | pinned by `rust-toolchain.toml` | rustup reads the file, you don't pick one |

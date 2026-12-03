@@ -27,7 +27,7 @@
 *.wav  binary
 
 # flutter_rust_bridge output. Marked generated so review tools collapse it by
-# default and it does not dominate a diff — these files are never edited by hand,
+# default and it does not dominate a diff â€” these files are never edited by hand,
 # only rewritten by `flutter_rust_bridge_codegen generate` (see
 # docs/GUIDE.md). Note the whole set is rewritten on every run, so a module
 # nobody touched can still change: the output embeds comments derived from
@@ -37,3 +37,6 @@ flutter_ui/lib/src/rust/**                linguist-generated=true
 
 # Vendored third-party build tooling, not ours to review.
 flutter_ui/rust_builder/cargokit/**  linguist-vendored=true
+
+# A unified diff contains a space on blank context lines.
+scripts/crate-patches/*.patch whitespace=-blank-at-eol

@@ -1,0 +1,268 @@
+diff --git a/src/vulkan/adapter.rs b/src/vulkan/adapter.rs
+index fd190fc34..bb796601c 100644
+--- a/src/vulkan/adapter.rs
++++ b/src/vulkan/adapter.rs
+@@ -1950,6 +1950,7 @@ impl super::Adapter {
+             family_index,
+             queue_index,
+             raw_queue,
++            external_queue_lock: Default::default(),
+             drop_guard,
+             instance: Arc::clone(&self.instance),
+             physical_device: self.raw,
+diff --git a/src/vulkan/command.rs b/src/vulkan/command.rs
+index 8c6c5281f..3562f0eaa 100644
+--- a/src/vulkan/command.rs
++++ b/src/vulkan/command.rs
+@@ -101,10 +101,16 @@ impl crate::CommandEncoder for super::CommandEncoder {
+             // VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR
+             super::map_host_device_oom_err(err)
+         }
+-        Ok(super::CommandBuffer { raw })
++        Ok(super::CommandBuffer {
++            raw,
++            external_waits: core::mem::take(&mut self.external_waits),
++            external_signals: core::mem::take(&mut self.external_signals),
++        })
+     }
+ 
+     unsafe fn discard_encoding(&mut self) {
++        self.external_waits.clear();
++        self.external_signals.clear();
+         // Safe use requires this is not called in the "closed" state, so the buffer
+         // shouldn't be null. Assert this to make sure we're not pushing null
+         // buffers to the discard pile.
+@@ -185,7 +191,14 @@ impl crate::CommandEncoder for super::CommandEncoder {
+                 &self.device.private_caps,
+             );
+             let (src_stage, src_access) = conv::map_texture_usage_to_barrier(bar.usage.from);
+-            let src_layout = conv::derive_image_layout(bar.usage.from, bar.texture.format);
++            let producer = bar.texture.external_producer.filter(|_| bar.usage.from == crate::TextureUses::UNINITIALIZED);
++            let src_layout = match producer {
++                Some(ready) => {
++                    self.external_waits.push((ready.semaphore, ready.value));
++                    ready.layout
++                }
++                None => conv::derive_image_layout(bar.usage.from, bar.texture.format),
++            };
+             src_stages |= src_stage;
+             let (dst_stage, dst_access) = conv::map_texture_usage_to_barrier(bar.usage.to);
+             let dst_layout = conv::derive_image_layout(bar.usage.to, bar.texture.format);
+diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
+index fdf1f3e3e..4c4473459 100644
+--- a/src/vulkan/device.rs
++++ b/src/vulkan/device.rs
+@@ -678,6 +678,7 @@ impl super::Device {
+ 
+         super::Texture {
+             raw: vk_image,
++            external_producer: None,
+             drop_guard,
+             external_memory: None,
+             block: None,
+@@ -842,6 +843,7 @@ impl super::Device {
+         self.counters.textures.add(1);
+ 
+         Ok(super::Texture {
++            external_producer: None,
+             raw: image.raw,
+             drop_guard: None,
+             external_memory: Some(memory),
+@@ -1004,6 +1006,10 @@ impl super::Device {
+         self.shared.physical_device
+     }
+ 
++    pub fn share_queue_with_embedder(&self) -> &super::ExternalQueueLock {
++        self.shared.external_queue_lock.get_or_init(Default::default)
++    }
++
+     pub fn raw_queue(&self) -> vk::Queue {
+         self.shared.raw_queue
+     }
+@@ -1198,6 +1204,7 @@ impl crate::Device for super::Device {
+         self.counters.textures.add(1);
+ 
+         Ok(super::Texture {
++            external_producer: None,
+             raw: image.raw,
+             drop_guard: None,
+             external_memory: None,
+@@ -1378,6 +1385,8 @@ impl crate::Device for super::Device {
+         self.counters.command_encoders.add(1);
+ 
+         Ok(super::CommandEncoder {
++            external_waits: Vec::new(),
++            external_signals: Vec::new(),
+             raw,
+             device: Arc::clone(&self.shared),
+             active: vk::CommandBuffer::null(),
+diff --git a/src/vulkan/instance.rs b/src/vulkan/instance.rs
+index 2c88013b5..28a0678bb 100644
+--- a/src/vulkan/instance.rs
++++ b/src/vulkan/instance.rs
+@@ -1092,6 +1092,7 @@ impl crate::Surface for super::Surface {
+         let texture = super::SurfaceTexture {
+             index,
+             texture: super::Texture {
++                external_producer: None,
+                 raw: swapchain.images[index as usize],
+                 drop_guard: None,
+                 block: None,
+diff --git a/src/vulkan/mod.rs b/src/vulkan/mod.rs
+index 1f75bba21..90a6979b5 100644
+--- a/src/vulkan/mod.rs
++++ b/src/vulkan/mod.rs
+@@ -625,11 +625,29 @@ struct FramebufferKey {
+     sample_count: u32,
+ }
+ 
++/// Serializes a native embedder with HAL submissions when an adapter exposes
++/// only one usable graphics queue. The device owns the lock for its lifetime.
++#[derive(Default)]
++pub struct ExternalQueueLock(Mutex<()>);
++impl ExternalQueueLock {
++    pub fn lock_external(&self) {
++        use parking_lot::lock_api::RawMutex as _;
++        unsafe { self.0.raw().lock() };
++    }
++    /// # Safety
++    /// The caller must own the lock on this thread.
++    pub unsafe fn unlock_external(&self) {
++        use parking_lot::lock_api::RawMutex as _;
++        unsafe { self.0.raw().unlock() };
++    }
++}
++
+ struct DeviceShared {
+     raw: ash::Device,
+     family_index: u32,
+     queue_index: u32,
+     raw_queue: vk::Queue,
++    external_queue_lock: std::sync::OnceLock<ExternalQueueLock>,
+     drop_guard: Option<crate::DropGuard>,
+     instance: Arc<InstanceShared>,
+     physical_device: vk::PhysicalDevice,
+@@ -789,6 +807,7 @@ impl crate::DynAccelerationStructure for AccelerationStructure {}
+ #[derive(Debug)]
+ pub struct Texture {
+     raw: vk::Image,
++    external_producer: Option<ExternalProducer>,
+     drop_guard: Option<crate::DropGuard>,
+     external_memory: Option<vk::DeviceMemory>,
+     block: Option<gpu_alloc::MemoryBlock<vk::DeviceMemory>>,
+@@ -801,7 +820,27 @@ pub struct Texture {
+ 
+ impl crate::DynTexture for Texture {}
+ 
++/// Layout and timeline value published by a producer on the same Vulkan device.
++#[derive(Clone, Copy, Debug)]
++pub struct ExternalProducer {
++    pub layout: vk::ImageLayout,
++    pub semaphore: vk::Semaphore,
++    pub value: u64,
++}
++
+ impl Texture {
++    /// Set the initial image layout and a producer timeline wait for an
++    /// externally initialized image, before handing it to wgpu.
++    ///
++    /// # Safety
++    /// The timeline semaphore must be enabled on this device and kept alive
++    /// with the texture. The producer must signal the stated value after
++    /// transitioning the image to the stated layout and making it accessible
++    /// to the graphics queue family.
++    pub unsafe fn set_external_producer(&mut self, producer: ExternalProducer) {
++        self.external_producer = Some(producer);
++    }
++
+     /// # Safety
+     ///
+     /// - The image handle must not be manually destroyed
+@@ -887,6 +926,8 @@ impl Temp {
+ 
+ pub struct CommandEncoder {
+     raw: vk::CommandPool,
++    external_waits: Vec<(vk::Semaphore, u64)>,
++    external_signals: Vec<(vk::Semaphore, u64)>,
+     device: Arc<DeviceShared>,
+ 
+     /// The current command buffer, if `self` is in the ["recording"]
+@@ -947,6 +988,16 @@ impl Drop for CommandEncoder {
+ }
+ 
+ impl CommandEncoder {
++    /// Publish this command buffer's writes to a consumer on a separate Vulkan queue.
++    ///
++    /// # Safety
++    /// The caller must exclusively allocate increasing values on a timeline
++    /// semaphore owned by this device, keep it alive through submission
++    /// completion and enable timeline semaphore support on the device.
++    pub unsafe fn signal_external(&mut self, semaphore: vk::Semaphore, value: u64) {
++        self.external_signals.push((semaphore, value));
++    }
++
+     /// # Safety
+     ///
+     /// - The command buffer handle must not be manually destroyed
+@@ -966,6 +1017,8 @@ impl fmt::Debug for CommandEncoder {
+ #[derive(Debug)]
+ pub struct CommandBuffer {
+     raw: vk::CommandBuffer,
++    external_waits: Vec<(vk::Semaphore, u64)>,
++    external_signals: Vec<(vk::Semaphore, u64)>,
+ }
+ 
+ impl crate::DynCommandBuffer for CommandBuffer {}
+@@ -1254,6 +1307,29 @@ impl crate::Queue for Queue {
+             .map(|cmd| cmd.raw)
+             .collect::<Vec<_>>();
+ 
++        // Binary WSI and relay semaphore values are ignored by Vulkan.
++        // Wait on imported images in the submission that first reads them.
++        let mut wait_values = Vec::new();
++        for &(semaphore, value) in command_buffers.iter().flat_map(|cmd| &cmd.external_waits) {
++            if wait_values.is_empty() {
++                wait_values.resize(wait_semaphores.len(), 0);
++            }
++            if let Some(i) = wait_semaphores.iter().position(|&s| s == semaphore) {
++                wait_values[i] = value.max(wait_values[i]);
++            } else {
++                wait_semaphores.push(semaphore);
++                wait_stage_masks.push(vk::PipelineStageFlags::ALL_COMMANDS);
++                wait_values.push(value);
++            }
++        }
++        for &(semaphore, value) in command_buffers.iter().flat_map(|cmd| &cmd.external_signals) {
++            if let Some(i) = signal_semaphores.iter().position(|&s| s == semaphore) {
++                signal_values[i] = value.max(signal_values[i]);
++            } else {
++                signal_semaphores.push(semaphore);
++                signal_values.push(value);
++            }
++        }
+         let mut vk_info = vk::SubmitInfo::default().command_buffers(&vk_cmd_buffers);
+ 
+         vk_info = vk_info
+@@ -1266,10 +1342,14 @@ impl crate::Queue for Queue {
+         if self.device.private_caps.timeline_semaphores {
+             vk_timeline_info =
+                 vk::TimelineSemaphoreSubmitInfo::default().signal_semaphore_values(&signal_values);
++            if !wait_values.is_empty() {
++                vk_timeline_info = vk_timeline_info.wait_semaphore_values(&wait_values);
++            }
+             vk_info = vk_info.push_next(&mut vk_timeline_info);
+         }
+ 
+         profiling::scope!("vkQueueSubmit");
++        let _external = self.device.external_queue_lock.get().map(|lock| lock.0.lock());
+         unsafe {
+             self.device
+                 .raw
+@@ -1314,6 +1394,7 @@ impl crate::Queue for Queue {
+ 
+         let suboptimal = {
+             profiling::scope!("vkQueuePresentKHR");
++            let _external = self.device.external_queue_lock.get().map(|lock| lock.0.lock());
+             unsafe { self.swapchain_fn.queue_present(self.raw, &vk_info) }.map_err(|error| {
+                 match error {
+                     vk::Result::ERROR_OUT_OF_DATE_KHR => crate::SurfaceError::Outdated,
