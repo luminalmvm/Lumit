@@ -68,7 +68,7 @@ naga = { version = "24", features = ["wgsl-in"] }
 web-time = "1"
 [features]
 # Select Vulkan for the native desktop compositor in a separate build.
-desktop-vulkan = []
+desktop-vulkan = ["dep:ash"]
 # The shared test device and engines (src/test_support.rs), for downstream
 # crates' tests. Test-only by construction: no shipped path enables it.
 test-fixtures = []
@@ -94,7 +94,7 @@ features = [
 # loaders unify with wgpu-hal's Vulkan backend (a different major would be a
 # distinct, incompatible type set). Linux-only and optional, so no other target
 # or build pulls it.
-[target.'cfg(target_os = "linux")'.dependencies.ash]
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies.ash]
 version = "0.38"
 optional = true
 default-features = false

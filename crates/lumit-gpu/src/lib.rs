@@ -18,6 +18,8 @@ pub enum GpuError {
 pub struct GpuContext {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub video_queues: Option<desktop_vulkan::VideoQueues>,
     /// True when the adapter is a CPU rasteriser (Mesa's lavapipe in CI, WARP
     /// on Windows) rather than real hardware. Only tests read it, and only to
     /// choose how strict a *bit-exactness* claim may be: two mathematically
@@ -665,6 +667,8 @@ impl GpuContext {
     /// what the adapter said.
     pub fn from_parts(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         Self {
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            video_queues: None,
             device,
             queue,
             software: false,
@@ -777,6 +781,8 @@ impl GpuContext {
         Self {
             device: self.device.clone(),
             queue: self.queue.clone(),
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            video_queues: self.video_queues.clone(),
             software: self.software,
             working: std::cell::Cell::new(self.working.get()),
             unified_memory: self.unified_memory,
@@ -1377,12 +1383,22 @@ impl GpuContext {
         // can reach it. Every other limit stays what every card guarantees.
         #[cfg(not(target_arch = "wasm32"))]
         let descriptor = device::descriptor(&adapter);
-        #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let ((device, queue), video_queues) = match desktop_vulkan::open(&adapter, &descriptor) {
+            Ok((device, queues)) => (device, Some(queues)),
+            Err(reason) => {
+                note!("lumit-gpu: Vulkan Video unavailable: {reason}");
+                (pollster::block_on(adapter.request_device(&descriptor, None))
+                    .map_err(|e| GpuError::Device(e.to_string()))?, None)
+            }
+        };
+        #[cfg(all(target_os = "linux", feature = "shared-texture-linux", not(feature = "desktop-vulkan")))]
         let (device, queue) = match shared_linux::open_device(&adapter, &descriptor) {
             Ok(dq) => dq,
             Err(why) => shared_linux::plain_device(&adapter, &descriptor, why)?,
         };
         #[cfg(not(any(
+            all(feature = "desktop-vulkan", any(windows, target_os = "linux")),
             all(target_os = "linux", feature = "shared-texture-linux"),
             target_arch = "wasm32"
         )))]
@@ -1501,6 +1517,8 @@ impl GpuContext {
         Ok(Self {
             device,
             queue,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            video_queues,
             software,
             working: std::cell::Cell::new(WORKING_FORMAT),
             unified_memory,
@@ -3574,6 +3592,8 @@ pub mod card;
 mod compiling;
 pub mod composite;
 pub mod device;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod desktop_vulkan;
 pub mod drm;
 pub mod frame_budget;
 pub mod fx;
