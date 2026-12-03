@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -763,10 +764,21 @@ impl DecodePool {
         media_epoch: u64,
         progress: &dyn Fn(usize),
     ) -> Result<CompFrame, String> {
+        self.decode_jobs(comp, frame, jobs, media_epoch, progress)
+    }
+
+    pub(crate) fn decode_jobs(
+        &mut self,
+        comp: Uuid,
+        frame: usize,
+        jobs: &[impl Borrow<CompJob>],
+        media_epoch: u64,
+        progress: &dyn Fn(usize),
+    ) -> Result<CompFrame, String> {
         self.comp_decodes += 1;
         self.decoders.next_frame();
         for job in jobs {
-            self.settle_job(job);
+            self.settle_job(job.borrow());
         }
         // Before a byte is decoded: a machine already at its ceiling gives up
         // the cold half of both stores first, so this frame's rasters land in
@@ -1406,13 +1418,14 @@ fn decode_comp(
     gpu: Option<&lumit_gpu::GpuContext>,
     comp: Uuid,
     frame: usize,
-    jobs: &[CompJob],
+    jobs: &[impl Borrow<CompJob>],
     media_epoch: u64,
     progress: &dyn Fn(usize),
 ) -> Result<CompFrame, String> {
     let decode_started = web_time::Instant::now();
     let mut layers = Vec::with_capacity(jobs.len());
     for (i, job) in jobs.iter().enumerate() {
+        let job = job.borrow();
         let stood_in = lumit_media::stand_ins();
         let req = Request {
             generation: 0,
@@ -1439,6 +1452,7 @@ fn decode_comp(
             // The last layer this frame that reads these pixels may take
             // them, and any before it copies.
             let last = !jobs.get(i + 1..).unwrap_or_default().iter().any(|j| {
+                let j = j.borrow();
                 !j.slate
                     && j.item == job.item
                     && j.source_frame == job.source_frame

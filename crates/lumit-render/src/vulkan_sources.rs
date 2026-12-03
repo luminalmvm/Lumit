@@ -1,3 +1,4 @@
+use crate::build::{ResidentFootage, ResidentLayers};
 use crate::decode::CompJob;
 use crate::vulkan_video::{media_device, sampled_texture};
 use lumit_core::model::{Composition, LayerKind};
@@ -8,10 +9,9 @@ use lumit_media::sequence::MediaSource;
 use std::collections::{HashMap, VecDeque};
 use uuid::Uuid;
 
-const WARM_STREAMS: usize = 4;
+const MAX_IDLE_STREAMS: usize = 4;
 
 struct Stream {
-    layer: Uuid,
     source: MediaSource,
     decoder: Option<VulkanVideoDecoder>,
 }
@@ -21,7 +21,8 @@ pub(crate) struct VideoSources {
     // A renderer can use Vulkan even on adapters without Vulkan Video.
     device: Option<MediaDevice>,
     colour: VulkanColour,
-    streams: VecDeque<Stream>,
+    active: HashMap<Uuid, Stream>,
+    idle: VecDeque<(Uuid, Stream)>,
 }
 
 impl VideoSources {
@@ -41,28 +42,82 @@ impl VideoSources {
     }
 
     pub(crate) fn serving(&self, job: &CompJob) -> bool {
-        self.streams
-            .iter()
-            .any(|s| s.layer == job.layer && s.source == job.source && s.decoder.is_some())
+        self.active
+            .get(&job.layer)
+            .is_some_and(|s| s.source == job.source && s.decoder.is_some())
+            || self
+                .idle
+                .iter()
+                .any(|(layer, s)| *layer == job.layer && s.source == job.source)
     }
 
-    pub(crate) fn texture(&mut self, ctx: &GpuContext, job: &CompJob) -> Option<wgpu::Texture> {
-        let device = self.device.as_ref()?;
-        let mut stream = match self
-            .streams
+    pub(crate) fn pictures(
+        &mut self,
+        ctx: &GpuContext,
+        jobs: &[CompJob],
+    ) -> Option<ResidentLayers> {
+        self.device.as_ref()?;
+        // Retire outgoing clips before opening incoming ones. A layer can
+        // change sources at a cut, or after relinking a file in place.
+        let idle_limit = if ctx.vram_pressure().should_trim() {
+            0
+        } else {
+            MAX_IDLE_STREAMS
+        };
+        let mut decoder_retired = self.idle.len() > idle_limit;
+        self.idle.truncate(idle_limit);
+        let wanted: HashMap<_, _> = jobs.iter().map(|j| (j.layer, &j.source)).collect();
+        let retired = self
+            .active
+            .extract_if(|id, stream| wanted.get(id).copied() != Some(&stream.source));
+        for (layer, stream) in retired {
+            if stream.decoder.is_some() {
+                self.idle.push_front((layer, stream));
+                self.idle.truncate(idle_limit);
+                decoder_retired = true;
+            }
+        }
+        if decoder_retired {
+            // A previously exhausted decoder may now have room to open.
+            self.active.retain(|_, stream| stream.decoder.is_some());
+        }
+        let pictures: ResidentLayers = jobs
             .iter()
-            .position(|s| s.layer == job.layer && s.source == job.source)
-        {
-            Some(i) => self.streams.remove(i)?,
-            None => {
-                let index = crate::media_index::load_or_build_index(&job.source).ok()?;
-                let decoder =
-                    VulkanVideoDecoder::open(&job.source, index, &device.reference()).ok();
-                Stream {
-                    layer: job.layer,
-                    source: job.source.clone(),
-                    decoder,
-                }
+            .filter_map(|job| {
+                let texture = self.texture(ctx, job)?;
+                Some((
+                    job.layer,
+                    ResidentFootage {
+                        natural: (job.natural_w as f32, job.natural_h as f32),
+                        texture,
+                    },
+                ))
+            })
+            .collect();
+        (!pictures.is_empty()).then_some(pictures)
+    }
+
+    fn texture(&mut self, ctx: &GpuContext, job: &CompJob) -> Option<wgpu::Texture> {
+        let device = self.device.as_ref()?;
+        let stream = match self.active.entry(job.layer) {
+            std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let cached = self
+                    .idle
+                    .iter()
+                    .position(|(id, s)| *id == job.layer && s.source == job.source);
+                let stream = if let Some(i) = cached {
+                    self.idle.remove(i)?.1
+                } else {
+                    let index = crate::media_index::load_or_build_index(&job.source).ok()?;
+                    let decoder =
+                        VulkanVideoDecoder::open(&job.source, index, &device.reference()).ok();
+                    Stream {
+                        source: job.source.clone(),
+                        decoder,
+                    }
+                };
+                slot.insert(stream)
             }
         };
         let picture = stream.decoder.as_mut().and_then(|decoder| {
@@ -73,10 +128,6 @@ impl VideoSources {
         if picture.is_none() {
             stream.decoder = None;
         }
-        // Keep adjacent cut sources warm. A relink or file modification
-        // changes MediaSource's identity and opens a fresh decoder.
-        self.streams.push_front(stream);
-        self.streams.truncate(WARM_STREAMS);
         picture
     }
 }
@@ -88,7 +139,6 @@ pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
     if !lumit_media::decode::hardware_decode_enabled()
         || comp.graph.is_some()
         || jobs.is_empty()
-        || jobs.len() > WARM_STREAMS
         || jobs.iter().any(|job| {
             job.slate
                 || job.channels.is_some()

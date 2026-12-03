@@ -1402,38 +1402,30 @@ impl HeadlessRenderer {
             #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
             let resident: Option<crate::build::ResidentLayers> = None;
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let resident = if eligible {
-                jobs.iter()
-                    .map(|job| {
-                        let texture = self.video_sources.texture(&self.gpu, job)?;
-                        Some((
-                            job.layer,
-                            crate::build::ResidentFootage {
-                                natural: (job.natural_w as f32, job.natural_h as f32),
-                                texture,
-                            },
-                        ))
-                    })
-                    .collect::<Option<crate::build::ResidentLayers>>()
-            } else {
-                None
-            };
-            let cpu_jobs = if resident.is_some() {
-                &[][..]
-            } else {
-                jobs.as_slice()
-            };
+            let resident = self
+                .video_sources
+                .pictures(&self.gpu, if eligible { &jobs } else { &[] });
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            let pending: Vec<_> = jobs
+                .iter()
+                .filter(|j| !resident.as_ref().is_some_and(|r| r.contains_key(&j.layer)))
+                .collect();
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            let cpu_jobs = pending.as_slice();
+            #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+            let cpu_jobs = jobs.as_slice();
             let total = jobs.len() as u32;
+            let on_gpu = total - cpu_jobs.len() as u32;
             let stood_in = lumit_media::stand_ins();
             let pixels = self
                 .pool
-                .decode_comp(comp_id, frame as usize, cpu_jobs, 0, &|done| {
+                .decode_jobs(comp_id, frame as usize, cpu_jobs, 0, &|done| {
                     if let Some(w) = &watcher {
-                        w.decoded(done as u32, total);
+                        w.decoded(on_gpu + done as u32, total);
                     }
                 })
                 .map_err(|e| crate::cancel::or_fault(e, "headless preview"))?;
-            if resident.is_some() {
+            if on_gpu > 0 && cpu_jobs.is_empty() {
                 if let Some(w) = &watcher {
                     w.decoded(total, total);
                 }
@@ -8215,37 +8207,46 @@ pub(crate) mod tests {
         let mut renderer = HeadlessRenderer::new().unwrap();
         let (mut doc, id, _) = matrix_base(w, h, LinearColour::BLACK);
         let item = push_footage_item(&mut doc, &path);
+        let dir = tempfile::tempdir().unwrap();
+        let still = still_item(
+            &mut doc,
+            dir.path(),
+            lumit_media::index::tests_support::ffmpeg_bin().expect("ffmpeg CLI for still fixture"),
+            "overlay.png",
+            "testsrc=s=64x64",
+        );
         let ProjectItem::Composition(comp) = doc.item_mut(id).unwrap() else {
             unreachable!()
         };
         let sec = |n| Rational::new(n, 1).unwrap();
-        // Five seconds of footage starting halfway through the source.
-        let start = (index.frame_count() as f64 / (video.fps() * 2.0)) as i64;
-        let clip = Clip::new(
-            ClipSource::Footage(item),
-            sec(start),
-            sec(start + 5),
-            sec(0),
-            sec(5),
+        const VIDEO_LAYERS: usize = 8;
+        comp.layers = (0..VIDEO_LAYERS)
+            .map(|i| {
+                let start =
+                    ((index.frame_count() as f64 / video.fps()) * (i + 1) as f64 / 10.0) as i64;
+                let clip = Clip::new(
+                    ClipSource::Footage(item),
+                    sec(start),
+                    sec(start + 5),
+                    sec(0),
+                    sec(5),
+                );
+                let mut layer = matrix_layer(
+                    &format!("Video {i}"),
+                    LayerKind::Sequence { clips: vec![clip] },
+                    w,
+                    h,
+                );
+                if i + 1 < VIDEO_LAYERS {
+                    layer.transform.opacity = Property::fixed(50.0);
+                }
+                layer
+            })
+            .collect();
+        comp.layers.insert(
+            0,
+            matrix_layer("Overlay", LayerKind::Footage { item: still }, 64, 64),
         );
-        let second = Clip::new(
-            ClipSource::Footage(item),
-            sec(start + 9),
-            sec(start + 14),
-            sec(0),
-            sec(5),
-        );
-        let base = matrix_layer("Video 1", LayerKind::Sequence { clips: vec![clip] }, w, h);
-        let mut overlay = matrix_layer(
-            "Video 2",
-            LayerKind::Sequence {
-                clips: vec![second],
-            },
-            w,
-            h,
-        );
-        overlay.transform.opacity = Property::fixed(50.0);
-        comp.layers = vec![overlay, base];
         let doc = DocumentStore::new(doc).snapshot();
         let quality = crate::plan::Quality {
             auto_res: false,
@@ -8266,9 +8267,10 @@ pub(crate) mod tests {
                     .unwrap()
                     .resident
                     .as_ref()
-                    .is_some_and(|pictures| pictures.len() == 2),
-                "both Cut tracks must use their resident video input"
+                    .is_some_and(|pictures| pictures.len() == VIDEO_LAYERS),
+                "all eight video layers must stay resident beside the CPU-readable still"
             );
+            assert_eq!(renderer.retained.as_ref().unwrap().pixels.layers.len(), 1);
             assert!(gpu.chunks_exact(4).any(|p| p[0] > 50 && p[3] == 255));
             let half = crate::plan::Quality {
                 divisor: 2,
@@ -8282,11 +8284,33 @@ pub(crate) mod tests {
                 .resident
                 .as_ref()
                 .unwrap();
-            assert_eq!(reduced.len(), 2);
+            assert_eq!(reduced.len(), VIDEO_LAYERS);
             for pic in reduced.values() {
                 assert_eq!(pic.texture.width(), w / 2);
                 assert_eq!(pic.natural, (w as f32, h as f32));
             }
+            // After leaving this stack the decoder cache only keeps the last
+            // few clips warm, regardless of how many tracks had been visible.
+            let expected_idle = if renderer.gpu.vram_pressure().should_trim() {
+                0
+            } else {
+                4
+            };
+            assert!(renderer
+                .video_sources
+                .pictures(&renderer.gpu, &[])
+                .is_none());
+            assert_eq!(
+                renderer
+                    .retained
+                    .as_ref()
+                    .unwrap()
+                    .jobs
+                    .iter()
+                    .filter(|j| renderer.video_sources.serving(j))
+                    .count(),
+                expected_idle
+            );
             renderer.clear_decoded();
             renderer.video_sources = crate::vulkan_sources::VideoSources::unavailable();
             let (cpu, _, _) = renderer
