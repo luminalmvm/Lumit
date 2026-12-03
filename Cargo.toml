@@ -130,3 +130,7 @@ opt-level = 3
 
 [profile.web.package.half]
 opt-level = 3
+
+# Lumit imports already-populated Vulkan textures with a producer timeline semaphore.
+[patch.crates-io]
+wgpu-hal = { path = "vendor/wgpu-hal" }

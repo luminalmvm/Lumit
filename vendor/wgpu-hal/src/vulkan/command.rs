@@ -101,10 +101,14 @@ impl crate::CommandEncoder for super::CommandEncoder {
             // VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR
             super::map_host_device_oom_err(err)
         }
-        Ok(super::CommandBuffer { raw })
+        Ok(super::CommandBuffer {
+            raw,
+            external_waits: core::mem::take(&mut self.external_waits),
+        })
     }
 
     unsafe fn discard_encoding(&mut self) {
+        self.external_waits.clear();
         // Safe use requires this is not called in the "closed" state, so the buffer
         // shouldn't be null. Assert this to make sure we're not pushing null
         // buffers to the discard pile.
@@ -185,7 +189,14 @@ impl crate::CommandEncoder for super::CommandEncoder {
                 &self.device.private_caps,
             );
             let (src_stage, src_access) = conv::map_texture_usage_to_barrier(bar.usage.from);
-            let src_layout = conv::derive_image_layout(bar.usage.from, bar.texture.format);
+            let producer = bar.texture.external_producer.filter(|_| bar.usage.from == crate::TextureUses::UNINITIALIZED);
+            let src_layout = match producer {
+                Some(ready) => {
+                    self.external_waits.push((ready.semaphore, ready.value));
+                    ready.layout
+                }
+                None => conv::derive_image_layout(bar.usage.from, bar.texture.format),
+            };
             src_stages |= src_stage;
             let (dst_stage, dst_access) = conv::map_texture_usage_to_barrier(bar.usage.to);
             let dst_layout = conv::derive_image_layout(bar.usage.to, bar.texture.format);

@@ -1092,6 +1092,7 @@ impl crate::Surface for super::Surface {
         let texture = super::SurfaceTexture {
             index,
             texture: super::Texture {
+                external_producer: None,
                 raw: swapchain.images[index as usize],
                 drop_guard: None,
                 block: None,

@@ -678,6 +678,7 @@ impl super::Device {
 
         super::Texture {
             raw: vk_image,
+            external_producer: None,
             drop_guard,
             external_memory: None,
             block: None,
@@ -842,6 +843,7 @@ impl super::Device {
         self.counters.textures.add(1);
 
         Ok(super::Texture {
+            external_producer: None,
             raw: image.raw,
             drop_guard: None,
             external_memory: Some(memory),
@@ -1198,6 +1200,7 @@ impl crate::Device for super::Device {
         self.counters.textures.add(1);
 
         Ok(super::Texture {
+            external_producer: None,
             raw: image.raw,
             drop_guard: None,
             external_memory: None,
@@ -1378,6 +1381,7 @@ impl crate::Device for super::Device {
         self.counters.command_encoders.add(1);
 
         Ok(super::CommandEncoder {
+            external_waits: Vec::new(),
             raw,
             device: Arc::clone(&self.shared),
             active: vk::CommandBuffer::null(),

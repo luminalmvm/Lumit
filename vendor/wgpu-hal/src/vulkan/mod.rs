@@ -789,6 +789,7 @@ impl crate::DynAccelerationStructure for AccelerationStructure {}
 #[derive(Debug)]
 pub struct Texture {
     raw: vk::Image,
+    external_producer: Option<ExternalProducer>,
     drop_guard: Option<crate::DropGuard>,
     external_memory: Option<vk::DeviceMemory>,
     block: Option<gpu_alloc::MemoryBlock<vk::DeviceMemory>>,
@@ -801,7 +802,27 @@ pub struct Texture {
 
 impl crate::DynTexture for Texture {}
 
+/// Layout and timeline value published by a producer on the same Vulkan device.
+#[derive(Clone, Copy, Debug)]
+pub struct ExternalProducer {
+    pub layout: vk::ImageLayout,
+    pub semaphore: vk::Semaphore,
+    pub value: u64,
+}
+
 impl Texture {
+    /// Set the initial image layout and a producer timeline wait for an
+    /// externally initialized image, before handing it to wgpu.
+    ///
+    /// # Safety
+    /// The timeline semaphore must be enabled on this device and kept alive
+    /// with the texture. The producer must signal the stated value after
+    /// transitioning the image to the stated layout and making it accessible
+    /// to the graphics queue family.
+    pub unsafe fn set_external_producer(&mut self, producer: ExternalProducer) {
+        self.external_producer = Some(producer);
+    }
+
     /// # Safety
     ///
     /// - The image handle must not be manually destroyed
@@ -887,6 +908,7 @@ impl Temp {
 
 pub struct CommandEncoder {
     raw: vk::CommandPool,
+    external_waits: Vec<(vk::Semaphore, u64)>,
     device: Arc<DeviceShared>,
 
     /// The current command buffer, if `self` is in the ["recording"]
@@ -966,6 +988,7 @@ impl fmt::Debug for CommandEncoder {
 #[derive(Debug)]
 pub struct CommandBuffer {
     raw: vk::CommandBuffer,
+    external_waits: Vec<(vk::Semaphore, u64)>,
 }
 
 impl crate::DynCommandBuffer for CommandBuffer {}
@@ -1254,6 +1277,21 @@ impl crate::Queue for Queue {
             .map(|cmd| cmd.raw)
             .collect::<Vec<_>>();
 
+        // Binary WSI and relay semaphore values are ignored by Vulkan.
+        // Wait on imported images in the submission that first reads them.
+        let mut wait_values = Vec::new();
+        for &(semaphore, value) in command_buffers.iter().flat_map(|cmd| &cmd.external_waits) {
+            if wait_values.is_empty() {
+                wait_values.resize(wait_semaphores.len(), 0);
+            }
+            if let Some(i) = wait_semaphores.iter().position(|&s| s == semaphore) {
+                wait_values[i] = value.max(wait_values[i]);
+            } else {
+                wait_semaphores.push(semaphore);
+                wait_stage_masks.push(vk::PipelineStageFlags::ALL_COMMANDS);
+                wait_values.push(value);
+            }
+        }
         let mut vk_info = vk::SubmitInfo::default().command_buffers(&vk_cmd_buffers);
 
         vk_info = vk_info
@@ -1266,6 +1304,9 @@ impl crate::Queue for Queue {
         if self.device.private_caps.timeline_semaphores {
             vk_timeline_info =
                 vk::TimelineSemaphoreSubmitInfo::default().signal_semaphore_values(&signal_values);
+            if !wait_values.is_empty() {
+                vk_timeline_info = vk_timeline_info.wait_semaphore_values(&wait_values);
+            }
             vk_info = vk_info.push_next(&mut vk_timeline_info);
         }
 
