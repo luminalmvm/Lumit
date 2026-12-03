@@ -6,6 +6,11 @@ and presentation. The shell uses the normal Flutter platform runner for input,
 plugins and window management. It presents to a Win32 surface or a GTK child
 surface on X11 or Wayland.
 
+The viewer borrows the final display texture, including frames served from
+the GPU cache. Flutter releases it after drawing. A scope or cache backup
+that reads the same image during that lease samples a private snapshot so
+the displayed image can remain in its shader-readable Vulkan layout.
+
 The Cut preview keeps active footage, ordinary effects and overlays on the GPU
 as resources permit. Each layer can fall back to CPU-readable frames
 independently. Up to four idle decoders are kept for nearby cuts. At reduced

@@ -23,13 +23,10 @@ impl Drop for Timeline {
         };
     }
 }
-struct Image {
-    texture: wgpu::Texture,
+struct Published {
+    texture: Arc<wgpu::Texture>,
     image: u64,
     format: u32,
-}
-struct Published {
-    image: Arc<Image>,
     timeline: Arc<Timeline>,
     ready: u64,
 }
@@ -56,12 +53,12 @@ pub fn acquire(token: u64) -> Option<DesktopImageLease> {
     let mailbox = MAILBOXES.lock().ok()?.get(&token)?.upgrade()?;
     let frame = mailbox.latest.lock().ok()?.clone()?;
     let info = DesktopImageInfo {
-        image: frame.image.image,
-        format: frame.image.format,
+        image: frame.image,
+        format: frame.format,
         timeline: frame.timeline.semaphore.as_raw(),
         ready: frame.ready,
-        width: frame.image.texture.width(),
-        height: frame.image.texture.height(),
+        width: frame.texture.width(),
+        height: frame.texture.height(),
     };
     mailbox.reads.fetch_add(1, Ordering::Relaxed);
     Some(DesktopImageLease {
@@ -78,11 +75,23 @@ pub fn frame_reads(token: u64) -> u64 {
         .map_or(0, |mailbox| mailbox.reads.load(Ordering::Relaxed))
 }
 
+/// The native raster queue can keep sampling after a view is closed. While
+/// any publication is live, scopes and backups must also use a sampled view.
+#[derive(Default)]
+pub(crate) struct Readers(Vec<Weak<Published>>);
+impl Readers {
+    pub(crate) fn contains(&self, texture: &Arc<wgpu::Texture>) -> bool {
+        self.0
+            .iter()
+            .filter_map(Weak::upgrade)
+            .any(|frame| Arc::ptr_eq(texture, &frame.texture))
+    }
+}
+
 pub(crate) struct Viewer {
     token: u64,
     mailbox: Arc<Mailbox>,
     timeline: Arc<Timeline>,
-    images: Vec<Arc<Image>>,
     value: u64,
     sample: wgpu::ComputePipeline,
 }
@@ -113,7 +122,7 @@ impl Viewer {
                 }))
             })
         }?;
-        // A sampled use records the transfer-to-reader barrier in wgpu's own
+        // A sampled use records the producer-to-reader barrier in wgpu's own
         // tracker. The native consumer sees exactly this final layout and only
         // samples the image. Its release makes the allocation reusable.
         let shader = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -143,7 +152,6 @@ impl Viewer {
             token,
             mailbox,
             timeline,
-            images: Vec::new(),
             value: 0,
             sample,
         })
@@ -152,7 +160,8 @@ impl Viewer {
     pub(crate) fn publish(
         &mut self,
         ctx: &GpuContext,
-        source: &wgpu::Texture,
+        source: &Arc<wgpu::Texture>,
+        readers: &mut Readers,
     ) -> Result<u64, String> {
         // Skia consumes encoded display bytes. The Vulkan view stays UNORM
         // even when the compositor wrote through an sRGB attachment.
@@ -167,49 +176,14 @@ impl Viewer {
                 ))
             }
         };
-        let image = match self.images.iter().find(|i| {
-            Arc::strong_count(i) == 1
-                && i.texture.size() == source.size()
-                && i.texture.format() == output_format
-        }) {
-            Some(image) => Arc::clone(image),
-            None => {
-                let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("Flutter viewer image"),
-                    size: source.size(),
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: output_format,
-                    // Skia requires both transfer usages when wrapping a
-                    // borrowed Vulkan image, including a sample-only viewer.
-                    usage: wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                });
-                #[allow(unsafe_code)]
-                let image = unsafe {
-                    texture.as_hal::<wgpu::hal::api::Vulkan, _, _>(|t| {
-                        t.map(|t| t.raw_handle().as_raw())
-                    })
-                }
-                .ok_or("lost Vulkan viewer image")?;
-                let entry = Arc::new(Image {
-                    texture,
-                    image,
-                    format: format.as_raw() as u32,
-                });
-                self.images.retain(|i| {
-                    i.texture.size() == source.size() && i.texture.format() == output_format
-                });
-                if self.images.len() < 3 {
-                    self.images.push(Arc::clone(&entry));
-                }
-                entry
-            }
-        };
-        let view = image.texture.create_view(&Default::default());
+        // The display texture allows an UNORM view of its encoded bytes. The
+        // lease holds the same Arc as the frame cache and its upload pool.
+        #[allow(unsafe_code)]
+        let image = unsafe {
+            source.as_hal::<wgpu::hal::api::Vulkan, _, _>(|t| t.map(|t| t.raw_handle().as_raw()))
+        }
+        .ok_or("lost Vulkan viewer image")?;
+        let view = source.create_view(&Default::default());
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("viewer image release"),
             layout: &self.sample.get_bind_group_layout(0),
@@ -223,11 +197,7 @@ impl Viewer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("publish Flutter viewer image"),
             });
-        cmd.copy_texture_to_texture(
-            source.as_image_copy(),
-            image.texture.as_image_copy(),
-            source.size(),
-        );
+        ctx.flush();
         {
             let mut pass = cmd.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("release viewer image to Flutter"),
@@ -254,15 +224,20 @@ impl Viewer {
         self.value = ready;
         let submitted = Arc::clone(&self.timeline);
         ctx.queue.on_submitted_work_done(move || drop(submitted));
+        let frame = Arc::new(Published {
+            texture: Arc::clone(source),
+            image,
+            format: format.as_raw() as u32,
+            timeline: Arc::clone(&self.timeline),
+            ready,
+        });
         *self
             .mailbox
             .latest
             .lock()
-            .map_err(|_| "viewer mailbox unavailable")? = Some(Arc::new(Published {
-            image,
-            timeline: Arc::clone(&self.timeline),
-            ready,
-        }));
+            .map_err(|_| "viewer mailbox unavailable")? = Some(Arc::clone(&frame));
+        readers.0.retain(|p| p.strong_count() != 0);
+        readers.0.push(Arc::downgrade(&frame));
         Ok(self.token)
     }
 }
@@ -272,23 +247,46 @@ mod tests {
     use super::*;
     #[test]
     #[ignore = "requires a Vulkan device with timeline semaphores"]
-    fn native_viewer_keeps_old_images_and_signals_completed_copies() {
+    fn native_viewer_leases_the_original_display_images() {
         let ctx = GpuContext::headless().unwrap();
         let colours = lumit_gpu::ColourEngine::new(&ctx);
         let mut viewer = Viewer::new(&ctx).unwrap();
         let mut held = Vec::new();
-        for code in [23u8, 120, 199, 61, 243] {
-            let rgba = [code, code, code, 255].repeat(16);
-            let srgb = colours.upload_srgb8(&ctx, &rgba, 4, 4);
-            let linear = colours.linearise(&ctx, &srgb);
-            let prepared = colours.display(&ctx, &linear, lumit_gpu::DisplayParams::NEUTRAL);
-            let token = viewer.publish(&ctx, &prepared).unwrap();
+        let mut readers = Readers::default();
+        for (i, code) in [23u8, 120, 199, 61, 243].into_iter().enumerate() {
+            let rgba: Vec<_> = (0..256u16)
+                .flat_map(|x| [x as u8, code, 255 - x as u8, x as u8])
+                .collect();
+            let bgra = i % 2 != 0;
+            let prepared = if i < 2 {
+                colours.upload_display8(&ctx, &rgba, 32, 8, bgra).unwrap()
+            } else {
+                let srgb = colours.upload_srgb8(&ctx, &rgba, 32, 8);
+                let linear = colours.linearise(&ctx, &srgb);
+                if bgra {
+                    colours.display_bgra(&ctx, &linear, lumit_gpu::DisplayParams::NEUTRAL)
+                } else {
+                    colours.display(&ctx, &linear, lumit_gpu::DisplayParams::NEUTRAL)
+                }
+            };
+            let reference = colours.readback8(&ctx, &prepared).unwrap();
+            let prepared = Arc::new(prepared);
+            let token = viewer.publish(&ctx, &prepared, &mut readers).unwrap();
             let lease = acquire(token).unwrap();
             assert!(held
                 .iter()
                 .all(|(prior, _, _): &(DesktopImageLease, _, _)| prior.info.image
                     != lease.info.image));
-            held.push((lease, token, prepared));
+            assert!(Arc::ptr_eq(&lease._published.texture, &prepared));
+            assert!(readers.contains(&prepared));
+            // SAFETY: the prepared image owns the Vulkan handle throughout this comparison.
+            #[allow(unsafe_code)]
+            let raw = unsafe {
+                prepared
+                    .as_hal::<wgpu::hal::api::Vulkan, _, _>(|t| t.unwrap().raw_handle().as_raw())
+            };
+            assert_eq!(lease.info.image, raw);
+            held.push((lease, token, reference));
         }
         let token = held[0].1;
         assert_eq!(frame_reads(token), 5);
@@ -305,8 +303,10 @@ mod tests {
             #[allow(unsafe_code)]
             unsafe { timeline.device.wait_semaphores(&wait, 5_000_000_000) }.unwrap();
             assert_eq!(
-                colours.readback8(&ctx, &publication.image.texture).unwrap(),
-                colours.readback8(&ctx, &reference).unwrap()
+                colours
+                    .readback8(&ctx, &colours.snapshot_display(&ctx, &publication.texture))
+                    .unwrap(),
+                reference
             );
         }
     }

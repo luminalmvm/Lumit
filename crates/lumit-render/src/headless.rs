@@ -158,6 +158,8 @@ pub struct HeadlessRenderer {
     video_sources: crate::vulkan_sources::VideoSources,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     vulkan_viewers: HashMap<u32, crate::vulkan_viewer::Viewer>,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    viewer_readers: crate::vulkan_viewer::Readers,
     /// The last interactive frame's decoded per-layer pixels, kept with the
     /// plan that produced them — what makes a live value drag cost no decoding
     /// at all. Replaced whenever a render genuinely needs different pixels.
@@ -736,6 +738,8 @@ impl HeadlessRenderer {
             video_sources,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             vulkan_viewers: HashMap::new(),
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            viewer_readers: Default::default(),
             retained: None,
             frame_textures: {
                 let mut lru = lumit_cache::ByteLru::new(DEFAULT_VRAM_CACHE_BYTES);
@@ -1739,7 +1743,7 @@ impl HeadlessRenderer {
         &self,
         frame: &PreparedFrame,
     ) -> Result<crate::resolve_vulkan::Picture, String> {
-        crate::resolve_vulkan::publish(&self.gpu, &frame.texture)
+        crate::resolve_vulkan::publish(&self.gpu, &self.transfer_source(&frame.texture))
     }
 
     /// The bytes of a read-back [`Self::start_preview`] started, waiting for
@@ -2258,7 +2262,9 @@ impl HeadlessRenderer {
                         bgra,
                         cost_ms,
                         provenance: evicted.provenance,
-                        pending: parts.colour.start_readback8(&self.gpu, &evicted.texture),
+                        pending: parts
+                            .colour
+                            .start_readback8(&self.gpu, &self.transfer_source(&evicted.texture)),
                         backup: false,
                     });
                 }
@@ -2268,10 +2274,8 @@ impl HeadlessRenderer {
                 self.demotions_dropped += 1;
             }
             // The texture itself can serve the next promoted frame, whether or
-            // not its pixels went downstairs. Only a texture that a promotion
-            // made can: a composited frame is a render target, and the card does
-            // not let you write bytes into one. A present may still hold the
-            // texture; the pool tests for that before it hands one out.
+            // not its pixels went downstairs, if it permits uploads. The pool
+            // waits until every native viewer lease has released the texture.
             if self.upload_pool.len() < MAX_POOLED_TEXTURES
                 && evicted
                     .texture
@@ -2337,7 +2341,9 @@ impl HeadlessRenderer {
             bgra,
             cost_ms: held.cost_ms,
             provenance: held.provenance,
-            pending: parts.colour.start_readback8(&self.gpu, &held.texture),
+            pending: parts
+                .colour
+                .start_readback8(&self.gpu, &self.transfer_source(&held.texture)),
             backup: true,
         });
         true
@@ -2517,6 +2523,20 @@ impl HeadlessRenderer {
         })
     }
 
+    // A transfer would move a texture out of the layout Flutter is sampling.
+    // Only make a private snapshot when a live native publication needs one.
+    fn transfer_source(&self, texture: &Arc<wgpu::Texture>) -> wgpu::Texture {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if self.viewer_readers.contains(texture) {
+            if let Some(parts) = &self.parts {
+                let snapshot = parts.colour.snapshot_display(&self.gpu, texture);
+                self.gpu.flush();
+                return snapshot;
+            }
+        }
+        texture.as_ref().clone()
+    }
+
     /// Read a held frame's pixels back off the card, as tight 8-bit bytes in
     /// the channel order it is held in — `(width, height, bytes)`.
     ///
@@ -2533,7 +2553,10 @@ impl HeadlessRenderer {
     pub fn read_back_frame_texture(&self, key: u128, bgra: bool) -> Option<(u32, u32, Vec<u8>)> {
         let held = self.frame_textures.peek(&(key, bgra))?;
         let parts = self.parts.as_ref()?;
-        let bytes = parts.colour.readback8(&self.gpu, &held.texture).ok()?;
+        let bytes = parts
+            .colour
+            .readback8(&self.gpu, &self.transfer_source(&held.texture))
+            .ok()?;
         Some((held.texture.width(), held.texture.height(), bytes))
     }
 
@@ -2545,7 +2568,10 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn read_back_prepared(&self, prepared: &PreparedFrame) -> Option<(u32, u32, Vec<u8>)> {
         let parts = self.parts.as_ref()?;
-        let bytes = parts.colour.readback8(&self.gpu, &prepared.texture).ok()?;
+        let bytes = parts
+            .colour
+            .readback8(&self.gpu, &self.transfer_source(&prepared.texture))
+            .ok()?;
         Some((prepared.texture.width(), prepared.texture.height(), bytes))
     }
 
@@ -2639,7 +2665,7 @@ impl HeadlessRenderer {
                 e.insert(crate::vulkan_viewer::Viewer::new(&self.gpu)?)
             }
         };
-        viewer.publish(&self.gpu, &prepared.texture)
+        viewer.publish(&self.gpu, &prepared.texture, &mut self.viewer_readers)
     }
 
     /// Render composition `comp_id` at integer `frame` into the Linux DMA-BUF GPU
@@ -2674,7 +2700,7 @@ impl HeadlessRenderer {
         prepared: &PreparedFrame,
         view: u32,
     ) -> Result<SharedFrameInfoLinux, String> {
-        let shown = &prepared.texture;
+        let shown = self.transfer_source(&prepared.texture);
         let (aw, ah) = prepared.size();
         // Re-create the DMA-BUF texture when it is missing or the size changed
         // (a comp resize or a tier change) — a new fd is reported then, which
@@ -2700,7 +2726,7 @@ impl HeadlessRenderer {
             self.shared_dmabuf.last().map(|(_, sh)| sh).ok_or_else(|| {
                 "headless render: dmabuf texture missing after create".to_string()
             })?;
-        target.present(&self.gpu, shown);
+        target.present(&self.gpu, &shown);
         let info = target.info();
         Ok(SharedFrameInfoLinux {
             fd: info.fd,

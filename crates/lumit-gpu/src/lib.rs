@@ -1645,6 +1645,8 @@ pub struct ColourEngine {
     pipeline_layout: wgpu::PipelineLayout,
     ocio_pipeline_layout: wgpu::PipelineLayout,
     display: DeferredRenderPipeline,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    snapshot: [DeferredRenderPipeline; 2],
     /// The display pass again, targeting BGRA — for the shared-texture Viewer,
     /// whose consumer (ANGLE inside Flutter) matches share-handle surfaces
     /// against its own B8G8R8A8 configs. Same shader, same hardware sRGB
@@ -2241,6 +2243,12 @@ impl ColourEngine {
                 entry,
             )
         };
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let snapshot = [
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Bgra8Unorm,
+        ]
+        .map(|format| make(format, "display-byte-snapshot", "fs_copy"));
         let display = make(SRGB_FORMAT, "display", "fs_copy");
         let display_bgra = make(
             wgpu::TextureFormat::Bgra8UnormSrgb,
@@ -2273,6 +2281,8 @@ impl ColourEngine {
         Self {
             linearise: Default::default(),
             display,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            snapshot,
             display_bgra,
             display16,
             display_ocio,
@@ -2624,6 +2634,7 @@ impl ColourEngine {
             label,
             view,
             ocio,
+            ocio.map(|_| unencoded(src.format())),
         )
     }
 
@@ -2642,6 +2653,7 @@ impl ColourEngine {
         label: &str,
         view: DisplayParams,
         ocio: Option<&OcioArtefact>,
+        source_view: Option<wgpu::TextureFormat>,
     ) -> wgpu::Texture {
         let scaled = size.is_some();
         let size = match size {
@@ -2658,6 +2670,19 @@ impl ColourEngine {
         // through one too — otherwise the hardware would decode footage code
         // values as sRGB before the input transform ever saw them.
         let plain = ocio.map(|_| unencoded(format)).filter(|f| *f != format);
+        let view_formats = plain;
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let (view_formats, extra_usage) =
+            if format.is_srgb() && extra_usage.contains(wgpu::TextureUsages::COPY_SRC) {
+                // Skia samples the display codes through an UNORM view. Its Vulkan
+                // backend requires both transfer usages on a borrowed image.
+                (
+                    Some(unencoded(format)),
+                    extra_usage | wgpu::TextureUsages::COPY_DST,
+                )
+            } else {
+                (view_formats, extra_usage)
+            };
         let dst = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size,
@@ -2668,7 +2693,7 @@ impl ColourEngine {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | extra_usage,
-            view_formats: plain.as_slice(),
+            view_formats: view_formats.as_slice(),
         });
         // Queue writes are ordered against submissions, so writing here lands
         // before this pass's own submit — and before any other pass batched
@@ -2686,14 +2711,12 @@ impl ColourEngine {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &src.create_view(&wgpu::TextureViewDescriptor {
-                            format: ocio
-                                .map(|_| unencoded(src.format()))
-                                .filter(|f| *f != src.format()),
+                    resource: wgpu::BindingResource::TextureView(&src.create_view(
+                        &wgpu::TextureViewDescriptor {
+                            format: source_view.filter(|f| *f != src.format()),
                             ..Default::default()
-                        }),
-                    ),
+                        },
+                    )),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -2830,6 +2853,26 @@ impl ColourEngine {
         )
     }
 
+    /// Sample the original display codes before a transfer changes image layout.
+    /// The native viewer can keep sampling the original on another queue.
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub fn snapshot_display(&self, ctx: &GpuContext, src: &wgpu::Texture) -> wgpu::Texture {
+        let format = unencoded(src.format());
+        let bgra = format == wgpu::TextureFormat::Bgra8Unorm;
+        self.pass_sized(
+            ctx,
+            &self.snapshot[usize::from(bgra)],
+            src,
+            None,
+            format,
+            wgpu::TextureUsages::COPY_SRC,
+            "display-byte-snapshot",
+            DisplayParams::NEUTRAL,
+            None,
+            Some(format),
+        )
+    }
+
     /// Linear working texture → sRGB-encoded BGRA display texture.
     ///
     /// The Vulkan viewer samples this channel order directly. The hardware
@@ -2894,6 +2937,7 @@ impl ColourEngine {
             "display-scaled",
             view,
             None,
+            None,
         )
     }
 
@@ -2943,6 +2987,7 @@ impl ColourEngine {
             "display16",
             view,
             ocio,
+            ocio.map(|_| unencoded(src.format())),
         )
     }
 
@@ -3142,7 +3187,18 @@ impl ColourEngine {
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
+            view_formats: if cfg!(all(
+                feature = "desktop-vulkan",
+                any(windows, target_os = "linux")
+            )) {
+                if bgra {
+                    &[wgpu::TextureFormat::Bgra8Unorm]
+                } else {
+                    &[wgpu::TextureFormat::Rgba8Unorm]
+                }
+            } else {
+                &[]
+            },
         });
         self.write_display8(ctx, &texture, bytes, width, height)
             .then_some(texture)
