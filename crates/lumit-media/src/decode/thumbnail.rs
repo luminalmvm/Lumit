@@ -1,11 +1,10 @@
 //! A small RGBA tap used for source analysis. The NVDEC decoder can resize
 //! before transferring its output, avoiding a full-size download and repack.
-use super::{DecodedFrame, FrameIndex, MediaError, MediaSource, VideoDecoder, HARDWARE_DECODE};
+use super::{DecodedFrame, FrameIndex, MediaError, MediaSource, VideoDecoder};
 use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters};
 use rsmpeg::avutil::AVDictionary;
 use rsmpeg::ffi;
 use std::ffi::CString;
-use std::sync::atomic::Ordering;
 
 pub struct ThumbnailDecoder {
     reader: VideoDecoder,
@@ -15,9 +14,7 @@ pub struct ThumbnailDecoder {
 
 impl ThumbnailDecoder {
     pub fn open(src: &MediaSource, index: FrameIndex, width: u32) -> Result<Self, MediaError> {
-        let device = HARDWARE_DECODE
-            .load(Ordering::Relaxed)
-            .then_some(super::hw::HwKind::Platform);
+        let device = super::platform_decode_enabled().then_some(super::hw::HwKind::Platform);
         let (reader, reduced) = VideoDecoder::open_reader(src, index, device, Some(width))?;
         Ok(Self {
             reader,

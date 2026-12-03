@@ -242,14 +242,18 @@ pub fn report_hardware_to(sink: fn(&str)) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn platform_decode_enabled() -> bool {
+    hardware_decode_enabled()
+        && !cfg!(all(
+            feature = "desktop-vulkan",
+            any(windows, target_os = "linux")
+        ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl VideoDecoder {
     pub fn open(src: impl Into<MediaSource>, index: FrameIndex) -> Result<Self, MediaError> {
-        let allow = hardware_decode_enabled()
-            && !cfg!(all(
-                feature = "desktop-vulkan",
-                any(windows, target_os = "linux")
-            ));
-        Self::open_with(src, index, allow)
+        Self::open_with(src, index, platform_decode_enabled())
     }
 
     /// As [`Self::open`], with hardware decode refusable. What the hw/sw
