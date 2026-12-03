@@ -182,10 +182,21 @@ mod tests {
             lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), true).unwrap();
         let small = reader.frame_rgba(frame, Some(96)).unwrap();
         assert!(reader.is_hardware(), "CPU readers should decode on Vulkan");
-        assert_eq!(
-            small.rgba,
-            reference.frame_rgba(frame, Some(96)).unwrap().rgba
-        );
+        let cpu_small = reference.frame_rgba(frame, Some(96)).unwrap();
+        let codec = lumit_media::probe::probe(&path)
+            .unwrap()
+            .video
+            .unwrap()
+            .codec;
+        // FFmpeg's Vulkan ProRes IDCT and its software IDCT can differ by one
+        // code value. Keep the existing bit-exact resized check for other codecs.
+        let tolerance = u8::from(codec == "prores");
+        assert_eq!(small.rgba.len(), cpu_small.rgba.len());
+        assert!(small
+            .rgba
+            .iter()
+            .zip(cpu_small.rgba)
+            .all(|(a, b)| a.abs_diff(b) <= tolerance));
         let mut decoder = VulkanVideoDecoder::open(&path, index, &device.reference()).unwrap();
         let mut converter = VulkanColour::default();
         let rgba = converter.rgba(decoder.frame(frame).unwrap()).unwrap();

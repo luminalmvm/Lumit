@@ -8247,6 +8247,11 @@ pub(crate) mod tests {
             0,
             matrix_layer("Overlay", LayerKind::Footage { item: still }, 64, 64),
         );
+        comp.layers[1]
+            .effects
+            .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+        comp.layers
+            .insert(0, matrix_layer("Guide", LayerKind::Null, w, h));
         let doc = DocumentStore::new(doc).snapshot();
         let quality = crate::plan::Quality {
             auto_res: false,

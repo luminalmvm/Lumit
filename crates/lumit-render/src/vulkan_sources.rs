@@ -159,9 +159,15 @@ pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
             continue;
         }
         if layer.matte.is_some()
-            || layer.adjustment
             || layer.switches.three_d
-            || !layer.effects.is_empty()
+            || layer.effects.iter().any(|fx| {
+                fx.enabled
+                    && (fx.effect.namespace != lumit_core::model::EffectNamespace::Builtin
+                        || !matches!(
+                            fx.effect.match_name.as_str(),
+                            "exposure" | "invert" | "gaussian_blur"
+                        ))
+            })
             || !layer.styles.is_empty()
             || !layer.masks.is_empty()
             || !layer.paint.is_empty()
@@ -197,6 +203,10 @@ pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
                     return false;
                 }
             }
+            LayerKind::Solid { .. }
+            | LayerKind::Text { .. }
+            | LayerKind::Shape { .. }
+            | LayerKind::Null => {}
             _ => return false,
         }
     }
