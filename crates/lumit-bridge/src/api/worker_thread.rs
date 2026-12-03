@@ -2983,18 +2983,60 @@ pub struct WorkerGone;
 #[derive(Default)]
 struct WorkerEpochs {
     any: lumit_eval::epoch::Epoch,
-    lanes: std::sync::Mutex<Vec<(u32, lumit_eval::epoch::Epoch)>>,
+    lanes: std::sync::Mutex<std::collections::HashMap<u32, PictureLane>>,
+}
+
+#[derive(Default)]
+struct PictureLane {
+    epoch: lumit_eval::epoch::Epoch,
+    motion: Option<(MotionView, u64)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MotionView {
+    project: uuid::Uuid,
+    comp: uuid::Uuid,
+    mode: BridgePlaybackMode,
+    scale: u32,
+    active: bool,
 }
 
 impl WorkerEpochs {
-    fn lane(&self, lane: u32) -> lumit_eval::epoch::Epoch {
+    fn lane(&self, view: u32) -> lumit_eval::epoch::Epoch {
+        self.lanes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(view)
+            .or_default()
+            .epoch
+            .clone()
+    }
+
+    fn supersede(&self, view: u32, request: &WorkerRequest) {
         let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, epoch)) = lanes.iter().find(|(l, _)| *l == lane) {
-            return epoch.clone();
+        let lane = lanes.entry(view).or_default();
+        let motion = match request {
+            WorkerRequest::RenderComp(r) if r.prefix.is_none() => Some((
+                MotionView {
+                    project: r.comp.project,
+                    comp: r.comp.id,
+                    mode: r.mode,
+                    scale: r.scale.to_bits(),
+                    active: r.active,
+                },
+                r.frame,
+            )),
+            _ => None,
+        };
+        // Finish one picture while the pointer moves. The queue retains only
+        // the latest pending position. Changes of view settings or a refresh
+        // of the current frame still invalidate the picture immediately.
+        let moving = matches!((lane.motion, motion), (Some((old_view, old_frame)), Some((view, frame)))
+            if old_view == view && old_frame != frame);
+        if !moving {
+            lane.epoch.bump();
         }
-        let epoch = lumit_eval::epoch::Epoch::new();
-        lanes.push((lane, epoch.clone()));
-        epoch
+        lane.motion = motion;
     }
 }
 
@@ -3011,7 +3053,7 @@ impl WorkerSender {
         // A worker can take the new request as soon as send wakes it. Retire
         // the old picture first, so this send cannot cancel its own render.
         if let DrainClass::PictureNewestWins(lane) = classify_request(&request) {
-            self.epochs.lane(lane).bump();
+            self.epochs.supersede(lane, &request);
         }
         self.tx.send(request).map_err(|_| WorkerGone)?;
         #[cfg(target_arch = "wasm32")]
@@ -5770,7 +5812,13 @@ mod tests {
             }
         });
         let comp = CompositionReference::new(Uuid::nil(), Uuid::nil());
-        for frame in 0..4096 {
+        for (frame, cancels) in [
+            (0, true),
+            (7, false),
+            (45, false),
+            (202, false),
+            (202, true),
+        ] {
             sender
                 .send(super::WorkerRequest::RenderComp(super::RenderCompRequest {
                     comp: comp.clone(),
@@ -5782,10 +5830,7 @@ mod tests {
                     mode: BridgePlaybackMode::EveryFrame,
                 }))
                 .unwrap();
-            assert!(
-                last.cancelled(),
-                "seek {frame} did not supersede its predecessor"
-            );
+            assert_eq!(last.cancelled(), cancels);
             last = tokens.recv().unwrap();
             assert!(!last.cancelled(), "seek {frame} cancelled itself");
         }

@@ -188,6 +188,18 @@ fn open_codec_ctx(
     }
     if let Some(kind) = device {
         hw::attach(codec, par, &mut ctx, kind)?;
+        // Frame threading opens more pictures beyond the requested timestamp
+        // before libavcodec returns it. The video engine schedules references
+        // itself. Keep CPU frame threading for software and compute codecs.
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if matches!(kind, hw::HwKind::Vulkan(_))
+            && matches!(par.codec_id, ffi::AV_CODEC_ID_HEVC | ffi::AV_CODEC_ID_H264)
+        {
+            #[allow(unsafe_code)]
+            unsafe {
+                ctx.deref_mut().thread_count = 1;
+            }
+        }
     }
     ctx.open(None)?;
     Ok(ctx)
