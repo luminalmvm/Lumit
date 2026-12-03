@@ -42,7 +42,7 @@ impl Drop for Allocation {
 }
 
 pub(crate) fn publish(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<Picture, String> {
-    if texture.format() != wgpu::TextureFormat::Bgra8Unorm {
+    if lumit_gpu::unencoded(texture.format()) != wgpu::TextureFormat::Bgra8Unorm {
         return Err("Resolve delivery requires a BGRA display texture".into());
     }
     let extent = texture.size();
