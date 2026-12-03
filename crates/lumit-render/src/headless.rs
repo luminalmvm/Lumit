@@ -4214,6 +4214,8 @@ pub(crate) mod tests {
     use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
     mod precomp_layers;
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    mod scrub_benchmark;
 
     fn centred(w: u32, h: u32) -> TransformGroup {
         TransformGroup {
