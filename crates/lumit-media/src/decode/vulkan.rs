@@ -2,8 +2,15 @@
 //! the decoder's image and timeline semaphore until the consumer releases it.
 use super::{hw::HwKind, FrameIndex, MediaSource, VideoDecoder};
 use crate::MediaError;
-use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
+pub use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
 use rsmpeg::ffi;
+
+#[cfg(feature = "desktop-vulkan")]
+mod colour;
+#[cfg(feature = "desktop-vulkan")]
+pub use colour::{SampledImage, VulkanColour};
+#[cfg(feature = "desktop-vulkan")]
+pub mod renderer_device;
 
 pub struct VulkanVideoDecoder(VideoDecoder);
 
@@ -69,11 +76,37 @@ mod tests {
         let mut gpu = VulkanVideoDecoder::open(&path, index.clone(), &device).unwrap();
         let mut software = VideoDecoder::open_with(&path, index.clone(), false).unwrap();
         let mut held = Vec::new();
+        #[cfg(feature = "desktop-vulkan")]
+        let mut colour = VulkanColour::default();
+        #[cfg(feature = "desktop-vulkan")]
+        let mut converted = Vec::new();
         for n in [count / 50, count / 2, count - count / 50 - 1, count / 2] {
             let frame = gpu.frame(n).unwrap();
             assert_eq!(frame.pts, index.pts_of_frame(n).unwrap());
             assert_eq!(frame.format, ffi::AV_PIX_FMT_VULKAN);
+            #[cfg(feature = "desktop-vulkan")]
+            converted.push((n, colour.rgba(frame.clone()).unwrap()));
             held.push((n, frame));
+        }
+        #[cfg(feature = "desktop-vulkan")]
+        {
+            drop(colour);
+            for (n, frame) in converted {
+                assert_eq!(frame.format, ffi::AV_PIX_FMT_VULKAN);
+                assert_eq!(frame.pts, index.pts_of_frame(n).unwrap());
+                let mut download = AVFrame::new();
+                download.hwframe_transfer_data(&frame).unwrap();
+                let actual = super::super::hw::flat(&download).unwrap();
+                let expected = software.frame_rgba(n, None).unwrap();
+                assert_eq!(actual.len(), expected.rgba.len());
+                let worst = actual
+                    .iter()
+                    .zip(&expected.rgba)
+                    .map(|(a, b)| a.abs_diff(*b))
+                    .max();
+                assert_eq!(worst, Some(0), "RGBA differs for frame {n}");
+                eprintln!("frame {n}: exact GPU RGBA match");
+            }
         }
         drop((gpu, device));
         let mut scalers = super::super::scaler::Scalers::default();

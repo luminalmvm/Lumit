@@ -1,0 +1,450 @@
+// The FFmpeg headers for the linked library define AVVkFrame. Its layout is
+// intentionally not part of FFmpeg's ABI, so do not replicate it in Rust.
+extern "C" {
+#include <libavutil/frame.h>
+#include <libavutil/hwcontext_vulkan.h>
+}
+#include <array>
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+namespace {
+constexpr uint32_t shader[] = {
+#include "convert.spv.inc"
+};
+void check(VkResult result, const char* operation) {
+  if (result != VK_SUCCESS)
+    throw std::runtime_error(std::string(operation) + " failed (" +
+                             std::to_string(result) + ")");
+}
+AVHWFramesContext* pool(const AVFrame* frame) {
+  return reinterpret_cast<AVHWFramesContext*>(frame->hw_frames_ctx->data);
+}
+AVVkFrame* image(const AVFrame* frame) {
+  return reinterpret_cast<AVVkFrame*>(frame->data[0]);
+}
+struct FrameLock {
+  AVHWFramesContext* frames;
+  AVVulkanFramesContext* vk;
+  AVVkFrame* surface;
+  explicit FrameLock(AVFrame* frame)
+      : frames(pool(frame)),
+        vk(static_cast<AVVulkanFramesContext*>(frames->hwctx)),
+        surface(image(frame)) {
+    vk->lock_frame(frames, surface);
+  }
+  ~FrameLock() { vk->unlock_frame(frames, surface); }
+};
+
+struct Slot {
+  VkCommandBuffer command{};
+  VkDescriptorSet set{};
+  VkFence fence{};
+  std::array<VkImageView, 3> views{};
+  AVFrame* input{};
+  AVFrame* output{};
+  bool submitted{};
+};
+
+class Converter {
+ public:
+  void Init(AVBufferRef* device_ref) {
+    device_ref_ = av_buffer_ref(device_ref);
+    if (!device_ref_) throw std::bad_alloc();
+    ff_device_ = reinterpret_cast<AVHWDeviceContext*>(device_ref_->data);
+    hw_ = static_cast<AVVulkanDeviceContext*>(ff_device_->hwctx);
+    device_ = hw_->act_dev;
+    for (int i = 0; i < hw_->nb_qf; ++i) {
+      if (hw_->qf[i].flags & VK_QUEUE_COMPUTE_BIT) {
+        family_ = hw_->qf[i].idx;
+        break;
+      }
+    }
+    if (family_ == UINT32_MAX)
+      throw std::runtime_error("Vulkan device has no enabled compute queue");
+    vkGetDeviceQueue(device_, family_, 0, &queue_);
+    VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    sampler.addressModeU = sampler.addressModeV = sampler.addressModeW =
+        VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    check(vkCreateSampler(device_, &sampler, nullptr, &sampler_),
+          "create plane sampler");
+    VkDescriptorSetLayoutBinding bindings[3]{};
+    for (uint32_t i = 0; i < 3; ++i) {
+      bindings[i].binding = i;
+      bindings[i].descriptorCount = 1;
+      bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+      bindings[i].descriptorType =
+          i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    }
+    VkDescriptorSetLayoutCreateInfo layout{
+        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    layout.bindingCount = 3;
+    layout.pBindings = bindings;
+    check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &set_layout_),
+          "create descriptor layout");
+    VkPushConstantRange matrix{VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                               8 * sizeof(int32_t)};
+    VkPipelineLayoutCreateInfo pipeline_layout{
+        VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pipeline_layout.setLayoutCount = 1;
+    pipeline_layout.pSetLayouts = &set_layout_;
+    pipeline_layout.pushConstantRangeCount = 1;
+    pipeline_layout.pPushConstantRanges = &matrix;
+    check(vkCreatePipelineLayout(device_, &pipeline_layout, nullptr, &layout_),
+          "create pipeline layout");
+    VkShaderModuleCreateInfo module{
+        VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    module.codeSize = sizeof(shader);
+    module.pCode = shader;
+    VkShaderModule shader_module{};
+    check(vkCreateShaderModule(device_, &module, nullptr, &shader_module),
+          "create colour shader");
+    VkComputePipelineCreateInfo pipeline{
+        VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    pipeline.layout = layout_;
+    pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    pipeline.stage.module = shader_module;
+    pipeline.stage.pName = "main";
+    auto result = vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1,
+                                           &pipeline, nullptr, &pipeline_);
+    vkDestroyShaderModule(device_, shader_module, nullptr);
+    check(result, "create colour pipeline");
+    VkCommandPoolCreateInfo commands{
+        VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    commands.queueFamilyIndex = family_;
+    commands.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    check(vkCreateCommandPool(device_, &commands, nullptr, &commands_),
+          "create command pool");
+    uint32_t capacity = static_cast<uint32_t>(slots_.size());
+    VkDescriptorPoolSize sizes[] = {
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, capacity * 2},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, capacity}};
+    VkDescriptorPoolCreateInfo descriptors{
+        VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    descriptors.maxSets = capacity;
+    descriptors.poolSizeCount = 2;
+    descriptors.pPoolSizes = sizes;
+    check(vkCreateDescriptorPool(device_, &descriptors, nullptr, &descriptors_),
+          "create descriptor pool");
+    for (auto& slot : slots_) {
+      VkCommandBufferAllocateInfo alloc{
+          VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+      alloc.commandPool = commands_;
+      alloc.commandBufferCount = 1;
+      check(vkAllocateCommandBuffers(device_, &alloc, &slot.command),
+            "allocate colour command");
+      VkDescriptorSetAllocateInfo set{
+          VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+      set.descriptorPool = descriptors_;
+      set.descriptorSetCount = 1;
+      set.pSetLayouts = &set_layout_;
+      check(vkAllocateDescriptorSets(device_, &set, &slot.set),
+            "allocate colour descriptor");
+      VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+      check(vkCreateFence(device_, &fence, nullptr, &slot.fence),
+            "allocate colour fence");
+    }
+  }
+  ~Converter() {
+    if (device_) {
+      for (auto& slot : slots_) {
+        if (slot.submitted)
+          vkWaitForFences(device_, 1, &slot.fence, VK_TRUE, UINT64_MAX);
+        Clear(slot);
+        vkDestroyFence(device_, slot.fence, nullptr);
+      }
+      vkDestroyCommandPool(device_, commands_, nullptr);
+      vkDestroyDescriptorPool(device_, descriptors_, nullptr);
+      vkDestroyPipeline(device_, pipeline_, nullptr);
+      vkDestroyPipelineLayout(device_, layout_, nullptr);
+      vkDestroyDescriptorSetLayout(device_, set_layout_, nullptr);
+      vkDestroySampler(device_, sampler_, nullptr);
+    }
+    av_buffer_unref(&output_pool_);
+    av_buffer_unref(&device_ref_);
+  }
+
+  void Convert(AVFrame* input, AVFrame* output, const int32_t* matrix) {
+    auto* source = pool(input);
+    if (source->device_ctx != ff_device_ ||
+        source->sw_format != AV_PIX_FMT_NV12)
+      throw std::runtime_error(
+          "expected an NV12 image on the converter device");
+    if (input->crop_left || input->crop_top || input->crop_right ||
+        input->crop_bottom)
+      throw std::runtime_error("Vulkan input needs cropping");
+    AllocateOutput(input->width, input->height, output);
+    if (av_frame_copy_props(output, input) < 0) throw std::bad_alloc();
+    output->color_range = AVCOL_RANGE_JPEG;
+    output->colorspace = AVCOL_SPC_RGB;
+    output->chroma_location = AVCHROMA_LOC_UNSPECIFIED;
+    auto& slot = slots_[next_];
+    if (slot.submitted)
+      check(vkWaitForFences(device_, 1, &slot.fence, VK_TRUE, UINT64_MAX),
+            "wait for reusable colour resources");
+    Clear(slot);
+    slot.input = av_frame_clone(input);
+    slot.output = av_frame_clone(output);
+    if (!slot.input || !slot.output) throw std::bad_alloc();
+    const bool separate = image(input)->img[1] != VK_NULL_HANDLE;
+    slot.views[0] = View(
+        image(input)->img[0], VK_FORMAT_R8_UNORM,
+        separate ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_0_BIT);
+    slot.views[1] = View(
+        image(input)->img[separate ? 1 : 0], VK_FORMAT_R8G8_UNORM,
+        separate ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_1_BIT);
+    slot.views[2] = View(image(output)->img[0], VK_FORMAT_R8G8B8A8_UNORM,
+                         VK_IMAGE_ASPECT_COLOR_BIT);
+    VkDescriptorImageInfo infos[3]{};
+    VkWriteDescriptorSet writes[3]{};
+    for (uint32_t i = 0; i < 3; ++i) {
+      infos[i] = {i < 2 ? sampler_ : VK_NULL_HANDLE, slot.views[i],
+                  VK_IMAGE_LAYOUT_GENERAL};
+      writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+      writes[i].dstSet = slot.set;
+      writes[i].dstBinding = i;
+      writes[i].descriptorCount = 1;
+      writes[i].descriptorType = i < 2
+                                     ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                     : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+      writes[i].pImageInfo = &infos[i];
+    }
+    vkUpdateDescriptorSets(device_, 3, writes, 0, nullptr);
+    check(vkResetCommandBuffer(slot.command, 0), "reset colour command");
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    check(vkBeginCommandBuffer(slot.command, &begin), "begin colour command");
+    FrameLock read(input);
+    FrameLock write(output);
+    // Both frames are retained until the submission completes. While locked,
+    // take the current layouts/semaphore values and publish the next values.
+    const unsigned planes = separate ? 2 : 1;
+    const unsigned count = planes + 1;
+    VkSemaphore semaphores[3]{};
+    uint64_t wait_values[3]{}, signal_values[3]{};
+    VkPipelineStageFlags stages[3]{};
+    VkImageMemoryBarrier barriers[3]{};
+    for (unsigned i = 0; i < count; ++i) {
+      auto* frame = i < planes ? read.surface : write.surface;
+      auto k = i < planes ? i : 0;
+      if (frame->queue_family[k] != VK_QUEUE_FAMILY_IGNORED &&
+          frame->queue_family[k] != family_)
+        throw std::runtime_error(
+            "exclusive image belongs to a different queue family");
+      semaphores[i] = frame->sem[k];
+      wait_values[i] = frame->sem_value[k];
+      signal_values[i] = wait_values[i] + 1;
+      stages[i] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+      auto& barrier = barriers[i];
+      barrier = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+      // The timeline wait makes producer writes available across queues.
+      barrier.dstAccessMask =
+          i < planes ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_SHADER_WRITE_BIT;
+      barrier.oldLayout = frame->layout[k];
+      barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+      barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex =
+          VK_QUEUE_FAMILY_IGNORED;
+      barrier.image = frame->img[k];
+      barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    }
+    vkCmdPipelineBarrier(slot.command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0,
+                         nullptr, count, barriers);
+    vkCmdBindPipeline(slot.command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
+    vkCmdBindDescriptorSets(slot.command, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            layout_, 0, 1, &slot.set, 0, nullptr);
+    vkCmdPushConstants(slot.command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                       8 * sizeof(int32_t), matrix);
+    vkCmdDispatch(slot.command, (input->width + 15) / 16,
+                  (input->height + 15) / 16, 1);
+    // A reference picture may go straight back into the decoder's DPB.
+    // Restore its layout and release the output writes before signaling.
+    for (unsigned i = 0; i < count; ++i) {
+      auto& barrier = barriers[i];
+      barrier.srcAccessMask = barrier.dstAccessMask;
+      barrier.dstAccessMask = 0;
+      barrier.newLayout = i < planes ? read.surface->layout[i]
+                                     : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      barrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+    }
+    vkCmdPipelineBarrier(slot.command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0,
+                         nullptr, count, barriers);
+    check(vkEndCommandBuffer(slot.command), "end colour command");
+    VkTimelineSemaphoreSubmitInfo timeline{
+        VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+    timeline.waitSemaphoreValueCount = timeline.signalSemaphoreValueCount =
+        count;
+    timeline.pWaitSemaphoreValues = wait_values;
+    timeline.pSignalSemaphoreValues = signal_values;
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.pNext = &timeline;
+    submit.waitSemaphoreCount = submit.signalSemaphoreCount = count;
+    submit.pWaitSemaphores = submit.pSignalSemaphores = semaphores;
+    submit.pWaitDstStageMask = stages;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &slot.command;
+    check(vkResetFences(device_, 1, &slot.fence), "reset colour fence");
+#if FF_API_VULKAN_SYNC_QUEUES
+    hw_->lock_queue(ff_device_, family_, 0);
+#endif
+    auto result = vkQueueSubmit(queue_, 1, &submit, slot.fence);
+#if FF_API_VULKAN_SYNC_QUEUES
+    hw_->unlock_queue(ff_device_, family_, 0);
+#endif
+    check(result, "submit colour command");
+    slot.submitted = true;
+    for (unsigned i = 0; i < count; ++i) {
+      auto* frame = i < planes ? read.surface : write.surface;
+      auto k = i < planes ? i : 0;
+      frame->layout[k] = barriers[i].newLayout;
+      // Future users may run on transfer-only queues. The timeline signal
+      // and the release above make the completed access available there.
+      frame->access[k] = static_cast<VkAccessFlagBits>(0);
+      frame->sem_value[k] = signal_values[i];
+    }
+    next_ = (next_ + 1) % slots_.size();
+  }
+
+ private:
+  void Clear(Slot& slot) {
+    for (auto& view : slot.views) {
+      vkDestroyImageView(device_, view, nullptr);
+      view = VK_NULL_HANDLE;
+    }
+    av_frame_free(&slot.input);
+    av_frame_free(&slot.output);
+    slot.submitted = false;
+  }
+  void AllocateOutput(int width, int height, AVFrame* output) {
+    if (!output_pool_ || width_ != width || height_ != height) {
+      auto* ref = av_hwframe_ctx_alloc(device_ref_);
+      if (!ref) throw std::bad_alloc();
+      auto* frames = reinterpret_cast<AVHWFramesContext*>(ref->data);
+      frames->format = AV_PIX_FMT_VULKAN;
+      frames->sw_format = AV_PIX_FMT_RGBA;
+      frames->width = width;
+      frames->height = height;
+      auto* props = static_cast<AVVulkanFramesContext*>(frames->hwctx);
+      props->usage = static_cast<VkImageUsageFlagBits>(
+          VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+          VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+      if (av_hwframe_ctx_init(ref) < 0) {
+        av_buffer_unref(&ref);
+        throw std::runtime_error("initialize Vulkan RGBA image pool");
+      }
+      av_buffer_unref(&output_pool_);
+      output_pool_ = ref;
+      width_ = width;
+      height_ = height;
+    }
+    if (av_hwframe_get_buffer(output_pool_, output, 0) < 0)
+      throw std::runtime_error("allocate Vulkan RGBA image");
+  }
+  VkImageView View(VkImage image, VkFormat format, VkImageAspectFlags aspect) {
+    VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    info.image = image;
+    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    info.format = format;
+    info.subresourceRange = {aspect, 0, 1, 0, 1};
+    VkImageViewUsageCreateInfo usage{
+        VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO};
+    usage.usage = format == VK_FORMAT_R8G8B8A8_UNORM
+                      ? VK_IMAGE_USAGE_STORAGE_BIT
+                      : VK_IMAGE_USAGE_SAMPLED_BIT;
+    info.pNext = &usage;
+    VkImageView view{};
+    check(vkCreateImageView(device_, &info, nullptr, &view),
+          "create video plane view");
+    return view;
+  }
+  AVBufferRef* device_ref_{};
+  AVBufferRef* output_pool_{};
+  AVHWDeviceContext* ff_device_{};
+  AVVulkanDeviceContext* hw_{};
+  VkDevice device_{};
+  VkQueue queue_{};
+  uint32_t family_{UINT32_MAX};
+  VkSampler sampler_{};
+  VkDescriptorSetLayout set_layout_{};
+  VkPipelineLayout layout_{};
+  VkPipeline pipeline_{};
+  VkCommandPool commands_{};
+  VkDescriptorPool descriptors_{};
+  std::array<Slot, 3> slots_{};
+  size_t next_{};
+  int width_{}, height_{};
+};
+}  // namespace
+
+extern "C" void* lumit_vk_colour_create(AVBufferRef* device, char* error,
+                                        size_t capacity) {
+  try {
+    auto converter = std::make_unique<Converter>();
+    converter->Init(device);
+    return converter.release();
+  } catch (const std::exception& e) {
+    std::snprintf(error, capacity, "%s", e.what());
+    return nullptr;
+  }
+}
+extern "C" int lumit_vk_colour_frame(void* converter, AVFrame* input,
+                                     AVFrame* output, const int32_t* matrix,
+                                     char* error, size_t capacity) {
+  try {
+    static_cast<Converter*>(converter)->Convert(input, output, matrix);
+    return 0;
+  } catch (const std::exception& e) {
+    std::snprintf(error, capacity, "%s", e.what());
+    return -1;
+  }
+}
+extern "C" void lumit_vk_colour_drop(void* converter) {
+  delete static_cast<Converter*>(converter);
+}
+
+// Reserve the timeline value that returns an immutable sampled image to its
+// pool. Concurrent pool users wait for that value even if they hold a clone.
+extern "C" int lumit_vk_sample_acquire(AVFrame* frame, VkDevice consumer,
+                                       uint32_t family, VkImage* texture,
+                                       VkSemaphore* timeline, uint64_t* ready) {
+  if (!frame || frame->format != AV_PIX_FMT_VULKAN || !frame->hw_frames_ctx ||
+      !frame->data[0])
+    return AVERROR(EINVAL);
+  auto* context = pool(frame);
+  auto* hw = static_cast<AVVulkanDeviceContext*>(context->device_ctx->hwctx);
+  if (hw->act_dev != consumer || context->sw_format != AV_PIX_FMT_RGBA)
+    return AVERROR(EINVAL);
+  FrameLock lock(frame);
+  auto* surface = lock.surface;
+  if (surface->img[1] ||
+      surface->layout[0] != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ||
+      (surface->queue_family[0] != VK_QUEUE_FAMILY_IGNORED &&
+       surface->queue_family[0] != family))
+    return AVERROR(EINVAL);
+  *texture = surface->img[0];
+  *timeline = surface->sem[0];
+  *ready = surface->sem_value[0]++;
+  return 0;
+}
+
+extern "C" void lumit_vk_sample_release(AVFrame* frame, VkSemaphore timeline,
+                                        uint64_t ready) {
+  auto* device =
+      static_cast<AVVulkanDeviceContext*>(pool(frame)->device_ctx->hwctx);
+  VkSemaphoreWaitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
+  wait.semaphoreCount = 1;
+  wait.pSemaphores = &timeline;
+  wait.pValues = &ready;
+  // The consumer may have dropped the image before ever submitting it.
+  if (vkWaitSemaphores(device->act_dev, &wait, UINT64_MAX) == VK_SUCCESS) {
+    VkSemaphoreSignalInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO};
+    signal.semaphore = timeline;
+    signal.value = ready + 1;
+    vkSignalSemaphore(device->act_dev, &signal);
+  }
+}

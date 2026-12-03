@@ -1,0 +1,89 @@
+#include <memory>
+#include <vector>
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext_vulkan.h>
+}
+
+namespace {
+struct DeviceLease {
+  void* owner;
+  void (*release)(void*);
+  std::vector<const char*> instance_extensions, device_extensions;
+  VkPhysicalDeviceTimelineSemaphoreFeatures timeline{
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES};
+  VkPhysicalDeviceSynchronization2Features sync{
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
+  VkPhysicalDeviceSamplerYcbcrConversionFeatures sampling{
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES};
+  DeviceLease(void* p, void (*f)(void*)) : owner(p), release(f) {}
+  ~DeviceLease() { release(owner); }
+};
+}  // namespace
+
+// The caller holds a reference to the wgpu device. FFmpeg never creates or
+// destroys these Vulkan handles. Its queue index zero is reserved for media.
+extern "C" int lumit_vk_attach_device(
+    AVBufferRef* ref, VkInstance instance, VkPhysicalDevice physical,
+    VkDevice device, const VkPhysicalDeviceFeatures* core,
+    const char* const* instance_ext, size_t instance_count,
+    const char* const* device_ext, size_t device_count, uint32_t graphics,
+    uint32_t decode, uint32_t operations, void* owner, void (*release)(void*)) {
+  auto* ctx = reinterpret_cast<AVHWDeviceContext*>(ref->data);
+  auto* hw = static_cast<AVVulkanDeviceContext*>(ctx->hwctx);
+  DeviceLease* lease = new (std::nothrow) DeviceLease(owner, release);
+  if (!lease) {
+    release(owner);
+    return AVERROR(ENOMEM);
+  }
+  ctx->user_opaque = lease;
+  ctx->free = [](AVHWDeviceContext* ctx) {
+    delete static_cast<DeviceLease*>(ctx->user_opaque);
+  };
+  try {
+    lease->instance_extensions.assign(instance_ext,
+                                      instance_ext + instance_count);
+    lease->device_extensions.assign(device_ext, device_ext + device_count);
+  } catch (const std::bad_alloc&) {
+    return AVERROR(ENOMEM);
+  }
+  hw->inst = instance;
+  hw->phys_dev = physical;
+  hw->act_dev = device;
+  hw->get_proc_addr = vkGetInstanceProcAddr;
+  hw->enabled_inst_extensions = lease->instance_extensions.data();
+  hw->nb_enabled_inst_extensions = static_cast<int>(instance_count);
+  hw->enabled_dev_extensions = lease->device_extensions.data();
+  hw->nb_enabled_dev_extensions = static_cast<int>(device_count);
+  hw->device_features = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+  hw->device_features.features = *core;
+  hw->device_features.pNext = &lease->timeline;
+  lease->timeline.timelineSemaphore = VK_TRUE;
+  lease->timeline.pNext = &lease->sync;
+  lease->sync.synchronization2 = VK_TRUE;
+  lease->sync.pNext = &lease->sampling;
+  lease->sampling.samplerYcbcrConversion = VK_TRUE;
+  hw->nb_qf = graphics == decode ? 1 : 2;
+  auto& process = hw->qf[0];
+  process.idx = static_cast<int>(graphics);
+  process.num = 1;
+  const auto process_flags =
+      VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_COMPUTE_BIT;
+  process.flags = static_cast<VkQueueFlagBits>(process_flags);
+  auto& video = hw->qf[hw->nb_qf - 1];
+  video.idx = static_cast<int>(decode);
+  video.num = 1;
+  video.flags =
+      static_cast<VkQueueFlagBits>(video.flags | VK_QUEUE_VIDEO_DECODE_BIT_KHR);
+  video.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(operations);
+#if FF_API_VULKAN_FIXED_QUEUES
+  hw->queue_family_index = hw->queue_family_comp_index =
+      hw->queue_family_tx_index = graphics;
+  hw->nb_graphics_queues = hw->nb_comp_queues = hw->nb_tx_queues = 1;
+  hw->queue_family_decode_index = decode;
+  hw->nb_decode_queues = 1;
+  hw->queue_family_encode_index = -1;
+  hw->nb_encode_queues = 0;
+#endif
+  return av_hwdevice_ctx_init(ref);
+}

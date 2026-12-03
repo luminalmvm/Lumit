@@ -508,6 +508,12 @@ struct Matrix {
     bu: i32,
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub(super) fn nv12_shader_matrix(matrix: i32, full_range: bool) -> [i32; 8] {
+    let m = Matrix::new(matrix, full_range, 1);
+    [m.grey, m.ky, m.oy, m.rv, m.gu, m.gv, m.bu, 255]
+}
+
 impl Matrix {
     fn new(matrix: i32, full: bool, steps: i32) -> Self {
         // SAFETY: `sws_getCoefficients` returns a pointer to one of
