@@ -1382,6 +1382,7 @@ impl crate::Device for super::Device {
 
         Ok(super::CommandEncoder {
             external_waits: Vec::new(),
+            external_signals: Vec::new(),
             raw,
             device: Arc::clone(&self.shared),
             active: vk::CommandBuffer::null(),

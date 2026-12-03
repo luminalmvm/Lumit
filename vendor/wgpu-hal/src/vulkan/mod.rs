@@ -909,6 +909,7 @@ impl Temp {
 pub struct CommandEncoder {
     raw: vk::CommandPool,
     external_waits: Vec<(vk::Semaphore, u64)>,
+    external_signals: Vec<(vk::Semaphore, u64)>,
     device: Arc<DeviceShared>,
 
     /// The current command buffer, if `self` is in the ["recording"]
@@ -969,6 +970,16 @@ impl Drop for CommandEncoder {
 }
 
 impl CommandEncoder {
+    /// Publish this command buffer's writes to a consumer on a separate Vulkan queue.
+    ///
+    /// # Safety
+    /// The caller must exclusively allocate increasing values on a timeline
+    /// semaphore owned by this device, keep it alive through submission
+    /// completion and enable timeline semaphore support on the device.
+    pub unsafe fn signal_external(&mut self, semaphore: vk::Semaphore, value: u64) {
+        self.external_signals.push((semaphore, value));
+    }
+
     /// # Safety
     ///
     /// - The command buffer handle must not be manually destroyed
@@ -989,6 +1000,7 @@ impl fmt::Debug for CommandEncoder {
 pub struct CommandBuffer {
     raw: vk::CommandBuffer,
     external_waits: Vec<(vk::Semaphore, u64)>,
+    external_signals: Vec<(vk::Semaphore, u64)>,
 }
 
 impl crate::DynCommandBuffer for CommandBuffer {}
@@ -1290,6 +1302,14 @@ impl crate::Queue for Queue {
                 wait_semaphores.push(semaphore);
                 wait_stage_masks.push(vk::PipelineStageFlags::ALL_COMMANDS);
                 wait_values.push(value);
+            }
+        }
+        for &(semaphore, value) in command_buffers.iter().flat_map(|cmd| &cmd.external_signals) {
+            if let Some(i) = signal_semaphores.iter().position(|&s| s == semaphore) {
+                signal_values[i] = value.max(signal_values[i]);
+            } else {
+                signal_semaphores.push(semaphore);
+                signal_values.push(value);
             }
         }
         let mut vk_info = vk::SubmitInfo::default().command_buffers(&vk_cmd_buffers);

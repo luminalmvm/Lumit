@@ -104,11 +104,13 @@ impl crate::CommandEncoder for super::CommandEncoder {
         Ok(super::CommandBuffer {
             raw,
             external_waits: core::mem::take(&mut self.external_waits),
+            external_signals: core::mem::take(&mut self.external_signals),
         })
     }
 
     unsafe fn discard_encoding(&mut self) {
         self.external_waits.clear();
+        self.external_signals.clear();
         // Safe use requires this is not called in the "closed" state, so the buffer
         // shouldn't be null. Assert this to make sure we're not pushing null
         // buffers to the discard pile.
