@@ -1,0 +1,54 @@
+use lumit_gpu::desktop_device::{DesktopDevice, DesktopDeviceInfo};
+
+/// Owns the logical device for the lifetime of the native Flutter shell.
+/// The C caller borrows info until it gives the lease back.
+#[no_mangle]
+pub unsafe extern "C" fn lumit_vulkan_open_desktop(
+    out: *mut *const DesktopDeviceInfo,
+) -> *mut DesktopDevice {
+    if out.is_null() {
+        return std::ptr::null_mut();
+    }
+    let Ok(device) = DesktopDevice::open() else {
+        return std::ptr::null_mut();
+    };
+    let owned = Box::new(device);
+    unsafe { out.write(&owned.info) };
+    Box::into_raw(owned)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn lumit_vulkan_close_desktop(device: *mut DesktopDevice) {
+    if !device.is_null() {
+        unsafe { drop(Box::from_raw(device)) };
+    }
+}
+
+use lumit_render::vulkan_viewer::{acquire, DesktopImageInfo, DesktopImageLease};
+
+#[no_mangle]
+pub unsafe extern "C" fn lumit_vulkan_acquire_frame(
+    token: u64,
+    out: *mut *const DesktopImageInfo,
+) -> *mut DesktopImageLease {
+    if out.is_null() {
+        return std::ptr::null_mut();
+    }
+    let Some(frame) = acquire(token) else {
+        return std::ptr::null_mut();
+    };
+    let owned = Box::new(frame);
+    unsafe { out.write(&owned.info) };
+    Box::into_raw(owned)
+}
+#[no_mangle]
+pub unsafe extern "C" fn lumit_vulkan_release_frame(frame: *mut DesktopImageLease) {
+    if !frame.is_null() {
+        unsafe { drop(Box::from_raw(frame)) };
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn lumit_vulkan_frame_reads(token: u64) -> u64 {
+    lumit_render::vulkan_viewer::frame_reads(token)
+}

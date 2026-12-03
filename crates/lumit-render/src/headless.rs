@@ -156,6 +156,8 @@ pub struct HeadlessRenderer {
     pool: DecodePool,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     video_sources: crate::vulkan_sources::VideoSources,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    vulkan_viewers: HashMap<u32, crate::vulkan_viewer::Viewer>,
     /// The last interactive frame's decoded per-layer pixels, kept with the
     /// plan that produced them — what makes a live value drag cost no decoding
     /// at all. Replaced whenever a render genuinely needs different pixels.
@@ -773,6 +775,8 @@ impl HeadlessRenderer {
             pool,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             video_sources: Default::default(),
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            vulkan_viewers: HashMap::new(),
             retained: None,
             frame_textures: {
                 let mut lru = lumit_cache::ByteLru::new(DEFAULT_VRAM_CACHE_BYTES);
@@ -2623,11 +2627,38 @@ impl HeadlessRenderer {
         self.present_prepared(&prepared, view)
     }
 
+    #[cfg(all(feature = "desktop-vulkan", windows, feature = "shared-texture"))]
+    pub fn present_prepared(
+        &mut self,
+        prepared: &PreparedFrame,
+        view: u32,
+    ) -> Result<SharedFrameInfo, String> {
+        let token = self.publish_vulkan(prepared, view)?;
+        let (width, height) = prepared.size();
+        Ok(SharedFrameInfo {
+            handle: token,
+            width,
+            height,
+            format: "Vulkan",
+        })
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub fn publish_vulkan(&mut self, prepared: &PreparedFrame, view: u32) -> Result<u64, String> {
+        let viewer = match self.vulkan_viewers.entry(view) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(crate::vulkan_viewer::Viewer::new(&self.gpu)?)
+            }
+        };
+        viewer.publish(&self.gpu, &prepared.texture)
+    }
+
     /// Show an already-rendered frame: copy it into the Windows shared texture
     /// and report the handle — the present half of [`Self::render_to_shared`].
     /// Cheap next to a render (one GPU-to-GPU copy), which is what lets the
     /// scheduler pace presents against the clock while renders run ahead.
-    #[cfg(all(windows, feature = "shared-texture"))]
+    #[cfg(all(windows, feature = "shared-texture", not(feature = "desktop-vulkan")))]
     pub fn present_prepared(
         &mut self,
         prepared: &PreparedFrame,
@@ -2924,6 +2955,8 @@ impl HeadlessRenderer {
         allow(unused_variables)
     )]
     pub fn drop_view_targets(&mut self, view: u32) {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        self.vulkan_viewers.remove(&view);
         #[cfg(all(windows, feature = "shared-texture"))]
         self.shared.retain(|(v, _)| *v != view);
         #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]

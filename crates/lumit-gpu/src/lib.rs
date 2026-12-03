@@ -1329,6 +1329,12 @@ impl GpuContext {
     }
 
     pub fn headless() -> Result<Self, GpuError> {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if let Some(ctx) = desktop_device::existing() { return Ok(ctx); }
+        Self::headless_unshared()
+    }
+
+    fn headless_unshared() -> Result<Self, GpuError> {
         // The backend is pinned on all three platforms, in every build. Two
         // reasons: the zero-copy Viewer hand-off reaches through wgpu to a
         // *specific* backend's device, and with the CPU read-back transport
@@ -3594,6 +3600,8 @@ pub mod composite;
 pub mod device;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub mod desktop_vulkan;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod desktop_device;
 pub mod drm;
 pub mod frame_budget;
 pub mod fx;

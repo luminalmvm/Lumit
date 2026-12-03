@@ -141,6 +141,9 @@ mod web_kept;
 mod web_media;
 
 pub mod api;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[allow(unsafe_code)]
+mod desktop_vulkan;
 
 use lumit_core::edits;
 use serde_json::json;
