@@ -1955,7 +1955,7 @@
   "flutter_ui/lib/shell/export_rows.dart": 2,
   "flutter_ui/lib/shell/expression_dialog_frb.dart": 17,
   "flutter_ui/lib/shell/extension_install_frb.dart": 6,
-  "flutter_ui/lib/shell/first_run_frb.dart": 41,
+  "flutter_ui/lib/shell/first_run_frb.dart": 39,
   "flutter_ui/lib/shell/flowchart_frb.dart": 14,
   "flutter_ui/lib/shell/fx_console_context.dart": 37,
   "flutter_ui/lib/shell/fx_console_frb.dart": 141,

@@ -180,7 +180,6 @@ class _FirstRunState extends State<_FirstRun> {
                             id: 'first-run-keys',
                             options: BridgeKeymapPreset.values,
                             value: _keys,
-                            recommended: BridgeKeymapPreset.lumit,
                             label: (keys) => switch (keys) {
                               BridgeKeymapPreset.lumit => l10n.firstRunLumit,
                               BridgeKeymapPreset.afterEffects =>
@@ -198,7 +197,6 @@ class _FirstRunState extends State<_FirstRun> {
                             id: 'first-run-style',
                             options: ThemeShape.values,
                             value: workspace.themeShape,
-                            recommended: ThemeShape.studio,
                             label: (shape) => switch (shape) {
                               ThemeShape.studio => l10n.shapeStudio,
                               ThemeShape.lantern => l10n.shapeLantern,
@@ -650,14 +648,11 @@ class _WorkspacePainter extends CustomPainter {
       old.preset != preset || old.theme != theme || old.corner != corner;
 }
 
-/// A short set of choices side by side, the one in force lit. The
-/// [recommended] one says so after its name, in the label's own colour but
-/// quieter, so it reads in every state the button can be in.
+/// A short set of choices side by side, the one in force lit.
 class _Chips<T extends Enum> extends StatelessWidget {
   final String id;
   final List<T> options;
   final T value;
-  final T? recommended;
   final String Function(T) label;
   final ValueChanged<T> onChanged;
 
@@ -665,7 +660,6 @@ class _Chips<T extends Enum> extends StatelessWidget {
     required this.id,
     required this.options,
     required this.value,
-    this.recommended,
     required this.label,
     required this.onChanged,
   });
@@ -682,13 +676,8 @@ class _Chips<T extends Enum> extends StatelessWidget {
             active: option == value,
             focusable: true,
             onTap: () => onChanged(option),
-            child: Text.rich(
-              TextSpan(text: label(option), children: [
-                if (option == recommended)
-                  TextSpan(
-                      text: '  ${l10n.firstRunRecommended}',
-                      style: TextStyle(color: t.textMuted)),
-              ]),
+            child: Text(
+              label(option),
               style: option == value ? t.kickerOn : t.kicker,
             ),
           ),
