@@ -109,7 +109,7 @@ impl Drop for SampledImage {
     }
 }
 
-/// A persistent colour pipeline for NV12 and P010 Vulkan images from one device.
+/// A persistent colour pipeline for planar and semiplanar YUV Vulkan images from one device.
 /// The returned RGBA frame carries its producer's timeline semaphore. Other
 /// layouts must go through a consumer that understands that format.
 #[derive(Default)]
@@ -153,15 +153,15 @@ impl VulkanColour {
         #[allow(unsafe_code)]
         unsafe {
             let pool = (*input.hw_frames_ctx).data.cast::<ffi::AVHWFramesContext>();
-            let depth = match (*pool).sw_format {
-                ffi::AV_PIX_FMT_NV12 => 8,
-                ffi::AV_PIX_FMT_P010LE => 10,
-                _ => {
-                    return Err(MediaError::Ffmpeg(
-                        "unsupported Vulkan video pixel format".into(),
-                    ))
-                }
-            };
+            let descriptor = ffi::av_pix_fmt_desc_get((*pool).sw_format)
+                .as_ref()
+                .ok_or_else(|| MediaError::Ffmpeg("unknown Vulkan video pixel format".into()))?;
+            let depth = descriptor.comp[0].depth as u32;
+            if !(8..=16).contains(&depth) {
+                return Err(MediaError::Ffmpeg(
+                    "unsupported Vulkan component depth".into(),
+                ));
+            }
             let matrix = crate::decode::scaler::vulkan_shader_matrix(
                 crate::probe::yuv_matrix(input.colorspace, input.height),
                 input.color_range == ffi::AVCOL_RANGE_JPEG,

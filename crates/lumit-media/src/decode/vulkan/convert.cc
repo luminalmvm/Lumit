@@ -2,6 +2,7 @@
 // intentionally not part of FFmpeg's ABI, so do not replicate it in Rust.
 extern "C" {
 #include <libavutil/frame.h>
+#include <libavutil/pixdesc.h>
 #include <libavutil/hwcontext_vulkan.h>
 }
 #include <array>
@@ -42,7 +43,7 @@ struct Slot {
   VkCommandBuffer command{};
   VkDescriptorSet set{};
   VkFence fence{};
-  std::array<VkImageView, 3> views{};
+  std::array<VkImageView, 5> views{};
   AVFrame* input{};
   AVFrame* output{};
   bool submitted{};
@@ -78,23 +79,23 @@ class Converter {
         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     check(vkCreateSampler(device_, &sampler, nullptr, &sampler_),
           "create plane sampler");
-    VkDescriptorSetLayoutBinding bindings[3]{};
-    for (uint32_t i = 0; i < 3; ++i) {
+    VkDescriptorSetLayoutBinding bindings[5]{};
+    for (uint32_t i = 0; i < 5; ++i) {
       bindings[i].binding = i;
       bindings[i].descriptorCount = 1;
       bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
       bindings[i].descriptorType =
-          i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+          i != 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                 : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     }
     VkDescriptorSetLayoutCreateInfo layout{
         VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    layout.bindingCount = 3;
+    layout.bindingCount = 5;
     layout.pBindings = bindings;
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &set_layout_),
           "create descriptor layout");
     VkPushConstantRange matrix{VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                               12 * sizeof(int32_t)};
+                               16 * sizeof(int32_t)};
     VkPipelineLayoutCreateInfo pipeline_layout{
         VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pipeline_layout.setLayoutCount = 1;
@@ -129,7 +130,7 @@ class Converter {
           "create command pool");
     uint32_t capacity = static_cast<uint32_t>(slots_.size());
     VkDescriptorPoolSize sizes[] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, capacity * 2},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, capacity * 4},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, capacity}};
     VkDescriptorPoolCreateInfo descriptors{
         VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -179,11 +180,27 @@ class Converter {
   void Convert(AVFrame* input, AVFrame* output, const int32_t* matrix,
                int width, int height) {
     auto* source = pool(input);
-    if (source->device_ctx != ff_device_ ||
-        (source->sw_format != AV_PIX_FMT_NV12 &&
-         source->sw_format != AV_PIX_FMT_P010LE))
-      throw std::runtime_error(
-          "expected an NV12 or P010 image on the converter device");
+    const auto* fmt = av_pix_fmt_desc_get(source->sw_format);
+    if (!fmt || source->device_ctx != ff_device_)
+      throw std::runtime_error("Vulkan image belongs to a different device");
+    const bool packed_rgb = source->sw_format == AV_PIX_FMT_X2BGR10LE ||
+                            source->sw_format == AV_PIX_FMT_X2RGB10LE;
+    const bool gbr = (fmt->flags & AV_PIX_FMT_FLAG_RGB) && fmt->nb_components >= 3 &&
+                     fmt->comp[0].plane == 2 && fmt->comp[1].plane == 0 &&
+                     fmt->comp[2].plane == 1;
+    const bool yuv = !(fmt->flags & AV_PIX_FMT_FLAG_RGB) && fmt->nb_components >= 3 &&
+                     fmt->comp[0].plane == 0 && fmt->comp[1].plane == 1 &&
+                     fmt->comp[1].offset == 0;
+    if (!packed_rgb && (!(fmt->flags & AV_PIX_FMT_FLAG_PLANAR) ||
+        (fmt->flags & AV_PIX_FMT_FLAG_BE) || (!gbr && !yuv)))
+      throw std::runtime_error(std::string("unsupported Vulkan pixel format: ") + fmt->name);
+    const bool planar = gbr || (yuv && fmt->comp[2].plane == 2);
+    const bool alpha = fmt->nb_components == 4;
+    const unsigned plane_count = av_pix_fmt_count_planes(source->sw_format);
+    const bool separate = image(input)->img[1] != VK_NULL_HANDLE;
+    if ((alpha && (!planar || !separate || fmt->comp[3].plane != 3)) ||
+        plane_count < 1 || plane_count > 4)
+      throw std::runtime_error("unsupported Vulkan image layout");
     if (input->crop_left || input->crop_top || input->crop_right ||
         input->crop_bottom)
       throw std::runtime_error("Vulkan input needs cropping");
@@ -200,33 +217,43 @@ class Converter {
     slot.input = av_frame_clone(input);
     slot.output = av_frame_clone(output);
     if (!slot.input || !slot.output) throw std::bad_alloc();
-    const bool separate = image(input)->img[1] != VK_NULL_HANDLE;
-    const bool ten_bit = source->sw_format == AV_PIX_FMT_P010LE;
-    const auto luma = ten_bit ? VK_FORMAT_R16_UINT : VK_FORMAT_R8_UINT;
-    const auto chroma = ten_bit ? VK_FORMAT_R16G16_UINT : VK_FORMAT_R8G8_UINT;
-    slot.views[0] = View(
-        image(input)->img[0], luma,
-        separate ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_0_BIT);
-    slot.views[1] = View(
-        image(input)->img[separate ? 1 : 0], chroma,
-        separate ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_1_BIT);
+    const bool wide = fmt->comp[0].depth > 8;
+    const auto single = wide ? VK_FORMAT_R16_UINT : VK_FORMAT_R8_UINT;
+    const auto pair = wide ? VK_FORMAT_R16G16_UINT : VK_FORMAT_R8G8_UINT;
+    const VkImageAspectFlags aspects[] = {VK_IMAGE_ASPECT_PLANE_0_BIT,
+        VK_IMAGE_ASPECT_PLANE_1_BIT, VK_IMAGE_ASPECT_PLANE_2_BIT};
+    auto plane_view = [&](unsigned plane, VkFormat format) {
+      auto vk_image = image(input)->img[separate ? plane : 0];
+      if (!vk_image) throw std::runtime_error("missing Vulkan plane");
+      return View(vk_image, format, separate ? VK_IMAGE_ASPECT_COLOR_BIT : aspects[plane]);
+    };
+    if (packed_rgb) {
+      auto format = source->sw_format == AV_PIX_FMT_X2BGR10LE
+          ? VK_FORMAT_A2B10G10R10_UINT_PACK32 : VK_FORMAT_A2R10G10B10_UINT_PACK32;
+      slot.views[0] = View(image(input)->img[0], format, VK_IMAGE_ASPECT_COLOR_BIT);
+    } else {
+      slot.views[0] = plane_view(0, single);
+      slot.views[1] = plane_view(1, planar ? single : pair);
+    }
+    if (planar) slot.views[3] = plane_view(2, single);
+    if (alpha) slot.views[4] = plane_view(3, single);
     slot.views[2] = View(image(output)->img[0], VK_FORMAT_R8G8B8A8_UNORM,
                          VK_IMAGE_ASPECT_COLOR_BIT);
-    VkDescriptorImageInfo infos[3]{};
-    VkWriteDescriptorSet writes[3]{};
-    for (uint32_t i = 0; i < 3; ++i) {
-      infos[i] = {i < 2 ? sampler_ : VK_NULL_HANDLE, slot.views[i],
+    VkDescriptorImageInfo infos[5]{};
+    VkWriteDescriptorSet writes[5]{};
+    for (uint32_t i = 0; i < 5; ++i) {
+      infos[i] = {i != 2 ? sampler_ : VK_NULL_HANDLE, slot.views[i] ? slot.views[i] : slot.views[0],
                   VK_IMAGE_LAYOUT_GENERAL};
       writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
       writes[i].dstSet = slot.set;
       writes[i].dstBinding = i;
       writes[i].descriptorCount = 1;
-      writes[i].descriptorType = i < 2
+      writes[i].descriptorType = i != 2
                                      ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                                      : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
       writes[i].pImageInfo = &infos[i];
     }
-    vkUpdateDescriptorSets(device_, 3, writes, 0, nullptr);
+    vkUpdateDescriptorSets(device_, 5, writes, 0, nullptr);
     check(vkResetCommandBuffer(slot.command, 0), "reset colour command");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -235,12 +262,12 @@ class Converter {
     FrameLock write(output);
     // Both frames are retained until the submission completes. While locked,
     // take the current layouts/semaphore values and publish the next values.
-    const unsigned planes = separate ? 2 : 1;
+    const unsigned planes = separate ? plane_count : 1;
     const unsigned count = planes + 1;
-    VkSemaphore semaphores[3]{};
-    uint64_t wait_values[3]{}, signal_values[3]{};
-    VkPipelineStageFlags stages[3]{};
-    VkImageMemoryBarrier barriers[3]{};
+    VkSemaphore semaphores[5]{};
+    uint64_t wait_values[5]{}, signal_values[5]{};
+    VkPipelineStageFlags stages[5]{};
+    VkImageMemoryBarrier barriers[5]{};
     for (unsigned i = 0; i < count; ++i) {
       auto* frame = i < planes ? read.surface : write.surface;
       auto k = i < planes ? i : 0;
@@ -272,10 +299,15 @@ class Converter {
                             layout_, 0, 1, &slot.set, 0, nullptr);
     vkCmdPushConstants(slot.command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                        8 * sizeof(int32_t), matrix);
-    const int32_t extents[] = {input->width, input->height, width, height};
+    const int32_t extents[] = {input->width, input->height, width, height,
+        fmt->log2_chroma_w, fmt->log2_chroma_h,
+        wide ? 12 - fmt->comp[0].depth - fmt->comp[0].shift : 0,
+        (planar ? 1 : 0) | (alpha ? 2 : 0) | (gbr ? 4 : 0) | (packed_rgb ? 8 : 0)};
     vkCmdPushConstants(slot.command, layout_, VK_SHADER_STAGE_COMPUTE_BIT,
                        8 * sizeof(int32_t), sizeof(extents), extents);
-    vkCmdDispatch(slot.command, (width + 15) / 16, (height + 15) / 16, 1);
+    const bool reduce = input->width / width >= 16 && input->height / height >= 16;
+    vkCmdDispatch(slot.command, reduce ? width : (width + 15) / 16,
+                  reduce ? height : (height + 15) / 16, 1);
     // A reference picture may go straight back into the decoder's DPB.
     // Restore its layout and release the output writes before signaling.
     for (unsigned i = 0; i < count; ++i) {

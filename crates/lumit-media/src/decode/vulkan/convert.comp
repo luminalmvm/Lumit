@@ -4,6 +4,9 @@ layout(set = 0, binding = 0) uniform usampler2D luma;
 layout(set = 0, binding = 1) uniform usampler2D chroma;
 layout(set = 0, binding = 2, rgba8) writeonly uniform image2D destination;
 
+layout(set = 0, binding = 3) uniform usampler2D chromaV;
+layout(set = 0, binding = 4) uniform usampler2D alphaPlane;
+
 // The same fixed-point matrix used by the software preview. Sampling at
 // integer positions keeps chroma aligned at cuts and odd-sized frame edges.
 layout(push_constant) uniform Matrix {
@@ -17,29 +20,77 @@ layout(push_constant) uniform Matrix {
     int maximum;
     ivec2 sourceSize;
     ivec2 targetSize;
+    ivec2 subsampling;
+    int shift;
+    int planes;
 } m;
 
-vec3 rgbAt(ivec2 p) {
-    int y = int(texelFetch(luma, p, 0).r);
-    ivec2 uv = ivec2(texelFetch(chroma, p / 2, 0).rg);
-    // P010 holds its ten bits high in a 16-bit word. The CPU matrix uses
-    // twelve-bit samples. Integer views keep the original code values exact.
-    if (m.maximum == 1023) {
-        y >>= 4;
-        uv >>= 4;
+int sampleCode(uint value) {
+    return m.shift < 0 ? int(value) >> -m.shift : int(value) << m.shift;
+}
+vec4 rgbaAt(ivec2 p) {
+    if ((m.planes & 8) != 0) {
+        return vec4(round(vec3(texelFetch(luma, p, 0).rgb) * (255.0 / 1023.0)), 255);
+    }
+    int y = sampleCode(texelFetch(luma, p, 0).r);
+    ivec2 c = p >> m.subsampling;
+    uvec2 raw = texelFetch(chroma, c, 0).rg;
+    if ((m.planes & 1) != 0) raw.y = texelFetch(chromaV, c, 0).r;
+    ivec2 uv = ivec2(sampleCode(raw.x), sampleCode(raw.y));
+    int a = 255;
+    if ((m.planes & 2) != 0) {
+        a = sampleCode(texelFetch(alphaPlane, p, 0).r);
+        if (m.maximum > 255) a = (a * 255 + 2048) >> 12;
+    }
+    if ((m.planes & 4) != 0) {
+        vec3 gbr = vec3(uv.y, y, uv.x);
+        return vec4(m.maximum > 255 ? round(gbr * (255.0 / 4095.0)) : gbr, a);
     }
     uv -= m.grey;
     int base = y * m.ky + m.oy;
     ivec3 rgb = ivec3(base + m.rv * uv.y, base + m.gu * uv.x + m.gv * uv.y,
                       base + m.bu * uv.x) >> 16;
-    return vec3(clamp(rgb, 0, 255));
+    return vec4(clamp(rgb, 0, 255), a);
+}
+
+// At thumbnail sizes one invocation per output texel would walk thousands
+// of input pixels serially. Give each texel its own workgroup and reduce
+// the same area weights in parallel. Every source pixel still contributes.
+shared vec4 sums[256];
+void reduceArea() {
+    ivec2 p = ivec2(gl_WorkGroupID.xy);
+    ivec2 lo = p * m.sourceSize, hi = lo + m.sourceSize;
+    ivec2 first = lo / m.targetSize, last = (hi - 1) / m.targetSize;
+    vec4 sum = vec4(0);
+    for (int y = first.y + int(gl_LocalInvocationID.y); y <= last.y; y += 16) {
+        int dy = min(hi.y, (y + 1) * m.targetSize.y) - max(lo.y, y * m.targetSize.y);
+        for (int x = first.x + int(gl_LocalInvocationID.x); x <= last.x; x += 16) {
+            int dx = min(hi.x, (x + 1) * m.targetSize.x) - max(lo.x, x * m.targetSize.x);
+            sum += rgbaAt(ivec2(x, y)) * (float(dx) * float(dy));
+        }
+    }
+    uint lane = gl_LocalInvocationIndex;
+    sums[lane] = sum;
+    barrier();
+    for (uint stride = 128; stride > 0; stride >>= 1) {
+        if (lane < stride) sums[lane] += sums[lane + stride];
+        barrier();
+    }
+    if (lane == 0) {
+        float area = float(m.sourceSize.x) * float(m.sourceSize.y);
+        imageStore(destination, p, sums[0] / (area * 255.0));
+    }
 }
 
 void main() {
+    if (all(greaterThanEqual(m.sourceSize / m.targetSize, ivec2(16)))) {
+        reduceArea();
+        return;
+    }
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, m.targetSize))) return;
     if (all(equal(m.targetSize, m.sourceSize))) {
-        imageStore(destination, p, vec4(rgbAt(p) / 255.0, 1));
+        imageStore(destination, p, rgbaAt(p) / 255.0);
         return;
     }
     // Measure coverage in integer units of 1/targetSize to keep the last
@@ -48,14 +99,14 @@ void main() {
     ivec2 hi = lo + m.sourceSize;
     ivec2 first = lo / m.targetSize;
     ivec2 last = (hi - 1) / m.targetSize;
-    vec3 sum = vec3(0);
+    vec4 sum = vec4(0);
     for (int y = first.y; y <= last.y; ++y) {
         int dy = min(hi.y, (y + 1) * m.targetSize.y) - max(lo.y, y * m.targetSize.y);
         for (int x = first.x; x <= last.x; ++x) {
             int dx = min(hi.x, (x + 1) * m.targetSize.x) - max(lo.x, x * m.targetSize.x);
-            sum += rgbAt(ivec2(x, y)) * (float(dx) * float(dy));
+            sum += rgbaAt(ivec2(x, y)) * (float(dx) * float(dy));
         }
     }
     float area = float(m.sourceSize.x) * float(m.sourceSize.y);
-    imageStore(destination, p, vec4(sum / (area * 255.0), 1));
+    imageStore(destination, p, sum / (area * 255.0));
 }

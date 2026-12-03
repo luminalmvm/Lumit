@@ -10,10 +10,32 @@ pub struct ThumbnailDecoder {
     reader: VideoDecoder,
     width: u32,
     reduced: bool,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    colour: Option<super::vulkan::VulkanColour>,
 }
 
 impl ThumbnailDecoder {
     pub fn open(src: &MediaSource, index: FrameIndex, width: u32) -> Result<Self, MediaError> {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if super::hardware_decode_enabled() && src.interpret.is_plain() {
+            if let Some(device) = super::vulkan::renderer_device::MediaDevice::for_cpu_reader() {
+                if let Ok(mut reader) = VideoDecoder::open_on(
+                    src,
+                    index.clone(),
+                    Some(super::hw::HwKind::Vulkan(&device.reference())),
+                ) {
+                    if reader.own.is_none() && reader.run.is_none() && reader.turns == 0 {
+                        reader._media_device = Some(device);
+                        return Ok(Self {
+                            reader,
+                            width,
+                            reduced: true,
+                            colour: Some(Default::default()),
+                        });
+                    }
+                }
+            }
+        }
         let (reader, reduced) = VideoDecoder::open_platform_reader(
             src,
             index,
@@ -24,6 +46,8 @@ impl ThumbnailDecoder {
             reader,
             width,
             reduced,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            colour: None,
         })
     }
 
@@ -37,6 +61,30 @@ impl ThumbnailDecoder {
     }
 
     pub fn frame(&mut self, n: usize) -> Result<DecodedFrame, MediaError> {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if let Some(colour) = &mut self.colour {
+            let image = self
+                .reader
+                .decode_exact(n)
+                .and_then(|frame| colour.rgba_sized(frame, Some(self.width)))
+                .and_then(|small| {
+                    let mut host = rsmpeg::avutil::AVFrame::new();
+                    host.hwframe_transfer_data(&small)?;
+                    Ok(DecodedFrame {
+                        width: small.width as u32,
+                        height: small.height as u32,
+                        rgba: super::hw::flat(&host)
+                            .ok_or_else(|| MediaError::Ffmpeg("invalid RGBA thumbnail".into()))?,
+                        format: super::PixelFormat::Srgb8,
+                    })
+                });
+            if image.is_ok() {
+                return image;
+            }
+            self.reader = VideoDecoder::open(&self.reader.src, self.reader.index.clone())?;
+            self.colour = None;
+            self.reduced = false;
+        }
         match self.reader.frame_rgba(n, Some(self.width)) {
             Err(_) if self.reduced => {
                 // A codec may open before the driver's capabilities, or a new
