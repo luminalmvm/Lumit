@@ -2582,6 +2582,7 @@ version = "0.11.3"
 name = "lumit-render"
 version = "0.11.3"
 dependencies = [
+ "ash",
  "bincode",
  "blake3",
  "bytemuck",

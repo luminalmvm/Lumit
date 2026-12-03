@@ -69,6 +69,7 @@ uuid = { version = "1", features = ["v7"] }
 web-time = "1"
 
 [features]
+desktop-vulkan = ["lumit-gpu/desktop-vulkan", "lumit-media/desktop-vulkan", "dep:ash"]
 # The shared test renderer over lumit-gpu's shared device and engines
 # (headless.rs, `test_support`). Test-only: enabled by this crate's own
 # dev-dependency on itself, never by a shipped build.
@@ -80,6 +81,9 @@ shared-texture = ["lumit-gpu/shared-texture"]
 shared-texture-linux = ["lumit-gpu/shared-texture-linux"]
 # The macOS IOSurface sibling.
 shared-texture-macos = ["lumit-gpu/shared-texture-macos"]
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+ash = { version = "0.38", default-features = false, optional = true }
 
 [dev-dependencies]
 lumit-render = { path = ".", features = ["test-fixtures"] }

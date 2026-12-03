@@ -26,6 +26,7 @@ crate-type = ["cdylib", "staticlib"]
 # The `media` feature (default on) turns on footage probing and thumbnails.
 # Building without it still works, footage just doesn't probe.
 [features]
+desktop-vulkan = ["lumit-render/desktop-vulkan"]
 # Zero-copy is the ONLY Viewer transport: the read-back path that sent
 # every pixel across the FFI boundary is deleted, so all three zero-copy features
 # are default-on. Each is inert off its own platform (the D3D interop is
