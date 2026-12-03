@@ -5,9 +5,13 @@ use lumit_core::sequence::{ClipSource, Shown};
 use lumit_gpu::GpuContext;
 use lumit_media::decode::vulkan::{renderer_device::MediaDevice, VulkanColour, VulkanVideoDecoder};
 use lumit_media::sequence::MediaSource;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use uuid::Uuid;
+
+const WARM_STREAMS: usize = 4;
 
 struct Stream {
+    layer: Uuid,
     source: MediaSource,
     decoder: Option<VulkanVideoDecoder>,
 }
@@ -36,21 +40,26 @@ impl VideoSources {
         }
     }
 
-    pub(crate) fn serving(&self, source: &MediaSource) -> bool {
+    pub(crate) fn serving(&self, job: &CompJob) -> bool {
         self.streams
             .iter()
-            .any(|s| &s.source == source && s.decoder.is_some())
+            .any(|s| s.layer == job.layer && s.source == job.source && s.decoder.is_some())
     }
 
     pub(crate) fn texture(&mut self, ctx: &GpuContext, job: &CompJob) -> Option<wgpu::Texture> {
         let device = self.device.as_ref()?;
-        let mut stream = match self.streams.iter().position(|s| s.source == job.source) {
+        let mut stream = match self
+            .streams
+            .iter()
+            .position(|s| s.layer == job.layer && s.source == job.source)
+        {
             Some(i) => self.streams.remove(i)?,
             None => {
                 let index = crate::media_index::load_or_build_index(&job.source).ok()?;
                 let decoder =
                     VulkanVideoDecoder::open(&job.source, index, &device.reference()).ok();
                 Stream {
+                    layer: job.layer,
                     source: job.source.clone(),
                     decoder,
                 }
@@ -67,7 +76,7 @@ impl VideoSources {
         // Keep adjacent cut sources warm. A relink or file modification
         // changes MediaSource's identity and opens a fresh decoder.
         self.streams.push_front(stream);
-        self.streams.truncate(4);
+        self.streams.truncate(WARM_STREAMS);
         picture
     }
 }
@@ -76,22 +85,26 @@ impl VideoSources {
 // Only substitute a texture when every reader of this frame can sample it
 // directly. Other jobs keep their full editing and colour semantics.
 pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
-    let [job] = jobs else { return false };
     if !lumit_media::decode::hardware_decode_enabled()
         || comp.graph.is_some()
-        || job.slate
-        || job.channels.is_some()
-        || !job.cuts.is_empty()
-        || job.blend.is_some()
-        || job.flow.is_some()
-        || !job.flow_neighbours.is_empty()
-        || !job.shutter.is_empty()
-        || !job.temporal.is_empty()
-        || job.target_width.is_some_and(|w| w < job.natural_w)
+        || jobs.is_empty()
+        || jobs.len() > WARM_STREAMS
+        || jobs.iter().any(|job| {
+            job.slate
+                || job.channels.is_some()
+                || !job.cuts.is_empty()
+                || job.blend.is_some()
+                || job.flow.is_some()
+                || !job.flow_neighbours.is_empty()
+                || !job.shutter.is_empty()
+                || !job.temporal.is_empty()
+                || job.target_width.is_some_and(|w| w < job.natural_w)
+        })
     {
         return false;
     }
-    let mut matched = false;
+    let by_layer: HashMap<_, _> = jobs.iter().map(|job| (job.layer, job.item)).collect();
+    let mut matched = 0;
     for layer in &comp.layers {
         if layer.audio_only {
             continue;
@@ -111,16 +124,23 @@ pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
         }
         match &layer.kind {
             LayerKind::Footage { item } => {
-                if layer.id == job.layer {
-                    matched = *item == job.item;
+                if let Some(source) = by_layer.get(&layer.id) {
+                    if source != item {
+                        return false;
+                    }
+                    matched += 1;
                 }
             }
             LayerKind::Sequence { clips } => {
-                if layer.id == job.layer {
+                if let Some(item) = by_layer.get(&layer.id) {
                     let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
-                    matched = matches!(lumit_core::sequence::shown_at(clips, lt),
+                    if !matches!(lumit_core::sequence::shown_at(clips, lt),
                         Shown::One { clip, gain } if gain == 1.0 && clip.effects.is_empty()
-                        && matches!(clip.source, ClipSource::Footage(id) if id == job.item));
+                        && matches!(clip.source, ClipSource::Footage(id) if id == *item))
+                    {
+                        return false;
+                    }
+                    matched += 1;
                 } else if clips
                     .iter()
                     .any(|c| !matches!(c.source, ClipSource::Footage(_)) || !c.effects.is_empty())
@@ -131,5 +151,5 @@ pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
             _ => return false,
         }
     }
-    matched
+    matched == jobs.len()
 }

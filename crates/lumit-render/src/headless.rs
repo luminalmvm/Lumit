@@ -405,7 +405,7 @@ fn shared_pool_evictions(entries: &[(u32, u32, u32)]) -> Vec<usize> {
 /// asked for them, so the next render can tell at a glance whether it needs new
 /// ones ([`crate::plan::same_decode`]). No plan is kept for a stand-in's pixels.
 struct Retained {
-    resident: Option<crate::build::ResidentFootage>,
+    resident: Option<crate::build::ResidentLayers>,
     comp: Uuid,
     frame: u64,
     jobs: Vec<CompJob>,
@@ -1400,17 +1400,24 @@ impl HeadlessRenderer {
         );
         if !reusable {
             #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
-            let resident: Option<crate::build::ResidentFootage> = None;
+            let resident: Option<crate::build::ResidentLayers> = None;
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let resident = jobs.first().filter(|_| eligible).and_then(|job| {
-                self.video_sources.texture(&self.gpu, job).map(|texture| {
-                    crate::build::ResidentFootage {
-                        layer: job.layer,
-                        natural: (job.natural_w as f32, job.natural_h as f32),
-                        texture,
-                    }
-                })
-            });
+            let resident = if eligible {
+                jobs.iter()
+                    .map(|job| {
+                        let texture = self.video_sources.texture(&self.gpu, job)?;
+                        Some((
+                            job.layer,
+                            crate::build::ResidentFootage {
+                                natural: (job.natural_w as f32, job.natural_h as f32),
+                                texture,
+                            },
+                        ))
+                    })
+                    .collect::<Option<crate::build::ResidentLayers>>()
+            } else {
+                None
+            };
             let cpu_jobs = if resident.is_some() {
                 &[][..]
             } else {
@@ -1868,7 +1875,7 @@ impl HeadlessRenderer {
                 continue;
             }
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            if resident && self.video_sources.serving(&job.source) {
+            if resident && self.video_sources.serving(job) {
                 continue;
             }
             let mut want = |frame: usize| {
@@ -8221,12 +8228,24 @@ pub(crate) mod tests {
             sec(0),
             sec(5),
         );
-        comp.layers = vec![matrix_layer(
-            "Video 1",
-            LayerKind::Sequence { clips: vec![clip] },
+        let second = Clip::new(
+            ClipSource::Footage(item),
+            sec(start + 9),
+            sec(start + 14),
+            sec(0),
+            sec(5),
+        );
+        let base = matrix_layer("Video 1", LayerKind::Sequence { clips: vec![clip] }, w, h);
+        let mut overlay = matrix_layer(
+            "Video 2",
+            LayerKind::Sequence {
+                clips: vec![second],
+            },
             w,
             h,
-        )];
+        );
+        overlay.transform.opacity = Property::fixed(50.0);
+        comp.layers = vec![overlay, base];
         let doc = DocumentStore::new(doc).snapshot();
         let quality = crate::plan::Quality {
             auto_res: false,
@@ -8241,8 +8260,14 @@ pub(crate) mod tests {
                 .render_preview(&doc, id, frame, quality, 1.0)
                 .unwrap();
             assert!(
-                renderer.retained.as_ref().unwrap().resident.is_some(),
-                "Cut must use the resident video input"
+                renderer
+                    .retained
+                    .as_ref()
+                    .unwrap()
+                    .resident
+                    .as_ref()
+                    .is_some_and(|pictures| pictures.len() == 2),
+                "both Cut tracks must use their resident video input"
             );
             assert!(gpu.chunks_exact(4).any(|p| p[0] > 50 && p[3] == 255));
             renderer.clear_decoded();

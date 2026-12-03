@@ -1621,8 +1621,9 @@ pub fn build_comp_draws_at(
 }
 
 /// A decoded layer whose source pixels already live on the compositor's device.
+pub(crate) type ResidentLayers = HashMap<Uuid, ResidentFootage>;
+
 pub(crate) struct ResidentFootage {
-    pub layer: Uuid,
     pub texture: wgpu::Texture,
     pub natural: (f32, f32),
 }
@@ -1633,7 +1634,7 @@ pub(crate) fn build_editor_draws(
     t: f64,
     pixels: &PixelsByLayer<'_>,
     keys: &dyn crate::cache::NestedKeyer,
-    resident: Option<&ResidentFootage>,
+    resident: Option<&ResidentLayers>,
 ) -> Vec<CompLayerDraw> {
     comp_walk_sources(
         doc,
@@ -1765,7 +1766,7 @@ fn comp_walk_sources(
     spliced: bool,
     with: Walk<'_>,
     probe: Option<&mut Probe<'_>>,
-    resident: Option<&ResidentFootage>,
+    resident: Option<&ResidentLayers>,
 ) -> Vec<CompLayerDraw> {
     use lumit_core::model::LayerKind;
     // Measure and `sourceRectAtTime` read a Text layer's words through this,
@@ -4797,8 +4798,8 @@ fn comp_walk_sources(
                 };
                 (DrawSource::Model(Box::new(draw)), (1.0, 1.0))
             }
-            _ if resident.is_some_and(|source| source.layer == layer.id) => {
-                let resident = resident.expect("matched resident layer");
+            _ if resident.is_some_and(|pictures| pictures.contains_key(&layer.id)) => {
+                let resident = &resident.expect("matched resident layer")[&layer.id];
                 (
                     DrawSource::Resident {
                         texture: resident.texture.clone(),
