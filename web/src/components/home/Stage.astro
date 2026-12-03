@@ -1,0 +1,203 @@
+---
+import Wordmark from "../Wordmark.astro";
+import Film from "../Film.astro";
+// The page opens on a film made in Lumit: Stella, by andrea68, filling the
+// window (Film.astro). The wordmark plays over it and the download is the
+// first thing under it.
+
+// Whose work the background is, named in the chip at the bottom left. Kept in
+// one place so another piece, by another person, can take its turn.
+const background = { name: "Stella", by: "andrea68", href: "/projects#stella" };
+---
+
+<div class="relative -mt-16">
+  <section class="stage relative isolate flex min-h-[max(680px,100svh)] items-end overflow-hidden pt-28 pb-[112px]">
+    <Film />
+
+    <div class="wrap relative flex flex-col items-start text-left">
+      <h1 class="mark relative mb-0">
+        <Wordmark still />
+        <span class="sr-only">Lumit - Compositing, built around your workflow.</span>
+      </h1>
+
+      <p class="line relative">Compositing,<br />built around your workflow</p>
+      <p class="sub relative">Built by editors, for editors.</p>
+
+      <div class="optical-start relative mt-9 flex flex-wrap items-center gap-3">
+        <a class="btn btn-solid" href="/download" data-dl>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M8 2v9M4 7l4 4 4-4M2 13h12"></path>
+          </svg>
+          <span data-dl-label>Download</span>
+        </a>
+        <a class="btn btn-glass" href="https://web.lumitlab.com">Try in browser</a>
+      </div>
+      <p class="relative mt-3 text-[13px] text-fg-2">
+        <a class="no-underline hover:text-fg" href="/download" data-alt>All download options</a>
+      </p>
+    </div>
+
+    <script is:inline data-astro-rerun>
+      (function () {
+        var ua = navigator.userAgent;
+        // A phone or tablet has no installer to be offered. An iPhone says
+        // "like Mac OS X", Android says "Linux", and an iPad says it is a
+        // Mac outright, so those are ruled out before the desktop names.
+        var handheld = /Android|iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1);
+        var os = handheld ? null : /Win/.test(ua) ? "Windows" : /Mac/.test(ua) ? "macOS" : /Linux|X11/.test(ua) ? "Linux" : null;
+        document.documentElement.dataset.os = os || "";
+        if (handheld) {
+          var note = document.querySelector("[data-alt]");
+          if (note) note.textContent = "For Windows, macOS and Linux";
+        }
+        if (!os) return;
+        var others = { Windows: "Also for macOS and Linux", macOS: "Also for Windows and Linux", Linux: "Also for macOS and Windows" };
+        var label = document.querySelector("[data-dl-label]");
+        var alt = document.querySelector("[data-alt]");
+        if (label) label.textContent = "Download for " + os;
+        if (alt) alt.textContent = others[os];
+      })();
+    </script>
+
+    <!-- Bottom left, where the film's credit sits. -->
+    <div class="wrap credit-row">
+      <a class="credit optical-start" href={background.href}>
+        <i class="key" aria-hidden="true"></i>
+        <span>Backdrop is <b>{background.name}</b> by {background.by}</span>
+        <span class="get">Explore project</span>
+      </a>
+    </div>
+
+    <!-- Bottom centre: the way on. -->
+    <a class="scroll" href="#features" aria-label="Scroll for more">
+      <span>Scroll</span>
+      <svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 3l5 5 5-5M2 12l5 5 5-5"></path>
+      </svg>
+    </a>
+  </section>
+</div>
+
+<style>
+  .mark {
+    /* The L stands on the edge the words below start at (the drawing has
+       21.35 of its 297 units before the L). */
+    --w: min(clamp(300px, 34vw, 640px), calc(100vw - 2 * var(--gutter)));
+    width: var(--w);
+    margin-left: calc(var(--w) * -0.0719);
+  }
+  .line {
+    margin: 0.35em 0 0 calc(var(--bearing) * -1);
+    color: var(--color-fg);
+    font-size: clamp(34px, 4.6vw, 84px);
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+  }
+  .sub {
+    max-width: 90ch;
+    margin: 18px 0 0 calc(var(--bearing) * -1);
+    color: var(--color-fg-2);
+    font-size: clamp(17px, 1.5vw, 24px);
+    line-height: 1.4;
+  }
+  .stage :global(.btn-glass) {
+    border-color: rgb(255 255 255 / 0.28);
+    background: rgb(255 255 255 / 0.08);
+    backdrop-filter: blur(14px);
+  }
+  .stage :global(.btn-glass:hover) {
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  /* The chip is in the same container as the words above it, so its left edge
+     is the Download button's at every window width. */
+  .credit-row {
+    position: absolute;
+    inset: auto 0 32px 0;
+    display: flex;
+    pointer-events: none;
+  }
+  .credit {
+    --round: 24px;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px 8px 14px;
+    border: 1px solid rgb(255 255 255 / 0.16);
+    border-radius: var(--radius-pill);
+    background: rgb(11 12 14 / 0.5);
+    backdrop-filter: blur(16px);
+    color: var(--color-fg-2);
+    font-size: 13px;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .credit b {
+    color: var(--color-fg);
+    font-weight: 400;
+  }
+  .credit .get {
+    padding: 5px 11px;
+    border-radius: var(--radius-pill);
+    background: rgb(255 255 255 / 0.12);
+    color: var(--color-fg);
+    transition: background 0.2s;
+  }
+  .credit:hover .get {
+    background: rgb(255 255 255 / 0.22);
+  }
+  @media (max-width: 520px) {
+    .credit > span:not(.get) {
+      display: none;
+    }
+    .credit {
+      --round: 22px;
+      padding: 6px;
+    }
+  }
+
+  /* The way on: the word, and two chevrons turned to point down. */
+  .scroll {
+    position: absolute;
+    bottom: 28px;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-fg-2);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    text-decoration: none;
+    transition: color 0.2s;
+  }
+  .scroll:hover {
+    color: var(--color-fg);
+  }
+  @media (max-width: 760px) {
+    .scroll {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .scroll svg {
+      animation: nudge 1.8s ease-in-out infinite;
+    }
+  }
+  @keyframes nudge {
+    50% {
+      transform: translateY(5px);
+      opacity: 0.55;
+    }
+  }
+</style>
+
+<script>
+  // The renderer is fetched with the page. Naming it here keeps it in one
+  // file, which the film's script then finds already loaded.
+  export { mountStella } from "../../scripts/stella/index";
+</script>
