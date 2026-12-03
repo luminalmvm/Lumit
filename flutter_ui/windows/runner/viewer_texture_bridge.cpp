@@ -40,6 +40,18 @@ ViewerTextureBridge::ViewerTextureBridge(
   channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       registrar_->messenger(), "lumit/viewer_texture",
       &flutter::StandardMethodCodec::GetInstance());
+  native_registrar_ = registrar_ref;
+  if (auto engine = GetModuleHandleW(L"flutter_windows.dll")) {
+    register_vulkan_ = reinterpret_cast<RegisterVulkan>(
+        GetProcAddress(engine, "FlutterDesktopVulkanViewerRegister"));
+    mark_vulkan_ = reinterpret_cast<MarkVulkan>(
+        GetProcAddress(engine, "FlutterDesktopVulkanViewerMark"));
+    remove_vulkan_ = reinterpret_cast<RemoveVulkan>(
+        GetProcAddress(engine, "FlutterDesktopVulkanViewerUnregister"));
+    if (auto bridge = GetModuleHandleW(L"lumit_bridge.dll"))
+      vulkan_reads_ = reinterpret_cast<VulkanReads>(
+          GetProcAddress(bridge, "lumit_vulkan_frame_reads"));
+  }
   channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
@@ -76,6 +88,13 @@ void ViewerTextureBridge::HandleMethodCall(
     return;
   }
 
+  if (call.method_name() == "presented") {
+    const auto id = static_cast<int64_t>(GetU64(args, "textureId"));
+    result->Success(
+        flutter::EncodableValue(static_cast<int64_t>(Presented(id))));
+    return;
+  }
+
   if (call.method_name() == "frameReady") {
     const int64_t id = static_cast<int64_t>(GetU64(args, "textureId"));
     MarkFrameAvailable(id);
@@ -99,6 +118,12 @@ void ViewerTextureBridge::HandleMethodCall(
 
 int64_t ViewerTextureBridge::Register(uint64_t handle, uint32_t width,
                                       uint32_t height) {
+  if (register_vulkan_) {
+    const auto token = static_cast<int64_t>(handle);
+    if (!register_vulkan_(native_registrar_, token)) return -1;
+    entries_[token] = std::make_unique<Entry>();
+    return token;
+  }
   if (textures_ == nullptr) {
     return 0;
   }
@@ -145,6 +170,7 @@ bool ViewerTextureBridge::MarkFrameAvailable(int64_t texture_id) {
   if (textures_ == nullptr || entries_.find(texture_id) == entries_.end()) {
     return false;
   }
+  if (mark_vulkan_) return mark_vulkan_(native_registrar_, texture_id);
   return textures_->MarkTextureFrameAvailable(texture_id);
 }
 
@@ -153,6 +179,7 @@ uint64_t ViewerTextureBridge::Presented(int64_t texture_id) const {
   if (it == entries_.end()) {
     return 0;
   }
+  if (vulkan_reads_) return vulkan_reads_(static_cast<uint64_t>(texture_id));
   return it->second->presented.load(std::memory_order_relaxed);
 }
 
@@ -189,6 +216,10 @@ void ViewerTextureBridge::Unregister(int64_t texture_id) {
 void ViewerTextureBridge::ReleaseEntry(int64_t texture_id,
                                        std::unique_ptr<Entry> entry) {
   if (textures_ == nullptr) {
+    return;
+  }
+  if (remove_vulkan_) {
+    remove_vulkan_(native_registrar_, texture_id);
     return;
   }
   Entry* released = entry.release();

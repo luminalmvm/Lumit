@@ -1,4 +1,5 @@
 #include "viewer_texture_bridge.h"
+#include <dlfcn.h>
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -581,6 +582,8 @@ static LumitDmabufTexture* lumit_dmabuf_texture_new(int fd, uint32_t width,
 // ---------------------------------------------------------------------------
 
 typedef struct {
+  FlEngine* engine;
+  gboolean (*vulkan)(FlEngine*, int, int64_t, uint64_t*);
   FlTextureRegistrar* registrar;  // engine-owned, outlives us
   // texture id (int64) -> FlTexture* (borrowed; the registrar holds the ref).
   GHashTable* textures;
@@ -726,6 +729,33 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
   const gchar* method = fl_method_call_get_name(call);
   FlValue* args = fl_method_call_get_args(call);
 
+  if (bridge->vulkan) {
+    if (g_strcmp0(method, "displayGpu") == 0) {
+      fl_method_call_respond_success(call, nullptr, nullptr);
+      return;
+    }
+    const bool registering = g_strcmp0(method, "register") == 0;
+    const bool marking = g_strcmp0(method, "frameReady") == 0;
+    if (registering || marking || g_strcmp0(method, "unregister") == 0) {
+      const auto id = GetInt(args, registering ? "handle" : "textureId", 0);
+      uint64_t reads = 0;
+      if (!id || !bridge->vulkan(bridge->engine,
+                                 registering ? 0
+                                 : marking   ? 1
+                                             : 2,
+                                 id, &reads)) {
+        fl_method_call_respond_error(call, "viewer_unavailable",
+                                     "Vulkan viewer image unavailable", nullptr,
+                                     nullptr);
+        return;
+      }
+      g_autoptr(FlValue) result = registering ? fl_value_new_int(id)
+                                  : marking   ? fl_value_new_int(reads)
+                                              : nullptr;
+      fl_method_call_respond_success(call, result, nullptr);
+      return;
+    }
+  }
   if (g_strcmp0(method, "register") == 0) {
     handle_register(bridge, args, call);
   } else if (g_strcmp0(method, "frameReady") == 0) {
@@ -741,9 +771,13 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
   }
 }
 
-void viewer_texture_bridge_register(FlBinaryMessenger* messenger,
+void viewer_texture_bridge_register(FlEngine* engine,
+                                    FlBinaryMessenger* messenger,
                                     FlTextureRegistrar* registrar) {
   ViewerTextureBridge* bridge = g_new0(ViewerTextureBridge, 1);
+  bridge->engine = engine;
+  bridge->vulkan = reinterpret_cast<decltype(bridge->vulkan)>(
+      dlsym(RTLD_DEFAULT, "fl_desktop_vulkan_viewer"));
   bridge->registrar = registrar;
   bridge->textures = g_hash_table_new(g_direct_hash, g_direct_equal);
 

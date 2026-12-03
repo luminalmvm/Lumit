@@ -90,6 +90,15 @@ class ViewerTextureBridge {
   std::unique_ptr<flutter::PluginRegistrarWindows> registrar_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   flutter::TextureRegistrar* textures_ = nullptr;  // owned by registrar_
+  FlutterDesktopPluginRegistrarRef native_registrar_{};
+  using RegisterVulkan = bool (*)(FlutterDesktopPluginRegistrarRef,int64_t);
+  using MarkVulkan = bool (*)(FlutterDesktopPluginRegistrarRef,int64_t);
+  using RemoveVulkan = void (*)(FlutterDesktopPluginRegistrarRef,int64_t);
+  RegisterVulkan register_vulkan_{};
+  MarkVulkan mark_vulkan_{};
+  RemoveVulkan remove_vulkan_{};
+  using VulkanReads = uint64_t (*)(uint64_t);
+  VulkanReads vulkan_reads_{};
   std::map<int64_t, std::unique_ptr<Entry>> entries_;
 };
 

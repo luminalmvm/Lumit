@@ -1259,7 +1259,7 @@ static void my_application_activate(GApplication* application) {
   // `shared-texture-linux` feature simply never calls the channel (Dart keeps the
   // read-back path), so this registration is inert then.
   FlEngine* engine = fl_view_get_engine(view);
-  viewer_texture_bridge_register(fl_engine_get_binary_messenger(engine),
+  viewer_texture_bridge_register(engine, fl_engine_get_binary_messenger(engine),
                                  fl_engine_get_texture_registrar(engine));
   // WebKitGTK is the machine's own and only extension panels use it, so it is
   // loaded and not linked. Without it a panel says it couldn't load and the

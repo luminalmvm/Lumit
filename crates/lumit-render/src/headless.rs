@@ -425,6 +425,7 @@ struct Retained {
 /// more (stride, offset, DRM format) and has its own [`SharedFrameInfoLinux`].
 #[cfg(any(
     all(windows, feature = "shared-texture"),
+    all(target_os = "linux", feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
@@ -2627,7 +2628,10 @@ impl HeadlessRenderer {
         self.present_prepared(&prepared, view)
     }
 
-    #[cfg(all(feature = "desktop-vulkan", windows, feature = "shared-texture"))]
+    #[cfg(all(
+        feature = "desktop-vulkan",
+        any(all(windows, feature = "shared-texture"), target_os = "linux")
+    ))]
     pub fn present_prepared(
         &mut self,
         prepared: &PreparedFrame,

@@ -45,11 +45,16 @@ mod web;
 // `RenderedSharedTexture` case.
 #[cfg(any(
     all(windows, feature = "shared-texture"),
+    all(target_os = "linux", feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
 use crate::api::state::BridgeSharedFrameInfo;
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+#[cfg(all(
+    target_os = "linux",
+    feature = "shared-texture-linux",
+    not(feature = "desktop-vulkan")
+))]
 use crate::api::state::{BridgeDrmNode, BridgeSharedFrameInfoLinux};
 
 use crate::api::{
@@ -1283,6 +1288,7 @@ fn refine_bar_strip(
 fn zero_copy_wants_bgra() -> bool {
     cfg!(any(
         all(windows, feature = "shared-texture"),
+        all(target_os = "linux", feature = "desktop-vulkan"),
         all(target_os = "macos", feature = "shared-texture-macos")
     ))
 }
@@ -4229,6 +4235,7 @@ fn present_ring_frame(
 ) {
     #[cfg(any(
         all(windows, feature = "shared-texture"),
+        all(target_os = "linux", feature = "desktop-vulkan"),
         all(target_os = "macos", feature = "shared-texture-macos"),
         target_arch = "wasm32"
     ))]
@@ -4251,7 +4258,11 @@ fn present_ring_frame(
         Err(err) => note!("Shared-texture present failed, dropping frame: {err}"),
     }
 
-    #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "shared-texture-linux",
+        not(feature = "desktop-vulkan")
+    ))]
     match renderer.present_prepared_dmabuf(prepared, view) {
         Ok(shared) => {
             _ = stream.add(WorkerResponse::RenderedDMABuf(BridgeSharedFrameInfoLinux {
@@ -5531,7 +5542,11 @@ fn remember_shown(
     state.presented = Some((view, comp, frame, prepared.clone()));
 }
 
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+#[cfg(all(
+    target_os = "linux",
+    feature = "shared-texture-linux",
+    not(feature = "desktop-vulkan")
+))]
 #[allow(clippy::too_many_arguments)]
 fn publish_zero_copy(
     state: &mut WorkerState,
@@ -5586,7 +5601,11 @@ fn publish_zero_copy(
 }
 
 /// Show a prepared frame through the DMA-BUF; false when it could not be.
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+#[cfg(all(
+    target_os = "linux",
+    feature = "shared-texture-linux",
+    not(feature = "desktop-vulkan")
+))]
 fn send_dmabuf(
     state: &mut WorkerState,
     frame: u64,
@@ -5632,6 +5651,7 @@ fn send_dmabuf(
 
 #[cfg(any(
     all(windows, feature = "shared-texture"),
+    all(target_os = "linux", feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
@@ -5690,6 +5710,7 @@ fn publish_zero_copy(
 /// be.
 #[cfg(any(
     all(windows, feature = "shared-texture"),
+    all(target_os = "linux", feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]

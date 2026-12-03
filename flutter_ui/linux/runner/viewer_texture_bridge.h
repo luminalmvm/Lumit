@@ -48,7 +48,7 @@ G_BEGIN_DECLS
 // DMA-BUF frames as GL external textures through `registrar`. Both must outlive
 // the application (they are owned by the FlView/engine). Safe to call once per
 // Flutter engine (the main window and each popped-out panel).
-void viewer_texture_bridge_register(FlBinaryMessenger* messenger,
+void viewer_texture_bridge_register(FlEngine* engine, FlBinaryMessenger* messenger,
                                     FlTextureRegistrar* registrar);
 
 G_END_DECLS

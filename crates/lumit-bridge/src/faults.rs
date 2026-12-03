@@ -128,7 +128,7 @@ static ADAPTER: Once = Once::new();
 /// A frame the Linux Viewer could not be handed. Every frame after it fails the
 /// same way and the Viewer stays blank, so the first goes in the file as well
 /// as on the console, which a double-clicked Lumit doesn't have.
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+#[cfg(all(target_os = "linux", feature = "shared-texture-linux", not(feature = "desktop-vulkan")))]
 pub(crate) fn record_dmabuf_failure(err: &str) {
     note!("Shared DMA-BUF present failed, dropping frame: {err}");
     static SAID: Once = Once::new();
