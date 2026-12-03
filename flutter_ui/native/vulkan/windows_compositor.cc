@@ -159,10 +159,14 @@ FlutterRendererConfig CompositorVulkan::Config() const {
 
 bool CompositorVulkan::AcquireTexture(int64_t token,
                                       FlutterVulkanExternalImage* out) {
-  const bool acquired = lumit::AcquireViewerImage(
-      vk_, device_, queue_, acquire_, release_, token, out);
-  sampled_viewer_ |= acquired;
-  return acquired;
+  if (!lumit::AcquireViewerImage(vk_, device_, queue_, acquire_, release_,
+                                 token, out))
+    return false;
+  out->draw_context = this;
+  out->did_draw = [](void* host) {
+    static_cast<CompositorVulkan*>(host)->sampled_viewer_ = true;
+  };
+  return true;
 }
 
 bool CompositorVulkan::CreateBackingStore(

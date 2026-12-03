@@ -101,7 +101,11 @@ FlutterRendererConfig GtkCompositor::Config() const {
 bool GtkCompositor::Sample(int64_t token, FlutterVulkanExternalImage* out) {
   if (!AcquireViewerImage(vk_, device_, queue_, acquire_, release_, token, out))
     return false;
-  sampled_viewer_.store(true, std::memory_order_relaxed);
+  out->draw_context = this;
+  out->did_draw = [](void* host) {
+    static_cast<GtkCompositor*>(host)->sampled_viewer_.store(
+        true, std::memory_order_relaxed);
+  };
   return true;
 }
 std::shared_ptr<GtkCompositor::View> GtkCompositor::Find(FlutterViewId id) {

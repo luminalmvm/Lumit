@@ -12,16 +12,17 @@ namespace flutter {
 void EmbedderExternalTextureVK::Paint(PaintContext& context,
                                       const DlRect& bounds, bool freeze,
                                       DlImageSampling sampling) {
+  FlutterVulkanExternalImage acquired{};
   if (!last_ && context.gr_context) {
-    FlutterVulkanExternalImage acquired{};
     if (!callback_(Id(), &acquired)) return;
     GrVkImageInfo info{};
     info.fImage = reinterpret_cast<VkImage>(acquired.image);
     info.fImageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     info.fImageTiling = VK_IMAGE_TILING_OPTIMAL;
     info.fFormat = static_cast<VkFormat>(acquired.format);
-    info.fImageUsageFlags =
-        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    info.fImageUsageFlags = VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                            VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                            VK_IMAGE_USAGE_SAMPLED_BIT;
     info.fSampleCount = 1;
     info.fLevelCount = 1;
     auto backend =
@@ -35,8 +36,11 @@ void EmbedderExternalTextureVK::Paint(PaintContext& context,
     if (!image) return;
     last_ = DlImageSkia::Make(std::move(image));
   }
-  if (last_)
+  if (last_) {
     context.canvas->DrawImageRect(last_, DlRect::Make(last_->GetBounds()),
                                   bounds, sampling, context.paint);
+    if (acquired.did_draw)
+      acquired.did_draw(acquired.draw_context);
+  }
 }
 }  // namespace flutter

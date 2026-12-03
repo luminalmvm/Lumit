@@ -37,7 +37,7 @@ diff --git a/engine/src/flutter/shell/platform/embedder/embedder.h b/engine/src/
 index e9f37699..e7bee8de 100644
 --- a/engine/src/flutter/shell/platform/embedder/embedder.h
 +++ b/engine/src/flutter/shell/platform/embedder/embedder.h
-@@ -958,6 +958,17 @@ typedef bool (*FlutterVulkanPresentCallback)(
+@@ -958,6 +958,19 @@ typedef bool (*FlutterVulkanPresentCallback)(
      void* /* user data */,
      const FlutterVulkanImage* /* image */);
  
@@ -50,6 +50,8 @@ index e9f37699..e7bee8de 100644
 +  uint32_t format;
 +  void* user_data;
 +  void (*release)(void*);
++  void* draw_context;
++  void (*did_draw)(void*);
 +} FlutterVulkanExternalImage;
 +
  typedef struct {

@@ -181,13 +181,11 @@ impl Viewer {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: output_format,
-                    usage: wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | if cfg!(test) {
-                            wgpu::TextureUsages::COPY_SRC
-                        } else {
-                            wgpu::TextureUsages::empty()
-                        },
+                    // Skia requires both transfer usages when wrapping a
+                    // borrowed Vulkan image, including a sample-only viewer.
+                    usage: wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 });
                 #[allow(unsafe_code)]
