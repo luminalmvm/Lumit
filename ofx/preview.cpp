@@ -1,5 +1,6 @@
 // Frame delivery only. Lumit owns rendering, preview resolution and all caches.
 #include <winsock2.h>
+#include "vulkan_frame.h"
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <shellapi.h>
@@ -109,6 +110,7 @@ void text(SOCKET s, const std::string& str) { uint32_t size = uint32_t(str.size(
 struct Delivery {
     std::mutex mutex;
     SOCKET socket{INVALID_SOCKET};
+    DWORD producerPid{};
     std::string project;
     HANDLE mapping{};
     const unsigned char* pixels{};
@@ -141,7 +143,7 @@ struct Delivery {
         setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&yes), sizeof(yes));
         sockaddr_in address{}; address.sin_family = AF_INET; address.sin_addr.s_addr = htonl(INADDR_LOOPBACK); address.sin_port = htons(u_short(server.port));
         if (::connect(socket, reinterpret_cast<sockaddr*>(&address), sizeof(address))) { disconnect(); throw Offline("The Lumit project is no longer open."); }
-        text(socket, server.token); uint32_t version = 3; sendBytes(socket, &version, 4); project = key;
+        text(socket, server.token); producerPid = server.pid; uint32_t version = 4; sendBytes(socket, &version, 4); project = key;
     }
 };
 // All instances use one bounded transfer buffer; this is not a frame cache.
@@ -390,7 +392,7 @@ void render(OfxImageEffectHandle effect, OfxPropertySetHandle args) {
     }
     const auto project = value(effect, "project");
     try {
-        unsigned width{}, height{}; uint64_t shared = 0;
+        unsigned width{}, height{}; VulkanFrame shared;
         const unsigned char* pixels{}; bool offline = false;
         try {
         self.connect(project, value(effect, "projectId"));
@@ -408,11 +410,10 @@ void render(OfxImageEffectHandle effect, OfxPropertySetHandle args) {
         width = header[2]; height = header[3];
         if (!width || !height || uint64_t(width) * height * 4 != header[4]) throw std::runtime_error("Invalid preview dimensions.");
         if (header[1] == 3) {
-            if (!gpuRequest || payload.size() != sizeof(shared)) throw std::runtime_error("Invalid GPU delivery surface.");
-            memcpy(&shared, payload.data(), sizeof(shared));
-            if (!shared) throw std::runtime_error("Empty GPU delivery surface.");
+            if (!gpuRequest) throw std::runtime_error("Unexpected GPU delivery.");
+            shared.open(self.producerPid, payload.data(), payload.size(), width, height);
         } else if (payload.rfind("Local\\LumitPreview-", 0) != 0) throw std::runtime_error("Invalid CPU delivery surface.");
-        if (!shared && self.surfaceName != payload) {
+        if (!shared.memory && self.surfaceName != payload) {
             if (self.pixels) UnmapViewOfFile(self.pixels);
             if (self.mapping) CloseHandle(self.mapping);
             self.pixels = nullptr; self.mapping = nullptr;
@@ -439,7 +440,7 @@ void render(OfxImageEffectHandle effect, OfxPropertySetHandle args) {
         if (bounds[2] <= bounds[0] || bounds[3] <= bounds[1] || effects->abort(effect)) return;
 #ifdef LUMIT_CUDA
         if (cuda) {
-            if (!shared && !offline && (width != 1 || height != 1 || pixels[3])) throw std::runtime_error("Lumit did not deliver a GPU frame.");
+            if (!shared.memory && !offline && (width != 1 || height != 1 || pixels[3])) throw std::runtime_error("Lumit did not deliver a GPU frame.");
             self.gpu.copy(shared, width, height, bytes, bounds, rod, stride, queue, offline ? pixels : nullptr);
             return;
         }

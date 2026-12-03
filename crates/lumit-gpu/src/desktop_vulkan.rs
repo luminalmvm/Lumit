@@ -62,6 +62,12 @@ pub(crate) fn open(
                     .any(|e| e.extension_name_as_c_str().ok() == Some(name))
             };
             let mut extensions = adapter.required_device_extensions(features);
+            #[cfg(windows)]
+            if supports(ash::khr::external_memory_win32::NAME)
+                && !extensions.contains(&ash::khr::external_memory_win32::NAME)
+            {
+                extensions.push(ash::khr::external_memory_win32::NAME);
+            }
             let video_extensions = [vk::KHR_VIDEO_QUEUE_NAME, vk::KHR_VIDEO_DECODE_QUEUE_NAME];
             let has_video = video_extensions.iter().all(|name| supports(name));
             if has_video {

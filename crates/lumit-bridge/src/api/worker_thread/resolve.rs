@@ -75,8 +75,8 @@ impl Drop for Transfer {
 
 pub(crate) enum Preview {
     Memory(u32, u32, Vec<u8>),
-    #[cfg_attr(not(feature = "shared-texture"), allow(dead_code))]
-    Shared(u32, u32, u64),
+    #[cfg(feature = "desktop-vulkan")]
+    Shared(u32, u32, lumit_render::resolve_vulkan::Picture),
 }
 
 #[frb(ignore)]
@@ -176,13 +176,13 @@ pub(super) fn frame(
     if u64::from(width) * u64::from(height) * 4 > 256 << 20 {
         return Err("Preview exceeds the transfer limit.".into());
     }
-    #[cfg(feature = "shared-texture")]
+    #[cfg(feature = "desktop-vulkan")]
     if gpu {
-        // A delivery surface in the existing viewer pool, independent of the
-        // visible view. No second renderer or frame cache. The client finishes
-        // its GPU read before requesting another frame.
-        let shared = state.renderer.present_prepared(&prepared, u32::MAX)?;
-        return Ok(Preview::Shared(width, height, shared.handle));
+        return Ok(Preview::Shared(
+            width,
+            height,
+            state.renderer.export_resolve_frame(&prepared)?,
+        ));
     }
     if gpu {
         return Err("This Lumit build does not support GPU frame delivery.".into());
@@ -221,10 +221,12 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
     }
     let mut word = [0; 4];
     stream.read_exact(&mut word)?;
-    if u32::from_le_bytes(word) != 3 {
+    if u32::from_le_bytes(word) != 4 {
         return Err(std::io::Error::other("Update Lumit and the OFX together."));
     }
     let mut transfer: Option<Transfer> = None;
+    #[cfg(feature = "desktop-vulkan")]
+    let mut lease: Option<lumit_render::resolve_vulkan::Picture> = None;
     loop {
         // Probe before consuming a packet, so an idle timeout cannot discard
         // half a length prefix and desynchronise the next frame request.
@@ -244,6 +246,8 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
         }
         stream.read_exact(&mut word)?;
         let command = u32::from_le_bytes(word);
+        #[cfg(feature = "desktop-vulkan")]
+        drop(lease.take());
         if command == 1 {
             let document = measure_document(&project)
                 .ok_or_else(|| std::io::Error::other("Project closed."))?;
@@ -311,7 +315,16 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
             .map_err(std::io::Error::other)?;
         let (status, width, height, bytes) = match result {
             Ok(Preview::Memory(w, h, bytes)) => (0u32, w, h, bytes),
-            Ok(Preview::Shared(w, h, handle)) => (3u32, w, h, handle.to_le_bytes().to_vec()),
+            #[cfg(feature = "desktop-vulkan")]
+            Ok(Preview::Shared(w, h, picture)) => {
+                let bytes = picture
+                    .descriptor()
+                    .into_iter()
+                    .flat_map(u64::to_le_bytes)
+                    .collect();
+                lease = Some(picture);
+                (3u32, w, h, bytes)
+            }
             Err(error) => (1, 0, 0, error.into_bytes()),
         };
         let payload = if status == 0 {
@@ -462,6 +475,7 @@ mod tests {
     ) -> Result<(u32, u32, Vec<u8>), String> {
         match super::frame(state, name, seconds, false, None)? {
             Preview::Memory(w, h, bytes) => Ok((w, h, bytes)),
+            #[cfg(feature = "desktop-vulkan")]
             Preview::Shared(..) => Err("Expected CPU pixels".into()),
         }
     }
@@ -508,13 +522,13 @@ mod tests {
         );
         assert!(frame(&mut state, "missing", 0.0).is_err());
         assert!(frame(&mut state, "Scene", f64::NAN).is_err());
-        #[cfg(feature = "shared-texture")]
+        #[cfg(feature = "desktop-vulkan")]
         {
             let hits = state.renderer.frame_texture_hits();
             match super::frame(&mut state, "Scene", 0.0, true, None).expect("GPU delivery") {
                 Preview::Shared(w, h, handle) => {
                     assert_eq!((w, h), (32, 16));
-                    assert_ne!(handle, 0);
+                    assert_ne!(handle.descriptor()[0], 0);
                 }
                 Preview::Memory(..) => panic!("GPU delivery read back to CPU"),
             }

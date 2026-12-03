@@ -1727,6 +1727,14 @@ impl HeadlessRenderer {
         crate::vulkan_video::media_device(&self.gpu).ok()
     }
 
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    pub fn export_resolve_frame(
+        &self,
+        frame: &PreparedFrame,
+    ) -> Result<crate::resolve_vulkan::Picture, String> {
+        crate::resolve_vulkan::publish(&self.gpu, &frame.texture)
+    }
+
     /// The bytes of a read-back [`Self::start_preview`] started, waiting for
     /// them. Its buffer is kept for the next one.
     pub fn finish_preview(

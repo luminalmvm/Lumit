@@ -127,3 +127,6 @@ pub mod vulkan_video;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub mod vulkan_viewer;
 pub mod window_track;
+
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+pub mod resolve_vulkan;
