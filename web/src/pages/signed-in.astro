@@ -17,14 +17,14 @@ import Base from "../layouts/Base.astro";
       </div>
 
       <div id="in-failed" hidden>
-        <h1 class="sec-title mt-7">Sign-in failed.</h1>
+        <h1 class="sec-title optical-type mt-7">Sign-in failed.</h1>
         <p class="lede mt-4" id="in-why" hidden></p>
       </div>
     </div>
   </section>
 </Base>
 
-<script is:inline>
+<script is:inline data-astro-rerun>
   (() => {
     const error = new URLSearchParams(location.search).get("error");
     if (!error) return;

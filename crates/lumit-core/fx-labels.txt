@@ -501,7 +501,8 @@ Density layer
 Dents
 Depth
 Depth (nm)
-Depth Anything V3 Small
+Depth Anything V3
+Depth Pro 2
 Depth channel
 Depth layer
 Depth map

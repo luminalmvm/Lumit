@@ -116,6 +116,12 @@ impl Svg<'_> {
                 document.path_offset.value_at(lt0) as f32,
             );
             let animated = !document.animators.is_empty() && spine.is_none() && plain(document);
+            let [dx, dy] = lumit_core::captions::show::typed_side(document, text);
+            let moved = dx != 0.0 || dy != 0.0;
+            if moved {
+                let (x, y) = (self.px(dx), self.px(dy));
+                let _ = write!(out, "<g transform=\"translate({x},{y})\">");
+            }
             if animated {
                 self.animated_glyphs(scope, layer, document, text, &glyphs, place, out)?;
             } else {
@@ -124,6 +130,9 @@ impl Svg<'_> {
                         self.shape_entries(scope, layer, &g.entries, place, None, out)?;
                     }
                 }
+            }
+            if moved {
+                out.push_str("</g>");
             }
             if steps {
                 out.push_str("</g>");

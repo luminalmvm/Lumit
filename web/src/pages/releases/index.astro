@@ -7,8 +7,19 @@ import { releasesNewestFirst } from "../../scripts/releases";
 
 const releases = await releasesNewestFirst();
 const rendered = await Promise.all(
-  releases.map(async (release) => ({ release, Content: (await render(release)).Content })),
+  releases.map(async (release) => ({
+    release,
+    Content: (await render(release)).Content,
+    // A long note earns more columns on a wide window, up to four.
+    cols: Math.min(1, Math.ceil((release.body?.length ?? 0) / 2500)),
+  })),
 );
+// The newest three are on the page in full. The rest are behind the picker
+// in the page's head.
+const latest = rendered.slice(0, 3);
+const older = rendered.slice(3);
+const day = (date: Date) =>
+  date.toLocaleDateString("en-GB", { year: "numeric", month: "long", day: "numeric" });
 ---
 
 <Base
@@ -21,6 +32,34 @@ const rendered = await Promise.all(
         <Fragment slot="lede">
           <a class="link" href="/releases/rss.xml">RSS feed</a>
         </Fragment>
+        {
+          older.length > 0 && (
+            <div class="pick">
+              <span class="select">
+                <select data-older aria-label="Release shown" aria-controls="older-notes" autocomplete="off">
+                  <option value="">Latest releases</option>
+                  {older.map(({ release }) => (
+                    <option value={`v${release.data.versionNumber}`}>
+                      v{release.data.versionNumber} · {day(release.data.date)}
+                    </option>
+                  ))}
+                </select>
+              </span>
+              {/* With no script the picker cannot change the notes, so each
+                  version is a link to its own page. */}
+              <noscript>
+                <style is:inline>.pick .select.select { display: none; }</style>
+                <ul class="flex flex-wrap gap-2 md:justify-end">
+                  {older.map(({ release }) => (
+                    <li>
+                      <a class="pill" href={`/releases/${release.id}`}>v{release.data.versionNumber}</a>
+                    </li>
+                  ))}
+                </ul>
+              </noscript>
+            </div>
+          )
+        }
       </SectionHead>
 
       {
@@ -34,36 +73,35 @@ const rendered = await Promise.all(
             </p>
           </div>
         ) : (
-          <>
-            {/* Every version on one line, since the page under it is long. */}
-            <nav class="jump" aria-label="Versions">
-              <span class="tag">Jump to</span>
-              {releases.map((r, i) => (
-                <a href={`#v${r.data.versionNumber}`} class:list={[i === 0 && "newest"]}>
-                  v{r.data.versionNumber}
-                </a>
-              ))}
-            </nav>
-            {/* The newest two are on the page from the start. The rest wait in
-                templates and join as the reader scrolls (script below). */}
-            <div class="mt-4" data-releases>
-              {rendered.map(({ release, Content }, i) => {
-                const entry = (
+          <div class="mt-4">
+            {/* An older release, once picked, is shown here above the newest.
+                Each waits in a template until then (script below). */}
+            <div id="older-notes" data-older-notes>
+              {older.map(({ release, Content, cols }) => (
+                <template data-version={`v${release.data.versionNumber}`}>
                   <ReleaseEntry
                     id={release.id}
                     versionNumber={release.data.versionNumber}
                     date={release.data.date}
-                    latest={i === 0}
-                    last={i === rendered.length - 1}
+                    cols={cols}
                   >
                     <Content />
                   </ReleaseEntry>
-                );
-                return i < 2 ? entry : <template data-version={`v${release.data.versionNumber}`}>{entry}</template>;
-              })}
+                </template>
+              ))}
             </div>
-            <div data-more aria-hidden="true"></div>
-          </>
+            {latest.map(({ release, Content, cols }, i) => (
+              <ReleaseEntry
+                id={release.id}
+                versionNumber={release.data.versionNumber}
+                date={release.data.date}
+                latest={i === 0}
+                cols={cols}
+              >
+                <Content />
+              </ReleaseEntry>
+            ))}
+          </div>
         )
       }
     </div>
@@ -71,79 +109,115 @@ const rendered = await Promise.all(
 </Base>
 
 <style>
-  .jump {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-top: 40px;
-    padding: 12px 14px;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-card);
-    background: var(--color-ink-2);
+  /* Beside the heading on a wide window, under it on a narrow one. */
+  .pick {
+    width: 100%;
   }
-  .jump .tag {
-    margin-right: 8px;
-  }
-  .jump a {
-    padding: 6px 9px;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-ctl);
-    color: var(--color-fg-2);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1;
-    text-decoration: none;
-    transition:
-      color 0.15s,
-      border-color 0.15s;
-  }
-  @media (pointer: coarse) {
-    .jump a {
-      padding: 15px 12px;
+  @media (min-width: 768px) {
+    .pick {
+      width: auto;
+      max-width: 600px;
     }
   }
-  .jump a:hover {
-    border-color: var(--color-line-2);
-    color: var(--color-fg);
+  /* The system's own list, in the shape of the site's buttons. */
+  .select {
+    position: relative;
+    display: inline-flex;
+    width: 100%;
+    min-width: min(300px, 100%);    width: 100%;
+    max-width: 340px;
   }
-  .jump .newest {
+  .select::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 20px;
+    width: 7px;
+    height: 7px;
+    margin-top: -6px;
+    border-right: 1.5px solid var(--color-fg-2);
+    border-bottom: 1.5px solid var(--color-fg-2);
+    rotate: 45deg;
+    pointer-events: none;
+  }
+  select {
+    width: 100%;
+    height: 44px;
+    padding: 0 44px 0 20px;
+    appearance: none;
+    border: 1px solid var(--color-line-2);
+    border-radius: 999px;
+    background: var(--color-ink-2);
+    box-shadow: var(--lift);
+    color: var(--color-fg);
+    color-scheme: dark;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  select:hover {
     border-color: var(--color-accent-2);
+  }
+  select:focus-visible {
+    outline: 2px solid var(--color-accent-2);
+    outline-offset: 2px;
+  }
+  option {
+    background: var(--color-ink-2);
     color: var(--color-fg);
   }
 </style>
 
 <script>
-  // The next release joins while it is still a couple of screens below, so
-  // scrolling never reaches the end of what is there. A jump link, or a link
-  // straight to an older version, brings in everything down to it first.
-  const list = document.querySelector<HTMLElement>("[data-releases]");
-  const more = document.querySelector<HTMLElement>("[data-more]");
-  if (list && more) {
-    const add = () => {
-      const next = list.querySelector("template");
-      next?.replaceWith(next.content);
-      return next;
-    };
-    const observer = new IntersectionObserver(
-      ([seen]) => {
-        if (!seen.isIntersecting) return;
-        if (!add()) return observer.disconnect();
-        // Watching it afresh reports it again, in case it is still in range.
-        observer.unobserve(more);
-        observer.observe(more);
-      },
-      { rootMargin: "0px 0px 200% 0px" },
-    );
-    observer.observe(more);
+  import { eachPage } from "../../scripts/page";
 
-    const reach = () => {
-      const id = decodeURIComponent(location.hash.slice(1));
-      if (!id || !list.querySelector(`template[data-version="${CSS.escape(id)}"]`)) return;
-      while (!document.getElementById(id) && add());
-      document.getElementById(id)?.scrollIntoView();
+  eachPage((signal) => {
+    const select = document.querySelector<HTMLSelectElement>("[data-older]");
+    const notes = document.querySelector<HTMLElement>("[data-older-notes]");
+    if (!select || !notes) return;
+
+    // Puts the picked release above the newest, or takes it away for the
+    // latest. One that has been shown is kept, so going back to it does not
+    // build it again.
+    const shown = new Map<string, Element>();
+    const show = (version: string) => {
+      const now = notes.querySelector(":scope > article");
+      if (now) shown.set(now.id, now);
+      const next = version
+        ? (shown.get(version) ??
+          notes.querySelector<HTMLTemplateElement>(`template[data-version="${CSS.escape(version)}"]`)
+            ?.content.firstElementChild)
+        : null;
+      if (next !== now) {
+        now?.remove();
+        if (next) notes.prepend(next);
+      }
+      select.value = version;
     };
-    addEventListener("hashchange", reach);
+
+    // The address names the release, so a link to an older one opens on it.
+    // It is read with or without the v.
+    const reach = () => {
+      const hash = decodeURIComponent(location.hash.slice(1));
+      const version = [hash, `v${hash}`].find((v) =>
+        [...select.options].some((o) => o.value === v),
+      );
+      // No release named: back to the latest.
+      if (!version) return hash ? undefined : show("");
+      show(version);      if (!version) return;
+      show(version);
+      document.getElementById(version)?.scrollIntoView({ behavior: "instant" });
+    };
+    select.addEventListener("change", () => {
+      show(select.value);
+      history.replaceState(history.state, "", select.value ? `#${select.value}` : location.pathname + location.search);
+      document.getElementById(select.value)?.scrollIntoView();      show(select.value);
+      history.replaceState(history.state, "", `#${select.value}`);
+    });
+    addEventListener("hashchange", reach, { signal });
     reach();
-  }
+    // The notes above can still grow as the page finishes loading.
+    if (document.readyState !== "complete") addEventListener("load", reach, { once: true, signal });
+  });
 </script>

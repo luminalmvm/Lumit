@@ -2,28 +2,23 @@
 import Base from "../layouts/Base.astro";
 import SectionHead from "../components/SectionHead.astro";
 
-// One page, one button. The site never touches a payment: GitHub Sponsors
-// processes everything, and the whole of this page's job is to say so plainly
-// and link there (the same posture as .github/FUNDING.yml on the repo).
+// One page, one button. GitHub Sponsors takes the payment, so all this page
+// does is say what sponsoring is for and link there.
 const SPONSORS = "https://github.com/sponsors/luminalmvm";
 const REPO = "https://github.com/luminalmvm/Lumit";
 
-const answers = [
-  {
-    th: "What it helps",
-    td: "Development time. Lumit has no outside funding, and all work on it is unpaid.",
-    c: "mint",
-  },
-  {
-    th: "What it doesn't buy",
-    td: "Features. Sponsors are incredibly kind, but they don't buy features. If something isn't planned, you are welcome to contribute code on GitHub.",
-    c: "amber",
-  },
-  {
-    th: "How it is handled",
-    td: "Entirely by GitHub Sponsors. At no point will Lumit ever see your details.",
-    c: "azure",
-  },
+// The first drawing: work so far up to the playhead, and what sponsoring adds
+// after it. Lengths are a picture, not figures.
+const lanes = [
+  { name: "Engine", c: "azure", from: 4, more: 30 },
+  { name: "Interface", c: "violet", from: 22, more: 20 },
+  { name: "Fixes", c: "amber", from: 12, more: 36 },
+];
+
+// The second: where each thing goes.
+const routes = [
+  { from: "Sponsor", to: "Time on Lumit", c: "mint" },
+  { from: "Pull request", to: "A feature", c: "azure" },
 ];
 
 // Money is one way to help and not the only one.
@@ -32,70 +27,123 @@ const ways = [
     href: REPO,
     h: "Contribute code",
     p: "The whole engine and interface are on GitHub, and pull requests are welcome.",
+    c: "azure",
   },
   {
     href: "/translate",
     h: "Translate",
-    p: "Translations for Lumit are completely community-sourced.",
+    p: "Every translation of Lumit comes from the community.",
+    c: "violet",
   },
   {
     href: `${REPO}/issues`,
     h: "Report an issue",
-    p: "Test Lumit and report any issues, so that we can clean them all up.",
+    p: "Test Lumit and report what breaks, so that we can clean it all up.",
+    c: "amber",
   },
   {
     href: "https://discord.gg/dc3p3XC7mM",
     h: "Join the Discord",
     p: "Talk to other editors and follow development.",
+    c: "mint",
   },
 ];
 ---
 
 <Base
   title="Sponsor Lumit"
-  description="Support Lumit's development."
+  description="Lumit is free and has no outside funding. Sponsoring gives it more development time."
 >
+  <script is:inline data-astro-rerun>
+    document.documentElement.classList.add("anim");
+  </script>
+
   <section class="pt-14 pb-20 sm:pt-20 sm:pb-28">
-    <div class="wrap flex flex-col gap-12">
-      <SectionHead page kicker="Sponsor" title="Help the development of Lumit.">
-        <Fragment slot="lede">
-          Lumit is free and open source, and we want to keep it that way. If you use Lumit and want to
-          help development, please consider sponsoring or contributing features on GitHub.
-        </Fragment>
-      </SectionHead>
+    <div class="wrap top">
+      <header class="intro">
+        <div class="sec-rule" data-reveal><p class="kicker pl-3">Sponsor</p></div>
+        <div class="words">
+          <h1 data-split>Contribute <br />to Lumit.</h1>
+          <p class="lede" data-reveal style="--i:2">
+            Lumit is free and open source. If you use it and want to help, sponsoring helps immensely.
+          </p>
+        </div>
+        <div class="cta" data-reveal style="--i:3">
+          <a class="btn btn-solid optical-start" href={SPONSORS}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M8 13.5S2 10 2 5.9A3.1 3.1 0 0 1 8 4.6 3.1 3.1 0 0 1 14 5.9C14 10 8 13.5 8 13.5Z"></path>
+            </svg>
+            Sponsor on GitHub
+          </a>
+          <p class="note">Payment handled by GitHub.</p>
+        </div>
+      </header>
 
-      <div>
-        <a class="btn border-white" href={SPONSORS}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <path d="M8 13.5S2 10 2 5.9A3.1 3.1 0 0 1 8 4.6 3.1 3.1 0 0 1 14 5.9C14 10 8 13.5 8 13.5Z"></path>
-          </svg>
-          Sponsor on GitHub
-        </a>
-      </div>
+      <article class="point card" style="--c:var(--label-mint);--i:1" data-reveal data-spot>
+        <div class="stage" aria-hidden="true">
+          <div class="tl">
+            <div class="ruler"></div>
+            {
+              lanes.map((l, i) => (
+                <div class="lane" style={`--c:var(--label-${l.c});--from:${l.from}%;--more:${l.more}%;--n:${i}`}>
+                  <span class="name">{l.name}</span>
+                  <span class="track">
+                    <i class="done" />
+                    <i class="more"><b /></i>
+                  </span>
+                </div>
+              ))
+            }
+            <div class="head"><span></span></div>
+          </div>
+          <p class="legend">
+            <span><i class="sw" />Unpaid so far</span>
+            <span><i class="sw sw-more" />What sponsoring adds</span>
+          </p>
+        </div>
+        <div class="say">
+          <p class="tag"><i class="key" style="--k:var(--label-mint)"></i>What it helps</p>
+          <h2>Development time.</h2>
+          <p>Lumit has no outside funding, and all work on it is unpaid. Sponsoring means more hours can go into it.</p>
+        </div>
+      </article>
 
-      <dl class="m-0 grid gap-5 md:grid-cols-3">
-        {
-          answers.map((a, i) => (
-            <div class="card lit" style={`--c:var(--label-${a.c})`}>
-              <p class="num"><i />{String(i + 1).padStart(2, "0")}</p>
-              <dt class="mt-8 font-mono text-[15px] text-fg">{a.th}</dt>
-              <dd class="m-0 mt-2.5 text-[15px] leading-[1.45] text-fg-3">{a.td}</dd>
-            </div>
-          ))
-        }
-      </dl>
+      <article class="point card" style="--c:var(--label-amber);--i:2" data-reveal data-spot>
+        <div class="stage" aria-hidden="true">
+          <div class="routes">
+            {
+              routes.map((r, i) => (
+                <div class="route" style={`--c:var(--label-${r.c});--n:${i}`}>
+                  <span class="node">{r.from}<i class="sock out" /></span>
+                  <span class="wire"><i /></span>
+                  <span class="node"><i class="sock in" />{r.to}</span>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+        <div class="say">
+          <p class="tag"><i class="key key-hollow" style="--k:var(--label-amber)"></i>What it doesn't buy</p>
+          <h2>Features.</h2>
+          <p>
+            Sponsoring is incredibly kind, but it doesn't buy features. If something you want isn't planned,
+            the code is on <a class="link" href={REPO}>GitHub</a> and you're welcome to add it.
+          </p>
+        </div>
+      </article>
     </div>
   </section>
 
   <section class="pb-24 sm:pb-32">
-    <div class="wrap flex flex-col gap-12">
+    <div class="wrap help">
       <SectionHead kicker="Take part" title="Other ways to help." />
-      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="ways">
         {
-          ways.map((w) => (
-            <a class="card lit way" href={w.href}>
+          ways.map((w, i) => (
+            <a class="card lit way" href={w.href} style={`--c:var(--label-${w.c});--i:${i}`} data-reveal>
+              <span class="num"><i />{String(i + 1).padStart(2, "0")}</span>
               <span class="go">{w.h}</span>
-              <span class="mt-3 block text-[15px] leading-[1.45] text-fg-3">{w.p}</span>
+              <span class="p">{w.p}</span>
             </a>
           ))
         }
@@ -105,6 +153,421 @@ const ways = [
 </Base>
 
 <style>
+  /* Narrow: one column. From a tablet the two points stand side by side under
+     the opening. On a wide screen the opening moves to their left, so the
+     heading, the button and both points are in the window at once. */
+  .top {
+    display: grid;
+    gap: 20px;
+  }
+  .intro {
+    display: grid;
+    gap: 28px;
+    margin-bottom: 28px;
+  }
+  .words {
+    display: grid;
+    gap: 20px;
+  }
+  h1 {
+    margin: 0 0 0 calc(var(--bearing) * -1);
+    font-size: clamp(44px, 7.4vw, 88px);
+    line-height: 1;
+    text-wrap: balance;
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 20px;
+  }
+  .note {
+    max-width: 30ch;
+    margin: 0;
+    color: var(--color-fg-3);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  @media (min-width: 768px) {
+    .top {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: auto 1fr auto;
+    }
+    .intro {
+      grid-column: 1 / -1;
+    }
+    /* The two share their rows, so the drawings end on one line. */
+    .top .point {
+      grid-row: 2 / 4;
+      display: grid;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+  }
+  /* The button moves out beside the heading, on its baseline. */
+  @media (min-width: 1024px) {
+    .intro {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      column-gap: 48px;
+    }
+    .intro .sec-rule {
+      grid-column: 1 / -1;
+    }
+    .cta {
+      flex-direction: column;
+      align-items: flex-start;
+      padding-bottom: 4px;
+    }
+  }
+  @media (min-width: 1600px) {
+    .top {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: 1fr auto;
+      gap: 24px;
+    }
+    .intro {
+      grid-column: 1;
+      grid-row: 1 / 3;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr;
+      gap: 36px;
+      margin: 0;
+      padding-right: 32px;
+    }
+    .top .point {
+      grid-row: 1 / 3;
+    }
+    .cta {
+      align-self: end;
+      padding-bottom: 0;
+    }
+    h1 {
+      font-size: clamp(72px, 4.4vw, 112px);
+    }
+    .intro .lede {
+      font-size: 18px;
+    }
+    .note {
+      font-size: 14px;
+    }
+  }
+
+  /* A point: its drawing above, its words under it. */
+  .point {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+  }
+  .stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 22px;
+    min-height: 236px;
+    padding: 28px;
+    border-bottom: 1px solid var(--color-line);
+    background: var(--color-ink);
+  }
+  .say {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    padding: 28px;
+  }
+  .say h2 {
+    margin: 6px 0 0;
+    font-size: clamp(28px, 2.6vw, 40px);
+    line-height: 1.05;
+  }
+  .say p:last-child {
+    max-width: 46ch;
+    margin: 0;
+    color: var(--color-fg-3);
+    font-size: 15px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+  @media (min-width: 1600px) {
+    .stage {
+      min-height: 320px;
+      padding: 36px;
+    }
+    .say {
+      padding: 36px;
+    }
+    .say p:last-child {
+      font-size: 16px;
+    }
+  }
+
+  /* The timeline. Each lane is a layer: solid up to the playhead, and after
+     it the part sponsoring adds, which fills in as the card arrives. */
+  .tl {
+    position: relative;
+    display: grid;
+    gap: 8px;
+    --label: 76px;
+    --now: 54%;
+  }
+  .ruler {
+    height: 6px;
+    margin-left: var(--label);
+    border-top: 1px solid var(--color-line);
+    background: repeating-linear-gradient(to right, var(--color-line-2) 0 1px, transparent 1px 28px);
+  }
+  .lane {
+    display: grid;
+    grid-template-columns: var(--label) minmax(0, 1fr);
+    align-items: center;
+  }
+  .name {
+    color: var(--color-fg-3);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1;
+  }
+  .track {
+    position: relative;
+    height: 32px;
+    border-radius: var(--radius-ctl);
+    background: var(--color-ink-2);
+  }
+  .track i {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    border-radius: 4px;
+  }
+  /* A keyframe or two on the work already done. */
+  .done::before,
+  .done::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 28%;
+    width: 7px;
+    height: 7px;
+    margin: -3.5px;
+    background: var(--color-key);
+    transform: rotate(45deg);
+  }
+  .done::after {
+    left: 72%;
+  }
+  .done {
+    left: var(--from);
+    right: calc(100% - var(--now));
+    border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+    border-right: 0;
+    border-radius: 4px 0 0 4px !important;
+    background: color-mix(in srgb, var(--c) 24%, var(--color-ink-2));
+  }
+  .more {
+    left: var(--now);
+    width: var(--more);
+    overflow: hidden;
+    border: 1px dashed color-mix(in srgb, var(--key-jade) 60%, transparent);
+    border-left: 0;
+    border-radius: 0 4px 4px 0 !important;
+  }
+  .more b {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, color-mix(in srgb, var(--key-jade) 30%, transparent), color-mix(in srgb, var(--key-jade) 8%, transparent));
+    transform-origin: left;
+  }
+  .head {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--label);
+    right: 0;
+    pointer-events: none;
+  }
+  .head span {
+    position: absolute;
+    top: 0;
+    bottom: -4px;
+    left: var(--now);
+    width: 1px;
+    background: var(--color-key);
+  }
+  .head span::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -5px;
+    border: 5px solid transparent;
+    border-top: 7px solid var(--color-key);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    margin: 0;
+    color: var(--color-fg-3);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sw {
+    width: 14px;
+    height: 8px;
+    border: 1px solid var(--color-line-2);
+    border-radius: 2px;
+    background: var(--color-ink-3);
+  }
+  .sw-more {
+    border: 1px dashed color-mix(in srgb, var(--key-jade) 60%, transparent);
+    background: color-mix(in srgb, var(--key-jade) 20%, transparent);
+  }
+
+  /* The node graph. A wire goes from each thing to what it gives, and
+     neither crosses to the other. */
+  .routes {
+    display: grid;
+    gap: 22px;
+  }
+  .route {
+    display: flex;
+    align-items: center;
+  }
+  .node {
+    position: relative;
+    flex: none;
+    padding: 14px 16px;
+    border: 1px solid var(--color-line-2);
+    border-radius: var(--radius-well);
+    background: var(--color-ink-2);
+    box-shadow: var(--lift);
+    color: var(--color-fg);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .sock {
+    position: absolute;
+    top: 50%;
+    width: 9px;
+    height: 9px;
+    margin-top: -4.5px;
+    border: 2px solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--c);
+  }
+  .sock.out {
+    right: -5px;
+  }
+  .sock.in {
+    left: -5px;
+  }
+  .wire {
+    position: relative;
+    flex: 1;
+    min-width: 24px;
+    height: 2px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--c) 45%, transparent);
+  }
+  .wire i {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, transparent, var(--c) 50%, transparent);
+    opacity: 0;
+  }
+  @media (min-width: 1600px) {
+    .tl {
+      --label: 92px;
+      gap: 10px;
+    }
+    .name {
+      font-size: 12px;
+    }
+    .track {
+      height: 44px;
+    }
+    .routes {
+      gap: 40px;
+    }
+    .node {
+      padding: 20px 24px;
+      font-size: 14px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :global(html.anim) [data-reveal]:not(.shown) .more b {
+      transform: scaleX(0);
+    }
+    .more b {
+      transition: transform 1.1s var(--ease-out) calc(0.35s + var(--n) * 140ms);
+    }
+    .wire i {
+      opacity: 1;
+      animation: along 3.6s var(--ease-in-out) calc(var(--n) * 1.8s) infinite;
+    }
+  }
+  @keyframes along {
+    from { transform: translateX(-100%); }
+    60%, to { transform: translateX(100%); }
+  }
+
+  /* The other ways: one column, then two, then a row of four. On a wide
+     screen the heading stands at the left and they sit two by two under the
+     points. */
+  .help {
+    display: grid;
+    gap: 48px;
+  }
+  .ways {
+    display: grid;
+    gap: 20px;
+  }
+  @media (min-width: 640px) {
+    .ways {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 1024px) {
+    .ways {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 1600px) {
+    .help {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+    .help > :global(header) {
+      padding-right: 32px;
+    }
+    .ways {
+      grid-column: 2 / 4;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+  }
+  .way {
+    display: flex;
+    flex-direction: column;
+    text-decoration: none;
+    transition: border-color 0.15s;
+  }
+  .way:hover {
+    border-color: var(--color-line-2);
+  }
   .num {
     display: flex;
     align-items: center;
@@ -121,17 +584,16 @@ const ways = [
     border-radius: 50%;
     background: var(--c);
   }
-  .way {
-    display: block;
-    text-decoration: none;
-    transition: border-color 0.15s;
-  }
-  .way:hover {
-    border-color: var(--color-line-2);
-  }
   .way .go {
+    margin-top: 28px;
     color: var(--color-fg);
     font-size: 15px;
+  }
+  .way .p {
+    margin-top: 10px;
+    color: var(--color-fg-3);
+    font-size: 15px;
+    line-height: 1.45;
   }
   @media (hover: hover) and (pointer: fine) {
     .way:hover .go::after {

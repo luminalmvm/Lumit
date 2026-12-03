@@ -89,6 +89,7 @@ import 'export_dialog_frb.dart'
         exportTokenDate;
 import 'keymap_keyboard.dart';
 import 'menu_bar_frb.dart';
+import 'resolve_install.dart';
 import 'run_script_frb.dart' show scriptsFolderIn;
 import 'settings_account.dart';
 import 'settings_rows.dart';
@@ -258,6 +259,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// "Render plugins on the graphics card", read once as the window opens.
   bool _pluginsOnCard = true;
+  final bool _resolveLinkShown = resolveLinkAvailable();
+  bool _resolveLink = resolveLinkInstalled();
 
   /// The largest picture and the sizes this machine can take, read once as
   /// the window opens.
@@ -3356,6 +3359,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               child: Text(l10n.chooseEllipsis, style: t.small),
             ),
           ),
+          if (_resolveLinkShown)
+            _flag(t, 'settings-resolve-link', l10n.settingsResolveLink,
+                value: _resolveLink,
+                set: (on) => unawaited(setResolveLink(on).then((done) {
+                      if (done && mounted) setState(() => _resolveLink = on);
+                    }))),
           _row(
             t,
             l10n.settingsAddonsFolder,
@@ -3517,7 +3526,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                   small: true,
                   onPressed: service.busy || service.runtimeInstalled == null
                       ? null
-                      : () => unawaited(service.install(offer.id)),
+                      : () => unawaited(_installOffer(service, offer)),
                   child: Text(_offerLabel(service, offer), style: t.small),
                 ),
               ],
@@ -3528,6 +3537,16 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           ? l10n.settingsAddonsOfferDetail(offer.licence, size)
           : l10n.settingsAddonsOfferTerms(offer.licence, size, offer.notes),
     );
+  }
+
+  Future<void> _installOffer(AddonService service, Addon offer) async {
+    if (offer.nonCommercial &&
+        !await askBefore(context,
+            l10n.settingsAddonsInstallAsk(offer.name), l10n.settingsAddonsInstall,
+            summary: l10n.settingsAddonsNonCommercial)) {
+      return;
+    }
+    await service.install(offer.id);
   }
 
   /// What an offer's button reads: nothing can be installed before the runtime

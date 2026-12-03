@@ -288,9 +288,10 @@ pub fn identity(arch: MatteArch) -> Option<[u8; 32]> {
 fn installed_pack(arch: MatteArch) -> Option<store::Installed> {
     store::snapshot()
         .iter()
-        .find(|installed| {
+        .filter(|installed| {
             !installed.broken && family(installed.manifest.model.as_ref()) == Some(arch)
         })
+        .max_by_key(|installed| installed.manifest.download_size())
         .cloned()
 }
 

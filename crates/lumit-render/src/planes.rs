@@ -115,11 +115,11 @@ impl PlaneSettings {
             arch: rows.model,
             // Asked of the family the Model row names, for the reason the
             // badge asks the same question that way: the store's own reading
-            // answers with whichever pack of the task sorts first, so with both
-            // matte packs installed every run would be named after one of them
-            // and updating the other would rename nothing.
+            // answers with the largest pack of the task, so with two families
+            // installed every run would be named after one of them and
+            // updating the other would rename nothing.
             identity: match task {
-                PlaneTask::Depth => lumit_ml::store::installed_identity(ml_task(task)),
+                PlaneTask::Depth => lumit_ml::depth::identity(depth_family(rows.model)),
                 PlaneTask::Matte => lumit_ml::matte::identity(matte_arch(rows.model)),
             }
             .unwrap_or_default(),
@@ -412,17 +412,19 @@ fn made_with(provider: &str, pack: &str, identity: [u8; 32]) -> String {
     format!("{provider}; {pack}; {hash}; ONNX Runtime {runtime}")
 }
 
-/// Which family of matte model the effect's Model row names.
-///
-/// The row's options are the effect's own (`remove_background::MODEL_OPTIONS`)
-/// and are read here rather than there, for the Camera track's reason: the
+/// Which model family the effect's Model row names, read here because the
 /// crate that owns the control cannot depend on the crate that opens a model.
-/// An index this build does not know reads as the first, which is what the
-/// effect's own table does with one.
 fn matte_arch(index: u32) -> lumit_ml::matte::MatteArch {
     match index {
         1 => lumit_ml::matte::MatteArch::Birefnet,
         _ => lumit_ml::matte::MatteArch::Rvm,
+    }
+}
+
+fn depth_family(index: u32) -> lumit_ml::depth::DepthFamily {
+    match index {
+        1 => lumit_ml::depth::DepthFamily::Pro,
+        _ => lumit_ml::depth::DepthFamily::Anything,
     }
 }
 
@@ -435,7 +437,7 @@ fn matte_detail(index: u32) -> lumit_ml::tensor::Detail {
 
 fn open_model(settings: PlaneSettings) -> Result<Box<dyn PlaneModel>, PlaneFailure> {
     match settings.task {
-        PlaneTask::Depth => lumit_ml::depth::Depth::open()
+        PlaneTask::Depth => lumit_ml::depth::Depth::open(depth_family(settings.arch))
             .map(|model| Box::new(DepthModel(model)) as Box<dyn PlaneModel>)
             .map_err(|e| PlaneFailure::of(&e)),
         PlaneTask::Matte => lumit_ml::matte::Matte::open(
@@ -464,10 +466,8 @@ pub fn refusal_for(fx: &EffectInstance) -> Option<PlaneFailure> {
     }
     let rows = lumit_core::planes::PlaneSettings::of(fx);
     let installed = match task {
-        PlaneTask::Depth => lumit_ml::store::find(ml_task(task)).is_some(),
-        // Asked of the family the Model row names rather than of the task,
-        // because two packs do matting and the other one is a different answer
-        // rather than a substitute for the one that was chosen.
+        PlaneTask::Depth => lumit_ml::depth::installed(depth_family(rows.model)),
+        // Asked of the family the Model row names: the other one is no substitute.
         PlaneTask::Matte => lumit_ml::matte::installed(matte_arch(rows.model)),
     };
     (!installed).then_some(PlaneFailure::PackMissing)

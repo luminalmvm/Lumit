@@ -32,6 +32,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 import 'package:uuid/uuid.dart';
 
 import 'audio_routes_frb.dart' show writeSend;
@@ -999,6 +1000,11 @@ final class FoldWaveformRow extends LayerFoldRow {
   const FoldWaveformRow({required int depth}) : super(depth);
 }
 
+final class FoldTextRow extends LayerFoldRow {
+  final BridgeTextSource source;
+  const FoldTextRow(this.source, {required int depth}) : super(depth);
+}
+
 /// The expression on [parent], on a line of its own under a row whose keys it
 /// is written over: the lane shows the text, and pressing it opens it.
 final class FoldExpressionRow extends LayerFoldRow {
@@ -1024,6 +1030,7 @@ List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
       FoldTransformRow(:final group, :final transform) => rowKeysOf(
           [for (final axis in group.axes) asKeyed(read(transform, axis.prop))]),
       FoldRetimeRow(:final scalar) => keysOfScalar(scalar) ?? const [],
+      FoldTextRow(:final source) => keysOfScalar(source.scalar) ?? const [],
       // The Volume's keys are lane diamonds like any other property's:
       // the rubber band draws them on the wave, and the
       // Volume row's own lane drags them.
@@ -1263,6 +1270,7 @@ BridgeScalar? foldRowScalar(LayerFoldRow row) => switch (row) {
       FoldTransformRow(:final group, :final transform) =>
         read(transform, group.axes.first.prop),
       FoldRetimeRow(:final scalar) => scalar,
+      FoldTextRow(:final source) => source.scalar,
       FoldVolumeRow(:final scalar) => scalar,
       FoldSendRow(:final send) => send.level,
       FoldPanRow(:final scalar) => scalar,
@@ -1362,7 +1370,11 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
       FoldShapeGroupRow() ||
       FoldShapePaintRow() =>
         true,
-      FoldWaveformRow() || FoldSettingRow() || FoldExpressionRow() => false,
+      FoldWaveformRow() ||
+      FoldSettingRow() ||
+      FoldExpressionRow() ||
+      FoldTextRow() =>
+        false,
     };
 
 /// Whether [scalar] reads other than [fresh], the value it is made with. A
@@ -1507,6 +1519,10 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
           label: group.label
         ),
       FoldRetimeRow() => (group: null, label: l10n.retime),
+      FoldTextRow(:final source) => (
+          group: l10n.sourceSection,
+          label: source.counts ? l10n.sourceTextValue : l10n.sourceText
+        ),
       FoldFlowRow(:final kind) => (group: l10n.flowSection, label: kind.label),
       // The user's own name for the effect where one is set, exactly as the
       // fold-out's own heading reads it.
@@ -2682,6 +2698,7 @@ String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldRetimeRow() => retimePath(layerId),
       FoldFlowRow(:final kind) => '${flowPath(layerId)}/${kind.name}',
       FoldWaveformRow() => waveformPath(layerId),
+      FoldTextRow() => '${textSourcePath(layerId)}/words',
       FoldExpressionRow(:final parent) =>
         '${foldRowPath(layerId, parent)}/expression',
       FoldSettingRow(:final setting) =>
@@ -3020,6 +3037,8 @@ String? styleIdOfPath(String path) {
   return parts[2];
 }
 
+String textSourcePath(String layerId) => '$layerId/text';
+
 String animatorsPath(String layerId) => '$layerId/animators';
 
 /// The path of one animator within it. Its **index**, because an animator has
@@ -3121,6 +3140,17 @@ List<LayerFoldRow> layerFoldRows({
         ));
       }
     }
+  }
+
+  if (info.textSource case final source? when !soloed) {
+    final textOpen = open.contains(textSourcePath(id));
+    rows.add(FoldGroupRow(
+      path: textSourcePath(id),
+      label: l10n.sourceSection,
+      open: textOpen,
+      depth: 1,
+    ));
+    if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
   rows.add(FoldGroupRow(

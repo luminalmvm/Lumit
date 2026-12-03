@@ -1,18 +1,26 @@
 ---
-// The drawing's bar: the wordmark top-left, plain text destinations at the right
-// at 15px on a 28px gap, and the two ways to get Lumit set apart from them. No
-// icons and no reveal animation - the drawing shows words, and a marketing bar
-// does not need a mechanism.
+import KeyframePlus from "./icons/keyframe-plus.svg";
+import Heart from "./icons/heart.svg";
+import Tag from "./icons/tag.svg";
+import Stack from "./icons/stack.svg";
+import Book from "./icons/book.svg";
+import GitHub from "./icons/github.svg";
+import Discord from "./icons/discord.svg";
+
+// The bar: the wordmark at the left, the two ways to get Lumit at the right,
+// and seven destinations spread evenly between them, each an icon and a label.
 //
-// Each link says from which width it shows. Docs and Pro survive on a phone, the
-// next few from `sm`, and the community links wait for `lg` where they fit.
+// The bar gives up words before it gives up places. `label` is the width from
+// which a link shows its label, and below it the icon stands alone. A phone
+// keeps Lumit Pro and Documentation, and the rest wait in the footer.
 const links = [
-  { href: "https://docs.lumitlab.com", label: "Docs", show: "" },
-  { href: "/releases", label: "Releases", show: "hidden sm:inline" },
-  { href: "/pro", label: "Pro", show: "" },
-  { href: "/sponsor", label: "Sponsor", show: "hidden lg:inline" },
-  { href: "https://github.com/luminalmvm/Lumit", label: "Source", show: "hidden lg:inline" },
-  { href: "https://discord.gg/dc3p3XC7mM", label: "Discord", show: "hidden lg:inline" },
+  { href: "/pro", label: "Lumit Pro", Icon: KeyframePlus, cls: "pro" },
+  { href: "/sponsor", label: "Sponsor", Icon: Heart, cls: "label-980 from-480" },
+  { href: "/releases", label: "Releases", Icon: Tag, cls: "label-1100 from-560" },
+  { href: "/projects", label: "Projects", Icon: Stack, cls: "label-1100 from-700" },
+  { href: "https://docs.lumitlab.com", label: "Documentation", Icon: Book, cls: "label-980" },
+  { href: "https://github.com/luminalmvm/Lumit", label: "Source Code", Icon: GitHub, cls: "label-1280 from-480" },
+  { href: "https://discord.gg/dc3p3XC7mM", label: "Discord", Icon: Discord, cls: "label-1280 from-480" },
 ];
 ---
 
@@ -25,35 +33,32 @@ const links = [
     <div></div>
     <div></div>
   </div>
-  <div class="wrap relative flex h-16 items-center">
-    <a href="/" class="mr-auto flex items-center no-underline">
+  <div class="wrap relative flex h-16 items-center text-[15px]">
+    {/* The wordmark's file has room at its left for the mark to open into,
+        so it is pulled back to stand on the page's edge. */}
+    <a href="/" class="-ml-[13px] flex h-11 items-center no-underline">
       <img src="/lumit-wordmark.svg" alt="Lumit" height="18" class="block h-[18px] w-auto" />
     </a>
-    <nav class="flex items-center gap-5 text-[15px] sm:gap-7">
+    <nav class="bar-nav">
       {
         links.map((l) => (
-          <a
-            href={l.href}
-            class:list={[
-              "py-3 text-fg no-underline transition-colors hover:text-accent-2",
-              l.show,
-            ]}
-          >
-            {l.label}
+          <a href={l.href} class:list={["item", l.cls]}>
+            <l.Icon aria-hidden="true" />
+            <span>{l.label}</span>
           </a>
         ))
       }
+    </nav>
+    <div class="flex items-center gap-5 sm:gap-7">
       {/* Lumit itself runs there, but it is a big editor for a phone. */}
       <a
         href="https://web.lumitlab.com"
-        class="hidden py-3 text-fg no-underline transition-colors hover:text-accent-2 sm:ml-[32px] sm:inline"
+        class="hidden py-3 text-fg no-underline transition-colors hover:text-accent-2 sm:inline"
       >
         Try in browser
       </a>
-      <a href="/download" class="py-3 text-fg no-underline transition-colors hover:text-accent-2">
-        Download
-      </a>
-    </nav>
+      <a href="/download" class="dl-pill optical-end">Download</a>
+    </div>
   </div>
   {/* The page is a timeline too: a playhead along the top edge that follows
       the scroll. CSS alone, and absent where the browser cannot do it. Last
@@ -62,6 +67,218 @@ const links = [
 </header>
 
 <style>
+  /* The seven sit evenly in what is left between the ends. The two empty ends
+     of the row are what give it more room at each side than between links. */
+  .bar-nav {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    max-width: 1400px;
+    margin-inline: auto;
+  }
+  .bar-nav::before,
+  .bar-nav::after {
+    content: "";
+    width: clamp(4px, 4vw - 24px, 72px);
+  }
+  .item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding-inline: 8px;
+    color: var(--color-fg);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .item > :global(*) {
+    flex: none;
+    opacity: 0.86;
+    transition: opacity 0.2s, transform 0.25s var(--ease-out);
+  }
+  /* Only a pointer that can hover. A finger would leave it lit after a tap. */
+  @media (hover: hover) {
+    .item:hover > :global(*) {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    @media (hover: hover) {
+      .item:hover > :global(svg) {
+        transform: translateY(-1px);
+      }
+    }
+
+    /* Each icon plays once when its link is hovered, focused or pressed, then
+       rests as drawn. The parts are named in the icon files. Every one ends
+       where it began, so a hover that sticks after a tap leaves nothing on. */
+    .item > :global(svg) {
+      overflow: visible;
+    }
+    .item :global(svg *) {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-turn) {
+      animation: i-turn 0.6s var(--ease-in-out);
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-pop) {
+      animation: i-pop 0.6s var(--ease-out);
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-beat) {
+      animation: i-beat 0.7s ease-in-out;
+    }
+    /* The tag hangs from its eyelet. */
+    .item :global(.i-swing) {
+      transform-box: view-box;
+      transform-origin: 5.75px 5.75px;
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-swing) {
+      animation: i-swing 0.7s ease-in-out;
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-dot) {
+      animation: i-dot 0.5s var(--ease-out);
+    }
+    /* A page turns over the spine, from the right side to the left. */
+    .item :global(.i-leaf) {
+      transform-origin: left;
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-leaf) {
+      animation: i-leaf 0.6s var(--ease-in-out);
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-tilt) {
+      animation: i-tilt 0.65s ease-in-out;
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-nod) {
+      animation: i-nod 0.6s ease-in-out;
+    }
+    /* The frames behind lift off the stack, the far one further and later. */
+    .item:is(:hover, :focus-visible, :active) :global(.i-rise) {
+      animation: i-rise 0.6s var(--ease-in-out);
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-rise-far) {
+      animation: i-rise-far 0.6s var(--ease-in-out);
+    }
+    /* The lids are the eyes filled in, so showing them is a blink. */
+    .item:is(:hover, :focus-visible, :active) :global(.i-lid) {
+      animation: i-lid 0.6s ease-in-out;
+    }
+  }
+  /* The diamond and the plus look the same after a quarter turn. */
+  @keyframes i-turn {
+    to { transform: rotate(90deg); }
+  }
+  @keyframes i-pop {
+    40% { transform: rotate(60deg) scale(1.35); }
+    to { transform: rotate(90deg); }
+  }
+  @keyframes i-beat {
+    20% { transform: scale(1.16); }
+    40% { transform: scale(1); }
+    60% { transform: scale(1.1); }
+    85% { transform: scale(1); }
+  }
+  @keyframes i-swing {
+    25% { transform: rotate(14deg); }
+    55% { transform: rotate(-8deg); }
+    80% { transform: rotate(3deg); }
+  }
+  @keyframes i-dot {
+    40% { transform: scale(1.5); }
+  }
+  @keyframes i-leaf {
+    from { opacity: 0.7; transform: scaleX(1); }
+    to { opacity: 0.7; transform: scaleX(-1); }
+  }
+  @keyframes i-tilt {
+    25% { transform: rotate(-14deg); }
+    55% { transform: rotate(8deg); }
+    80% { transform: rotate(-3deg); }
+  }
+  @keyframes i-nod {
+    40% { transform: rotate(-9deg); }
+  }
+  @keyframes i-lid {
+    25%, 45% { opacity: 1; }
+    65% { opacity: 0; }
+  }
+  @keyframes i-rise {
+    40% { transform: translateY(-0.75px); }
+  }
+  @keyframes i-rise-far {
+    50% { transform: translateY(-1.75px); }
+  }
+  /* A label that has no room leaves the page but stays the link's name. */
+  @media (max-width: 1279.98px) {
+    .label-1280 span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  @media (max-width: 1099.98px) {
+    .label-1100 span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  @media (max-width: 979.98px) {
+    .label-980 span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  @media (max-width: 699.98px) {
+    .from-700 {
+      display: none;
+    }
+  }
+  @media (max-width: 559.98px) {
+    .from-560 {
+      display: none;
+    }
+  }
+  @media (max-width: 479.98px) {
+    .from-480 {
+      display: none;
+    }
+  }
+
+  .dl-pill {
+    --round: 17px;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 16px;
+    border-radius: var(--radius-pill);
+    background: var(--color-fg);
+    color: var(--color-ink);
+    text-decoration: none;
+    transition: background 0.2s, scale 0.15s;
+  }
+  /* Tall enough to hit with a finger. */
+  .dl-pill::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+  .dl-pill:hover {
+    background: #fff;
+  }
+  .dl-pill:active {
+    scale: 0.96;
+  }
   .playhead {
     position: absolute;
     inset: 0 0 auto 0;

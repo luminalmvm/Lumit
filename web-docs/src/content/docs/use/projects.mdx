@@ -85,9 +85,9 @@ only, and an autosave reads its footage from the project file it was written bes
 
 A shared project is edited by several people at once. One person, the **host**, shares it
 from their computer and the others join as **guests**. Guests connect to the host's
-computer directly, over a local network, the internet or a VPN, or through a relay. A
-shared project can also be [kept online](#keeping-a-shared-project-online). For a
-step-by-step guide, see
+computer directly, over a local network, the internet or a VPN, through Lumit with
+[Lumit Pro](#sharing-in-one-click), or through a relay. A shared project can also be
+[kept online](#keeping-a-shared-project-online). For a step-by-step guide, see
 [Working on a project with someone else](/tutorials/shared-project/).
 
 **File ▸ Multi-edit…** opens the **Multi-edit** window, which has two pages.
@@ -142,10 +142,10 @@ key. The line under the link says who it works for.
 
 | Line | Who can join |
 | --- | --- |
-| Anyone with this link can join. | Anyone. The host's router opened the port, or a relay is in use. |
+| Anyone with this link can join. | Anyone. The host's router opened the port, or guests join through Lumit or a relay. |
 | Only people on your network can join. | People on the host's network. The router refused, has no address of its own on the internet, or was not asked. |
-| Checking your connection… | Not known yet. The router or the relay has not answered. |
-| The relay isn't responding. | People on the host's network. A relay is set and cannot be reached, and the router did not open the port. |
+| Checking your connection… | Not known yet. The router, Lumit or the relay has not answered. |
+| People outside your network can't join right now. | People on the host's network. Lumit or the relay cannot be reached, and the router did not open the port. |
 
 **Advanced** holds the rest.
 
@@ -160,6 +160,15 @@ key. The line under the link says who it works for.
 
 <Shot file="projects-multiedit-advanced.webp" caption="Share this project, with Advanced open."/>
 
+### Sharing in one click
+
+With [Lumit Pro](/use/profiles/#lumit-pro), guests join from anywhere with no setup, and
+Lumit's servers pass the edits between everyone, encrypted with the invite's key, which they
+are never given. The host needs Pro, and guests do not.
+**One-click sharing** on **Share this project** turns it on and off. It is on by default,
+and is used when **Relay** is empty. Without Lumit Pro, **One-click sharing** and **Keep
+online** show a Pro badge in place of the tick, and a press on it opens the Lumit Pro window.
+
 ### Relays
 
 A relay is a server that passes edits between a host and its guests when neither can reach
@@ -167,15 +176,10 @@ the other. Both connect out to it. What passes through is encrypted with the inv
 which the relay is never given. The relay's owner can see the addresses that connected and
 how much was sent.
 
-**Lumit relay** on **Share this project** uses the relay Lumit itself runs. It is part of
-[Lumit Pro](/use/profiles/#lumit-pro): the host needs it, and guests do not. It is used when
-**Relay** is empty. Without Lumit Pro, **Lumit relay** and **Keep online** show a Pro badge
-in place of the tick, and a press on it opens the Lumit Pro window.
-
-Any other relay is used only when its address is in **Relay**. It
-is the `lumit-relay` program from Lumit's source, run on a server its owner controls:
-`cargo run --release -p lumit-relay`, with a port number after it to listen on a port other
-than 47857. A second number is a speed in kilobytes a second that each connection is held
+A relay is used only when its address is in **Relay**, under **Advanced**. It does not need
+Lumit Pro. It is the `lumit-relay` program from Lumit's source, run on a server its owner
+controls: `cargo run --release -p lumit-relay`, with a port number after it to listen on a
+port other than 47857. A second number is a speed in kilobytes a second that each connection is held
 to after its first 16 MB, which lets edits through and slows footage. A guest is sent
 through the relay only when no address of the host answers.
 

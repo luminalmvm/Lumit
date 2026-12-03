@@ -962,10 +962,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     final typed = document.copyWith(text: _controller.text, clearKeys: true);
     widget.uiState.liveText.value = {layer.internallayerId: typed};
     // Centred or right-aligned point text grows from that side, so the
-    // preview moves its anchor, and the box and caret move with it.
-    // Keyed words are written as a key, which moves no anchor.
-    final shift =
-        document.keys != null ? Offset.zero : typedAnchorShift(document, typed);
+    // preview moves its anchor, and the box and caret move with it. Keyed
+    // words keep the side of the words typed before the stopwatch went on.
+    final shift = typedAnchorShift(document, typed);
     BridgeTransform? tf;
     if (shift != Offset.zero) {
       try {

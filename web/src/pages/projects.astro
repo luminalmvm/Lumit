@@ -180,33 +180,39 @@ const projects = [
     ],
     c: "azure",
   },
-].map((project) => ({ ...project, file: file(project.slug) }));
+]
+  .map((project) => ({ ...project, file: file(project.slug) }))
+  // Stella leads: it is the one the site opens on.
+  .sort((a, b) => Number(b.slug === "stella") - Number(a.slug === "stella"));
 ---
 
 <Base
   title="Projects - Lumit"
   description="Projects to download and take apart."
 >
+  <script is:inline data-astro-rerun>
+    document.documentElement.classList.add("anim");
+  </script>
   <section class="pt-14 pb-24 sm:pt-20 sm:pb-32">
-    <div class="wrap flex flex-col gap-14">
+    <div class="wrap flex flex-col gap-12">
       <SectionHead page kicker="Projects" title="Made in Lumit.">
         <Fragment slot="lede">
-          Ten projects to download and take apart.
+          Ten projects to download and take apart. Open one in Lumit and every layer, keyframe and effect is there to read.
         </Fragment>
       </SectionHead>
 
-      <div class="grid gap-5 lg:grid-cols-2">
+      <div class="grid gap-5 lg:grid-cols-2 min-[100rem]:grid-cols-3">
         {
           projects.map((project, n) => (
-            <article class="project lit" style={`--c:var(--label-${project.c})`}>
+            <article id={project.slug} class:list={["project", n === 0 && "lead lg:col-span-2 min-[100rem]:col-span-3"]} style={`--c:var(--label-${project.c})`} data-spot data-reveal>
               <div class="picture">
                 <Image
                   class="block w-full"
                   src={project.shot}
                   alt={project.alt}
                   widths={[640, 960, 1280]}
-                  sizes="(min-width: 1360px) 590px, (min-width: 1024px) 46vw, 100vw"
-                  loading={n < 2 ? "eager" : "lazy"}
+                  sizes={n === 0 ? "(min-width: 1600px) 64vw, (min-width: 1360px) 760px, (min-width: 1024px) 60vw, 100vw" : "(min-width: 1600px) 31vw, (min-width: 1360px) 590px, (min-width: 1024px) 46vw, 100vw"}
+                  loading={n < 3 ? "eager" : "lazy"}
                   quality={88}
                 />
                 <video class="clip" data-clip src={project.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
@@ -242,7 +248,7 @@ const projects = [
                 </dl>
 
                 <div class="get">
-                  <a class="btn" href={project.file.href} download>
+                  <a class="btn optical-start" href={project.file.href} download>
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                       <path d="M8 2v9M4 7l4 4 4-4M2 13h12" />
                     </svg>
@@ -263,9 +269,52 @@ const projects = [
   .project {
     display: flex;
     flex-direction: column;
+    scroll-margin-top: 90px;
     border: 1px solid var(--color-line);
     border-radius: var(--radius-card);
     background: var(--color-ink-2);
+    box-shadow: var(--lift);
+    overflow: hidden;
+    transition: translate 0.35s var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .project:hover {
+      translate: 0 -4px;
+    }
+  }
+  /* The first project is shown large, the film beside its words. */
+  @media (min-width: 1024px) {
+    .lead {
+      display: grid;
+      grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    }
+    .lead .picture {
+      border-right: 1px solid var(--color-line);
+      border-bottom: 0;
+    }
+    .lead .body {
+      justify-content: center;
+      padding: 44px;
+    }
+    .lead h2 {
+      font-size: 44px;
+    }
+  }
+  /* Three across on a wide screen, and the lead's film as wide as two of
+     them, so its words line up over the third. */
+  @media (min-width: 1600px) {
+    .lead {
+      grid-template-columns: calc((200% - 19px) / 3) minmax(0, 1fr);
+    }
+    .lead .body {
+      padding: 48px 52px;
+    }
+    .lead h2 {
+      font-size: 52px;
+    }
+    .lead .body > p:not(.tag) {
+      font-size: 17px;
+    }
   }
   /* The picture, and the clip that lies over it once it is playing. */
   .picture {

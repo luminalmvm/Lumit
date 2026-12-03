@@ -1,7 +1,6 @@
 ---
 import { Image, getImage } from "astro:assets";
 import SectionHead from "../SectionHead.astro";
-import phoneShot from "../../assets/shots/story-iphone.jpg";
 import setupShot from "../../assets/shots/story-setup.png";
 import textShot from "../../assets/shots/story-text.png";
 import shortcutsShot from "../../assets/shots/story-shortcuts.png";
@@ -19,32 +18,11 @@ const fullSize = async (src: ImageMetadata) => ({
 });
 
 // Three parts of the application, each cut out of a whole-window capture so
-// the interface in it can be read at the size it is shown, and Lumit for
-// iPhone. A wide card and a narrow one share a row, and the pictures are cut
-// to the shapes that makes.
+// the interface in it can be read at the size it is shown. A wide card and a
+// narrow one share a row, the pictures cut to the shapes that makes, and the
+// third has a row to itself. On a wide window a card lies on its side, its
+// words beside its picture, and the pictures of a row are still one height.
 const stories = [
-  {
-    src: phoneShot,
-    full: await fullSize(phoneShot),
-    alt: "Lumit for iPhone: the Exports tab following an export on Studio PC, and a preview with its comments",
-    tag: "Lumit for iPhone and Android",
-    h: "Exports on your phone.",
-    p: "Start and follow exports, and read the comments on your previews. It pairs with Lumit on your computer, and exports from the phone need Pro.",
-    app: "https://apps.apple.com/app/lumit/id6824000097",
-    c: "var(--label-azure)",
-    wide: true,
-  },
-  {
-    src: setupShot,
-    clip: setupClip,
-    full: await fullSize(setupShot),
-    alt: "The setup screen: After Effects or Vegas editing style, three interface styles, colour scheme, toolbar position and motion",
-    tag: "Setup",
-    h: "Customise and work your way.",
-    p: "The setup screen asks how you like to edit, and each choice applies as you pick. All of them can be changed later in Settings.",
-    c: "var(--label-mint)",
-    wide: false,
-  },
   {
     src: shortcutsShot,
     clip: shortcutsClip,
@@ -52,8 +30,19 @@ const stories = [
     alt: "The Shortcuts page of Settings: keymap presets, an After Effects shortcut import, and a keyboard picture with the taken keys outlined",
     tag: "Shortcuts",
     h: "Keep your shortcuts.",
-    p: "Load the After Effects keymap, or read in the shortcut file After Effects saves so custom binds carry over. A keyboard picture shows which keys are taken.",
+    p: "Change shortcuts to your preferences, or load in your After Effects keymap. With an intuitive interface to update shortcuts quickly.",
     c: "var(--label-amber)",
+    wide: true,
+  },
+  {
+    src: setupShot,
+    clip: setupClip,
+    full: await fullSize(setupShot),
+    alt: "The setup screen: editing style, the Studio and Lantern interface styles, colour scheme, toolbar position, workspace, shortcuts, language and privacy choices",
+    tag: "Setup",
+    h: "Customise and work your way.",
+    p: "Customise Lumit straight from the first launch, with simple options to help get you started.",
+    c: "var(--label-mint)",
     wide: false,
   },
   {
@@ -63,7 +52,7 @@ const stories = [
     alt: "A title selected in the Viewer, with the Text and Paragraph panels beside it showing font, size, leading, tracking and alignment",
     tag: "Text",
     h: "Text and Paragraph panels.",
-    p: "Text layers use any installed font, with leading, kerning, tracking, a stroke, alignment, and indents. Double-click a text layer in the Viewer to edit it.",
+    p: "Text can be edited to your heart's content, to make sure your graphic work always looks the way you envisioned.",
     c: "var(--label-coral)",
     wide: true,
   },
@@ -71,15 +60,17 @@ const stories = [
 ---
 
 <section class="wrap flex flex-col gap-12 pb-20 sm:pb-28">
-  <SectionHead kicker="Inside Lumit" title="Make it yours." no="04 / 07" />
+  <SectionHead kicker="Inside Lumit" title="Make it yours." no="04 / 08" />
 
   <div class="grid gap-5 lg:grid-cols-12">
     {
-      stories.map((s, i) => (
+      [stories.slice(0, 2), stories.slice(2)].map((row) => (
+      <div class="pair">
+      {row.map((s, i) => (
         <figure
-          class:list={["lit shot m-0 flex flex-col rounded-card border border-line bg-ink-2", s.wide ? "lg:col-span-7" : "lg:col-span-5"]}
+          class:list={["story lit shot m-0 flex flex-col rounded-card border border-line bg-ink-2", row.length === 1 ? "solo lg:col-span-12" : s.wide ? "lg:col-span-7" : "lg:col-span-5"]}
           data-reveal
-          style={`--i:${i % 2};--c:${s.c}`}
+          style={`--i:${i};--c:${s.c};--ar:${(s.src.width / s.src.height).toFixed(3)}`}
         >
           <button type="button" class="zoom relative border-b border-line bg-ink" data-zoom={s.full.url} data-w={s.full.w} data-h={s.full.h} aria-label="Enlarge this screenshot">
             <Image
@@ -87,7 +78,7 @@ const stories = [
               src={s.src}
               alt={s.alt}
               widths={[720, 1000, 1400]}
-              sizes={s.wide ? "(min-width: 1360px) 690px, (min-width: 1024px) 56vw, 100vw" : "(min-width: 1360px) 490px, (min-width: 1024px) 40vw, 100vw"}
+              sizes={s.wide ? "(min-width: 1800px) 36vw, (min-width: 1024px) 56vw, 100vw" : "(min-width: 1800px) 26vw, (min-width: 1024px) 40vw, 100vw"}
               loading="lazy"
               quality={90}
             />
@@ -99,19 +90,10 @@ const stories = [
             <span class="tag"><i class="dot" />{s.tag}</span>
             <span class="text-[22px] leading-[1.15] tracking-[-0.02em] text-fg">{s.h}</span>
             <span class="max-w-[560px] text-[15px] leading-[1.45] text-fg-3">{s.p}</span>
-            {s.app && (
-              <span class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <a href={s.app}><img src="/media/app-store-badge.svg" alt="Download on the App Store" width="120" height="40" /></a>
-                <a class="btn" href="https://cloud.lumitlab.com/android/lumit.apk">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                    <path d="M8 2v9M4 7l4 4 4-4M2 13h12"></path>
-                  </svg>
-                  Download .apk
-                </a>
-              </span>
-            )}
           </figcaption>
         </figure>
+      ))}
+      </div>
       ))
     }
   </div>
@@ -123,6 +105,63 @@ const stories = [
     height: 6px;
     border-radius: 50%;
     background: var(--c);
+  }
+  /* Two cards to a row. Below the wide layout the row is not a box of its
+     own, and its cards are placed by the grid around it. */
+  .pair {
+    display: contents;
+  }
+  /* A card with a row to itself lies on its side sooner, as it has the room. */
+  @media (min-width: 1024px) {
+    .solo {
+      --words: clamp(300px, 32%, 620px);
+      flex-direction: row;
+    }
+    .solo > button {
+      display: flex;
+      align-items: center;
+      flex: 1;
+      min-width: 0;
+      border-right: 1px solid var(--color-line);
+      border-bottom: 0;
+    }
+    .solo > figcaption {
+      box-sizing: border-box;
+      flex: none;
+      width: var(--words);
+      justify-content: center;
+    }
+  }
+  /* Wide enough for it, a card's words stand beside its picture. Each card
+     takes the room its words need and shares the rest by the shape of its
+     picture, which is what keeps the two pictures of a row the same height. */
+  @media (min-width: 1800px) {
+    .pair {
+      --words: clamp(330px, 18vw, 420px);
+      display: flex;
+      grid-column: 1 / -1;
+      gap: 20px;
+    }
+    .story {
+      flex: var(--ar) 1 var(--words);
+      flex-direction: row;
+      min-width: 0;
+    }
+    .story > button {
+      display: flex;
+      align-items: center;
+      flex: 1;
+      width: auto;
+      min-width: 0;
+      border-right: 1px solid var(--color-line);
+      border-bottom: 0;
+    }
+    .story > figcaption {
+      box-sizing: border-box;
+      flex: none;
+      width: var(--words);
+      justify-content: center;
+    }
   }
 </style>
 

@@ -22,6 +22,50 @@ pub(super) fn is_text_port(to: &crate::graph::InputRef) -> bool {
         if port.starts_with(TEXT_PORT_PREFIX))
 }
 
+impl GlyphXform {
+    #[must_use]
+    pub fn key_bytes(&self) -> Vec<u8> {
+        let Self {
+            position,
+            rotation,
+            scale,
+            opacity,
+            fill,
+            depth,
+            turn,
+            plate,
+            axes,
+            skew,
+            skew_axis,
+            tracking,
+            blur,
+            char_offset,
+        } = *self;
+        let lone = [
+            rotation,
+            opacity,
+            depth,
+            skew,
+            skew_axis,
+            tracking,
+            blur,
+            char_offset,
+        ];
+        let pairs = position.into_iter().chain(scale).chain(turn);
+        let numbers = pairs.chain(lone).chain(fill).chain(plate);
+        let mut out: Vec<u8> = numbers.flat_map(f32::to_le_bytes).collect();
+        out.extend(axes.tags.concat());
+        out.extend(
+            axes.keep
+                .into_iter()
+                .chain(axes.add)
+                .flat_map(f32::to_le_bytes),
+        );
+        out.push(axes.len);
+        out
+    }
+}
+
 impl TextAnimator {
     /// The keyable numbers a driver can be wired into, by the name its port
     /// carries and as the panels call them: the selector's own, the property

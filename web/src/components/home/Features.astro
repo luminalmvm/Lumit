@@ -6,7 +6,8 @@ import SectionHead from "../SectionHead.astro";
 // the interface, which the captures further up the page are for.
 //
 // `art` names the drawing, and `span` is how many of the grid's six columns
-// the card takes on a wide screen.
+// the card takes on a laptop. A wider window has its own columns (the styles
+// below).
 const features = [
   {
     art: "retime",
@@ -24,7 +25,7 @@ const features = [
     art: "graph",
     span: 2,
     h: "A graph editor to work in",
-    p: "See the same curves as values or as speed. Ease, hold, or go linear, and edit several keyframes at once.",
+    p: "Shape a property's curve by hand. Ease, hold, or go linear, and edit several keyframes at once.",
   },
   {
     art: "cuts",
@@ -36,7 +37,7 @@ const features = [
     art: "ofx",
     span: 2,
     h: "Plugin support",
-    p: "Lumit hosts OFX, CLAP, and VST3 plugins. Sapphire, Twixtor, and the rest are found at start-up and sit beside the built-in effects.",
+    p: "Lumit supports OFX, CLAP, and VST3 plugins, bring your favourite plugins across.",
   },
   {
     art: "import",
@@ -107,11 +108,9 @@ const cuts = [
 ---
 
 <section class="wrap flex flex-col gap-12 pb-20 sm:pb-28">
-  <SectionHead kicker="Why Lumit exists" title="Editing should not be a chore." no="05 / 07">
+  <SectionHead kicker="Why Lumit exists" title="Editing should not be a chore." no="02 / 08">
     <Fragment slot="lede">
-      No more preview lag, frozen interfaces, or stacks of plugins slowing your
-      machine down. Lumit has what you need built in, and still runs your plugins if
-      you want them.
+      No more time spent in frozen applications, preview lag, or stacks of plugins slowing you down. Lumit has what you need built in, and if you still want more, you can still use third-party plugins.
     </Fragment>
     <a class="go" href="https://docs.lumitlab.com/effects/">Browse the effects</a>
   </SectionHead>
@@ -187,9 +186,9 @@ const cuts = [
             {f.art === "ofx" && (
               <div class="chips">
                 <span>Glow</span>
-                <span class="plug">Sapphire<b>OFX</b></span>
+                <span class="plug">Your plugin<b>OFX</b></span>
                 <span>Levels</span>
-                <span class="plug">Twixtor<b>OFX</b></span>
+                <span class="plug">Your plugin<b>VST3</b></span>
               </div>
             )}
             {f.art === "import" && (
@@ -292,6 +291,36 @@ const cuts = [
     }
     .bento .feat {
       grid-column: span var(--span);
+    }
+  }
+  /* Wider, the ten are three rows of five columns, and wider again two rows
+     of six, so a card stays near the width it has on a laptop. */
+  @media (min-width: 1800px) {
+    .bento {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .bento .feat {
+      grid-column: span 1;
+    }
+    .bento .feat:nth-child(1),
+    .bento .feat:nth-child(6),
+    .bento .feat:nth-child(7) {
+      grid-column: span 2;
+    }
+    .bento .feat:nth-child(2) {
+      grid-column: span 3;
+    }
+  }
+  @media (min-width: 2200px) {
+    .bento {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .bento .feat:nth-child(1),
+    .bento .feat:nth-child(6) {
+      grid-column: span 1;
+    }
+    .bento .feat:nth-child(2) {
+      grid-column: span 2;
     }
   }
   .feat-id {
@@ -869,8 +898,14 @@ const cuts = [
 </style>
 
 <script>
-  const seen = new IntersectionObserver((entries) => {
-    for (const e of entries) e.target.classList.toggle("off", !e.isIntersecting);
+  import { eachPage, until } from "../../scripts/page";
+  eachPage((signal) => {
+    const seen = until(
+      signal,
+      new IntersectionObserver((entries) => {
+        for (const e of entries) e.target.classList.toggle("off", !e.isIntersecting);
+      }),
+    );
+    for (const art of document.querySelectorAll(".art")) seen.observe(art);
   });
-  for (const art of document.querySelectorAll(".art")) seen.observe(art);
 </script>

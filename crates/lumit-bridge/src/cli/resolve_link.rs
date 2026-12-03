@@ -1,14 +1,16 @@
 use serde_json::{json, Value};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
     collections::BTreeMap,
     fs,
     io::{Read, Write},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
     thread,
     time::{Duration, Instant},
 };
+#[cfg(windows)]
 use windows::{
     core::{w, HSTRING, PCSTR},
     Win32::{
@@ -22,6 +24,10 @@ use windows::{
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const PLUGIN: &[u8] = b"com.lumitlab.resolve.preview";
+#[cfg(windows)]
+const RESOURCES: &str = "Resolve";
+#[cfg(target_os = "macos")]
+const RESOURCES: &str = "Resources/Resolve";
 #[derive(Clone)]
 struct Field {
     tag: u64,
@@ -130,6 +136,7 @@ fn visit(
     }
     Ok(encode(&fs))
 }
+#[cfg_attr(not(windows), allow(unused_variables))]
 fn unpack(data: &[u8], codec: &Path) -> Result<Vec<u8>> {
     if data.len() < 9
         || data[..4] != 2u32.to_be_bytes()
@@ -139,6 +146,7 @@ fn unpack(data: &[u8], codec: &Path) -> Result<Vec<u8>> {
     }
     match data[8] {
         128 => Ok(data[9..].to_vec()),
+        #[cfg(windows)]
         129 => unsafe {
             let library = LoadLibraryW(&HSTRING::from(codec.as_os_str()))?;
             let answer = (|| -> Result<Vec<u8>> {
@@ -170,6 +178,17 @@ fn unpack(data: &[u8], codec: &Path) -> Result<Vec<u8>> {
             let _ = FreeLibrary(library);
             answer
         },
+        #[cfg(target_os = "macos")]
+        129 => {
+            let mut out = Vec::new();
+            ruzstd::decoding::StreamingDecoder::new(&data[9..])?
+                .take((4 << 20) + 1)
+                .read_to_end(&mut out)?;
+            if out.is_empty() || out.len() > 4 << 20 {
+                return Err("Invalid preset size".into());
+            }
+            Ok(out)
+        }
         _ => Err("Unsupported preset compression".into()),
     }
 }
@@ -235,12 +254,14 @@ fn preset(
     zip.finish()?;
     Ok(())
 }
+#[cfg(windows)]
 unsafe extern "system" fn find_window(window: HWND, data: LPARAM) -> BOOL {
     if !GetPropW(window, w!("LumitOpen")).is_invalid() {
         (&mut *(data.0 as *mut Vec<HWND>)).push(window);
     }
     BOOL(1)
 }
+#[cfg(windows)]
 fn windows() -> Result<Vec<HWND>> {
     let mut out = Vec::new();
     unsafe {
@@ -248,13 +269,15 @@ fn windows() -> Result<Vec<HWND>> {
     }
     Ok(out)
 }
+#[cfg(windows)]
 #[repr(C)]
 struct CopyData {
     magic: usize,
     size: u32,
     data: *const u8,
 }
-fn ask_editor(editor: &Path, request: &Path) -> Result<Value> {
+#[cfg(windows)]
+fn hand_over(editor: &Path, request: &Path) -> Result<()> {
     let open = windows()?;
     let argument = format!("--resolve-import={}", request.display());
     if open.is_empty() {
@@ -289,6 +312,32 @@ fn ask_editor(editor: &Path, request: &Path) -> Result<Value> {
             return Err("Lumit did not accept the request".into());
         }
     }
+    Ok(())
+}
+#[cfg(target_os = "macos")]
+fn hand_over(editor: &Path, request: &Path) -> Result<()> {
+    let mut url = String::from("lumit://resolve?import=");
+    for byte in request.to_string_lossy().bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+            url.push(byte as char);
+        } else {
+            url.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    let app = editor.parent().ok_or("Missing Lumit app")?;
+    if !Command::new("/usr/bin/open")
+        .arg("-a")
+        .arg(app)
+        .arg(url)
+        .status()?
+        .success()
+    {
+        return Err("Lumit did not accept the request".into());
+    }
+    Ok(())
+}
+fn ask_editor(editor: &Path, request: &Path) -> Result<Value> {
+    hand_over(editor, request)?;
     let reply = request.with_file_name("imported.json");
     let until = Instant::now() + Duration::from_secs(300);
     while !reply.exists() && Instant::now() < until {
@@ -305,6 +354,7 @@ fn ask_editor(editor: &Path, request: &Path) -> Result<Value> {
 }
 // The codec is loaded into this signed program, so it has to come from
 // Resolve's install folder or Lumit's own.
+#[cfg(windows)]
 fn trusted_codec(codec: &Path, editor: &Path) -> Result<PathBuf> {
     let codec = fs::canonicalize(codec)?;
     let resolve = std::env::var_os("ProgramFiles")
@@ -326,14 +376,17 @@ fn prepare(directory: &Path) -> Result<Value> {
         .parent()
         .and_then(Path::parent)
         .ok_or("Missing Lumit app folder")?;
+    #[cfg(windows)]
     let codec = trusted_codec(
         Path::new(spec["codec"].as_str().ok_or("Missing preset codec")?),
         editor,
     )?;
+    #[cfg(not(windows))]
+    let codec = PathBuf::new();
     let seed = directory.join("seed.drt");
     let source = directory.join("selection.lum");
     super::run(
-        &editor.join("Resolve/import.js"),
+        &editor.join(RESOURCES).join("import.js"),
         None,
         super::Save::As(source.clone()),
         BTreeMap::from([(

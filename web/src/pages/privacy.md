@@ -72,8 +72,8 @@ unless you turn those off.
 
 - Your projects, your footage, or anything you export, unless you back it up or send it
   for review.
-- What passes through the relay. It is encrypted before it leaves your computer, and the
-  relay is never given that key.
+- What passes through our servers when you share a project with multi-edit. It is encrypted
+  before it leaves your computer, and our servers are never given that key.
 - Your card. We use Paddle, or Apple in the iPhone app, for payments, we never see your
   details.
 
@@ -84,7 +84,7 @@ unless you turn those off.
   under [their own privacy policy](https://www.paddle.com/legal/privacy).
 - **Apple** take payments in the iPhone app and deliver its notifications, under
   [their own privacy policy](https://www.apple.com/legal/privacy/). If you sign in with
-  Apple, they tell us your email, which may be a private relay address that forwards to
+  Apple, they tell us your email, which may be a private address that forwards to
   yours, and your name.
 - **Discord** or **Google**, only if you sign in with them. They tell us your
   email, your name, and your picture.

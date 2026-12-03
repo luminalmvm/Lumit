@@ -1,0 +1,58 @@
+---
+// The application's start-up gradient, drawn behind something: soft colour with
+// one sharp folded contour that drifts (scripts/field.ts). It fills whatever
+// positioned box it is put in, so the box says how big it is, where it fades,
+// and how round its corners are.
+//
+// Its first picture is drawn here, at build time, by the same code the page
+// runs (scripts/field-core.ts), and sent with the page behind the canvas. So
+// it is there as soon as the page is, and the canvas draws over it unseen.
+import { firstFrame } from "../scripts/field-frame";
+
+interface Props {
+  /** pro, quiet or star: the colours, darkest first. */
+  ramp?: string;
+  /** Which way the fold lies: "above" turns it over. */
+  deep?: "below" | "above";
+  /** Seconds for one turn. */
+  loop?: number;
+  /** Where in the turn it starts, 0 to 1, so two do not match. */
+  phase?: number;
+  /** Width over height of the box, roughly, for the first picture. */
+  aspect?: number;
+  /** The same on a phone, where the box is often far taller. */
+  narrow?: number;
+  class?: string;
+}
+const { ramp = "pro", deep = "below", loop = 26, phase = 0, aspect = 3, narrow, class: extra } = Astro.props;
+
+const below = deep === "below";
+let pictures = `--first:url(${await firstFrame(ramp, below, phase, aspect)})`;
+if (narrow) pictures += `;--first-narrow:url(${await firstFrame(ramp, below, phase, narrow)})`;
+---
+
+<canvas class:list={["field", extra]} style={pictures} data-field data-ramp={ramp} data-deep={deep} data-loop={loop} data-phase={phase} aria-hidden="true"></canvas>
+
+<style>
+  .field {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: var(--field-o, 1);
+    /* The first picture, until the canvas has drawn the same one over it. */
+    background: var(--first) 0 0 / 100% 100%;
+  }
+  @media (max-width: 760px) {
+    .field {
+      background-image: var(--first-narrow, var(--first));
+    }
+  }
+</style>
+
+<script>
+  import "../scripts/field";
+</script>

@@ -338,33 +338,24 @@ impl LayerReference {
                 // the anchor moves with them and the words stay put, as
                 // `set_text` does. An axis the preset keys keeps its keys.
                 let shift = lumit_text::restyle::shift(before, &document);
+                let free = |prop, by| if keyed.contains(&prop) { 0.0 } else { by };
+                let shift = (
+                    free(lumit_core::model::TransformProp::AnchorX, shift.0),
+                    free(lumit_core::model::TransformProp::AnchorY, shift.1),
+                );
                 ops.push(Op::SetTextDocument {
                     comp: self.comp_id,
                     layer: self.layer_id,
                     document,
                     graph: None,
                 });
-                for (prop, mut property, by) in [
-                    (
-                        lumit_core::model::TransformProp::AnchorX,
-                        layer.transform.anchor_x.clone(),
-                        shift.0,
-                    ),
-                    (
-                        lumit_core::model::TransformProp::AnchorY,
-                        layer.transform.anchor_y.clone(),
-                        shift.1,
-                    ),
-                ] {
-                    if by.abs() > 0.0 && !keyed.contains(&prop) {
-                        crate::api::assets::shift_property(&mut property, by);
-                        ops.push(Op::SetTransformProperty {
-                            comp: self.comp_id,
-                            layer: self.layer_id,
-                            prop,
-                            animation: property.animation,
-                        });
-                    }
+                for (layer, prop, p) in lumit_text::restyle::moves(&comp, self.layer_id, shift) {
+                    ops.push(Op::SetTransformProperty {
+                        comp: self.comp_id,
+                        layer,
+                        prop,
+                        animation: p.animation,
+                    });
                 }
             }
         }

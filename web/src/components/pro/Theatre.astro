@@ -1,0 +1,400 @@
+---
+import Field from "../Field.astro";
+// Multi-edit, drawn. A project open on a laptop, three people in it, and a
+// phone following an export, all moving at once. Nothing here is a picture:
+// it is markup and CSS, one nine second loop, so it is sharp at any size and
+// costs nothing to download. A visitor who asked for less motion gets it
+// standing at its busiest moment.
+const lanes = [
+  { n: "Sky", c: "azure", bars: [[4, 40], [48, 36]], keys: [12, 30, 56] },
+  { n: "Tower", c: "mint", bars: [[8, 22], [38, 26]], keys: [16], move: true },
+  { n: "Clouds", c: "violet", bars: [[0, 90]], keys: [] },
+  { n: "Glow", c: "amber", bars: [[20, 56]], keys: [34, 62], late: true },
+];
+---
+
+<div class="theatre" aria-hidden="true">
+  <div class="aura"><Field ramp="pro" loop={22} phase={0.15} aspect={2.75} narrow={2} /></div>
+  <div class="win">
+    <div class="bar">
+      <span class="name">Luma Key</span>
+      <span class="who"><i style="--p:var(--key-jade)">L</i><i style="--p:var(--key-sky)">K</i><i style="--p:var(--label-violet)">D</i></span>
+      <span class="live"><b></b>Online</span>
+    </div>
+    <div class="body">
+      <div class="names">
+        {lanes.map((l) => <span style={`--c:var(--label-${l.c})`}><i></i>{l.n}</span>)}
+      </div>
+      <div class="lanes">
+        {
+          lanes.map((l, row) => (
+            <div class="lane" style={`--c:var(--label-${l.c})`}>
+              {l.bars.map(([x, w], k) => (
+                <span class:list={["blk", l.move && k === 1 && "drag"]} style={`left:${x}cqw;width:${w}cqw;--k:${row * 2 + k}`}></span>
+              ))}
+              {l.keys.map((x, k) => (
+                <span class="key" style={`left:${x}cqw;--k:${row * 3 + k}`}></span>
+              ))}
+              {l.late && <span class="key fresh" style="left:46cqw"></span>}
+            </div>
+          ))
+        }
+        <span class="head"><em>00:04</em></span>
+        <span class="cur c1" style="--p:var(--key-jade)"><em>luminal</em></span>
+        <span class="cur c2" style="--p:var(--key-sky)"><em>kiriko</em></span>
+        <span class="cur c3" style="--p:var(--label-violet)"><em>dara</em></span>
+      </div>
+    </div>
+  </div>
+
+  <span class="chip t1"><i style="--p:var(--key-sky)"></i>kiriko added Glow</span>
+  <span class="chip t2"><i style="--p:var(--key-jade)"></i>Saved to history</span>
+  <span class="chip t3"><i style="--p:var(--label-amber)"></i>Comment at 00:04</span>
+
+  <div class="phone">
+    <p class="ph-t">Exporting</p>
+    <p class="ph-n">Luma Key.mp4</p>
+    <div class="meter"><span></span></div>
+    <p class="ph-p"><span class="pct"></span>%</p>
+  </div>
+</div>
+
+<style>
+  @property --pct {
+    syntax: "<integer>";
+    inherits: false;
+    initial-value: 100;
+  }
+  .theatre {
+    --loop: 9s;
+    position: relative;
+    /* Its own stacking context, so the card of gradient behind the window is
+       always painted inside this drawing, whatever its parents do while the
+       page reveals it. */
+    isolation: isolate;
+    width: 100%;
+    max-width: 640px;
+    margin-inline: auto;
+    padding: 0 0 56px;
+    font-size: 12px;
+    line-height: 1;
+  }
+  /* The gradient as a card behind the window, set off to the lower left so
+     the window stands in front of it and half off it. */
+  .aura {
+    position: absolute;
+    inset: 9% 6% 11% -8%;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: 22px;
+    box-shadow: var(--lift);
+  }
+  .aura :global(.field) {
+    --field-o: 1;
+  }
+  .win {
+    border: 1px solid var(--color-line-2);
+    border-radius: 16px;
+    /* Solid: nothing here samples what is behind it, so the window draws the same
+       whenever and however the page shows it. */
+    background: var(--color-ink-2);
+    box-shadow: 0 40px 90px -30px rgb(0 0 0 / 0.85), 0 0 0 1px rgb(255 255 255 / 0.03) inset;
+    overflow: hidden;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--color-line);
+    background: var(--color-ink-3);
+    color: var(--color-fg);
+    font-size: 13px;
+  }
+  .who {
+    display: flex;
+    margin-left: auto;
+  }
+  .who i,
+  .chip i {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin-left: -6px;
+    border: 2px solid var(--color-ink-3);
+    border-radius: 50%;
+    background: var(--p);
+    color: var(--color-ink);
+    font-size: 10px;
+    font-style: normal;
+  }
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--key-jade) 14%, transparent);
+    color: var(--key-jade);
+    font-size: 11px;
+  }
+  .live b {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .body {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr);
+    padding: 14px 16px 18px;
+  }
+  .names {
+    display: grid;
+    grid-template-rows: repeat(4, 38px);
+    align-items: center;
+    color: var(--color-fg-3);
+  }
+  .names i {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: var(--c);
+  }
+  .lanes {
+    position: relative;
+    container-type: inline-size;
+  }
+  .lane {
+    position: relative;
+    height: 38px;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .blk {
+    position: absolute;
+    top: 7px;
+    height: 24px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--c) 55%, var(--color-ink-2));
+    transform-origin: left;
+  }
+  .key {
+    position: absolute;
+    top: 14px;
+    width: 9px;
+    height: 9px;
+    margin-left: -4px;
+    background: var(--color-key);
+    transform: rotate(45deg);
+  }
+  .key.fresh {
+    scale: 0;
+  }
+  .head {
+    position: absolute;
+    top: -6px;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    background: var(--key-jade);
+  }
+  .head em {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    translate: -50% -100%;
+    padding: 3px 5px;
+    border-radius: 4px;
+    background: var(--key-jade);
+    color: var(--color-ink);
+    font-size: 9px;
+    font-style: normal;
+  }
+  .cur {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    border: 6px solid transparent;
+    border-top-color: var(--p);
+    border-left-color: var(--p);
+    transform: rotate(0deg);
+    filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.5));
+  }
+  .cur em {
+    position: absolute;
+    top: 10px;
+    left: 6px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: var(--p);
+    color: var(--color-ink);
+    font-size: 10px;
+    font-style: normal;
+    white-space: nowrap;
+  }
+  .chip {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px 8px 8px;
+    border: 1px solid var(--color-line-2);
+    border-radius: 99px;
+    background: var(--color-ink-3);
+    color: var(--color-fg);
+    font-size: 13px;
+    white-space: nowrap;
+    box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.7);
+    opacity: 0;
+  }
+  .chip i {
+    margin: 0;
+    border-color: transparent;
+    width: 20px;
+    height: 20px;
+  }
+  .t1 { top: -16px; right: 6%; }
+  .t2 { top: 40%; left: -4%; }
+  .t3 { bottom: 20px; left: 22%; }
+  .phone {
+    position: absolute;
+    right: -10px;
+    bottom: 0;
+    width: 150px;
+    padding: 16px 14px 14px;
+    border: 5px solid var(--color-ink-3);
+    border-radius: 26px;
+    outline: 1px solid var(--color-line-2);
+    background: var(--color-ink);
+    box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.9);
+  }
+  .ph-t {
+    margin: 0;
+    color: var(--color-fg-3);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .ph-n {
+    margin: 6px 0 12px;
+    color: var(--color-fg);
+    font-size: 12px;
+  }
+  .meter {
+    height: 6px;
+    border-radius: 99px;
+    background: var(--color-line);
+    overflow: hidden;
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--key-jade), var(--key-sky));
+    transform-origin: left;
+    scale: 1 1;
+  }
+  .ph-p {
+    margin: 10px 0 0;
+    color: var(--color-fg);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-feature-settings: "tnum";
+  }
+  .pct {
+    counter-reset: n var(--pct);
+  }
+  .pct::before {
+    content: counter(n);
+  }
+
+  /* Standing still at its busiest: everyone in, the phone nearly done. */
+  .cur.c1 { left: 76cqw; top: 66px; }
+  .cur.c2 { left: 52cqw; top: 8px; }
+  .cur.c3 { left: 28cqw; top: 40px; }
+  .head { left: 45cqw; }
+  .drag { translate: 12cqw 0; }
+  .t2 { opacity: 1; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .blk {
+      animation: grow 700ms var(--ease-out) calc(var(--k) * 70ms) both;
+    }
+    .key {
+      animation: pop 500ms var(--ease-out) calc(300ms + var(--k) * 90ms) both;
+    }
+    .live b {
+      animation: beat 1.8s ease-in-out infinite;
+    }
+    .head { animation: sweep var(--loop) linear infinite; }
+    .drag { animation: drag var(--loop) ease-in-out infinite; }
+    .key.fresh { animation: fresh var(--loop) ease-in-out infinite; }
+    .cur.c1 { animation: c1 var(--loop) ease-in-out infinite; }
+    .cur.c2 { animation: c2 var(--loop) ease-in-out infinite; }
+    .cur.c3 { animation: c3 var(--loop) ease-in-out infinite; }
+    .t1 { animation: toast var(--loop) ease-in-out infinite; animation-delay: calc(var(--loop) * -0.16); }
+    .t2 { animation: toast var(--loop) ease-in-out infinite; animation-delay: calc(var(--loop) * -0.52); }
+    .t3 { animation: toast var(--loop) ease-in-out infinite; animation-delay: calc(var(--loop) * -0.84); }
+    .meter span { animation: fill var(--loop) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .pct { animation: pct var(--loop) cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+  }
+  @keyframes grow { from { scale: 0 1; } }
+  @keyframes pop { from { scale: 0; } }
+  @keyframes beat { 50% { opacity: 0.3; } }
+  @keyframes sweep { from { left: 2cqw; } to { left: 96cqw; } }
+  /* luminal takes the end of a clip, drags it along, and lets go. */
+  @keyframes drag {
+    0%, 28% { translate: 0 0; }
+    55%, 90% { translate: 12cqw 0; }
+    100% { translate: 0 0; }
+  }
+  @keyframes c1 {
+    0% { left: 6cqw; top: 14px; }
+    28% { left: 64cqw; top: 58px; }
+    55% { left: 76cqw; top: 58px; }
+    72% { left: 82cqw; top: 100px; }
+    100% { left: 6cqw; top: 14px; }
+  }
+  @keyframes c2 {
+    0% { left: 90cqw; top: 100px; }
+    30% { left: 50cqw; top: 20px; }
+    50% { left: 46cqw; top: 124px; }
+    75% { left: 30cqw; top: 124px; }
+    100% { left: 90cqw; top: 100px; }
+  }
+  @keyframes c3 {
+    0% { left: 20cqw; top: 90px; }
+    50% { left: 60cqw; top: 70px; }
+    100% { left: 20cqw; top: 90px; }
+  }
+  /* kiriko lands a keyframe on the Glow lane. */
+  @keyframes fresh {
+    0%, 48% { scale: 0; }
+    54%, 92% { scale: 1; }
+    100% { scale: 0; }
+  }
+  @keyframes toast {
+    0%, 4% { opacity: 0; transform: translateY(8px); }
+    10%, 26% { opacity: 1; transform: none; }
+    32%, 100% { opacity: 0; transform: translateY(-8px); }
+  }
+  @keyframes fill {
+    0% { scale: 0.04 1; }
+    92%, 100% { scale: 1 1; }
+  }
+  @keyframes pct {
+    0% { --pct: 4; }
+    92%, 100% { --pct: 100; }
+  }
+
+  @media (max-width: 520px) {
+    .phone { width: 128px; right: -4px; }
+    .body { grid-template-columns: 56px minmax(0, 1fr); padding-inline: 12px; }
+    .t1, .t3 { display: none; }
+  }
+</style>

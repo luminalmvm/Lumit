@@ -123,8 +123,8 @@ pub struct Voice {
     pub embedding: Vec<f32>,
 }
 
-/// The installed speech pack a transcription uses: the first, or with
-/// `translate`, the first that can write what was said in English, when one
+/// The installed speech pack a transcription uses: the largest, or with
+/// `translate`, the largest that can write what was said in English, when one
 /// is installed.
 #[must_use]
 pub fn pick(translate: bool) -> Option<store::Installed> {
@@ -136,9 +136,13 @@ pub fn pick(translate: bool) -> Option<store::Installed> {
     };
     let translates = |p: &&store::Installed| matches!(p.manifest.model.as_ref().map(|m| &m.arch), Some(Arch::Whisper(w)) if w.translates);
     translate
-        .then(|| speech().find(translates))
+        .then(|| {
+            speech()
+                .filter(translates)
+                .max_by_key(|p| p.manifest.download_size())
+        })
         .flatten()
-        .or_else(|| speech().next())
+        .or_else(|| speech().max_by_key(|p| p.manifest.download_size()))
         .cloned()
 }
 

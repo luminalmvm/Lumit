@@ -16,7 +16,7 @@ use lumit_core::mask::{BezierPath, Mask, MaskPolyline};
 use lumit_core::model::{Composition, Document, Layer, LinearColour, TextDocument};
 use lumit_core::paint::PaintStroke;
 use lumit_core::shape::modifier::ShapeEntry;
-use lumit_core::text::{GlyphAxes, GlyphXform};
+use lumit_core::text::GlyphXform;
 use lumit_gpu::composite::MbSample;
 
 use crate::extrude::{name_of, Kept, Shelf};
@@ -102,48 +102,7 @@ fn text_name(
     h.update(&block.key_bytes());
     h.update(&(xforms.len() as u64).to_le_bytes());
     for x in xforms {
-        // Every field by name, so a new one will not build until it is here.
-        let GlyphXform {
-            position,
-            rotation,
-            scale,
-            opacity,
-            fill,
-            depth,
-            turn,
-            plate,
-            axes,
-            skew,
-            skew_axis,
-            tracking,
-            blur,
-            char_offset,
-        } = *x;
-        let pairs = position.into_iter().chain(scale).chain(turn);
-        let lone = [
-            rotation,
-            opacity,
-            depth,
-            skew,
-            skew_axis,
-            tracking,
-            blur,
-            char_offset,
-        ];
-        for v in pairs.chain(lone).chain(fill).chain(plate) {
-            h.update(&v.to_le_bytes());
-        }
-        let GlyphAxes {
-            tags,
-            keep,
-            add,
-            len,
-        } = axes;
-        h.update(&tags.concat());
-        for v in keep.into_iter().chain(add) {
-            h.update(&v.to_le_bytes());
-        }
-        h.update(&[len]);
+        h.update(&x.key_bytes());
     }
     if let Some(path) = spine {
         h.update(b"spine/");
@@ -262,18 +221,26 @@ pub(super) fn text(
         return ((raster, Some(name)), r.origin);
     };
     // **A fade between keyed words**: each word laid out and drawn on its
-    // own, at the same zoom and grown the same, then mixed. Named by both and
-    // the weight, so a kept raster of one frame of the fade is never served
-    // for another.
+    // own, at the same zoom, padded on the left to sit on its own side, then
+    // mixed. The part pixel the padding misses rides on the fainter word.
+    // Named by both and the weight, so no frame of the fade serves another.
     let mut offset_fade = None;
     let fade = laid(at, &other, &[], &mut offset_fade);
     let zoom = words.zoom.min(fade.zoom);
     let wider = (words.own.0.max(fade.own.0), words.own.1.max(fade.own.1));
     let most = std::array::from_fn(|i| words.grow[i].max(fade.grow[i]));
     let grow = lumit_text::animated::trimmed(most, wider, zoom);
+    let side = |line: &str| lumit_core::captions::show::typed_side(document, line)[0];
+    let apart = side(&other) - side(&line);
+    let pad = |by: f64| {
+        let mut g = grow;
+        g[0] += by.round().max(0.0) as u32;
+        g
+    };
+    let grows = [pad(-apart), pad(apart)];
     let mut h = blake3::Hasher::new();
-    h.update(b"text/fade/1/");
-    for one in [&words, &fade] {
+    h.update(b"text/fade/2/");
+    for (one, grow) in [&words, &fade].into_iter().zip(grows) {
         let name = text_name(
             &one.block,
             &one.xforms,
@@ -286,14 +253,15 @@ pub(super) fn text(
     h.update(&w.to_le_bytes());
     let name = name_of(&h);
     let r = kept(name, || {
-        let (a, a_natural) = draw(&words, spine, offset, zoom, grow);
-        let (b, b_natural) = draw(&fade, spine, offset, zoom, grow);
+        let (a, a_natural) = draw(&words, spine, offset, zoom, grows[0]);
+        let (b, b_natural) = draw(&fade, spine, offset, zoom, grows[1]);
         let mixed = lumit_text::blend::crossfade(&a, &b, w);
         let natural = (a_natural.0.max(b_natural.0), a_natural.1.max(b_natural.1));
-        kept_of((mixed, natural), grow)
+        kept_of((mixed, natural), grows[0])
     });
     let raster = (Arc::clone(&r.rgba), r.w, r.h, r.natural);
-    ((raster, Some(name)), r.origin)
+    let miss = (apart.round() - apart) as f32 * w;
+    ((raster, Some(name)), (r.origin.0 + miss, r.origin.1))
 }
 
 /// What one set of words is laid out from: the document and layer, the comp

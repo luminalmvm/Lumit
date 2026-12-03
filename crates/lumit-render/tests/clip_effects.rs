@@ -227,9 +227,11 @@ fn a_clips_effects_run_on_its_own_picture_through_a_dissolve() {
             .and_then(|worn| worn.effects.first()?.float_at("mix", lt))
     };
     assert_eq!(mix(0.5), Some(100.0), "whole before the dissolve");
-    let (early, late) = (mix(1.25).unwrap(), mix(1.75).unwrap());
-    assert!(early < 100.0 && late > 0.0, "{early} then {late}");
-    assert!(early > late, "a time effect fades with its clip");
+    assert_eq!(
+        mix(1.5),
+        None,
+        "a time effect runs on its own clip in the dissolve"
+    );
     assert_eq!(mix(2.5), None, "and is gone with the clip");
 
     let invert = lumit_core::fx::builtins::instantiate("invert").unwrap();

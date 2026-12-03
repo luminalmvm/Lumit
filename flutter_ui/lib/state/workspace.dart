@@ -903,10 +903,9 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
-  /// Whether the start-up splash lights its card with the theme's accent
-  /// rather than Lumit's own green and blue. Off by default, so the splash
-  /// looks like Lumit whatever the chrome.
-  bool themedSplash = false;
+  /// Whether the start-up splash takes its colours from the theme rather than
+  /// Lumit's own green and blue. On by default.
+  bool themedSplash = true;
 
   /// The effects and presets the owner has starred in Effects & presets
   /// (owner, desk test), by the panel's own key — an effect's match name, or
@@ -1114,6 +1113,8 @@ class Workspace extends ChangeNotifier {
   bool shareUsage = true;
 
   bool usageNoticeSeen = true;
+
+  DateTime? proReminderDue;
 
   String usageId = '';
 
@@ -2452,6 +2453,7 @@ class Workspace extends ChangeNotifier {
         'auto_update': autoUpdate,
         'share_usage': shareUsage,
         'usage_notice_seen': usageNoticeSeen,
+        'pro_reminder_due': proReminderDue?.toIso8601String(),
         'usage_id': usageId,
         'nightly_updates': nightlyUpdates,
         'nightly_icon': nightlyIcon,
@@ -2605,6 +2607,8 @@ class Workspace extends ChangeNotifier {
     autoUpdate = j['auto_update'] as bool? ?? true;
     shareUsage = j['share_usage'] as bool? ?? true;
     usageNoticeSeen = j['usage_notice_seen'] as bool? ?? false;
+    final due = j['pro_reminder_due'];
+    proReminderDue = due is String ? DateTime.tryParse(due) : null;
     usageId = j['usage_id'] as String? ?? '';
     nightlyUpdates = j['nightly_updates'] as bool?;
     nightlyIcon = j['nightly_icon'] as bool? ?? true;
@@ -2738,7 +2742,7 @@ class Workspace extends ChangeNotifier {
             if (int.tryParse('$key') case final int n when value is Map)
               n: value.cast<String, dynamic>(),
       });
-    themedSplash = j['themed_splash'] == true;
+    themedSplash = j['themed_splash'] != false;
     favouriteEffects
       ..clear()
       ..addAll([

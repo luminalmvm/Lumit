@@ -4365,9 +4365,13 @@
   "@fxDepth": {
     "description": "Effect controls - the name of the effect that reads how far away every pixel is, and its View option showing that reading. Also a control on Particulate: how far the emitter reaches through the layer's own plane, so particles are born at a spread of depths rather than all on it. And how far the cycle travels on Chorus, Phaser, Tremolo, Vibrato and Wah."
   },
-  "fxDepthAnythingV3Small": "Depth Anything V3 Small",
-  "@fxDepthAnythingV3Small": {
-    "description": "Effect controls - an option on the Depth effect's Model row. The name of a model pack, so it stays as it is in every language."
+  "fxDepthAnythingV3": "Depth Anything V3",
+  "@fxDepthAnythingV3": {
+    "description": "Effect controls - an option on the Depth effect's Model row. The name of a family of model packs, so it stays as it is in every language."
+  },
+  "fxDepthPro2": "Depth Pro 2",
+  "@fxDepthPro2": {
+    "description": "Effect controls - an option on the Depth effect's Model row. The name of a family of model packs, so it stays as it is in every language."
   },
   "fxDepthChannel": "Depth channel",
   "@fxDepthChannel": {
@@ -5543,7 +5547,7 @@
   },
   "fxRobustVideoMatting": "Robust Video Matting",
   "@fxRobustVideoMatting": {
-    "description": "Effect controls - an option on Remove background's Model row. The name of a model pack, so it stays as it is in every language."
+    "description": "Effect controls - an option on Remove background's Model row. The name of a family of model packs, so it stays as it is in every language."
   },
   "fxRollSpeed": "Roll speed",
   "@fxRollSpeed": {
@@ -7282,6 +7286,10 @@
   "keyEasyEaseOut": "Easy ease out",
   "@keyEasyEaseOut": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyReverseTheSelectedKeyframes": "Reverse the selected keyframes",
+  "@keyReverseTheSelectedKeyframes": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Plays the selected keyframes backwards in time over the same stretch."
   },
   "keyEffectControls": "Effect controls",
   "@keyEffectControls": {
@@ -22359,6 +22367,19 @@
   "@settingsAddonsRemove": {
     "description": "Settings window, Addons: the button that deletes an installed addon from this machine."
   },
+  "settingsAddonsInstallAsk": "Install {name}?",
+  "@settingsAddonsInstallAsk": {
+    "description": "Settings window, Addons: the question asked before installing a model pack whose licence rules out commercial use. The name is the pack's own and is not translated.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsNonCommercial": "Non-commercial use only",
+  "@settingsAddonsNonCommercial": {
+    "description": "Settings window, Addons: the line under the question asked before installing a model pack whose licence rules out commercial use."
+  },
   "settingsAddonsNeedsRuntime": "Needs the runtime",
   "@settingsAddonsNeedsRuntime": {
     "description": "Settings window, Addons: what a model pack's button reads while the runtime it needs is not installed. The button cannot be pressed."
@@ -22382,6 +22403,10 @@
   "settingsAddonsInstallFromFile": "Install from file",
   "@settingsAddonsInstallFromFile": {
     "description": "Settings window, Addons: the name of the row that installs a pack from disk rather than from the catalogue."
+  },
+  "settingsResolveLink": "DaVinci Resolve link",
+  "@settingsResolveLink": {
+    "description": "Settings window, Addons: the switch that installs the plugin and Workspace > Scripts command that link DaVinci Resolve to Lumit. DaVinci Resolve is a product name."
   },
   "settingsAddonsFolder": "Where they are kept",
   "@settingsAddonsFolder": {
@@ -35458,5 +35483,9 @@
   "fxColourAndAlpha": "Colour and alpha",
   "@fxColourAndAlpha": {
     "description": "Effect controls: a choice of Minimax's Channels. Red, green, blue and transparency are all changed."
+  },
+  "proReminder": "If you enjoy Lumit, try Pro for extra features and to support development.",
+  "@proReminder": {
+    "description": "Status line notice that comes back now and then for someone without Lumit Pro, until they close it. Its button, Get Lumit Pro, opens the Lumit Pro window."
   }
 }

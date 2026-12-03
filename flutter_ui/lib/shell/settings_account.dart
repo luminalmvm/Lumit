@@ -1201,11 +1201,12 @@ class _ComputersState extends State<_Computers> {
 /// is the title, and the whole of the window. [no] words the other answer
 /// where Cancel would read like yes.
 Future<bool> askBefore(BuildContext context, String question, String yes,
-    {String? no}) async {
+    {String? no, String summary = ''}) async {
   final sure = await showLumitModal<bool>(
     context: context,
     builder: (close) => QuestionWindow(
       title: question,
+      summary: summary,
       keyPrefix: 'confirm',
       onClose: () => close(false),
       actions: [

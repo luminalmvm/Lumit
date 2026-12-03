@@ -77,7 +77,7 @@ const assets = [
 >
   <section class="pt-14 pb-24 sm:pt-20 sm:pb-32">
     <div class="wrap flex flex-col gap-14">
-      <SectionHead page kicker="Media" title="Wordmark and logo.">
+      <SectionHead page kicker="Media" title="Wordmark and logo." class="-mb-2">
         <Fragment slot="lede">
           For videos, thumbnails, and articles about Lumit. Each one comes on a transparent,
           black, or white background.
@@ -129,7 +129,7 @@ const assets = [
               </div>
 
               {grounds.map((g, i) => (
-                <div class="files" data-files={g.key} hidden={i !== 0}>
+                <div class="files optical-start" data-files={g.key} hidden={i !== 0}>
                   {a.files[g.key as keyof typeof a.files].map((f) => (
                     <a class="btn" href={f.href} download>
                       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -168,7 +168,6 @@ const assets = [
   .asset {
     display: grid;
     gap: 28px;
-    padding-top: 14px;
   }
   .asset + .asset {
     padding-top: 56px;
@@ -385,65 +384,70 @@ const assets = [
 </style>
 
 <script>
-  // Picking a ground, from the stack or from its name: that layer comes to
-  // the front, the other two keep their order behind it, and the files under
-  // the names become that ground's.
-  for (const asset of document.querySelectorAll<HTMLElement>("[data-asset]")) {
-    const layers = [...asset.querySelectorAll<HTMLButtonElement>("[data-ground]")];
-    const names = [...asset.querySelectorAll<HTMLButtonElement>("[data-pick]")];
-    const files = [...asset.querySelectorAll<HTMLElement>("[data-files]")];
+  import { eachPage, until } from "../scripts/page";
 
-    const pick = (key: string) => {
-      let behind = 1;
-      for (const layer of layers) {
-        const on = layer.dataset.ground === key;
-        layer.setAttribute("aria-pressed", on ? "true" : "false");
-        layer.style.setProperty("--o", String(on ? 0 : behind++));
-      }
-      for (const name of names) name.setAttribute("aria-pressed", name.dataset.pick === key ? "true" : "false");
-      for (const set of files) set.hidden = set.dataset.files !== key;
-    };
-    for (const layer of layers) layer.addEventListener("click", () => pick(layer.dataset.ground!));
-    for (const name of names) name.addEventListener("click", () => pick(name.dataset.pick!));
-  }
+  eachPage((signal) => {
+    // Picking a ground, from the stack or from its name: that layer comes to
+    // the front, the other two keep their order behind it, and the files under
+    // the names become that ground's.
+    for (const asset of document.querySelectorAll<HTMLElement>("[data-asset]")) {
+      const layers = [...asset.querySelectorAll<HTMLButtonElement>("[data-ground]")];
+      const names = [...asset.querySelectorAll<HTMLButtonElement>("[data-pick]")];
+      const files = [...asset.querySelectorAll<HTMLElement>("[data-files]")];
 
-  // The animated wordmark, looping: a beat on the mark, the move, and the
-  // word standing, which is what the files hold. Then it starts again from
-  // the mark. The component hands over its own pose and pacing when it is
-  // `controlled` (Wordmark.astro), and its three copies here keep the one
-  // clock. Still, and on the word, for a visitor who has asked for less
-  // motion.
-  type Posed = SVGSVGElement & { wmPose?: (t: number) => void; wmTiming?: (x: number) => number };
-  const marks = [...document.querySelectorAll<Posed>(".art-animated .wm")].filter((m) => m.wmPose && m.wmTiming);
-  if (marks.length) {
-    const pose = (t: number) => marks.forEach((m) => m.wmPose!(t));
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      pose(1);
-    } else {
-      const LEAD = 700;
-      const MOVE = 1258;
-      const STAND = 2400;
-      const LOOP = LEAD + MOVE + STAND;
-      // Only a pose that has changed is drawn, and only while one of them
-      // can be seen.
-      let drawn = -1;
-      let raf = 0;
-      const frame = (now: number) => {
-        const at = now % LOOP;
-        const p = at < LEAD ? 0 : at < LEAD + MOVE ? marks[0].wmTiming!((at - LEAD) / MOVE) : 1;
-        if (p !== drawn) pose((drawn = p));
-        raf = requestAnimationFrame(frame);
-      };
-      const shown = new Set<Element>();
-      const seen = new IntersectionObserver((entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) shown.add(e.target);
-          else shown.delete(e.target);
+      const pick = (key: string) => {
+        let behind = 1;
+        for (const layer of layers) {
+          const on = layer.dataset.ground === key;
+          layer.setAttribute("aria-pressed", on ? "true" : "false");
+          layer.style.setProperty("--o", String(on ? 0 : behind++));
         }
-        cancelAnimationFrame(raf);
-        if (shown.size) raf = requestAnimationFrame(frame);
-      });
-      for (const m of marks) seen.observe(m);
+        for (const name of names) name.setAttribute("aria-pressed", name.dataset.pick === key ? "true" : "false");
+        for (const set of files) set.hidden = set.dataset.files !== key;
+      };
+      for (const layer of layers) layer.addEventListener("click", () => pick(layer.dataset.ground!));
+      for (const name of names) name.addEventListener("click", () => pick(name.dataset.pick!));
     }
-  }
+
+    // The animated wordmark, looping: a beat on the mark, the move, and the
+    // word standing, which is what the files hold. Then it starts again from
+    // the mark. The component hands over its own pose and pacing when it is
+    // `controlled` (Wordmark.astro), and its three copies here keep the one
+    // clock. Still, and on the word, for a visitor who has asked for less
+    // motion.
+    type Posed = SVGSVGElement & { wmPose?: (t: number) => void; wmTiming?: (x: number) => number };
+    const marks = [...document.querySelectorAll<Posed>(".art-animated .wm")].filter((m) => m.wmPose && m.wmTiming);
+    if (marks.length) {
+      const pose = (t: number) => marks.forEach((m) => m.wmPose!(t));
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        pose(1);
+      } else {
+        const LEAD = 700;
+        const MOVE = 1258;
+        const STAND = 2400;
+        const LOOP = LEAD + MOVE + STAND;
+        // Only a pose that has changed is drawn, and only while one of them
+        // can be seen.
+        let drawn = -1;
+        let raf = 0;
+        const frame = (now: number) => {
+          const at = now % LOOP;
+          const p = at < LEAD ? 0 : at < LEAD + MOVE ? marks[0].wmTiming!((at - LEAD) / MOVE) : 1;
+          if (p !== drawn) pose((drawn = p));
+          raf = requestAnimationFrame(frame);
+        };
+        const shown = new Set<Element>();
+        signal.addEventListener("abort", () => cancelAnimationFrame(raf), { once: true });
+        const seen = until(signal, new IntersectionObserver((entries) => {
+          for (const e of entries) {
+            if (e.isIntersecting) shown.add(e.target);
+            else shown.delete(e.target);
+          }
+          cancelAnimationFrame(raf);
+          if (shown.size) raf = requestAnimationFrame(frame);
+        }));
+        for (const m of marks) seen.observe(m);
+      }
+    }
+  });
 </script>

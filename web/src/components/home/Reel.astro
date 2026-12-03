@@ -1,0 +1,115 @@
+---
+import { Image } from "astro:assets";
+import SectionHead from "../SectionHead.astro";
+// Straight under the film: what else was made in Lumit, playing. Each is a
+// project the projects page hands out as a file.
+import solsticeShot from "../../assets/projects/solstice.png";
+import solsticeClip from "../../assets/projects/solstice.mp4";
+import irisShot from "../../assets/projects/iris.png";
+import irisClip from "../../assets/projects/iris.mp4";
+import lumaKeyShot from "../../assets/projects/luma-key.png";
+import lumaKeyClip from "../../assets/projects/luma-key.mp4";
+import stackShot from "../../assets/projects/stack.png";
+import stackClip from "../../assets/projects/stack.mp4";
+import pulseShot from "../../assets/projects/pulse.png";
+import pulseClip from "../../assets/projects/pulse.mp4";
+import morphShot from "../../assets/projects/morph.png";
+import morphClip from "../../assets/projects/morph.mp4";
+import floodShot from "../../assets/projects/flood-the-grid.png";
+import floodClip from "../../assets/projects/flood-the-grid.mp4";
+import decodeShot from "../../assets/projects/decode.png";
+import decodeClip from "../../assets/projects/decode.mp4";
+import booleansShot from "../../assets/projects/booleans.png";
+import booleansClip from "../../assets/projects/booleans.mp4";
+
+const items = [
+  { slug: "solstice", name: "Solstice", tag: "Light and glow", shot: solsticeShot, clip: solsticeClip, c: "var(--label-amber)" },
+  { slug: "iris", name: "Iris", tag: "Effects and a shader", shot: irisShot, clip: irisClip, c: "var(--label-magenta)" },
+  { slug: "pulse", name: "Pulse", tag: "Interface motion", shot: pulseShot, clip: pulseClip, c: "var(--label-azure)" },
+  { slug: "luma-key", name: "Luma Key", tag: "Isometric", shot: lumaKeyShot, clip: lumaKeyClip, c: "var(--label-indigo)" },
+  { slug: "flood-the-grid", name: "Flood the Grid", tag: "Type fill", shot: floodShot, clip: floodClip, c: "var(--label-violet)" },
+  { slug: "stack", name: "Stack", tag: "Type and blend modes", shot: stackShot, clip: stackClip, c: "var(--label-mint)" },
+  { slug: "decode", name: "Decode", tag: "Drivers and points", shot: decodeShot, clip: decodeClip, c: "var(--label-teal)" },
+  { slug: "morph", name: "Morph", tag: "Shape morph", shot: morphShot, clip: morphClip, c: "var(--label-coral)" },
+  { slug: "booleans", name: "Booleans", tag: "Boolean cuts", shot: booleansShot, clip: booleansClip, c: "var(--label-coral)" },
+];
+---
+
+<section id="made" class="pb-20 sm:pb-28" aria-labelledby="reel-h">
+  <div class="wrap mb-12">
+    <SectionHead kicker="Made in Lumit" title="Projects to learn the basics." no="07 / 08">
+      <a class="go" href="/projects">Explore the projects</a>
+    </SectionHead>
+  </div>
+
+  <div class="marquee" style="--gap:20px;--belt:90s">
+    <div class="marquee-track">
+      {
+        [0, 1].map((copy) =>
+          items.map((p) => (
+            <a
+              class="tile"
+              href={`/projects#${p.slug}`}
+              style={`--c:${p.c}`}
+              aria-hidden={copy ? "true" : undefined}
+              tabindex={copy ? -1 : undefined}
+              data-spot
+            >
+              <div class="pic">
+                <Image src={p.shot} alt="" widths={[420, 640]} sizes="320px" loading="lazy" quality={70} />
+                <video class="clip" data-clip src={p.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
+              </div>
+              <p class="meta"><span>{p.name}</span><span>{p.tag}</span></p>
+            </a>
+          )),
+        )
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .tile {
+    display: block;
+    width: clamp(260px, 26vw, 360px);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background: var(--color-ink-2);
+    box-shadow: var(--lift);
+    color: inherit;
+    text-decoration: none;
+    transition: translate 0.35s var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tile:hover {
+      translate: 0 -6px;
+    }
+  }
+  .pic {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0;
+    background: var(--color-ink);
+  }
+  .pic :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .meta {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0;
+    padding: 14px 18px 16px;
+    font-size: 15px;
+    line-height: 1.2;
+    color: var(--color-fg);
+  }
+  .meta span:last-child {
+    color: var(--color-fg-3);
+    font-size: 13px;
+  }
+</style>

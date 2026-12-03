@@ -2365,16 +2365,7 @@ fn feed_source(
                     doc, owner, layer, document, words, comp_time, &spoken,
                 )
             }) {
-                let lone = [x.rotation, x.opacity, x.depth];
-                let pairs = x.position.into_iter().chain(x.scale).chain(x.turn);
-                for v in pairs.chain(lone).chain(x.fill).chain(x.plate) {
-                    h.update(&v.to_le_bytes());
-                }
-                for i in 0..usize::from(x.axes.len) {
-                    h.update(&x.axes.tags[i]);
-                    h.update(&x.axes.keep[i].to_le_bytes());
-                    h.update(&x.axes.add[i].to_le_bytes());
-                }
+                h.update(&x.key_bytes());
             }
         }
         LayerKind::Precomp { comp } => {
@@ -2490,7 +2481,7 @@ fn feed_source(
                     ClipSource::Footage(item) => {
                         let seq_interp = flow_effective_at(
                             &clip.interpolation,
-                            || lumit_core::retime::property_speed_at(clip.retime.as_ref(), lt),
+                            || clip.speed_at(lt),
                             item,
                             lt,
                             comp_fps,
@@ -4201,6 +4192,18 @@ mod tests {
         assert_ne!(tracked, bold);
         assert_ne!(plain, centred, "alignment left the name alone");
         assert_eq!(plain, styled(&|d| d.style.scale_x = 100.0));
+        let offset = |by: f64| {
+            styled(&move |d| {
+                let mut a = lumit_core::text::TextAnimator::new("A");
+                a.character_offset = lumit_core::anim::Property::fixed(by);
+                d.animators = vec![a];
+            })
+        };
+        assert_ne!(
+            offset(1.0),
+            offset(2.0),
+            "character offset left the name alone"
+        );
     }
 
     #[test]
@@ -4535,12 +4538,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 46, which renamed every frame.
+        // Pinned under ALGO_VERSION 47, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                336_935_704_273_489_804_573_283_958_284_898_866_773,
-                278_692_776_993_734_657_607_025_225_922_911_392_797
+                184_433_581_281_814_578_199_613_035_059_401_143_809,
+                200_954_332_835_995_925_747_878_817_835_523_064_114
             )
         );
 

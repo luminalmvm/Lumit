@@ -2,8 +2,12 @@
 // A page of plain writing: the terms, the privacy page, refunds. Written as
 // Markdown, and set the way a release note is.
 import Base from "./Base.astro";
+import { opticalType } from "../scripts/optical";
 
-const { frontmatter } = Astro.props;
+const { frontmatter, headings = [] } = Astro.props;
+// A long page lists its sections in a rail beside the writing on a wide screen.
+const contents = (headings as { depth: number; slug: string; text: string }[]).filter((h) => h.depth === 2);
+const rail = contents.length >= 3;
 ---
 
 <Base title={`${frontmatter.title} - Lumit`} description={frontmatter.description}>
@@ -13,10 +17,81 @@ const { frontmatter } = Astro.props;
         <p class="kicker pl-3">{frontmatter.kicker}</p>
         <span class="sec-no">{frontmatter.updated}</span>
       </div>
-      <h1 class="sec-title mt-7">{frontmatter.title}</h1>
-      <div class="release-prose mt-10 max-w-[720px] text-fg-2">
-        <slot />
+      <h1 class:list={["sec-title mt-7", opticalType(frontmatter.title)]}>{frontmatter.title}</h1>
+      <div class:list={["page mt-10", rail && "has-rail"]}>
+        {
+          rail && (
+            <nav class="rail" aria-label="On this page">
+              <p class="tag">On this page</p>
+              <ol>
+                {contents.map((h) => (
+                  <li>
+                    <a href={`#${h.slug}`}>{h.text}</a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )
+        }
+        <div class="release-prose text-fg-2">
+          <slot />
+        </div>
       </div>
     </div>
   </section>
 </Base>
+
+<style>
+  /* About seventy characters a line, whatever the window. */
+  .release-prose {
+    max-width: 66ch;
+  }
+  .release-prose :global(h2) {
+    scroll-margin-top: 96px;
+  }
+  .rail {
+    display: none;
+  }
+  @media (min-width: 1024px) {
+    .has-rail {
+      display: grid;
+      grid-template-columns: 200px minmax(0, 1fr);
+      gap: 56px;
+    }
+    .rail {
+      position: sticky;
+      top: 96px;
+      display: block;
+      align-self: start;
+    }
+  }
+  @media (min-width: 1280px) {
+    .has-rail {
+      grid-template-columns: 240px minmax(0, 1fr);
+      gap: 72px;
+    }
+  }
+  .rail ol {
+    display: grid;
+    gap: 2px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+    border-left: 1px solid var(--color-line);
+  }
+  .rail a {
+    display: block;
+    margin-left: -1px;
+    padding: 6px 0 6px 14px;
+    border-left: 1px solid transparent;
+    color: var(--color-fg-3);
+    font-size: 14px;
+    line-height: 1.35;
+    text-decoration: none;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .rail a:hover {
+    border-left-color: var(--color-accent-2);
+    color: var(--color-fg);
+  }
+</style>

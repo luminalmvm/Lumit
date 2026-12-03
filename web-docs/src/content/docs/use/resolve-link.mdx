@@ -9,19 +9,27 @@ The **Resolve link** turns clips selected on a DaVinci Resolve timeline into a L
 composition, and puts a clip in their place that shows that composition. Lumit draws the
 frames. Resolve asks for them through an OpenFX effect, **Lumit Composition**.
 
-The link is Windows only. It is verified with Resolve Studio 21.2, Lumit 0.11.2 and an
-NVIDIA RTX 4080. The free edition of Resolve and AMD graphics cards are untested.
+The link is for Windows and macOS. On Windows it is verified with Resolve Studio 21.2,
+Lumit 0.11.2 and an NVIDIA RTX 4080. The free edition of Resolve and AMD graphics cards are
+untested.
 
 For a walk-through, see [Linking a Resolve timeline](/tutorials/resolve-link/).
 
-## Install it
+## Turn it on
 
-The Lumit installer has a **DaVinci Resolve Linking** component. Choose **Lumit with
-DaVinci Resolve linking**, or **Custom installation** and tick it. It adds the **Lumit Composition** effect and the **Create Lumit
-Composition** command to Resolve for the Windows user who installed it. Restart Resolve
-afterwards.
+Turn on **Settings ▸ Addons ▸ DaVinci Resolve link**. It adds the **Lumit Composition**
+effect and the **Create Lumit Composition** command to Resolve. Turning it off removes
+both. If the change fails, the switch stays as it was.
 
-Running the installer again without the component, or uninstalling Lumit, removes both.
+On Windows, both are added for the Windows user who turned it on. Uninstalling Lumit
+removes them too.
+
+On macOS, it asks for the Mac's administrator password, then adds the effect for every user
+of the Mac and the command for the user who turned it on. Turning it off asks again. With
+the password refused, the switch stays as it was.
+
+Restart Resolve after turning it on. A project that was open in Lumit when the link was
+turned on answers Resolve once it is opened again.
 
 ## Create a linked composition
 
@@ -31,7 +39,8 @@ Running the installer again without the component, or uninstalling Lumit, remove
 4. Lumit makes the composition and saves the project. Resolve replaces the selected video
    with one clip named **Lumit ·** and the composition's name, and saves its own project.
 
-Lumit starts if it is not running. With two Lumit windows open the command is refused.
+Lumit starts if it is not running. On Windows, with two Lumit windows open the command is
+refused.
 
 The first-time question is **Lumit project for Resolve**:
 

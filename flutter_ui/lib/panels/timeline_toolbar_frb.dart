@@ -587,7 +587,7 @@ FoldItem _keyCommand(
               onPressed: () => onPressed(buttonContext),
               child: glyph.LumitIcon(mark,
                   size: iconSize,
-                  colour: on ? t.textPrimary : t.textMuted,
+                  colour: on ? t.accent : t.textMuted,
                   semanticLabel: word),
             ),
           ),

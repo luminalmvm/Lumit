@@ -76,7 +76,7 @@ const AUTH = {
             Sign in with Discord to fill these in. You must have the translator role in the
             Lumit server to allow typing.
           </p>
-          <div class="mt-5 flex flex-wrap gap-2.5">
+          <div class="optical-start mt-5 flex flex-wrap gap-2.5">
             <button id="signin" class="btn border-white" type="button">Sign in with Discord</button>
             <a id="join" class="btn btn-ghost hidden" href={DISCORD}>Open the Lumit Discord</a>
           </div>
@@ -121,7 +121,7 @@ const AUTH = {
       <p class="font-mono text-[13px] tabular-nums text-fg-3">
         <span id="done">0</span> of <span id="total">0</span> <span id="verb">filled in</span>
       </p>
-      <div class="ml-auto flex items-center gap-2.5">
+      <div class="optical-end ml-auto flex items-center gap-2.5 [--round:18px]">
         <button
           id="download"
           class="btn h-9 px-3.5 text-[14px] disabled:pointer-events-none disabled:opacity-40"
@@ -144,7 +144,7 @@ const AUTH = {
 
   <section class="py-10">
     <div class="wrap">
-      <div id="rows" class="max-w-[880px]"></div>
+      <div id="rows" class="max-w-[880px] min-[100rem]:grid min-[100rem]:max-w-[1840px] min-[100rem]:grid-cols-2 min-[100rem]:gap-x-16"></div>
       <div id="more" class="h-24"></div>
       <p class="mt-6 max-w-[620px] text-[14px] text-fg-3">
         Your language is not in the list? Ask on <a class="link" href={DISCORD}>Discord</a> -
@@ -170,322 +170,327 @@ const AUTH = {
   />
 
   <script>
-    const read = (id: string) => JSON.parse(document.getElementById(id)!.textContent!);
-    const data = read("l10n-data");
-    const meta = read("l10n-meta");
+    import { eachPage } from "../scripts/page";
 
-    const rows = document.getElementById("rows")!;
-    const sentinel = document.getElementById("more")!;
-    const picker = document.getElementById("lang") as HTMLSelectElement;
-    const doneEl = document.getElementById("done")!;
-    const totalEl = document.getElementById("total")!;
-    const verbEl = document.getElementById("verb")!;
-    const viewBtns = [...document.querySelectorAll<HTMLButtonElement>("[data-view]")];
-    const gateLine = document.getElementById("gate-line")!;
-    const signinBtn = document.getElementById("signin") as HTMLButtonElement;
-    const joinLink = document.getElementById("join")!;
-    const downloadBtn = document.getElementById("download") as HTMLButtonElement;
-    const issueBtn = document.getElementById("issue") as HTMLButtonElement;
-    const bar = document.getElementById("bar")!;
-    const langCards = [...document.querySelectorAll<HTMLButtonElement>("[data-lang]")];
+    eachPage((signal) => {
+      if (!document.getElementById("l10n-data")) return;
+      const read = (id: string) => JSON.parse(document.getElementById(id)!.textContent!);
+      const data = read("l10n-data");
+      const meta = read("l10n-meta");
 
-    const esc = (s: string) =>
-      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    const tokens = (s: string) => (s.match(/\{\w+\}/g) ?? []).filter((t, i, a) => a.indexOf(t) === i);
+      const rows = document.getElementById("rows")!;
+      const sentinel = document.getElementById("more")!;
+      const picker = document.getElementById("lang") as HTMLSelectElement;
+      const doneEl = document.getElementById("done")!;
+      const totalEl = document.getElementById("total")!;
+      const verbEl = document.getElementById("verb")!;
+      const viewBtns = [...document.querySelectorAll<HTMLButtonElement>("[data-view]")];
+      const gateLine = document.getElementById("gate-line")!;
+      const signinBtn = document.getElementById("signin") as HTMLButtonElement;
+      const joinLink = document.getElementById("join")!;
+      const downloadBtn = document.getElementById("download") as HTMLButtonElement;
+      const issueBtn = document.getElementById("issue") as HTMLButtonElement;
+      const bar = document.getElementById("bar")!;
+      const langCards = [...document.querySelectorAll<HTMLButtonElement>("[data-lang]")];
 
-    let locale = "";
-    let need: number[] = [];
-    // "need" lists what is missing or stale, "has" what is translated already, with the
-    // translation in the box so it can be corrected.
-    let view = "need";
-    let list: number[] = [];
-    let cur: Record<number, string> = {};
-    let machine = new Set<number>();
-    let store: Record<string, string> = {};
-    let cursor = 0;
-    let saveTimer = 0;
-    // The Discord name of whoever is signed in, empty until the role check answers. It is
-    // the one flag the page has: empty means read-only.
-    let translator = "";
+      const esc = (s: string) =>
+        s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      const tokens = (s: string) => (s.match(/\{\w+\}/g) ?? []).filter((t, i, a) => a.indexOf(t) === i);
 
-    // A translator fills a thousand boxes over several sittings; losing that to a closed
-    // tab would be the end of them helping. Storage can be switched off, in which case
-    // the page still works and only forgets.
-    const storeKey = () => `lumit-translate:${locale}`;
-    function load() {
-      try {
-        store = JSON.parse(localStorage.getItem(storeKey()) ?? "{}");
-      } catch {
-        store = {};
-      }
-    }
-    function save() {
-      clearTimeout(saveTimer);
-      saveTimer = window.setTimeout(() => {
+      let locale = "";
+      let need: number[] = [];
+      // "need" lists what is missing or stale, "has" what is translated already, with the
+      // translation in the box so it can be corrected.
+      let view = "need";
+      let list: number[] = [];
+      let cur: Record<number, string> = {};
+      let machine = new Set<number>();
+      let store: Record<string, string> = {};
+      let cursor = 0;
+      let saveTimer = 0;
+      // The Discord name of whoever is signed in, empty until the role check answers. It is
+      // the one flag the page has: empty means read-only.
+      let translator = "";
+
+      // A translator fills a thousand boxes over several sittings; losing that to a closed
+      // tab would be the end of them helping. Storage can be switched off, in which case
+      // the page still works and only forgets.
+      const storeKey = () => `lumit-translate:${locale}`;
+      function load() {
         try {
-          localStorage.setItem(storeKey(), JSON.stringify(store));
+          store = JSON.parse(localStorage.getItem(storeKey()) ?? "{}");
         } catch {
-          /* private window, or full: the page keeps working, it just forgets */
+          store = {};
         }
-      }, 400);
-    }
-
-    // What a row sends: what was typed, unless it is the translation already there.
-    function sent(i: number) {
-      const text = (store[data.k[i]] ?? "").trim();
-      return text && text !== cur[i]?.trim() ? text : "";
-    }
-    function filled() {
-      return list.filter(sent).length;
-    }
-    function progress() {
-      doneEl.textContent = String(filled());
-    }
-
-    function row(i: number) {
-      const key = data.k[i];
-      const english = data.s[i];
-      const marks = tokens(english);
-      const was = data.loc[locale].was[i];
-      const old = data.loc[locale].old[i];
-      const value = store[key] ?? cur[i] ?? "";
-      return `<div class="border-t border-line py-5" data-i="${i}">
-        <p class="text-[16px] text-fg" dir="ltr">${esc(english)}</p>
-        <p class="mt-1.5 text-[13.5px] leading-[1.5] text-fg-3">${esc(data.d[i])}</p>
-        ${
-          was
-            ? `<p class="mt-2 rounded-ctl border border-line bg-ink-2 px-2.5 py-2 text-[13px] text-fg-3">
-                 This one was translated before, from English that has since changed.
-                 It used to say <span class="text-fg-2">${esc(was)}</span>, and the current
-                 translation is <span class="text-fg-2" dir="auto">${esc(old)}</span>.
-               </p>`
-            : ""
-        }
-        <input
-          class="mt-2.5 h-10 w-full rounded-ctl border border-line-2 bg-ink-2 px-3 text-base text-fg outline-none focus:border-accent-2 disabled:border-line disabled:text-fg-4"
-          type="text" dir="auto" spellcheck="false" autocomplete="off"
-          aria-label="${esc(english)}" value="${esc(value)}" ${translator ? "" : "disabled"} />
-        <p class="mt-1.5 flex flex-wrap gap-x-3 font-mono text-[12px] text-fg-4">
-          ${machine.has(i) ? `<span class="text-accent-2">Machine</span>` : ""}
-          <span>${esc(key)}</span>
-          ${marks.length ? `<span data-keep>keep ${esc(marks.join(" "))}</span>` : ""}
-          <span class="text-[#c9866b]" data-warn hidden></span>
-        </p>
-      </div>`;
-    }
-
-    // 2,274 rows at once is a second of blank page and a lot of memory. They arrive a
-    // screenful at a time instead, and keep arriving while the foot of the list is still
-    // on screen, so a fast scroll never outruns them.
-    const near = () => sentinel.getBoundingClientRect().top < window.innerHeight * 2;
-    function more() {
-      if (cursor >= list.length) return;
-      const slice = list.slice(cursor, cursor + 60);
-      cursor += slice.length;
-      rows.insertAdjacentHTML("beforeend", slice.map(row).join(""));
-      if (near()) more();
-    }
-
-    function show(code: string) {
-      locale = code;
-      const loc = data.loc[code];
-      need = loc.need;
-      list = view === "need" ? need : loc.has;
-      cur = Object.fromEntries(loc.has.map((i: number, n: number) => [i, loc.t[n]]));
-      machine = new Set(loc.has.slice(0, loc.m));
-      load();
-      cursor = 0;
-      rows.innerHTML = "";
-      for (const card of langCards) {
-        card.setAttribute("aria-pressed", card.dataset.lang === code ? "true" : "false");
       }
-      for (const b of viewBtns) b.setAttribute("aria-pressed", String(b.dataset.view === view));
-      totalEl.textContent = String(list.length);
-      verbEl.textContent = view === "need" ? "filled in" : "changed";
-      downloadBtn.disabled = issueBtn.disabled = translator === "";
-      progress();
-      more();
-    }
+      function save() {
+        clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(() => {
+          try {
+            localStorage.setItem(storeKey(), JSON.stringify(store));
+          } catch {
+            /* private window, or full: the page keeps working, it just forgets */
+          }
+        }, 400);
+      }
 
-    // The one thing a translator can send that the ingest tool will refuse outright, so
-    // it is said here, on the row, while they can still fix it.
-    function checkPlaceholders(box: HTMLInputElement, i: number) {
-      const holder = box.closest("[data-i]")!;
-      const warn = holder.querySelector("[data-warn]") as HTMLElement;
-      const missing = tokens(data.s[i]).filter((t) => !box.value.includes(t));
-      const wrong = box.value.trim() !== "" && missing.length > 0;
-      warn.textContent = wrong ? `missing ${missing.join(" ")}` : "";
-      warn.hidden = !wrong;
-    }
+      // What a row sends: what was typed, unless it is the translation already there.
+      function sent(i: number) {
+        const text = (store[data.k[i]] ?? "").trim();
+        return text && text !== cur[i]?.trim() ? text : "";
+      }
+      function filled() {
+        return list.filter(sent).length;
+      }
+      function progress() {
+        doneEl.textContent = String(filled());
+      }
 
-    rows.addEventListener("input", (e) => {
-      const box = e.target as HTMLInputElement;
-      const holder = box.closest("[data-i]") as HTMLElement | null;
-      if (!holder) return;
-      const i = Number(holder.dataset.i);
-      const key = data.k[i];
-      if (box.value.trim() && box.value !== cur[i]) store[key] = box.value;
-      else delete store[key];
-      checkPlaceholders(box, i);
-      progress();
-      save();
-    });
-
-    function bundle() {
-      const entries: Record<string, string> = {};
-      const sourceHashes: Record<string, string> = {};
-      for (const i of [...need, ...data.loc[locale].has]) {
+      function row(i: number) {
         const key = data.k[i];
-        const text = sent(i);
-        if (!text) continue;
-        entries[key] = text;
-        sourceHashes[key] = data.s[i];
+        const english = data.s[i];
+        const marks = tokens(english);
+        const was = data.loc[locale].was[i];
+        const old = data.loc[locale].old[i];
+        const value = store[key] ?? cur[i] ?? "";
+        return `<div class="border-t border-line py-5" data-i="${i}">
+          <p class="text-[16px] text-fg" dir="ltr">${esc(english)}</p>
+          <p class="mt-1.5 text-[13.5px] leading-[1.5] text-fg-3">${esc(data.d[i])}</p>
+          ${
+            was
+              ? `<p class="mt-2 rounded-ctl border border-line bg-ink-2 px-2.5 py-2 text-[13px] text-fg-3">
+                   This one was translated before, from English that has since changed.
+                   It used to say <span class="text-fg-2">${esc(was)}</span>, and the current
+                   translation is <span class="text-fg-2" dir="auto">${esc(old)}</span>.
+                 </p>`
+              : ""
+          }
+          <input
+            class="mt-2.5 h-10 w-full rounded-ctl border border-line-2 bg-ink-2 px-3 text-base text-fg outline-none focus:border-accent-2 disabled:border-line disabled:text-fg-4"
+            type="text" dir="auto" spellcheck="false" autocomplete="off"
+            aria-label="${esc(english)}" value="${esc(value)}" ${translator ? "" : "disabled"} />
+          <p class="mt-1.5 flex flex-wrap gap-x-3 font-mono text-[12px] text-fg-4">
+            ${machine.has(i) ? `<span class="text-accent-2">Machine</span>` : ""}
+            <span>${esc(key)}</span>
+            ${marks.length ? `<span data-keep>keep ${esc(marks.join(" "))}</span>` : ""}
+            <span class="text-[#c9866b]" data-warn hidden></span>
+          </p>
+        </div>`;
       }
-      // `translator` is what the gate was for: the ingest prints it, and the maintainer
-      // names them in the commit that merges the file.
-      return { locale, translator, entries, sourceHashes };
-    }
 
-    document.getElementById("download")!.addEventListener("click", () => {
-      const json = JSON.stringify(bundle(), null, 2);
-      const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `lumit-${locale}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
+      // 2,274 rows at once is a second of blank page and a lot of memory. They arrive a
+      // screenful at a time instead, and keep arriving while the foot of the list is still
+      // on screen, so a fast scroll never outruns them.
+      const near = () => sentinel.getBoundingClientRect().top < window.innerHeight * 2;
+      function more() {
+        if (cursor >= list.length) return;
+        const slice = list.slice(cursor, cursor + 60);
+        cursor += slice.length;
+        rows.insertAdjacentHTML("beforeend", slice.map(row).join(""));
+        if (near()) more();
+      }
 
-    document.getElementById("issue")!.addEventListener("click", () => {
-      const b = bundle();
-      const count = Object.keys(b.entries).length;
-      const name = meta.languages.find((l: any) => l.code === locale).name;
-      const json = JSON.stringify(b, null, 2);
-      // A URL carries only so much before GitHub refuses it, and a full language is far
-      // more than that. A short one goes in the issue; a long one goes in as the file.
-      const fenced =
-        json.length < 5000
-          ? "```json\n" + json + "\n```"
-          : `The file is too long to carry in a link. Download it with the button beside this one and drag \`lumit-${locale}.json\` into this box before posting.`;
-      const body = [
-        `${count} strings for **${name}** (\`${locale}\`) from **${b.translator}**, via https://lumitlab.com/translate.`,
-        "",
-        fenced,
-        "",
-        `_Read in with \`.\\scripts\\translations.ps1 ingest lumit-${locale}.json\`._`,
-      ].join("\n");
-      const url =
-        `${meta.repo}/issues/new?title=` +
-        encodeURIComponent(`Translation: ${name} (${locale}) - ${count} strings`) +
-        "&body=" +
-        encodeURIComponent(body);
-      window.open(url, "_blank", "noopener");
-    });
+      function show(code: string) {
+        locale = code;
+        const loc = data.loc[code];
+        need = loc.need;
+        list = view === "need" ? need : loc.has;
+        cur = Object.fromEntries(loc.has.map((i: number, n: number) => [i, loc.t[n]]));
+        machine = new Set(loc.has.slice(0, loc.m));
+        load();
+        cursor = 0;
+        rows.innerHTML = "";
+        for (const card of langCards) {
+          card.setAttribute("aria-pressed", card.dataset.lang === code ? "true" : "false");
+        }
+        for (const b of viewBtns) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+        totalEl.textContent = String(list.length);
+        verbEl.textContent = view === "need" ? "filled in" : "changed";
+        downloadBtn.disabled = issueBtn.disabled = translator === "";
+        progress();
+        more();
+      }
 
-    // ------------------------------------------------------------------ the Discord gate
-    // The implicit flow, which is the whole of it: Discord hands the token back in the URL
-    // fragment, the page asks one endpoint whether this account holds the role, and the
-    // answer decides whether the boxes take typing. There is no server anywhere in this -
-    // the site is static files on a CDN - and no secret, because a page cannot keep one.
-    // Discord allows this call from a browser: the endpoint answers a preflight for
-    // https://lumitlab.com with `Authorization` among its allowed headers.
-    const TOKEN_KEY = "lumit-translate:token";
-    const STATE_KEY = "lumit-translate:oauth-state";
+      // The one thing a translator can send that the ingest tool will refuse outright, so
+      // it is said here, on the row, while they can still fix it.
+      function checkPlaceholders(box: HTMLInputElement, i: number) {
+        const holder = box.closest("[data-i]")!;
+        const warn = holder.querySelector("[data-warn]") as HTMLElement;
+        const missing = tokens(data.s[i]).filter((t) => !box.value.includes(t));
+        const wrong = box.value.trim() !== "" && missing.length > 0;
+        warn.textContent = wrong ? `missing ${missing.join(" ")}` : "";
+        warn.hidden = !wrong;
+      }
 
-    function gateSays(html: string, action: "signin" | "join" | "none") {
-      gateLine.innerHTML = html;
-      signinBtn.classList.toggle("hidden", action !== "signin");
-      joinLink.classList.toggle("hidden", action !== "join");
-    }
+      rows.addEventListener("input", (e) => {
+        const box = e.target as HTMLInputElement;
+        const holder = box.closest("[data-i]") as HTMLElement | null;
+        if (!holder) return;
+        const i = Number(holder.dataset.i);
+        const key = data.k[i];
+        if (box.value.trim() && box.value !== cur[i]) store[key] = box.value;
+        else delete store[key];
+        checkPlaceholders(box, i);
+        progress();
+        save();
+      });
 
-    signinBtn.addEventListener("click", () => {
-      const nonce = crypto.randomUUID();
-      sessionStorage.setItem(STATE_KEY, nonce);
-      location.href =
-        "https://discord.com/oauth2/authorize?response_type=token" +
-        `&client_id=${meta.auth.clientId}` +
-        `&redirect_uri=${encodeURIComponent(meta.auth.redirect)}` +
-        `&scope=${encodeURIComponent("identify guilds.members.read")}` +
-        `&state=${nonce}`;
-    });
+      function bundle() {
+        const entries: Record<string, string> = {};
+        const sourceHashes: Record<string, string> = {};
+        for (const i of [...need, ...data.loc[locale].has]) {
+          const key = data.k[i];
+          const text = sent(i);
+          if (!text) continue;
+          entries[key] = text;
+          sourceHashes[key] = data.s[i];
+        }
+        // `translator` is what the gate was for: the ingest prints it, and the maintainer
+        // names them in the commit that merges the file.
+        return { locale, translator, entries, sourceHashes };
+      }
 
-    // A token arriving in the fragment is taken out of the address bar before anything
-    // else happens, so a copied link is not a copied token. The nonce is what says the
-    // return is one this page asked for rather than a link somebody sent.
-    function tokenFromReturn(): string | null {
-      const back = new URLSearchParams(location.hash.slice(1));
-      const token = back.get("access_token");
-      if (!token) return null;
-      const want = sessionStorage.getItem(STATE_KEY);
-      sessionStorage.removeItem(STATE_KEY);
-      history.replaceState(null, "", location.pathname);
-      return want && back.get("state") === want ? token : null;
-    }
+      document.getElementById("download")!.addEventListener("click", () => {
+        const json = JSON.stringify(bundle(), null, 2);
+        const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `lumit-${locale}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
 
-    const notAMember = () =>
-      gateSays(
-        `You are signed in, but this account does not hold the translator role in the
-         Lumit Discord. Ask for it in the server and reload this page - the phrases below
-         are yours to read either way.`,
-        "join",
-      );
+      document.getElementById("issue")!.addEventListener("click", () => {
+        const b = bundle();
+        const count = Object.keys(b.entries).length;
+        const name = meta.languages.find((l: any) => l.code === locale).name;
+        const json = JSON.stringify(b, null, 2);
+        // A URL carries only so much before GitHub refuses it, and a full language is far
+        // more than that. A short one goes in the issue; a long one goes in as the file.
+        const fenced =
+          json.length < 5000
+            ? "```json\n" + json + "\n```"
+            : `The file is too long to carry in a link. Download it with the button beside this one and drag \`lumit-${locale}.json\` into this box before posting.`;
+        const body = [
+          `${count} strings for **${name}** (\`${locale}\`) from **${b.translator}**, via https://lumitlab.com/translate.`,
+          "",
+          fenced,
+          "",
+          `_Read in with \`.\\scripts\\translations.ps1 ingest lumit-${locale}.json\`._`,
+        ].join("\n");
+        const url =
+          `${meta.repo}/issues/new?title=` +
+          encodeURIComponent(`Translation: ${name} (${locale}) - ${count} strings`) +
+          "&body=" +
+          encodeURIComponent(body);
+        window.open(url, "_blank", "noopener");
+      });
 
-    async function gate() {
-      const arrived = tokenFromReturn();
-      if (arrived) sessionStorage.setItem(TOKEN_KEY, arrived);
-      const token = sessionStorage.getItem(TOKEN_KEY);
-      if (!token) return;
-      gateSays("Asking Discord about your roles.", "none");
+      // ------------------------------------------------------------------ the Discord gate
+      // The implicit flow, which is the whole of it: Discord hands the token back in the URL
+      // fragment, the page asks one endpoint whether this account holds the role, and the
+      // answer decides whether the boxes take typing. There is no server anywhere in this -
+      // the site is static files on a CDN - and no secret, because a page cannot keep one.
+      // Discord allows this call from a browser: the endpoint answers a preflight for
+      // https://lumitlab.com with `Authorization` among its allowed headers.
+      const TOKEN_KEY = "lumit-translate:token";
+      const STATE_KEY = "lumit-translate:oauth-state";
 
-      let res: Response;
-      try {
-        res = await fetch(`https://discord.com/api/v10/users/@me/guilds/${meta.auth.guildId}/member`, {
-          headers: { Authorization: `Bearer ${token}` },
+      function gateSays(html: string, action: "signin" | "join" | "none") {
+        gateLine.innerHTML = html;
+        signinBtn.classList.toggle("hidden", action !== "signin");
+        joinLink.classList.toggle("hidden", action !== "join");
+      }
+
+      signinBtn.addEventListener("click", () => {
+        const nonce = crypto.randomUUID();
+        sessionStorage.setItem(STATE_KEY, nonce);
+        location.href =
+          "https://discord.com/oauth2/authorize?response_type=token" +
+          `&client_id=${meta.auth.clientId}` +
+          `&redirect_uri=${encodeURIComponent(meta.auth.redirect)}` +
+          `&scope=${encodeURIComponent("identify guilds.members.read")}` +
+          `&state=${nonce}`;
+      });
+
+      // A token arriving in the fragment is taken out of the address bar before anything
+      // else happens, so a copied link is not a copied token. The nonce is what says the
+      // return is one this page asked for rather than a link somebody sent.
+      function tokenFromReturn(): string | null {
+        const back = new URLSearchParams(location.hash.slice(1));
+        const token = back.get("access_token");
+        if (!token) return null;
+        const want = sessionStorage.getItem(STATE_KEY);
+        sessionStorage.removeItem(STATE_KEY);
+        history.replaceState(null, "", location.pathname);
+        return want && back.get("state") === want ? token : null;
+      }
+
+      const notAMember = () =>
+        gateSays(
+          `You are signed in, but this account does not hold the translator role in the
+           Lumit Discord. Ask for it in the server and reload this page - the phrases below
+           are yours to read either way.`,
+          "join",
+        );
+
+      async function gate() {
+        const arrived = tokenFromReturn();
+        if (arrived) sessionStorage.setItem(TOKEN_KEY, arrived);
+        const token = sessionStorage.getItem(TOKEN_KEY);
+        if (!token) return;
+        gateSays("Asking Discord about your roles.", "none");
+
+        let res: Response;
+        try {
+          res = await fetch(`https://discord.com/api/v10/users/@me/guilds/${meta.auth.guildId}/member`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        } catch {
+          return gateSays("Discord could not be reached just now. Try again in a moment.", "signin");
+        }
+        if (res.status === 401) {
+          // A token from a previous sitting, expired or withdrawn. Start again.
+          sessionStorage.removeItem(TOKEN_KEY);
+          return gateSays("That sign-in has run out. Sign in again to carry on.", "signin");
+        }
+        // 403 and 404 are the same answer wearing two numbers: no membership of this server
+        // that this page is allowed to see.
+        if (!res.ok) return notAMember();
+
+        const member = await res.json();
+        if (!member.roles?.includes(meta.auth.roleId)) return notAMember();
+        translator = member.user?.global_name || member.user?.username || member.nick || "";
+        if (!translator) return notAMember();
+
+        gateSays(
+          `Signed in as <span class="text-fg">${esc(translator)}</span>. The boxes are open,
+           and the file you send back carries that name.`,
+          "none",
+        );
+        show(picker.value); // again, now that the boxes are the translator's to fill
+      }
+
+      picker.addEventListener("change", () => show(picker.value));
+      for (const b of viewBtns) {
+        b.addEventListener("click", () => {
+          view = b.dataset.view!;
+          show(picker.value);
         });
-      } catch {
-        return gateSays("Discord could not be reached just now. Try again in a moment.", "signin");
       }
-      if (res.status === 401) {
-        // A token from a previous sitting, expired or withdrawn. Start again.
-        sessionStorage.removeItem(TOKEN_KEY);
-        return gateSays("That sign-in has run out. Sign in again to carry on.", "signin");
+      // A card is the same choice as the list, and it brings the phrases up to
+      // the bar, since they start a long way under the cards.
+      for (const card of langCards) {
+        card.addEventListener("click", () => {
+          picker.value = card.dataset.lang!;
+          show(picker.value);
+          scrollTo({ top: bar.getBoundingClientRect().top + scrollY - 64, behavior: "smooth" });
+        });
       }
-      // 403 and 404 are the same answer wearing two numbers: no membership of this server
-      // that this page is allowed to see.
-      if (!res.ok) return notAMember();
-
-      const member = await res.json();
-      if (!member.roles?.includes(meta.auth.roleId)) return notAMember();
-      translator = member.user?.global_name || member.user?.username || member.nick || "";
-      if (!translator) return notAMember();
-
-      gateSays(
-        `Signed in as <span class="text-fg">${esc(translator)}</span>. The boxes are open,
-         and the file you send back carries that name.`,
-        "none",
-      );
-      show(picker.value); // again, now that the boxes are the translator's to fill
-    }
-
-    picker.addEventListener("change", () => show(picker.value));
-    for (const b of viewBtns) {
-      b.addEventListener("click", () => {
-        view = b.dataset.view!;
-        show(picker.value);
-      });
-    }
-    // A card is the same choice as the list, and it brings the phrases up to
-    // the bar, since they start a long way under the cards.
-    for (const card of langCards) {
-      card.addEventListener("click", () => {
-        picker.value = card.dataset.lang!;
-        show(picker.value);
-        scrollTo({ top: bar.getBoundingClientRect().top + scrollY - 64, behavior: "smooth" });
-      });
-    }
-    addEventListener("scroll", () => near() && more(), { passive: true });
-    show(picker.value);
-    gate();
+      addEventListener("scroll", () => near() && more(), { passive: true, signal });
+      show(picker.value);
+      gate();
+    });
   </script>
 </Base>
 

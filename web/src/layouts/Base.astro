@@ -6,16 +6,27 @@ import "../styles/global.css";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
 
+import Field from "../components/Field.astro";
+import Film from "../components/Film.astro";
+// Pages change without a full load, at once and with no animation, so the
+// home page's film is carried across and is still running on the way back.
+// A browser without view transitions swaps the page plainly.
+import { ClientRouter } from "astro:transitions";
+
 interface Props {
   title: string;
   description: string;
+  /** The gradient at the head of the page. A page that opens on its own picture turns it off. */
+  glow?: boolean;
+  /** Show nothing until the page's own script says it is ready (the home page, which opens on a film). */
+  gate?: boolean;
 }
-const { title, description } = Astro.props;
+const { title, description, glow = true, gate = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 ---
 
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" transition:animate="none">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -36,13 +47,40 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="generator" content={Astro.generator} />
+    <ClientRouter fallback="swap" />
+    {
+      gate && (
+        <script is:inline>
+          // Only on the first page of a visit, which the browser is still reading.
+          if (document.readyState === "loading") document.documentElement.classList.add("gate");
+          setTimeout(function () {
+            if (!document.documentElement.classList.contains("gate")) return;
+            document.documentElement.classList.remove("gate");
+            dispatchEvent(new Event("stage:ready"));
+          }, 6000);
+        </script>
+      )
+    }
+    {gate && <noscript><style>html.gate body { opacity: 1 !important; }</style></noscript>}
   </head>
   <body class="antialiased md:flex md:min-h-dvh md:flex-col">
-    <div class="page-glow" aria-hidden="true"></div>
+    {
+      glow && (
+        <div class="page-glow" aria-hidden="true">
+          <Field ramp="quiet" narrow={0.7} />
+        </div>
+      )
+    }
     <Header />
     <main class="md:flex-1">
       <slot />
     </main>
     <Footer />
+    {/* The home page holds the film in its opening. Every other page keeps it
+        here, put away, so it can be carried back. */}
+    {!gate && <div hidden><Film away /></div>}
+    <script>
+      import "../scripts/motion";
+    </script>
   </body>
 </html>

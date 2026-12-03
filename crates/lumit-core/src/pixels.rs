@@ -121,6 +121,21 @@ impl Channel for u16 {
     }
 }
 
+impl Channel for f32 {
+    const FULL: Self = 1.0;
+    const SCALE: f64 = 1.0;
+    const BYTES: usize = 4;
+    fn to_f64(self) -> f64 {
+        f64::from(self)
+    }
+    fn from_f64(v: f64) -> Self {
+        v as Self
+    }
+    fn write_le(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+}
+
 /// Bilinearly sample RGBA `src` (`w × h`) at continuous `(x, y)`, clamping to
 /// the edges. Returns the four channels.
 fn sample_bilinear<C: Channel>(src: &[C], w: u32, h: u32, x: f64, y: f64) -> [C; 4] {

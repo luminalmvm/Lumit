@@ -105,6 +105,12 @@ cp "$root/target/release/lumit-aplug-broker" "$app/Contents/MacOS/"
 cp "$root/target/release/lumit-media-broker" "$app/Contents/MacOS/"
 # And the command line, lumit-cli, which runs from the bridge in Frameworks.
 cp "$root/target/release/lumit-cli" "$app/Contents/MacOS/"
+cmake -S "$root/ofx" -B "$root/target/resolve-ofx" -DCMAKE_BUILD_TYPE=Release     -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+cmake --build "$root/target/resolve-ofx"
+resolve="$app/Contents/Resources/Resolve"
+mkdir -p "$resolve/LumitPreview.ofx.bundle/Contents/MacOS"
+cp "$root/target/resolve-ofx/LumitPreview.ofx" "$resolve/LumitPreview.ofx.bundle/Contents/MacOS/"
+cp "$root/ofx/link.lua" "$root/ofx/import.js" "$root/ofx/canvas.png" "$resolve/"
 
 # Every Mach-O in the app that still links a Homebrew path gets handed to
 # dylibbundler. The bridge dylib is the expected hit; the loop rather than a
@@ -260,6 +266,8 @@ done
 # broker is: the hardened runtime and no entitlements.
 # shellcheck disable=SC2086 # as above
 codesign --force $signopts --sign "$identity" "$app/Contents/MacOS/lumit-cli"
+# shellcheck disable=SC2086 # as above
+codesign --force $signopts --sign "$identity"     "$app/Contents/Resources/Resolve/LumitPreview.ofx.bundle/Contents/MacOS/LumitPreview.ofx"
 # Re-signing drops whatever entitlements the build applied, so they are named
 # again here rather than silently lost.
 # shellcheck disable=SC2086 # as above

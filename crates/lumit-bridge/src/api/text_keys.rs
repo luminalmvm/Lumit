@@ -80,6 +80,35 @@ pub(crate) fn read_number(
     })
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeTextSource {
+    pub scalar: BridgeScalar,
+    pub counts: bool,
+    pub decimals: u8,
+    pub text: String,
+    pub driven: bool,
+}
+
+#[frb(ignore)]
+pub(crate) fn source(document: &TextDocument, offset: Rational) -> BridgeTextSource {
+    let scalar = match (&document.number, &document.keys) {
+        (Some(n), _) => BridgeScalar::read_at(&n.value, offset),
+        (None, Some(k)) => BridgeScalar::read_at(&k.index, offset),
+        (None, None) => BridgeScalar::Static(0.0),
+    };
+    BridgeTextSource {
+        scalar,
+        counts: document.number.is_some(),
+        decimals: document.number.as_ref().map_or(0, |n| n.decimals),
+        text: document.text.clone(),
+        driven: document
+            .expression
+            .as_deref()
+            .is_some_and(|e| !e.trim().is_empty()),
+    }
+}
+
 #[frb(ignore)]
 pub(crate) fn write_number(
     number: Option<BridgeTextNumber>,
@@ -184,7 +213,7 @@ impl LayerReference {
             return Ok(());
         };
         document.text = keys.stop(lt.to_f64());
-        self.put_text_document(document)
+        self.put_text_held(document)
     }
 
     #[frb(sync)]

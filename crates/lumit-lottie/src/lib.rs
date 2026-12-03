@@ -116,6 +116,7 @@ pub fn export(
     if c.graph.is_some() {
         return Err(LottieError::NodeGraph);
     }
+    lumit_core::text::install_words_box(lumit_text::words_box);
     match settings.format {
         settings::Format::Lottie | settings::Format::DotLottie => {
             lottie::export(doc, c, settings, host)

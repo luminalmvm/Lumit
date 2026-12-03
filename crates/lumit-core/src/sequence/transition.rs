@@ -799,7 +799,7 @@ pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Cl
         let def = crate::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
         e.enabled && e.effect.namespace == EffectNamespace::Lfx && def.is_some_and(|d| d.backdrop())
     };
-    let reads_others = |effects: &[EffectInstance], on: bool| {
+    let reads_others = |effects: &[EffectInstance], on: bool, layer: bool| {
         let grouped;
         let effects = if effects
             .iter()
@@ -810,17 +810,28 @@ pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Cl
         } else {
             effects
         };
-        on && (crate::fx::follow::stack_split(effects).is_some()
-            || crate::fx::temporal::stack_is_temporal(effects, true)
-            || !crate::fx::temporal::stack_flow_wants(effects, true).is_empty()
-            || effects.iter().any(backdrop))
+        let split = crate::fx::follow::stack_split(effects);
+        on && (effects.iter().any(backdrop)
+            || split.is_some_and(|(_, how)| layer || how != crate::fx::follow::Follow::Neighbours)
+            || layer
+                && (crate::fx::temporal::stack_is_temporal(effects, true)
+                    || !crate::fx::temporal::stack_flow_wants(effects, true).is_empty()))
     };
     incoming.drawn_transition().is_some()
         || !(layer.is_adjustment()
             || layer.puppet.is_some()
-            || reads_others(&layer.effects, layer.switches.fx)
-            || reads_others(&outgoing.effects, outgoing.fx)
-            || reads_others(&incoming.effects, incoming.fx))
+            || reads_others(
+                &layer_own(layer, [outgoing, incoming]),
+                layer.switches.fx,
+                true,
+            )
+            || reads_others(&outgoing.effects, outgoing.fx, false)
+            || reads_others(&incoming.effects, incoming.fx, false))
+}
+
+fn layer_own(layer: &Layer, clips: [&Clip; 2]) -> Vec<EffectInstance> {
+    let worn = |e: &EffectInstance| clips.iter().any(|c| c.effects.iter().any(|x| x.id == e.id));
+    layer.effects.iter().filter(|e| !worn(e)).cloned().collect()
 }
 
 #[must_use]

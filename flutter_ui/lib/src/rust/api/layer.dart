@@ -966,6 +966,7 @@ class BridgeLayerInfo {
   /// its curves from here, and asking per row per frame is exactly the cost
   /// the read model removes. Edits still go through `set_text`.
   final List<BridgeTextAnimator> textAnimators;
+  final BridgeTextSource? textSource;
 
   /// The project item this layer is made of, or None for a kind with its
   /// content in the document (Text, Shape, Null, Camera, Adjustment).
@@ -1064,6 +1065,7 @@ class BridgeLayerInfo {
     required this.flowInputRate,
     required this.trackCorrected,
     required this.textAnimators,
+    this.textSource,
     this.source,
     this.sourceSize,
     this.sourceFrames,
@@ -1118,6 +1120,7 @@ class BridgeLayerInfo {
       flowInputRate.hashCode ^
       trackCorrected.hashCode ^
       textAnimators.hashCode ^
+      textSource.hashCode ^
       source.hashCode ^
       sourceSize.hashCode ^
       sourceFrames.hashCode ^
@@ -1174,6 +1177,7 @@ class BridgeLayerInfo {
           flowInputRate == other.flowInputRate &&
           trackCorrected == other.trackCorrected &&
           textAnimators == other.textAnimators &&
+          textSource == other.textSource &&
           source == other.source &&
           sourceSize == other.sourceSize &&
           sourceFrames == other.sourceFrames &&

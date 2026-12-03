@@ -16,21 +16,31 @@ local function json(v)
     return (v[1] and '[' or '{') .. table.concat(out, ',') .. (v[1] and ']' or '}')
 end
 
-local ffi = ffi or require('ffi')
-pcall(ffi.cdef, [[
-int MultiByteToWideChar(unsigned int, unsigned long, const char*, int, wchar_t*, int);
-int CreateDirectoryW(const wchar_t*, void*);
-void* ShellExecuteW(void*, const wchar_t*, const wchar_t*, const wchar_t*, const wchar_t*, int);
-int MessageBoxW(void*, const wchar_t*, const wchar_t*, unsigned int);
-]])
-local win = ffi.load('kernel32')
-local shell = ffi.load('shell32')
-local user = ffi.load('user32')
+local windows = package.config:sub(1,1) == '\\'
+local resources = windows and root..'/Resolve' or root..'/Contents/Resources/Resolve'
+local ffi, win, shell, user
+if windows then
+    ffi = _G.ffi or require('ffi')
+    pcall(ffi.cdef, [[
+    int MultiByteToWideChar(unsigned int, unsigned long, const char*, int, wchar_t*, int);
+    int CreateDirectoryW(const wchar_t*, void*);
+    void* ShellExecuteW(void*, const wchar_t*, const wchar_t*, const wchar_t*, const wchar_t*, int);
+    int MessageBoxW(void*, const wchar_t*, const wchar_t*, unsigned int);
+    ]])
+    win = ffi.load('kernel32')
+    shell = ffi.load('shell32')
+    user = ffi.load('user32')
+end
 local function wide(s)
     local n = win.MultiByteToWideChar(65001, 0, s, #s, nil, 0)
     local w = ffi.new('wchar_t[?]', n+1)
     win.MultiByteToWideChar(65001, 0, s, #s, w, n)
     return w
+end
+local function quoted(s) return "'"..(s:gsub("'", "'\\''")).."'" end
+local function shellOk(command)
+    local result = os.execute(command)
+    return result == 0 or result == true
 end
 local function fail(message) error(message, 0) end
 local function frameRate(fps)
@@ -115,8 +125,11 @@ local function run()
     local previousFolder = pool:GetCurrentFolder()
     local directory = os.tmpname()
     os.remove(directory)
-    if win.CreateDirectoryW(wide(directory), nil)==0 then fail('Cannot create a temporary setup folder.') end
-    local codec = app:Fusion():MapPath('Fusion:'):gsub('[/\\]$',''):match('^(.*)[/\\]')..'/PGTools/libzstd.dll'
+    if not (windows and win.CreateDirectoryW(wide(directory), nil)~=0 or
+        not windows and shellOk('mkdir '..quoted(directory))) then
+        fail('Cannot create a temporary setup folder.')
+    end
+    local codec = windows and app:Fusion():MapPath('Fusion:'):gsub('[/\\]$',''):match('^(.*)[/\\]')..'/PGTools/libzstd.dll' or ''
     local spec = {project=linkedProject, projectId=projectId, project_name=project:GetName(),
         name=timeline:GetName()..' · '..os.date('%H.%M.%S'),
         width=tonumber(timeline:GetSetting('timelineResolutionWidth')),
@@ -145,9 +158,14 @@ local function run()
         if not project:SetCurrentTimeline(timeline) then fail('Resolve could not return to the selected timeline.') end
         pool:DeleteTimelines({seed}); seed=nil
         pool:DeleteClips({seedMedia}); seedMedia=nil
-        local args='resolve-setup "'..directory..'"'
-        local launched=shell.ShellExecuteW(nil,wide('open'),wide(root..'/lib/lumit-cli.exe'),wide(args),nil,0)
-        if tonumber(ffi.cast('intptr_t',launched))<=32 then fail('Cannot start the Lumit setup utility.') end
+        if windows then
+            local args='resolve-setup "'..directory..'"'
+            local launched=shell.ShellExecuteW(nil,wide('open'),wide(root..'/lib/lumit-cli.exe'),wide(args),nil,0)
+            if tonumber(ffi.cast('intptr_t',launched))<=32 then fail('Cannot start the Lumit setup utility.') end
+        elseif not shellOk(quoted(root..'/Contents/MacOS/lumit-cli')..' resolve-setup '..
+            quoted(directory)..' >/dev/null 2>&1 &') then
+            fail('Cannot start the Lumit setup utility.')
+        end
         local ready=directory..'/ready.lua'
         local response
         for _=1,3600 do
@@ -166,7 +184,7 @@ local function run()
         if not image then
             linkFolder=linkFolder or pool:AddSubFolder(pool:GetRootFolder(),binName)
             if not linkFolder or not pool:SetCurrentFolder(linkFolder) then fail('Cannot open the Lumit Link bin.') end
-            local imported=pool:ImportMedia({root..'/Resolve/canvas.png'})
+            local imported=pool:ImportMedia({resources..'/canvas.png'})
             pool:SetCurrentFolder(previousFolder)
             image=imported and imported[1]
             if not image then fail('Cannot import the transparent Lumit canvas.') end
@@ -232,5 +250,11 @@ end
 local ok, problem = pcall(run)
 if not ok then
     print('Lumit: '..tostring(problem))
-    user.MessageBoxW(nil,wide(tostring(problem)),wide('Create Lumit Composition'),0x10)
+    if windows then
+        user.MessageBoxW(nil,wide(tostring(problem)),wide('Create Lumit Composition'),0x10)
+    else
+        os.execute('osascript -e '..quoted('on run argv')..' -e '..
+            quoted('display alert "Create Lumit Composition" message (item 1 of argv) as critical')..
+            ' -e '..quoted('end run')..' '..quoted(tostring(problem))..' >/dev/null 2>&1')
+    end
 end

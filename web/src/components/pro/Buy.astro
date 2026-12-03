@@ -1,0 +1,413 @@
+---
+import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
+// Buying Pro without leaving the site. Any element marked [data-buy] opens
+// this, with the plan named in its data-plan. The account is the one the
+// application uses. When there is one the checkout starts straight away, and
+// when there is not, it is made here: a date of birth that is checked and never
+// kept, and the code sent to the address. The payment itself is Paddle's, drawn
+// over /pro/checkout, so this site never sees a card.
+---
+
+<dialog class="buy" data-buy-dialog aria-labelledby="buy-h">
+  <form method="dialog" class="shell" data-buy-form novalidate>
+    <button type="button" class="x" data-buy-close aria-label="Close">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"></path></svg>
+    </button>
+
+    <p class="tag">Lumit Pro</p>
+    <h2 id="buy-h" class="mt-3 text-[26px] leading-[1.1]" data-buy-title>Get Lumit Pro</h2>
+
+    <div class="plans" role="radiogroup" aria-label="Plan">
+      <label class="plan-opt">
+        <input type="radio" name="plan" value="monthly" />
+        <span><b>Monthly</b><i>${MONTHLY} a month</i></span>
+      </label>
+      <label class="plan-opt">
+        <input type="radio" name="plan" value="yearly" checked />
+        <span><b>Yearly <em>Save {SAVING}%</em></b><i>${YEARLY} a year</i></span>
+      </label>
+    </div>
+
+    <div data-step="account">
+      <div class="seg" role="tablist" aria-label="Account">
+        <button type="button" role="tab" data-mode="create" aria-selected="true">Create account</button>
+        <button type="button" role="tab" data-mode="signin" aria-selected="false">Sign in</button>
+      </div>
+      <label class="field" data-only="create"><span>Name</span><input name="name" autocomplete="name" maxlength="40" /></label>
+      <label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" required /></label>
+      <label class="field"><span>Password</span><input name="password" type="password" autocomplete="new-password" minlength="10" required /></label>
+      <label class="field" data-only="create">
+        <span>Date of birth</span>
+        <input name="born" type="date" min="1900-01-01" autocomplete="bday" />
+        <small>Used once to check your age, and never stored.</small>
+      </label>
+      <p class="note">
+        Signed up to Lumit with Google or Discord? Open Lumit, choose your profile in the bottom left, and pick Pro there.
+      </p>
+    </div>
+
+    <div data-step="verify" hidden>
+      <p class="note">A six digit code is on its way to <b data-sent-to></b>.</p>
+      <label class="field"><span>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" /></label>
+    </div>
+
+    <div data-step="going" hidden>
+      <p class="note">Opening checkout...</p>
+    </div>
+
+    <p class="error" role="alert" data-error hidden></p>
+
+    <button type="submit" class="btn btn-pro w-full" data-submit>Continue to payment</button>
+    <p class="fine">
+      <span data-terms>${YEARLY} a year, renewing each year until you cancel.</span>
+      Cancel any time from Manage subscription in Lumit, and keep Pro until the period you paid for ends.
+      Refunds within 14 days. <a class="link" href="/terms">Terms</a>, <a class="link" href="/privacy">privacy</a>, <a class="link" href="/refunds">refunds</a>.
+    </p>
+  </form>
+</dialog>
+
+<style>
+  .buy {
+    width: min(440px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    padding: 0;
+    border: 1px solid var(--color-line-2);
+    border-radius: 20px;
+    background: var(--color-ink-2);
+    color: var(--color-fg-2);
+    box-shadow: 0 40px 120px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.04) inset;
+    margin: auto;
+    overflow: auto;
+  }
+  .buy::backdrop {
+    background: rgb(8 9 11 / 0.7);
+    backdrop-filter: blur(10px);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .buy[open] {
+      animation: pop 350ms var(--ease-out);
+    }
+    .buy[open]::backdrop {
+      animation: fade 300ms ease-out;
+    }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+  }
+  .shell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 28px;
+  }
+  .x {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--color-fg-3);
+    cursor: pointer;
+  }
+  .x:hover {
+    background: rgb(255 255 255 / 0.07);
+    color: var(--color-fg);
+  }
+  .plans {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .plan-opt {
+    position: relative;
+    cursor: pointer;
+  }
+  .plan-opt input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+  }
+  .plan-opt span {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-well);
+    background: var(--color-ink);
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .plan-opt b {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--color-fg);
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .plan-opt em {
+    color: var(--label-mint);
+    font-size: 12px;
+    font-style: normal;
+  }
+  .plan-opt i {
+    color: var(--color-fg-3);
+    font-size: 14px;
+    font-style: normal;
+  }
+  .plan-opt input:checked + span {
+    border-color: var(--key-jade);
+    background: color-mix(in srgb, var(--key-jade) 8%, var(--color-ink));
+  }
+  .plan-opt input:focus-visible + span {
+    outline: 1px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--color-ink);
+    border: 1px solid var(--color-line);
+  }
+  .seg button {
+    height: 34px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-fg-3);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+  }
+  .seg button[aria-selected="true"] {
+    background: var(--color-ink-3);
+    color: var(--color-fg);
+  }
+  [data-step] {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  [data-step][hidden],
+  [data-only][hidden] {
+    display: none;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .field span {
+    color: var(--color-fg-3);
+    font-size: 13px;
+  }
+  .field input {
+    height: 42px;
+    padding: 0 14px;
+    border: 1px solid var(--color-line-2);
+    border-radius: var(--radius-well);
+    background: var(--color-ink);
+    color: var(--color-fg);
+    font: inherit;
+    font-size: 15px;
+    color-scheme: dark;
+  }
+  .field input:focus {
+    border-color: var(--key-jade);
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--key-jade) 20%, transparent);
+  }
+  /* Tall enough to hit with a finger. */
+  @media (pointer: coarse) {
+    .x::before {
+      content: "";
+      position: absolute;
+      inset: -6px;
+    }
+    .seg button,
+    .field input {
+      height: 44px;
+    }
+  }
+  .field small,
+  .note,
+  .fine {
+    margin: 0;
+    color: var(--color-fg-3);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .note b {
+    color: var(--color-fg);
+    font-weight: 400;
+  }
+  .fine {
+    font-size: 12px;
+    color: var(--color-fg-4);
+  }
+  .error {
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: var(--radius-well);
+    background: color-mix(in srgb, var(--label-coral) 14%, transparent);
+    color: var(--color-fg);
+    font-size: 14px;
+  }
+  .error[hidden] {
+    display: none;
+  }
+</style>
+
+<script>
+  import { call, failed, passwordKey, why } from "../../scripts/account";
+  import { MONTHLY, YEARLY } from "../../scripts/pro";
+  import { eachPage } from "../../scripts/page";
+
+  eachPage(() => {
+    const dialog = document.querySelector<HTMLDialogElement>("[data-buy-dialog]");
+    if (dialog) {
+      const form = dialog.querySelector<HTMLFormElement>("[data-buy-form]")!;
+      const q = <T extends Element>(s: string) => dialog.querySelector<T>(s)!;
+      const field = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+      const err = q<HTMLElement>("[data-error]");
+      const go = q<HTMLButtonElement>("[data-submit]");
+      const title = q<HTMLElement>("[data-buy-title]");
+      const terms = q<HTMLElement>("[data-terms]");
+      let mode: "create" | "signin" = "create";
+      let step: "account" | "verify" | "going" = "account";
+      let key = "";
+
+      const plan = () => (form.querySelector<HTMLInputElement>("input[name=plan]:checked")?.value ?? "yearly") as "monthly" | "yearly";
+      const say = (m: string) => {
+        err.textContent = m;
+        err.hidden = !m;
+      };
+      const show = () => {
+        for (const s of dialog.querySelectorAll<HTMLElement>("[data-step]")) s.hidden = s.dataset.step !== step;
+        for (const el of dialog.querySelectorAll<HTMLElement>("[data-only]")) el.hidden = step !== "account" || el.dataset.only !== mode;
+        for (const b of dialog.querySelectorAll<HTMLElement>("[data-mode]")) b.setAttribute("aria-selected", String(b.dataset.mode === mode));
+        field("password").autocomplete = mode === "create" ? "new-password" : "current-password";
+        title.textContent = step === "verify" ? "Check your email" : mode === "create" ? "Create your account" : "Sign in";
+        go.textContent = step === "verify" ? "Verify and continue" : mode === "create" ? "Create account" : "Continue to payment";
+        terms.textContent = plan() === "yearly" ? `$${YEARLY} a year, renewing each year until you cancel.` : `$${MONTHLY} a month, renewing each month until you cancel.`;
+      };
+      const busy = (on: boolean, label?: string) => {
+        go.disabled = on;
+        if (label) go.textContent = label;
+      };
+
+      for (const open of document.querySelectorAll<HTMLElement>("[data-buy]")) {
+        open.addEventListener("click", (e) => {
+          e.preventDefault();
+          const p = open.dataset.plan;
+          if (p) form.querySelector<HTMLInputElement>(`input[name=plan][value=${p}]`)!.checked = true;
+          step = "account";
+          say("");
+          show();
+          dialog.showModal();
+        });
+      }
+      q<HTMLElement>("[data-buy-close]").addEventListener("click", () => dialog.close());
+      dialog.addEventListener("click", (e) => {
+        if (e.target === dialog) dialog.close();
+      });
+      dialog.addEventListener("close", () => {
+        key = "";
+        field("password").value = "";
+        field("code").value = "";
+        step = "account";
+      });
+      form.addEventListener("change", show);
+      for (const b of dialog.querySelectorAll<HTMLElement>("[data-mode]")) {
+        b.addEventListener("click", () => {
+          mode = b.dataset.mode as typeof mode;
+          say("");
+          show();
+        });
+      }
+
+      // Asks for the checkout and goes to it. The sign-in is ended first so it
+      // does not stay on the account's list of devices.
+      const pay = async (token: string) => {
+        step = "going";
+        show();
+        go.hidden = true;
+        const made = await call<{ url: string }>("/v1/billing/checkout", { plan: plan() }, token);
+        void call("/v1/auth/signout", {}, token);
+        go.hidden = false;
+        if (failed(made) || !made.url) {
+          step = "account";
+          show();
+          busy(false);
+          say(why[failed(made) ? made.error : "billing_unavailable"] ?? why.server_error!);
+          return;
+        }
+        location.href = made.url;
+      };
+
+      const device = "Lumit website";
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        say("");
+        const email = field("email").value.trim();
+        const password = field("password").value;
+        if (step === "account") {
+          if (!email || password.length < 10) return say("Enter your email and a password of at least 10 characters.");
+          if (mode === "create" && !field("name").value.trim()) return say(why.bad_name!);
+          if (mode === "create" && !field("born").value) return say(why.need_birth_date!);
+          busy(true, "Working...");
+          key = await passwordKey(email, password);
+          if (mode === "create") {
+            const r = await call("/v1/auth/signup", { email, key, name: field("name").value.trim(), born: field("born").value });
+            busy(false);
+            if (failed(r)) {
+              show();
+              return say(why[r.error] ?? why.server_error!);
+            }
+            step = "verify";
+            q<HTMLElement>("[data-sent-to]").textContent = email;
+            show();
+            return;
+          }
+          const r = await call<{ access: string }>("/v1/auth/signin", { email, key, device });
+          if (failed(r)) {
+            busy(false);
+            show();
+            if (r.error === "unverified") {
+              step = "verify";
+              q<HTMLElement>("[data-sent-to]").textContent = email;
+              show();
+              return say("That account is not verified yet. A new code has been sent.");
+            }
+            return say(why[r.error] ?? why.server_error!);
+          }
+          return pay(r.access);
+        }
+        if (step === "verify") {
+          const code = field("code").value.trim();
+          if (!/^\d{6}$/.test(code)) return say(why.bad_code!);
+          busy(true, "Working...");
+          const r = await call<{ access: string }>("/v1/auth/verify", { email, code, key, device });
+          if (failed(r)) {
+            busy(false);
+            show();
+            return say(why[r.error] ?? why.server_error!);
+          }
+          return pay(r.access);
+        }
+      });
+    }
+  });
+</script>

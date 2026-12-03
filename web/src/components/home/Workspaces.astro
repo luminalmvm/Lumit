@@ -20,55 +20,58 @@ const fullSize = async (src: ImageMetadata) => ({
   h: src.height,
 });
 
+// Words between asterisks are set in the brighter text colour.
+const emph = (s: string) => s.split("*").map((part, i) => (i % 2 ? `<em>${part}</em>` : part)).join("");
+
 // Meet the interface: one picture in front, chosen from the five.
 const tabs = [
   {
     src: workspaceShot,
     clip: workspaceClip,
     full: await fullSize(workspaceShot),
-    alt: "The Edit workspace: the project panel, the Viewer, effects and presets, and the Timeline showing only its keyed rows",
+    alt: "The Edit workspace on the Luma Key project: the project panel, the Viewer showing the island being built, effects and presets, and the Timeline with its layer bars and keyed rows",
     h: "Timeline",
-    p: "Layers, keyframes, effect controls, and the Viewer in one window.",
+    p: "Compositing basics. Layers, keyframes, and all their controls in a single panel.",
   },
   {
     src: graphShot,
     clip: graphClip,
     full: await fullSize(graphShot),
-    alt: "The Graph workspace: effect controls, the Viewer, and a property's curve open in the Timeline",
+    alt: "The Graph workspace on Pulse: effect controls, the Viewer, and the Camera's Position curves open in the Timeline",
     h: "Graph",
-    p: "A property's curve open in the Timeline, as a value graph or a speed graph.",
+    p: "Adjust property curves to get them *just right*.",
   },
   {
     src: nodesShot,
     clip: nodesClip,
     full: await fullSize(nodesShot),
-    alt: "The Nodes workspace: a wired effect chain across the window, the viewer beside it",
+    alt: "The Nodes workspace on Iris: the Kaleidoscope's three effects wired in one row, with the Node panel beside the Viewer",
     h: "Nodes",
-    p: "The same effects as a wired chain, with the Viewer beside it.",
+    p: "Build out projects entirely with nodes.",
   },
   {
     src: audioShot,
     clip: audioClip,
     full: await fullSize(audioShot),
-    alt: "The Audio workspace: mixer strips at the left, levels and beat detection at the right, a waveform under the Timeline",
+    alt: "The Audio workspace: mixer strips at the left, the Viewer, the loudness meter and a Generate beat markers button at the right, and a waveform under the Timeline",
     h: "Audio",
-    p: "Mixer strips, levels, and beat detection, with the waveform under the Timeline.",
+    p: "An interface designed for adding sound to complement your project.",
   },
   {
     src: cutShot,
     clip: cutClip,
     full: await fullSize(cutShot),
-    alt: "The Cut workspace: a clip's effects with their keyframes, a source view beside the Viewer, and tracks of clips with their sound under them",
+    alt: "The Cut workspace: tracks of clips with their sound under them, a source view beside the Viewer, and the Mixer at the right",
     h: "Cut",
-    p: "Clips on tracks, each with its own effects, and a source view beside the Viewer.",
+    p: "An NLE to let you cut before compositing, so you never have to leave Lumit.",
   },
 ];
 ---
 
-<section class="wrap flex flex-col gap-12 pb-20 sm:pb-28">
-  <SectionHead kicker="Workspaces" title="Meet the interface." no="02 / 07">
+<section class="ws wrap flex flex-col gap-12 pb-20 sm:pb-28">
+  <SectionHead kicker="Workspaces" title="Meet the interface." no="03 / 08">
     <Fragment slot="lede">
-      Each workspace arranges the window for one kind of work. Switch between them at any point.
+      Built-in workspace layouts for whatever work you face, or customise to fit your needs.
     </Fragment>
   </SectionHead>
 
@@ -104,17 +107,32 @@ const tabs = [
               src={c.src}
               alt={c.alt}
               widths={[720, 1200, 1800]}
-              sizes="(min-width: 1360px) 1032px, 100vw"
+              sizes="(min-width: 1600px) 60vw, 100vw"
               loading="lazy"
               quality={90}
             />
             <video class="clip" data-clip src={c.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
           </span>
-          <span class="cap">{c.p}</span>
+          <span class="cap" set:html={emph(c.p)} />
         </button>
       ))
     }
   </div>
+
+  {/* On a wide window the five are also a list beside the stack. */}
+  <ol class="picks" data-picks>
+    {
+      tabs.map((c, i) => (
+        <li>
+          <button type="button" class="pick" aria-pressed={i === 0 ? "true" : "false"}>
+            <span class="no">{String(i + 1).padStart(2, "0")}</span>
+            <span class="pick-name">{c.h}</span>
+            <span class="pick-what" set:html={emph(c.p)} />
+          </button>
+        </li>
+      ))
+    }
+  </ol>
 </section>
 
 <style>
@@ -195,4 +213,111 @@ const tabs = [
       --dx: 42px;
     }
   }
+
+  /* Wide enough for it, the heading keeps a column at the left, the five
+     workspaces are listed at its foot, and the stack stands beside them. The
+     ruled line still runs the whole width. */
+  .picks {
+    display: none;
+  }
+  @media (min-width: 1600px) {
+    .ws {
+      --side: clamp(360px, 26%, 540px);
+      display: grid;
+      grid-template-columns: var(--side) minmax(0, 1fr);
+      grid-template-rows: auto 1fr;
+      column-gap: 72px;
+    }
+    .ws > :global(header) {
+      grid-area: 1 / 1 / 2 / -1;
+    }
+    .ws > :global(header > div:last-child) {
+      max-width: var(--side);
+    }
+    .stack {
+      grid-area: 1 / 2 / -1 / -1;
+      margin-top: 56px;
+    }
+    /* The list says it instead. */
+    .cap {
+      display: none;
+    }
+    .picks {
+      display: flex;
+      flex-direction: column;
+      grid-area: 2 / 1;
+      align-self: end;
+      margin: 0;
+      padding: 0;
+      border-bottom: 1px solid var(--color-line);
+      list-style: none;
+    }
+    .pick {
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr);
+      gap: 6px 10px;
+      width: 100%;
+      padding: 16px 0 17px;
+      border: 0;
+      border-top: 1px solid var(--color-line);
+      background: none;
+      color: var(--color-fg-3);
+      text-align: left;
+      cursor: pointer;
+      transition: color 0.2s;
+    }
+    .pick .no {
+      align-self: center;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 1;
+    }
+    .pick-name {
+      font-size: 18px;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+    .pick-what {
+      grid-column: 2;
+      color: var(--color-fg-3);
+      font-size: 15px;
+      line-height: 1.4;
+    }
+    .pick:hover,
+    .pick[aria-pressed="true"] {
+      color: var(--color-fg);
+    }
+    /* Only the one in front says what it is. */
+    .pick[aria-pressed="false"] .pick-what {
+      display: none;
+    }
+    .pick[aria-pressed="true"] .no {
+      color: var(--color-accent-2);
+    }
+  }
+  .cap :global(em),
+  .pick-what :global(em) {
+    color: var(--color-fg);
+    font-style: normal;
+  }
 </style>
+
+<script>
+  import { eachPage, until } from "../../scripts/page";
+  // The list and the stack say the same thing: a row brings its window to the
+  // front the way a click on the window does, and the row of whichever window
+  // is in front is the one marked.
+  eachPage((signal) => {
+    const stack = document.querySelector<HTMLElement>("[data-stack]");
+    const picks = [...document.querySelectorAll<HTMLButtonElement>("[data-picks] button")];
+    if (!stack || !picks.length) return;
+    const layers = [...stack.querySelectorAll<HTMLButtonElement>("[data-layer]")];
+    const mark = () => picks.forEach((p, i) => (p.ariaPressed = String(layers[i]?.hasAttribute("aria-current"))));
+    picks.forEach((p, i) =>
+      p.addEventListener("click", () => {
+        if (!layers[i].hasAttribute("aria-current")) layers[i].click();
+      }),
+    );
+    until(signal, new MutationObserver(mark)).observe(stack, { subtree: true, attributeFilter: ["aria-current"] });
+  });
+</script>

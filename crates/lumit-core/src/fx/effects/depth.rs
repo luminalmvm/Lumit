@@ -22,11 +22,11 @@
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use lumit_fx_macros::Effect;
 
-/// The depth models this build has code for, in index order. One today: the
-/// architecture is what the engine binds to, and a second entry means a second
-/// tensor contract rather than a second download. A project saved when the
-/// entry was Depth Anything V2 Small reads as this one.
-pub const MODEL_OPTIONS: &[&str] = &["Depth Anything V3 Small"];
+/// The depth models this build has code for, in index order. The architecture
+/// is what the engine binds to, so an entry means a tensor contract rather than
+/// a download. A project saved when the first entry was Depth Anything V2 Small
+/// reads as the first.
+pub const MODEL_OPTIONS: &[&str] = &["Depth Anything V3", "Depth Pro 2"];
 
 /// The catalogue id each [`MODEL_OPTIONS`] entry means, so the badge can name
 /// the pack that is missing.
@@ -35,7 +35,7 @@ pub const MODEL_OPTIONS: &[&str] = &["Depth Anything V3 Small"];
 /// Camera track's reason: the crate that owns the control cannot depend on the
 /// crate that owns the runtime, and the job reads it the other way round, which
 /// is the only direction there is.
-pub const MODEL_PACKS: [&str; 1] = ["depth-anything-3-small"];
+pub const MODEL_PACKS: [&str; 2] = ["depth-anything-3-small", "depth-pro-2-b"];
 
 /// The pack a stored model index names. An index this build does not know
 /// reads as the first, which is the tasteful default rather than a fault

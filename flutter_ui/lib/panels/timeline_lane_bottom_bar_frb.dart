@@ -283,20 +283,14 @@ class LaneBottomBar extends StatelessWidget {
                           child: HouseButton(
                             key: const ValueKey('tl-magnet'),
                             small: true,
-                            // **No accent**: §3.1's list is closed: the one
-                            // filled button, the playhead, the workspace tick,
-                            // and a snap toggle is not on it. On reads the way
-                            // every other toggle in this chrome reads: the
-                            // glyph at foreground strength on the button's own
-                            // face, off is frameless and muted.
-                            frameless: !on,
+                            frameless: true,
                             padding: t.shape == ThemeShape.lantern
                                 ? EdgeInsets.zero
                                 : const EdgeInsets.symmetric(horizontal: 4),
                             onPressed: onToggleMagnet,
                             child: lumitIcon(LumitIcon.magnet,
                                 size: iconSize,
-                                color: on ? t.textPrimary : t.textMuted),
+                                color: on ? t.accent : t.textMuted),
                           ),
                         ),
                       ),

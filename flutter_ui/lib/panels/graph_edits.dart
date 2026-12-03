@@ -4,6 +4,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 
+import '../state/text_documents.dart' show writeTextSourceScalar;
 import 'easing_curve.dart';
 import 'effect_param_row_frb.dart' show graphInputsOf;
 import 'graph_channels.dart';
@@ -173,6 +174,8 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       channel.entry.layer.setRetimeProperty(value: next);
     } else if (channel.volume) {
       channel.entry.layer.setVolumeDb(value: next);
+    } else if (channel.text case final source?) {
+      writeTextSourceScalar(channel.entry.layer, source.counts, next);
     } else if (channel.effect != null && channel.param != null) {
       final slot = effects[layerId] ??= (channel.entry.layer, {});
       (slot.$2[channel.effect!.id.toString()] ??= {})[channel.component < 0

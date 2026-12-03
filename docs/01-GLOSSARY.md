@@ -19,7 +19,7 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 | **Speaker** | Someone who speaks in a transcript. One job that hears several items gives the same person the same speaker in each |
 | **Packed project** | A `.lum` that also carries its footage files inside it. The verbs are **pack** and **unpack** |
 | **Shared project** | A project several people edit at once. The **host** shares it and owns the file, the **guests** join with an **invite**, which is written as an **invite link**. One that is **kept online** is held by Lumit's server, which cannot read it and puts the edits in order, so nobody's machine has to be on |
-| **Relay** | A server that passes a shared project's edits between a host and guests who cannot reach each other. It cannot read them. Somebody's own, or **Lumit's relay**, which comes with Lumit Pro |
+| **Relay** | A server that passes a shared project's edits between a host and guests who cannot reach each other. It cannot read them. Somebody's own, or Lumit's servers, which come with Lumit Pro |
 | **Shared preview** | An address where an export of a comp is watched in a browser and commented on, frame by frame. The window that lists them is **Previews**. The people watching are **reviewers**, never *viewers*, and each upload to the link is a **version**. Comes with Lumit Pro |
 | **Folder** | A group in the Project panel. Not *bin* |
 | **Comment** | A line of text kept on an asset. Scripts set and read it, as After Effects' item comment |
@@ -180,7 +180,7 @@ Not interchangeable.
 | **Workspace** | A saved panel layout |
 | **Profile** | One person's settings on a machine: appearance, shortcuts, layout, preferences and what they have saved. Never anything about the machine |
 | **Account** | A Lumit account, which a profile can be signed in to. Optional |
-| **Lumit Pro** | The paid plan on an account: Lumit's relay, **sync**, which keeps a profile the same on every machine, and **backup** |
+| **Lumit Pro** | The paid plan on an account: sharing in one click, **sync**, which keeps a profile the same on every machine, and **backup** |
 | **Backup** | A copy of a project that Lumit Pro keeps each time it is saved. Its earlier saves are its **history** |
 | **Remote export** | An export one of an account's computers does for another. The computer that asks **sends** it, and the file comes back or stays where it was made. Comes with Lumit Pro |
 | **Graph panel** | Draws a layer's effects as nodes and wires. Not the evaluation graph |

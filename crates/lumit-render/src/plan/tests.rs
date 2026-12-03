@@ -622,6 +622,25 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         ],
         "a clip on a Sequence layer is fetched at every shutter moment too"
     );
+
+    comp.layers[1].effects.clear();
+    let quarter = Rational::new(1, 4).unwrap();
+    let mut slow = Clip::new(
+        ClipSource::Footage(below_item),
+        Rational::ZERO,
+        span,
+        Rational::new(5, 1).unwrap(),
+        Rational::new(2, 1).unwrap(),
+    )
+    .with_ramp(quarter, quarter);
+    slow.interpolation = lumit_core::retime::Interpolation::Flow(Default::default());
+    comp.layers[2].kind = LayerKind::Sequence { clips: vec![slow] };
+    let jobs = plan_comp_frame(&doc, &comp, 6.0, Quality::default(), &probes);
+    let row = jobs.iter().find(|j| j.layer == below_id).expect("planned");
+    assert!(
+        row.flow.is_some(),
+        "a slowed clip later on its row is read at its own time and flows"
+    );
 }
 
 #[test]

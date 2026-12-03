@@ -189,7 +189,8 @@ pub fn pack(id: &str) -> Option<Installed> {
 pub fn find(task: Task) -> Option<Installed> {
     snapshot()
         .iter()
-        .find(|installed| !installed.broken && installed.manifest.task() == Some(task))
+        .filter(|installed| !installed.broken && installed.manifest.task() == Some(task))
+        .max_by_key(|installed| installed.manifest.download_size())
         .cloned()
 }
 
@@ -707,17 +708,27 @@ mod tests {
             &[a_file(downloads.path(), "m.onnx", 12)],
         )
         .unwrap();
+        install(
+            &one_file("a-smaller-depth-pack", 5),
+            &[a_file(downloads.path(), "s.onnx", 5)],
+        )
+        .unwrap();
         assert_eq!(
             find(Task::Depth).map(|one| one.manifest.id),
-            Some("depth-pack".into())
+            Some("depth-pack".into()),
+            "the larger pack runs"
         );
         assert!(find(Task::Matte).is_none());
         assert!(pack("depth-pack").is_some());
         assert!(pack("nothing-here").is_none());
 
         fs::remove_file(root.path().join("depth-pack").join("model.onnx")).unwrap();
-        assert!(scan()[0].broken);
-        assert!(find(Task::Depth).is_none(), "a broken pack is not offered");
+        assert!(scan().iter().any(|one| one.broken));
+        assert_eq!(
+            find(Task::Depth).map(|one| one.manifest.id),
+            Some("a-smaller-depth-pack".into()),
+            "a broken pack is not offered"
+        );
         with_dir(None);
     }
 

@@ -19,9 +19,15 @@
   --color-accent-2: #478a70;  /* accent_hover - spruce, +0x12 a channel */
   --color-key:      #d8a24a;  /* animated - a keyframe, and what is in hand now */
 
-  /* A control's corner is 2. Cards are the drawing's own 4. */
-  --radius-ctl:  2px;
-  --radius-card: 4px;
+  /* The application's materials: cards stand in a room with a fine ring and a
+     soft shadow, and the corners nest (a card 14, what is in it 10, a chip 6).
+     Buttons are pills. */
+  --radius-ctl:  6px;
+  --radius-card: 14px;
+  --radius-well: 10px;
+  --radius-pill: 999px;
+  --ring: 0 0 0 1px rgb(255 255 255 / 0.07);
+  --lift: 0 1px 2px rgb(0 0 0 / 0.45), 0 22px 48px -22px rgb(0 0 0 / 0.75);
 
   --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Paper Mono", ui-monospace, monospace;
@@ -33,6 +39,10 @@
 }
 
 :root {
+  /* The page runs the full width of the window with this much room each side. */
+  --gutter: clamp(20px, 4vw, 72px);
+  /* How far inside its box a stem of Hanken Grotesk stands. */
+  --bearing: 0.072em;
   /* Film grain as a tile, for the lit grounds outside the hero's own shader. */
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
   /* One stop from each key of the mark. Run together they are the sweep,
@@ -70,6 +80,8 @@
   /* Regular weight, tight tracking: the drawing sets its 36px heading at 400 with
      -0.03em, and nothing on the page is heavier than the copy it sits above. */
   h1, h2, h3 { color: var(--color-fg); font-weight: 400; letter-spacing: -0.03em; }
+  /* A jump to a place on the page lands clear of the bar, which is 64 tall. */
+  :where([id]) { scroll-margin-top: 88px; }
   ::selection { background: var(--color-accent); color: #fff; }
   :focus-visible { outline: 1px solid var(--color-accent); outline-offset: 2px; }
 }
@@ -78,7 +90,7 @@
   /* 1200 of content inside a 1440 page - the drawing's own measure, which is
      what makes the two-up 580 wide and the three-up 384 to the pixel. */
   .wrap {
-    @apply mx-auto w-full max-w-[1280px] px-5 sm:px-10;
+    @apply mx-auto w-full max-w-[2400px] px-[var(--gutter)];
   }
   /* A section's label: sentence case and muted, so the heading under it leads.
      Every container label on the site is one of these. */
@@ -94,9 +106,9 @@
   /* One button shape: a resting outline. The download is the one filled
      button, so it is the first thing found on a page. */
   .btn {
-    @apply inline-flex h-10 items-center justify-center gap-2 rounded-ctl border
-           border-line-2 bg-transparent px-[18px] text-[15px] text-fg
-           no-underline transition-colors hover:bg-white/[0.05]
+    @apply inline-flex h-11 items-center justify-center gap-2 rounded-full border
+           border-line-2 bg-transparent px-6 text-[15px] text-fg
+           no-underline transition-colors hover:bg-white/[0.06]
            select-none touch-manipulation;
   }
   /* A press sinks it a touch. */
@@ -108,32 +120,144 @@
       transition-property: color, background-color, border-color, scale;
     }
   }
+  /* Set beside the App Store badge: the same height and the same corner. */
+  .btn-badge {
+    @apply h-10 rounded-[8px] px-4;
+  }
   .btn-ghost {
     @apply border-line;
+  }
+  .btn-pro {
+    border-color: transparent;
+    background: linear-gradient(135deg, var(--key-jade), var(--key-sky));
+    color: #04130d;
+    font-weight: 500;
+    box-shadow: 0 10px 40px -10px color-mix(in srgb, var(--key-jade) 70%, transparent);
+    transition: box-shadow 0.3s, filter 0.2s, scale 0.15s;
+  }
+  .btn-pro:hover {
+    background: linear-gradient(135deg, var(--key-jade), var(--key-sky));
+    filter: brightness(1.08);
+    box-shadow: 0 14px 54px -8px color-mix(in srgb, var(--key-sky) 80%, transparent);
   }
   .btn-solid {
     @apply border-fg bg-fg text-ink hover:bg-white;
   }
+  /* Optical edges. A round end holds less ink at its edge than a straight
+     one, so a pill set flush with type or a straight edge looks set in.
+     Averaged over its height, the edge of a half-round end sits 0.215 of its
+     radius inside its box (1 - pi/4), so the pill moves out by that much.
+     --round is that radius: half the pill's height. A row of pills takes the
+     class on the row, so every line of it starts on the edge and the gaps
+     keep. */
+  .optical-start {
+    margin-left: calc(var(--round, 22px) * -0.215);
+  }
+  .optical-end {
+    margin-right: calc(var(--round, 22px) * -0.215);
+  }
+  /* Type is the other way about: a letter has room before its stem, which
+     shows at display sizes. Not for a line that opens on A, J, T, V, W, X, Y
+     or Z, which reach the edge of their box already. */
+  .optical-type {
+    margin-left: calc(var(--bearing) * -1);
+  }
   .pill {
-    @apply inline-flex items-center gap-2 rounded-ctl border border-line bg-ink-2
-           px-2.5 py-[5px] text-[13px] text-fg-2 no-underline;
+    @apply inline-flex items-center gap-2 rounded-full border border-line bg-ink-2
+           px-3 py-[5px] text-[13px] text-fg-2 no-underline;
   }
   .card {
     @apply rounded-card border border-line bg-ink-2 p-7;
+    box-shadow: var(--lift);
   }
-  /* The hero's three lights at the head of every page, with its grain over
-     them. The home page's own field is drawn over it. */
+  /* A card the pointer lights: the glow follows it. The script sets --mx
+     and --my on every [data-spot]. */
+  [data-spot] {
+    position: relative;
+    isolation: isolate;
+  }
+  [data-spot]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--c, var(--key-sky)) 16%, transparent), transparent 65%);
+    opacity: 0;
+    transition: opacity 0.4s;
+    pointer-events: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    [data-spot]:hover::before {
+      opacity: 1;
+    }
+  }
+  /* An endless belt of things, side by side. The track holds its items twice
+     and moves half its width, so the end meets the start. */
+  .marquee {
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+  }
+  .marquee-track {
+    display: flex;
+    width: max-content;
+    gap: var(--gap, 20px);
+    animation: belt var(--belt, 70s) linear infinite;
+  }
+  .marquee:hover .marquee-track {
+    animation-play-state: paused;
+  }
+  @keyframes belt {
+    to { transform: translateX(calc(-50% - var(--gap, 20px) / 2)); }
+  }
+  /* A heading whose words rise in one after another. */
+  [data-split] .w {
+    display: inline-block;
+    overflow: hidden;
+    vertical-align: bottom;
+    padding-bottom: 0.12em;
+    margin-bottom: -0.12em;
+  }
+  [data-split] .w > span {
+    display: inline-block;
+    transition: transform 700ms var(--ease-out);
+    transition-delay: calc(var(--wi, 0) * 55ms);
+  }
+  [data-split].ready:not(.shown) .w > span {
+    transform: translateY(110%);
+  }
+  .grad-text {
+    background: linear-gradient(100deg, var(--key-jade), var(--key-sky) 45%, #c9a8ff 80%, var(--key-jade));
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .grad-text {
+      animation: sheen 8s linear infinite;
+    }
+  }
+  @keyframes sheen {
+    to { background-position: -220% 0; }
+  }
+  /* The application's gradient at the head of every page, fading into the
+     page, with grain over it. Pages that open on a picture of their own leave
+     it out. */
   .page-glow {
     position: absolute;
     inset: 0 0 auto 0;
     z-index: -1;
-    height: 620px;
+    height: 560px;
+    overflow: hidden;
     pointer-events: none;
-    background:
-      radial-gradient(60% 100% at 18% -30%, rgb(56 81 156 / 0.5), transparent 70%),
-      radial-gradient(50% 90% at 84% -35%, rgb(45 123 137 / 0.42), transparent 70%),
-      radial-gradient(40% 70% at 55% -22%, rgb(68 154 120 / 0.3), transparent 70%),
-      var(--color-ink);
+    background: var(--color-ink);
+  }
+  .page-glow .field {
+    --field-o: 0.6;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
+    mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
   }
   .page-glow::after,
   .grain::after {
@@ -190,9 +314,12 @@
   }
   .sec-title {
     @apply text-[clamp(30px,3.9vw,46px)] leading-[1.05];
+    /* Two even lines on a narrow screen, not a line and a lone word. */
+    text-wrap: balance;
   }
   .lede {
     @apply max-w-[620px] text-[16px] leading-[1.5] text-fg-3;
+    text-wrap: pretty;
   }
   /* Small mono caps, for a tag on a card or a note beside a number. */
   .tag {
@@ -219,6 +346,17 @@
   }
   .go::after {
     content: "\2192";
+  }
+  /* Tall enough to hit with a finger, without moving anything. */
+  @media (pointer: coarse) {
+    .go {
+      position: relative;
+    }
+    .go::before {
+      content: "";
+      position: absolute;
+      inset: -12px 0;
+    }
   }
   /* Only a mouse moves things on hover: a tap leaves a hover behind. */
   @media (hover: hover) and (pointer: fine) {
@@ -380,6 +518,8 @@
   .release-prose img,
   .release-prose video {
     @apply my-6 h-auto max-w-full rounded-card border border-line;
+    /* Never drawn larger than the picture's own width, however wide the notes run. */
+    width: auto;
   }
   .release-prose hr {
     @apply my-8 border-line;
@@ -391,20 +531,114 @@
    pieces of one group against each other, 70ms apart, and --blur is softer on
    the large pictures. Only a page that sets `anim` on <html> hides anything,
    so without script the page is simply there. */
-html.anim [data-reveal] {
+/* The home page shows nothing until its film is ready to play, as if the browser
+   had not drawn it yet. Then it comes up as one piece, and the page comes up
+   as one piece. */
+html.gate body {
   opacity: 0;
-  filter: blur(var(--blur, 10px));
+}
+html.gate-lifting body {
+  transition: opacity 500ms ease-out;
+}
+
+/* The first load with the film ready: a sheet of the page's ground over
+   everything, with a soft hole at the star (scripts/reveal.ts sets where, and
+   --reach, the distance to the furthest corner). The hole is one drawing
+   that is only scaled, and how far it is open is the opacity of a second
+   sheet over it, so nothing is drawn again while it plays. The glow catches
+   and dips twice, a little and not quickly, then the hole swells past the
+   corners until nothing is covered, and the script takes it all away. */
+.reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  pointer-events: none;
+}
+.reveal::before,
+.reveal::after {
+  content: "";
+  position: absolute;
+}
+/* The hole at its smallest, three tenths of the reach, in a square of ground
+   wide enough to cover the window from wherever the star is. */
+.reveal::before {
+  --ink: var(--color-ink);
+  left: var(--star-x, 80%);
+  top: var(--star-y, 68%);
+  width: calc(var(--reach, 100vmax) * 2.1);
+  aspect-ratio: 1;
+  background: radial-gradient(
+    circle calc(var(--reach, 100vmax) * 0.3),
+    transparent 28%,
+    color-mix(in srgb, var(--ink) 14%, transparent) 42%,
+    color-mix(in srgb, var(--ink) 50%, transparent) 62%,
+    color-mix(in srgb, var(--ink) 84%, transparent) 84%,
+    var(--ink)
+  );
+  transform: translate(-50%, -50%);
+  will-change: transform;
+}
+.reveal::after {
+  inset: 0;
+  background: var(--color-ink);
+  /* A hair short of solid, so the hole under it is drawn while all is still
+     dark and not in the first frames of the reveal. */
+  opacity: 0.996;
+  will-change: opacity;
+}
+.reveal.go::before {
+  animation: reveal-swell 1600ms linear both;
+}
+.reveal.go::after {
+  animation: reveal-catch 1600ms linear both;
+}
+@keyframes reveal-catch {
+  0% { opacity: 0.996; animation-timing-function: ease-out; }
+  8% { opacity: 0.5; animation-timing-function: ease-in-out; }
+  13% { opacity: 0.68; animation-timing-function: ease-in-out; }
+  24% { opacity: 0.34; animation-timing-function: ease-in-out; }
+  31% { opacity: 0.5; animation-timing-function: ease-in-out; }
+  52%, 100% { opacity: 0; }
+}
+@keyframes reveal-swell {
+  0% { transform: translate(-50%, -50%) scale(1); animation-timing-function: ease-out; }
+  28% { transform: translate(-50%, -50%) scale(1.67); animation-timing-function: cubic-bezier(0.55, 0, 0.3, 1); }
+  100% { transform: translate(-50%, -50%) scale(12.4); }
+}
+
+/* The same arrival without the blur. A blur on a parent makes the panels inside
+   it that blur what is behind them (the drawing on the home and Pro pages)
+   draw wrongly while it plays, so those use opacity and a lift only. */
+html.anim [data-rise] {
+  opacity: 0;
+  transform: translateY(12px);
+}
+html.anim [data-rise].shown {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 500ms var(--ease-out) calc(var(--i, 0) * 70ms),
+    transform 500ms var(--ease-out) calc(var(--i, 0) * 70ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  html.anim [data-rise] {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+html.anim [data-reveal] {
+  /* Opacity and a lift, with no blur: a blur that is still being undone when
+     the page is looked at leaves text soft, and in some browsers for a long time. */
+  opacity: 0;
   transform: translateY(12px);
 }
 html.anim [data-reveal].shown {
   opacity: 1;
-  /* `none`, not a blur of nothing: a blur of nothing is still a filter, and
-     everything that had arrived went on being drawn through one. */
-  filter: none;
   transform: none;
   transition:
     opacity 500ms var(--ease-out) calc(var(--i, 0) * 70ms),
-    filter 500ms var(--ease-out) calc(var(--i, 0) * 70ms),
     transform 500ms var(--ease-out) calc(var(--i, 0) * 70ms),
     scale 200ms var(--ease-out);
 }
