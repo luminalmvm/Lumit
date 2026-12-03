@@ -171,9 +171,10 @@ class Converter {
   void Convert(AVFrame* input, AVFrame* output, const int32_t* matrix) {
     auto* source = pool(input);
     if (source->device_ctx != ff_device_ ||
-        source->sw_format != AV_PIX_FMT_NV12)
+        (source->sw_format != AV_PIX_FMT_NV12 &&
+         source->sw_format != AV_PIX_FMT_P010LE))
       throw std::runtime_error(
-          "expected an NV12 image on the converter device");
+          "expected an NV12 or P010 image on the converter device");
     if (input->crop_left || input->crop_top || input->crop_right ||
         input->crop_bottom)
       throw std::runtime_error("Vulkan input needs cropping");
@@ -191,11 +192,14 @@ class Converter {
     slot.output = av_frame_clone(output);
     if (!slot.input || !slot.output) throw std::bad_alloc();
     const bool separate = image(input)->img[1] != VK_NULL_HANDLE;
+    const bool ten_bit = source->sw_format == AV_PIX_FMT_P010LE;
+    const auto luma = ten_bit ? VK_FORMAT_R16_UINT : VK_FORMAT_R8_UINT;
+    const auto chroma = ten_bit ? VK_FORMAT_R16G16_UINT : VK_FORMAT_R8G8_UINT;
     slot.views[0] = View(
-        image(input)->img[0], VK_FORMAT_R8_UNORM,
+        image(input)->img[0], luma,
         separate ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_0_BIT);
     slot.views[1] = View(
-        image(input)->img[separate ? 1 : 0], VK_FORMAT_R8G8_UNORM,
+        image(input)->img[separate ? 1 : 0], chroma,
         separate ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_1_BIT);
     slot.views[2] = View(image(output)->img[0], VK_FORMAT_R8G8B8A8_UNORM,
                          VK_IMAGE_ASPECT_COLOR_BIT);

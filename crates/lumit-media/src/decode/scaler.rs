@@ -509,9 +509,10 @@ struct Matrix {
 }
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-pub(super) fn nv12_shader_matrix(matrix: i32, full_range: bool) -> [i32; 8] {
-    let m = Matrix::new(matrix, full_range, 1);
-    [m.grey, m.ky, m.oy, m.rv, m.gu, m.gv, m.bu, 255]
+pub(super) fn vulkan_shader_matrix(matrix: i32, full_range: bool, depth: u32) -> [i32; 8] {
+    // The CPU reader expands high-depth planes to 16 bits and takes the upper 12.
+    let m = Matrix::new(matrix, full_range, if depth == 8 { 1 } else { 16 });
+    [m.grey, m.ky, m.oy, m.rv, m.gu, m.gv, m.bu, (1 << depth) - 1]
 }
 
 impl Matrix {

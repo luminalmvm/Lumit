@@ -107,7 +107,7 @@ impl Drop for SampledImage {
     }
 }
 
-/// A persistent colour pipeline for NV12 Vulkan images from one device.
+/// A persistent colour pipeline for NV12 and P010 Vulkan images from one device.
 /// The returned RGBA frame carries its producer's timeline semaphore. Other
 /// layouts must go through a consumer that understands that format.
 #[derive(Default)]
@@ -128,10 +128,6 @@ impl VulkanColour {
                 "colour conversion requires a Vulkan hardware frame".into(),
             ));
         }
-        let matrix = crate::decode::scaler::nv12_shader_matrix(
-            crate::probe::yuv_matrix(input.colorspace, input.height),
-            input.color_range == ffi::AVCOL_RANGE_JPEG,
-        );
         let mut error = [0; 256];
         let mut output = AVFrame::new();
         // SAFETY: the hardware frame owns the pool and device for this call.
@@ -139,10 +135,24 @@ impl VulkanColour {
         // used by pending submissions, and leaves output owned by Rust.
         #[allow(unsafe_code)]
         unsafe {
+            let pool = (*input.hw_frames_ctx).data.cast::<ffi::AVHWFramesContext>();
+            let depth = match (*pool).sw_format {
+                ffi::AV_PIX_FMT_NV12 => 8,
+                ffi::AV_PIX_FMT_P010LE => 10,
+                _ => {
+                    return Err(MediaError::Ffmpeg(
+                        "unsupported Vulkan video pixel format".into(),
+                    ))
+                }
+            };
+            let matrix = crate::decode::scaler::vulkan_shader_matrix(
+                crate::probe::yuv_matrix(input.colorspace, input.height),
+                input.color_range == ffi::AVCOL_RANGE_JPEG,
+                depth,
+            );
             let converter = match self.0 {
                 Some(owned) => owned,
                 None => {
-                    let pool = (*input.hw_frames_ctx).data.cast::<ffi::AVHWFramesContext>();
                     let ptr =
                         lumit_vk_colour_create((*pool).device_ref, error.as_mut_ptr(), error.len());
                     let owned = NonNull::new(ptr).ok_or_else(|| {
