@@ -26,6 +26,8 @@ pub struct VideoQueues {
     pub graphics_family: u32,
     pub decode_family: u32,
     pub decode_operations: u32,
+    pub encode_family: u32,
+    pub encode_operations: u32,
     pub core_features: vk::PhysicalDeviceFeatures,
     pub media_features: media_features::MediaFeatures,
     /// Queue two is available to a native window when the family exposes it.
@@ -68,6 +70,43 @@ pub(crate) fn open(
                         extensions.push(name);
                     }
                 }
+            }
+            let mut maintenance = vk::PhysicalDeviceVideoMaintenance1FeaturesKHR::default();
+            if supports(vk::KHR_VIDEO_MAINTENANCE1_NAME) {
+                let mut probe = vk::PhysicalDeviceFeatures2::default().push_next(&mut maintenance);
+                instance.get_physical_device_features2(physical, &mut probe);
+            }
+            let mut encode_ops = vk::VideoCodecOperationFlagsKHR::empty();
+            if maintenance.video_maintenance1 == vk::TRUE
+                && supports(vk::KHR_VIDEO_QUEUE_NAME)
+                && supports(vk::KHR_VIDEO_ENCODE_QUEUE_NAME)
+            {
+                for (name, op) in [
+                    (
+                        vk::KHR_VIDEO_ENCODE_H264_NAME,
+                        vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+                    ),
+                    (
+                        vk::KHR_VIDEO_ENCODE_H265_NAME,
+                        vk::VideoCodecOperationFlagsKHR::ENCODE_H265,
+                    ),
+                ] {
+                    if supports(name) {
+                        encode_ops |= op;
+                        for ext in [
+                            vk::KHR_VIDEO_QUEUE_NAME,
+                            vk::KHR_VIDEO_ENCODE_QUEUE_NAME,
+                            name,
+                        ] {
+                            if !extensions.contains(&ext) {
+                                extensions.push(ext);
+                            }
+                        }
+                    }
+                }
+            }
+            if !encode_ops.is_empty() && !extensions.contains(&vk::KHR_VIDEO_MAINTENANCE1_NAME) {
+                extensions.push(vk::KHR_VIDEO_MAINTENANCE1_NAME);
             }
             let codecs = [
                 (
@@ -112,7 +151,7 @@ pub(crate) fn open(
                 .iter_mut()
                 .map(|q| {
                     let props = vk::QueueFamilyProperties2::default();
-                    if has_video {
+                    if has_video || !encode_ops.is_empty() {
                         props.push_next(q)
                     } else {
                         props
@@ -144,6 +183,20 @@ pub(crate) fn open(
                 })
                 .map(|(i, _)| i)
                 .unwrap_or(graphics);
+            let encode = properties
+                .iter()
+                .enumerate()
+                .filter(|(i, q)| {
+                    q.queue_flags.contains(vk::QueueFlags::VIDEO_ENCODE_KHR)
+                        && video[*i].video_codec_operations.intersects(encode_ops)
+                })
+                .max_by_key(|(i, _)| {
+                    (video[*i].video_codec_operations & encode_ops)
+                        .as_raw()
+                        .count_ones()
+                })
+                .map(|(i, _)| i)
+                .unwrap_or(graphics);
             let graphics_count = properties[graphics].queue_count.min(3) as usize;
             let priorities = [1.0; 3];
             let mut queues = vec![vk::DeviceQueueCreateInfo::default()
@@ -153,6 +206,13 @@ pub(crate) fn open(
                 queues.push(
                     vk::DeviceQueueCreateInfo::default()
                         .queue_family_index(decode as u32)
+                        .queue_priorities(&priorities[..1]),
+                );
+            }
+            if encode != graphics && encode != decode {
+                queues.push(
+                    vk::DeviceQueueCreateInfo::default()
+                        .queue_family_index(encode as u32)
                         .queue_priorities(&priorities[..1]),
                 );
             }
@@ -179,6 +239,9 @@ pub(crate) fn open(
             let mut base = vk::DeviceCreateInfo::default()
                 .queue_create_infos(&queues)
                 .enabled_extension_names(&names);
+            if !encode_ops.is_empty() {
+                base = base.push_next(&mut maintenance);
+            }
             if vp9.video_decode_vp9 != vk::FALSE {
                 base = base.push_next(&mut vp9);
             }
@@ -190,6 +253,8 @@ pub(crate) fn open(
                 graphics_family: graphics as u32,
                 decode_family: decode as u32,
                 decode_operations: (video[decode].video_codec_operations & operations).as_raw(),
+                encode_family: encode as u32,
+                encode_operations: (video[encode].video_codec_operations & encode_ops).as_raw(),
                 core_features,
                 media_features,
                 presentation_queue: (graphics_count >= 3).then_some(2),

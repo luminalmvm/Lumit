@@ -9,6 +9,8 @@ namespace {
 struct DeviceLease {
   void* owner;
   void (*release)(void*);
+  VkPhysicalDeviceVideoMaintenance1FeaturesKHR maintenance{
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_MAINTENANCE_1_FEATURES_KHR};
   std::vector<const char*> instance_extensions, device_extensions;
   VkPhysicalDeviceVulkan11Features features11{};
   VkPhysicalDeviceVulkan12Features features12{};
@@ -36,7 +38,7 @@ extern "C" int lumit_vk_attach_device(
     const VkPhysicalDeviceVulkan13Features* features13, bool expect_assume,
     const char* const* instance_ext, size_t instance_count,
     const char* const* device_ext, size_t device_count, uint32_t graphics,
-    uint32_t decode, uint32_t operations, void* owner, void (*release)(void*)) {
+    uint32_t decode, uint32_t operations, uint32_t encode, uint32_t encode_operations, void* owner, void (*release)(void*)) {
   auto* ctx = reinterpret_cast<AVHWDeviceContext*>(ref->data);
   auto* hw = static_cast<AVVulkanDeviceContext*>(ctx->hwctx);
   DeviceLease* lease = new (std::nothrow) DeviceLease(owner, release);
@@ -100,14 +102,27 @@ extern "C" int lumit_vk_attach_device(
         static_cast<VkQueueFlagBits>(video.flags | VK_QUEUE_VIDEO_DECODE_BIT_KHR);
     video.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(operations);
   }
+  if (encode_operations) {
+    lease->maintenance.videoMaintenance1 = VK_TRUE;
+    lease->maintenance.pNext = lease->features13.pNext;
+    lease->features13.pNext = &lease->maintenance;
+    int index = 0;
+    while (index < hw->nb_qf && hw->qf[index].idx != static_cast<int>(encode)) ++index;
+    if (index == hw->nb_qf) ++hw->nb_qf;
+    auto& q = hw->qf[index];
+    q.idx = static_cast<int>(encode);
+    q.num = 1;
+    q.flags = static_cast<VkQueueFlagBits>(q.flags | VK_QUEUE_VIDEO_ENCODE_BIT_KHR);
+    q.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(q.video_caps | encode_operations);
+  }
 #if FF_API_VULKAN_FIXED_QUEUES
   hw->queue_family_index = hw->queue_family_comp_index =
       hw->queue_family_tx_index = graphics;
   hw->nb_graphics_queues = hw->nb_comp_queues = hw->nb_tx_queues = 1;
   hw->queue_family_decode_index = operations ? static_cast<int>(decode) : -1;
   hw->nb_decode_queues = operations ? 1 : 0;
-  hw->queue_family_encode_index = -1;
-  hw->nb_encode_queues = 0;
+  hw->queue_family_encode_index = encode_operations ? static_cast<int>(encode) : -1;
+  hw->nb_encode_queues = encode_operations ? 1 : 0;
 #endif
   return av_hwdevice_ctx_init(ref);
 }

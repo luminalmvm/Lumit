@@ -43,6 +43,8 @@ pub struct Handles<'a> {
     pub graphics_family: u32,
     pub decode_family: u32,
     pub decode_operations: u32,
+    pub encode_family: u32,
+    pub encode_operations: u32,
 }
 
 extern "C" {
@@ -63,6 +65,8 @@ extern "C" {
         graphics: u32,
         decode: u32,
         operations: u32,
+        encode: u32,
+        encode_operations: u32,
         owner: *mut c_void,
         release: extern "C" fn(*mut c_void),
     ) -> i32;
@@ -115,6 +119,8 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             handles.graphics_family,
             handles.decode_family,
             handles.decode_operations,
+            handles.encode_family,
+            handles.encode_operations,
             Box::into_raw(Box::new(owner)).cast(),
             release::<T>,
         )

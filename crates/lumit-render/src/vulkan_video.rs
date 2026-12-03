@@ -111,6 +111,8 @@ pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, Me
                     graphics_family: queues.graphics_family,
                     decode_family: queues.decode_family,
                     decode_operations: queues.decode_operations,
+                    encode_family: queues.encode_family,
+                    encode_operations: queues.encode_operations,
                 },
                 ctx.device.clone(),
             )
