@@ -210,9 +210,9 @@ impl Pack {
         }
     }
 
-    pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
+    fn raster<C: Channel>(&self, px: Vec<C>) -> Vec<C> {
         let px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
-        let px = if self.size == self.cropped {
+        if self.size == self.cropped {
             px
         } else {
             lumit_core::pixels::letterbox_resize(
@@ -223,8 +223,33 @@ impl Pack {
                 self.size.1,
                 self.resample,
             )
-        };
-        pack_frame(&px, self.channels, self.alpha, self.colour.as_ref())
+        }
+    }
+
+    pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
+        pack_frame(
+            &self.raster(px),
+            self.channels,
+            self.alpha,
+            self.colour.as_ref(),
+        )
+    }
+
+    /// The readback already owns packed eight-bit pixels. Opaque and
+    /// premultiplied deliveries can hand that allocation straight to the writer.
+    pub(super) fn frame8(&self, px: Vec<u8>) -> Vec<u8> {
+        let mut px = self.raster(px);
+        if self.colour.is_some()
+            || (self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight)
+        {
+            return pack_frame(&px, self.channels, self.alpha, self.colour.as_ref());
+        }
+        if self.channels == Channels::Rgb {
+            for pixel in px.chunks_exact_mut(4) {
+                pixel[3] = 255;
+            }
+        }
+        px
     }
 
     /// The composite in floats, as the file's bytes. The resize runs on the

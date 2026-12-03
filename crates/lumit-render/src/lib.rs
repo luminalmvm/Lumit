@@ -119,6 +119,8 @@ mod trails;
 mod video_timings;
 pub mod voice;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod vulkan_export;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 mod vulkan_sources;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub mod vulkan_video;

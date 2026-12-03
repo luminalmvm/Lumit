@@ -1,21 +1,28 @@
 # Vulkan desktop build
 
 The desktop shell, viewer and Rust renderer share one Vulkan device. A decoded
-NV12 or P010 picture can stay on that device through colour conversion, compositing
+video picture can stay on that device through colour conversion, compositing
 and presentation. The shell uses the normal Flutter platform runner for input,
 plugins and window management. It presents to a Win32 surface or a GTK child
 surface on X11 or Wayland. The standard Windows package is the D3D12 reference.
 
-The Cut preview keeps active plain footage layers on the GPU as resources
-permit. Each layer can fall back to CPU-readable frames independently in that
-path. Up to four idle decoders are kept for nearby cuts. At reduced
+The Cut preview keeps active footage, ordinary effects and overlays on the GPU
+as resources permit. Each layer can fall back to CPU-readable frames
+independently. Up to four idle decoders are kept for nearby cuts. At reduced
 preview sizes the conversion shader filters the source pixels into the requested
 image size, preserving the layer's original dimensions for timeline transforms.
-CPU pixel consumers such as strip analysis and temporal effects can use the
-same Vulkan decoder and download the pixels they need. FFmpeg selects a
-Vulkan-capable decoder for the stream, including compute decoders for formats
-such as ProRes. Other pixel layouts use GPU decoding with readback when the
-driver and decoder support them. Unsupported profiles use software decoding.
+Strip analysis reduces each supported picture on the GPU and reads back a
+small colour grid. Effects that need CPU pixels can use the same decoder.
+FFmpeg selects a Vulkan-capable decoder for the stream, including compute
+decoders for formats such as ProRes. Other pixel layouts use GPU decoding with
+readback when the driver and decoder support them. Unsupported profiles use
+software decoding.
+
+Single-file H.264 and HEVC exports can pass an uncropped, composition-size
+8-bit RGB render directly to Vulkan Video with the default sRGB/Rec.709
+setting. The writer converts to NV12 and copies into a profile-compatible
+encoder image on the GPU. It checks the device and encoder before opening
+the output, and uses the regular encoder selection if the check fails.
 
 ## Build a separate package
 
@@ -37,7 +44,7 @@ driver and decoder support them. Unsupported profiles use software decoding.
    and C runtime consistent across libraries. When linking shared Linux
    libraries with an explicit `FFMPEG_LIBS_DIR`, set `FFMPEG_LINK_MODE=dynamic`.
    The patch checks the device's supported image usages and creation flags for
-   the actual decode profile.
+   the actual decode or encode profile.
 4. Build the bridge with `cargo build --release --locked -p lumit_bridge --features desktop-vulkan`
    using the Vulkan SDK, `glslc`, and the matching FFmpeg headers and libraries.
    Set `LUMIT_PREBUILT_BRIDGE` to the absolute path of this shared library and
@@ -61,6 +68,10 @@ driver and decoder support them. Unsupported profiles use software decoding.
   requires actual hardware frames and compares the first frame and a seek
   against software decoding, including alpha. On an unsupported camera
   profile, run `unsupported_vulkan_profile_uses_software` with that clip.
+- Run `rendered_vulkan_frames_round_trip_through_export` in `lumit-render`
+  with `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` on a device with
+  H.264 High and HEVC Main encode support. It exports both codecs, checks
+  every frame used the GPU handoff, and decodes each file to verify its pixels.
 - The CMake project under `tests` presents Flutter frames to a real window,
   resizes it and checks for continued presentation. Configure it with a JIT
   `FLUTTER_EMBEDDER_DIR`, `FLUTTER_ICU_DATA`, and `FLUTTER_TEST_ASSETS`

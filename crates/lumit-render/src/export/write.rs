@@ -93,6 +93,14 @@ pub(super) fn frames(
     let (depth, quality) = (first.spec.depth, first.spec.render.quality);
     let rate = first.spec.audio_rate;
     let chans = usize::from(first.spec.audio_layout.channels());
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    let encoder_pool = match outs {
+        [one] => match &one.sink {
+            Sink::Video { encoder, .. } => encoder.export_pool(),
+            _ => None,
+        },
+        _ => None,
+    };
     let (packs, writers): (Vec<_>, Vec<_>) = outs
         .iter_mut()
         .map(|out| {
@@ -105,7 +113,7 @@ pub(super) fn frames(
     // while the next is rendered. Only one finished frame waits between the
     // two, so this holds a frame or two more than a loop that took turns.
     let (rendered, written) = std::thread::scope(|s| {
-        let (frames, queued) = std::sync::mpsc::sync_channel::<Vec<Vec<u8>>>(1);
+        let (frames, queued) = std::sync::mpsc::sync_channel::<Vec<Picture>>(1);
         let mut writers = writers;
         let writer = std::thread::Builder::new()
             .name("lumit-export-writer".into())
@@ -115,8 +123,20 @@ pub(super) fn frames(
                     let upto = audio_mix.map(|mix| {
                         audio_samples_through(frame_n + 1, out_fps, rate).min(mix.len() / chans)
                     });
-                    for ((sink, subtitles, sound), rgba) in writers.iter_mut().zip(&packed) {
-                        sink.write_rgba(rgba)?;
+                    for ((sink, subtitles, sound), rgba) in writers.iter_mut().zip(packed) {
+                        match rgba {
+                            Picture::Bytes(bytes) => sink.write_rgba(&bytes)?,
+                            #[cfg(all(
+                                feature = "desktop-vulkan",
+                                any(windows, target_os = "linux")
+                            ))]
+                            Picture::Vulkan(image) => match &mut **sink {
+                                Sink::Video { encoder, .. } => {
+                                    encoder.write_vulkan(image).map_err(|e| e.to_string())?
+                                }
+                                _ => return Err("Vulkan picture on a non-video output".into()),
+                            },
+                        }
                         if let (Some(mix), Some(upto), true, Sink::Video { encoder, .. }) =
                             (audio_mix, upto, *sound, &mut **sink)
                         {
@@ -149,6 +169,17 @@ pub(super) fn frames(
                 // Only started here: the bytes are collected by `finish`
                 // below once the next frame is on its way.
                 BitDepth::Eight => {
+                    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                    if let Some(pool) = &encoder_pool {
+                        return Ok(
+                            match renderer
+                                .render_for_encoder(doc, comp_id, src as u64, quality, pool)?
+                            {
+                                Ok(image) => Rendered::Bytes(vec![Picture::Vulkan(image)]),
+                                Err(readback) => Rendered::Coming(readback),
+                            },
+                        );
+                    }
                     Rendered::Coming(renderer.start_preview(doc, comp_id, src as u64, quality)?)
                 }
                 BitDepth::Sixteen => Rendered::Bytes({
@@ -169,7 +200,7 @@ pub(super) fn frames(
         };
         let finish = |renderer: &mut crate::headless::HeadlessRenderer,
                       frame: Rendered|
-         -> Result<Vec<Vec<u8>>, String> {
+         -> Result<Vec<Picture>, String> {
             let pending = match frame {
                 Rendered::Bytes(packed) => return Ok(packed),
                 Rendered::Coming(pending) => pending,
@@ -177,7 +208,7 @@ pub(super) fn frames(
             Ok(pack_all(
                 &packs,
                 renderer.finish_preview(pending)?,
-                |p, px| p.frame(px),
+                |p, px| p.frame8(px),
             ))
         };
         // A frame the card could not draw comes back black or half drawn, so
@@ -209,7 +240,7 @@ pub(super) fn frames(
         let redo = |renderer: &mut crate::headless::HeadlessRenderer,
                     src: usize,
                     mut why: String|
-         -> Result<Vec<Vec<u8>>, String> {
+         -> Result<Vec<Picture>, String> {
             for _ in 0..FRAME_TRIES {
                 let _ = writeln!(
                     std::io::stderr(),
@@ -237,7 +268,7 @@ pub(super) fn frames(
         // A frame read back from a device lost meanwhile is drawn again.
         let deliver = |renderer: &mut crate::headless::HeadlessRenderer,
                        (src, frame): (usize, Rendered)|
-         -> Result<Vec<Vec<u8>>, String> {
+         -> Result<Vec<Picture>, String> {
             match finish(renderer, frame) {
                 Ok(_) | Err(_) if renderer.device_lost() => {
                     redo(renderer, src, "the graphics device was lost".into())
@@ -449,17 +480,26 @@ fn pack_all<T: Clone>(
     packs: &[&frame::Pack],
     px: Vec<T>,
     pack: impl Fn(&frame::Pack, Vec<T>) -> Vec<u8>,
-) -> Vec<Vec<u8>> {
+) -> Vec<Picture> {
     let Some((last, rest)) = packs.split_last() else {
         return Vec::new();
     };
-    let mut packed: Vec<Vec<u8>> = rest.iter().map(|p| pack(p, px.clone())).collect();
-    packed.push(pack(last, px));
+    let mut packed: Vec<Picture> = rest
+        .iter()
+        .map(|p| Picture::Bytes(pack(p, px.clone())))
+        .collect();
+    packed.push(Picture::Bytes(pack(last, px)));
     packed
 }
 
+enum Picture {
+    Bytes(Vec<u8>),
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    Vulkan(lumit_media::decode::vulkan::AVFrame),
+}
+
 enum Rendered {
-    Bytes(Vec<Vec<u8>>),
+    Bytes(Vec<Picture>),
     Coming(lumit_gpu::PendingReadback),
 }
 

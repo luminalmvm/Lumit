@@ -1687,7 +1687,16 @@ fn run(
             .as_deref()
             .filter(|_| frame::carries_sound(&out_spec));
         match open_sink(
-            &out_spec, comp, &path, out_fps, sound, &subtitles, events, flag,
+            &out_spec,
+            comp,
+            &path,
+            out_fps,
+            sound,
+            &subtitles,
+            events,
+            flag,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            (spec.also.is_empty()).then_some(&renderer),
         ) {
             Ok(sink) => outs.push(write::Out::new(out_spec, path, subtitles, sink, comp)),
             Err(e) => {
@@ -1742,6 +1751,9 @@ fn open_sink(
     subtitles: &captions::Embedded,
     tx: &Sender<ExportEvent>,
     opened: &AtomicBool,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))] renderer: Option<
+        &crate::headless::HeadlessRenderer,
+    >,
 ) -> Result<write::Sink, String> {
     use write::Sink;
     let rate = spec.audio_rate;
@@ -1768,25 +1780,52 @@ fn open_sink(
                 None => (None, None),
             };
             opened.store(true, Ordering::Relaxed);
-            let encoder = lumit_media::encode::Encoder::open_with_subtitles(
-                out_path,
-                Some(&lumit_media::encode::VideoSettings {
+            let settings = lumit_media::encode::VideoSettings {
+                codec,
+                width: tw,
+                height: th,
+                fps_num: out_num,
+                fps_den: out_den,
+                bit_rate,
+                max_rate,
+                cbr: spec.rate_control == RateControl::Cbr,
+                colour: spec.colour_space.tags(),
+                depth: spec.depth,
+            };
+            let languages = subtitles.languages();
+            let ordinary = || {
+                lumit_media::encode::Encoder::open_with_subtitles(
+                    out_path,
+                    Some(&settings),
+                    audio_settings.as_ref(),
+                    &languages,
+                    &spec.metadata,
+                )
+            };
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            let encoder = match renderer.and_then(|r| r.encoder_device()).filter(|_| {
+                matches!(
                     codec,
-                    width: tw,
-                    height: th,
-                    fps_num: out_num,
-                    fps_den: out_den,
-                    bit_rate,
-                    max_rate,
-                    cbr: spec.rate_control == RateControl::Cbr,
-                    colour: spec.colour_space.tags(),
-                    depth: spec.depth,
-                }),
-                audio_settings.as_ref(),
-                &subtitles.languages(),
-                &spec.metadata,
-            )
-            .map_err(|e| e.to_string())?;
+                    lumit_media::encode::VideoCodec::H264 | lumit_media::encode::VideoCodec::Hevc
+                ) && spec.depth == BitDepth::Eight
+                    && spec.channels == Channels::Rgb
+                    && spec.colour_space == ColourSpace::SrgbRec709
+                    && spec.crop == Crop::default()
+                    && (tw, th) == (comp.width, comp.height)
+            }) {
+                Some(device) => lumit_media::encode::Encoder::open_vulkan(
+                    out_path,
+                    &settings,
+                    audio_settings.as_ref(),
+                    &languages,
+                    &spec.metadata,
+                    &device,
+                ),
+                None => ordinary(),
+            };
+            #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+            let encoder = ordinary();
+            let encoder = encoder.map_err(|e| e.to_string())?;
             let _ = tx.send(ExportEvent::Encoder(encoder.encoder_label()));
             Sink::Video {
                 encoder,
@@ -2087,6 +2126,64 @@ mod tests {
         assert_eq!(fps_rational(29.97), (2997, 100));
         assert_eq!(fps_rational(23.976), (2997, 125));
         assert_eq!(fps_rational(0.0), (1, 1), "clamped, never zero");
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    #[test]
+    #[ignore = "requires a Vulkan Video encode adapter"]
+    fn rendered_vulkan_frames_round_trip_through_export() {
+        use lumit_core::model::ProjectItem;
+        use lumit_core::time::{CompTime, Rational};
+        use lumit_media::encode::VideoCodec;
+        let (mut doc, id) = solid_doc(320, 240);
+        let ProjectItem::Composition(comp) = Arc::make_mut(&mut doc).item_mut(id).unwrap() else {
+            unreachable!()
+        };
+        comp.layers[0].out_point = CompTime(Rational::new(8, 30).unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        for codec in [VideoCodec::H264, VideoCodec::Hevc] {
+            let path = dir.path().join(format!("{codec:?}.mp4"));
+            let mut setup = spec(ExportFormat::Video(codec), 320, 240);
+            setup.range = Some((0, 16));
+            let (tx, rx) = channel();
+            crate::vulkan_export::COPIES.with(|n| n.set(0));
+            run(
+                &doc,
+                id,
+                &[],
+                &path,
+                &setup,
+                &tx,
+                &AtomicBool::new(false),
+                &AtomicBool::new(false),
+                &mut Vec::new(),
+            )
+            .unwrap();
+            assert!(rx
+                .try_iter()
+                .any(|e| matches!(e, ExportEvent::Encoder("Vulkan Video"))));
+            crate::vulkan_export::COPIES.with(|n| assert_eq!(n.get(), 16));
+            let index = lumit_media::index::build_frame_index(&path).unwrap();
+            assert_eq!(index.frame_count(), 16);
+            let mut decoded =
+                lumit_media::decode::VideoDecoder::open_with(&path, index, false).unwrap();
+            let mut reference = crate::headless::HeadlessRenderer::new().unwrap();
+            for frame in [0, 7, 8, 15] {
+                let (pixels, _, _) = reference
+                    .render_preview(&doc, id, frame as u64, setup.render.quality, 1.0)
+                    .unwrap();
+                let actual = decoded.frame_rgba(frame, None).unwrap();
+                let at = (120 * 320 + 160) * 4;
+                for c in at..at + 3 {
+                    assert!(
+                        pixels[c].abs_diff(actual.rgba[c]) <= 5,
+                        "{codec:?} frame {frame}: expected {:?}, got {:?}",
+                        &pixels[at..at + 3],
+                        &actual.rgba[at..at + 3]
+                    );
+                }
+            }
+        }
     }
 
     #[test]

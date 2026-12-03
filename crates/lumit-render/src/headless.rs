@@ -1704,13 +1704,25 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Result<lumit_gpu::PendingReadback, String> {
+        let full = self.export_texture(doc, comp_id, frame, quality)?;
+        let parts = self.parts.as_ref().ok_or("headless preview: no renderer")?;
+        let spare = self.spare_readback.take();
+        Ok(parts.colour.start_readback8_into(&self.gpu, &full, spare))
+    }
+
+    fn export_texture(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        frame: u64,
+        quality: Quality,
+    ) -> Result<wgpu::Texture, String> {
         let (shown, cw, ch) = self.preview_display_texture(doc, comp_id, frame, quality)?;
         let Some(parts) = self.parts.as_ref() else {
             return Err("headless preview: renderer is unavailable after an earlier fault".into());
         };
-        let spare = self.spare_readback.take();
         if (cw, ch) == (shown.width(), shown.height()) {
-            return Ok(parts.colour.start_readback8_into(&self.gpu, &shown, spare));
+            return Ok(shown);
         }
         // A coarse tier composited smaller: brought back up on the card, as
         // `render_preview` does at a scale of one.
@@ -1721,7 +1733,44 @@ impl HeadlessRenderer {
             ch,
             lumit_gpu::DisplayParams::NEUTRAL,
         );
-        Ok(parts.colour.start_readback8_into(&self.gpu, &full, spare))
+        Ok(full)
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(crate) fn render_for_encoder(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        frame: u64,
+        quality: Quality,
+        pool: &lumit_media::encode::vulkan::ExportPool,
+    ) -> Result<Result<lumit_media::decode::vulkan::AVFrame, lumit_gpu::PendingReadback>, String>
+    {
+        let texture = self.export_texture(doc, comp_id, frame, quality)?;
+        match crate::vulkan_export::publish(&self.gpu, &texture, pool) {
+            Ok(image) => Ok(Ok(image)),
+            Err(_) => {
+                // A recovered renderer can be on another logical device.
+                // Keep the encoder and its muxed streams alive across recovery.
+                let parts = self.parts.as_ref().ok_or("export renderer unavailable")?;
+                Ok(Err(parts.colour.start_readback8_into(
+                    &self.gpu,
+                    &texture,
+                    self.spare_readback.take(),
+                )))
+            }
+        }
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(crate) fn encoder_device(
+        &self,
+    ) -> Option<lumit_media::decode::vulkan::renderer_device::MediaDevice> {
+        let queues = self.gpu.video_queues.as_ref()?;
+        if queues.encode_operations == 0 {
+            return None;
+        }
+        crate::vulkan_video::media_device(&self.gpu).ok()
     }
 
     /// The bytes of a read-back [`Self::start_preview`] started, waiting for
