@@ -16,6 +16,8 @@ pub(super) enum HwKind<'a> {
     /// The platform's own: D3D11VA on Windows, CUDA or VA-API on Linux.
     Platform,
     Vulkan(&'a AVHWDeviceContext),
+    /// Colour analysis, temporal effects and CPU plugins request readable planes.
+    VulkanReadback(&'a AVHWDeviceContext),
     /// CUDA on its own, so the shared path can be tried on a Windows machine.
     #[cfg(test)]
     Cuda,
@@ -34,7 +36,8 @@ pub(super) fn attach(
     let fits = |device| suits(codec, par, device);
     let device = match kind {
         HwKind::Platform => platform_device(fits),
-        HwKind::Vulkan(device) => {
+        HwKind::VulkanReadback(_) if !fits(ffi::AV_HWDEVICE_TYPE_VULKAN) => None,
+        HwKind::Vulkan(device) | HwKind::VulkanReadback(device) => {
             if !(0..).map_while(|i| codec.hw_config(i)).any(|config| {
                 config.device_type == ffi::AV_HWDEVICE_TYPE_VULKAN
                     && config.pix_fmt == ffi::AV_PIX_FMT_VULKAN

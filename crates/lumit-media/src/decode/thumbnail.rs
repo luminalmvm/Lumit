@@ -14,8 +14,12 @@ pub struct ThumbnailDecoder {
 
 impl ThumbnailDecoder {
     pub fn open(src: &MediaSource, index: FrameIndex, width: u32) -> Result<Self, MediaError> {
-        let device = super::platform_decode_enabled().then_some(super::hw::HwKind::Platform);
-        let (reader, reduced) = VideoDecoder::open_reader(src, index, device, Some(width))?;
+        let (reader, reduced) = VideoDecoder::open_platform_reader(
+            src,
+            index,
+            super::hardware_decode_enabled(),
+            Some(width),
+        )?;
         Ok(Self {
             reader,
             width,

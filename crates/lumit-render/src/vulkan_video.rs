@@ -1,6 +1,6 @@
 use ash::vk::Handle;
 use lumit_gpu::GpuContext;
-use lumit_media::decode::vulkan::{renderer_device, AVHWDeviceContext};
+use lumit_media::decode::vulkan::renderer_device;
 use lumit_media::MediaError;
 
 /// Borrow the already populated RGBA Vulkan image as a read-only source for
@@ -82,7 +82,7 @@ pub fn sampled_texture(
 
 /// Bind media to the exact logical device on which this project renders.
 /// FFmpeg holds its own lifetime reference and uses its dedicated queues.
-pub fn media_device(ctx: &GpuContext) -> Result<AVHWDeviceContext, MediaError> {
+pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, MediaError> {
     let queues = ctx
         .video_queues
         .as_ref()
@@ -130,7 +130,15 @@ mod tests {
         let pts = index.pts_of_frame(frame).unwrap();
         let mut reference =
             lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), false).unwrap();
-        let mut decoder = VulkanVideoDecoder::open(&path, index, &device).unwrap();
+        let mut reader =
+            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), true).unwrap();
+        let small = reader.frame_rgba(frame, Some(96)).unwrap();
+        assert!(reader.is_hardware(), "CPU readers should decode on Vulkan");
+        assert_eq!(
+            small.rgba,
+            reference.frame_rgba(frame, Some(96)).unwrap().rgba
+        );
+        let mut decoder = VulkanVideoDecoder::open(&path, index, &device.reference()).unwrap();
         let mut converter = VulkanColour::default();
         let rgba = converter.rgba(decoder.frame(frame).unwrap()).unwrap();
         assert_eq!(rgba.pts, pts);

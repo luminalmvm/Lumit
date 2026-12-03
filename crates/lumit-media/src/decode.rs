@@ -139,6 +139,8 @@ pub struct VideoDecoder {
     /// The Vulkan reader hands the selected hardware surface to its caller.
     /// Other readers materialise the host frame their conversion paths expect.
     keep_surface: bool,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    _media_device: Option<vulkan::renderer_device::MediaDevice>,
     /// What this reads, for the software decoder that checks a device.
     src: MediaSource,
     /// The last frames copied back from the graphics card, filled again once
@@ -242,18 +244,9 @@ pub fn report_hardware_to(sink: fn(&str)) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn platform_decode_enabled() -> bool {
-    hardware_decode_enabled()
-        && !cfg!(all(
-            feature = "desktop-vulkan",
-            any(windows, target_os = "linux")
-        ))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 impl VideoDecoder {
     pub fn open(src: impl Into<MediaSource>, index: FrameIndex) -> Result<Self, MediaError> {
-        Self::open_with(src, index, platform_decode_enabled())
+        Self::open_with(src, index, hardware_decode_enabled())
     }
 
     /// As [`Self::open`], with hardware decode refusable. What the hw/sw
@@ -263,7 +256,33 @@ impl VideoDecoder {
         index: FrameIndex,
         allow_hardware: bool,
     ) -> Result<Self, MediaError> {
-        Self::open_on(src, index, allow_hardware.then_some(hw::HwKind::Platform))
+        Self::open_platform_reader(src, index, allow_hardware, None).map(|(reader, _)| reader)
+    }
+
+    fn open_platform_reader(
+        src: impl Into<MediaSource>,
+        index: FrameIndex,
+        allow_hardware: bool,
+        width: Option<u32>,
+    ) -> Result<(Self, bool), MediaError> {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        {
+            let device = allow_hardware
+                .then(vulkan::renderer_device::MediaDevice::for_cpu_reader)
+                .flatten();
+            let reference = device.as_ref().map(|d| d.reference());
+            let kind = reference.as_ref().map(hw::HwKind::VulkanReadback);
+            let (mut reader, reduced) = Self::open_reader(src, index, kind, width)?;
+            reader._media_device = device;
+            Ok((reader, reduced))
+        }
+        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+        Self::open_reader(
+            src,
+            index,
+            allow_hardware.then_some(hw::HwKind::Platform),
+            width,
+        )
     }
 
     fn open_on(
@@ -306,7 +325,10 @@ impl VideoDecoder {
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
         let small = thumbnail_width
             .filter(|_| {
-                device.is_some() && src.interpret.is_plain() && own.is_none() && run.is_none()
+                matches!(device, Some(hw::HwKind::Platform))
+                    && src.interpret.is_plain()
+                    && own.is_none()
+                    && run.is_none()
             })
             .and_then(|width| thumbnail::reduced_decoder(&par, time_base, width));
         let reduced = small.is_some();
@@ -348,6 +370,8 @@ impl VideoDecoder {
                 seeks: 0,
                 hardware: false,
                 keep_surface,
+                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                _media_device: None,
                 own,
                 turns,
                 stored: own.unwrap_or(coded),

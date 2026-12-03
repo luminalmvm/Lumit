@@ -21,7 +21,7 @@ fn vod_decode_to_display_timings() {
     let mut source = {
         use lumit_media::decode::vulkan::{VulkanColour, VulkanVideoDecoder};
         let device = crate::vulkan_video::media_device(&ctx).unwrap();
-        let mut reader = VulkanVideoDecoder::open(&path, index, &device).unwrap();
+        let mut reader = VulkanVideoDecoder::open(&path, index, &device.reference()).unwrap();
         let mut conv = VulkanColour::default();
         let ctx = &ctx;
         move |f| {

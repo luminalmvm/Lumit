@@ -760,6 +760,8 @@ impl HeadlessRenderer {
         // Flow runs on this same device rather than opening one of its own.
         // The handles are reference-counted, so this shares it.
         let pool = DecodePool::with_gpu(&gpu);
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let video_sources = crate::vulkan_sources::VideoSources::new(&gpu);
         // One ledger for the whole renderer, taken before the device moves into
         // the struct: every store below that holds frame-sized memory registers
         // against this one account (docs/13 §3).
@@ -775,7 +777,7 @@ impl HeadlessRenderer {
             audio_jobs: AudioJobsBuilder::new(),
             pool,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            video_sources: Default::default(),
+            video_sources,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             vulkan_viewers: HashMap::new(),
             retained: None,

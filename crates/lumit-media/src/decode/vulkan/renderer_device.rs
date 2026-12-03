@@ -4,6 +4,33 @@ use crate::MediaError;
 use rsmpeg::{avutil::AVHWDeviceContext, ffi};
 use std::ffi::{c_char, c_void, CStr};
 
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+/// FFmpeg serializes queue submissions per AVHWDeviceContext. All readers of a
+/// renderer device must therefore reference the same FFmpeg context as well.
+#[derive(Clone)]
+pub struct MediaDevice(Arc<Mutex<AVHWDeviceContext>>);
+type Entry = (usize, Weak<Mutex<AVHWDeviceContext>>);
+static DEVICES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+
+impl MediaDevice {
+    pub fn reference(&self) -> AVHWDeviceContext {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn for_cpu_reader() -> Option<Self> {
+        let devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut active = devices.iter().filter_map(|(_, weak)| weak.upgrade());
+        let device = active.next()?;
+        // A non-rendering worker has no adapter identity when two projects
+        // render on different devices. Its software path is unambiguous.
+        active.next().is_none().then_some(Self(device))
+    }
+}
+
 pub struct Handles<'a> {
     pub instance: *mut c_void,
     pub physical: *mut c_void,
@@ -44,7 +71,17 @@ extern "C" {
 pub unsafe fn attach<T: Send + Sync + 'static>(
     handles: Handles<'_>,
     owner: T,
-) -> Result<AVHWDeviceContext, MediaError> {
+) -> Result<MediaDevice, MediaError> {
+    let key = handles.device as usize;
+    let mut devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
+    devices.retain(|(_, weak)| weak.strong_count() > 0);
+    if let Some(device) = devices
+        .iter()
+        .find(|(id, _)| *id == key)
+        .and_then(|(_, weak)| weak.upgrade())
+    {
+        return Ok(MediaDevice(device));
+    }
     extern "C" fn release<T>(raw: *mut c_void) {
         // SAFETY: the C device callback consumes this Box exactly once, after
         // the last decoder, frame and filter reference to the device is gone.
@@ -77,5 +114,7 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             "initialize FFmpeg on the render device: {status}"
         )));
     }
-    Ok(device)
+    let shared = Arc::new(Mutex::new(device));
+    devices.push((key, Arc::downgrade(&shared)));
+    Ok(MediaDevice(shared))
 }
