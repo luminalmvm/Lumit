@@ -1006,6 +1006,10 @@ impl super::Device {
         self.shared.physical_device
     }
 
+    pub fn share_queue_with_embedder(&self) -> &super::ExternalQueueLock {
+        self.shared.external_queue_lock.get_or_init(Default::default)
+    }
+
     pub fn raw_queue(&self) -> vk::Queue {
         self.shared.raw_queue
     }

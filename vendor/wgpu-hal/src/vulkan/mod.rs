@@ -625,11 +625,29 @@ struct FramebufferKey {
     sample_count: u32,
 }
 
+/// Serializes a native embedder with HAL submissions when an adapter exposes
+/// only one usable graphics queue. The device owns the lock for its lifetime.
+#[derive(Default)]
+pub struct ExternalQueueLock(Mutex<()>);
+impl ExternalQueueLock {
+    pub fn lock_external(&self) {
+        use parking_lot::lock_api::RawMutex as _;
+        unsafe { self.0.raw().lock() };
+    }
+    /// # Safety
+    /// The caller must own the lock on this thread.
+    pub unsafe fn unlock_external(&self) {
+        use parking_lot::lock_api::RawMutex as _;
+        unsafe { self.0.raw().unlock() };
+    }
+}
+
 struct DeviceShared {
     raw: ash::Device,
     family_index: u32,
     queue_index: u32,
     raw_queue: vk::Queue,
+    external_queue_lock: std::sync::OnceLock<ExternalQueueLock>,
     drop_guard: Option<crate::DropGuard>,
     instance: Arc<InstanceShared>,
     physical_device: vk::PhysicalDevice,
@@ -1331,6 +1349,7 @@ impl crate::Queue for Queue {
         }
 
         profiling::scope!("vkQueueSubmit");
+        let _external = self.device.external_queue_lock.get().map(|lock| lock.0.lock());
         unsafe {
             self.device
                 .raw
@@ -1375,6 +1394,7 @@ impl crate::Queue for Queue {
 
         let suboptimal = {
             profiling::scope!("vkQueuePresentKHR");
+            let _external = self.device.external_queue_lock.get().map(|lock| lock.0.lock());
             unsafe { self.swapchain_fn.queue_present(self.raw, &vk_info) }.map_err(|error| {
                 match error {
                     vk::Result::ERROR_OUT_OF_DATE_KHR => crate::SurfaceError::Outdated,

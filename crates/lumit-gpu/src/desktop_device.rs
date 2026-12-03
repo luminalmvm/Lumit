@@ -24,6 +24,9 @@ pub struct DesktopDeviceInfo {
     instance_extensions: *const *const c_char,
     device_extension_count: u32,
     device_extensions: *const *const c_char,
+    queue_lock: *const c_void,
+    acquire_queue: extern "C" fn(*const c_void),
+    release_queue: extern "C" fn(*const c_void),
 }
 
 pub struct DesktopDevice {
@@ -45,15 +48,13 @@ impl DesktopDevice {
         let ctx = owner
             .lock()
             .map_err(|_| GpuError::Device("desktop device unavailable".into()))?;
-        let queues = ctx
-            .video_queues
-            .as_ref()
-            .ok_or_else(|| GpuError::Device("no native Vulkan presentation queue".into()))?;
-        let q = queues
-            .presentation_queue
-            .ok_or_else(|| GpuError::Device("no independent presentation queue".into()))?;
-        // SAFETY: queue q was requested when this device was created and is
-        // reserved exclusively for the shell. The owner outlives these handles.
+        let dedicated = ctx.video_queues.as_ref().and_then(|queues| {
+            queues
+                .presentation_queue
+                .map(|q| (queues.graphics_family, q))
+        });
+        // A dedicated queue runs independently. On a single-queue adapter
+        // the Vulkan renderer and UI submit under the same per-device lock.
         #[allow(unsafe_code)]
         let (info, iext, dext) = unsafe {
             ctx.device
@@ -72,17 +73,27 @@ impl DesktopDevice {
                         .map(|name| name.as_ptr())
                         .collect();
                     let handle = |v: u64| v as usize as *mut c_void;
+                    let (family, queue, queue_lock) = match dedicated {
+                        Some((family, index)) => (
+                            family,
+                            device.raw_device().get_device_queue(family, index),
+                            std::ptr::null(),
+                        ),
+                        None => (
+                            device.queue_family_index(),
+                            device.raw_queue(),
+                            std::ptr::from_ref(device.share_queue_with_embedder()).cast(),
+                        ),
+                    };
                     let info = DesktopDeviceInfo {
                         instance: handle(instance.raw_instance().handle().as_raw()),
                         physical: handle(device.raw_physical_device().as_raw()),
                         device: handle(device.raw_device().handle().as_raw()),
-                        queue: handle(
-                            device
-                                .raw_device()
-                                .get_device_queue(queues.graphics_family, q)
-                                .as_raw(),
-                        ),
-                        family: queues.graphics_family,
+                        queue: handle(queue.as_raw()),
+                        family,
+                        queue_lock,
+                        acquire_queue,
+                        release_queue,
                         instance_extension_count: iext.len() as u32,
                         instance_extensions: iext.as_ptr(),
                         device_extension_count: dext.len() as u32,
@@ -100,4 +111,14 @@ impl DesktopDevice {
             info,
         })
     }
+}
+
+// Called with the opaque lock owned by this device, only while its shell lease lives.
+#[allow(unsafe_code)]
+extern "C" fn acquire_queue(lock: *const c_void) {
+    unsafe { &*lock.cast::<wgpu::hal::vulkan::ExternalQueueLock>() }.lock_external();
+}
+#[allow(unsafe_code)]
+extern "C" fn release_queue(lock: *const c_void) {
+    unsafe { (&*lock.cast::<wgpu::hal::vulkan::ExternalQueueLock>()).unlock_external() };
 }
