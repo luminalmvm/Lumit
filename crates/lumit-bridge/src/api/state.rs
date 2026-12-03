@@ -784,6 +784,18 @@ impl LumitBridgeState {
     }
 }
 
+/// Prepare the runtime paths and layered footage for an opened or replayed document.
+#[frb(ignore)]
+pub(super) fn resolve_project_footage(doc: &mut Document, media_root: &Path) -> Vec<String> {
+    let (_relinked, missing) = lumit_project::resolve_all_media(doc, media_root, &[]);
+    // What is still missing may be something another person sent before.
+    crate::footage::restore(doc);
+    crate::packing::settle(doc);
+    #[cfg(feature = "media")]
+    crate::layered::remember_ids(doc);
+    missing
+}
+
 /// Make `doc` the open project: relink its media, hand every project already
 /// open its farewell, and register this one in its place.
 ///
@@ -854,12 +866,7 @@ pub(crate) fn adopt(
         return Ok(None);
     }
     report_phase(on_progress, OpenPhase::ResolvingMedia);
-    let (_relinked, missing) = lumit_project::resolve_all_media(&mut doc, media_root, &[]);
-    // What is still missing may be something another person sent before.
-    crate::footage::restore(&mut doc);
-    crate::packing::settle(&doc);
-    #[cfg(feature = "media")]
-    crate::layered::remember_ids(&mut doc);
+    let missing = resolve_project_footage(&mut doc, media_root);
     // The last moment to stop: from here the project that was open is closed.
     if crate::packing::cancelled() {
         return Ok(None);

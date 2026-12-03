@@ -194,7 +194,17 @@ class LumitState extends ChangeNotifier {
 
   /// How the shell offers back the edits a crash left behind, for the project
   /// at a path. Null until there is a window to ask in.
-  Future<void> Function(String path)? offerRecovery;
+  Future<void> Function(String path)? _offerRecovery;
+  Completer<void>? _waitingForRecoveryDialog;
+  ProjectReference? _recoveringProject;
+  bool get awaitingRecovery =>
+      project != null && identical(project, _recoveringProject);
+
+  set offerRecovery(Future<void> Function(String path) prompt) {
+    _offerRecovery = prompt;
+    _waitingForRecoveryDialog?.complete();
+    _waitingForRecoveryDialog = null;
+  }
 
   /// How the shell runs the script chosen for [ScriptEvent], told the file
   /// the event was about. Null until there is a window to run it in.
@@ -1062,7 +1072,6 @@ class LumitState extends ChangeNotifier {
       return;
     }
     final opened = outcome.project;
-    _adopt(opened);
     UsageData.took('open', clock.elapsed);
     // A guest's own copy, closed while its host was away, opens still a guest
     // and still looking. What it has found since comes down the events. A
@@ -1074,6 +1083,9 @@ class LumitState extends ChangeNotifier {
     } catch (_) {
       // Closed again already.
     }
+    final crashed = recover && !guest && opened.endedBadly();
+    _recoveringProject = crashed ? opened : null;
+    _adopt(opened);
     if (guest) {
       _shareEvents = shareEvents.stream.listen(handleShareEvent);
       share.begin(ShareRole.guest, opened);
@@ -1084,17 +1096,19 @@ class LumitState extends ChangeNotifier {
     // A run that never closed this project left edits in its journal, which
     // is a crash. They are offered back before anything else is done to it.
     // A guest's copy has its own from the edits kept for it.
-    if (recover && !guest) {
-      var crashed = false;
+    if (crashed) {
+      // The recovery dialog owns the next step. Release the opening card
+      // so its autosave action can open a different file.
+      previewReady();
       try {
-        crashed = opened.endedBadly();
-      } catch (_) {
-        // Closed again already.
+        if (launch && _offerRecovery == null) {
+          await (_waitingForRecoveryDialog ??= Completer<void>()).future;
+        }
+        if (identical(project, opened)) await _offerRecovery?.call(path);
+      } finally {
+        if (identical(_recoveringProject, opened)) _recoveringProject = null;
       }
-      if (crashed) {
-        unawaited(offerRecovery?.call(path));
-        return;
-      }
+      if (!identical(project, opened)) return;
     }
     // On a file launch the timeline and its session are now live. The Viewer
     // has its own progress indicator while the first frame is rendering.

@@ -28,9 +28,11 @@
 // question.
 
 import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/import.dart' show cancelImport;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
+import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
 
 import '../l10n/strings.dart';
 import '../state/usage_data.dart' show UsageData;
@@ -75,6 +77,7 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
   if (autosaves.isEmpty && !crashed) return null;
   if (!context.mounted) return null;
 
+  final ui = context.read<LumitUiState>();
   final choice = await showLumitModal<RecoveryChoice>(
     context: context,
     id: 'recovery',
@@ -111,7 +114,10 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
             projectPath: projectPath,
             crashed: crashed);
       }
+      if (!identical(state.project, project)) return null;
       state.sharingLetGo();
+      state.handleChange(ScopedChange(project: project, items: true, local: false));
+      ui.restoreRecoveredSession();
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.autosave:
       // Before the autosave opens: the edits are the saved file's, and the

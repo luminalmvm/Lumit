@@ -3240,6 +3240,7 @@ class LumitUiState extends ChangeNotifier {
         unawaited(account.refreshAccount());
       },
       onExitRequested: () async {
+        if (_app.awaitingRecovery) return AppExitResponse.cancel;
         rememberSession();
         if (!(await _app.askQuitExporting?.call() ?? true)) {
           return AppExitResponse.cancel;
@@ -5646,7 +5647,7 @@ class LumitUiState extends ChangeNotifier {
   void rememberSession() {
     // Restoring moves the fronted comp and the selection, and each of those
     // moves would be written back — over the very session being read.
-    if (_restoring) return;
+    if (_restoring || _app.awaitingRecovery) return;
     final path = _app.project?.path();
     if (path == null) return;
     workspace.rememberSession(path, session());
@@ -5760,9 +5761,20 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
-  void _adoptProjectSession() {
+  /// Journal replay keeps the project handle and replaces its contents.
+  /// A composition in the saved workspace may only exist after this replay.
+  void restoreRecoveredSession() {
+    _adoptProjectSession(recovered: true);
+    if (selectedComp == null) {
+      final first = _app.comps().firstOrNull;
+      if (first != null) setSelectedComp(first.$1);
+    }
+    requestFrame();
+  }
+
+  void _adoptProjectSession({bool recovered = false}) {
     final project = _app.project;
-    if (identical(project, _sessionProject)) return;
+    if (!recovered && identical(project, _sessionProject)) return;
     _sessionProject = project;
 
     var restoredArrangement = false;
@@ -5782,8 +5794,11 @@ class LumitUiState extends ChangeNotifier {
       // project content, and their engine ids belong to a worker that has
       // stopped (docs/impl/multi-viewer.md §4.2).
       views.restore(null, null);
-      _controllers.clear();
-      _viewTextures.clear();
+      // Replay retains the running worker and its Flutter texture registrations.
+      if (!recovered) {
+        _controllers.clear();
+        _viewTextures.clear();
+      }
       _askedFor.clear();
       _pushedCamera.clear();
       // Another project's colour config names another project's views.

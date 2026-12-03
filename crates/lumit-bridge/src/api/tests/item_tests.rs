@@ -208,6 +208,36 @@ fn relinking_one_clip_rewrites_the_prefix_for_every_other_lost_clip() {
 /// still reads the footage out of the file, and an unpack writes it back
 /// beside the project and leaves the file without it.
 #[test]
+fn journal_replay_resolves_footage_beside_the_project() {
+    let dir = tempfile::tempdir().expect("project folders");
+    let original = dir.path().join("original");
+    let moved = dir.path().join("moved");
+    std::fs::create_dir(&original).unwrap();
+    std::fs::create_dir(&moved).unwrap();
+    let clip = original.join("clip.mov");
+    std::fs::write(&clip, b"footage resolver fixture").unwrap();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let footage = project
+        .import_footage(clip.to_string_lossy().into_owned())
+        .unwrap();
+    project
+        .save(original.join("scene.lum").to_string_lossy().into_owned())
+        .unwrap();
+    std::fs::copy(original.join("scene.lum"), moved.join("scene.lum")).unwrap();
+    std::fs::rename(clip, moved.join("clip.mov")).unwrap();
+
+    project
+        .restore_journal(moved.join("scene.lum").to_string_lossy().into_owned(), None)
+        .unwrap();
+    let restored = std::fs::canonicalize(footage.file_path().unwrap()).unwrap();
+    assert_eq!(
+        restored,
+        std::fs::canonicalize(moved.join("clip.mov")).unwrap()
+    );
+    project.close().unwrap();
+}
+
+#[test]
 fn a_packed_project_keeps_its_footage_when_the_original_goes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let clip = dir.path().join("clip.mov");

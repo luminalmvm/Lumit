@@ -426,6 +426,9 @@ impl ProjectReference {
         // made. Nothing is copied here unless that copy has been deleted.
         let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
         crate::packing::restore(&mut doc, &path, dir, |_| {});
+        if !crate::packing::cancelled() {
+            super::state::resolve_project_footage(&mut doc, dir);
+        }
         if crate::packing::cancelled() {
             return Ok(BridgeRecovery {
                 found,

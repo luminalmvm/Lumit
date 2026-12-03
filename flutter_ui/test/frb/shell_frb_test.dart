@@ -417,6 +417,45 @@ void main() {
       expect(listAutosaves(project: path), hasLength(1));
     });
 
+    testWidgets('Restore all returns the viewer to a journal-only composition',
+        (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final saved = project.newComposition(name: 'Saved');
+      final dir = Directory.systemTemp.createTempSync('lumit-recovered-viewer');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/scene.lum';
+      await tester.runAsync(() => project.save(path: path));
+      final recovered = project.newComposition(name: 'Recovered');
+      p.uiState.setSelectedComp(recovered, atFrame: 23);
+      final session = p.uiState.session();
+
+      // The saved composition can already be on screen when replay finishes.
+      p.uiState.setSelectedComp(saved);
+      p.uiState.workspace.rememberSession(path, session);
+      final opener = GlobalKey();
+      await tester.pumpWidget(hostPanel(
+        child: SizedBox(key: opener),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(700, 600),
+      ));
+      final choice = showRecoveryDialogFrb(
+        context: opener.currentContext!,
+        state: p.state,
+        projectPath: path,
+        crashed: true,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('recover-journal')));
+      await settleFrb(tester,
+          until: () =>
+              p.uiState.selectedComp?.internalid == recovered.internalid);
+      expect(await choice, RecoveryChoice.journal);
+      expect(p.uiState.selectedComp?.internalid, recovered.internalid);
+      expect(p.uiState.playheadFrame.value, 23);
+    });
+
     /// Each button is its own answer, and the close mark is none of
     /// them — the shape changed, what the dialogue can answer did not.
     ///
