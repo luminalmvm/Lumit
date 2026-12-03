@@ -23365,10 +23365,6 @@
   "@firstRunLumit": {
     "description": "First-run screen: Lumit's own shortcuts, the first of three choices beside After Effects and Vegas. The product name, so leave it as it is."
   },
-  "firstRunRecommended": "Recommended",
-  "@firstRunRecommended": {
-    "description": "First-run screen: a quiet word after Lumit's own default in a row of choices, such as the Lumit shortcuts or the Studio style. It is the one to keep unless you want another. One word."
-  },
   "firstRunWorkspaceEdit": "Animate layers and effects",
   "@firstRunWorkspaceEdit": {
     "description": "First-run screen: under the Edit workspace's card, what it is for. Short."
