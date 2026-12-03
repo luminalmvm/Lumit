@@ -56,6 +56,15 @@ impl VulkanVideoDecoder {
     pub fn frame(&mut self, n: usize) -> Result<AVFrame, MediaError> {
         self.0.decode_exact(n)
     }
+
+    /// Abandon preroll between packets when this exact request is retired.
+    pub fn frame_until(
+        &mut self,
+        n: usize,
+        interrupted: impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
+        self.0.decode_exact_until(n, interrupted)
+    }
 }
 
 #[cfg(test)]

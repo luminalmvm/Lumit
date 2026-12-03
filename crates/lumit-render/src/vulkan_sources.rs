@@ -82,6 +82,7 @@ impl VideoSources {
             self.active.retain(|_, stream| stream.decoder.is_some());
         }
         let pictures: ResidentLayers = jobs
+            .take_while(|_| !crate::cancel::requested())
             .filter_map(|job| {
                 let texture = self.texture(ctx, job)?;
                 Some((
@@ -119,8 +120,12 @@ impl VideoSources {
                 slot.insert(stream)
             }
         };
-        let picture = stream.decoder.as_mut().and_then(|decoder| {
-            let frame = decoder.frame(job.source_frame).ok()?;
+        let decoder = stream.decoder.as_mut()?;
+        let frame = match decoder.frame_until(job.source_frame, crate::cancel::requested) {
+            Err(lumit_media::MediaError::Interrupted) => return None,
+            result => result.ok(),
+        };
+        let picture = frame.and_then(|frame| {
             let rgba = self.colour.rgba_sized(frame, job.target_width).ok()?;
             sampled_texture(ctx, rgba).ok()
         });

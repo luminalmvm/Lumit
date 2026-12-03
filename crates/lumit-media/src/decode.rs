@@ -602,6 +602,17 @@ impl VideoDecoder {
     /// from, hardware frames transferred to system memory and brought to the
     /// samples software gives ([`hw::to_software_layout`]).
     fn decode_exact_once(&mut self, n: usize) -> Result<AVFrame, MediaError> {
+        self.decode_exact_until(n, || false)
+    }
+
+    fn decode_exact_until(
+        &mut self,
+        n: usize,
+        interrupted: impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
+        if interrupted() {
+            return Err(MediaError::Interrupted);
+        }
         let want_pts = self
             .index
             .pts_of_frame(n)
@@ -653,7 +664,7 @@ impl VideoDecoder {
         }
 
         loop {
-            let frame = self.next_decoded_frame(want_pts)?;
+            let frame = self.next_decoded_frame(want_pts, &interrupted)?;
             let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
                 frame.pts
             } else {
@@ -673,7 +684,11 @@ impl VideoDecoder {
         }
     }
 
-    fn next_decoded_frame(&mut self, want_pts: i64) -> Result<AVFrame, MediaError> {
+    fn next_decoded_frame(
+        &mut self,
+        want_pts: i64,
+        interrupted: &impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
         loop {
             match self.decoder.receive_frame() {
                 Ok(frame) => return Ok(frame),
@@ -682,6 +697,12 @@ impl VideoDecoder {
                 Err(e) => return Err(e.into()),
             }
             loop {
+                if interrupted() {
+                    // Preroll may already have skipped non-reference pictures.
+                    // Re-establish the position for the next exact request.
+                    self.next_sequential = None;
+                    return Err(MediaError::Interrupted);
+                }
                 match self.input.read_packet()? {
                     Some(packet) => {
                         if packet.stream_index == self.stream_index {
@@ -1517,6 +1538,20 @@ mod tests {
             .collect();
         let mut reader = VideoDecoder::open_with(&path, index, false).unwrap();
         assert!(reader.skip_nonref_preroll);
+        let packets = std::cell::Cell::new(0);
+        assert!(matches!(
+            reader.decode_exact_until(89, || {
+                packets.set(packets.get() + 1);
+                packets.get() == 5
+            }),
+            Err(MediaError::Interrupted)
+        ));
+        for n in [7, 89, 90] {
+            assert_eq!(
+                frame_hash(&reader.frame_rgba(n, None).unwrap()),
+                expected[n]
+            );
+        }
         for n in (0..96).rev().chain((0..96).step_by(5)).chain(0..96) {
             assert_eq!(
                 frame_hash(&reader.frame_rgba(n, None).unwrap()),

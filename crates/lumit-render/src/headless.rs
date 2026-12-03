@@ -1370,6 +1370,9 @@ impl HeadlessRenderer {
                 &self.gpu,
                 jobs.iter().filter(|j| eligible.contains(&j.layer)),
             );
+            if crate::cancel::requested() {
+                return Err(crate::cancel::CANCELLED.into());
+            }
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             let pending: Vec<_> = jobs
                 .iter()
