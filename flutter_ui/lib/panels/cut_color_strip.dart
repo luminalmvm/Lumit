@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/scheduler.dart' show Ticker, TickerProvider;
 
 import '../src/rust/api/effect.dart' show BridgeSideInterp_Linear;
@@ -203,6 +204,17 @@ class CutColorStore {
 
 typedef _Part = ({BridgeClip clip, double start, double end});
 typedef _Angle = ({double offset, List<_Part> parts});
+typedef _AngleMedia = ({
+  int revision,
+  _Angle angle,
+  Map<String, CutFrameColors> sources
+});
+
+LayerReference _angleRow(LayerReference layer, BridgeClip clip) => LayerReference(
+    internalprojectId: layer.internalprojectId,
+    internalcompId: clip.source,
+    internallayerId: clip.angle!.id);
+
 typedef _Media = ({int revision, CutFrameColors? colors});
 typedef _Span = ({CutFrameColors source, int first, int last});
 
@@ -593,8 +605,8 @@ class CutColorStrips {
   final CutColorStore store;
   final VoidCallback refresh, repaint;
   final _media = <FootageReference, _Media>{};
-  final _angles = <LayerReference, (int, _Angle)>{};
-  final _views = <String, _View>{};
+  final _angles = <LayerReference, _AngleMedia>{};
+  bool _angleChanged = false;
   final _visible = <String>{};
   final _spans = <_Span>[];
   final _warm = <_Span>{};
@@ -665,12 +677,7 @@ class CutColorStrips {
                   file.colorStripRun(key: info.$1, page: page, pages: pages));
       _media[file] = (revision: revision, colors: asset);
       refresh();
-      if (former?.colors != asset) {
-        for (final entry in _views.entries) {
-          if (entry.value.angle != null) _pictures.remove(entry.key)?.dispose();
-        }
-        repaint();
-      }
+      if (former?.colors != asset) repaint();
     }, onError: (Object _) {
       if (!_disposed && _media[file]?.revision == revision) _media.remove(file);
     });
@@ -690,11 +697,9 @@ class CutColorStrips {
       direct = _source(footage(clip), mediaRevision);
     } else if (clip.angle case final picked? when !picked.sound) {
       sources = {};
-      final row = LayerReference(
-          internalprojectId: layer.internalprojectId,
-          internalcompId: clip.source,
-          internallayerId: picked.id);
-      if (_angles[row]?.$1 != editRevision) {
+      final row = _angleRow(layer, clip);
+      final previous = _angles[row];
+      if (previous == null || previous.revision != editRevision) {
         final info = row.getInfo();
         final parts = [
           for (final c in info.clips)
@@ -706,25 +711,22 @@ class CutColorStrips {
                     rationalSeconds(c.placeDuration)
               )
         ]..sort((a, b) => a.start.compareTo(b.start));
-        _angles[row] = (
-          editRevision,
-          (offset: rationalSeconds(info.span.startOffset), parts: parts)
-        );
+        angle = (offset: rationalSeconds(info.span.startOffset), parts: parts);
+      } else {
+        angle = previous.angle;
       }
-      angle = _angles[row]!.$2;
       for (final part in angle.parts) {
         final source = _source(footage(part.clip), mediaRevision);
         if (source != null) sources[part.clip.source.toString()] = source;
       }
+      if (previous?.revision != editRevision ||
+          !mapEquals(previous?.sources, sources)) {
+        _angles[row] = (revision: editRevision, angle: angle, sources: sources);
+        _angleChanged = true;
+      }
     } else {
       return;
     }
-    final old = _views[id];
-    final view = angle == null && old != null &&
-            identical(old.clip, clip) && old.direct == direct
-        ? old
-        : _View(clip, direct, angle, sources);
-    _views[id] = view;
     _visible.add(id);
     void warm(CutFrameColors src) {
       _warm.add((source: src, first: 0, last: (src.length - 1) ~/ _frames));
@@ -745,11 +747,15 @@ class CutColorStrips {
         if (src != null) warm(src);
       }
     }
+    final view = _View(clip, direct, angle, sources);
     _spans.addAll(view.sections(from, to, width).map((s) => s.span));
   }
 
   void finish() {
-    _views.removeWhere((id, _) => !_visible.contains(id));
+    if (_angleChanged) {
+      _angleChanged = false;
+      repaint();
+    }
     _pictures.removeWhere((id, cached) {
       if (_visible.contains(id)) return false;
       cached.dispose();
@@ -762,7 +768,7 @@ class CutColorStrips {
   }
 
   void _pump() {
-    if (_busy || _paused || _disposed || _seekTimer != null) return;
+    if (_busy || _paused || _disposed) return;
     // Disk hits may be shown immediately anywhere. Only the source-wide
     // forward pass is allowed to decode a missing page.
     for (final span in _spans) {
@@ -772,11 +778,17 @@ class CutColorStrips {
       while (page <= last && span.source.has(page)) {
         page = span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
       }
-      if (page > last || page == (_frontier[span.source] ?? 0)) continue;
+      if (page > last ||
+          (_seekTimer == null && page == (_frontier[span.source] ?? 0))) {
+        continue;
+      }
       _cursor[span] = last + 1;
       _load(span, page, 0, false);
       return;
     }
+    // Restoring saved colors above uses no video decoder. Only new analysis
+    // competes with the viewer during the quiet period after a seek.
+    if (_seekTimer != null) return;
     for (final span in _warm) {
       var page = _frontier[span.source] ?? 0;
       while (page <= span.last && span.source.has(page)) {
@@ -857,17 +869,31 @@ class CutColorStrips {
   }
 
   bool paint(
-      Canvas canvas, BridgeClip clip, Rect box, Rect view, double pxPerSecond,
+      Canvas canvas, LayerReference layer, BridgeClip clip, Rect box, Rect view, double pxPerSecond,
       {double slip = 0}) {
-    final id = clip.id.toString(), row = _views[id];
-    if (row == null || pxPerSecond <= 0 || view.isEmpty) return false;
+    if (clip.sourceIsSolid || pxPerSecond <= 0 || view.isEmpty) return false;
+    final id = clip.id.toString();
+    // An edit paints before the post-frame scheduler sees the new placement.
+    // Look up resident colors by footage and map them using this paint's clip.
+    CutFrameColors? direct;
+    _AngleMedia? nested;
+    if (clip.sourceIsComp) {
+      if (clip.angle == null || clip.angle!.sound) return false;
+      nested = _angles[_angleRow(layer, clip)];
+      if (nested == null) return false;
+    } else {
+      final file = FootageReference(
+          internalproject: layer.internalprojectId, internalid: clip.source);
+      direct = _media[file]?.colors;
+      if (direct == null) return false;
+    }
     final from = (view.left - box.left) / pxPerSecond + slip;
     final geometry = (
-      row.direct,
-      row.angle,
+      direct,
+      nested,
       clip.sourceIn,
-      clip.sourceOut,
-      clip.retime,
+      clip.retimed ? clip.sourceOut : null,
+      clip.retimed ? clip.retime : null,
       from,
       view.size,
       pxPerSecond
@@ -875,6 +901,7 @@ class CutColorStrips {
     var drawing = _pictures[id];
     if (drawing == null || drawing.geometry != geometry || !drawing.valid) {
       drawing?.dispose();
+      final row = _View(clip, direct, nested?.angle, nested?.sources ?? const {});
       drawing = _pictures[id] = _StripDrawing(
           geometry,
           row
@@ -901,6 +928,6 @@ class CutColorStrips {
     _retry?.cancel();
     _seekTimer?.cancel();
     _ticker.dispose();
-    _views.clear();
+    _angles.clear();
   }
 }

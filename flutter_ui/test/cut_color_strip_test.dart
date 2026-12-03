@@ -37,42 +37,147 @@ class _ColorReader extends Fake implements BridgeLibApi {
   }
 }
 
+BridgeClip _clip(UuidValue id, UuidValue source,
+    {int trim = 0, int at = 0, int seconds = 18000}) {
+  const fade = BridgeClipFade(seconds: 0, shape: BridgeClipFadeShape.fast());
+  return BridgeClip(
+      id: id,
+      source: source,
+      sourceName: 'VOD',
+      sourceIsComp: false,
+      sourceIsSolid: false,
+      audible: false,
+      placeStart: BridgeRational(num: at, den: 1),
+      placeDuration: BridgeRational(num: seconds, den: 1),
+      startFrame: at * 60,
+      endFrame: (at + seconds) * 60,
+      startExact: at * 60.0,
+      endExact: (at + seconds) * 60.0,
+      retimed: false,
+      retime: const BridgeScalar.static_(0),
+      sourceIn: BridgeRational(num: trim, den: 1),
+      sourceOut: BridgeRational(num: trim + seconds, den: 1),
+      gainDb: 0,
+      opacity: 1,
+      fadeIn: fade,
+      fadeOut: fade,
+      effects: const [],
+      fx: true,
+      takes: const []);
+}
+
 void main() {
-  testWidgets(
-      'only real colors appear, in timeline order, with a moving build edge',
+  final api = _ColorReader();
+  setUpAll(() => BridgeLib.initMock(api: api));
+  setUp(() {
+    api.pages.clear();
+    api.counts.clear();
+  });
+  testWidgets('a split and slip paint the current source on the first frame',
       (tester) async {
-    final api = _ColorReader();
-    BridgeLib.initMock(api: api);
     final id = UuidValue.fromString(const Uuid().v4());
     final layer = LayerReference(
         internalprojectId: id, internalcompId: id, internallayerId: id);
-    const start = BridgeRational(num: 0, den: 1),
-        end = BridgeRational(num: 18000, den: 1);
-    const fade = BridgeClipFade(seconds: 0, shape: BridgeClipFadeShape.fast());
-    final clip = BridgeClip(
-        id: id,
-        source: id,
-        sourceName: 'VOD',
-        sourceIsComp: false,
-        sourceIsSolid: false,
-        audible: false,
-        placeStart: start,
-        placeDuration: end,
-        startFrame: 0,
-        endFrame: 1080000,
-        startExact: 0,
-        endExact: 1080000,
-        retimed: false,
-        retime: const BridgeScalar.static_(0),
-        sourceIn: start,
-        sourceOut: end,
-        gainDb: 0,
-        opacity: 1,
-        fadeIn: fade,
-        fadeOut: fade,
-        effects: const [],
-        fx: true,
-        takes: const []);
+    final clip = _clip(id, id, seconds: 3);
+    final split = _clip(UuidValue.fromString(const Uuid().v4()), id,
+        trim: 1, at: 1, seconds: 2);
+    final slipped = _clip(id, id, trim: 2, seconds: 3);
+    final strips = CutColorStrips(CutColorStore(), () {}, () {}, tester);
+    addTearDown(strips.dispose);
+    void schedule(List<BridgeClip> clips) {
+      strips.begin();
+      for (final c in clips) {
+        strips.want(layer, c, 0, 0, 0, 3, 180);
+      }
+      strips.finish();
+    }
+
+    Future<List<int>> rgb(BridgeClip c) async {
+      const box = Rect.fromLTWH(0, 0, 60, 8);
+      final recorder = PictureRecorder();
+      expect(strips.paint(Canvas(recorder), layer, c, box, box, 60), isTrue);
+      final picture = recorder.endRecording();
+      final bytes = await tester.runAsync(() async {
+        final image = await picture.toImage(60, 8);
+        final data = (await image.toByteData(format: ImageByteFormat.rawRgba))!;
+        image.dispose();
+        return data.buffer.asUint8List(20 * 4, 4).toList();
+      });
+      picture.dispose();
+      return bytes!;
+    }
+
+    schedule([clip]);
+    await tester.pump();
+    schedule([clip]);
+    // The disk hit arrives while an edit is being prepared. All three
+    // ranges are now resident, with a different color every second.
+    api.pending.complete((
+      Uint32List.fromList(List.generate(64 * 3,
+          (i) => [0xffff0000, 0xff00ff00, 0xff0000ff][(i ~/ 60).clamp(0, 2)])),
+      false
+    ));
+    await tester.pump();
+    final reads = api.pages.length;
+    expect(await rgb(clip), [255, 0, 0, 255]);
+    // Flutter paints the updated model before the post-frame want() pass.
+    expect(await rgb(slipped), [0, 0, 255, 255]);
+    expect(await rgb(split), [0, 255, 0, 255]);
+    schedule([slipped, split]);
+    expect(await rgb(slipped), [0, 0, 255, 255]);
+    expect(await rgb(clip), [255, 0, 0, 255]); // Undo at the same zoom.
+    expect(api.pages.length, reads);
+  });
+
+  testWidgets('a pending disk read repaints the slipped range at rest',
+      (tester) async {
+    final id = UuidValue.fromString(const Uuid().v4());
+    final layer = LayerReference(
+        internalprojectId: id, internalcompId: id, internallayerId: id);
+    final original = _clip(id, id, seconds: 1);
+    final slipped = _clip(id, id, trim: 64, seconds: 1);
+    var paints = 0;
+    final strips =
+        CutColorStrips(CutColorStore(), () {}, () => paints++, tester);
+    addTearDown(strips.dispose);
+    void schedule(BridgeClip c) {
+      strips.begin();
+      strips.want(layer, c, 0, 0, 0, 1, 60);
+      strips.finish();
+    }
+
+    bool hasInk() {
+      const box = Rect.fromLTWH(0, 0, 60, 8);
+      final recorder = PictureRecorder();
+      final drawn =
+          strips.paint(Canvas(recorder), layer, slipped, box, box, 60);
+      recorder.endRecording().dispose();
+      return drawn;
+    }
+
+    schedule(original);
+    await tester.pump();
+    schedule(original);
+    schedule(slipped);
+    expect(hasInk(), isFalse);
+    api.complete(1, built: false); // The earlier read finishes after the edit.
+    await tester.pump();
+    expect(api.pages.last, 60);
+    expect(api.counts.last, 0);
+    final before = paints;
+    api.complete(1, built: false);
+    await tester.pump();
+    expect(paints, greaterThan(before));
+    expect(hasInk(), isTrue);
+  });
+
+  testWidgets(
+      'only real colors appear, in timeline order, with a moving build edge',
+      (tester) async {
+    final id = UuidValue.fromString(const Uuid().v4());
+    final layer = LayerReference(
+        internalprojectId: id, internalcompId: id, internallayerId: id);
+    final clip = _clip(id, id);
     final strips = CutColorStrips(CutColorStore(), () {}, () {}, tester)
       ..animate = true;
     addTearDown(strips.dispose);
@@ -85,7 +190,7 @@ void main() {
     const box = Rect.fromLTWH(0, 0, 256, 16);
     Future<Uint8List> pixels({double scale = 60}) async {
       final recorder = PictureRecorder();
-      strips.paint(Canvas(recorder), clip, box, box, scale);
+      strips.paint(Canvas(recorder), layer, clip, box, box, scale);
       final picture = recorder.endRecording();
       final bytes = await tester.runAsync(() async {
         final image = await picture.toImage(256, 16);
@@ -153,21 +258,20 @@ void main() {
     expect(alpha(warm, 191, 0), 255);
     expect(alpha(warm, 192, 15), 0);
     expect(api.pages, [0, 1, 2, 3]);
-    // The viewer gets the decoder during a scrub, then the new viewport
-    // takes priority after the single outstanding request.
+    // A scrub may restore known colors immediately. A disk miss must leave
+    // the decoder with the viewer until the most recent seek settles.
     strips.deferForSeek();
     view(3600, 3604);
     api.complete(1, built: true);
     await tester.pump(const Duration(milliseconds: 100));
-    strips.deferForSeek();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(api.pages, [0, 1, 2, 3]);
-    await tester.pump(const Duration(milliseconds: 100));
     expect(api.pages.last, 3600 * 60 ~/ 64);
-    expect(api.pages.length, 5);
     expect(api.counts.last, 0);
     api.complete(0, built: false);
     await tester.pump();
+    strips.deferForSeek();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(api.pages.length, 5);
+    await tester.pump(const Duration(milliseconds: 100));
     expect(api.pages.last, 4);
     expect(api.counts.last, greaterThan(0));
   });

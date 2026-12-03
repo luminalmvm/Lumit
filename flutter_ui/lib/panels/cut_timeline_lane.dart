@@ -761,7 +761,7 @@ class CutTrackPainter extends CustomPainter {
     final view = hScroll.hasClients ? hScroll.offset : above.left;
     final end = hScroll.hasClients ? view + hScroll.position.viewportDimension : above.right;
     final visible = above.deflate(1).intersect(Rect.fromLTRB(view, above.top, end, above.bottom));
-    final strip = !visible.isEmpty && strips.paint(canvas, clip, above, visible,
+    final strip = !visible.isEmpty && strips.paint(canvas, track.entry.layer, clip, above, visible,
         axis.perFrame * fps,
         slip: cutSourceShift(clip, held) / fps);
     // The name keeps to the top band whether the buttons show or not, so it
