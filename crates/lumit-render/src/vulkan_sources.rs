@@ -51,10 +51,10 @@ impl VideoSources {
                 .any(|(layer, s)| *layer == job.layer && s.source == job.source)
     }
 
-    pub(crate) fn pictures(
+    pub(crate) fn pictures<'a>(
         &mut self,
         ctx: &GpuContext,
-        jobs: &[CompJob],
+        jobs: impl Iterator<Item = &'a CompJob> + Clone,
     ) -> Option<ResidentLayers> {
         self.device.as_ref()?;
         // Retire outgoing clips before opening incoming ones. A layer can
@@ -66,7 +66,7 @@ impl VideoSources {
         };
         let mut decoder_retired = self.idle.len() > idle_limit;
         self.idle.truncate(idle_limit);
-        let wanted: HashMap<_, _> = jobs.iter().map(|j| (j.layer, &j.source)).collect();
+        let wanted: HashMap<_, _> = jobs.clone().map(|j| (j.layer, &j.source)).collect();
         let retired = self
             .active
             .extract_if(|id, stream| wanted.get(id).copied() != Some(&stream.source));
@@ -82,7 +82,6 @@ impl VideoSources {
             self.active.retain(|_, stream| stream.decoder.is_some());
         }
         let pictures: ResidentLayers = jobs
-            .iter()
             .filter_map(|job| {
                 let texture = self.texture(ctx, job)?;
                 Some((
@@ -133,33 +132,24 @@ impl VideoSources {
 }
 
 // CPU paint, masks and temporal operations still consume decoded bytes.
-// Only substitute a texture when every reader of this frame can sample it
-// directly. Other jobs keep their full editing and colour semantics.
-pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
-    if !lumit_media::decode::hardware_decode_enabled()
-        || comp.graph.is_some()
-        || jobs.is_empty()
-        || jobs.iter().any(|job| {
-            job.slate
-                || job.channels.is_some()
-                || !job.cuts.is_empty()
-                || job.blend.is_some()
-                || job.flow.is_some()
-                || !job.flow_neighbours.is_empty()
-                || !job.shutter.is_empty()
-                || !job.temporal.is_empty()
-        })
-    {
-        return false;
+// A graph, matte or scene can read another layer's pixels. Keep those
+// compositions readable until their dependency edges can be supplied as GPU
+// inputs. Per-layer operations such as masks and temporal sampling only need
+// their own job to take the readable path.
+pub(crate) fn eligible_jobs(
+    comp: &Composition,
+    t: f64,
+    jobs: &[CompJob],
+) -> std::collections::HashSet<Uuid> {
+    let mut eligible = std::collections::HashSet::new();
+    if jobs.is_empty() || !lumit_media::decode::hardware_decode_enabled() || comp.graph.is_some() {
+        return eligible;
     }
-    let by_layer: HashMap<_, _> = jobs.iter().map(|job| (job.layer, job.item)).collect();
-    let mut matched = 0;
-    for layer in &comp.layers {
-        if layer.audio_only {
-            continue;
-        }
+    let mut sources = HashMap::new();
+    for layer in comp.layers.iter().filter(|layer| !layer.audio_only) {
         if layer.matte.is_some()
             || layer.switches.three_d
+            || !layer.graph.nodes.is_empty()
             || layer.effects.iter().any(|fx| {
                 fx.enabled
                     && (fx.effect.namespace != lumit_core::model::EffectNamespace::Builtin
@@ -168,47 +158,68 @@ pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
                             "exposure" | "invert" | "gaussian_blur"
                         ))
             })
-            || !layer.styles.is_empty()
-            || !layer.masks.is_empty()
-            || !layer.paint.is_empty()
-            || !layer.graph.nodes.is_empty()
-            || layer.puppet.is_some()
-            || crate::puppet::previewing(layer.id).is_some()
         {
-            return false;
+            return Default::default();
         }
-        match &layer.kind {
-            LayerKind::Footage { item } => {
-                if let Some(source) = by_layer.get(&layer.id) {
-                    if source != item {
-                        return false;
-                    }
-                    matched += 1;
-                }
-            }
+        let item = match &layer.kind {
+            LayerKind::Footage { item } => Some(*item),
             LayerKind::Sequence { clips } => {
-                if let Some(item) = by_layer.get(&layer.id) {
-                    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
-                    if !matches!(lumit_core::sequence::shown_at(clips, lt),
-                        Shown::One { clip, gain } if gain == 1.0 && clip.effects.is_empty()
-                        && matches!(clip.source, ClipSource::Footage(id) if id == *item))
-                    {
-                        return false;
+                let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+                match lumit_core::sequence::shown_at(clips, lt) {
+                    Shown::One { clip, gain } if gain == 1.0 && clip.effects.is_empty() => {
+                        if let ClipSource::Footage(id) = clip.source {
+                            Some(id)
+                        } else {
+                            return Default::default();
+                        }
                     }
-                    matched += 1;
-                } else if clips
-                    .iter()
-                    .any(|c| !matches!(c.source, ClipSource::Footage(_)) || !c.effects.is_empty())
-                {
-                    return false;
+                    _ if clips.iter().all(|clip| {
+                        matches!(clip.source, ClipSource::Footage(_)) && clip.effects.is_empty()
+                    }) =>
+                    {
+                        None
+                    }
+                    _ => return Default::default(),
                 }
             }
             LayerKind::Solid { .. }
             | LayerKind::Text { .. }
             | LayerKind::Shape { .. }
-            | LayerKind::Null => {}
-            _ => return false,
+            | LayerKind::Null => None,
+            _ => return Default::default(),
+        };
+        if !layer.styles.is_empty()
+            || !layer.masks.is_empty()
+            || !layer.paint.is_empty()
+            || layer.puppet.is_some()
+            || crate::puppet::previewing(layer.id).is_some()
+        {
+            continue;
+        }
+        if let Some(item) = item {
+            sources.insert(layer.id, item);
         }
     }
-    matched == jobs.len()
+    let mut seen = std::collections::HashSet::new();
+    for job in jobs {
+        // A mailbox names one picture of a layer. Nested instances asking for
+        // different times on that layer must retain their individual samples.
+        if !seen.insert(job.layer) {
+            eligible.remove(&job.layer);
+            continue;
+        }
+        if sources.get(&job.layer) == Some(&job.item)
+            && !job.slate
+            && job.channels.is_none()
+            && job.cuts.is_empty()
+            && job.blend.is_none()
+            && job.flow.is_none()
+            && job.flow_neighbours.is_empty()
+            && job.shutter.is_empty()
+            && job.temporal.is_empty()
+        {
+            eligible.insert(job.layer);
+        }
+    }
+    eligible
 }

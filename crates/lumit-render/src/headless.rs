@@ -1342,13 +1342,19 @@ impl HeadlessRenderer {
             w.planned();
         }
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
-        let eligible = false;
+        let retained_eligible = true;
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let eligible = crate::vulkan_sources::eligible(comp, t, &jobs);
+        let eligible = crate::vulkan_sources::eligible_jobs(comp, t, &jobs);
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let retained_eligible = self
+            .retained
+            .as_ref()
+            .and_then(|r| r.resident.as_ref())
+            .is_none_or(|pictures| pictures.keys().all(|id| eligible.contains(id)));
         let reusable = matches!(
             &self.retained,
             Some(r) if r.comp == comp_id
-                && (r.resident.is_none() || eligible)
+                && retained_eligible
                 && r.frame == frame
                 && crate::plan::same_decode(&r.jobs, &jobs)
         );
@@ -1356,9 +1362,10 @@ impl HeadlessRenderer {
             #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
             let resident: Option<crate::build::ResidentLayers> = None;
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let resident = self
-                .video_sources
-                .pictures(&self.gpu, if eligible { &jobs } else { &[] });
+            let resident = self.video_sources.pictures(
+                &self.gpu,
+                jobs.iter().filter(|j| eligible.contains(&j.layer)),
+            );
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             let pending: Vec<_> = jobs
                 .iter()
@@ -1864,7 +1871,7 @@ impl HeadlessRenderer {
             },
         );
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let resident = crate::vulkan_sources::eligible(comp, t, &jobs);
+        let resident = crate::vulkan_sources::eligible_jobs(comp, t, &jobs);
         let mut wants = Vec::new();
         // A dissolve reads two files for one layer, so the clip under a job
         // is wanted beside it. That is also what keeps the outgoing clip's
@@ -1878,7 +1885,7 @@ impl HeadlessRenderer {
                 continue;
             }
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            if resident && self.video_sources.serving(job) {
+            if resident.contains(&job.layer) && self.video_sources.serving(job) {
                 continue;
             }
             let mut want = |frame: usize| {
@@ -8069,6 +8076,14 @@ pub(crate) mod tests {
                 layer
             })
             .collect();
+        let mut masked = matrix_layer("Masked video", comp.layers[0].kind.clone(), w, h);
+        masked.masks.push(lumit_core::mask::Mask::rectangle(
+            0.0,
+            0.0,
+            f64::from(w) / 2.0,
+            f64::from(h),
+        ));
+        comp.layers.push(masked);
         comp.layers.insert(
             0,
             matrix_layer("Overlay", LayerKind::Footage { item: still }, 64, 64),
@@ -8099,9 +8114,9 @@ pub(crate) mod tests {
                     .resident
                     .as_ref()
                     .is_some_and(|pictures| pictures.len() == VIDEO_LAYERS),
-                "all eight video layers must stay resident beside the CPU-readable still"
+                "all eight video layers must stay resident beside the masked video and the still"
             );
-            assert_eq!(renderer.retained.as_ref().unwrap().pixels.layers.len(), 1);
+            assert_eq!(renderer.retained.as_ref().unwrap().pixels.layers.len(), 2);
             assert!(gpu.chunks_exact(4).any(|p| p[0] > 50 && p[3] == 255));
             let half = crate::plan::Quality {
                 divisor: 2,
@@ -8129,7 +8144,7 @@ pub(crate) mod tests {
             };
             assert!(renderer
                 .video_sources
-                .pictures(&renderer.gpu, &[])
+                .pictures(&renderer.gpu, std::iter::empty())
                 .is_none());
             assert_eq!(
                 renderer
