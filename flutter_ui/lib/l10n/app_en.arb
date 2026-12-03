@@ -23931,15 +23931,15 @@
   },
   "shareOpenRelay": "Anyone with this link can join.",
   "@shareOpenRelay": {
-    "description": "Quiet line under the invite link when the home router would not let people in but the relay is ready."
+    "description": "Quiet line under the invite link when the home router would not let people in but guests can still join, through Lumit's servers or a relay set under Advanced."
   },
   "shareOpenLocalOff": "Only people on your network can join.",
   "@shareOpenLocalOff": {
     "description": "Warning line under the invite link when the person unticked the Internet box before sharing and no relay is set."
   },
-  "shareRelayDown": "The relay isn't responding.",
+  "shareRelayDown": "People outside your network can't join right now.",
   "@shareRelayDown": {
-    "description": "Warning line under the invite link when a relay is set but cannot be reached and the home router would not let people in either."
+    "description": "Warning line under the invite link when the server passing edits, Lumit's or a relay set under Advanced, cannot be reached and the home router would not let people in either."
   },
   "sharePassword": "Password",
   "@sharePassword": {
@@ -25317,13 +25317,13 @@
   "@proHeadline": {
     "description": "Large heading in the Lumit Pro window."
   },
-  "proFeatureRelayTitle": "Share projects anywhere",
+  "proFeatureRelayTitle": "Share in one click",
   "@proFeatureRelayTitle": {
     "description": "First feature in the Lumit Pro window."
   },
-  "proFeatureRelayBody": "Guests join through Lumit's relay.",
+  "proFeatureRelayBody": "Guests join straight away, from anywhere, with no setup.",
   "@proFeatureRelayBody": {
-    "description": "What the first Lumit Pro feature does. A relay passes a shared project's edits between people who cannot reach each other."
+    "description": "What the first Lumit Pro feature does. Lumit's servers pass a shared project's edits between people, so guests can join from anywhere. Only the host needs Lumit Pro."
   },
   "proFeatureSyncTitle": "Settings and library on every device",
   "@proFeatureSyncTitle": {
@@ -26250,11 +26250,11 @@
   "@syncGroupLibrary": {
     "description": "One of the kinds of setting that can be synced, ticked on or off in Settings."
   },
-  "shareCloud": "Lumit relay",
+  "shareCloud": "One-click sharing",
   "@shareCloud": {
-    "description": "Row label on the Share this project page: whether guests can come in through the relay Lumit itself runs for people with Lumit Pro."
+    "description": "Row label on the Share this project page, for people with Lumit Pro: whether guests can join from anywhere, with Lumit's servers passing the edits between people."
   },
-  "shareCloudUse": "Use Lumit's relay",
+  "shareCloudUse": "Let guests join through Lumit",
   "@shareCloudUse": {
     "description": "Checkbox on the Share this project page, for an account with Lumit Pro."
   },
