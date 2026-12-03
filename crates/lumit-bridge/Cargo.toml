@@ -26,24 +26,13 @@ crate-type = ["cdylib", "staticlib"]
 # The `media` feature (default on) turns on footage probing and thumbnails.
 # Building without it still works, footage just doesn't probe.
 [features]
-desktop-vulkan = ["lumit-render/desktop-vulkan", "shared-texture-linux"]
-# Zero-copy is the ONLY Viewer transport: the read-back path that sent
-# every pixel across the FFI boundary is deleted, so all three zero-copy features
-# are default-on. Each is inert off its own platform (the D3D interop is
-# `cfg(windows)`-gated, the Vulkan/DMA-BUF interop `cfg(target_os = "linux")`,
-# the Metal/IOSurface interop `cfg(target_os = "macos")`), so one default set
-# still builds everywhere.
+desktop-vulkan = ["lumit-render/desktop-vulkan"]
 default = [
     "media",
-    "shared-texture",
-    "shared-texture-linux",
+    "desktop-vulkan",
     "shared-texture-macos",
 ]
 media = []
-# The Windows zero-copy Viewer path: a shared D3D12 texture the Flutter
-# runner imports directly. Forwards to lumit-render's own feature, which pins
-# the D3D12 backend and pulls the shared-texture GPU code.
-shared-texture = ["lumit-render/shared-texture"]
 # The Linux zero-copy Viewer path, the DMA-BUF sibling.
 shared-texture-linux = ["lumit-render/shared-texture-linux"]
 # The macOS zero-copy Viewer path, the Metal/IOSurface sibling: the
@@ -137,10 +126,6 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # The dialogue of a Final Draft script.
 roxmltree = "0.21"
 
-# What the machine has, for the cache budgets that spend it:
-# `GlobalMemoryStatusEx` for installed RAM and the first DXGI adapter's
-# dedicated video memory. Pinned to the 0.58 lumit-gpu's shared-texture path
-# already links, so the workspace resolves one copy rather than two.
 web-time = "1"
 [target.'cfg(windows)'.dependencies]
 memmap2 = "0.9"
@@ -150,8 +135,6 @@ version = "0.58"
 default-features = false
 features = [
     "Win32_Foundation",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
     "Win32_System_SystemInformation",
     # `GetProcessMemoryInfo` and its counters struct, for what this process is
     # actually holding (`resident_memory_bytes`), plus `GetCurrentProcess` for

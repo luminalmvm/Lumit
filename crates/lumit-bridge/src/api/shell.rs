@@ -41,7 +41,7 @@ pub fn boot_log() -> Vec<String> {
         "compositor: linked — GPU adapter probed on first render".to_owned(),
         format!(
             "zero-copy Viewer: {}",
-            if cfg!(all(windows, feature = "shared-texture"))
+            if cfg!(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))
                 || cfg!(all(target_os = "linux", feature = "shared-texture-linux"))
                 || cfg!(all(target_os = "macos", feature = "shared-texture-macos"))
             {

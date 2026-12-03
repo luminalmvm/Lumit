@@ -1250,17 +1250,8 @@ static void my_application_activate(GApplication* application) {
   gtk_drag_dest_set_target_list(GTK_WIDGET(view), drop_targets);
   gtk_target_list_unref(drop_targets);
 
-  // The zero-copy Viewer bridge: register the 'lumit/viewer_texture' channel
-  // on the main engine so Dart can hand it engine-drawn DMA-BUF frames to
-  // show as GL external textures — the Linux twin of the Windows runner's
-  // ViewerTextureBridge (flutter_window.cpp OnCreate). Every window's
-  // views draw from the one engine, so the bridge is registered here once,
-  // exactly as on Windows. A build of the engine `.so` without the
-  // `shared-texture-linux` feature simply never calls the channel (Dart keeps the
-  // read-back path), so this registration is inert then.
   FlEngine* engine = fl_view_get_engine(view);
-  viewer_texture_bridge_register(engine, fl_engine_get_binary_messenger(engine),
-                                 fl_engine_get_texture_registrar(engine));
+  viewer_texture_bridge_register(engine);
   // WebKitGTK is the machine's own and only extension panels use it, so it is
   // loaded and not linked. Without it a panel says it couldn't load and the
   // rest of Lumit runs (#693). RTLD_NOW so a WebKitGTK that is too old fails

@@ -98,7 +98,7 @@ pub(crate) fn raise_timer_resolution() {}
 /// to be background work at low clocks ("efficiency mode") and may ignore its
 /// timer resolution request, so a 1 ms sleep lasts a whole 15.6 ms tick. Both
 /// land on a frame: the worker waits for the graphics card several times a
-/// frame (the present, the D3D11 hop, a read-back), and each wait that sleeps
+/// frame (the present, the viewer handoff, a read-back), and each wait that sleeps
 /// then sleeps a tick. Lumit is an editor somebody is looking at, so it asks
 /// for neither, as a video player does. A refusal is harmless: things stay as
 /// they were.

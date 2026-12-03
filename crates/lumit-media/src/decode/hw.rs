@@ -15,7 +15,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 #[derive(Clone, Copy)]
 pub(super) enum HwKind<'a> {
-    /// The platform's own: D3D11VA on Windows, CUDA or VA-API on Linux.
+    /// Platform accelerators on builds without the shared Vulkan device.
     Platform,
     Vulkan(&'a AVHWDeviceContext),
     /// Colour analysis, temporal effects and CPU plugins request readable planes.
@@ -120,15 +120,6 @@ unsafe extern "C" fn vulkan_format(
     ffi::AV_PIX_FMT_NONE
 }
 
-/// A D3D11VA device of its own for each decoder.
-#[cfg(windows)]
-fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {
-    let d3d11 = ffi::AV_HWDEVICE_TYPE_D3D11VA;
-    fits(d3d11)
-        .then(|| AVHWDeviceContext::create(d3d11, None, None, 0).ok())
-        .flatten()
-}
-
 /// One device every decoder shares, found the first time one asks.
 #[cfg(target_os = "linux")]
 fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {
@@ -146,7 +137,7 @@ fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDev
     fits(*kind).then(|| device.clone())
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(target_os = "linux"))]
 fn platform_device(_fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {
     None
 }
@@ -261,7 +252,7 @@ fn suits(codec: &AVCodec, par: &AVCodecParameters, device: ffi::AVHWDeviceType) 
 }
 
 /// The software layouts a device may decode. Only CUDA takes 4:2:2 here:
-/// D3D11VA and VA-API hand 4:2:2 back packed, which the repack refuses.
+/// VA-API hands 4:2:2 back packed, which the repack refuses.
 fn allowed(device: ffi::AVHWDeviceType, format: ffi::AVPixelFormat) -> bool {
     use ffi::{
         AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV420P10LE, AV_PIX_FMT_YUV422P, AV_PIX_FMT_YUV422P10LE,
@@ -387,20 +378,16 @@ impl VideoDecoder {
         Ok(frame)
     }
 
-    /// The first frame of each kind a device other than D3D11VA hands out is
+    /// The first frame a device produces for each stream layout is
     /// decoded again in software and compared, at a keyframe so the check
     /// costs one frame. A device that disagrees is not offered that kind of
     /// stream again this run, and a decoder already open on it steps back to
-    /// software on its next frame. D3D11VA is left unchecked, as it always
-    /// was.
+    /// software on its next frame.
     fn check_once(&self, n: usize, frame: &AVFrame) -> Result<(), MediaError> {
         let Some(device) = device_type(&self.decoder) else {
             return Ok(());
         };
         let kind = (device, self.decoder.codec_id, self.decoder.sw_pix_fmt);
-        if device == ffi::AV_HWDEVICE_TYPE_D3D11VA {
-            return Ok(());
-        }
         match verdict(kind) {
             Some(true) => return Ok(()),
             Some(false) => {
@@ -461,7 +448,7 @@ impl VideoDecoder {
         self.drop_to_software()?;
         say_once(format!("hardware decode: dropped to software: {err}"));
         let frame = self.decode_exact_once(n)?;
-        if let Some(device) = device.filter(|d| *d != ffi::AV_HWDEVICE_TYPE_D3D11VA) {
+        if let Some(device) = device {
             let kind = (device, kind.0, kind.1);
             if verdict(kind) != Some(false) {
                 judge(kind, false);

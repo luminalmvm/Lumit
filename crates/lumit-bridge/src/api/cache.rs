@@ -490,7 +490,7 @@ pub fn clear_disk_cache() -> BridgeDiskCacheStats {
 /// ask when playback feels heavy, and it should not need a rebuild to answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BridgeViewerTransport {
-    /// Windows: a D3D12 texture shared by handle. No pixels cross.
+    /// Desktop viewer texture published by the renderer.
     SharedTexture,
     /// Linux: a DMA-BUF shared by file descriptor. No pixels cross.
     DmaBuf,
@@ -502,16 +502,20 @@ pub enum BridgeViewerTransport {
 /// that cannot provide a shared texture still falls back at runtime.
 #[frb(sync)]
 pub fn viewer_transport() -> BridgeViewerTransport {
-    #[cfg(all(windows, feature = "shared-texture"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
     {
         BridgeViewerTransport::SharedTexture
     }
-    #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "shared-texture-linux",
+        not(feature = "desktop-vulkan")
+    ))]
     {
         BridgeViewerTransport::DmaBuf
     }
     #[cfg(not(any(
-        all(windows, feature = "shared-texture"),
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
         all(target_os = "linux", feature = "shared-texture-linux")
     )))]
     {

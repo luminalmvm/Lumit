@@ -2,6 +2,9 @@
 resolver = "3"
 members = ["crates/lumit-*"]
 
+[workspace.dependencies]
+wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
+
 [workspace.package]
 version = "0.11.3"
 edition = "2021"

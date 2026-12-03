@@ -259,39 +259,6 @@ pub struct HeadlessRenderer {
     /// for the whole frame. Preview-only: the export renderer is never given
     /// one, the same construction that keeps the preview scale out of files.
     region: Option<[f32; 4]>,
-    /// The Windows zero-copy Viewer targets: **one per size, kept and
-    /// reused**, most recently used last.
-    ///
-    /// This was a single texture re-created whenever the size changed, and that
-    /// is a handle churn the frontend cannot survive. Dart registers a texture
-    /// with the platform runner and identifies it by its handle, so a new handle
-    /// means a new registration and a round trip during which the outgoing
-    /// texture is still on screen. One size change is fine. The case that is not
-    /// is **alternation** — and creating a comp inside an existing project
-    /// produces exactly that, because renders for the outgoing comp are still in
-    /// flight while the new one starts, so present is called alternately at two
-    /// sizes and a re-created texture hands out a fresh handle every frame. The
-    /// registrations pile up, the compositor is asked to bind handles faster
-    /// than it can, and it dies with "Binding D3D surface failed". An empty
-    /// project has no outgoing comp, so no alternation and no crash — which is
-    /// exactly the difference the bug report drew.
-    ///
-    /// Held per size, alternation costs nothing after the first frame at each:
-    /// the same handle comes back, and Dart recognises it and does not
-    /// re-register at all. It also means a texture is never freed under a
-    /// compositor still drawing it, which is a second way the old shape could
-    /// fail and this one cannot.
-    ///
-    /// Bounded and least-recently-used, because sizes are unbounded in
-    /// principle: dragging the Viewer walks through a great many.
-    ///
-    /// **Keyed by the view that asked as well as by the size.** Several Viewer
-    /// views can be on screen at once, and two of them on same-sized comps
-    /// would otherwise find the same entry and overwrite each other's picture
-    /// every frame — two Viewers flickering between two comps, with nothing in
-    /// the code looking wrong (docs/impl/multi-viewer.md §2.2).
-    #[cfg(all(windows, feature = "shared-texture"))]
-    shared: Vec<(u32, lumit_gpu::shared::SharedTexture)>,
     #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
     shared_dmabuf: Vec<(u32, lumit_gpu::shared_linux::SharedDmabuf)>,
     #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
@@ -305,7 +272,6 @@ pub struct HeadlessRenderer {
 /// between them re-uses handles instead of minting them. Small enough that a
 /// slow drag through many sizes does not accumulate.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos")
 ))]
@@ -324,7 +290,6 @@ const SHARED_TARGET_POOL: usize = 4;
 /// churn the pool exists to prevent — so the ceiling governs the spares and
 /// never the picture on screen.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos")
 ))]
@@ -335,7 +300,6 @@ const SHARED_TARGET_BYTES: u64 = 256 * 1024 * 1024;
 /// Two textures' worth: the shared resource itself plus the second,
 /// platform-shareable copy of it that the frontend actually samples.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos")
 ))]
@@ -355,7 +319,6 @@ fn shared_target_bytes(w: u32, h: u32) -> u64 {
 /// Pure, and separated out for exactly that reason: this is the part that is
 /// easy to get wrong and it can be tested on a machine with no adapter.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos")
 ))]
@@ -418,21 +381,14 @@ struct Retained {
 /// copy. The number stays valid across frames (the same texture is re-used) and
 /// only changes when the comp is resized.
 ///
-/// Windows and macOS share this shape because their payloads are genuinely the
-/// same: one opaque integer naming a piece of graphics memory, plus its size.
-/// Only what the integer *is* differs — an NT handle there, an `IOSurfaceID`
-/// here — and neither side does anything with it but pass it on. Linux needs
-/// more (stride, offset, DRM format) and has its own [`SharedFrameInfoLinux`].
+/// Desktop Vulkan publishes a renderer mailbox token. Metal publishes an IOSurface ID.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
-    all(target_os = "linux", feature = "desktop-vulkan"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
 pub struct SharedFrameInfo {
-    /// The NT `HANDLE` value of the shared texture on Windows (a
-    /// `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle` surface); the
-    /// `IOSurfaceID` on macOS, which the runner passes to `IOSurfaceLookup`.
+    /// An opaque ID understood by the matching platform runner.
     pub handle: u64,
     pub width: u32,
     pub height: u32,
@@ -812,8 +768,6 @@ impl HeadlessRenderer {
             ground: None,
             spare_readback: None,
             region: None,
-            #[cfg(all(windows, feature = "shared-texture"))]
-            shared: Vec::new(),
             #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
             shared_dmabuf: Vec::new(),
             #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
@@ -2646,42 +2600,7 @@ impl HeadlessRenderer {
         self.frame_texture_hits
     }
 
-    /// Render composition `comp_id` at integer `frame` into the Windows shared
-    /// GPU texture, returning its NT handle and dimensions
-    /// ([`SharedFrameInfo`]) — the zero-copy sibling of [`Self::render_preview`].
-    /// The frame never leaves the graphics card: it is composited and
-    /// display-encoded by the identical interactive path, then copied GPU-to-GPU
-    /// into the shared texture instead of being read back to the CPU.
-    ///
-    /// Because it shares that path it also shares the drag fast path: on the
-    /// shipped Windows build, dragging a value re-composites and copies without
-    /// decoding or reading anything back at all.
-    ///
-    /// The shared texture is created on the first call and re-used across frames
-    /// (a stable handle); a comp of different dimensions re-creates it and reports
-    /// the new handle. `Err` on an unknown comp, when wgpu is not on the D3D12
-    /// backend, or any D3D interop failure — the bridge turns that into "no
-    /// shared frame" and Dart falls back to the read-back path.
-    #[cfg(all(windows, feature = "shared-texture"))]
-    pub fn render_to_shared(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-        cacheable: bool,
-        view: u32,
-    ) -> Result<SharedFrameInfo, String> {
-        // BGRA, not the RGBA every other path uses: the shared texture's
-        // consumer is ANGLE, which only opens BGRA share-handle surfaces.
-        let prepared = self.render_prepared(doc, comp_id, frame, quality, true, cacheable)?;
-        self.present_prepared(&prepared, view)
-    }
-
-    #[cfg(all(
-        feature = "desktop-vulkan",
-        any(all(windows, feature = "shared-texture"), target_os = "linux")
-    ))]
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub fn present_prepared(
         &mut self,
         prepared: &PreparedFrame,
@@ -2706,58 +2625,6 @@ impl HeadlessRenderer {
             }
         };
         viewer.publish(&self.gpu, &prepared.texture)
-    }
-
-    /// Show an already-rendered frame: copy it into the Windows shared texture
-    /// and report the handle — the present half of [`Self::render_to_shared`].
-    /// Cheap next to a render (one GPU-to-GPU copy), which is what lets the
-    /// scheduler pace presents against the clock while renders run ahead.
-    #[cfg(all(windows, feature = "shared-texture", not(feature = "desktop-vulkan")))]
-    pub fn present_prepared(
-        &mut self,
-        prepared: &PreparedFrame,
-        view: u32,
-    ) -> Result<SharedFrameInfo, String> {
-        let shown = &prepared.texture;
-        // The texture's ACTUAL dims — the comp size times the preview scale the
-        // composite ran at. The registration sizes off them, so a coarser tier
-        // shares a genuinely smaller texture; Dart stretches it into the same
-        // Viewer rect, which is what makes the tier cheaper at all.
-        let (aw, ah) = prepared.size();
-        // Re-create the shared texture when it is missing or the size changed
-        // (a comp resize or a tier change) — a new handle is reported then,
-        // which the bridge relays so Dart re-registers.
-        // Reuse the target for this size when we already hold one — the same
-        // handle comes back, so Dart does not re-register and nothing has to be
-        // bound afresh. Only a size never seen (or long unused) mints one.
-        let found = self
-            .shared
-            .iter()
-            .position(|(v, sh)| *v == view && sh.width == aw && sh.height == ah);
-        match found {
-            Some(i) => {
-                // Most recently used last, so the eviction below takes the
-                // size that has gone longest without a frame.
-                let sh = self.shared.remove(i);
-                self.shared.push(sh);
-            }
-            None => {
-                let made = lumit_gpu::shared::SharedTexture::new(&self.gpu, aw, ah)?;
-                self.shared.push((view, made));
-                self.trim_shared_pool();
-            }
-        }
-        let target =
-            self.shared.last().map(|(_, sh)| sh).ok_or_else(|| {
-                "headless render: shared texture missing after create".to_string()
-            })?;
-        target.present(&self.gpu, shown);
-        Ok(SharedFrameInfo {
-            handle: target.handle(),
-            width: aw,
-            height: ah,
-            format: "rgba8888",
-        })
     }
 
     /// Render composition `comp_id` at integer `frame` into the Linux DMA-BUF GPU
@@ -2902,71 +2769,15 @@ impl HeadlessRenderer {
         })
     }
 
-    /// Acquire (or reuse) the Viewer target for `w × h` and report its handle,
-    /// without rendering anything into it.
-    ///
-    /// Exists for the tests that pin the *handle churn* — how many distinct
-    /// handles a run of presents hands out — which is the thing that crashed
-    /// the compositor and is invisible to any assertion about pixels.
-    #[cfg(all(windows, feature = "shared-texture"))]
-    pub fn present_probe_size(&mut self, view: u32, w: u32, h: u32) -> Result<u64, String> {
-        let found = self
-            .shared
-            .iter()
-            .position(|(v, sh)| *v == view && sh.width == w && sh.height == h);
-        match found {
-            Some(i) => {
-                let sh = self.shared.remove(i);
-                self.shared.push(sh);
-            }
-            None => {
-                let made = lumit_gpu::shared::SharedTexture::new(&self.gpu, w, h)?;
-                self.shared.push((view, made));
-                self.trim_shared_pool();
-            }
-        }
-        self.shared
-            .last()
-            .map(|(_, sh)| sh.handle())
-            .ok_or_else(|| "shared target missing after acquire".to_string())
-    }
-
-    #[cfg(all(windows, feature = "shared-texture"))]
-    #[must_use]
-    pub fn shared_target_count(&self) -> usize {
-        self.shared.len()
-    }
-
-    #[cfg(all(windows, feature = "shared-texture"))]
-    #[must_use]
-    pub fn shared_targets(&self) -> Vec<(u32, u32, u32)> {
-        self.shared
-            .iter()
-            .map(|(v, sh)| (*v, sh.width, sh.height))
-            .collect()
-    }
-
     /// Let go of whatever [`shared_pool_evictions`] says may go.
     ///
-    /// One method for all three platforms' pools because only one of them is
+    /// One method for the platform pools because only one of them is
     /// compiled into any given build, and the rule they apply is the same one.
     #[cfg(any(
-        all(windows, feature = "shared-texture"),
         all(target_os = "linux", feature = "shared-texture-linux"),
         all(target_os = "macos", feature = "shared-texture-macos")
     ))]
     fn trim_shared_pool(&mut self) {
-        #[cfg(all(windows, feature = "shared-texture"))]
-        {
-            let entries: Vec<(u32, u32, u32)> = self
-                .shared
-                .iter()
-                .map(|(v, sh)| (*v, sh.width, sh.height))
-                .collect();
-            for i in shared_pool_evictions(&entries).into_iter().rev() {
-                self.shared.remove(i);
-            }
-        }
         #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
         {
             let entries: Vec<(u32, u32, u32)> = self
@@ -3002,7 +2813,7 @@ impl HeadlessRenderer {
     /// its own.
     #[cfg_attr(
         not(any(
-            all(windows, feature = "shared-texture"),
+            all(windows, feature = "desktop-vulkan"),
             all(target_os = "linux", feature = "shared-texture-linux"),
             all(target_os = "macos", feature = "shared-texture-macos")
         )),
@@ -3011,8 +2822,6 @@ impl HeadlessRenderer {
     pub fn drop_view_targets(&mut self, view: u32) {
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         self.vulkan_viewers.remove(&view);
-        #[cfg(all(windows, feature = "shared-texture"))]
-        self.shared.retain(|(v, _)| *v != view);
         #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
         self.shared_dmabuf.retain(|(v, _)| *v != view);
         #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
@@ -4318,7 +4127,6 @@ fn seen(probe: Option<&Probe>) -> SourceProbe {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 pub(crate) mod tests {
     #[cfg(any(
-        all(windows, feature = "shared-texture"),
         all(target_os = "linux", feature = "shared-texture-linux"),
         all(target_os = "macos", feature = "shared-texture-macos")
     ))]
@@ -5261,45 +5069,6 @@ pub(crate) mod tests {
         assert!(
             matches!(asked(&doc), SourceProbe::Video { .. }),
             "the relinked file was never probed"
-        );
-    }
-
-    /// The zero-copy path renders a real comp into a shared GPU texture
-    /// and reports a non-zero NT handle whose dimensions are stable across two
-    /// frames (the texture is re-used, not re-created). Skips when there is no
-    /// GPU adapter; also skips calmly if this machine's wgpu is not on the D3D12
-    /// backend (the shared path needs D3D12 — the read-back path still works).
-    #[cfg(all(windows, feature = "shared-texture"))]
-    #[test]
-    fn solid_comp_renders_to_a_stable_shared_handle() {
-        let mut r = match HeadlessRenderer::shared() {
-            Ok(r) => r,
-            Err(_) => {
-                lumit_gpu::no_adapter();
-                return;
-            }
-        };
-        let (store, comp_id) = doc_with_solid(LinearColour([0.0, 0.0, 1.0, 1.0]), 32, 16);
-        let doc = store.snapshot();
-        let first =
-            match r.render_to_shared(&doc, comp_id, 0, crate::plan::Quality::default(), true, 0) {
-                Ok(info) => info,
-                Err(e) => {
-                    eprintln!("skipping: shared texture unavailable here: {e}");
-                    return;
-                }
-            };
-        assert_ne!(first.handle, 0, "a shared render yields a non-zero handle");
-        assert_eq!((first.width, first.height), (32, 16));
-        assert_eq!(first.format, "rgba8888");
-
-        let second = r
-            .render_to_shared(&doc, comp_id, 1, crate::plan::Quality::default(), true, 0)
-            .expect("second shared render");
-        assert_eq!((second.width, second.height), (32, 16));
-        assert_eq!(
-            second.handle, first.handle,
-            "the handle is stable while the comp size is unchanged"
         );
     }
 

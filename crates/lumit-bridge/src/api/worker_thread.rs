@@ -44,8 +44,7 @@ mod web;
 // why they share this import, the `publish_zero_copy` body and the Dart
 // `RenderedSharedTexture` case.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
-    all(target_os = "linux", feature = "desktop-vulkan"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
@@ -639,7 +638,7 @@ fn sync_caches(state: &mut WorkerState) {
     // Non-blocking, and once a turn: it drains what has already finished.
     state.renderer.reclaim_gpu();
 
-    // The driver's own accounting. The byte figures are Vulkan and D3D12 only
+    // The driver's own accounting. The byte figures are available on Vulkan
     // — Metal keeps none — so the live-object counts ride with them: those
     // every backend keeps, and they are what says whether a dropped frame was
     // actually destroyed.
@@ -1287,8 +1286,10 @@ fn refine_bar_strip(
 #[frb(ignore)]
 fn zero_copy_wants_bgra() -> bool {
     cfg!(any(
-        all(windows, feature = "shared-texture"),
-        all(target_os = "linux", feature = "desktop-vulkan"),
+        all(
+            any(windows, target_os = "linux"),
+            feature = "desktop-vulkan"
+        ),
         all(target_os = "macos", feature = "shared-texture-macos")
     ))
 }
@@ -2296,7 +2297,7 @@ impl Playback {
     /// seconds — the stopwatch docs/TODO.md's "measure first" asks for before
     /// the shared-texture present is rebuilt around GPU-side sync. The present
     /// number is the one that decides it: it is the copy PLUS the full-queue
-    /// wait (`Maintain::Wait`) plus the D3D11 hop, so a present p95 of a
+    /// wait (`Maintain::Wait`) plus native presentation, so a present p95 of a
     /// fraction of a millisecond says the rebuild would buy nothing, and one
     /// of several says it is the next job. One line per interval is far below
     /// the console traffic the worker already allows itself for errors.
@@ -3192,7 +3193,7 @@ fn build_viewer_renderer(
     // ladder at the wrong moments on every machine that is not the size of the
     // fallback.
     // `video_memory_bytes` is the one place that knows how to ask each
-    // platform — DXGI here on Windows, Metal and Vulkan through the
+    // platform — Vulkan on Windows and Linux, Metal through the
     // renderer elsewhere — and answers 0 where none of them will say.
     let card = crate::api::system::video_memory_bytes();
     {
@@ -4276,8 +4277,7 @@ fn present_ring_frame(
     view: u32,
 ) {
     #[cfg(any(
-        all(windows, feature = "shared-texture"),
-        all(target_os = "linux", feature = "desktop-vulkan"),
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
         all(target_os = "macos", feature = "shared-texture-macos"),
         target_arch = "wasm32"
     ))]
@@ -4333,7 +4333,7 @@ fn present_ring_frame(
     }
 
     #[cfg(not(any(
-        all(windows, feature = "shared-texture"),
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
         all(target_os = "linux", feature = "shared-texture-linux"),
         all(target_os = "macos", feature = "shared-texture-macos"),
         target_arch = "wasm32"
@@ -5453,10 +5453,7 @@ fn sample_pixels(
 /// Two implementations, selected at compile time, because the zero-copy entry
 /// points only *exist* under their own platform and feature:
 ///
-/// 1. Linux + `shared-texture-linux` → a DMA-BUF handle.
-/// 2. Windows + `shared-texture` → a shared D3D12 texture handle, and
-///    macOS + `shared-texture-macos` → an `IOSurfaceID`. One body: both
-///    report one opaque integer naming a surface, plus its size.
+/// Desktop Vulkan publishes a mailbox token. Metal publishes an IOSurface ID.
 ///
 /// The engine draws straight into a texture the runner displays and no pixels
 /// cross the boundary at all; the read-back transport that copied every pixel
@@ -5475,7 +5472,7 @@ fn publish_frame(
     cacheable: bool,
 ) {
     #[cfg(any(
-        all(windows, feature = "shared-texture"),
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
         all(target_os = "linux", feature = "shared-texture-linux"),
         all(target_os = "macos", feature = "shared-texture-macos"),
         target_arch = "wasm32"
@@ -5493,7 +5490,7 @@ fn publish_frame(
     }
 
     #[cfg(not(any(
-        all(windows, feature = "shared-texture"),
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
         all(target_os = "linux", feature = "shared-texture-linux"),
         all(target_os = "macos", feature = "shared-texture-macos"),
         target_arch = "wasm32"
@@ -5508,7 +5505,7 @@ fn publish_frame(
 /// that comp's last picture there, or a blank one, rather than the comp it
 /// left. None when the view is not changing comps or the frame is held.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
@@ -5561,7 +5558,7 @@ fn stand_in(
 
 /// Note what this view now shows of `comp`, for [`stand_in`].
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
@@ -5692,8 +5689,7 @@ fn send_dmabuf(
 }
 
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
-    all(target_os = "linux", feature = "desktop-vulkan"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
@@ -5751,8 +5747,7 @@ fn publish_zero_copy(
 /// Show a prepared frame through the shared texture; false when it could not
 /// be.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
-    all(target_os = "linux", feature = "desktop-vulkan"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]

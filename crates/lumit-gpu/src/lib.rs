@@ -325,39 +325,16 @@ pub fn adapter_colour_depth(requested: u32) -> Option<u32> {
     })
 }
 
-/// How much memory the card has, in bytes, published the first time a context
-/// opens an adapter — the Linux half of [`video_memory_bytes`].
-///
-/// Same "first context wins" shape as [`ADAPTER_SAMPLE_FLAGS`] and for the same
-/// reason: the adapter is only in hand inside [`GpuContext::headless`], and
-/// Vulkan's memory heaps can only be read through one. macOS needs no such
-/// stash — Metal answers from a device handle anyone can ask for — and Windows
-/// answers from DXGI in the bridge, without any adapter at all.
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+/// Largest device-local heap of the active Vulkan adapter.
+#[cfg(any(
+    all(target_os = "linux", feature = "shared-texture-linux"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+))]
 static ADAPTER_VIDEO_MEMORY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
-/// The graphics card's memory in bytes, or **0 where it cannot be asked** —
-/// the ceiling the VRAM cache budget is set against.
-///
-/// Windows is not here: the bridge reads the first DXGI adapter's dedicated
-/// video memory directly, which works before any renderer exists. The other two
-/// answer through the graphics API they already link:
-///
-/// * **macOS** — Metal's `recommendedMaxWorkingSetSize`, which is what Apple
-///   says an application may hold on the card before the system starts pushing
-///   back. On Apple Silicon that is a share of the unified memory, not a
-///   separate pool, which is exactly the ceiling wanted.
-/// * **Linux** — the largest **device-local** Vulkan memory heap. Largest
-///   rather than the sum, because a discrete card commonly reports a second,
-///   small device-local heap (the host-visible BAR window) that is a *view of
-///   the same memory*; adding it would count some of the card twice. Erring low
-///   is the safe direction for a budget, which is the same choice
-///   `system_memory_bytes` makes on Linux.
-///
-/// Both are behind the zero-copy Viewer features that pull `metal` and `ash`
-/// (on by default in the shipped build). A build without them answers 0, as
-/// does any other platform: 0 means "not known here", and the frontend falls
-/// back to its own documented ceiling rather than pretending.
+/// The Vulkan adapter's largest local heap, or Metal's recommended working set.
+/// Before the Windows renderer is open, a probe of the hardware adapters gives
+/// the governor its initial budget. Subsequent queries use the selected device.
 #[must_use]
 pub fn video_memory_bytes() -> u64 {
     #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
@@ -366,16 +343,71 @@ pub fn video_memory_bytes() -> u64 {
             .map(|device| device.recommended_max_working_set_size())
             .unwrap_or(0)
     }
-    #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+    #[cfg(any(
+        all(target_os = "linux", feature = "shared-texture-linux"),
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+    ))]
     {
-        ADAPTER_VIDEO_MEMORY.get().copied().unwrap_or(0)
+        if let Some(size) = ADAPTER_VIDEO_MEMORY.get() {
+            return *size;
+        }
+        #[cfg(windows)]
+        {
+            static INITIAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+            *INITIAL.get_or_init(|| {
+                engine_instance()
+                    .enumerate_adapters(wgpu::Backends::VULKAN)
+                    .iter()
+                    .filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+                    .map(device_local_bytes)
+                    .max()
+                    .unwrap_or(0)
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            0
+        }
     }
     #[cfg(not(any(
         all(target_os = "macos", feature = "shared-texture-macos"),
-        all(target_os = "linux", feature = "shared-texture-linux")
+        any(
+            all(target_os = "linux", feature = "shared-texture-linux"),
+            all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+        )
     )))]
     {
         0
+    }
+}
+
+#[cfg(any(
+    all(target_os = "linux", feature = "shared-texture-linux"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+))]
+#[allow(unsafe_code)]
+pub(crate) fn device_local_bytes(adapter: &wgpu::Adapter) -> u64 {
+    // SAFETY: the closure only *reads* the adapter's memory properties. It
+    // creates and destroys nothing, and neither the instance nor the physical
+    // device handle outlives the call.
+    unsafe {
+        adapter.as_hal::<wgpu::hal::api::Vulkan, _, _>(|hal_adapter| {
+            let Some(hal_adapter) = hal_adapter else {
+                return 0;
+            };
+            let props = hal_adapter
+                .shared_instance()
+                .raw_instance()
+                .get_physical_device_memory_properties(hal_adapter.raw_physical_device());
+            props
+                .memory_heaps
+                .iter()
+                .take(props.memory_heap_count as usize)
+                .filter(|heap| heap.flags.contains(ash::vk::MemoryHeapFlags::DEVICE_LOCAL))
+                .map(|heap| heap.size)
+                .max()
+                .unwrap_or(0)
+        })
     }
 }
 
@@ -436,7 +468,7 @@ pub fn adapter_summary() -> Option<&'static str> {
 ///
 /// A laptop with an integrated card and a discrete one lists the integrated
 /// card first, and the renderer asks for the discrete one. Whoever measures
-/// the card's memory from outside (DXGI, on Windows) needs to know which of
+/// the card's memory needs to know which of
 /// the two the renderer is on, or it measures the wrong one.
 static ADAPTER_IDS: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
 
@@ -580,21 +612,7 @@ fn adapter_is_required(value: Option<&str>) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn engine_instance() -> wgpu::Instance {
-    // `from_env_or_default` supplies the rest of the descriptor (flags, the
-    // DX12 shader compiler, the GLES minor version) from `WGPU_*`, so those
-    // stay tunable — but `backends` is set explicitly *after* it, so the pin
-    // wins and `WGPU_BACKEND` cannot move it. That is intended: an
-    // environment variable must not be able to break the Viewer.
-    #[cfg(all(windows, not(feature = "desktop-vulkan")))]
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::DX12,
-        ..wgpu::InstanceDescriptor::from_env_or_default()
-    });
-    // On a hybrid iGPU+dGPU box (e.g. AMD + Nvidia) mixing GL and Vulkan into one
-    // enumeration makes PowerPreference::HighPerformance pick unreliably (commonly
-    // picking the AMD iGPU driving the display), which can cause VRAM exhaustion
-    // during command submission. Pinning Vulkan prevents that.
-    #[cfg(any(target_os = "linux", all(windows, feature = "desktop-vulkan")))]
+    #[cfg(any(windows, target_os = "linux"))]
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::from_env_or_default()
@@ -1330,7 +1348,9 @@ impl GpuContext {
 
     pub fn headless() -> Result<Self, GpuError> {
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        if let Some(ctx) = desktop_device::existing() { return Ok(ctx); }
+        if let Some(ctx) = desktop_device::existing() {
+            return Ok(ctx);
+        }
         Self::headless_unshared()
     }
 
@@ -1354,8 +1374,11 @@ impl GpuContext {
         };
         // The one moment an adapter is in hand, which is the only place Vulkan
         // will say how big the card is (see [`video_memory_bytes`]).
-        #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
-        let _ = ADAPTER_VIDEO_MEMORY.set(shared_linux::device_local_bytes(&adapter));
+        #[cfg(any(
+            all(target_os = "linux", feature = "shared-texture-linux"),
+            all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+        ))]
+        let _ = ADAPTER_VIDEO_MEMORY.set(device_local_bytes(&adapter));
         let software = matches!(
             adapter.get_info().device_type,
             wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
@@ -1394,11 +1417,18 @@ impl GpuContext {
             Ok((device, queues)) => (device, Some(queues)),
             Err(reason) => {
                 note!("lumit-gpu: Vulkan Video unavailable: {reason}");
-                (pollster::block_on(adapter.request_device(&descriptor, None))
-                    .map_err(|e| GpuError::Device(e.to_string()))?, None)
+                (
+                    pollster::block_on(adapter.request_device(&descriptor, None))
+                        .map_err(|e| GpuError::Device(e.to_string()))?,
+                    None,
+                )
             }
         };
-        #[cfg(all(target_os = "linux", feature = "shared-texture-linux", not(feature = "desktop-vulkan")))]
+        #[cfg(all(
+            target_os = "linux",
+            feature = "shared-texture-linux",
+            not(feature = "desktop-vulkan")
+        ))]
         let (device, queue) = match shared_linux::open_device(&adapter, &descriptor) {
             Ok(dq) => dq,
             Err(why) => shared_linux::plain_device(&adapter, &descriptor, why)?,
@@ -3597,19 +3627,17 @@ mod tests {
 pub mod card;
 mod compiling;
 pub mod composite;
-pub mod device;
-#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-pub mod desktop_vulkan;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub mod desktop_device;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod desktop_vulkan;
+pub mod device;
 pub mod drm;
 pub mod frame_budget;
 pub mod fx;
 pub mod mesh;
 mod pacing;
 pub mod scope;
-#[cfg(all(windows, feature = "shared-texture"))]
-pub mod shared;
 #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
 pub mod shared_linux;
 #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
