@@ -7,8 +7,8 @@
 // the three runners only have to put a bitmap on screen, and the picture and
 // the words are drawn once, here.
 //
-// Lumit's own picture is a card lit by the brand's green and blue, painted
-// here, or by the theme's accent when Appearance asks for it. A `splash.png`
+// Lumit's own picture is a slow, looping card of colour (splash_field.dart),
+// in the brand's green and blue or in the theme's colours. A `splash.png`
 // beside the settings file is used in its place, at the template's size (640
 // by 500, or a multiple). The words always go in the same places, so a
 // home-made picture leaves those parts quiet.
@@ -17,12 +17,16 @@ import 'dart:async';
 import 'dart:io' hide Platform;
 import 'dart:ui' as ui;
 
+import 'package:flutter/painting.dart' show HSLColor;
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../state/workspace.dart';
 import '../theme/brand.dart';
 import '../theme/theme.dart';
+import 'splash_field.dart';
+import 'splash_pro_badge.dart';
+import 'splash_raise.dart';
 import 'wordmark.dart';
 import 'package:lumit_flutter/state/page.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/page_web.dart';
@@ -30,23 +34,34 @@ import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
 /// The template, in logical pixels. The picture fills the canvas, and the card
-/// it is drawn round sits at 110, 110, 480 by 360.
+/// it is drawn round sits 70 in from every edge, at 70, 70, 500 by 360.
 const ui.Size splashCanvas = ui.Size(640, 500);
-const ui.Rect _card = ui.Rect.fromLTWH(110, 110, 480, 360);
-const ui.Offset _wordmarkAt = ui.Offset(144, 356);
+const ui.Rect _card = ui.Rect.fromLTWH(70, 70, 500, 360);
+const ui.Offset _wordmarkAt = ui.Offset(104, 316);
 const double _wordmarkHeight = 46;
-const double _versionRight = 564, _versionBaseline = 144;
-const double _lineLeft = 144, _lineRight = 556, _lineBaseline = 434;
-const double _barTop = 444, _barHeight = 3;
+const double _versionRight = 536, _versionBaseline = 104;
+const double _lineLeft = 104, _lineRight = 536, _lineBaseline = 394;
+const double _barTop = 404, _barHeight = 3;
 const double _textSize = 12;
 
 class BootSplash {
-  BootSplash._(
-      this._scale, this._art, this._wordmark, this._version, ui.Color? accent)
-      : _lightA = accent ?? brandKeyJade,
-        _lightB = accent == null
+  BootSplash._(this._scale, this._art, this._wordmark, this._version,
+      LumitTheme? theme, this._still, this._pro)
+      : _light = theme?.mode == ThemeMode2.light,
+        _ink = theme?.mode == ThemeMode2.light
+            ? brandWordmarkInk
+            : brandWordmarkPaper,
+        _ramp = _rampFor(theme),
+        _lightA = theme == null
+            ? brandKeyJade
+            : theme.mode == ThemeMode2.light
+                ? ui.Color.lerp(theme.accent, brandWordmarkInk, 0.3)!
+                : theme.accent,
+        _lightB = theme == null
             ? brandKeyBlueLight
-            : ui.Color.lerp(accent, brandWordmarkPaper, 0.45)!;
+            : theme.mode == ThemeMode2.light
+                ? theme.accent
+                : ui.Color.lerp(theme.accent, brandWordmarkPaper, 0.45)!;
 
   static const _channel = MethodChannel('lumit/window');
 
@@ -58,6 +73,19 @@ class BootSplash {
   final String _version;
 
   final ui.Color _lightA, _lightB;
+
+  final SplashRamp _ramp;
+  final bool _still;
+
+  final bool _pro;
+
+  final bool _light;
+  final ui.Color _ink;
+
+  final Stopwatch _clock = Stopwatch()..start();
+  Timer? _ticker;
+  Uint8List? _pixels;
+  ui.Image? _field;
 
   String _step = '';
   String _detail = '';
@@ -71,16 +99,24 @@ class BootSplash {
   /// start into the tray, or a platform that can't) and Lumit starts without
   /// one.
   ///
-  /// [accent] lights the card in place of Lumit's own green and blue.
+  /// [theme] colours the card in place of Lumit's own green and blue.
   static Future<BootSplash?> open(
-      {required String version, required String step, ui.Color? accent}) async {
+      {required String version,
+      required String step,
+      LumitTheme? theme,
+      bool still = false,
+      bool pro = false}) async {
     try {
       final scale = await _channel.invokeMethod<double>('splashScale');
       if (scale == null || scale <= 0) return null;
       final splash = BootSplash._(
-          scale, await _picture(), await _lettering(), version, accent)
+          scale, await _picture(), await _lettering(theme?.mode == ThemeMode2.light), version, theme, still, pro)
         .._step = step;
       if (!await splash._draw()) return null;
+      if (!still && splash._art == null) {
+        splash._ticker = Timer.periodic(
+            const Duration(milliseconds: 33), (_) => splash._schedule());
+      }
       return _current = splash;
     } catch (_) {
       return null;
@@ -105,6 +141,9 @@ class BootSplash {
     _current = null;
     splash?._closed = true;
     splash?._waiting?.cancel();
+    splash?._ticker?.cancel();
+    splash?._field?.dispose();
+    splash?._field = null;
     pageReady();
     try {
       await _channel.invokeMethod<void>('splashClose');
@@ -134,6 +173,8 @@ class BootSplash {
     try {
       final width = (splashCanvas.width * _scale).round();
       final height = (splashCanvas.height * _scale).round();
+      if (_art == null) await _drawField();
+      if (_closed) return false;
       final picture = _paint();
       final image = await picture.toImage(width, height);
       picture.dispose();
@@ -157,6 +198,24 @@ class BootSplash {
     }
   }
 
+  Future<void> _drawField() async {
+    final phase = _still
+        ? 0.0
+        : (_clock.elapsedMilliseconds / 1000 / splashLoopSeconds) % 1;
+    final w = _card.width.round(), h = _card.height.round();
+    final pixels = _pixels =
+        splashField(w, h, phase, _ramp, deepBelow: !_light, out: _pixels);
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(pixels, w, h, ui.PixelFormat.rgba8888, done.complete);
+    final next = await done.future;
+    if (_closed) {
+      next.dispose();
+      return;
+    }
+    _field?.dispose();
+    _field = next;
+  }
+
   ui.Picture _paint() {
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder)..scale(_scale);
@@ -173,14 +232,29 @@ class BootSplash {
 
     final wordmark = _wordmark;
     if (wordmark != null) {
-      canvas.save();
-      canvas.translate(_wordmarkAt.dx, _wordmarkAt.dy);
-      canvas.scale(_wordmarkHeight / wordmark.size.height);
-      canvas.drawPicture(wordmark.picture);
-      canvas.restore();
+      final box = ui.Rect.fromLTWH(
+          _wordmarkAt.dx,
+          _wordmarkAt.dy,
+          wordmark.size.width * _wordmarkHeight / wordmark.size.height,
+          _wordmarkHeight);
+      paintRaised(canvas, box, _light, () {
+        canvas.save();
+        canvas.translate(_wordmarkAt.dx, _wordmarkAt.dy);
+        canvas.scale(_wordmarkHeight / wordmark.size.height);
+        canvas.drawPicture(wordmark.picture);
+        canvas.restore();
+      });
+      if (_pro) {
+        paintSplashProBadge(
+            canvas,
+            _wordmarkAt.dx +
+                wordmark.size.width * _wordmarkHeight / wordmark.size.height +
+                12,
+            _wordmarkAt.dy + _wordmarkHeight / 2);
+      }
     }
 
-    final quiet = brandWordmarkPaper.withValues(alpha: 0.62);
+    final quiet = _ink.withValues(alpha: 0.62);
     final version =
         _text(_version, quiet, ui.FontWeight.w400, 200, ui.TextAlign.right);
     canvas.drawParagraph(
@@ -188,14 +262,14 @@ class BootSplash {
         ui.Offset(_versionRight - 200,
             _versionBaseline - version.alphabeticBaseline));
 
-    final step = _text(_step, brandWordmarkPaper, ui.FontWeight.w500,
+    final step = _text(_step, _ink, ui.FontWeight.w500,
         _lineRight - _lineLeft, ui.TextAlign.left);
     final stepWidth = step.longestLine;
     canvas.drawParagraph(
         step, ui.Offset(_lineLeft, _lineBaseline - step.alphabeticBaseline));
     final room = _lineRight - _lineLeft - stepWidth - 24;
     if (_detail.isNotEmpty && room > 0) {
-      final detail = _text(_detail, brandWordmarkPaper.withValues(alpha: 0.6),
+      final detail = _text(_detail, _ink.withValues(alpha: 0.6),
           ui.FontWeight.w400, room, ui.TextAlign.right);
       canvas.drawParagraph(
           detail,
@@ -207,7 +281,7 @@ class BootSplash {
         ui.Rect.fromLTRB(_lineLeft, _barTop, _lineRight, _barTop + _barHeight);
     const round = ui.Radius.circular(_barHeight / 2);
     canvas.drawRRect(ui.RRect.fromRectAndRadius(track, round),
-        ui.Paint()..color = brandWordmarkPaper.withValues(alpha: 0.1));
+        ui.Paint()..color = _ink.withValues(alpha: 0.1));
     if (_fraction > 0) {
       final fill = ui.Rect.fromLTWH(
           track.left, track.top, track.width * _fraction, track.height);
@@ -221,7 +295,6 @@ class BootSplash {
   }
 
   void _paintCard(ui.Canvas canvas) {
-    final dark = LumitTheme.dark();
     final shape =
         ui.RRect.fromRectAndRadius(_card, const ui.Radius.circular(14));
     canvas.drawRRect(
@@ -229,24 +302,33 @@ class BootSplash {
         ui.Paint()
           ..color = brandWordmarkInk.withValues(alpha: 0.55)
           ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 18));
-    canvas.drawRRect(
-        shape,
-        ui.Paint()
-          ..shader = ui.Gradient.linear(_card.topLeft, _card.bottomRight,
-              [dark.surface2, dark.surface0]));
     canvas.save();
     canvas.clipRRect(shape);
-    for (final (centre, radius, colour, alpha) in [
-      (const ui.Offset(150, 130), 380.0, _lightA, 0.30),
-      (const ui.Offset(600, 480), 420.0, _lightB, 0.26),
-    ]) {
-      canvas.drawCircle(
-          centre,
-          radius,
+    final field = _field;
+    if (field != null) {
+      canvas.drawImageRect(
+          field,
+          ui.Rect.fromLTWH(0, 0, field.width.toDouble(), field.height.toDouble()),
+          _card,
+          ui.Paint()..filterQuality = ui.FilterQuality.medium);
+    }
+    if (!_light) {
+      canvas.drawRect(
+          _card,
           ui.Paint()
-            ..shader = ui.Gradient.radial(centre, radius, [
-              colour.withValues(alpha: alpha),
-              colour.withValues(alpha: 0),
+            ..shader = ui.Gradient.linear(
+                _card.bottomCenter.translate(0, -150), _card.bottomCenter, [
+              brandWordmarkInk.withValues(alpha: 0),
+              brandWordmarkInk.withValues(alpha: 0.5),
+            ]));
+      final corner = ui.Offset(_card.right - 30, _card.top + 34);
+      canvas.drawCircle(
+          corner,
+          110,
+          ui.Paint()
+            ..shader = ui.Gradient.radial(corner, 110, [
+              brandWordmarkInk.withValues(alpha: 0.3),
+              brandWordmarkInk.withValues(alpha: 0),
             ]));
     }
     canvas.restore();
@@ -255,7 +337,46 @@ class BootSplash {
         ui.Paint()
           ..style = ui.PaintingStyle.stroke
           ..strokeWidth = 1
-          ..color = brandWordmarkPaper.withValues(alpha: 0.07));
+          ..color = _ink.withValues(alpha: 0.07));
+  }
+
+  static SplashRamp _rampFor(LumitTheme? theme) {
+    int rgb(ui.Color c) => c.toARGB32();
+    ui.Color mix(ui.Color a, ui.Color b, double t) => ui.Color.lerp(a, b, t)!;
+    if (theme == null) {
+      return [
+        rgb(mix(brandWordmarkInk, brandKeyBlue, 0.35)),
+        rgb(brandKeyBlue),
+        rgb(brandKeyJade),
+        rgb(brandKeyBlueLight),
+        rgb(mix(brandKeyBlueLight, brandWordmarkPaper, 0.3)),
+      ];
+    }
+    final accent = theme.accent;
+    final hsl = HSLColor.fromColor(accent);
+    final onward = (hsl.hue + 40) % 360;
+    final partner = hsl
+        .withHue(onward >= 55 && onward <= 110 ? (hsl.hue + 330) % 360 : onward)
+        .withLightness((hsl.lightness + 0.08).clamp(0.45, 0.8))
+        .toColor();
+    const paper = brandWordmarkPaper;
+    if (theme.mode == ThemeMode2.light) {
+      return [
+        rgb(mix(accent, paper, 0.12)),
+        rgb(mix(accent, paper, 0.42)),
+        rgb(mix(partner, paper, 0.62)),
+        rgb(mix(accent, paper, 0.82)),
+        rgb(mix(paper, partner, 0.1)),
+      ];
+    }
+    final ground = theme.surface0;
+    return [
+      rgb(mix(ground, accent, 0.30)),
+      rgb(mix(ground, accent, 0.75)),
+      rgb(accent),
+      rgb(partner),
+      rgb(mix(partner, paper, 0.3)),
+    ];
   }
 
   static ui.Paragraph _text(String text, ui.Color colour, ui.FontWeight weight,
@@ -295,11 +416,13 @@ class BootSplash {
     return (await codec.getNextFrame()).image;
   }
 
-  static Future<PictureInfo?> _lettering() async {
+  static Future<PictureInfo?> _lettering(bool onLight) async {
     try {
       return await vg.loadPicture(
-          const SvgAssetLoader(lumitWordmarkAsset,
-              theme: SvgTheme(currentColor: brandWordmarkPaper)),
+          SvgAssetLoader(lumitWordmarkAsset,
+              theme: SvgTheme(
+                  currentColor:
+                      onLight ? brandWordmarkInk : brandWordmarkPaper)),
           null);
     } catch (_) {
       return null;
