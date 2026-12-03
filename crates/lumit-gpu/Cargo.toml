@@ -67,6 +67,8 @@ naga = { version = "24", features = ["wgsl-in"] }
 # `cfg(target_os = "macos")`-gated, so enabling the feature off macOS is inert.
 web-time = "1"
 [features]
+# Select Vulkan for the native desktop compositor in a separate build.
+desktop-vulkan = []
 # The shared test device and engines (src/test_support.rs), for downstream
 # crates' tests. Test-only by construction: no shipped path enables it.
 test-fixtures = []

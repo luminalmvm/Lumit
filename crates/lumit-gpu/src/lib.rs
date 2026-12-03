@@ -583,7 +583,7 @@ fn engine_instance() -> wgpu::Instance {
     // stay tunable — but `backends` is set explicitly *after* it, so the pin
     // wins and `WGPU_BACKEND` cannot move it. That is intended: an
     // environment variable must not be able to break the Viewer.
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "desktop-vulkan")))]
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
         backends: wgpu::Backends::DX12,
         ..wgpu::InstanceDescriptor::from_env_or_default()
@@ -592,7 +592,7 @@ fn engine_instance() -> wgpu::Instance {
     // enumeration makes PowerPreference::HighPerformance pick unreliably (commonly
     // picking the AMD iGPU driving the display), which can cause VRAM exhaustion
     // during command submission. Pinning Vulkan prevents that.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", all(windows, feature = "desktop-vulkan")))]
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::from_env_or_default()
