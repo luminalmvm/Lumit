@@ -163,7 +163,8 @@ key. The line under the link says who it works for.
 ### Sharing in one click
 
 With [Lumit Pro](/use/profiles/#lumit-pro), guests join from anywhere with no setup, and
-Lumit's servers pass the edits between everyone. The host needs Pro, and guests do not.
+Lumit's servers pass the edits between everyone, encrypted with the invite's key, which they
+are never given. The host needs Pro, and guests do not.
 **One-click sharing** on **Share this project** turns it on and off. It is on by default,
 and is used when **Relay** is empty. Without Lumit Pro, **One-click sharing** and **Keep
 online** show a Pro badge in place of the tick, and a press on it opens the Lumit Pro window.
@@ -175,10 +176,10 @@ the other. Both connect out to it. What passes through is encrypted with the inv
 which the relay is never given. The relay's owner can see the addresses that connected and
 how much was sent.
 
-Lumit uses a relay only when its address is in **Relay**, under **Advanced**. A relay is
-free to run. It is the `lumit-relay` program from Lumit's source, run on a server its
-owner controls: `cargo run --release -p lumit-relay`, with a port number after it to listen on a port other
-than 47857. A second number is a speed in kilobytes a second that each connection is held
+A relay is used only when its address is in **Relay**, under **Advanced**. It does not need
+Lumit Pro. It is the `lumit-relay` program from Lumit's source, run on a server its owner
+controls: `cargo run --release -p lumit-relay`, with a port number after it to listen on a
+port other than 47857. A second number is a speed in kilobytes a second that each connection is held
 to after its first 16 MB, which lets edits through and slows footage. A guest is sent
 through the relay only when no address of the host answers.
 
