@@ -1,6 +1,8 @@
 ---
 import { Image, getImage } from "astro:assets";
 import SectionHead from "../SectionHead.astro";
+import Theatre from "../pro/Theatre.astro";
+import { opticalType } from "../../scripts/optical";
 import { releasesNewestFirst } from "../../scripts/releases";
 
 // Every picture on this page is a real capture of the application, kept in
@@ -16,6 +18,9 @@ import lanesShot from "../../assets/shots/lanes.png";
 import lanesClip from "../../assets/clips/lanes.mp4";
 import effectsShot from "../../assets/shots/effects.png";
 import effectsClip from "../../assets/clips/effects.mp4";
+// Multi-edit's proof: a shared project, with the others' pointers in it.
+import sharedShot from "../../assets/shots/story-shared.png";
+import sharedClip from "../../assets/clips/story-shared.mp4";
 
 // Each picture again at the size it was captured, for the enlarged view a
 // click opens. At the page's own width the interface in them is too small to
@@ -26,6 +31,8 @@ const fullSize = async (src: ImageMetadata) => ({
   h: src.height,
 });
 const heroFull = await fullSize(heroShot);
+const sharedFull = await fullSize(sharedShot);
+const together = "Work together in real time seamlessly.";
 
 // The two cards under the wide one.
 const shots = [
@@ -42,7 +49,7 @@ const shots = [
     src: effectsShot,
     clip: effectsClip,
     full: await fullSize(effectsShot),
-    alt: "Effect controls beside the Viewer: a Custom shader's own Wedges, Turn, Zoom and Slice rows, and the kaleidoscope they fold the picture into",
+    alt: "Effect controls beside the Viewer: Type fill's Rows, Row gap and Row stagger for Flood the Grid, and the grid of type they lay out",
     h: "Dynamic effects.",
     p: "Effects can be driven by expressions, altered in the node graph, or simply in the effect controls. You decide.",
     c: "var(--label-azure)",
@@ -53,8 +60,8 @@ const shots = [
 const [latest] = await releasesNewestFirst();
 ---
 
-<section id="features" class="wrap flex flex-col gap-12 pt-24 pb-20 sm:pt-[120px] sm:pb-28">
-  <SectionHead kicker="Welcome to Lumit" title="Composite the way you know." no="01 / 07">
+<section id="features" class="wrap flex flex-col gap-12 pt-16 pb-20 sm:pt-20 sm:pb-28">
+  <SectionHead kicker="Welcome to Lumit" title="Built for Responsive Compositing." no="01 / 08">
     {
       latest && (
         <a class="release" href={`/releases/${latest.id}`}>
@@ -65,19 +72,19 @@ const [latest] = await releasesNewestFirst();
     }
   </SectionHead>
 
-  {/* The one wide slot under the heading: the application on a real edit, with
-      the hero's light coming up behind it, and the edit playing. */}
-  <div class="relative" data-reveal style="--i:1;--blur:4px">
-    <div class="spill" aria-hidden="true"></div>
-    <figure class="shot relative m-0 overflow-hidden rounded-card border border-line-2 bg-ink-2">
+  {/* The application on a real edit, with the hero's light coming up behind
+      it, and the edit playing. The two cards stand under it, and beside it
+      on a wide window, where the light is behind all three. */}
+  <div class="set">
+    <figure class="wide shot relative m-0 overflow-hidden rounded-card border border-line-2 bg-ink-2" data-reveal style="--i:1;--blur:4px">
       <figcaption class="shot-bar"><span>Lumit, mid-edit</span></figcaption>
       <button type="button" class="zoom relative" data-zoom={heroFull.url} data-w={heroFull.w} data-h={heroFull.h} aria-label="Enlarge this screenshot">
         <Image
           class="block w-full"
           src={heroShot}
-          alt="Lumit mid-edit: the Viewer showing a burst of light over a night sky, effect controls at the left, effects and presets at the right, and a timeline of layers and keyframes below"
+          alt="Lumit mid-edit on Booleans: the Viewer showing orange and black shapes cut and rounded by two Clone deformers, their controls in Effect controls at the left, effects and presets at the right, and the layer's keyframes below"
           widths={[720, 1200, 1800]}
-          sizes="(min-width: 1360px) 1200px, 100vw"
+          sizes="(min-width: 1600px) 62vw, 100vw"
           loading="eager"
           fetchpriority="high"
           quality={90}
@@ -85,9 +92,6 @@ const [latest] = await releasesNewestFirst();
         <video class="clip" data-clip src={heroClip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
       </button>
     </figure>
-  </div>
-
-  <div class="grid gap-5 md:grid-cols-2">
     {
       shots.map((s, i) => (
         <figure class="lit shot m-0 flex flex-col rounded-card border border-line bg-ink-2" data-reveal style={`--i:${i};--c:${s.c}`}>
@@ -97,7 +101,7 @@ const [latest] = await releasesNewestFirst();
               src={s.src}
               alt={s.alt}
               widths={[720, 1200, 1800]}
-              sizes="(min-width: 1360px) 590px, (min-width: 768px) 46vw, 100vw"
+              sizes="(min-width: 1600px) 32vw, (min-width: 768px) 46vw, 100vw"
               loading="lazy"
               quality={90}
             />
@@ -112,11 +116,46 @@ const [latest] = await releasesNewestFirst();
     }
   </div>
 
-  {/* What is in the pictures can be had: the projects page hands them out. */}
-  <p class="made" data-reveal>
-    <span>The projects in these pictures were made in Lumit, and you can open them yourself.</span>
-    <a class="go" href="/projects">Get the projects</a>
-  </p>
+  {/* The second act: the same work, with other people in it. A plain rule and
+      a small heading, so it reads as a step on and not as a section of its
+      own. The drawing carries the idea and the screenshot proves it. */}
+  <div id="together" class="duo scroll-mt-20">
+    <header class="duo-head flex flex-col gap-4" data-reveal>
+      <p class="tag">Multi-edit</p>
+      <h3 class:list={["m-0 text-[clamp(24px,2.6vw,34px)] leading-[1.1] text-fg", opticalType(together)]}>{together}</h3>
+      <p class="lede">Invite colleagues or friends to work on your project at the same time.</p>
+    </header>
+
+    {/* Multi-edit, drawn and moving: three people in one project. */}
+    <div class="drawn" data-rise style="--i:1">
+      <p class="sr-only">
+        Three people in the project Luma Key, each with a pointer in their own colour on the
+        Timeline. One drags a clip along while another sets a keyframe.
+      </p>
+      <Theatre />
+    </div>
+
+    <figure class="duo-shot lit shot m-0 flex flex-col rounded-card border border-line bg-ink-2" style="--c:var(--label-amber);--i:1" data-reveal>
+      <button type="button" class="zoom relative bg-ink" data-zoom={sharedFull.url} data-w={sharedFull.w} data-h={sharedFull.h} aria-label="Enlarge this screenshot">
+        <Image
+          class="block w-full"
+          src={sharedShot}
+          alt="A multi-edit project: two other people's pointers named in the Viewer, and their playheads in their own colours on the Timeline"
+          widths={[720, 1000, 1400]}
+          sizes="(min-width: 1600px) 30vw, (min-width: 1024px) 38vw, (min-width: 768px) 46vw, 100vw"
+          loading="lazy"
+          quality={90}
+        />
+        <video class="clip" data-clip src={sharedClip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
+      </button>
+    </figure>
+
+    {/* Multi-edit is free on your own network. Pro is what takes it anywhere. */}
+    <p class="duo-pro m-0 flex flex-col items-start gap-3 text-[15px] leading-[1.45] text-fg-3" data-reveal style="--i:2">
+      <span>Use Pro to set this up in one click, from anywhere. Or set up yourself on your own network for free.</span>
+      <a class="go" href="/pro">See Lumit Pro</a>
+    </p>
+  </div>
 </section>
 
 <style>
@@ -138,6 +177,17 @@ const [latest] = await releasesNewestFirst();
   }
   .release::after {
     content: "\2192";
+  }
+  /* Tall enough to hit with a finger. */
+  @media (pointer: coarse) {
+    .release {
+      position: relative;
+    }
+    .release::before {
+      content: "";
+      position: absolute;
+      inset: -6px 0;
+    }
   }
   @media (prefers-reduced-motion: no-preference) {
     .release::after {
@@ -163,29 +213,117 @@ const [latest] = await releasesNewestFirst();
     line-height: 1;
   }
 
-  .made {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px 32px;
-    margin: -16px 0 0;
-    color: var(--color-fg-3);
-    font-size: 15px;
-    line-height: 1.45;
+
+  /* The wide picture has the first row, and the cards the row under it. */
+  .set {
+    display: grid;
+    gap: 20px;
+  }
+  .wide {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .wide {
+    margin-bottom: 28px;
+  }
+  @media (min-width: 768px) {
+    .set {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  /* Wide enough to set the cards beside the picture, one over the other. The
+     picture's column is the width that makes it as tall as the two of them,
+     and a little more so a caption can run to another line. */
+  @media (min-width: 1600px) {
+    .set {
+      grid-template-columns: calc((100% - 20px) * 0.5535 + 235px) minmax(0, 1fr);
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+    }
+    .wide {
+      grid-area: 1 / 1 / -1 / 2;
+      align-self: start;
+      margin-bottom: 0;
+    }
+    .set > :nth-child(3) {
+      grid-area: 1 / 2;
+    }
+    .set > :nth-child(4) {
+      grid-area: 2 / 2;
+    }
   }
 
-  /* The hero's three colours again, out of focus behind the wide picture, so
-     the picture looks lit from behind and not set on a flat page. */
-  .spill {
-    position: absolute;
-    inset: -6% -3% -4%;
-    background:
-      radial-gradient(45% 60% at 18% 30%, rgb(56 81 156 / 0.6), transparent 70%),
-      radial-gradient(40% 55% at 84% 25%, rgb(45 123 137 / 0.55), transparent 70%),
-      radial-gradient(50% 55% at 55% 95%, rgb(68 154 120 / 0.45), transparent 70%);
-    filter: blur(50px);
-    opacity: 0.55;
-    pointer-events: none;
+  /* Multi-edit. One column on a phone, in the order it is told: the words,
+     the drawing, the screenshot, and how to set it up. */
+  .duo {
+    display: grid;
+    grid-template-areas: "head" "draw" "shot" "pro";
+    gap: 32px 20px;
+    margin-top: 24px;
+    padding-top: 28px;
+    border-top: 1px solid var(--color-line);
+  }
+  .duo-head {
+    grid-area: head;
+  }
+  .duo-shot {
+    grid-area: shot;
+  }
+  .duo-pro {
+    grid-area: pro;
+  }
+  /* The drawing has things standing off its edges (the card behind it, the
+     notes, the phone), so it is given room either side. Zoom scales its fixed
+     sizes as one, where its column has the room for it. */
+  .drawn {
+    grid-area: draw;
+    align-self: center;
+    padding: 8px 6% 0 9%;
+  }
+  /* A tablet has the drawing across it, and the screenshot beside the line
+     that says how to set it up. */
+  @media (min-width: 768px) {
+    .duo {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas: "head head" "draw draw" "shot pro";
+    }
+    .duo-pro {
+      align-self: end;
+      padding: 0 0 8px 20px;
+    }
+  }
+  /* From here the words, the screenshot and the line are one column, and the
+     drawing has the rest to itself. */
+  @media (min-width: 1024px) {
+    .duo {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      grid-template-areas: "head draw" "shot draw" "pro draw";
+      margin-top: 40px;
+      padding-top: 36px;
+    }
+    .duo-pro {
+      padding: 0;
+    }
+    .drawn {
+      padding-block: 0;
+    }
+  }
+  /* The picture above is at the left with its cards at the right. Here it is
+     the other way about, on the same two widths. */
+  @media (min-width: 1600px) {
+    .duo {
+      grid-template-columns: minmax(0, 1fr) calc((100% - 20px) * 0.5535 + 235px);
+    }
+    .drawn :global(.theatre) {
+      zoom: 1.25;
+    }
+  }
+  @media (min-width: 1900px) {
+    .drawn :global(.theatre) {
+      zoom: 1.45;
+    }
+  }
+  @media (min-width: 2200px) {
+    .drawn :global(.theatre) {
+      zoom: 1.6;
+    }
   }
 </style>
