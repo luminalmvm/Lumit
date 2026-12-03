@@ -23,6 +23,8 @@ extern "C" {
         input: *mut ffi::AVFrame,
         output: *mut ffi::AVFrame,
         matrix: *const i32,
+        width: i32,
+        height: i32,
         error: *mut c_char,
         capacity: usize,
     ) -> i32;
@@ -119,7 +121,17 @@ pub struct VulkanColour(Option<NonNull<c_void>>);
 unsafe impl Send for VulkanColour {}
 
 impl VulkanColour {
-    pub fn rgba(&mut self, mut input: AVFrame) -> Result<AVFrame, MediaError> {
+    pub fn rgba(&mut self, input: AVFrame) -> Result<AVFrame, MediaError> {
+        self.rgba_sized(input, None)
+    }
+
+    /// Convert and area-filter the visible picture directly into the preview
+    /// image. The output follows the same sizing rules as the software reader.
+    pub fn rgba_sized(
+        &mut self,
+        mut input: AVFrame,
+        target_width: Option<u32>,
+    ) -> Result<AVFrame, MediaError> {
         if input.format != ffi::AV_PIX_FMT_VULKAN
             || input.hw_frames_ctx.is_null()
             || input.data[0].is_null()
@@ -130,6 +142,11 @@ impl VulkanColour {
         }
         let mut error = [0; 256];
         let mut output = AVFrame::new();
+        let (width, height) = target_width
+            .filter(|w| *w < input.width as u32)
+            .map_or((input.width, input.height), |w| {
+                crate::decode::scaled_size(input.width, input.height, Some(w), None)
+            });
         // SAFETY: the hardware frame owns the pool and device for this call.
         // The native converter takes independent references to all objects
         // used by pending submissions, and leaves output owned by Rust.
@@ -171,6 +188,8 @@ impl VulkanColour {
                 input.as_mut_ptr(),
                 output.as_mut_ptr(),
                 matrix.as_ptr(),
+                width,
+                height,
                 error.as_mut_ptr(),
                 error.len(),
             ) != 0

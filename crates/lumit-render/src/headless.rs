@@ -8270,6 +8270,23 @@ pub(crate) mod tests {
                 "both Cut tracks must use their resident video input"
             );
             assert!(gpu.chunks_exact(4).any(|p| p[0] > 50 && p[3] == 255));
+            let half = crate::plan::Quality {
+                divisor: 2,
+                ..quality
+            };
+            renderer.render_preview(&doc, id, frame, half, 1.0).unwrap();
+            let reduced = renderer
+                .retained
+                .as_ref()
+                .unwrap()
+                .resident
+                .as_ref()
+                .unwrap();
+            assert_eq!(reduced.len(), 2);
+            for pic in reduced.values() {
+                assert_eq!(pic.texture.width(), w / 2);
+                assert_eq!(pic.natural, (w as f32, h as f32));
+            }
             renderer.clear_decoded();
             renderer.video_sources = crate::vulkan_sources::VideoSources::unavailable();
             let (cpu, _, _) = renderer

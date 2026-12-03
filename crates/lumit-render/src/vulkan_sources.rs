@@ -67,7 +67,7 @@ impl VideoSources {
         };
         let picture = stream.decoder.as_mut().and_then(|decoder| {
             let frame = decoder.frame(job.source_frame).ok()?;
-            let rgba = self.colour.rgba(frame).ok()?;
+            let rgba = self.colour.rgba_sized(frame, job.target_width).ok()?;
             sampled_texture(ctx, rgba).ok()
         });
         if picture.is_none() {
@@ -98,7 +98,6 @@ pub(crate) fn eligible(comp: &Composition, t: f64, jobs: &[CompJob]) -> bool {
                 || !job.flow_neighbours.is_empty()
                 || !job.shutter.is_empty()
                 || !job.temporal.is_empty()
-                || job.target_width.is_some_and(|w| w < job.natural_w)
         })
     {
         return false;

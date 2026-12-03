@@ -6,6 +6,13 @@ and presentation. The shell uses the normal Flutter platform runner for input,
 plugins and window management. It presents to a Win32 surface or a GTK child
 surface on X11 or Wayland. The standard Windows package is the D3D12 reference.
 
+The Cut preview keeps up to four plain footage layers on the GPU. At reduced
+preview sizes the conversion shader filters the source pixels into the requested
+image size, preserving the layer's original dimensions for timeline transforms.
+CPU pixel consumers such as strip analysis and temporal effects can use the
+same Vulkan decoder and download the pixels they need. A driver or codec
+without Vulkan Video support uses software decoding and the Vulkan renderer.
+
 ## Build a separate package
 
 1. Prepare a Flutter source checkout at

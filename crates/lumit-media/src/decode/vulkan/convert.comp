@@ -15,11 +15,11 @@ layout(push_constant) uniform Matrix {
     int gv;
     int bu;
     int maximum;
+    ivec2 sourceSize;
+    ivec2 targetSize;
 } m;
 
-void main() {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(p, imageSize(destination)))) return;
+vec3 rgbAt(ivec2 p) {
     int y = int(texelFetch(luma, p, 0).r);
     ivec2 uv = ivec2(texelFetch(chroma, p / 2, 0).rg);
     // P010 holds its ten bits high in a 16-bit word. The CPU matrix uses
@@ -32,5 +32,30 @@ void main() {
     int base = y * m.ky + m.oy;
     ivec3 rgb = ivec3(base + m.rv * uv.y, base + m.gu * uv.x + m.gv * uv.y,
                       base + m.bu * uv.x) >> 16;
-    imageStore(destination, p, vec4(vec3(clamp(rgb, 0, 255)) / 255.0, 1));
+    return vec3(clamp(rgb, 0, 255));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, m.targetSize))) return;
+    if (all(equal(m.targetSize, m.sourceSize))) {
+        imageStore(destination, p, vec4(rgbAt(p) / 255.0, 1));
+        return;
+    }
+    // Measure coverage in integer units of 1/targetSize to keep the last
+    // row and column exact even when the preview ratio is fractional.
+    ivec2 lo = p * m.sourceSize;
+    ivec2 hi = lo + m.sourceSize;
+    ivec2 first = lo / m.targetSize;
+    ivec2 last = (hi - 1) / m.targetSize;
+    vec3 sum = vec3(0);
+    for (int y = first.y; y <= last.y; ++y) {
+        int dy = min(hi.y, (y + 1) * m.targetSize.y) - max(lo.y, y * m.targetSize.y);
+        for (int x = first.x; x <= last.x; ++x) {
+            int dx = min(hi.x, (x + 1) * m.targetSize.x) - max(lo.x, x * m.targetSize.x);
+            sum += rgbAt(ivec2(x, y)) * (float(dx) * float(dy));
+        }
+    }
+    float area = float(m.sourceSize.x) * float(m.sourceSize.y);
+    imageStore(destination, p, vec4(sum / (area * 255.0), 1));
 }

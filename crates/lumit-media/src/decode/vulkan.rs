@@ -90,7 +90,6 @@ mod tests {
         }
         #[cfg(feature = "desktop-vulkan")]
         {
-            drop(colour);
             for (n, frame) in converted {
                 assert_eq!(frame.format, ffi::AV_PIX_FMT_VULKAN);
                 assert_eq!(frame.pts, index.pts_of_frame(n).unwrap());
@@ -106,6 +105,46 @@ mod tests {
                     .max();
                 assert_eq!(worst, Some(0), "RGBA differs for frame {n}");
                 eprintln!("frame {n}: exact GPU RGBA match");
+            }
+            // Use a fractional ratio and include the last row/column. FFmpeg
+            // may allocate a larger coded image than the visible picture.
+            let n = count / 2;
+            let reference = software.frame_rgba(n, None).unwrap();
+            let target = reference.width / 3 + 1;
+            let reduced = colour
+                .rgba_sized(gpu.frame(n).unwrap(), Some(target))
+                .unwrap();
+            let (w, h) = (reduced.width as u32, reduced.height as u32);
+            assert_eq!(w, target);
+            assert_eq!(h, (reference.height * w / reference.width).max(2) & !1);
+            let mut download = AVFrame::new();
+            download.hwframe_transfer_data(&reduced).unwrap();
+            let actual = super::super::hw::flat(&download).unwrap();
+            for y in [0, h / 2, h - 1] {
+                for x in [0, w / 2, w - 1] {
+                    let left = x * reference.width;
+                    let top = y * reference.height;
+                    let right = left + reference.width;
+                    let bottom = top + reference.height;
+                    let mut sum = [0u64; 4];
+                    for j in top / h..bottom.div_ceil(h) {
+                        for i in left / w..right.div_ceil(w) {
+                            let dx = right.min((i + 1) * w) - left.max(i * w);
+                            let dy = bottom.min((j + 1) * h) - top.max(j * h);
+                            let offset = ((j * reference.width + i) * 4) as usize;
+                            for (c, total) in sum.iter_mut().enumerate() {
+                                *total += u64::from(reference.rgba[offset + c])
+                                    * u64::from(dx)
+                                    * u64::from(dy);
+                            }
+                        }
+                    }
+                    let area = u64::from(reference.width) * u64::from(reference.height);
+                    for (c, total) in sum.into_iter().enumerate() {
+                        let expected = ((total + area / 2) / area) as u8;
+                        assert!(actual[((y * w + x) * 4) as usize + c].abs_diff(expected) <= 1);
+                    }
+                }
             }
         }
         drop((gpu, device));

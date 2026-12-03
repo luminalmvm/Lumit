@@ -86,7 +86,7 @@ class Converter {
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &set_layout_),
           "create descriptor layout");
     VkPushConstantRange matrix{VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                               8 * sizeof(int32_t)};
+                               12 * sizeof(int32_t)};
     VkPipelineLayoutCreateInfo pipeline_layout{
         VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pipeline_layout.setLayoutCount = 1;
@@ -168,7 +168,8 @@ class Converter {
     av_buffer_unref(&device_ref_);
   }
 
-  void Convert(AVFrame* input, AVFrame* output, const int32_t* matrix) {
+  void Convert(AVFrame* input, AVFrame* output, const int32_t* matrix,
+               int width, int height) {
     auto* source = pool(input);
     if (source->device_ctx != ff_device_ ||
         (source->sw_format != AV_PIX_FMT_NV12 &&
@@ -178,7 +179,7 @@ class Converter {
     if (input->crop_left || input->crop_top || input->crop_right ||
         input->crop_bottom)
       throw std::runtime_error("Vulkan input needs cropping");
-    AllocateOutput(input->width, input->height, output);
+    AllocateOutput(width, height, output);
     if (av_frame_copy_props(output, input) < 0) throw std::bad_alloc();
     output->color_range = AVCOL_RANGE_JPEG;
     output->colorspace = AVCOL_SPC_RGB;
@@ -263,8 +264,10 @@ class Converter {
                             layout_, 0, 1, &slot.set, 0, nullptr);
     vkCmdPushConstants(slot.command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                        8 * sizeof(int32_t), matrix);
-    vkCmdDispatch(slot.command, (input->width + 15) / 16,
-                  (input->height + 15) / 16, 1);
+    const int32_t extents[] = {input->width, input->height, width, height};
+    vkCmdPushConstants(slot.command, layout_, VK_SHADER_STAGE_COMPUTE_BIT,
+                       8 * sizeof(int32_t), sizeof(extents), extents);
+    vkCmdDispatch(slot.command, (width + 15) / 16, (height + 15) / 16, 1);
     // A reference picture may go straight back into the decoder's DPB.
     // Restore its layout and release the output writes before signaling.
     for (unsigned i = 0; i < count; ++i) {
@@ -398,9 +401,10 @@ extern "C" void* lumit_vk_colour_create(AVBufferRef* device, char* error,
 }
 extern "C" int lumit_vk_colour_frame(void* converter, AVFrame* input,
                                      AVFrame* output, const int32_t* matrix,
+                                     int width, int height,
                                      char* error, size_t capacity) {
   try {
-    static_cast<Converter*>(converter)->Convert(input, output, matrix);
+    static_cast<Converter*>(converter)->Convert(input, output, matrix, width, height);
     return 0;
   } catch (const std::exception& e) {
     std::snprintf(error, capacity, "%s", e.what());
