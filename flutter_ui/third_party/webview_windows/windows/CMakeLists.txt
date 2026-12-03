@@ -38,42 +38,8 @@ add_custom_command(
   DEPENDS ${NUGET}
 )
 
-add_library(${PLUGIN_NAME} SHARED
-  "webview_windows_plugin.cc"
-  "webview_platform.cc"
-  "webview.cc"
-  "webview_host.cc"
-  "webview_bridge.cc"
-  "texture_bridge.cc"
-  "graphics_context.cc"
-  "util/direct3d11.interop.cc"
-  "util/rohelper.cc"
-  "util/string_converter.cc"
-)
-
-if(MSVC)
-    target_compile_options(${PLUGIN_NAME} PRIVATE "/await")
-endif()
-
-if(NOT FLUTTER_WEBVIEW_WINDOWS_USE_TEXTURE_FALLBACK)
-  message(STATUS "Building with D3D texture support.")
-  target_compile_definitions("${PLUGIN_NAME}" PRIVATE
-    HAVE_FLUTTER_D3D_TEXTURE
-  )
-  target_sources("${PLUGIN_NAME}" PRIVATE
-    "texture_bridge_gpu.cc"
-  )
-else()
-  message(STATUS "Building with fallback PixelBuffer texture.")
-  target_sources("${PLUGIN_NAME}" PRIVATE
-    "texture_bridge_fallback.cc"
-    "util/cpuid/cpuinfo.cc"
-  )
-  # Enable AVX2 for pixel buffer conversions
-  if(MSVC)
-    target_compile_options(${PLUGIN_NAME} PRIVATE "/arch:AVX2" "/await")
-  endif()
-endif()
+add_library(${PLUGIN_NAME} SHARED webview_windows_plugin.cc webview.cc util/string_converter.cc)
+add_dependencies(${PLUGIN_NAME} ${PROJECT_NAME}_DEPENDENCIES_DOWNLOAD)
 
 apply_standard_settings(${PLUGIN_NAME})
 target_compile_features(${PLUGIN_NAME} PUBLIC cxx_std_20) # For std::format support

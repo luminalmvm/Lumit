@@ -1,11 +1,7 @@
 // Whatever draws an extension's page.
 //
-// The page is shown by the system's web view, and that is a different thing
-// on each platform. On Windows it is WebView2, drawn into a texture. On
-// macOS it is a WKWebView, which Flutter can place among its own widgets.
-// On Linux it is a WebKitGTK view, which Flutter cannot: the runner lays it
-// over the window where this widget is, and this widget tells it where that
-// is.
+// Flutter places WKWebView on macOS. On Windows and Linux this widget
+// positions and clips a native browser child to the panel bounds.
 //
 // All three serve the extension's folder under a name of its own, give the
 // page `window.lumit` before its own script runs, hold it to its own files
@@ -14,7 +10,6 @@
 // [ExtensionPageLink], which the panel holds the other end of.
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:typed_data' show Float64List;
 import 'dart:ui' as ui;
@@ -25,7 +20,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/extensions.dart';
-import 'package:webview_windows/webview_windows.dart';
 
 import '../l10n/strings.dart';
 import '../state/extension_host.dart';
@@ -66,9 +60,8 @@ class ExtensionPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (Platform.isWindows) return _WebView2Page(extension, link);
     if (Platform.isMacOS) return _AppKitPage(extension, link);
-    return _GtkPage(extension, link);
+    return _DesktopPage(extension, link);
   }
 }
 
@@ -93,99 +86,6 @@ String _newKey() {
     for (var i = 0; i < 16; i++)
       random.nextInt(256).toRadixString(16).padLeft(2, '0'),
   ].join();
-}
-
-/// The one web view environment every extension's page shares, made the
-/// first time a panel needs it. Each page still keeps its own storage: they
-/// are served under different names.
-Future<void>? _environment;
-
-Future<void> _ensureEnvironment() => _environment ??= () async {
-      final port = _devtoolsPort;
-      try {
-        await WebviewController.initializeEnvironment(
-            userDataPath: extensionDataDir(id: 'webview'),
-            // WebView2 listens on 127.0.0.1 alone.
-            additionalArguments:
-                port == null ? null : '--remote-debugging-port=$port');
-      } on PlatformException {
-        // Made already, by a panel before a hot restart.
-      }
-    }();
-
-class _WebView2Page extends StatefulWidget {
-  final BridgeExtension extension;
-  final ExtensionPageLink link;
-
-  const _WebView2Page(this.extension, this.link);
-
-  @override
-  State<_WebView2Page> createState() => _WebView2PageState();
-}
-
-class _WebView2PageState extends State<_WebView2Page> {
-  final WebviewController _view = WebviewController();
-  final List<StreamSubscription<Object?>> _listening = [];
-  bool _up = false;
-
-  /// Whether [_view] was asked to initialise. One closed before then has
-  /// nothing to dispose of.
-  bool _started = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_open());
-  }
-
-  Future<void> _open() async {
-    final extension = widget.extension;
-    final link = widget.link;
-    final origin = extensionOrigin(extension.id);
-    try {
-      if (await WebviewController.getWebViewVersion() == null) {
-        return link.onFailed(l10n.extensionNoRuntime);
-      }
-      await _ensureEnvironment();
-      if (!mounted) return;
-      _started = true;
-      await _view.initialize();
-      if (!mounted) return;
-      // No window of its own, and nothing beyond its own files and the
-      // sites its manifest named. Its files are its own: a page from
-      // anywhere else cannot load them.
-      await _view.setPopupWindowPolicy(WebviewPopupWindowPolicy.deny);
-      await _view.limitRequests(origin.substring(8), extension.folder,
-          extension.hosts, extensionPolicy(extension.hosts));
-      await _view.addScriptToExecuteOnDocumentCreated(
-          extensionBootstrap(origin: origin, key: ''));
-      _listening.add(_view.url.listen(link.onUrl));
-      _listening.add(_view.webMessage.listen(link.onMessage, onError: (_) {}));
-      link.post =
-          (message) => unawaited(_view.postWebMessage(jsonEncode(message)));
-      link.load = (url) => unawaited(_view.loadUrl(url));
-      await _view.loadUrl('$origin/${extension.entry}');
-      if (!mounted) return;
-      setState(() => _up = true);
-      link.onReady();
-    } catch (_) {
-      link.onFailed(l10n.extensionFailedHint);
-    }
-  }
-
-  @override
-  void dispose() {
-    for (final subscription in _listening) {
-      subscription.cancel();
-    }
-    if (_started) _view.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => _up
-      ? Webview(_view)
-      : ColoredBox(color: ThemeScope.of(context).theme.surface1);
 }
 
 class _AppKitPage extends StatefulWidget {
@@ -219,8 +119,7 @@ class _AppKitPageState extends State<_AppKitPage> {
   Future<void> _ask(String method, [Object? argument]) async {
     try {
       await _channel?.invokeMethod<void>(method, argument);
-    } catch (_) {
-    }
+    } catch (_) {}
   }
 
   void _created(int view) {
@@ -267,14 +166,14 @@ class _AppKitPageState extends State<_AppKitPage> {
       );
 }
 
-class _GtkPage extends StatefulWidget {
+class _DesktopPage extends StatefulWidget {
   final BridgeExtension extension;
   final ExtensionPageLink link;
 
-  const _GtkPage(this.extension, this.link);
+  const _DesktopPage(this.extension, this.link);
 
   @override
-  State<_GtkPage> createState() => _GtkPageState();
+  State<_DesktopPage> createState() => _DesktopPageState();
 }
 
 /// Flutter on Linux cannot hold another toolkit's view among its widgets, so
@@ -284,9 +183,9 @@ class _GtkPage extends StatefulWidget {
 /// of the view, and the page keeps running around it. Under a dialogue's
 /// wash, which the view cannot be seen through, a picture of the page stands
 /// in, taken again while it lasts.
-class _GtkPageState extends State<_GtkPage> {
+class _DesktopPageState extends State<_DesktopPage> {
   static const MethodChannel _channel = MethodChannel('lumit/extension_views');
-  static final Map<int, _GtkPageState> _pages = {};
+  static final Map<int, _DesktopPageState> _pages = {};
   static int _next = 1;
   static bool _hooked = false;
 
@@ -341,6 +240,7 @@ class _GtkPageState extends State<_GtkPage> {
 
   Rect _sentRect = Rect.zero;
   double _sentScale = 1;
+  double _sentPixelRatio = 1;
   bool _sentShown = false;
   List<double> _sentCuts = const [];
   bool _sentInput = true;
@@ -373,12 +273,18 @@ class _GtkPageState extends State<_GtkPage> {
         'id': extension.id,
         'folder': extension.folder,
         'data': extensionDataDir(id: 'webview'),
+        if (Platform.isWindows) ...{
+          'origin': _origin,
+          'hosts': extension.hosts,
+          'port': _devtoolsPort,
+        },
         'bootstrap': extensionBootstrap(origin: _origin, key: _key),
         'rules': extensionRules(_origin, extension.hosts),
         'policy': extensionPolicy(extension.hosts),
         'inspect': _inspectable,
       });
     } catch (_) {
+      unawaited(_ask('dispose', {'view': _view}));
       if (mounted) link.onFailed(l10n.extensionFailedHint);
       return;
     }
@@ -499,8 +405,10 @@ class _GtkPageState extends State<_GtkPage> {
       ],
     ]);
     final input = !_covered && !over.barrier;
+    final pixelRatio = View.of(context).devicePixelRatio;
     if (rect == _sentRect &&
         scale == _sentScale &&
+        pixelRatio == _sentPixelRatio &&
         shown == _sentShown &&
         listEquals(cuts, _sentCuts) &&
         input == _sentInput) {
@@ -508,11 +416,13 @@ class _GtkPageState extends State<_GtkPage> {
     }
     _sentRect = rect;
     _sentScale = scale;
+    _sentPixelRatio = pixelRatio;
     _sentShown = shown;
     _sentCuts = cuts;
     _sentInput = input;
     final placed = _ask('place', <String, Object?>{
       'view': _view,
+      'pixelRatio': pixelRatio,
       'x': rect.left,
       'y': rect.top,
       'width': rect.width,
@@ -575,6 +485,15 @@ class _GtkPageState extends State<_GtkPage> {
   /// A picture of the page as it is now, or null when the runner has none.
   Future<ui.Image?> _picture() async {
     final shot = await _ask<Map<Object?, Object?>>('picture', {'view': _view});
+    final png = shot?['png'];
+    if (png is Uint8List && png.isNotEmpty) {
+      final codec = await ui.instantiateImageCodec(png);
+      try {
+        return (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
+    }
     final pixels = shot?['pixels'];
     final width = shot?['width'];
     final height = shot?['height'];
@@ -606,9 +525,8 @@ class _GtkPageState extends State<_GtkPage> {
       child: ColoredBox(
         color: t.surface1,
         child: SizedBox.expand(
-          child: _still == null
-              ? null
-              : RawImage(image: _still, fit: BoxFit.fill),
+          child:
+              _still == null ? null : RawImage(image: _still, fit: BoxFit.fill),
         ),
       ),
     );
