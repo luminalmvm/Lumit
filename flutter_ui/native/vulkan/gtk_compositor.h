@@ -1,6 +1,7 @@
 #pragma once
 #include <gtk/gtk.h>
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -57,6 +58,9 @@ class GtkCompositor {
   uint32_t family_{};
   VulkanDispatch vk_;
   UiQueue::Lease queue_access_;
+  std::atomic<bool> sampled_viewer_{false};
+  bool first_window_{true};
+  bool first_viewer_{true};
   std::mutex lock_;
   std::map<FlutterViewId, std::shared_ptr<View>> views_;
 };

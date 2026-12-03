@@ -2,9 +2,22 @@
 
 #include <dlfcn.h>
 
+#include <cstdio>
+
 #include "viewer_image.h"
 
 namespace lumit {
+namespace {
+void TraceFirst(const char* event) {
+  const char* path = g_getenv("LUMIT_VULKAN_TRACE");
+  if (!path || !*path) return;
+  if (FILE* f = std::fopen(path, "a")) {
+    std::fprintf(f, "%" G_GINT64_FORMAT " %s\n", g_get_real_time(), event);
+    std::fclose(f);
+  }
+}
+}  // namespace
+
 std::unique_ptr<GtkCompositor> GtkCompositor::Open() {
   auto h = std::unique_ptr<GtkCompositor>(new GtkCompositor);
   // Load the Rust bridge beside the GTK engine; use its owning package
@@ -86,8 +99,10 @@ FlutterRendererConfig GtkCompositor::Config() const {
 }
 
 bool GtkCompositor::Sample(int64_t token, FlutterVulkanExternalImage* out) {
-  return AcquireViewerImage(vk_, device_, queue_, acquire_, release_, token,
-                            out);
+  if (!AcquireViewerImage(vk_, device_, queue_, acquire_, release_, token, out))
+    return false;
+  sampled_viewer_.store(true, std::memory_order_relaxed);
+  return true;
 }
 std::shared_ptr<GtkCompositor::View> GtkCompositor::Find(FlutterViewId id) {
   std::lock_guard<std::mutex> guard(lock_);
@@ -157,6 +172,15 @@ bool GtkCompositor::Present(const FlutterPresentViewInfo& info) {
   auto status =
       store->view->swap->Present(reinterpret_cast<VkImage>(store->image.image));
   store->presented = status == VK_SUCCESS || status == VK_SUBOPTIMAL_KHR;
+  if (store->presented && first_window_) {
+    TraceFirst("windowPresent");
+    first_window_ = false;
+  }
+  if (store->presented && first_viewer_ &&
+      sampled_viewer_.load(std::memory_order_relaxed)) {
+    TraceFirst("viewerPresent");
+    first_viewer_ = false;
+  }
   return store->presented;
 }
 }  // namespace lumit
