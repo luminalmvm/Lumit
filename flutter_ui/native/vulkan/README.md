@@ -62,3 +62,9 @@ without Vulkan Video support uses software decoding and the Vulkan renderer.
   `viewerPresent` identify the first window presentation and the first one
   containing a sampled viewer image. Enable the Vulkan validation layer to
   check the image lifetimes and queue synchronization through shutdown.
+- On Windows, pause an isolated test project on a frame with visible detail.
+  Decode that same frame independently to a PNG. With `windows-capture`,
+  `opencv-python` and `pywin32` installed in the test environment, run
+  `python tests/visible_preview.py <editor-pid> <reference.png>` from this
+  directory. The test checks the actual window pixels against the reference.
+  Supply `--region LEFT TOP RIGHT BOTTOM` for a custom viewer layout.
