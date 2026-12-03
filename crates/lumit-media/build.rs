@@ -17,6 +17,7 @@ fn build_vulkan() {
     compiler.cpp(true).std("c++17").files([
         "src/decode/vulkan/convert.cc",
         "src/decode/vulkan/device.cc",
+        "src/encode/vulkan.cc",
     ]);
     let windows = env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows";
     if windows {
@@ -80,4 +81,6 @@ fn build_vulkan() {
     println!("cargo:rerun-if-changed={shader}");
     println!("cargo:rerun-if-changed=src/decode/vulkan/convert.cc");
     println!("cargo:rerun-if-changed=src/decode/vulkan/device.cc");
+    println!("cargo:rerun-if-changed=src/encode/vulkan.cc");
+    println!("cargo:rerun-if-changed=src/encode/vulkan_copy.hpp");
 }

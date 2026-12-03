@@ -39,6 +39,9 @@ use planes::{
     plane_f32_mut, plane_i16_mut, plane_i32_mut,
 };
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod vulkan;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum VideoCodec {
     H264,
@@ -497,6 +500,7 @@ pub fn pix_fmt_for(codec: VideoCodec, encoder: &str) -> i32 {
 pub fn encoder_label(encoder: &str) -> &'static str {
     match encoder {
         "h264_nvenc" | "hevc_nvenc" => "NVENC",
+        "h264_vulkan" | "hevc_vulkan" => "Vulkan Video",
         "h264_amf" | "hevc_amf" => "AMD AMF",
         "h264_qsv" | "hevc_qsv" => "Intel Quick Sync",
         "h264_vaapi" | "hevc_vaapi" => "VAAPI",
@@ -815,12 +819,21 @@ struct AudioTrack {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+enum VideoInput {
+    Cpu {
+        source: AVFrame,
+        sws: SwsContext,
+        encode_pix_fmt: i32,
+    },
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    Vulkan(vulkan::Conversion),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 struct VideoTrack {
     ctx: AVCodecContext,
     encoder: &'static str,
-    sws: SwsContext,
-    encode_pix_fmt: i32,
-    src_pix_fmt: i32,
+    input: VideoInput,
     src_bytes_per_px: usize,
     width: i32,
     height: i32,
@@ -924,42 +937,58 @@ impl Encoder {
                 rgba.len()
             )));
         }
-        let mut src = AVFrame::new();
-        src.set_width(track.width);
-        src.set_height(track.height);
-        src.set_format(track.src_pix_fmt);
-        src.alloc_buffer()
-            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-        copy_pixels_into(
-            &mut src,
-            rgba,
-            track.width,
-            track.height,
-            track.src_bytes_per_px,
-            false,
-        )?;
+        let dst = match &mut track.input {
+            VideoInput::Cpu {
+                source: src,
+                sws,
+                encode_pix_fmt,
+            } => {
+                src.make_writable()?;
+                copy_pixels_into(
+                    src,
+                    rgba,
+                    track.width,
+                    track.height,
+                    track.src_bytes_per_px,
+                    false,
+                )?;
 
-        let mut dst = AVFrame::new();
-        dst.set_width(track.width);
-        dst.set_height(track.height);
-        dst.set_format(track.encode_pix_fmt);
-        dst.alloc_buffer()
-            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-        // SAFETY: both frames were allocated above at the size and formats
-        // the context was built for, and nothing else is using any of them.
-        #[allow(unsafe_code)]
-        let scaled =
-            unsafe { ffi::sws_scale_frame(track.sws.as_mut_ptr(), dst.as_mut_ptr(), src.as_ptr()) };
-        if scaled < 0 {
-            return Err(MediaError::Ffmpeg(format!("swscale failed ({scaled})")));
-        }
-        let mut dst = crate::vaapi::to_device(&mut track.ctx, dst)?;
-        dst.set_pts(track.next_pts);
-        track.next_pts += 1;
-        stamp_colour(&mut dst, track.colour);
-
-        track.ctx.send_frame(Some(&dst))?;
-        drain_packets(&mut track.ctx, output, 0, false)
+                let mut dst = AVFrame::new();
+                dst.set_width(track.width);
+                dst.set_height(track.height);
+                dst.set_format(*encode_pix_fmt);
+                dst.alloc_buffer()
+                    .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+                // SAFETY: both frames were allocated above at the size and formats
+                // the context was built for, and nothing else is using any of them.
+                #[allow(unsafe_code)]
+                let scaled = unsafe {
+                    ffi::sws_scale_frame(sws.as_mut_ptr(), dst.as_mut_ptr(), src.as_ptr())
+                };
+                if scaled < 0 {
+                    return Err(MediaError::Ffmpeg(format!("swscale failed ({scaled})")));
+                }
+                crate::vaapi::to_device(&mut track.ctx, dst)?
+            }
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            VideoInput::Vulkan(graph) => {
+                // A renderer recovered onto another device can still finish
+                // the file on the original encoder using its ordinary pixels.
+                let mut src = AVFrame::new();
+                src.set_width(track.width);
+                src.set_height(track.height);
+                src.set_format(ffi::AV_PIX_FMT_RGB0);
+                src.alloc_buffer()?;
+                copy_pixels_into(&mut src, rgba, track.width, track.height, 4, false)?;
+                let mut image = graph.rgb()?.allocate()?;
+                image.hwframe_transfer_data(&src)?;
+                for yuv in graph.process(Some(image))? {
+                    write_video_frame(track, output, yuv)?;
+                }
+                return Ok(());
+            }
+        };
+        write_video_frame(track, output, dst)
     }
 
     /// Queue interleaved f32 samples for the audio track — L R L R … at
@@ -1016,6 +1045,12 @@ impl Encoder {
             ..
         } = self;
         if let Some(track) = video.as_mut() {
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            if let VideoInput::Vulkan(graph) = &mut track.input {
+                for yuv in graph.process(None)? {
+                    write_video_frame(track, output, yuv)?;
+                }
+            }
             track.ctx.send_frame(None)?;
             drain_packets(&mut track.ctx, output, 0, true)?;
         }
@@ -1029,6 +1064,19 @@ impl Encoder {
             .map_err(at("finishing the file"))?;
         Ok(())
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_video_frame(
+    track: &mut VideoTrack,
+    output: &mut AVFormatContextOutput,
+    mut dst: AVFrame,
+) -> Result<(), MediaError> {
+    dst.set_pts(track.next_pts);
+    stamp_colour(&mut dst, track.colour);
+    track.ctx.send_frame(Some(&dst))?;
+    track.next_pts += 1;
+    drain_packets(&mut track.ctx, output, 0, false)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1066,6 +1114,17 @@ fn open_video(
         }
     };
 
+    video_track(output, video, encoder, ctx, None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn video_track(
+    output: &mut AVFormatContextOutput,
+    video: &VideoSettings,
+    encoder: &'static str,
+    ctx: AVCodecContext,
+    input: Option<VideoInput>,
+) -> Result<VideoTrack, MediaError> {
     // Apple's players only open HEVC in mp4 or mov when it is tagged `hvc1`,
     // and the muxer writes `hev1` unless told, whichever rung encoded it.
     let apple_hevc = video.codec == VideoCodec::Hevc
@@ -1102,15 +1161,28 @@ fn open_video(
             ))
         }
     };
-    let mut sws = sliced_scaler(width, height, src_pix_fmt, encode_pix_fmt)?;
-    crate::probe::use_yuv_matrix(&mut sws, video.colour.av().2, height, false);
+    let input = match input {
+        Some(ready) => ready,
+        None => {
+            let mut sws = sliced_scaler(width, height, src_pix_fmt, encode_pix_fmt)?;
+            crate::probe::use_yuv_matrix(&mut sws, video.colour.av().2, height, false);
 
+            let mut source = AVFrame::new();
+            source.set_width(width);
+            source.set_height(height);
+            source.set_format(src_pix_fmt);
+            source.alloc_buffer()?;
+            VideoInput::Cpu {
+                source,
+                sws,
+                encode_pix_fmt,
+            }
+        }
+    };
     Ok(VideoTrack {
         ctx,
         encoder,
-        sws,
-        encode_pix_fmt,
-        src_pix_fmt,
+        input,
         src_bytes_per_px,
         width,
         height,
@@ -1197,6 +1269,16 @@ fn build_video_ctx(
     v: &VideoSettings,
     global_header: bool,
 ) -> Result<AVCodecContext, MediaError> {
+    video_context(name, v, global_header, None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn video_context(
+    name: &str,
+    v: &VideoSettings,
+    global_header: bool,
+    frames: Option<&rsmpeg::avutil::AVBufferRef>,
+) -> Result<AVCodecContext, MediaError> {
     let cname = CString::new(name).map_err(|_| MediaError::BadPath)?;
     let codec = AVCodec::find_encoder_by_name(&cname)
         .ok_or_else(|| MediaError::Ffmpeg(format!("encoder {name} not in this FFmpeg build")))?;
@@ -1215,7 +1297,21 @@ fn build_video_ctx(
         num: v.fps_num,
         den: v.fps_den,
     });
-    ctx.set_pix_fmt(pix_fmt_for(v.codec, name));
+    if let Some(frames) = frames {
+        ctx.set_pix_fmt(ffi::AV_PIX_FMT_VULKAN);
+        // FFmpeg takes ownership of this additional reference on the context.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*ctx.as_mut_ptr()).hw_frames_ctx = ffi::av_buffer_ref(frames.as_ptr());
+            if ctx.hw_frames_ctx.is_null() {
+                return Err(MediaError::Ffmpeg(
+                    "Vulkan encoder frame pool allocation failed".into(),
+                ));
+            }
+        }
+    } else {
+        ctx.set_pix_fmt(pix_fmt_for(v.codec, name));
+    }
     if name.ends_with("_vaapi") {
         crate::vaapi::attach(&mut ctx, width, height)?;
     }
@@ -1248,6 +1344,7 @@ fn build_video_ctx(
         // equal to the ceiling as CBR already, and x265 holds to its buffer.
         match name {
             "libx264" => set_private_option(&mut ctx, c"nal-hrd", c"cbr"),
+            "h264_vulkan" | "hevc_vulkan" => set_private_option(&mut ctx, c"rc_mode", c"cbr"),
             n if n.ends_with("_nvenc") || n.ends_with("_amf") => {
                 set_private_option(&mut ctx, c"rc", c"cbr");
             }

@@ -105,6 +105,25 @@ pub(super) fn open(
     languages: &[String],
     metadata: &Metadata,
 ) -> Result<Encoder, MediaError> {
+    open_using(
+        path, video, audio, more_sound, languages, metadata, open_video,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn open_using(
+    path: &Path,
+    video: Option<&VideoSettings>,
+    audio: Option<&AudioSettings>,
+    more_sound: usize,
+    languages: &[String],
+    metadata: &Metadata,
+    make_video: impl FnOnce(
+        &mut AVFormatContextOutput,
+        &VideoSettings,
+        bool,
+    ) -> Result<super::VideoTrack, MediaError>,
+) -> Result<Encoder, MediaError> {
     if video.is_none() && audio.is_none() {
         return Err(MediaError::Ffmpeg(
             "an export must carry a video or an audio stream".into(),
@@ -116,7 +135,7 @@ pub(super) fn open(
     let global_header = (output.oformat().flags & ffi::AVFMT_GLOBALHEADER as i32) != 0;
 
     let video_track = match video {
-        Some(v) => Some(open_video(&mut output, v, global_header)?),
+        Some(v) => Some(make_video(&mut output, v, global_header)?),
         None => None,
     };
     let audio_track = match audio {
