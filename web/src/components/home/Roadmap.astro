@@ -124,9 +124,9 @@ const roadmap = [
 ---
 
 <section id="roadmap" class="wrap flex scroll-mt-20 flex-col gap-12 pb-20 sm:pb-28">
-  <SectionHead kicker="Roadmap" title="What is built, and what is next." no="06 / 07">
+  <SectionHead kicker="Roadmap" title="What's next." no="06 / 08">
     <Fragment slot="lede">
-      Lumit is in public beta. Later work has no dates, and its order may change.
+      The current development roadmap for Lumit.
     </Fragment>
   </SectionHead>
 
@@ -146,7 +146,7 @@ const roadmap = [
     }
   </div>
 
-  <div class="flex flex-col gap-5">
+  <div class="stages">
     {
       roadmap.map((stage) => (
         <div class:list={["stage", `stage-${stage.state}`]} data-reveal>
@@ -298,6 +298,10 @@ const roadmap = [
     font-feature-settings: "zero";
   }
 
+  .stages {
+    display: grid;
+    gap: 20px;
+  }
   /* A stage is a card: its name and count on the left, its list in columns
      beside it. */
   .stage {
@@ -322,6 +326,8 @@ const roadmap = [
     color: var(--color-fg);
   }
   .now {
+    /* Taller than its line, so it is kept from pushing the count down. */
+    margin-block: -2px;
     padding: 3px 6px;
     border: 1px solid color-mix(in srgb, var(--color-key) 50%, transparent);
     border-radius: var(--radius-ctl);
@@ -392,9 +398,31 @@ const roadmap = [
     .stage {
       grid-template-columns: 200px minmax(0, 1fr);
       gap: 40px;
+      align-items: baseline;
     }
     .items {
       columns: 3;
+    }
+  }
+  /* Wide enough for it, what is released keeps the whole width and the three
+     stages after it stand side by side under it, in the order of the bar. */
+  @media (min-width: 1600px) {
+    .stages {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .stage:first-child {
+      grid-column: 1 / -1;
+    }
+    .stage:first-child .items {
+      columns: 4;
+    }
+    .stage:not(:first-child) {
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+      gap: 22px;
+    }
+    .stage:not(:first-child) .items {
+      columns: 1;
     }
   }
   @media (max-width: 639px) {

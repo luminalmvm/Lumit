@@ -17,9 +17,9 @@ const SANDBOX = import.meta.env.PUBLIC_PADDLE_ENV === "sandbox";
       <div class="sec-rule"><p class="kicker pl-3">Lumit Pro</p></div>
 
       <div id="pay-ready" hidden>
-        <h1 class="sec-title mt-7">Complete your purchase.</h1>
-        <div class="mt-9 flex flex-wrap gap-3">
-          <a class="btn border-white" href="" id="pay-again">Open checkout</a>
+        <h1 class="sec-title optical-type mt-7">Complete your purchase.</h1>
+        <div class="optical-start mt-9 flex flex-wrap gap-3">
+          <a class="btn btn-pro" href="" id="pay-again">Open checkout</a>
         </div>
         <p class="mt-4 text-[14px] text-fg-3">
           ${MONTHLY} a month or ${YEARLY} a year. Renews until you cancel from Manage subscription in Lumit.
@@ -27,9 +27,9 @@ const SANDBOX = import.meta.env.PUBLIC_PADDLE_ENV === "sandbox";
       </div>
 
       <div id="pay-empty">
-        <h1 class="sec-title mt-7">Get Pro in Lumit.</h1>
-        <div class="mt-9 flex flex-wrap gap-3">
-          <a class="btn border-white" href="/pro">What is in Pro</a>
+        <h1 class="sec-title optical-type mt-7">Get Pro in Lumit.</h1>
+        <div class="optical-start mt-9 flex flex-wrap gap-3">
+          <a class="btn btn-pro" href="/pro">What is in Pro</a>
           <a class="btn btn-ghost" href="/download">Download Lumit</a>
         </div>
       </div>
@@ -37,7 +37,7 @@ const SANDBOX = import.meta.env.PUBLIC_PADDLE_ENV === "sandbox";
   </section>
 </Base>
 
-<script is:inline define:vars={{ TOKEN, SANDBOX }}>
+<script is:inline data-astro-rerun define:vars={{ TOKEN, SANDBOX }}>
   (() => {
     // Only a payment Lumit made has one of these in the address, and Paddle's
     // script is only fetched for one.

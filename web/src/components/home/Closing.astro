@@ -1,17 +1,18 @@
 ---
+import Field from "../Field.astro";
 // The last thing on the page: the same light the page opened in, and the
 // download once more. The button's words and where it points are set by the
 // hero's own platform check, which finds every [data-dl] on the page.
 ---
 
 <section class="closing grain">
+  <div class="bed" aria-hidden="true"><Field ramp="quiet" loop={30} phase={0.55} narrow={0.75} /></div>
   <div class="wrap flex flex-col items-center text-center" data-reveal>
-    <div class="sec-rule w-full"><p class="kicker pl-3">Download</p><span class="sec-no">07 / 07</span></div>
+    <div class="sec-rule w-full"><p class="kicker pl-3">Download</p><span class="sec-no">08 / 08</span></div>
     <img src="/lumit-mark.svg" alt="" width="56" height="56" class="mt-16 block" />
     <h2 class="mt-7 text-[clamp(40px,6.4vw,76px)] leading-[1]">Free, forever.</h2>
     <p class="lede mx-auto mt-6">
-      Open source under GPLv3, and yours to keep. Windows, Linux and macOS builds are
-      all ready now - no account, no licence key.
+      Windows, Linux, and macOS builds are all ready now - no account, no licence key.
     </p>
     <div class="mt-9 flex flex-wrap justify-center gap-3">
       <a class="btn btn-solid" href="/download" data-dl>
@@ -22,7 +23,7 @@
       </a>
       <a class="btn btn-ghost" href="https://docs.lumitlab.com">Read the docs</a>
     </div>
-    <script is:inline>
+    <script is:inline data-astro-rerun>
       (function () {
         // The hero has already worked the platform out and left it on <html>.
         var os = document.documentElement.dataset.os;
@@ -41,27 +42,17 @@
     overflow: hidden;
     padding: 0 0 clamp(96px, 12vw, 150px);
   }
-  .closing::before {
-    content: "";
+  .bed {
     position: absolute;
-    /* Wider than the section, so it can drift without showing an edge. */
-    inset: 0 -10%;
+    inset: 0;
     z-index: -1;
-    background:
-      radial-gradient(55% 80% at 22% 112%, rgb(68 154 120 / 0.5), transparent 62%),
-      radial-gradient(50% 80% at 78% 116%, rgb(56 81 156 / 0.55), transparent 62%),
-      radial-gradient(40% 60% at 52% 122%, rgb(45 123 137 / 0.5), transparent 62%),
-      var(--color-ink);
+    overflow: hidden;
     pointer-events: none;
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .closing::before {
-      animation: drift 16s ease-in-out infinite alternate;
-    }
-  }
-  @keyframes drift {
-    from { transform: translateX(-4%) scale(1.02); }
-    to { transform: translateX(4%) scale(1.14); }
+  .bed :global(.field) {
+    --field-o: 1;
+    -webkit-mask-image: linear-gradient(to top, #000 15%, transparent 95%);
+    mask-image: linear-gradient(to top, #000 15%, transparent 95%);
   }
   .closing.grain::after {
     z-index: -1;
