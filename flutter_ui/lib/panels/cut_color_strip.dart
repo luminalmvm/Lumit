@@ -149,7 +149,7 @@ class CutColorStore {
   static CutColorStore of(Object session) =>
       _sessions[session] ??= CutColorStore();
   final _assets = <String, CutFrameColors>{};
-  final _requests = <(CutFrameColors, int, bool, bool), Future<CutColorLoad>>{};
+  final _requests = <(CutFrameColors, int, int, bool), Future<CutColorLoad>>{};
   final _resident = <(CutFrameColors, int), int>{};
   int _bytes = 0;
   CutFrameColors source(String key, double fps, int frames, CutColorRead read) {
@@ -163,12 +163,12 @@ class CutColorStore {
 
   Future<CutColorLoad> fill(CutFrameColors source, int page,
       [int pages = 1, bool retainCached = true]) {
-    final key = (source, page, pages < 0, retainCached);
+    final key = (source, page, pages.sign, retainCached);
     if (source.has(page)) return Future.value((pages: 0, built: false));
     return _requests.putIfAbsent(key, () async {
       try {
         final (colors, built) = await source.read(page, pages);
-        if (colors.length > pages.abs() * _frames) {
+        if (colors.length > (pages == 0 ? 256 : pages.abs()) * _frames) {
           return (pages: 0, built: false);
         }
         final length = (colors.length + _frames - 1) ~/ _frames;
@@ -599,6 +599,7 @@ class CutColorStrips {
   final _spans = <_Span>[];
   final _warm = <_Span>{};
   final _cursor = <_Span, int>{};
+  final _frontier = <CutFrameColors, int>{};
   final _pictures = <String, _StripDrawing>{};
   final _arrivals = <_Arrival>[];
   late final Ticker _ticker;
@@ -725,15 +726,12 @@ class CutColorStrips {
         : _View(clip, direct, angle, sources);
     _views[id] = view;
     _visible.add(id);
-    void warm(CutFrameColors src, BridgeClip placement) {
-      final a = src.frame(rationalSeconds(placement.sourceIn)) ~/ _frames;
-      final b =
-          src.frame(rationalSeconds(placement.sourceOut) - 1e-9) ~/ _frames;
-      _warm.add((source: src, first: math.min(a, b), last: math.max(a, b)));
+    void warm(CutFrameColors src) {
+      _warm.add((source: src, first: 0, last: (src.length - 1) ~/ _frames));
     }
 
     if (direct != null) {
-      warm(direct, clip);
+      warm(direct);
       if (!clip.retimed) {
         final origin = rationalSeconds(clip.sourceIn);
         _spans.add((source: direct, first: direct.frame(origin + from) ~/ _frames,
@@ -744,7 +742,7 @@ class CutColorStrips {
     if (angle != null) {
       for (final part in angle.parts) {
         final src = sources[part.clip.source.toString()];
-        if (src != null) warm(src, part.clip);
+        if (src != null) warm(src);
       }
     }
     _spans.addAll(view.sections(from, to, width).map((s) => s.span));
@@ -757,38 +755,48 @@ class CutColorStrips {
       cached.dispose();
       return true;
     });
-    final live = {..._spans, ..._warm};
-    _cursor.removeWhere((span, _) => !live.contains(span));
+    _cursor.removeWhere((span, _) => !_spans.contains(span));
+    final sources = _warm.map((s) => s.source).toSet();
+    _frontier.removeWhere((src, _) => !sources.contains(src));
     _pump();
   }
 
   void _pump() {
     if (_busy || _paused || _disposed || _seekTimer != null) return;
-    for (final span in _spans.followedBy(_warm)) {
-      final direction = span.first <= span.last ? 1 : -1;
-      var page = _cursor[span] ?? span.first;
-      while ((span.last - page) * direction >= 0) {
-        if (span.source.has(page)) {
-          final run = span.source._runs.lastKeyBefore(page + 1)!;
-          page = direction > 0 ? span.source._runs[run]! + 1 : run - 1;
-          continue;
-        }
-        if (_failures.containsKey((span.source, page))) {
-          page += direction;
-          continue;
-        }
-        _cursor[span] = page + direction;
-        final background = !_spans.contains(span);
-        _load(
-            span,
-            page,
-            direction *
-                math.min(
-                    background ? 1024 : 32768, (span.last - page).abs() + 1),
-            background);
-        return;
+    // Disk hits may be shown immediately anywhere. Only the source-wide
+    // forward pass is allowed to decode a missing page.
+    for (final span in _spans) {
+      final first = math.min(span.first, span.last);
+      final last = math.max(span.first, span.last);
+      var page = _cursor[span] ?? first;
+      while (page <= last && span.source.has(page)) {
+        page = span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
       }
-      _cursor[span] = page;
+      if (page > last || page == (_frontier[span.source] ?? 0)) continue;
+      _cursor[span] = last + 1;
+      _load(span, page, 0, false);
+      return;
+    }
+    for (final span in _warm) {
+      var page = _frontier[span.source] ?? 0;
+      while (page <= span.last && span.source.has(page)) {
+        page = span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
+      }
+      _frontier[span.source] = page;
+      if (page > span.last || _failures.containsKey((span.source, page))) continue;
+      var visible = false;
+      var count = span.last - page + 1;
+      for (final view in _spans.where((s) => s.source == span.source)) {
+        final first = math.min(view.first, view.last);
+        final last = math.max(view.first, view.last);
+        if (first > page) count = math.min(count, first - page);
+        if (page >= first && page <= last) {
+          visible = true;
+          count = math.min(count, last - page + 1);
+        }
+      }
+      _load(span, page, math.min(visible ? 32768 : 256, count), !visible);
+      return;
     }
   }
 
@@ -810,15 +818,16 @@ class CutColorStrips {
     _busy = true;
     store.fill(src, page, pages, !background).then((loaded) {
       if (_disposed) return;
-      if (loaded.pages == 0 && !src.has(page)) {
-        _failed(src, page);
-        return;
-      }
-      if (background && !loaded.built) {
-        if (_cursor[span] == page + pages.sign && loaded.pages > 0) {
-          _cursor[span] = page + pages.sign * loaded.pages;
+      if (pages == 0) {
+        if (loaded.pages == 0) return;
+        _cursor[span] = page + loaded.pages;
+      } else {
+        if (loaded.pages == 0 && !src.has(page)) {
+          _failed(src, page);
+          return;
         }
-        return;
+        _frontier[src] = page + math.max(1, loaded.pages);
+        if (background && !loaded.built) return;
       }
       final extra = math.max<int>(0, loaded.pages - 1);
       final first = pages < 0 ? page - extra : page;

@@ -11,7 +11,7 @@ import 'package:lumit_flutter/src/rust/frb_generated.dart';
 import 'package:uuid/uuid.dart';
 
 class _ColorReader extends Fake implements BridgeLibApi {
-  final pages = <int>[];
+  final pages = <int>[], counts = <int>[];
   late Completer<(Uint32List, bool)> pending;
 
   @override
@@ -26,6 +26,7 @@ class _ColorReader extends Fake implements BridgeLibApi {
       required int page,
       required int pages}) {
     this.pages.add(page);
+    counts.add(pages);
     pending = Completer();
     return pending.future;
   }
@@ -164,5 +165,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(api.pages.last, 3600 * 60 ~/ 64);
     expect(api.pages.length, 5);
+    expect(api.counts.last, 0);
+    api.complete(0, built: false);
+    await tester.pump();
+    expect(api.pages.last, 4);
+    expect(api.counts.last, greaterThan(0));
   });
 }

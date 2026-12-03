@@ -391,6 +391,11 @@ mod native {
                 let _ = reply.send(None);
                 continue;
             }
+            if pages == 0 {
+                // A viewport lookup must never start a second analysis frontier.
+                let _ = reply.send(Some((files.read(page, 256).unwrap_or_default(), false)));
+                continue;
+            }
             if pages < 0 {
                 if let Some(colors) = files.ending_at(page, pages.unsigned_abs()) {
                     let _ = reply.send(Some((colors, false)));
@@ -521,10 +526,13 @@ pub(super) fn read(
     src: MediaSource,
     key: String,
     page: u32,
-    _pages: i32,
+    pages: i32,
 ) -> Option<(Vec<u32>, bool)> {
     if key != identity(&src) {
         return None;
+    }
+    if pages == 0 {
+        return Some((Vec::new(), false));
     }
     let start = page.checked_mul(FRAMES as u32)?;
     let frames = info(&src)?.2;

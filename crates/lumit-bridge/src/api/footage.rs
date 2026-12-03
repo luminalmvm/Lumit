@@ -190,7 +190,8 @@ impl FootageReference {
 
     /// Return consecutive frame colors from disk or the active source readers.
     /// A negative page count ends the run at the requested page. Colors are
-    /// always chronological. The flag identifies newly decoded pictures.
+    /// always chronological. Zero reads up to 256 cached pages without decoding.
+    /// The flag identifies newly decoded pictures.
     pub fn color_strip_run(
         &self,
         key: String,
