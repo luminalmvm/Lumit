@@ -129,6 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -215,6 +216,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -329,6 +331,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -443,6 +446,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -531,6 +535,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -666,6 +671,7 @@ jobs:
       # `linux/runner/CMakeLists.txt` and is not behind any feature or define, so
       # this step is the compile gate for the C++ half of the zero-copy Viewer,
       # the same way the clippy step above is for the Rust half.
+      - uses: ./.github/actions/vulkan-shell
       - name: flutter build linux --release
         working-directory: flutter_ui
         run: flutter build linux --release
@@ -766,6 +772,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -812,6 +819,9 @@ jobs:
         run: flutter pub get
       # WebKit starts a page in a sandbox of its own, which a hosted runner
       # does not always allow, so that is off for this step and nowhere else.
+      - uses: ./.github/actions/vulkan-shell
+        with:
+          mode: debug
       - name: An extension's page on a real window (Xvfb)
         working-directory: flutter_ui
         env:
@@ -928,6 +938,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -1076,6 +1087,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable

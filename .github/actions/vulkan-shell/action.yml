@@ -1,0 +1,19 @@
+name: Vulkan Flutter shell
+description: Build the native shell paired with Lumit's desktop viewer
+inputs:
+  mode:
+    description: Flutter runtime mode
+    default: release
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: shell
+      with:
+        path: .lumit-deps/flutter-shell
+        key: flutter-vulkan-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ hashFiles('flutter_ui/native/vulkan/*.cc', 'flutter_ui/native/vulkan/*.h', 'flutter_ui/native/vulkan/*.patch', 'flutter_ui/native/vulkan/*.py') }}
+    - if: steps.shell.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        BUILD_MODE: ${{ inputs.mode }}
+      run: python3 flutter_ui/native/vulkan/desktop_shell.py build --mode "$BUILD_MODE" --work "$RUNNER_TEMP/lumit-flutter"

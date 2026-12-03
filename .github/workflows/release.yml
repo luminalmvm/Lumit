@@ -141,6 +141,7 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -186,6 +187,7 @@ jobs:
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      - uses: ./.github/actions/vulkan-shell
       - name: Build the installer
         shell: pwsh
         run: |
@@ -228,6 +230,7 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -266,6 +269,7 @@ jobs:
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      - uses: ./.github/actions/vulkan-shell
       - name: flutter build linux
         working-directory: flutter_ui
         run: |
@@ -356,6 +360,7 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
       - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
         with:
           toolchain: stable
@@ -399,6 +404,7 @@ jobs:
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      - uses: ./.github/actions/vulkan-shell
       - name: flutter build linux
         working-directory: flutter_ui
         run: |

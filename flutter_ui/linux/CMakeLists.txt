@@ -2,6 +2,13 @@
 cmake_minimum_required(VERSION 3.13)
 project(runner LANGUAGES CXX)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/prepare-crates.py"
+  RESULT_VARIABLE lumit_crates_result)
+if(NOT lumit_crates_result EQUAL 0)
+  message(FATAL_ERROR "Unable to prepare Lumit's patched Cargo dependencies")
+endif()
+
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "lumit_flutter")
@@ -100,15 +107,7 @@ install(TARGETS lumit_extension_views LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
-set(lumit_flutter_runtime "${FLUTTER_LIBRARY}")
-if(DEFINED ENV{LUMIT_VULKAN_FLUTTER_ENGINE})
-  if(NOT EXISTS "$ENV{LUMIT_VULKAN_FLUTTER_ENGINE}" OR NOT EXISTS "$ENV{LUMIT_PREBUILT_BRIDGE}")
-    message(FATAL_ERROR "The desktop Vulkan package requires both a built Vulkan Flutter shell and LUMIT_PREBUILT_BRIDGE.")
-  endif()
-  set(lumit_flutter_runtime "$ENV{LUMIT_VULKAN_FLUTTER_ENGINE}")
-endif()
-install(FILES "${lumit_flutter_runtime}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-  COMPONENT Runtime)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../native/vulkan/install_shell.cmake")
 
 foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
   install(FILES "${bundled_library}"

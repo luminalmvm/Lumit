@@ -4,7 +4,7 @@ The desktop shell, viewer and Rust renderer share one Vulkan device. A decoded
 video picture can stay on that device through colour conversion, compositing
 and presentation. The shell uses the normal Flutter platform runner for input,
 plugins and window management. It presents to a Win32 surface or a GTK child
-surface on X11 or Wayland. The standard Windows package is the D3D12 reference.
+surface on X11 or Wayland.
 
 The Cut preview keeps active footage, ordinary effects and overlays on the GPU
 as resources permit. Each layer can fall back to CPU-readable frames
@@ -24,20 +24,19 @@ setting. The writer converts to NV12 and copies into a profile-compatible
 encoder image on the GPU. It checks the device and encoder before opening
 the output, and uses the regular encoder selection if the check fails.
 
-## Build a separate package
+On Windows the Resolve plug-in imports editor-owned Vulkan buffer memory into
+the CUDA or OpenCL queue supplied by Resolve. A CPU host request still receives
+ordinary pixels. Extension panels use a windowed WebView2 controller with
+ANGLE's Vulkan backend. WebView2 owns presentation of the browser window.
 
-1. Prepare a Flutter source checkout at
-   `6655482ec06e547f90abf8ae7590466f4415978d`. Sync its engine dependencies
-   using `engine/scripts/standard.gclient` and `gclient sync`.
-   Run `python flutter_ui/native/vulkan/prepare_engine.py <flutter-checkout>`
-   from Lumit. The script verifies the revision and can be run again after an
-   edit to the native sources here.
-2. From the checkout's `engine/src`, run
-   `python flutter/tools/gn --runtime-mode release --no-lto --enable-vulkan --embedder-for-target`.
-   Build `flutter_windows` or `flutter_linux_gtk` using
-   `ninja -C out/host_release <target>`. The Linux build uses GTK 3, X11,
-   Xext and Wayland client development headers. Windows uses the Visual Studio
-   toolchain and the Vulkan SDK.
+## Build the desktop package
+
+1. Install the Vulkan SDK, Ninja, Git and the native build toolchain. On Linux
+   install the Flutter engine's GTK 3, X11, Xext and Wayland development dependencies.
+2. Run `python flutter_ui/native/vulkan/desktop_shell.py build --mode release`.
+   It syncs the pinned Flutter checkout, applies Lumit's changes and caches the
+   shell for the selected build mode. Use `--checkout PATH` for an already synced
+   engine. Debug and profile builds need their own matching shell.
 3. Use FFmpeg 9.1 headers and shared libraries. Apply
    `crates/lumit-media/src/decode/vulkan/ffmpeg-9.1-video-formats.patch`
    in the FFmpeg source tree before building. Keep the FFmpeg build configuration
@@ -47,13 +46,11 @@ the output, and uses the regular encoder selection if the check fails.
    the actual decode or encode profile.
 4. Build the bridge with `cargo build --release --locked -p lumit_bridge --features desktop-vulkan`
    using the Vulkan SDK, `glslc`, and the matching FFmpeg headers and libraries.
-   Set `LUMIT_PREBUILT_BRIDGE` to the absolute path of this shared library and
-   `LUMIT_VULKAN_FLUTTER_ENGINE` to the shell built in step 2. Configure a
-   fresh Flutter build directory with both variables set. From `flutter_ui`
-   run `flutter build windows --release` or `flutter build linux --release`.
-   CMake installs the pair in the bundle's `lib` directory. Package the matching
-   FFmpeg runtime where the bridge loads its dependencies. Use a separate bundle
-   directory for each backend to keep the reference build available.
+   Run `flutter build windows --release` or `flutter build linux --release` in
+   `flutter_ui`. CMake installs the cached Vulkan shell and checks its viewer API.
+   Set `LUMIT_VULKAN_FLUTTER_ENGINE` to select an explicit matching shell and
+   `LUMIT_PREBUILT_BRIDGE` to reuse an already built bridge. Bundle the same
+   FFmpeg runtime used to build the bridge.
 
 ## Verify the handoffs
 
@@ -88,3 +85,11 @@ the output, and uses the regular encoder selection if the check fails.
   `python tests/visible_preview.py <editor-pid> <reference.png>` from this
   directory. The test checks the actual window pixels against the reference.
   Supply `--region LEFT TOP RIGHT BOTTOM` for a custom viewer layout.
+- To test Windows extension panels, build a separate release bundle with
+  `--target=native/vulkan/tests/extension_panel.dart`. Set `LUMIT_PANEL_TEST_DIR`
+  to an empty writable directory and start the bundle. The fixture records
+  the WebGL renderer, checks extension messaging and verifies the captured
+  panel pixels in `result.txt`.
+- On Windows, build the OFX CMake project with `LUMIT_TEST_GPU_DELIVERY=ON`.
+  Point `LUMIT_RESOLVE_INTEROP_TEST` at `lumit_vulkan_delivery_test.exe` and
+  run `cargo test -p lumit-render --features desktop-vulkan --lib resolve_imports_vulkan_pixels_in_another_process -- --ignored`.

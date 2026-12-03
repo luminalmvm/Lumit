@@ -1,0 +1,37 @@
+name: Vulkan SDK
+description: Install the pinned Vulkan headers, loader and shader compiler for native builds
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: sdk
+      with:
+        path: ${{ runner.temp }}/lumit-vulkan-sdk
+        key: lumit-vulkan-sdk-1.4.357.0-${{ runner.os }}-${{ runner.arch }}
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $root = Join-Path $env:RUNNER_TEMP 'lumit-vulkan-sdk'
+        if (!(Test-Path "$root/Bin/glslc.exe")) {
+          $name = 'vulkansdk-windows-X64-1.4.357.0.exe'
+          $installer = Join-Path $env:RUNNER_TEMP $name
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/1.4.357.0/windows/$name" -OutFile $installer
+          if ((Get-FileHash $installer).Hash -ne '81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d') { throw 'Vulkan SDK checksum mismatch' }
+          $process = Start-Process $installer -ArgumentList @('--root', $root, '--accept-licenses', '--default-answer', '--confirm-command', 'install') -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw "Vulkan SDK installer exited $($process.ExitCode)" }
+        }
+        "VULKAN_SDK=$root" >> $env:GITHUB_ENV
+        "$root/Bin" >> $env:GITHUB_PATH
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        root="$RUNNER_TEMP/lumit-vulkan-sdk"
+        if [[ ! -x "$root/x86_64/bin/glslc" ]]; then
+          name=vulkansdk-linux-x86_64-1.4.357.0.tar.xz
+          curl -fsSL --retry 3 "https://sdk.lunarg.com/sdk/download/1.4.357.0/linux/$name" -o "$RUNNER_TEMP/$name"
+          echo "0f09bf6a0625e346bf004be70b92907e934a4c76606b323441b2baf3a5a0e66d  $RUNNER_TEMP/$name" | sha256sum -c
+          mkdir -p "$root"
+          tar -xf "$RUNNER_TEMP/$name" -C "$root" --strip-components=1 --wildcards '*/x86_64/*'
+        fi
+        echo "VULKAN_SDK=$root/x86_64" >> "$GITHUB_ENV"
+        echo "$root/x86_64/bin" >> "$GITHUB_PATH"
