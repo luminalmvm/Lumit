@@ -100,7 +100,14 @@ install(TARGETS lumit_extension_views LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
-install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+set(lumit_flutter_runtime "${FLUTTER_LIBRARY}")
+if(DEFINED ENV{LUMIT_VULKAN_FLUTTER_ENGINE})
+  if(NOT EXISTS "$ENV{LUMIT_VULKAN_FLUTTER_ENGINE}" OR NOT EXISTS "$ENV{LUMIT_PREBUILT_BRIDGE}")
+    message(FATAL_ERROR "The desktop Vulkan package requires both a built Vulkan Flutter shell and LUMIT_PREBUILT_BRIDGE.")
+  endif()
+  set(lumit_flutter_runtime "$ENV{LUMIT_VULKAN_FLUTTER_ENGINE}")
+endif()
+install(FILES "${lumit_flutter_runtime}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
 foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
