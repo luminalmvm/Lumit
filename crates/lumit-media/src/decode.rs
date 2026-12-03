@@ -37,6 +37,8 @@ use rsmpeg::UnsafeDerefMut;
 mod fields;
 #[cfg(not(target_arch = "wasm32"))]
 mod hw;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod vulkan;
 #[cfg(not(target_arch = "wasm32"))]
 use fields::{field_planes, weave_planes};
 #[cfg(not(target_arch = "wasm32"))]
@@ -134,6 +136,9 @@ pub struct VideoDecoder {
     /// unit (docs/impl/media-io.md §4). Diagnostic. The pixels and the pts
     /// logic are identical either way.
     hardware: bool,
+    /// The Vulkan reader hands the selected hardware surface to its caller.
+    /// Other readers materialise the host frame their conversion paths expect.
+    keep_surface: bool,
     /// What this reads, for the software decoder that checks a device.
     src: MediaSource,
     /// The last frames copied back from the graphics card, filled again once
@@ -166,7 +171,7 @@ const FILL_REACH: usize = 30;
 fn open_codec_ctx(
     codec: &AVCodec,
     par: &rsmpeg::avcodec::AVCodecParameters,
-    device: Option<hw::HwKind>,
+    device: Option<hw::HwKind<'_>>,
 ) -> Result<AVCodecContext, MediaError> {
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
@@ -180,7 +185,7 @@ fn open_codec_ctx(
         ctx.deref_mut().thread_count = thread_cap(par.width, par.height);
     }
     if let Some(kind) = device {
-        hw::attach(codec, par, &mut ctx, kind);
+        hw::attach(codec, par, &mut ctx, kind)?;
     }
     ctx.open(None)?;
     Ok(ctx)
@@ -251,7 +256,7 @@ impl VideoDecoder {
     fn open_on(
         src: impl Into<MediaSource>,
         index: FrameIndex,
-        device: Option<hw::HwKind>,
+        device: Option<hw::HwKind<'_>>,
     ) -> Result<Self, MediaError> {
         Self::open_reader(src, index, device, None).map(|(reader, _)| reader)
     }
@@ -259,7 +264,7 @@ impl VideoDecoder {
     fn open_reader(
         src: impl Into<MediaSource>,
         index: FrameIndex,
-        device: Option<hw::HwKind>,
+        device: Option<hw::HwKind<'_>>,
         thumbnail_width: Option<u32>,
     ) -> Result<(Self, bool), MediaError> {
         let src = src.into();
@@ -304,13 +309,18 @@ impl VideoDecoder {
                 .to_bytes()
                 .split(|&b| b == b',')
                 .any(|name| name == b"mov");
+        let keep_surface = matches!(device, Some(hw::HwKind::Vulkan(_)));
         let decoder = match small {
             Some(decoder) => decoder,
             None => {
                 let codec = AVCodec::find_decoder(par.codec_id)
                     .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-                open_codec_ctx(&codec, &par, device)
-                    .or_else(|_| open_codec_ctx(&codec, &par, None))?
+                match open_codec_ctx(&codec, &par, device) {
+                    Err(_) if !keep_surface && device.is_some() => {
+                        open_codec_ctx(&codec, &par, None)?
+                    }
+                    result => result?,
+                }
             }
         };
         Ok((
@@ -324,6 +334,7 @@ impl VideoDecoder {
                 last: None,
                 seeks: 0,
                 hardware: false,
+                keep_surface,
                 own,
                 turns,
                 stored: own.unwrap_or(coded),
@@ -524,7 +535,9 @@ impl VideoDecoder {
     /// in software, and that error is the one returned.
     fn decode_exact(&mut self, n: usize) -> Result<AVFrame, MediaError> {
         match self.decode_exact_once(n) {
-            Err(e) if !self.decoder.hw_device_ctx.is_null() => self.again_in_software(n, e),
+            Err(e) if !self.keep_surface && !self.decoder.hw_device_ctx.is_null() => {
+                self.again_in_software(n, e)
+            }
             done => done,
         }
     }

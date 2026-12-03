@@ -12,9 +12,10 @@ use rsmpeg::ffi;
 use std::sync::{Mutex, PoisonError};
 
 #[derive(Clone, Copy)]
-pub(super) enum HwKind {
+pub(super) enum HwKind<'a> {
     /// The platform's own: D3D11VA on Windows, CUDA or VA-API on Linux.
     Platform,
+    Vulkan(&'a AVHWDeviceContext),
     /// CUDA on its own, so the shared path can be tried on a Windows machine.
     #[cfg(test)]
     Cuda,
@@ -28,11 +29,30 @@ pub(super) fn attach(
     codec: &AVCodec,
     par: &AVCodecParameters,
     ctx: &mut AVCodecContext,
-    kind: HwKind,
-) {
+    kind: HwKind<'_>,
+) -> Result<(), MediaError> {
     let fits = |device| suits(codec, par, device);
     let device = match kind {
         HwKind::Platform => platform_device(fits),
+        HwKind::Vulkan(device) => {
+            if !(0..).map_while(|i| codec.hw_config(i)).any(|config| {
+                config.device_type == ffi::AV_HWDEVICE_TYPE_VULKAN
+                    && config.pix_fmt == ffi::AV_PIX_FMT_VULKAN
+                    && config.methods & ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32 != 0
+            }) {
+                return Err(MediaError::Ffmpeg(
+                    "codec has no Vulkan Video decoder".into(),
+                ));
+            }
+            // SAFETY: this is our unopened context. FFmpeg owns the terminated
+            // format list for the duration of each invocation.
+            #[allow(unsafe_code)]
+            unsafe {
+                use rsmpeg::UnsafeDerefMut;
+                ctx.deref_mut().get_format = Some(vulkan_format);
+            }
+            Some(device.clone())
+        }
         #[cfg(test)]
         HwKind::Cuda => {
             let cuda = ffi::AV_HWDEVICE_TYPE_CUDA;
@@ -44,6 +64,21 @@ pub(super) fn attach(
     if let Some(device) = device {
         ctx.set_hw_device_ctx(device);
     }
+    Ok(())
+}
+
+#[allow(unsafe_code)]
+unsafe extern "C" fn vulkan_format(
+    _: *mut ffi::AVCodecContext,
+    mut offered: *const ffi::AVPixelFormat,
+) -> ffi::AVPixelFormat {
+    while !offered.is_null() && unsafe { *offered } != ffi::AV_PIX_FMT_NONE {
+        if unsafe { *offered } == ffi::AV_PIX_FMT_VULKAN {
+            return ffi::AV_PIX_FMT_VULKAN;
+        }
+        offered = unsafe { offered.add(1) };
+    }
+    ffi::AV_PIX_FMT_NONE
 }
 
 /// A D3D11VA device of its own for each decoder.
@@ -267,6 +302,18 @@ impl VideoDecoder {
     /// the first of its kind is checked against software.
     pub(super) fn handed_out(&mut self, n: usize, frame: AVFrame) -> Result<AVFrame, MediaError> {
         self.hardware = !frame.hw_frames_ctx.is_null();
+        if self.keep_surface {
+            return if self.hardware
+                && frame.format == ffi::AV_PIX_FMT_VULKAN
+                && !frame.data[0].is_null()
+            {
+                Ok(frame)
+            } else {
+                Err(MediaError::Ffmpeg(
+                    "Vulkan decoder returned no GPU image".into(),
+                ))
+            };
+        }
         if !self.hardware {
             return Ok(frame);
         }
@@ -468,7 +515,7 @@ fn same_samples(a: &AVFrame, b: &AVFrame) -> bool {
     }
 }
 
-fn flat(frame: &AVFrame) -> Option<Vec<u8>> {
+pub(super) fn flat(frame: &AVFrame) -> Option<Vec<u8>> {
     let mut out = vec![0; frame.image_get_buffer_size(1).ok()?];
     frame.image_copy_to_buffer(&mut out, 1).ok()?;
     Some(out)
