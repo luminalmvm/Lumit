@@ -72,6 +72,7 @@ class CloudConfig {
 
   final bool billing;
   final CloudPrice? monthly, yearly;
+  final bool portfolio;
 
   const CloudConfig({
     this.email = false,
@@ -82,6 +83,7 @@ class CloudConfig {
     this.billing = false,
     this.monthly,
     this.yearly,
+    this.portfolio = false,
   });
 
   factory CloudConfig.from(Map<String, dynamic> j) {
@@ -95,6 +97,7 @@ class CloudConfig {
       billing: j['billing'] == true,
       monthly: prices is Map ? CloudPrice.from(prices['monthly']) : null,
       yearly: prices is Map ? CloudPrice.from(prices['yearly']) : null,
+      portfolio: j['portfolio'] == true,
     );
   }
 
@@ -147,6 +150,9 @@ class CloudAccount {
   /// review links. On until it is turned off.
   final bool reviewMail;
 
+  final ({String visible, String? address, int? removedAt, int? offline})?
+      portfolio;
+
   const CloudAccount({
     required this.id,
     required this.email,
@@ -159,6 +165,7 @@ class CloudAccount {
     this.providers = const [],
     this.store,
     this.reviewMail = true,
+    this.portfolio,
   });
 
   factory CloudAccount.from(Map<String, dynamic> j) => CloudAccount(
@@ -177,6 +184,15 @@ class CloudAccount {
         ],
         store: j['store'] is String ? j['store'] as String : null,
         reviewMail: j['review_mail'] != false,
+        portfolio: switch (j['portfolio']) {
+          {'visible': final String visible} && final Map p => (
+              visible: visible,
+              address: p['address'] is String ? p['address'] as String : null,
+              removedAt: p['removed_at'] is int ? p['removed_at'] as int : null,
+              offline: p['offline'] is int ? p['offline'] as int : null,
+            ),
+          _ => null,
+        },
       );
 
   Map<String, dynamic> toJson() => {
@@ -320,7 +336,11 @@ class AccountState extends ChangeNotifier {
 
   /// One request. Throws a [CloudError] for anything but a 2xx answer.
   Future<(int, Map<String, dynamic>)> _send(String method, String path,
-      {Object? body, String? bearer, Map<String, String>? headers}) async {
+      {Object? body,
+      List<int>? bytes,
+      String? contentType,
+      String? bearer,
+      Map<String, String>? headers}) async {
     final HttpClientResponse response;
     final String text;
     try {
@@ -335,6 +355,12 @@ class AccountState extends ChangeNotifier {
       if (body != null) {
         final bytes = utf8.encode(jsonEncode(body));
         request.headers.contentType = ContentType.json;
+        request.contentLength = bytes.length;
+        request.add(bytes);
+      } else if (bytes != null) {
+        if (contentType != null) {
+          request.headers.set(HttpHeaders.contentTypeHeader, contentType);
+        }
         request.contentLength = bytes.length;
         request.add(bytes);
       }
@@ -370,12 +396,19 @@ class AccountState extends ChangeNotifier {
   /// first when it is about to run out, and once more if the server says it
   /// already has. [headers] go with it as they are.
   Future<Map<String, dynamic>> call(String method, String path,
-      {Object? body, Map<String, String>? headers}) async {
+      {Object? body,
+      List<int>? bytes,
+      String? contentType,
+      Map<String, String>? headers}) async {
     final token = await accessToken();
     if (token == null) throw const CloudError('signed_out', 401);
     try {
       return (await _send(method, path,
-              body: body, bearer: token, headers: headers))
+              body: body,
+              bytes: bytes,
+              contentType: contentType,
+              bearer: token,
+              headers: headers))
           .$2;
     } on CloudError catch (e) {
       // 402 is Pro having ended since the account was last read. It is read
@@ -388,7 +421,11 @@ class AccountState extends ChangeNotifier {
     final again = await accessToken();
     if (again == null) throw const CloudError('signed_out', 401);
     return (await _send(method, path,
-            body: body, bearer: again, headers: headers))
+            body: body,
+            bytes: bytes,
+            contentType: contentType,
+            bearer: again,
+            headers: headers))
         .$2;
   }
 

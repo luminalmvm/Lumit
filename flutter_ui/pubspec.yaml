@@ -94,6 +94,10 @@ flutter:
           weight: 400
         - asset: assets/fonts/PaperMono-Medium.otf
           weight: 500
+    - family: Instrument Serif
+      fonts:
+        - asset: assets/fonts/InstrumentSerif-Regular.ttf
+          weight: 400
     # Paper Mono has no Cyrillic, so Geist Mono (the mono face before it)
     # stays as its fallback for the Ukrainian and Kazakh locales.
     - family: Geist Mono

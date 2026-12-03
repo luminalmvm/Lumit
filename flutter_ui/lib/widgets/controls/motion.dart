@@ -11,6 +11,7 @@ import 'dart:ui' as ui show Image;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import '../../icons/glyph_morph.dart';
@@ -385,12 +386,16 @@ class HoverMark extends StatefulWidget {
 
   final Alignment alignment;
   final Widget Function(BuildContext context, double lit) builder;
+  final VoidCallback? onPressed;
+  final double? ringRadius;
 
   const HoverMark({
     super.key,
     this.swells = false,
     this.cursor = SystemMouseCursors.click,
     this.alignment = Alignment.center,
+    this.onPressed,
+    this.ringRadius,
     required this.builder,
   });
 
@@ -400,15 +405,44 @@ class HoverMark extends StatefulWidget {
 
 class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
   late final HoverGlow _glow = HoverGlow(this, () => setState(() {}));
+  final _focus = ControlFocusNode(debugLabel: 'mark');
+  bool _ringed = false;
 
   @override
   void dispose() {
     _glow.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final press = widget.onPressed;
+    if (press == null) return _mark(context);
+    final m = ThemeScope.of(context).theme.m;
+    return FocusableActionDetector(
+      focusNode: _focus,
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          press();
+          return null;
+        }),
+      },
+      onShowFocusHighlight: (on) => setState(() => _ringed = on),
+      child: Container(
+        foregroundDecoration:
+            _ringed ? m.focusRing(radius: widget.ringRadius) : null,
+        child: _mark(context),
+      ),
+    );
+  }
+
+  Widget _mark(BuildContext context) {
     final motion = ThemeScope.of(context).motion;
     final child = widget.builder(context, _glow.light);
     return MouseRegion(

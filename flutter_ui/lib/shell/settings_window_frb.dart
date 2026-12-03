@@ -72,6 +72,7 @@ import '../theme/motion.dart';
 import '../theme/style_sheet.dart' show styleFileExtension;
 import '../theme/theme.dart';
 import '../theme/theme_file.dart';
+import '../widgets/accent_swatches.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/escape_ladder.dart';
@@ -2073,44 +2074,22 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   Widget _accentSwatches(LumitTheme t, LumitUiState ui) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final colour in LumitTheme.accentPresets) ...[
-            if (colour != LumitTheme.accentPresets.first)
-              const SizedBox(width: 4),
-            MouseRegion(
-              onEnter: (_) {
-                _endAccentPreview = () => ui.workspace.previewAccent(null);
-                ui.workspace.previewAccent(colour);
-              },
-              onExit: (_) {
-                _endAccentPreview = null;
-                ui.workspace.previewAccent(null);
-              },
-              child: GestureDetector(
-                key: ValueKey<String>('settings-accent-${_hex(colour)}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => ui.workspace.setAccent(colour)),
-                child: HoverMark(
-                  swells: true,
-                  builder: (context, lit) => Container(
-                    width: _swatch,
-                    height: _swatch,
-                    decoration: BoxDecoration(
-                      color: colour,
-                      borderRadius: BorderRadius.circular(t.m.markRadius),
-                      border: _hex(colour) == _hex(t.accent)
-                          ? Border.all(color: t.textPrimary, width: 1.5)
-                          : null,
-                    ),
-                    foregroundDecoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(t.m.markRadius),
-                      border: Border.all(
-                          color: t.textPrimary.withValues(alpha: 0.7 * lit)),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          AccentSwatches(
+            colours: LumitTheme.accentPresets,
+            chosen: LumitTheme.accentPresets
+                .indexWhere((c) => _hex(c) == _hex(t.accent)),
+            keyOf: (i) =>
+                'settings-accent-${_hex(LumitTheme.accentPresets[i])}',
+            size: _swatch,
+            onShow: (i) {
+              _endAccentPreview =
+                  i == null ? null : () => ui.workspace.previewAccent(null);
+              ui.workspace.previewAccent(
+                  i == null ? null : LumitTheme.accentPresets[i]);
+            },
+            onPick: (i) => setState(
+                () => ui.workspace.setAccent(LumitTheme.accentPresets[i])),
+          ),
           const SizedBox(width: 6),
           Text(
             _hex(t.accent),

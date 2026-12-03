@@ -16574,7 +16574,7 @@
   },
   "settingsAccent": "Accent",
   "@settingsAccent": {
-    "description": "Settings window, Appearance: the name of the row of accent-colour swatches."
+    "description": "Settings window, Appearance: the name of the row of accent-colour swatches. Also the label over the accent swatches in the Portfolio window's Look tab."
   },
   "settingsAnchor": "Anchor",
   "@settingsAnchor": {
@@ -25587,7 +25587,7 @@
   },
   "backupTryAgain": "Try again",
   "@backupTryAgain": {
-    "description": "Button under a line saying the server could not be reached, in the Project history and Open from backup windows."
+    "description": "Button under a line saying the server could not be reached, in the Project history and Open from backup windows. Also in the Portfolio window, after a failed change or read."
   },
   "backupStatusBackedUp": "Backed up",
   "@backupStatusBackedUp": {
@@ -26288,7 +26288,7 @@
   },
   "reviewTitle": "Previews",
   "@reviewTitle": {
-    "description": "Title strip of the Previews window, and the tooltip of its button on the status line."
+    "description": "Title strip of the Previews window, and the tooltip of its button on the status line. Also the heading of the list of previews in the Portfolio window's Stats tab."
   },
   "reviewEmpty": "No previews yet.",
   "@reviewEmpty": {
@@ -26357,7 +26357,7 @@
   },
   "reviewPasswordSet": "Set",
   "@reviewPasswordSet": {
-    "description": "Previews window: button beside the password field that puts the typed password on the link. A verb."
+    "description": "Previews window: button beside the password field that puts the typed password on the link. A verb. Also the button of the Portfolio window's password and address popups."
   },
   "reviewExpires": "Expires",
   "@reviewExpires": {
@@ -26486,7 +26486,7 @@
   },
   "reviewLinkTitle": "Title",
   "@reviewLinkTitle": {
-    "description": "Share a preview: row label for what the link is called."
+    "description": "Share a preview: row label for what the link is called. Also the label of the title field in the Portfolio window's preview card."
   },
   "reviewCreate": "Create link",
   "@reviewCreate": {
@@ -26933,7 +26933,7 @@
   },
   "reviewCopyLink": "Copy link",
   "@reviewCopyLink": {
-    "description": "Previews window: row in a link's menu. It copies the link's address."
+    "description": "Previews window: row in a link's menu. It copies the link's address. Also the tooltip of the copy mark in the Portfolio window's title strip."
   },
   "reviewSendToFriend": "Send to a friend",
   "@reviewSendToFriend": {
@@ -26954,7 +26954,7 @@
   },
   "reviewOpenInBrowser": "Open in browser",
   "@reviewOpenInBrowser": {
-    "description": "Previews window: row in a link's menu. It opens the link in the web browser."
+    "description": "Previews window: row in a link's menu. It opens the link in the web browser. Also the tooltip of the open mark in the Portfolio window's title strip."
   },
   "reviewMail": "Email me",
   "@reviewMail": {
@@ -27096,7 +27096,7 @@
   "@proFeatureOnlineBody": {
     "description": "What the Lumit Pro feature Projects kept online does: people with the invite can open the shared project and edit it when the host's computer is off."
   },
-  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits, your portfolio and online files are removed after {days} days.",
+  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits. Online files are removed after {days} days. Your portfolio goes offline but is kept.",
   "@proExpired": {
     "description": "Warning shown to an account whose Lumit Pro subscription has ended: at the top of the Backups, Project history and Previews windows, and in the Lumit Pro window. Beside it are the buttons Renew Pro and Open from backup. Lumit Pro is a product name: do not translate it. {days} is a number of days.",
     "placeholders": {
@@ -27553,7 +27553,7 @@
   },
   "settingsOnlineEnded": "Lumit Pro has ended",
   "@settingsOnlineEnded": {
-    "description": "Settings Account page, over the projects the account keeps online: label of a row shown when the account's Lumit Pro has ended. Beside it is the button Lumit Pro. Lumit Pro is a product name: do not translate it."
+    "description": "Settings Account page, over the projects the account keeps online: label of a row shown when the account's Lumit Pro has ended. Beside it is the button Lumit Pro. Lumit Pro is a product name: do not translate it. Also the first half of the strip in the Portfolio window when Lumit Pro has ended."
   },
   "shareLinkEdit": "Invite to edit",
   "@shareLinkEdit": {
@@ -35502,5 +35502,634 @@
   "proReminder": "If you enjoy Lumit, try Pro for extra features and to support development.",
   "@proReminder": {
     "description": "Notice that comes back now and then for someone without Lumit Pro, until they close it. Its button, Get Lumit Pro, opens the Lumit Pro window."
+  },
+  "keyOpenThePortfolioWindow": "Open the Portfolio window",
+  "@keyOpenThePortfolioWindow": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "menuPortfolio": "Portfolio…",
+  "@menuPortfolio": {
+    "description": "File menu row, under Previews, that opens the Portfolio window: the account's public page of previews. Needs Lumit Pro."
+  },
+  "proFeaturePortfolioTitle": "A portfolio page",
+  "@proFeaturePortfolioTitle": {
+    "description": "A feature in the Lumit Pro window: a public page of the previews its maker chooses."
+  },
+  "proFeaturePortfolioBody": "Your best previews on a page of your own, with your name and a way to reach you.",
+  "@proFeaturePortfolioBody": {
+    "description": "What the portfolio feature in the Lumit Pro window does."
+  },
+  "portfolioTitle": "Portfolio",
+  "@portfolioTitle": {
+    "description": "Portfolio window: its title. Also the profile card's row and the Previews footer button that open it."
+  },
+  "portfolioTabPage": "Page",
+  "@portfolioTabPage": {
+    "description": "Portfolio window: the tab where previews are ticked, placed and the page's words are typed."
+  },
+  "portfolioTabLook": "Look",
+  "@portfolioTabLook": {
+    "description": "Portfolio window: the tab where the page's layout, background, type, accent and titles are chosen."
+  },
+  "portfolioTabStats": "Stats",
+  "@portfolioTabStats": {
+    "description": "Portfolio window: the tab with the page's views and plays."
+  },
+  "portfolioDesktop": "Desktop",
+  "@portfolioDesktop": {
+    "description": "Portfolio window: shows the page as a desktop browser draws it."
+  },
+  "portfolioPhone": "Phone",
+  "@portfolioPhone": {
+    "description": "Portfolio window: shows the page as a phone draws it."
+  },
+  "portfolioDays": "{n} days",
+  "@portfolioDays": {
+    "description": "Portfolio window: a range for the counts, and the range in the footer's line.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioNoAddress": "No address yet",
+  "@portfolioNoAddress": {
+    "description": "Portfolio window: the title strip before the page has a name of its own."
+  },
+  "portfolioCopyFailed": "Couldn't copy. Try again.",
+  "@portfolioCopyFailed": {
+    "description": "Portfolio window notice when the clipboard was busy and the address or link could not be copied."
+  },
+  "portfolioHeading": "Heading",
+  "@portfolioHeading": {
+    "description": "Portfolio window: the shelf's first row, which adds a heading to the page. Also the ghost of an empty heading on the page."
+  },
+  "portfolioFind": "Find a preview",
+  "@portfolioFind": {
+    "description": "Portfolio window: hint in the shelf's search field."
+  },
+  "portfolioNoPreviews": "No previews yet",
+  "@portfolioNoPreviews": {
+    "description": "Portfolio window: the shelf when the account has sent no previews."
+  },
+  "portfolioSendPreview": "Send as a preview…",
+  "@portfolioSendPreview": {
+    "description": "Portfolio window: opens the send form in Previews."
+  },
+  "portfolioHasPassword": "Has a password",
+  "@portfolioHasPassword": {
+    "description": "Portfolio window: a shelf row asks once before a preview with a password goes on the page."
+  },
+  "portfolioHasEnd": "Has an end date",
+  "@portfolioHasEnd": {
+    "description": "Portfolio window: a shelf row asks once before a preview that stops working goes on the page."
+  },
+  "portfolioShowAnyway": "Show anyway",
+  "@portfolioShowAnyway": {
+    "description": "Portfolio window: puts that preview on the page after all."
+  },
+  "portfolioShowOn": "Show on portfolio",
+  "@portfolioShowOn": {
+    "description": "A switch or ticked row, in the send form, the Previews row menu, the Link page and the Portfolio shelf menu: whether a preview is on the account's portfolio page."
+  },
+  "portfolioOpenInPreviews": "Open in Previews",
+  "@portfolioOpenInPreviews": {
+    "description": "Portfolio window: opens this preview in the Previews window."
+  },
+  "portfolioEmptyLine": "Tick a preview to put it here",
+  "@portfolioEmptyLine": {
+    "description": "Portfolio window: the line on an empty page."
+  },
+  "portfolioHeadlineGhost": "Headline",
+  "@portfolioHeadlineGhost": {
+    "description": "Portfolio window: stands in for the headline on the page until one is typed."
+  },
+  "portfolioLinkGhost": "+ Link",
+  "@portfolioLinkGhost": {
+    "description": "Portfolio window: on the page, adds a link to the maker's site or profile."
+  },
+  "portfolioAvailable": "Available for work",
+  "@portfolioAvailable": {
+    "description": "Portfolio window: the pill on the page. Pressing it turns it on or off."
+  },
+  "portfolioGetInTouch": "Get in touch",
+  "@portfolioGetInTouch": {
+    "description": "The page's main button, as visitors see it, drawn in the Portfolio window."
+  },
+  "portfolioMore": "More",
+  "@portfolioMore": {
+    "description": "The page: opens the rest of the About words."
+  },
+  "portfolioWatch": "Watch",
+  "@portfolioWatch": {
+    "description": "The page: plays the featured preview."
+  },
+  "portfolioMadeWith": "Made with Lumit",
+  "@portfolioMadeWith": {
+    "description": "The page's foot."
+  },
+  "portfolioReport": "Report",
+  "@portfolioReport": {
+    "description": "The page's foot: reports the page."
+  },
+  "portfolioPrivacy": "Privacy",
+  "@portfolioPrivacy": {
+    "description": "The page's foot."
+  },
+  "portfolioTerms": "Terms",
+  "@portfolioTerms": {
+    "description": "The page's foot."
+  },
+  "portfolioLinkEmail": "Email",
+  "@portfolioLinkEmail": {
+    "description": "The page: a mailto link's name."
+  },
+  "portfolioFeature": "Feature",
+  "@portfolioFeature": {
+    "description": "Portfolio window: makes this preview the large one at the top of the page."
+  },
+  "portfolioUnfeature": "Unfeature",
+  "@portfolioUnfeature": {
+    "description": "Portfolio window: puts the featured preview back among the others."
+  },
+  "portfolioRemove": "Remove",
+  "@portfolioRemove": {
+    "description": "Portfolio window: takes something off the page."
+  },
+  "portfolioRemoved": "Removed {what}",
+  "@portfolioRemoved": {
+    "description": "Portfolio window: notice after something was taken off the page, with Undo.",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioTakenDown": "Taken down",
+  "@portfolioTakenDown": {
+    "description": "Portfolio window: badge on a preview, or the page, taken off after a report."
+  },
+  "portfolioMenuOpen": "Open",
+  "@portfolioMenuOpen": {
+    "description": "Portfolio window: a tile's menu, opens its card."
+  },
+  "portfolioMenuEarlier": "Move earlier",
+  "@portfolioMenuEarlier": {
+    "description": "Portfolio window: a tile's or heading's menu."
+  },
+  "portfolioMenuLater": "Move later",
+  "@portfolioMenuLater": {
+    "description": "Portfolio window: a tile's or heading's menu."
+  },
+  "portfolioAbout": "About",
+  "@portfolioAbout": {
+    "description": "Portfolio window: a preview's card, a few lines about it. Also the ghost of an empty About on the page."
+  },
+  "portfolioCredits": "Credits",
+  "@portfolioCredits": {
+    "description": "Portfolio window: a preview's card, who made it, a line each."
+  },
+  "portfolioVersion": "Version",
+  "@portfolioVersion": {
+    "description": "Portfolio window: a preview's card, which version the page plays."
+  },
+  "portfolioNewest": "Newest",
+  "@portfolioNewest": {
+    "description": "Portfolio window: the page always plays the newest version."
+  },
+  "portfolioVersionN": "Version {n}",
+  "@portfolioVersionN": {
+    "description": "Portfolio window: a version the page plays.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioPlaysCount": "{n, plural, =1{1 play} other{{n} plays}}",
+  "@portfolioPlaysCount": {
+    "description": "Portfolio window: a preview's plays over the range shown. Also a day on the Stats chart and the footer of the Portfolio window.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioRemoveFromPage": "Remove from page",
+  "@portfolioRemoveFromPage": {
+    "description": "Portfolio window: a taken down preview's card."
+  },
+  "portfolioGone": "{title} was taken down: {reason}. Visitors can't see it.",
+  "@portfolioGone": {
+    "description": "Portfolio window: a taken down preview's card, why. {reason} is one of portfolioReasonCopyright, portfolioReasonIllegal or portfolioReasonRules.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioAppealButton": "Appeal…",
+  "@portfolioAppealButton": {
+    "description": "Portfolio window: asks for a takedown to be looked at again."
+  },
+  "portfolioCounterNotice": "Counter-notice…",
+  "@portfolioCounterNotice": {
+    "description": "Portfolio window: asks for a copyright takedown to be looked at again."
+  },
+  "portfolioAppealAgain": "Appeal again…",
+  "@portfolioAppealAgain": {
+    "description": "Portfolio window: after an appeal was declined."
+  },
+  "portfolioAppealSent": "Appeal sent",
+  "@portfolioAppealSent": {
+    "description": "Portfolio window: badge while an appeal waits."
+  },
+  "portfolioAppealTitle": "Appeal",
+  "@portfolioAppealTitle": {
+    "description": "The appeal dialogue's title."
+  },
+  "portfolioCounterTitle": "Counter-notice",
+  "@portfolioCounterTitle": {
+    "description": "The counter-notice dialogue's title, for a copyright takedown."
+  },
+  "portfolioAppealWhy": "Why it should go back",
+  "@portfolioAppealWhy": {
+    "description": "Appeal dialogue: the reason."
+  },
+  "portfolioAppealName": "Full name",
+  "@portfolioAppealName": {
+    "description": "Counter-notice dialogue."
+  },
+  "portfolioAppealPhone": "Phone",
+  "@portfolioAppealPhone": {
+    "description": "Counter-notice dialogue."
+  },
+  "portfolioAppealAddress": "Address",
+  "@portfolioAppealAddress": {
+    "description": "Counter-notice dialogue: a postal address."
+  },
+  "portfolioCounterStatement": "I state, under penalty of perjury, that it was taken down by mistake, and I accept the courts where I live.",
+  "@portfolioCounterStatement": {
+    "description": "Counter-notice dialogue: the statement the law asks for, ticked."
+  },
+  "portfolioCounterShared": "Your name, address and phone go to the person who reported it.",
+  "@portfolioCounterShared": {
+    "description": "Counter-notice dialogue: who sees the details."
+  },
+  "portfolioSend": "Send",
+  "@portfolioSend": {
+    "description": "Appeal dialogue: sends it."
+  },
+  "portfolioLayout": "Layout",
+  "@portfolioLayout": {
+    "description": "Portfolio window, Look: how the previews are laid out."
+  },
+  "portfolioLayoutRows": "Rows",
+  "@portfolioLayoutRows": {
+    "description": "Portfolio window, Look: rows that keep each preview's own shape."
+  },
+  "portfolioLayoutGrid": "Grid",
+  "@portfolioLayoutGrid": {
+    "description": "Portfolio window, Look: a grid of one shape."
+  },
+  "portfolioLayoutColumn": "Column",
+  "@portfolioLayoutColumn": {
+    "description": "Portfolio window, Look: one under another."
+  },
+  "portfolioBackground": "Background",
+  "@portfolioBackground": {
+    "description": "Portfolio window, Look."
+  },
+  "portfolioGroundAuto": "Auto",
+  "@portfolioGroundAuto": {
+    "description": "Portfolio window, Look: the page follows the visitor's system."
+  },
+  "portfolioType": "Type",
+  "@portfolioType": {
+    "description": "Portfolio window, Look: the face of the name and headings."
+  },
+  "portfolioTypeGrotesk": "Grotesk",
+  "@portfolioTypeGrotesk": {
+    "description": "Portfolio window, Look: a typeface style."
+  },
+  "portfolioTypeSerif": "Serif",
+  "@portfolioTypeSerif": {
+    "description": "Portfolio window, Look: a typeface style."
+  },
+  "portfolioTypeMono": "Mono",
+  "@portfolioTypeMono": {
+    "description": "Portfolio window, Look: a typeface style."
+  },
+  "portfolioTitles": "Titles",
+  "@portfolioTitles": {
+    "description": "Portfolio window, Look: whether tiles show their titles under them."
+  },
+  "portfolioViews": "Views",
+  "@portfolioViews": {
+    "description": "Portfolio window, Stats: page views."
+  },
+  "portfolioPlays": "Plays",
+  "@portfolioPlays": {
+    "description": "Portfolio window, Stats: previews played."
+  },
+  "portfolioWatchedEnd": "Watched to the end",
+  "@portfolioWatchedEnd": {
+    "description": "Portfolio window, Stats."
+  },
+  "portfolioBefore": "{count} the {days} days before",
+  "@portfolioBefore": {
+    "description": "Portfolio window, Stats: the same count for the period before, for scale.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioDayViews": "{n, plural, =1{1 view} other{{n} views}}",
+  "@portfolioDayViews": {
+    "description": "Portfolio window, Stats: a day on the chart. Also the footer of the Portfolio window.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioFrom": "From",
+  "@portfolioFrom": {
+    "description": "Portfolio window, Stats: sites visitors came from."
+  },
+  "portfolioWhere": "Where",
+  "@portfolioWhere": {
+    "description": "Portfolio window, Stats: countries visitors are in."
+  },
+  "portfolioDirect": "Direct",
+  "@portfolioDirect": {
+    "description": "Portfolio window, Stats: visitors who came from no other site."
+  },
+  "portfolioPublic": "Public",
+  "@portfolioPublic": {
+    "description": "Portfolio window: anyone with the address sees the page."
+  },
+  "portfolioPasswordMenu": "Password…",
+  "@portfolioPasswordMenu": {
+    "description": "Portfolio window: visitors need a password."
+  },
+  "portfolioHidden": "Hidden",
+  "@portfolioHidden": {
+    "description": "Portfolio window: only its maker sees the page."
+  },
+  "portfolioOffline": "Offline",
+  "@portfolioOffline": {
+    "description": "Portfolio window: the footer button once Lumit Pro has ended and the page is down."
+  },
+  "portfolioSearch": "Search engines",
+  "@portfolioSearch": {
+    "description": "Portfolio window: whether search engines may list the page."
+  },
+  "portfolioEmbeds": "Embedding",
+  "@portfolioEmbeds": {
+    "description": "Portfolio window: whether other sites may show the page's previews."
+  },
+  "portfolioPublish": "Publish",
+  "@portfolioPublish": {
+    "description": "Portfolio window: makes a hidden page public."
+  },
+  "portfolioPublished": "Published",
+  "@portfolioPublished": {
+    "description": "Portfolio window: notice once the page is public, with Copy link."
+  },
+  "portfolioPassword": "Password",
+  "@portfolioPassword": {
+    "description": "Portfolio window: the password popup's label. Also the face of the footer button when the page has a password."
+  },
+  "portfolioPasswordShow": "Show password",
+  "@portfolioPasswordShow": {
+    "description": "Portfolio window: tooltip on the eye mark."
+  },
+  "portfolioAddress": "Address",
+  "@portfolioAddress": {
+    "description": "Portfolio window: the address popup's label."
+  },
+  "portfolioOwnDomain": "Own domain",
+  "@portfolioOwnDomain": {
+    "description": "Portfolio window: the page at a domain the maker owns."
+  },
+  "portfolioConnect": "Connect",
+  "@portfolioConnect": {
+    "description": "Portfolio window: connects an own domain."
+  },
+  "portfolioCheckNow": "Check now",
+  "@portfolioCheckNow": {
+    "description": "Portfolio window: asks again whether the domain's record is in place."
+  },
+  "portfolioDomainWaiting": "Waiting for the record",
+  "@portfolioDomainWaiting": {
+    "description": "Portfolio window: an own domain waiting on its record."
+  },
+  "portfolioDomainStuck": "It couldn't be removed yet. It's tried again every hour.",
+  "@portfolioDomainStuck": {
+    "description": "Portfolio window: an own domain whose removal was refused, retried hourly."
+  },
+  "portfolioDomainLive": "Connected",
+  "@portfolioDomainLive": {
+    "description": "Portfolio window: an own domain that opens the page."
+  },
+  "portfolioLink": "Link",
+  "@portfolioLink": {
+    "description": "Portfolio window: the link popup's label."
+  },
+  "portfolioKeep": "Keep",
+  "@portfolioKeep": {
+    "description": "Portfolio window: keeps the link typed."
+  },
+  "portfolioPicture": "Picture",
+  "@portfolioPicture": {
+    "description": "Portfolio window: the crop dialogue's title, and the picture file type."
+  },
+  "portfolioPictureChoose": "Choose picture…",
+  "@portfolioPictureChoose": {
+    "description": "Portfolio window: the picture's menu."
+  },
+  "portfolioPictureRemove": "Remove picture",
+  "@portfolioPictureRemove": {
+    "description": "Portfolio window: the picture's menu."
+  },
+  "portfolioPictureRemoved": "Picture removed",
+  "@portfolioPictureRemoved": {
+    "description": "Portfolio window: notice after the page's picture was removed, with Undo."
+  },
+  "portfolioPictureUse": "Use",
+  "@portfolioPictureUse": {
+    "description": "Crop dialogue: uses the picture as cropped."
+  },
+  "portfolioCouldNotLoad": "Couldn't load your portfolio",
+  "@portfolioCouldNotLoad": {
+    "description": "Portfolio window: the page could not be read."
+  },
+  "portfolioStripOffline": "No connection",
+  "@portfolioStripOffline": {
+    "description": "Portfolio window: strip when the server can't be reached."
+  },
+  "portfolioStripOfflineMore": "Changes can't be saved",
+  "@portfolioStripOfflineMore": {
+    "description": "Portfolio window: muted words after No connection on the strip."
+  },
+  "portfolioStripClosed": "This account can't publish a portfolio",
+  "@portfolioStripClosed": {
+    "description": "Portfolio window: strip when the account is closed to portfolios. Also the notice when a change is refused for that reason."
+  },
+  "portfolioContactSupport": "Contact support",
+  "@portfolioContactSupport": {
+    "description": "Portfolio window: writes to support."
+  },
+  "portfolioStripEndedOn": "The page goes offline on {date}",
+  "@portfolioStripEndedOn": {
+    "description": "Portfolio window: muted words after Lumit Pro has ended on the strip. {date} is a day such as 16 Dec.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioStripEndedSoon": "The page goes offline soon",
+  "@portfolioStripEndedSoon": {
+    "description": "Portfolio window: muted words after Lumit Pro has ended on the strip, before the server says when."
+  },
+  "portfolioStripGone": "The page is offline",
+  "@portfolioStripGone": {
+    "description": "Portfolio window: strip after the grace."
+  },
+  "portfolioStripGoneMore": "Everything is kept",
+  "@portfolioStripGoneMore": {
+    "description": "Portfolio window: muted words after The page is offline on the strip."
+  },
+  "portfolioStripRemoved": "Taken down on {date}: {reason}",
+  "@portfolioStripRemoved": {
+    "description": "Portfolio window: strip when the whole page was taken down.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioStripDeclined": "Appeal declined",
+  "@portfolioStripDeclined": {
+    "description": "Portfolio window: muted words on the taken-down strip after an appeal was declined."
+  },
+  "portfolioReasonCopyright": "copying someone else's work",
+  "@portfolioReasonCopyright": {
+    "description": "Portfolio window: why something was taken down."
+  },
+  "portfolioReasonIllegal": "illegal",
+  "@portfolioReasonIllegal": {
+    "description": "Portfolio window: why something was taken down."
+  },
+  "portfolioReasonRules": "against the rules",
+  "@portfolioReasonRules": {
+    "description": "Portfolio window: why something was taken down."
+  },
+  "portfolioTakenDownNotice": "{title} was taken off your portfolio",
+  "@portfolioTakenDownNotice": {
+    "description": "Notice in Lumit's corner the day a preview is taken down, with See why.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioPageTakenDownNotice": "Your portfolio was taken down",
+  "@portfolioPageTakenDownNotice": {
+    "description": "Notice in Lumit's corner the day the page is taken down, with See why. Also the notice when a change is refused for that reason."
+  },
+  "portfolioSeeWhy": "See why",
+  "@portfolioSeeWhy": {
+    "description": "Opens the Portfolio window on what was taken down."
+  },
+  "portfolioOnIt": "On your portfolio",
+  "@portfolioOnIt": {
+    "description": "Notice after a preview went on the portfolio from Previews."
+  },
+  "portfolioSentOnIt": "Sent. On your portfolio.",
+  "@portfolioSentOnIt": {
+    "description": "Notice once a preview sent with Show on portfolio is on the page."
+  },
+  "portfolioErrorAddress": "The page needs an address first",
+  "@portfolioErrorAddress": {
+    "description": "Portfolio window: refused for want of an address."
+  },
+  "portfolioErrorAddressShape": "3 to 30 letters, numbers and hyphens",
+  "@portfolioErrorAddressShape": {
+    "description": "Portfolio window: an address that can't be used."
+  },
+  "portfolioErrorAddressHyphens": "No hyphen at either end or two together",
+  "@portfolioErrorAddressHyphens": {
+    "description": "Portfolio window: an address that can't be used."
+  },
+  "portfolioErrorAddressReserved": "That name is kept for Lumit",
+  "@portfolioErrorAddressReserved": {
+    "description": "Portfolio window: an address that can't be used."
+  },
+  "portfolioErrorAddressTaken": "Taken. Free:",
+  "@portfolioErrorAddressTaken": {
+    "description": "Portfolio window: before up to three free names."
+  },
+  "portfolioErrorAppealOpen": "An appeal is already waiting",
+  "@portfolioErrorAppealOpen": {
+    "description": "Portfolio window: refused."
+  },
+  "portfolioErrorBadDomain": "That isn't a domain",
+  "@portfolioErrorBadDomain": {
+    "description": "Portfolio window: refused own domain."
+  },
+  "portfolioErrorDomainTaken": "Another page already uses this domain",
+  "@portfolioErrorDomainTaken": {
+    "description": "Portfolio window: refused own domain."
+  },
+  "portfolioErrorDomainsOff": "Own domains aren't available",
+  "@portfolioErrorDomainsOff": {
+    "description": "Portfolio window: refused own domain."
+  },
+  "portfolioErrorStale": "The page changed somewhere else. It shows what is saved now.",
+  "@portfolioErrorStale": {
+    "description": "Portfolio window: a change was refused because the page had moved on."
+  },
+  "portfolioErrorFull": "The page holds {n} previews at most",
+  "@portfolioErrorFull": {
+    "description": "Portfolio window: at the limit.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioErrorOnPage": "It's already on the page",
+  "@portfolioErrorOnPage": {
+    "description": "Portfolio window: refused."
+  },
+  "portfolioErrorHeadings": "The page holds {n} headings at most",
+  "@portfolioErrorHeadings": {
+    "description": "Portfolio window: at the limit.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioErrorChange": "That change couldn't be saved",
+  "@portfolioErrorChange": {
+    "description": "Portfolio window: refused change."
+  },
+  "portfolioErrorPicture": "That picture can't be used",
+  "@portfolioErrorPicture": {
+    "description": "Portfolio window: refused picture."
   }
 }

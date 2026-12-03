@@ -27,6 +27,8 @@ import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
+import 'portfolio_popups.dart' show portfolioErrorText;
+import 'portfolio_window.dart' show portfolioOffered;
 import 'pro_window.dart';
 import 'profile_chip.dart';
 import 'sign_in_window.dart';
@@ -168,6 +170,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
   final _note = TextEditingController();
   int _edge = 1080;
   bool _workArea = false, _comments = true, _separate = false;
+  bool _portfolio = false;
 
   String _name = '';
   int _width = 0, _height = 0, _fpsNum = 30, _fpsDen = 1, _frames = 0;
@@ -234,6 +237,9 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
     if (comp == null) return;
     final (start, end) = _span;
     final title = _title.text.trim();
+    final portfolio = _portfolio && into == null ? widget.ui.portfolio : null;
+    final reviews = _reviews;
+    final app = widget.app;
     unawaited(_reviews.send(
       comp,
       into: into,
@@ -246,7 +252,16 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
       comments: _comments,
       note: into == null ? '' : _note.text,
       project: widget.app.project?.path() ?? '',
-    ));
+    ).then((_) async {
+      final landed = reviews.sending;
+      if (portfolio == null || landed?.stage != SendStage.done) return;
+      if (landed?.review case final review?) {
+        final why = await portfolio.add(review.id);
+        app.postNotice(
+            why == null ? l10n.portfolioSentOnIt : portfolioErrorText(why),
+            error: why != null);
+      }
+    }));
   }
 
   @override
@@ -425,6 +440,22 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
                     Expanded(
                         child: Text(l10n.reviewCanComment, style: t.small)),
                   ],
+                ),
+                labelColumn: _labelColumn,
+              ),
+            if (into == null &&
+                portfolioOffered(widget.ui.account) &&
+                widget.ui.account.pro)
+              dialogRow(
+                t,
+                l10n.portfolioShowOn,
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: HouseToggle(
+                    key: const ValueKey('review-send-portfolio'),
+                    value: _portfolio,
+                    onChanged: (on) => setState(() => _portfolio = on),
+                  ),
                 ),
                 labelColumn: _labelColumn,
               ),

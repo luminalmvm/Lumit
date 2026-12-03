@@ -50,13 +50,14 @@ enum ProFeature {
   phone,
   remoteExport,
   backup,
-  sync;
+  sync,
+  portfolio;
 
-  bool get keeps => this == backup || this == previews;
+  bool get keeps => this == backup || this == previews || this == portfolio;
 
   bool get pictured => switch (this) {
         relay || online || previews || phone => true,
-        remoteExport || backup || sync => false,
+        remoteExport || backup || sync || portfolio => false,
       };
 
   String get mark => switch (this) {
@@ -67,6 +68,7 @@ enum ProFeature {
         remoteExport => LumitIcons.export,
         backup => LumitIcons.undo,
         sync => LumitIcons.loop,
+        portfolio => LumitIcons.grid,
       };
 
   String get title => switch (this) {
@@ -77,6 +79,7 @@ enum ProFeature {
         remoteExport => l10n.proFeatureRemoteTitle,
         backup => l10n.proFeatureBackupTitle,
         sync => l10n.proFeatureSyncTitle,
+        portfolio => l10n.proFeaturePortfolioTitle,
       };
 
   String get body => switch (this) {
@@ -87,6 +90,7 @@ enum ProFeature {
         remoteExport => l10n.proFeatureRemoteBody,
         backup => l10n.proFeatureBackupBody,
         sync => l10n.proFeatureSyncBody,
+        portfolio => l10n.proFeaturePortfolioBody,
       };
 }
 
@@ -338,7 +342,10 @@ class _ProWindowState extends State<_ProWindow>
     final features = [
       if (focus != null) focus,
       for (final feature in ProFeature.values)
-        if (feature != focus) feature,
+        if (feature != focus &&
+            (feature != ProFeature.portfolio ||
+                (widget.ui.account.config?.portfolio ?? false)))
+          feature,
     ];
     final lead = pro || focus == null || !focus.pictured ? null : focus;
     final pictured = [

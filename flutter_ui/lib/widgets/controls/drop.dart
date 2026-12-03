@@ -16,12 +16,16 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
   final T data;
   final Widget feedback;
   final Widget child;
+  final DragUpdateCallback? onDragUpdate;
+  final VoidCallback? onDragEnd;
 
   const LiftDraggable({
     super.key,
     required this.data,
     required this.feedback,
     required this.child,
+    this.onDragUpdate,
+    this.onDragEnd,
   });
 
   @override
@@ -29,11 +33,13 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
         data: data,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _Carried(child: feedback),
+        onDragUpdate: onDragUpdate,
         onDragEnd: (details) => _end(context, details),
         child: child,
       );
 
   void _end(BuildContext context, DraggableDetails details) {
+    onDragEnd?.call();
     if (details.wasAccepted) _landings++;
     if (!context.mounted) return;
     final scope = context.getInheritedWidgetOfExactType<ThemeScope>();

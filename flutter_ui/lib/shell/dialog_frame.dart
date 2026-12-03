@@ -280,6 +280,8 @@ Widget dialogTabs<T>(
   required T current,
   required ValueChanged<T> onPick,
   required String keyPrefix,
+  Widget? trailing,
+  bool focusable = false,
 }) =>
     Container(
       key: ValueKey<String>('$keyPrefix-tabs'),
@@ -288,42 +290,65 @@ Widget dialogTabs<T>(
         border: Border(bottom: BorderSide(color: t.hairline)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Row(
-        children: [
-          for (final (page, label) in tabs)
-            HoverMark(
-              builder: (context, lit) => GestureDetector(
-                key: ValueKey<String>('$keyPrefix-tab-$page'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onPick(page),
-                child: Container(
-                  margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
-                  padding: const EdgeInsets.fromLTRB(6, 6, 6, 5),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        // Clear when it is not the page in force, and a faint
-                        // rule under the pointer: the rule is always there,
-                        // so nothing shifts by a pixel as the tab changes
-                        // (§7.1).
-                        color: page == current
-                            ? t.m.accentLine
-                            : t.hairlineStrong.withValues(alpha: t.hairlineStrong.a * lit),
-                      ),
+      child: SlideTray(
+        chip: BoxDecoration(color: t.m.accentLine),
+        child: Row(
+          children: [
+            for (final (page, label) in tabs)
+              HoverMark(
+                onPressed: focusable ? () => onPick(page) : null,
+                builder: (context, lit) => GestureDetector(
+                  key: ValueKey<String>('$keyPrefix-tab-$page'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onPick(page),
+                  child: Padding(
+                    padding:
+                        const EdgeInsetsDirectional.only(end: dialogTabGap),
+                    child: Stack(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(6, 6, 6, 5),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                // Clear when it is not the page in force, and
+                                // a faint rule under the pointer: the rule is
+                                // always there, so nothing shifts by a pixel
+                                // as the tab changes (§7.1).
+                                color: t.hairlineStrong.withValues(
+                                    alpha: page == current
+                                        ? 0
+                                        : t.hairlineStrong.a * lit),
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            t.kickerCase(label),
+                            style: page == current
+                                ? t.kickerOn
+                                : t.kicker.copyWith(
+                                    color: Color.lerp(t.kicker.color,
+                                        t.kickerOn.color, lit)),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: 1,
+                          child: SlideTarget(
+                              key: ValueKey<String>(
+                                  '$keyPrefix-tab-line-$page'),
+                              active: page == current),
+                        ),
+                      ],
                     ),
-                  ),
-                  child: Text(
-                    t.kickerCase(label),
-                    style: page == current
-                        ? t.kickerOn
-                        : t.kicker.copyWith(
-                            color: Color.lerp(
-                                t.kicker.color, t.kickerOn.color, lit)),
                   ),
                 ),
               ),
-            ),
-        ],
+            if (trailing != null) ...[const Spacer(), trailing],
+          ],
+        ),
       ),
     );
 

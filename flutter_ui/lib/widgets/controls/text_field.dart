@@ -203,6 +203,8 @@ class HouseTextField extends StatefulWidget {
   /// in a box (the 2026-08-30 board draws none).
   final bool frameless;
 
+  final bool bare;
+
   final bool topAlign;
 
   /// Draw dots in place of what is typed, for a password. The text itself is
@@ -218,6 +220,7 @@ class HouseTextField extends StatefulWidget {
     this.padding = const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
     this.fill,
     this.frameless = false,
+    this.bare = false,
     this.onSubmitted,
     this.submitOnLostFocus = false,
     this.onTapOutside,
@@ -254,6 +257,7 @@ class _HouseTextFieldState extends State<HouseTextField>
   late final _gestures = TextFieldGestures(
       delegate: this, context: context, more: () => widget.menuRows);
   OverlayEntry? _overlay;
+  bool _over = false;
 
   @override
   void initState() {
@@ -490,8 +494,7 @@ class _HouseTextFieldState extends State<HouseTextField>
     final states = {if (_focus.hasFocus) WidgetState.focused};
     final well =
         widget.frameless ? PartStyle.none : m.part(context, 'well', states);
-
-    return AnimatedContainer(
+    final field = AnimatedContainer(
       duration: scope.motion.mark.duration,
       curve: scope.motion.mark.curve,
       width: widget.width,
@@ -503,9 +506,11 @@ class _HouseTextFieldState extends State<HouseTextField>
       // constraints instead of shrink-wrapping the 11px line — the project
       // panel's 20px search well rendered 16 without this.
       alignment: AlignmentDirectional.centerStart,
-      foregroundDecoration:
-          widget.frameless ? null : m.wellEdge(states, style: well),
-      decoration: widget.frameless
+      foregroundDecoration: widget.frameless ||
+              (widget.bare && !_over && !_focus.hasFocus)
+          ? null
+          : m.wellEdge(states, style: well),
+      decoration: widget.frameless || widget.bare
           ? null
           : m.wellBox(context, states, fill: widget.fill, style: well),
       child: _withLeading(
@@ -590,6 +595,12 @@ class _HouseTextFieldState extends State<HouseTextField>
         ),
       ),
     );
+    return widget.bare
+        ? MouseRegion(
+            onEnter: (_) => setState(() => _over = true),
+            onExit: (_) => setState(() => _over = false),
+            child: field)
+        : field;
   }
 
   static Widget _withLeading(Widget? leading, bool interactive, Widget field) =>

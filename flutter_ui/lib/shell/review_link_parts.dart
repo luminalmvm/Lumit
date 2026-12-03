@@ -129,7 +129,8 @@ typedef ReviewMenuItem = (String, String, VoidCallback?);
 /// A row's own menu, for a press at [at] on the screen inside [row]. It
 /// opens under the press and towards the middle of the row, so one asked for
 /// at the row's far end stays inside the window.
-void reviewRowMenu(BuildContext row, Offset at, List<ReviewMenuItem?> items) {
+void reviewRowMenu(BuildContext row, Offset at, List<ReviewMenuItem?> items,
+    {Map<String, bool> ticks = const {}}) {
   final box = row.findRenderObject()! as RenderBox;
   final press = box.globalToLocal(at);
   final room = box.size.width - _menuWidth;
@@ -162,7 +163,7 @@ void reviewRowMenu(BuildContext row, Offset at, List<ReviewMenuItem?> items) {
               close(null);
               run?.call();
             },
-            child: MenuLabel(words, enabled: run != null),
+            child: MenuLabel(words, enabled: run != null, ticked: ticks[id]),
           )
         else
           const MenuDivider(),
@@ -401,6 +402,8 @@ class ReviewLinkRow extends StatelessWidget {
 
   final ValueChanged<Offset> onMenu;
 
+  final Widget? trailing, facts;
+
   const ReviewLinkRow({
     super.key,
     required this.link,
@@ -409,6 +412,8 @@ class ReviewLinkRow extends StatelessWidget {
     required this.moved,
     required this.onPick,
     required this.onMenu,
+    this.trailing,
+    this.facts,
   });
 
   @override
@@ -460,15 +465,20 @@ class ReviewLinkRow extends StatelessWidget {
                             decoration: BoxDecoration(
                                 shape: BoxShape.circle, color: t.textPrimary),
                           ),
-                        const SizedBox(width: 8),
-                        Text(
-                            reviewWhen(link.lastSaid > 0
-                                ? link.lastSaid
-                                : link.updated),
-                            style: t.small),
+                        if (facts == null) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                              reviewWhen(link.lastSaid > 0
+                                  ? link.lastSaid
+                                  : link.updated),
+                              style: t.small),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 4),
+                    if (facts case final facts?)
+                      SizedBox(height: 16, child: facts)
+                    else
                     // The state it is in, on one line. In a language whose
                     // words are longer, what does not fit goes whole and
                     // the last of it first: it wraps onto a line that is
@@ -512,6 +522,10 @@ class ReviewLinkRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (trailing case final trailing?) ...[
+                const SizedBox(width: 10),
+                trailing,
+              ],
             ],
           ),
         ),

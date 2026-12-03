@@ -164,14 +164,14 @@ lands a little past its mark and comes back.
 | A dialogue closing | Fades and shrinks, with the dimming behind it | Goes at once | Goes at once |
 | A tooltip | Fades in after half a second, slides to the next control while the pointer moves along a bar, and goes at once | Appears and goes at once | Appears and goes at once |
 | The chip in a segmented switch and on the workspace names | Slides to the new choice | Moves in 50 ms | Moves at once |
-| The mark on the current tab of a panel group | Slides to the tab that comes forward | Moves in 50 ms | Moves at once |
+| The mark on the current tab of a panel group, and the line under the current tab of a window that has tabs, such as the [Previews window](/use/review-links/#the-previews-window) | Slides to the tab that comes forward | Moves in 50 ms | Moves at once |
 | A tick box being ticked | The tick is drawn | Ticked at once | Ticked at once |
 | A switch | The knob travels | The knob moves in 50 ms | Moves at once |
 | An icon with two states, such as a layer switch, Play or Snap | One icon turns into the other: the eye shuts, the padlock opens, Play folds into Pause | A 50 ms fade | Changes at once |
-| A number that cannot be read | The field shakes and its edge turns red | The edge turns red | The edge turns red |
+| A number that cannot be read, and an address the [Portfolio window](/use/portfolio/#the-address) refuses | The field shakes and its edge turns red | The edge turns red | The edge turns red |
 | A notice of a finished job, a finished export, and an addon just installed in **Settings ▸ Addons** | A disc pops and its tick is drawn | The mark is there at once | The mark is there at once |
 | A notice in the corner | Rises in from below. The pile springs apart under the pointer. A dismissed card slides right and fades, and one that times out sinks and fades. A job's ring turns into its tick in the same card | A 50 ms fade, and the pile opens in 50 ms. A still ring, then the tick | Appears, opens and goes at once |
-| An addon being installed after its download, and the account and library sync marks | A ring turns, then the tick is drawn | A still ring, then the tick | A still ring, then the tick |
+| An addon being installed after its download, the account and library sync marks, and **Publish** and a free address in the Portfolio window | A ring turns, then the tick is drawn | A still ring, then the tick | A still ring, then the tick |
 | A progress bar while work runs | A highlight crosses the fill | No highlight | No highlight |
 | A twirl | The triangle turns and the rows under it rise in | The triangle turns in 50 ms | Changes at once |
 | Reordering layers | The layer is carried and the rows it passes step aside | A line marks the place | A line marks the place |
@@ -181,6 +181,15 @@ lands a little past its mark and comes back.
 | Hover | Fades in, and out more slowly | A 50 ms fade | Lights at once |
 | **Get Lumit Pro** being pressed in the Lumit Pro window | The window changes to waiting for the payment, and a band of colour spreads from where the button was across it, bending and blurring it as it passes. Colour stays round the window's edges for a moment, then clears. With **Reduce transparency** on, the band is a line in the accent colour | Changes at once | Changes at once |
 | The pictures in the Lumit Pro window | Draw themselves in, then loop while Lumit is in front | Still | Still |
+| The Portfolio window while the page loads | A highlight crosses the bars | Still bars | Still bars |
+| **Page** and **Look** changing places in the Portfolio window | The shelf and the choices cross-fade | A 50 ms fade | Change at once |
+| The page in the Portfolio window when a choice on **Look** is shown or set, and when **Desktop** and **Phone** change | The page fades in with the new look | A 50 ms fade | Changes at once |
+| A preview or a heading dragged over the page in the Portfolio window | A dashed place opens where it will land, and a dashed outline fades in on the featured preview and grows to its edge under the pointer. Dropped, a ring in the page's accent fades from the preview | A line marks the place, and the outline fades in over 50 ms. No ring | A line marks the place, and the outline is there at once. No ring |
+| The pointer on a preview in the Portfolio window | The preview grows a little, a line in the page's accent draws along its top edge, and its two marks fade in | The same in 50 ms, with the line there at once | At once |
+| A preview ticked onto the page in the Portfolio window, or taken off it | The new preview rises in, one taken off fades out, and the others slide to their places | The others slide in 50 ms | Changes at once |
+| A preview being featured in the Portfolio window | The star fills, and the preview fades in at the top of the page | The preview fades in over 50 ms | Changes at once |
+| A preview ticked or chosen out of sight in the Portfolio window | The page scrolls to it | The page jumps to it | The page jumps to it |
+| **Stats** in the Portfolio window when the range changes | Each digit that changes rises in, and the chart and the lists fade in | The chart and the lists fade in over 50 ms | Changes at once |
 
 The cache meters, the timecode, and values that change during playback do not animate at
 any level.
