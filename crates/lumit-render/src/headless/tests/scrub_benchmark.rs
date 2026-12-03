@@ -30,7 +30,24 @@ fn benchmark_vod_scrubbing() {
     let clip = Clip::new(ClipSource::Footage(item), zero, span, zero, span);
     let mut layer = matrix_layer("VOD", LayerKind::Sequence { clips: vec![clip] }, 1920, 1080);
     layer.out_point = CompTime(span);
-    comp.layers = vec![layer];
+    if std::env::var_os("LUMIT_SCRUB_ACROSS_TRACKS").is_some() {
+        // The same VOD cut across eight rows. Each time range has exactly
+        // one visible clip and maps to the same source frame as the single row.
+        comp.layers = (0..8)
+            .map(|i| {
+                let mut row = layer.clone();
+                row.id = Uuid::now_v7();
+                if let LayerKind::Sequence { clips } = &mut row.kind {
+                    clips[0].id = Uuid::now_v7();
+                }
+                row.in_point = CompTime(Rational::new(seconds * i / 8, 1).unwrap());
+                row.out_point = CompTime(Rational::new(seconds * (i + 1) / 8, 1).unwrap());
+                row
+            })
+            .collect();
+    } else {
+        comp.layers = vec![layer];
+    }
     let doc = DocumentStore::new(doc).snapshot();
     let quality = crate::plan::Quality::default();
     crate::media_index::with_cache_dir(&cache, || {

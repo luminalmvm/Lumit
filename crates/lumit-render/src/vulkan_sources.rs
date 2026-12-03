@@ -84,7 +84,7 @@ impl VideoSources {
         let pictures: ResidentLayers = jobs
             .take_while(|_| !crate::cancel::requested())
             .filter_map(|job| {
-                let texture = self.texture(ctx, job)?;
+                let texture = self.texture(ctx, job, &wanted)?;
                 Some((
                     job.layer,
                     ResidentFootage {
@@ -97,7 +97,12 @@ impl VideoSources {
         (!pictures.is_empty()).then_some(pictures)
     }
 
-    fn texture(&mut self, ctx: &GpuContext, job: &CompJob) -> Option<wgpu::Texture> {
+    fn texture(
+        &mut self,
+        ctx: &GpuContext,
+        job: &CompJob,
+        wanted: &HashMap<Uuid, &MediaSource>,
+    ) -> Option<wgpu::Texture> {
         let device = self.device.as_ref()?;
         let stream = match self.active.entry(job.layer) {
             std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
@@ -105,7 +110,15 @@ impl VideoSources {
                 let cached = self
                     .idle
                     .iter()
-                    .position(|(id, s)| *id == job.layer && s.source == job.source);
+                    .position(|(id, s)| *id == job.layer && s.source == job.source)
+                    .or_else(|| {
+                        // A cut on a different row can use the same open demuxer,
+                        // frame index and decoder. Reserve other visible rows' readers
+                        // so simultaneous placements can still seek independently.
+                        self.idle.iter().position(|(id, s)| {
+                            s.source == job.source && wanted.get(id).copied() != Some(&s.source)
+                        })
+                    });
                 let stream = if let Some(i) = cached {
                     self.idle.remove(i)?.1
                 } else {
