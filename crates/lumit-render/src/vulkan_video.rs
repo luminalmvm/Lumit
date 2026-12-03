@@ -100,6 +100,12 @@ pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, Me
                     physical: device.raw_physical_device().as_raw() as _,
                     device: device.raw_device().handle().as_raw() as _,
                     core_features: std::ptr::from_ref(&queues.core_features).cast(),
+                    version_features: [
+                        std::ptr::from_ref(&queues.media_features.v11).cast(),
+                        std::ptr::from_ref(&queues.media_features.v12).cast(),
+                        std::ptr::from_ref(&queues.media_features.v13).cast(),
+                    ],
+                    expect_assume: queues.media_features.expect_assume,
                     instance_extensions: instance.extensions(),
                     device_extensions: device.enabled_device_extensions(),
                     graphics_family: queues.graphics_family,

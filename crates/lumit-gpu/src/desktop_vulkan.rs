@@ -2,8 +2,24 @@
 //! gets queue zero in its families, wgpu gets queue one on the graphics family.
 //! Independent queue handles avoid a host-side mutex between decode and render.
 #![allow(unsafe_code)]
+mod media_features;
 use ash::vk;
 use std::ffi::CStr;
+
+// ash 0.38 predates VK_KHR_video_decode_vp9. This is the extension's
+// VkPhysicalDeviceVideoDecodeVP9FeaturesKHR, including its registry sType.
+#[repr(C)]
+struct Vp9Features {
+    s_type: vk::StructureType,
+    p_next: *mut std::ffi::c_void,
+    video_decode_vp9: vk::Bool32,
+}
+
+unsafe impl vk::TaggedStructure for Vp9Features {
+    const STRUCTURE_TYPE: vk::StructureType = vk::StructureType::from_raw(1_000_514_000);
+}
+unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Vp9Features {}
+unsafe impl vk::ExtendsDeviceCreateInfo for Vp9Features {}
 
 #[derive(Clone)]
 pub struct VideoQueues {
@@ -11,6 +27,7 @@ pub struct VideoQueues {
     pub decode_family: u32,
     pub decode_operations: u32,
     pub core_features: vk::PhysicalDeviceFeatures,
+    pub media_features: media_features::MediaFeatures,
     /// Queue two is available to a native window when the family exposes it.
     pub presentation_queue: Option<u32>,
 }
@@ -29,7 +46,10 @@ pub(crate) fn open(
             let physical = adapter.raw_physical_device();
             let props = instance.get_physical_device_properties(physical);
             if props.api_version < vk::API_VERSION_1_3 {
-                return Err("Vulkan Video needs Vulkan 1.3".into());
+                return Err("Vulkan media needs Vulkan 1.3".into());
+            }
+            if props.device_type == vk::PhysicalDeviceType::CPU {
+                return Err("software Vulkan adapter".into());
             }
             let available = instance
                 .enumerate_device_extension_properties(physical)
@@ -40,12 +60,13 @@ pub(crate) fn open(
                     .any(|e| e.extension_name_as_c_str().ok() == Some(name))
             };
             let mut extensions = adapter.required_device_extensions(features);
-            for name in [vk::KHR_VIDEO_QUEUE_NAME, vk::KHR_VIDEO_DECODE_QUEUE_NAME] {
-                if !supports(name) {
-                    return Err(format!("missing {}", name.to_string_lossy()));
-                }
-                if !extensions.contains(&name) {
-                    extensions.push(name);
+            let video_extensions = [vk::KHR_VIDEO_QUEUE_NAME, vk::KHR_VIDEO_DECODE_QUEUE_NAME];
+            let has_video = video_extensions.iter().all(|name| supports(name));
+            if has_video {
+                for name in video_extensions {
+                    if !extensions.contains(&name) {
+                        extensions.push(name);
+                    }
                 }
             }
             let codecs = [
@@ -64,18 +85,39 @@ pub(crate) fn open(
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
             for (name, codec) in codecs {
-                if supports(name) {
+                if has_video && supports(name) {
                     if !extensions.contains(&name) {
                         extensions.push(name);
                     }
                     operations |= codec;
                 }
             }
+            let vp9_name = c"VK_KHR_video_decode_vp9";
+            let mut vp9 = Vp9Features {
+                s_type: <Vp9Features as vk::TaggedStructure>::STRUCTURE_TYPE,
+                p_next: std::ptr::null_mut(),
+                video_decode_vp9: vk::FALSE,
+            };
+            if has_video && supports(vp9_name) {
+                let mut probe = vk::PhysicalDeviceFeatures2::default().push_next(&mut vp9);
+                instance.get_physical_device_features2(physical, &mut probe);
+                if vp9.video_decode_vp9 != vk::FALSE {
+                    extensions.push(vp9_name);
+                    operations |= vk::VideoCodecOperationFlagsKHR::from_raw(0x8);
+                }
+            }
             let count = instance.get_physical_device_queue_family_properties2_len(physical);
             let mut video = vec![vk::QueueFamilyVideoPropertiesKHR::default(); count];
             let mut families: Vec<_> = video
                 .iter_mut()
-                .map(|q| vk::QueueFamilyProperties2::default().push_next(q))
+                .map(|q| {
+                    let props = vk::QueueFamilyProperties2::default();
+                    if has_video {
+                        props.push_next(q)
+                    } else {
+                        props
+                    }
+                })
                 .collect();
             instance.get_physical_device_queue_family_properties2(physical, &mut families);
             let properties: Vec<_> = families.iter().map(|q| q.queue_family_properties).collect();
@@ -101,7 +143,7 @@ pub(crate) fn open(
                         .count_ones()
                 })
                 .map(|(i, _)| i)
-                .ok_or("no supported video decode queue")?;
+                .unwrap_or(graphics);
             let graphics_count = properties[graphics].queue_count.min(3) as usize;
             let priorities = [1.0; 3];
             let mut queues = vec![vk::DeviceQueueCreateInfo::default()
@@ -128,41 +170,28 @@ pub(crate) fn open(
             {
                 return Err("required Vulkan synchronization or plane sampling unavailable".into());
             }
+            let expect = supports(vk::KHR_SHADER_EXPECT_ASSUME_NAME);
+            if expect && !extensions.contains(&vk::KHR_SHADER_EXPECT_ASSUME_NAME) {
+                extensions.push(vk::KHR_SHADER_EXPECT_ASSUME_NAME);
+            }
             let names: Vec<_> = extensions.iter().map(|e| e.as_ptr()).collect();
             let mut requested = adapter.physical_device_features(&extensions, features);
-            let base = vk::DeviceCreateInfo::default()
+            let mut base = vk::DeviceCreateInfo::default()
                 .queue_create_infos(&queues)
                 .enabled_extension_names(&names);
-            let mut sync =
-                vk::PhysicalDeviceSynchronization2Features::default().synchronization2(true);
-            let info = requested.add_to_device_create(base.push_next(&mut sync));
-            // wgpu 24 already places these two structs in its pNext chain on
-            // Vulkan 1.3. Enabling extra supported features in those structs
-            // avoids duplicate feature declarations at vkCreateDevice.
-            let mut next = info.p_next.cast_mut().cast::<vk::BaseOutStructure>();
-            while !next.is_null() {
-                let following = (*next).p_next;
-                match (*next).s_type {
-                    vk::StructureType::PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES => {
-                        (*next.cast::<vk::PhysicalDeviceSamplerYcbcrConversionFeatures>())
-                            .sampler_ycbcr_conversion = vk::TRUE
-                    }
-                    vk::StructureType::PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES => {
-                        (*next.cast::<vk::PhysicalDeviceTimelineSemaphoreFeatures>())
-                            .timeline_semaphore = vk::TRUE
-                    }
-                    _ => {}
-                }
-                next = following;
+            if vp9.video_decode_vp9 != vk::FALSE {
+                base = base.push_next(&mut vp9);
             }
-            let raw = instance
-                .create_device(physical, &info, None)
-                .map_err(|e| e.to_string())?;
+            let info = requested.add_to_device_create(base);
+            let (raw, core_features, media_features) =
+                media_features::create(instance, physical, info, expect)
+                    .map_err(|e| e.to_string())?;
             let caps = VideoQueues {
                 graphics_family: graphics as u32,
                 decode_family: decode as u32,
                 decode_operations: (video[decode].video_codec_operations & operations).as_raw(),
-                core_features: *info.p_enabled_features,
+                core_features,
+                media_features,
                 presentation_queue: (graphics_count >= 3).then_some(2),
             };
             let cleanup = raw.clone();

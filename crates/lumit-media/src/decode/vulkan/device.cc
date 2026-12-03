@@ -10,12 +10,17 @@ struct DeviceLease {
   void* owner;
   void (*release)(void*);
   std::vector<const char*> instance_extensions, device_extensions;
-  VkPhysicalDeviceTimelineSemaphoreFeatures timeline{
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES};
-  VkPhysicalDeviceSynchronization2Features sync{
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
-  VkPhysicalDeviceSamplerYcbcrConversionFeatures sampling{
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES};
+  VkPhysicalDeviceVulkan11Features features11{};
+  VkPhysicalDeviceVulkan12Features features12{};
+  VkPhysicalDeviceVulkan13Features features13{};
+#ifdef VK_KHR_shader_expect_assume
+  VkPhysicalDeviceShaderExpectAssumeFeaturesKHR expect{
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_EXPECT_ASSUME_FEATURES_KHR};
+#endif
+#ifdef VK_KHR_video_decode_vp9
+  VkPhysicalDeviceVideoDecodeVP9FeaturesKHR vp9{
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_DECODE_VP9_FEATURES_KHR};
+#endif
   DeviceLease(void* p, void (*f)(void*)) : owner(p), release(f) {}
   ~DeviceLease() { release(owner); }
 };
@@ -26,6 +31,9 @@ struct DeviceLease {
 extern "C" int lumit_vk_attach_device(
     AVBufferRef* ref, VkInstance instance, VkPhysicalDevice physical,
     VkDevice device, const VkPhysicalDeviceFeatures* core,
+    const VkPhysicalDeviceVulkan11Features* features11,
+    const VkPhysicalDeviceVulkan12Features* features12,
+    const VkPhysicalDeviceVulkan13Features* features13, bool expect_assume,
     const char* const* instance_ext, size_t instance_count,
     const char* const* device_ext, size_t device_count, uint32_t graphics,
     uint32_t decode, uint32_t operations, void* owner, void (*release)(void*)) {
@@ -57,12 +65,26 @@ extern "C" int lumit_vk_attach_device(
   hw->nb_enabled_dev_extensions = static_cast<int>(device_count);
   hw->device_features = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
   hw->device_features.features = *core;
-  hw->device_features.pNext = &lease->timeline;
-  lease->timeline.timelineSemaphore = VK_TRUE;
-  lease->timeline.pNext = &lease->sync;
-  lease->sync.synchronization2 = VK_TRUE;
-  lease->sync.pNext = &lease->sampling;
-  lease->sampling.samplerYcbcrConversion = VK_TRUE;
+  lease->features11 = *features11;
+  lease->features12 = *features12;
+  lease->features13 = *features13;
+  hw->device_features.pNext = &lease->features11;
+  lease->features11.pNext = &lease->features12;
+  lease->features12.pNext = &lease->features13;
+  lease->features13.pNext = nullptr;
+#ifdef VK_KHR_shader_expect_assume
+  if (expect_assume) {
+    lease->expect.shaderExpectAssume = VK_TRUE;
+    lease->features13.pNext = &lease->expect;
+  }
+#endif
+#ifdef VK_KHR_video_decode_vp9
+  if (operations & VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR) {
+    lease->vp9.pNext = lease->features13.pNext;
+    lease->vp9.videoDecodeVP9 = VK_TRUE;
+    lease->features13.pNext = &lease->vp9;
+  }
+#endif
   hw->nb_qf = graphics == decode ? 1 : 2;
   auto& process = hw->qf[0];
   process.idx = static_cast<int>(graphics);
@@ -70,18 +92,20 @@ extern "C" int lumit_vk_attach_device(
   const auto process_flags =
       VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_COMPUTE_BIT;
   process.flags = static_cast<VkQueueFlagBits>(process_flags);
-  auto& video = hw->qf[hw->nb_qf - 1];
-  video.idx = static_cast<int>(decode);
-  video.num = 1;
-  video.flags =
-      static_cast<VkQueueFlagBits>(video.flags | VK_QUEUE_VIDEO_DECODE_BIT_KHR);
-  video.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(operations);
+  if (operations) {
+    auto& video = hw->qf[hw->nb_qf - 1];
+    video.idx = static_cast<int>(decode);
+    video.num = 1;
+    video.flags =
+        static_cast<VkQueueFlagBits>(video.flags | VK_QUEUE_VIDEO_DECODE_BIT_KHR);
+    video.video_caps = static_cast<VkVideoCodecOperationFlagBitsKHR>(operations);
+  }
 #if FF_API_VULKAN_FIXED_QUEUES
   hw->queue_family_index = hw->queue_family_comp_index =
       hw->queue_family_tx_index = graphics;
   hw->nb_graphics_queues = hw->nb_comp_queues = hw->nb_tx_queues = 1;
-  hw->queue_family_decode_index = decode;
-  hw->nb_decode_queues = 1;
+  hw->queue_family_decode_index = operations ? static_cast<int>(decode) : -1;
+  hw->nb_decode_queues = operations ? 1 : 0;
   hw->queue_family_encode_index = -1;
   hw->nb_encode_queues = 0;
 #endif
