@@ -125,6 +125,48 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    #[ignore = "requires a Vulkan decoder for LUMIT_VULKAN_TEST_MEDIA"]
+    fn vulkan_readback_after_seeking() {
+        compare_reader_to_reference(true);
+    }
+
+    #[test]
+    #[ignore = "requires media the selected Vulkan adapter cannot decode"]
+    fn unsupported_vulkan_profile_uses_software() {
+        compare_reader_to_reference(false);
+    }
+
+    fn compare_reader_to_reference(expect_hardware: bool) {
+        let ctx = GpuContext::headless().unwrap();
+        lumit_media::decode::report_hardware_to(|line| eprintln!("{line}"));
+        let _device = media_device(&ctx).unwrap();
+        let path = PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_MEDIA").unwrap());
+        let index = lumit_media::index::load_or_build_index(&path, None).unwrap();
+        let mut reference =
+            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), false).unwrap();
+        let mut reader =
+            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), true).unwrap();
+        for n in [0, index.frame_count() / 2, 0] {
+            let actual = reader.frame_rgba(n, None).unwrap();
+            assert_eq!(
+                reader.is_hardware(),
+                expect_hardware,
+                "decoder for frame {n}"
+            );
+            let expected = reference.frame_rgba(n, None).unwrap();
+            assert_eq!(actual.rgba.len(), expected.rgba.len());
+            let worst = actual
+                .rgba
+                .iter()
+                .zip(&expected.rgba)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(worst <= 1, "frame {n} differs by {worst}/255");
+        }
+    }
+
+    #[test]
     #[ignore = "requires a Vulkan Video adapter and LUMIT_VULKAN_TEST_MEDIA"]
     fn decode_on_compositor_device() {
         let ctx = GpuContext::headless().unwrap();

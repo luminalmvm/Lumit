@@ -6,10 +6,12 @@
 use super::scaler::Scalers;
 use super::{open_codec_ctx, VideoDecoder};
 use crate::MediaError;
-use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters};
+use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters, AVCodecRef};
 use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
 use rsmpeg::ffi;
-use std::sync::{Mutex, PoisonError};
+use std::collections::HashMap;
+use std::ffi::{CStr, CString};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 #[derive(Clone, Copy)]
 pub(super) enum HwKind<'a> {
@@ -21,6 +23,40 @@ pub(super) enum HwKind<'a> {
     /// CUDA on its own, so the shared path can be tried on a Windows machine.
     #[cfg(test)]
     Cuda,
+}
+
+fn offers_vulkan(codec: &AVCodec) -> bool {
+    #[allow(clippy::unnecessary_cast)]
+    let device_ctx = ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
+    (0..).map_while(|i| codec.hw_config(i)).any(|config| {
+        config.device_type == ffi::AV_HWDEVICE_TYPE_VULKAN
+            && config.pix_fmt == ffi::AV_PIX_FMT_VULKAN
+            && config.methods & device_ctx != 0
+    })
+}
+
+/// FFmpeg can register several decoders for a stream. For example, its
+/// preferred AV1 software decoder and its Vulkan-capable decoder are distinct.
+pub(super) fn vulkan_decoder(default: &AVCodec) -> Option<AVCodecRef<'static>> {
+    if offers_vulkan(default) {
+        return None;
+    }
+    static ALTERNATES: OnceLock<HashMap<ffi::AVCodecID, CString>> = OnceLock::new();
+    let names = ALTERNATES.get_or_init(|| {
+        let mut names = HashMap::new();
+        for codec in AVCodec::iterate() {
+            // SAFETY: iterate yields static codecs registered with libavcodec.
+            #[allow(unsafe_code)]
+            let decoder = unsafe { ffi::av_codec_is_decoder(codec.as_ptr()) } != 0;
+            if decoder && offers_vulkan(&codec) {
+                names
+                    .entry(codec.id)
+                    .or_insert_with(|| codec.name().to_owned());
+            }
+        }
+        names
+    });
+    AVCodec::find_decoder_by_name(names.get(&default.id)?)
 }
 
 /// Give `ctx` a hardware device when one suits this stream. libav's own
@@ -36,13 +72,13 @@ pub(super) fn attach(
     let fits = |device| suits(codec, par, device);
     let device = match kind {
         HwKind::Platform => platform_device(fits),
-        HwKind::VulkanReadback(_) if !fits(ffi::AV_HWDEVICE_TYPE_VULKAN) => None,
+        HwKind::VulkanReadback(_) if !fits(ffi::AV_HWDEVICE_TYPE_VULKAN) => {
+            return Err(MediaError::Ffmpeg(
+                "Vulkan decode unavailable for this stream".into(),
+            ));
+        }
         HwKind::Vulkan(device) | HwKind::VulkanReadback(device) => {
-            if !(0..).map_while(|i| codec.hw_config(i)).any(|config| {
-                config.device_type == ffi::AV_HWDEVICE_TYPE_VULKAN
-                    && config.pix_fmt == ffi::AV_PIX_FMT_VULKAN
-                    && config.methods & ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32 != 0
-            }) {
+            if !offers_vulkan(codec) {
                 return Err(MediaError::Ffmpeg(
                     "codec has no Vulkan Video decoder".into(),
                 ));
@@ -198,14 +234,13 @@ fn say_once(line: String) {
     }
 }
 
-fn kind_name((device, codec, format): Kind) -> String {
+fn kind_name((device, _, format): Kind, codec: &CStr) -> String {
     let device = rsmpeg::avutil::hwdevice_get_type_name(device).map(|n| n.to_string_lossy());
-    let codec = AVCodec::find_decoder(codec).map(|c| c.name().to_string_lossy().into_owned());
     let format = rsmpeg::avutil::get_pix_fmt_name(format).map(|n| n.to_string_lossy());
     format!(
         "{} {} {}",
         device.unwrap_or_default(),
-        codec.unwrap_or_default(),
+        codec.to_string_lossy(),
         format.unwrap_or_default()
     )
 }
@@ -218,7 +253,7 @@ fn suits(codec: &AVCodec, par: &AVCodecParameters, device: ffi::AVHWDeviceType) 
     // are not, so the cast is needed on some targets and flagged on the rest.
     #[allow(clippy::unnecessary_cast)]
     let by_device = ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
-    allowed(device, par.format)
+    (device == ffi::AV_HWDEVICE_TYPE_VULKAN || allowed(device, par.format))
         && verdict((device, par.codec_id, par.format)) != Some(false)
         && (0..)
             .map_while(|i| codec.hw_config(i))
@@ -396,7 +431,10 @@ impl VideoDecoder {
         } else {
             "disagrees, using software"
         };
-        say(&format!("hardware decode: {} {said}", kind_name(kind)));
+        say(&format!(
+            "hardware decode: {} {said}",
+            kind_name(kind, self.decoder.codec().name())
+        ));
         if agrees {
             Ok(())
         } else {
@@ -461,8 +499,8 @@ impl VideoDecoder {
 /// test pattern's edges). Ten-bit P010 and P210 are kept as they are: their
 /// RGBA at every size, their luma and their fields measured byte for byte the
 /// same as the planar layout's, and the repack cost more than the transfer.
-/// Anything else is refused: a 4:2:0 surface for a 4:2:2 stream, eight bits
-/// for ten, sixteen, or a packed layout.
+/// Other lossless layouts (such as packed RGB10 from the DPX decoder) are
+/// repacked into the stream's layout before comparison or colour conversion.
 pub(super) fn to_software_layout(
     sw: &AVFrame,
     sw_pix_fmt: ffi::AVPixelFormat,
@@ -472,6 +510,7 @@ pub(super) fn to_software_layout(
     let plain = match sw_pix_fmt {
         ffi::AV_PIX_FMT_YUVJ420P => ffi::AV_PIX_FMT_YUV420P,
         ffi::AV_PIX_FMT_YUVJ422P => ffi::AV_PIX_FMT_YUV422P,
+        ffi::AV_PIX_FMT_YUVJ444P => ffi::AV_PIX_FMT_YUV444P,
         other => other,
     };
     let planar = match sw.format {
@@ -482,6 +521,19 @@ pub(super) fn to_software_layout(
         other => other,
     };
     if planar != plain {
+        // SAFETY: libavutil accepts pixel-format IDs and returns a loss mask
+        // for the conversion. Require equivalence in both directions,
+        // including alpha, so the GPU cannot silently change bit depth or chroma.
+        #[allow(unsafe_code)]
+        let equivalent = unsafe {
+            ffi::av_get_pix_fmt_loss(plain, sw.format, 1) == 0
+                && ffi::av_get_pix_fmt_loss(sw.format, plain, 1) == 0
+        };
+        if equivalent {
+            let mut out = scalers.repack(sw, plain)?;
+            out.set_format(sw_pix_fmt);
+            return Ok(out);
+        }
         let name = |f| rsmpeg::avutil::get_pix_fmt_name(f).map(|n| n.to_string_lossy());
         return Err(MediaError::Ffmpeg(format!(
             "hardware frame is {:?}, software gives {:?}",
@@ -507,9 +559,24 @@ fn same_samples(a: &AVFrame, b: &AVFrame) -> bool {
     let (Some(x), Some(y)) = (flat(a), flat(b)) else {
         return false;
     };
-    let ten_bit = [ffi::AV_PIX_FMT_YUV420P10LE, ffi::AV_PIX_FMT_YUV422P10LE].contains(&a.format);
-    if ten_bit {
-        let sample = |s: &[u8]| <[u8; 2]>::try_from(s).map_or(0, u16::from_le_bytes);
+    // Compare 10/12/16-bit planar samples as words. A rounding difference
+    // between 0x00ff and 0x0100 is one sample unit.
+    #[allow(unsafe_code)]
+    let desc = unsafe { ffi::av_pix_fmt_desc_get(a.format).as_ref() };
+    if let Some(desc) = desc.filter(|d| {
+        d.nb_components > 0
+            && d.comp[..usize::from(d.nb_components)]
+                .iter()
+                .all(|c| c.step == 2 && (9..=16).contains(&c.depth))
+    }) {
+        let big_endian = desc.flags & ffi::AV_PIX_FMT_FLAG_BE as u64 != 0;
+        let sample = |s: &[u8]| {
+            if big_endian {
+                u16::from_be_bytes([s[0], s[1]])
+            } else {
+                u16::from_le_bytes([s[0], s[1]])
+            }
+        };
         x.chunks_exact(2)
             .zip(y.chunks_exact(2))
             .all(|(p, q)| sample(p).abs_diff(sample(q)) <= 1)

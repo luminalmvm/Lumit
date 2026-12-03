@@ -350,7 +350,14 @@ impl VideoDecoder {
             None => {
                 let codec = AVCodec::find_decoder(par.codec_id)
                     .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-                match open_codec_ctx(&codec, &par, device) {
+                let alternate = match device {
+                    Some(hw::HwKind::Vulkan(_) | hw::HwKind::VulkanReadback(_)) => {
+                        hw::vulkan_decoder(&codec)
+                    }
+                    _ => None,
+                };
+                let preferred = alternate.as_ref().unwrap_or(&codec);
+                match open_codec_ctx(preferred, &par, device) {
                     Err(_) if !keep_surface && device.is_some() => {
                         open_codec_ctx(&codec, &par, None)?
                     }

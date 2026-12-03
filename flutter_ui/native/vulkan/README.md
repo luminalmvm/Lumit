@@ -12,8 +12,10 @@ path. Up to four idle decoders are kept for nearby cuts. At reduced
 preview sizes the conversion shader filters the source pixels into the requested
 image size, preserving the layer's original dimensions for timeline transforms.
 CPU pixel consumers such as strip analysis and temporal effects can use the
-same Vulkan decoder and download the pixels they need. A driver or codec
-without Vulkan Video support uses software decoding and the Vulkan renderer.
+same Vulkan decoder and download the pixels they need. FFmpeg selects a
+Vulkan-capable decoder for the stream, including compute decoders for formats
+such as ProRes. Other pixel layouts use GPU decoding with readback when the
+driver and decoder support them. Unsupported profiles use software decoding.
 
 ## Build a separate package
 
@@ -54,6 +56,11 @@ without Vulkan Video support uses software decoding and the Vulkan renderer.
   `lumit-media`, then `decode_on_compositor_device` and
   `cut_renders_resident_video_after_a_seek` in `lumit-render`.
   For each, use `cargo test --release -p <crate> --features desktop-vulkan --lib <name> -- --ignored`.
+- To check another codec, point `LUMIT_VULKAN_TEST_MEDIA` at a clip in that
+  format and run `vulkan_readback_after_seeking` in `lumit-render`. It
+  requires actual hardware frames and compares the first frame and a seek
+  against software decoding, including alpha. On an unsupported camera
+  profile, run `unsupported_vulkan_profile_uses_software` with that clip.
 - The CMake project under `tests` presents Flutter frames to a real window,
   resizes it and checks for continued presentation. Configure it with a JIT
   `FLUTTER_EMBEDDER_DIR`, `FLUTTER_ICU_DATA`, and `FLUTTER_TEST_ASSETS`
