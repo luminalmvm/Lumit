@@ -2832,10 +2832,8 @@ impl ColourEngine {
 
     /// Linear working texture → sRGB-encoded BGRA display texture.
     ///
-    /// For the zero-copy Viewer only (see the field's comment): pixels bound for
-    /// a DXGI share handle must be BGRA or ANGLE cannot open the surface, and
-    /// it declines silently. Encoded by the same hardware sRGB write as
-    /// [`Self::display`], so the values are bit-identical, reordered.
+    /// The Vulkan viewer samples this channel order directly. The hardware
+    /// sRGB write uses the same encoding as [`Self::display`].
     pub fn display_bgra(
         &self,
         ctx: &GpuContext,

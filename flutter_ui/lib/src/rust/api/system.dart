@@ -55,27 +55,7 @@ bool powerSaving() => BridgeLib.instance.api.crateApiSystemPowerSaving();
 
 BridgeGpuKind gpuKind() => BridgeLib.instance.api.crateApiSystemGpuKind();
 
-/// The graphics card's memory in bytes, or 0 where it cannot be asked.
-///
-/// On Windows, the dedicated memory of the adapter the renderer opened, matched
-/// by its PCI ids ([`lumit_gpu::adapter_ids`]); before the renderer has opened
-/// one, the hardware adapter with the most, which is the one it asks for.
-///
-/// It used to be the *first* adapter DXGI enumerates. On a laptop with an
-/// integrated card and a discrete one (an Intel UHD and an Nvidia MX, say) the
-/// first is the integrated card, whose dedicated memory is a token 128 MB,
-/// while the renderer draws on the discrete one. The governor then held a 2 GB
-/// card to about 90 MB, and every frame ran the degradation ladder: work
-/// refused, frames tiled, kernels sent to the processor. That is not "errs the
-/// safe way", it is a machine made many times slower than it is.
-///
-/// macOS and Linux answer through the graphics API the engine already links —
-/// Metal's recommended working-set size, or the largest device-local Vulkan
-/// heap — so the answer comes from [`lumit_gpu::video_memory_bytes`] rather
-/// than from a second copy of that knowledge here. See it for the details and
-/// for what returns 0. Linux's answer needs an adapter, which only the renderer
-/// opens, so it is 0 until one exists; the frontend's fallback covers that
-/// exactly as it covers a platform with no implementation at all.
+/// The active rendering adapter's graphics memory budget in bytes.
 int videoMemoryBytes() =>
     BridgeLib.instance.api.crateApiSystemVideoMemoryBytes();
 

@@ -6,7 +6,7 @@
 //! This is the Linux twin of the Windows shared-texture path. Normally the
 //! Viewer's picture makes a slow round trip every frame — drawn on the graphics
 //! card, copied *down* into ordinary memory, handed to Flutter, and uploaded
-//! *back* onto the card. On Windows we skip that with a D3D12 shared handle; on
+//! *back* onto the card. The Vulkan desktop shell samples a mailbox directly. On
 //! Linux the equivalent primitive is a **DMA-BUF**: a file descriptor that names
 //! a piece of graphics memory, which another part of the program (Flutter's GTK
 //! embedder) can import into an OpenGL texture and show without any copy. The

@@ -515,7 +515,7 @@ class BridgeTierBudget {
 /// back to the card to draw — so "which one am I on?" is the first question to
 /// ask when playback feels heavy, and it should not need a rebuild to answer.
 enum BridgeViewerTransport {
-  /// Windows: a D3D12 texture shared by handle. No pixels cross.
+  /// Desktop viewer texture published by the renderer.
   sharedTexture,
 
   /// Linux: a DMA-BUF shared by file descriptor. No pixels cross.

@@ -502,13 +502,9 @@ class BridgeScopeTrace {
           rgba == other.rgba;
 }
 
-/// The Windows zero-copy Viewer frame: an NT handle to a shared D3D12
-/// texture the Flutter runner imports directly, so no pixels cross the FFI
-/// boundary. The handle is stable for the session and changes only when the
-/// comp's dimensions do. The format is always RGBA8, so it is not carried.
+/// Identifies a renderer-owned viewer image to the native desktop shell.
 class BridgeSharedFrameInfo {
-  /// The NT `HANDLE` value. `u64` because a Windows handle is 64-bit; it
-  /// reaches Dart as a `BigInt`.
+  /// A Vulkan mailbox token or a Metal IOSurface ID.
   final int handle;
 
   /// Which frame of the composition this is. The frontend does not track this

@@ -3443,7 +3443,7 @@ class LumitUiState extends ChangeNotifier {
   /// Linux zero-copy: register the DMA-BUF and show its texture. The first
   /// positional argument is the controller's identity key, and on this path the
   /// fd serves as that key — a non-null `fd` is also what tells the controller to
-  /// send the DMA-BUF argument set rather than the DXGI one.
+  /// send the DMA-BUF argument set.
   void _showDmabuf(BridgeSharedFrameInfoLinux f) {
     controllerFor(f.view)
         .ensureRegistered(f.fd, f.width, f.height,
@@ -3462,10 +3462,7 @@ class LumitUiState extends ChangeNotifier {
     _followFrame(f.frame.toInt(), f.view, f.tier);
   }
 
-  /// Windows and macOS zero-copy: register the surface by the one integer that
-  /// names it — an NT handle for the shared D3D12 texture there, an `IOSurfaceID`
-  /// here. One case for both, because the payload is the same shape.
-  /// Leaving `fd` null is what selects the handle argument set.
+  /// Register the Vulkan mailbox or Metal IOSurface ID with its native viewer.
   void _showSharedTexture(BridgeSharedFrameInfo f) {
     if (kIsWeb) {
       takeViewerPicture(f.view).then((_) => _adoptTexture(f.view, f.view));

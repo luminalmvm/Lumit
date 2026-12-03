@@ -4020,7 +4020,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ui.followCapsLock();
             ui.workspace.settingsChanged();
           }),
-          // Windows (D3D11VA) and Linux (NVDEC, VA-API) decode on the graphics
+          // Vulkan Video on Windows and Linux decodes on the graphics
           // card. macOS does not yet, so it has no tick.
           if (Platform.isWindows || Platform.isLinux)
             _flag(t, 'settings-hardware-decode', l10n.settingsHardwareDecode,
@@ -4241,7 +4241,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     style: t.small,
                   ),
                 ),
-                // The byte figures are Vulkan and D3D12 only, so the row is not
+                // The byte figures are available on Vulkan, so the row is not
                 // drawn at all on a Mac rather than printing two zeroes and
                 // inviting the reader to draw a conclusion from them.
                 if (memory.gpuReservedBytes != 0)

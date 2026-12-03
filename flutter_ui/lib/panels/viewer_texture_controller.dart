@@ -75,9 +75,8 @@ class ViewerTextureController {
   static final ValueNotifier<bool> gpuMismatch = ValueNotifier<bool>(false);
 
   /// Register (or re-register) the shared texture with the given [width]/[height],
-  /// returning its `textureId`. The texture is named by [handle] on Windows (the
-  /// DXGI shared handle) and macOS (the `IOSurfaceID`), or by the DMA-BUF fields
-  /// on Linux — pass [fd] plus
+  /// returning its `textureId`. [handle] names a Vulkan mailbox or a Metal
+  /// IOSurface. A DMA-BUF import supplies [fd] alongside
   /// [stride], [offset], [fourcc] and [modifier] to send the DMA-BUF `register`
   /// payload instead of the handle one (the "platform-conditional argument pack";
   /// the channel name and lifecycle are identical). A no-op returning the existing
