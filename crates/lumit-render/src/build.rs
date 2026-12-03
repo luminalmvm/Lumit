@@ -1620,6 +1620,36 @@ pub fn build_comp_draws_at(
     )
 }
 
+/// A decoded layer whose source pixels already live on the compositor's device.
+pub(crate) struct ResidentFootage {
+    pub layer: Uuid,
+    pub texture: wgpu::Texture,
+    pub natural: (f32, f32),
+}
+
+pub(crate) fn build_editor_draws(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    t: f64,
+    pixels: &PixelsByLayer<'_>,
+    keys: &dyn crate::cache::NestedKeyer,
+    resident: Option<&ResidentFootage>,
+) -> Vec<CompLayerDraw> {
+    comp_walk_sources(
+        doc,
+        comp,
+        t,
+        t,
+        pixels,
+        &mut vec![comp.id],
+        Some(keys),
+        false,
+        Walk::PLAIN,
+        None,
+        resident,
+    )
+}
+
 /// Something asked of a walk on its own, in place of its draws. Both are
 /// Clone to points': a picture at another moment or as one copy of several,
 /// and the whole list for a stream that was only made during the render.
@@ -1707,6 +1737,35 @@ fn comp_walk(
     spliced: bool,
     with: Walk<'_>,
     probe: Option<&mut Probe<'_>>,
+) -> Vec<CompLayerDraw> {
+    comp_walk_sources(
+        doc,
+        comp,
+        t_comp,
+        frame_t,
+        pixels_by_layer,
+        visited,
+        keys,
+        spliced,
+        with,
+        probe,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn comp_walk_sources(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    t_comp: f64,
+    frame_t: f64,
+    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
+    visited: &mut Vec<uuid::Uuid>,
+    keys: Option<&dyn crate::cache::NestedKeyer>,
+    spliced: bool,
+    with: Walk<'_>,
+    probe: Option<&mut Probe<'_>>,
+    resident: Option<&ResidentFootage>,
 ) -> Vec<CompLayerDraw> {
     use lumit_core::model::LayerKind;
     // Measure and `sourceRectAtTime` read a Text layer's words through this,
@@ -4738,6 +4797,16 @@ fn comp_walk(
                 };
                 (DrawSource::Model(Box::new(draw)), (1.0, 1.0))
             }
+            _ if resident.is_some_and(|source| source.layer == layer.id) => {
+                let resident = resident.expect("matched resident layer");
+                (
+                    DrawSource::Resident {
+                        texture: resident.texture.clone(),
+                        colour_space: crate::colour::footage_colour_space(doc, &layer.kind),
+                    },
+                    resident.natural,
+                )
+            }
             _ => {
                 let Some((rgba, w, h, natural, format)) = pixels_for(layer) else {
                     continue;
@@ -4762,6 +4831,7 @@ fn comp_walk(
             let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let scale = match &source {
                 DrawSource::Pixels { tex_w, .. } => *tex_w as f32 / natural.0.max(1.0),
+                DrawSource::Resident { texture, .. } => texture.width() as f32 / natural.0.max(1.0),
                 // Adjust never reaches here (its arm pushes and continues);
                 // its stack runs on the comp-sized intermediate, factor 1.
                 // A node graph comp's own draw never reaches here: its arm
@@ -4807,6 +4877,7 @@ fn comp_walk(
             DrawSource::Nested { width, .. } => Some(*width as f32),
             DrawSource::Model(_) => Some(comp.width as f32),
             DrawSource::Pixels { .. }
+            | DrawSource::Resident { .. }
             | DrawSource::Adjust
             | DrawSource::Graph(_)
             | DrawSource::Haze(_)
@@ -4829,6 +4900,7 @@ fn comp_walk(
             // On Flow the stack runs on the picture between two frames,
             // which is neither frame's.
             DrawSource::Nested { key, flow, .. } => key.filter(|_| flow.is_none()),
+            DrawSource::Resident { .. } => None,
             DrawSource::Adjust
             | DrawSource::Graph(_)
             | DrawSource::Haze(_)

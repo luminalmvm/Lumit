@@ -170,6 +170,20 @@ impl Realiser<'_> {
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
         let tex = match &l.source {
+            DrawSource::Resident {
+                texture,
+                colour_space,
+            } => {
+                let ocio = self.input_transform(colour_space);
+                if straight_to_composite(l, camera)
+                    && (shadows.2.is_none() || !l.three_d)
+                    && ocio.is_none()
+                {
+                    texture.clone()
+                } else {
+                    self.engine.linearise_through(&self.ctx, texture, ocio)
+                }
+            }
             DrawSource::Pixels {
                 rgba,
                 tex_w,

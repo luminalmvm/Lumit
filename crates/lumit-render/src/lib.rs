@@ -1,42 +1,42 @@
-//! lumit-render: the pixel pass â€” everything between "here is the document"
+//! lumit-render: the pixel pass — everything between "here is the document"
 //! and "here are the pixels".
 //!
 //! # In plain terms
 //!
 //! This crate is the part of Lumit that actually makes pictures. It is an
 //! *engine* crate: it knows nothing about egui, Flutter, the bridge, or windows.
-//! Both frontends drive it, which is the point â€” a comp must look the same in
+//! Both frontends drive it, which is the point — a comp must look the same in
 //! the egui Viewer, in the Flutter Viewer, and in the exported file, and the
 //! surest way to guarantee that is for there to be only one implementation.
 //!
 //! ## The five steps of a frame
 //!
-//! 1. **Probe** ([`source`]) â€” what is this footage file: is it there, how fast
+//! 1. **Probe** ([`source`]) — what is this footage file: is it there, how fast
 //!    does it run, how many frames? Each frontend probes its own way and answers
 //!    the one question this crate asks.
-//! 2. **Plan** ([`plan`]) â€” walk the comp and write down which layer needs which
+//! 2. **Plan** ([`plan`]) — walk the comp and write down which layer needs which
 //!    frame of which file, at what width. Cheap, pure, opens nothing.
-//! 3. **Decode** ([`decode`]) â€” a background worker turns that plan into actual
+//! 3. **Decode** ([`decode`]) — a background worker turns that plan into actual
 //!    pixels, keeping recently-decoded frames in a byte-budgeted cache so a
 //!    scrub does not re-read the same frames off disk.
-//! 4. **Build** ([`build`]) â€” turn the document plus those decoded pixels into a
+//! 4. **Build** ([`build`]) — turn the document plus those decoded pixels into a
 //!    *draw list* ([`draw`]): a plain description of every layer's picture,
 //!    placement, blend and resolved effects. Still no graphics card.
-//! 5. **Realise** ([`realise`]) â€” walk the draw list on the GPU and produce the
+//! 5. **Realise** ([`realise`]) — walk the draw list on the GPU and produce the
 //!    finished frame.
 //!
 //! ## Why the split matters
 //!
 //! Steps 4 and 5 are fast; step 3 is slow. Dragging an effect value changes
-//! nothing about *which* pixels are needed â€” only what is done with them â€” so a
+//! nothing about *which* pixels are needed — only what is done with them — so a
 //! drag re-runs only steps 4 and 5 against pixels it already has. That is the
 //! difference between a value slider that moves smoothly and one that stutters.
 //! [`plan::same_decode`] is the test that licenses the shortcut.
 //!
 //! ## Where finished frames go
 //!
-//! [`cache`] gives every finished frame a name derived from its *content* â€” a
-//! hash of everything that went into it â€” so scrubbing back to a frame finds it
+//! [`cache`] gives every finished frame a name derived from its *content* — a
+//! hash of everything that went into it — so scrubbing back to a frame finds it
 //! already made, and an edit that cannot change the picture (a rename, say)
 //! throws nothing away. Finished frames sit in three stores, cheapest to reach
 //! first: display textures still on the graphics card ([`headless`]), their bytes
@@ -118,6 +118,8 @@ mod trails;
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod video_timings;
 pub mod voice;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod vulkan_sources;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub mod vulkan_video;
 pub mod window_track;

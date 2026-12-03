@@ -228,6 +228,11 @@ pub fn set_hardware_decode(allow: bool) {
     HARDWARE_DECODE.store(allow, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Current user preference for newly opened hardware video streams.
+pub fn hardware_decode_enabled() -> bool {
+    HARDWARE_DECODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static HARDWARE_REPORT: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 
 /// Send hardware decode's diagnostic lines to `sink`. The bridge sets it, so
@@ -239,7 +244,11 @@ pub fn report_hardware_to(sink: fn(&str)) {
 #[cfg(not(target_arch = "wasm32"))]
 impl VideoDecoder {
     pub fn open(src: impl Into<MediaSource>, index: FrameIndex) -> Result<Self, MediaError> {
-        let allow = HARDWARE_DECODE.load(std::sync::atomic::Ordering::Relaxed);
+        let allow = hardware_decode_enabled()
+            && !cfg!(all(
+                feature = "desktop-vulkan",
+                any(windows, target_os = "linux")
+            ));
         Self::open_with(src, index, allow)
     }
 

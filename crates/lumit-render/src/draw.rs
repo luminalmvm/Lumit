@@ -439,6 +439,10 @@ pub struct NestedFlow {
 }
 
 pub enum DrawSource {
+    Resident {
+        texture: wgpu::Texture,
+        colour_space: Option<String>,
+    },
     Pixels {
         /// The picture itself. A decoded layer with nothing stamped into it
         /// shares the decode's own allocation rather than copying it, which is
@@ -878,7 +882,10 @@ impl CompLayerDraw {
     /// Whether its picture's colour already has its alpha in it: all but a
     /// source's own pixels, which come with theirs apart.
     pub(crate) fn premultiplied(&self) -> bool {
-        !matches!(self.source, DrawSource::Pixels { .. })
+        !matches!(
+            self.source,
+            DrawSource::Pixels { .. } | DrawSource::Resident { .. }
+        )
     }
 
     pub(crate) fn picture_premultiplied(&self, in_space: bool) -> bool {
