@@ -137,7 +137,7 @@ areas and components of Lumit.
 | **[Stack](/use/workspaces/#stack-a-group)** | A group of panels drawn one above another, each under a header, instead of as tabs. |
 | **[Profile](/use/profiles/)** | One person's settings on a machine: appearance, shortcuts, layout, preferences and what they have saved. |
 | **Account** | A Lumit account, which a profile can be signed in to. Optional. |
-| **Lumit Pro** | The paid plan on an account: Lumit's relay, sync, shared previews and backup. |
+| **Lumit Pro** | The paid plan on an account: sharing in one click, sync, shared previews and backup. |
 | **[Backup](/use/backup/)** | A copy of a project that Lumit Pro keeps each time it is saved. Its earlier saves are its **history**. |
 | **Viewer** | Shows a composition, footage or a layer. Holds one, two or four **views**. |
 | **Source view** | A Viewer view of one footage item, with **In** and **Out** marks. |
