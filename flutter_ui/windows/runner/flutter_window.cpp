@@ -530,6 +530,7 @@ bool FlutterWindow::OnCreate() {
         } else if (method == "close") {
           ::PostMessage(hwnd, WM_CLOSE, 0, 0);
         } else if (method == "background") {
+          window_channel_ready_ = true;
           // Settings: whether closing the window keeps Lumit running in the
           // tray (lib/state/background.dart), and the tray menu's words.
           auto text = [args](const char* key) -> std::wstring {
@@ -680,12 +681,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
-  // Flutter asks Dart before quitting only when this is the last window, so
-  // with a floating window open Lumit would quit without asking about
-  // unsaved work. Dart is asked to quit instead, which asks the question and
-  // ends the run. The floating windows stay as they are, so the next start
-  // opens them where they were.
-  if (message == WM_CLOSE && floating::Any()) {
+  // The main editor owns quitting. Driver and plug-in windows can make
+  // Flutter's process-wide last-window check skip the save question.
+  if (message == WM_CLOSE && window_channel_ready_) {
     Tell("lumit/window", "quit");
     return 0;
   }

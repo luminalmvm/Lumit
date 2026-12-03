@@ -124,10 +124,9 @@ class ExtensionViews : public flutter::Plugin {
       handle(call, std::move(result));
     });
   }
-  ~ExtensionViews() {
-    channel_->SetMethodCallHandler(nullptr);
-    panels_.clear();
-  }
+  // The registrar destroys us during engine shutdown, after its messenger
+  // disconnects. Expire the browser callbacks before the panels close.
+  ~ExtensionViews() override { channel_.reset(); }
 
  private:
   HWND parent_;
