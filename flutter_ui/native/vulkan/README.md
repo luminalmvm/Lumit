@@ -29,8 +29,8 @@ without Vulkan Video support uses software decoding and the Vulkan renderer.
    `ninja -C out/host_release <target>`. The Linux build uses GTK 3, X11,
    Xext and Wayland client development headers. Windows uses the Visual Studio
    toolchain and the Vulkan SDK.
-3. Use FFmpeg 8.1.4 headers and shared libraries. Apply
-   `crates/lumit-media/src/decode/vulkan/ffmpeg-8.1.4-video-formats.patch`
+3. Use FFmpeg 9.1 headers and shared libraries. Apply
+   `crates/lumit-media/src/decode/vulkan/ffmpeg-9.1-video-formats.patch`
    in the FFmpeg source tree before building. Keep the FFmpeg build configuration
    and C runtime consistent across libraries. When linking shared Linux
    libraries with an explicit `FFMPEG_LIBS_DIR`, set `FFMPEG_LINK_MODE=dynamic`.
