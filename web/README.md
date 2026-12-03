@@ -107,13 +107,9 @@ written the lines move into it.
 
 ## Brand
 
-`web/src/components/Wordmark.astro` builds the wordmark out of the app icon, and it is
-the hero. On the home page it is `controlled`: `HeroTimeline.astro` under it is a small
-working timeline whose keyframes say where the wordmark is between the icon and the
-word, how bright the field's light is (`HeroField.astro`), and when the flare and the
-RGB split fire. It loops, opening forwards and closing by the same move played
-backwards, and a visitor can drag the keyframes and the playhead. Without script (or
-under reduced motion) the markup is the finished lockup standing still.
+`web/src/components/Wordmark.astro` builds the wordmark out of the app icon. On the home page
+it stands still, drawn in its finished lockup over the film, and it is left to the film to
+move. Without script, or under reduced motion, nothing about it changes.
 `web/public/lumit-wordmark.svg` is the same lockup as a static file, and that is what
 the header shows.
 
@@ -222,17 +218,16 @@ section, in `src/components/home/`, and each keeps its own words and styles.
 
 ## The front page arrives
 
-Nothing below the wordmark is drawn at load. The wordmark plays its own
-animation and, on the frame the lockup lands, dispatches `wordmark:home` and
-plays `public/audio/click.mp3` at a quarter volume - a browser that refuses to
-play audio nobody asked for simply does not, and nothing else changes.
+The home page opens on Stella, by andrea68, drawn live in WebGL behind the page
+(`src/scripts/stella/`, `Film.astro`, `scripts/film.ts`). A browser that cannot draw it, a
+phone, or a visitor who asked for less motion gets the project's first frame and its clip.
+The film is kept loaded from page to page, so coming back to the home page finds it still
+running.
 
-That cue releases the page. The hero goes in order: the download button, the
-line above it a word at a time, then the two lines under it. Everything further
-down arrives as it scrolls into view. Each piece takes 500ms, blurring and
-lifting into place; `--i` on an element pushes it 70ms later than its
-neighbours, and `--base` on the hero line delays its first word.
+On the first visit the page comes up out of the dark from the star, the brightest point of
+the film (`scripts/reveal.ts`). The page is held back until the film is ready, and
+the hold lets go after six seconds at most. Everything further down arrives as it scrolls
+into view. The page background on every page is the application's splash gradient
+(`Field.astro`), with its first frame built when the site is built.
 
-Under `prefers-reduced-motion` and without script the whole page is simply
-there. The source of the sound is `assets/audio/click.mp3` at the repo root;
-`public/audio/` holds the site's copy, as `public/` does for the brand marks.
+Under `prefers-reduced-motion` and without script the whole page is simply there.
