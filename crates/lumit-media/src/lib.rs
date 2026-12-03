@@ -16,12 +16,18 @@ pub mod web;
 
 use std::path::Path;
 
-// rsmpeg's bindings are for FFmpeg 8. Against another major the build can go through
-// and then read FFmpeg's structures at the wrong offsets, so stop it here instead.
+// Bindgen reads the headers of the SDK being linked. Keep the supported
+// libavutil/libavcodec major pairs explicit so a mixed SDK fails at build time.
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(
-    rsmpeg::ffi::LIBAVUTIL_VERSION_MAJOR == 60,
-    "Lumit needs FFmpeg 8.x (libavutil 60) and the build found another version. \
+    matches!(
+        (
+            rsmpeg::ffi::LIBAVUTIL_VERSION_MAJOR,
+            rsmpeg::ffi::LIBAVCODEC_VERSION_MAJOR
+        ),
+        (60, 62) | (61, 63)
+    ),
+    "Lumit needs matching FFmpeg 8.x or 9.x headers and libraries. \
      See \"Building from source\" in README.md."
 );
 

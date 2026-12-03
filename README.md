@@ -142,12 +142,12 @@ Every translation comes from the community. Pick a language on the [translation 
 
 The engine is Rust and wgpu, in `crates/`. The interface is Flutter, in `flutter_ui/`, and the two meet at `crates/lumit-bridge`.
 
-You need Rust stable (pinned by `rust-toolchain.toml`), **FFmpeg 8.x** for media, and **LLVM 18** for the binding generator. It has to be FFmpeg 8, the build stops on 7 or 9. Newer LLVM silently generates broken bindings, so 18 is pinned on Windows and Linux.
+You need Rust stable (pinned by `rust-toolchain.toml`), **FFmpeg 8.x or 9.x** for media, and **LLVM 18** for the binding generator. Use headers, import libraries and runtime libraries from the same build. Newer LLVM silently generates broken bindings, so 18 is pinned on Windows and Linux.
 
 <details>
 <summary><b>Windows</b></summary>
 
-Unzip a [BtbN FFmpeg 8.1 shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)
+Unzip a [BtbN FFmpeg shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)
 under `%USERPROFILE%\ffmpeg\`, then:
 
 ```powershell
@@ -160,8 +160,7 @@ cargo test --workspace
 <details>
 <summary><b>macOS</b></summary>
 
-Homebrew's plain `ffmpeg` is 9.x, so install `ffmpeg@8`. It isn't linked into
-your `PATH`, so point the build at it in the shell you build from:
+To match the macOS release build, point the build and test commands at the FFmpeg 8 keg:
 
 ```sh
 brew install ffmpeg@8
@@ -186,9 +185,8 @@ sudo apt install pkg-config libclang-18-dev libasound2-dev libgl-dev libegl-dev 
   libavfilter-dev libavdevice-dev
 ```
 
-Everywhere else the distro's FFmpeg is the wrong one (7 on Debian 13 and older
-Ubuntu, 9 on Arch), so leave its FFmpeg development packages out and unpack a
-[BtbN FFmpeg 8.1 shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)
+On distributions with an older FFmpeg, such as Debian 13, unpack a
+[BtbN FFmpeg shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)
 instead:
 
 ```sh

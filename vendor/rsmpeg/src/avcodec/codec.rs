@@ -86,6 +86,48 @@ impl Iterator for AVCodecIter {
     }
 }
 
+// FFmpeg 7.1 introduced a public query for these lists. FFmpeg 9 removed
+// the deprecated AVCodec fields. Keep None for unrestricted configurations.
+#[cfg(feature = "ffmpeg7_1")]
+impl AVCodec {
+    /// The caller must choose the element type documented for this configuration.
+    unsafe fn supported_values<T>(&self, config: AVCodecConfig) -> Option<&[T]> {
+        let mut data = ptr::null();
+        let mut count = 0;
+        let result = unsafe {
+            ffi::avcodec_get_supported_config(
+                ptr::null(),
+                self.as_ptr(),
+                config,
+                0,
+                &mut data,
+                &mut count,
+            )
+        };
+        if result < 0 || data.is_null() {
+            return None;
+        }
+        Some(unsafe { slice::from_raw_parts(data.cast(), usize::try_from(count).ok()?) })
+    }
+
+    pub fn supported_framerates(&self) -> Option<&[AVRational]> {
+        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_FRAME_RATE) }
+    }
+
+    pub fn pix_fmts(&self) -> Option<&[AVPixelFormat]> {
+        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_PIX_FORMAT) }
+    }
+
+    pub fn supported_samplerates(&self) -> Option<&[i32]> {
+        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_SAMPLE_RATE) }
+    }
+
+    pub fn sample_fmts(&self) -> Option<&[AVSampleFormat]> {
+        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_SAMPLE_FORMAT) }
+    }
+}
+
+#[cfg(not(feature = "ffmpeg7_1"))]
 impl<'codec> AVCodec {
     /// Return supported framerates of this [`AVCodec`].
     pub fn supported_framerates(&'codec self) -> Option<&'codec [AVRational]> {

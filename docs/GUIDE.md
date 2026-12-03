@@ -20,7 +20,7 @@ The user manual is docs.lumitlab.com, built from `web-docs/`.
 | Tool | Version | Why |
 |---|---|---|
 | Rust | pinned by `rust-toolchain.toml` | rustup reads the file, you don't pick one |
-| FFmpeg | 8.x, shared build | rsmpeg's bindings describe FFmpeg 8, and `lumit-media` stops the build on any other major |
+| FFmpeg | 8.x or 9.x, shared build | the Rust bindings are generated from the headers of the linked SDK |
 | LLVM | 18 | The binding generator reads FFmpeg's headers through libclang. Newer ones emit blank structures |
 | Flutter | stable (CI pins the version) | On Windows you also need Visual Studio's C++ desktop workload |
 

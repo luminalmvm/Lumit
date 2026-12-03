@@ -133,4 +133,6 @@ opt-level = 3
 
 # Lumit imports already-populated Vulkan textures with a producer timeline semaphore.
 [patch.crates-io]
+# Use the public codec configuration API with both FFmpeg 8 and 9.
+rsmpeg = { path = "vendor/rsmpeg" }
 wgpu-hal = { path = "vendor/wgpu-hal" }
