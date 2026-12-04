@@ -31,6 +31,8 @@ use crate::fit::tolerance;
 use crate::keys::{Track, TrackKey};
 
 pub fn contents(c: &Clock, entries: &[ShapeEntry], report: &mut Report, at: &Place) -> Vec<Value> {
+    let found = lumit_core::shape::morph::found(entries);
+    let (lead, taken) = super::morph::roles(&found, report, at);
     let items = lowered(entries);
     let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
     for (i, art) in items.iter().enumerate() {
@@ -42,9 +44,16 @@ pub fn contents(c: &Clock, entries: &[ShapeEntry], report: &mut Report, at: &Pla
     let mut out: Vec<Value> = runs
         .into_iter()
         .filter_map(|run| {
-            items
-                .get(run)
-                .and_then(|members| group(c, members, report, at))
+            let members = items.get(run)?;
+            let first = members.first()?;
+            if let Some(f) = lead.get(&first.item.id).and_then(|n| found.get(*n)) {
+                let m = super::morph::of(f)?;
+                return super::morph::group(c, f, m, &first.mods, report, at);
+            }
+            if taken.contains(&first.item.id) {
+                return None;
+            }
+            group(c, members, report, at)
         })
         .collect();
     out.reverse();
@@ -176,14 +185,55 @@ fn group(c: &Clock, members: &[Lowered], report: &mut Report, at: &Place) -> Opt
         rule = 1;
     }
 
-    let mut repeaters = Vec::new();
     let closed = baked || multi || item.path_at(0.0).closed;
+    let (cuts, repeaters) = written(c, &mut kept, closed, report, &here);
+    shapes.extend(cuts);
+    if let Some(stroke) = item.stroke_shown() {
+        shapes.push(stroke_item(c, item, stroke, report, &here));
+    }
+    if let Some(fill) = item.fill_shown() {
+        shapes.push(if item.gradient == 0 {
+            json!({
+                "ty": "fl",
+                "c": c.colour([&fill[0], &fill[1], &fill[2]]),
+                "o": c.prop_mapped(&fill[3], Class::Px, tolerance::PERCENT, |a| a * 100.0),
+                "r": rule,
+            })
+        } else {
+            gradient(c, item, fill, rule)
+        });
+    }
+    shapes.extend(repeaters);
+    shapes.push(json!({
+        "ty": "tr",
+        "a": {"a": 0, "k": [0, 0]},
+        "p": {"a": 0, "k": [0, 0]},
+        "s": {"a": 0, "k": [100, 100]},
+        "r": {"a": 0, "k": 0},
+        "o": c.prop(&[&item.opacity], Class::Px, tolerance::PERCENT),
+    }));
+    let mut g = Map::new();
+    g.insert("ty".into(), Value::from("gr"));
+    c.fmt.name(&mut g, &item.name);
+    g.insert("it".into(), Value::Array(shapes));
+    Some(Value::Object(g))
+}
+
+pub(super) fn written(
+    c: &Clock,
+    kept: &mut Vec<&ShapeModifier>,
+    closed: bool,
+    report: &mut Report,
+    here: &Place,
+) -> (Vec<Value>, Vec<Value>) {
+    let mut shapes = Vec::new();
+    let mut repeaters = Vec::new();
     for m in kept.drain(..) {
         match &m.kind {
             ModifierKind::Trim(t) => shapes.push(trim(c, t, closed)),
             ModifierKind::Offset(o) => {
                 report.players(
-                    &here,
+                    here,
                     Feature::OffsetPaths,
                     "offset_paths",
                     "Offset paths".into(),
@@ -214,35 +264,7 @@ fn group(c: &Clock, members: &[Lowered], report: &mut Report, at: &Place) -> Opt
             _ => {}
         }
     }
-    if let Some(stroke) = item.stroke_shown() {
-        shapes.push(stroke_item(c, item, stroke, report, &here));
-    }
-    if let Some(fill) = item.fill_shown() {
-        shapes.push(if item.gradient == 0 {
-            json!({
-                "ty": "fl",
-                "c": c.colour([&fill[0], &fill[1], &fill[2]]),
-                "o": c.prop_mapped(&fill[3], Class::Px, tolerance::PERCENT, |a| a * 100.0),
-                "r": rule,
-            })
-        } else {
-            gradient(c, item, fill, rule)
-        });
-    }
-    shapes.extend(repeaters);
-    shapes.push(json!({
-        "ty": "tr",
-        "a": {"a": 0, "k": [0, 0]},
-        "p": {"a": 0, "k": [0, 0]},
-        "s": {"a": 0, "k": [100, 100]},
-        "r": {"a": 0, "k": 0},
-        "o": c.prop(&[&item.opacity], Class::Px, tolerance::PERCENT),
-    }));
-    let mut g = Map::new();
-    g.insert("ty".into(), Value::from("gr"));
-    c.fmt.name(&mut g, &item.name);
-    g.insert("it".into(), Value::Array(shapes));
-    Some(Value::Object(g))
+    (shapes, repeaters)
 }
 
 /// A trim as a player reads it. Lumit draws nothing once the end is at or

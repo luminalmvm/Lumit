@@ -29,6 +29,7 @@ mod assets;
 mod dotlottie;
 mod effects;
 mod layers;
+pub(crate) mod morph;
 mod shapes;
 mod text;
 mod value;

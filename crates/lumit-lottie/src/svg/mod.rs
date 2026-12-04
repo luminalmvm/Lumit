@@ -36,6 +36,7 @@ mod effects;
 mod gradient;
 mod layers;
 mod masks;
+mod morph;
 mod paths;
 mod shapes;
 mod text;
