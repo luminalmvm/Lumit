@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use lumit_core::anim::Property;
+use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{new_comp_ops, CompSettings};
 use lumit_core::mask::{BezierPath, Vertex};
 use lumit_core::model::{
@@ -9,6 +9,7 @@ use lumit_core::model::{
 };
 use lumit_core::ops::{apply, Op};
 use lumit_core::shape::{modifier::ShapeEntry, ShapeItem};
+use lumit_core::time::Rational;
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -226,6 +227,55 @@ fn a_text_draws_and_an_empty_one_is_nothing() {
         let picture = render(doc, id);
         assert_eq!(ink(&picture).2 > 0, shows);
     }
+}
+
+#[test]
+fn a_keyed_character_offset_changes_the_solid_letters() {
+    if HeadlessRenderer::shared().is_err() {
+        lumit_gpu::no_adapter();
+        return;
+    }
+    let picture = |text: &str, offset: Property, frame: u64| {
+        let (mut doc, id) = comp();
+        let mut animator = lumit_core::text::TextAnimator::new("Offset");
+        animator.character_offset = offset;
+        let mut document = TextDocument {
+            text: text.into(),
+            expression: None,
+            keys: None,
+            number: None,
+            size: 120.0,
+            fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
+            path: None,
+            path_offset: Property::zero(),
+            animators: Vec::new(),
+            style: Box::default(),
+            paragraph: Default::default(),
+            captions: None,
+            extra: serde_json::Map::new(),
+        };
+        document.animators = vec![animator];
+        let mut layer = base(&doc, id, "Title", LayerKind::Text { document });
+        layer.transform.material.geometry = geometry(30.0, 4.0);
+        add(&mut doc, id, layer);
+        lit(&mut doc, id);
+        let mut shared = HeadlessRenderer::shared().unwrap();
+        let (rgba, ..) = shared.render_rgba(&Arc::new(doc), id, frame, 1.0).unwrap();
+        rgba
+    };
+    let key = |second: i64, value: f64| Keyframe {
+        time: Rational::new(second, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Hold,
+    };
+    let keyed = || Property {
+        animation: Animation::Keyframed(vec![key(0, 0.0), key(1, 1.0)]),
+        extra: serde_json::Map::new(),
+    };
+    let still = Property::zero;
+    assert_eq!(picture("Ab", keyed(), 0), picture("Ab", still(), 0));
+    assert_eq!(picture("Ab", keyed(), 60), picture("Bc", still(), 0));
 }
 
 #[test]

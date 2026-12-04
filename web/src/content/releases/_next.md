@@ -12,3 +12,4 @@ section below, and when the release note is written the lines move into it.
 - Flow now makes its in-between frames on every slowed clip in a Sequence layer. It stayed off on most clips after the first on a row.
 - A 3D model that was left out when Lumit's video memory budget was full now draws.
 - A shape or text layer wider or taller than the graphics card's largest texture now draws, where it was left out.
+- Text with depth now follows a Character offset animator, where it drew the letters as typed.
