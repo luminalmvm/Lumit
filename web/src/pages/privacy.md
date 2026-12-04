@@ -3,7 +3,7 @@ layout: ../layouts/Prose.astro
 title: Privacy
 kicker: The small print
 description: What information Lumit stores.
-updated: 25 November 2026
+updated: 4 December 2026
 ---
 
 This page covers the items that interact with our system: anonymous telemetry, a Lumit
@@ -47,7 +47,8 @@ at [hello@lumitlab.com](mailto:hello@lumitlab.com).
   forgotten when you turn it off. It helps decide what to improve. Never your projects,
   files, names or paths, and we don't store your IP address with it (Cloudflare's own
   logs are covered under Keeping and deleting). **Settings ▸ General ▸ Privacy** in Lumit
-  has the switch and shows exactly what is sent.
+  has the switch and shows exactly what is sent. The country you are connecting from is noted
+  too, and nothing more exact than that.
 
 ## If you open someone's preview
 
