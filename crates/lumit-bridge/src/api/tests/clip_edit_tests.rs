@@ -477,6 +477,19 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo() {
             None,
         )
         .expect("fade");
+    row.set_switch(crate::api::layer::BridgeLayerSwitch::Audible, false)
+        .expect("silent graphics layer");
+    let fade = |seconds| crate::api::layer::BridgeClipFade {
+        seconds,
+        shape: crate::api::layer::BridgeClipFadeShape::Linear,
+    };
+    row.set_clip_fade(occurrence, Some(fade(2.0)), Some(fade(0.25)))
+        .expect("fade at each edge");
+    let crossed = edit.cut_move_across_composition(occurrence, vec![title.clip], true, true, 44)
+        .expect("check overlapping fade");
+    assert_eq!(crossed.issue, Some(BridgeFoldIssue::PlacementEffects));
+    row.set_clip_fade(occurrence, Some(fade(0.0)), None)
+        .expect("leave the later fade");
     let mut renderer = lumit_render::headless::HeadlessRenderer::new().ok();
     let mut pixels = || {
         renderer.as_mut().map(|r| {

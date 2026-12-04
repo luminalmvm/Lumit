@@ -10,14 +10,32 @@ fn transparent_placement(wrapper: &Clip) -> bool {
         && wrapper.inputs.is_none()
         && wrapper.effects.is_empty()
         && wrapper.transition.is_none()
-        && wrapper.fade_in.seconds == Rational::ZERO
-        && wrapper.fade_out.seconds == Rational::ZERO
         && wrapper.opacity == 1.0
         && wrapper.gain_db == 0.0
-        && wrapper.audible
         && wrapper.blend.is_none()
         && wrapper.link.is_none()
         && wrapper.group.is_none()
+}
+
+fn silent_source(doc: &Document, clip: &Clip) -> bool {
+    if !clip.effects.is_empty() || clip.transition.is_some() {
+        return false;
+    }
+    match clip.source {
+        ClipSource::Solid(_) => true,
+        ClipSource::Footage(_) => !clip.audible,
+        ClipSource::Comp(id) => doc.comp(id).is_some_and(|c| {
+            c.graph.is_none()
+                && c.groups.iter().all(|g| g.effects.is_empty())
+                && c.layers.iter().all(|l| {
+                    matches!(
+                        l.kind,
+                        LayerKind::Solid { .. } | LayerKind::Text { .. } | LayerKind::Shape { .. }
+                    ) && l.effects.is_empty()
+                        && l.graph.is_empty()
+                })
+        }),
+    }
 }
 
 fn visible_during(
@@ -143,6 +161,8 @@ struct Crossing<'a> {
     selected: HashSet<Uuid>,
     into: bool,
     wrap_row: usize,
+    wrapper: &'a Clip,
+    muted: bool,
     delta: Rational,
     from: Rational,
     to: Rational,
@@ -166,12 +186,22 @@ impl Crossing<'_> {
             .filter(|c| self.selected.contains(&c.id));
         let first = selected.next().ok_or(OccurrenceTiming)?;
         let (mut from, mut to) = (first.place_start, first.place_end());
-        for c in selected {
+        for c in std::iter::once(first).chain(selected) {
             from = from.min(c.place_start);
             to = to.max(c.place_end());
+            if self.muted && !silent_source(self.doc, c) {
+                return Err(PlacementEffects);
+            }
         }
         if from < self.from || to > self.to {
             return Err(OccurrenceTiming);
+        }
+        let fade_in_end = self.from.checked_add(self.wrapper.fade_in.seconds)
+            .map_err(|_| OccurrenceTiming)?;
+        let fade_out_start = self.to.checked_sub(self.wrapper.fade_out.seconds)
+            .map_err(|_| OccurrenceTiming)?;
+        if from < fade_in_end || to > fade_out_start {
+            return Err(PlacementEffects);
         }
         if let Some(issue) =
             boundary::issue(edit, self.doc, &self.selected, &rows, from, to, false, None)
@@ -319,7 +349,7 @@ impl CompositionReference {
             }
             let length = wrapper.source_out.checked_sub(wrapper.source_in)?;
             let issue = if !transparent_placement(wrapper)
-                || !plain_row(layer, &parent.comp)
+                || !unprocessed_row(layer, &parent.comp)
                 || inner.graph.is_some()
                 || inner.is_multicam()
                 || inner.is_template()
@@ -382,6 +412,8 @@ impl CompositionReference {
                 selected,
                 into,
                 wrap_row: rank,
+                wrapper,
+                muted: !layer.switches.audible || !wrapper.audible,
                 delta,
                 from,
                 to,

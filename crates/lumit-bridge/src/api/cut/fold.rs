@@ -39,6 +39,10 @@ fn playing(id: Uuid, length: Rational, at: Rational) -> Clip {
 /// does in the composition, with nothing on the row to act on it a second time.
 #[frb(ignore)]
 pub(super) fn plain_row(layer: &Layer, comp: &Composition) -> bool {
+    layer.switches.audible && unprocessed_row(layer, comp)
+}
+
+fn unprocessed_row(layer: &Layer, comp: &Composition) -> bool {
     let placed = crate::edits::centred_transform(
         f64::from(comp.width),
         f64::from(comp.height),
@@ -58,7 +62,6 @@ pub(super) fn plain_row(layer: &Layer, comp: &Composition) -> bool {
         && layer.paint.is_empty()
         && layer.puppet.is_none()
         && layer.switches.visible
-        && layer.switches.audible
         && !layer.is_adjustment()
         && layer.masks.is_empty()
         && layer.matte.is_none()
