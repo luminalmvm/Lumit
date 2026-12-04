@@ -42,9 +42,11 @@ class TimelineTextRow extends StatefulWidget {
 
 class _TimelineTextRowState extends State<TimelineTextRow> {
   TextEditingController? _text;
+  final FocusNode _focus = FocusNode();
 
   @override
   void dispose() {
+    _focus.dispose();
     _text?.dispose();
     super.dispose();
   }
@@ -121,13 +123,14 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
     }
     final shown =
         _keyed ? widget.layer.textAt(frame: widget.playheadFrame) : source.text;
-    if (_text == null || (_text!.text != shown && !_text!.selection.isValid)) {
+    if (_text == null || (_text!.text != shown && !_focus.hasFocus)) {
       _text?.dispose();
       _text = TextEditingController(text: shown);
     }
     return HouseTextField(
       key: const ValueKey('tl-text-words'),
       controller: _text!,
+      focusNode: _focus,
       width: width,
       onSubmitted: _words,
     );
