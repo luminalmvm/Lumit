@@ -29396,6 +29396,30 @@
   "@fxWholeFrame": {
     "description": "Effect controls: an option of Paint on Conical gradient."
   },
+  "fxColourMixing": "Colour mixing",
+  "@fxColourMixing": {
+    "description": "Project settings, Effect controls and shape gradients: the colour space a gradient mixes its colours in, OKLab, OKLCh or RGB, or Project to follow the project's setting."
+  },
+  "fxProject": "Project",
+  "@fxProject": {
+    "description": "An option of Colour mixing on an effect or a shape gradient: mix the way the project's own Colour mixing setting says."
+  },
+  "settingsShowColourMixing": "Show every Colour mixing row",
+  "@settingsShowColourMixing": {
+    "description": "Settings, a switch: show the Colour mixing row on every gradient, including the ones that follow the project's setting, which are otherwise hidden."
+  },
+  "histSetColourMixing": "Set colour mixing",
+  "@histSetColourMixing": {
+    "description": "A row of the Edit > History window: the name of one edit that was made, the project's Colour mixing changed. Sent by the engine as English and looked up here."
+  },
+  "fxOklab": "OKLab",
+  "@fxOklab": {
+    "description": "An option of Colour mixing: mix the colours in the OKLab colour space, so the steps look even. A proper name, usually kept as it is."
+  },
+  "fxOklch": "OKLCh",
+  "@fxOklch": {
+    "description": "An option of Colour mixing: mix the colours in OKLCh, OKLab's lightness, chroma and hue, so the hue turns round the colour wheel. A proper name, usually kept as it is."
+  },
   "fxPosition1": "Position 1",
   "@fxPosition1": {
     "description": "Effect controls: a control on Conical gradient."
@@ -32419,7 +32443,7 @@
   },
   "fxRgb": "RGB",
   "@fxRgb": {
-    "description": "Effect controls: a group of rows on Correction, and an option of its Qualifier: key on red, green and blue. Usually left as the letters."
+    "description": "Effect controls: a group of rows on Correction, and an option of its Qualifier: key on red, green and blue, and an option of Colour mixing on gradients: mix red, green and blue as they are. Usually left as the letters."
   },
   "fxRedHigh": "Red high",
   "@fxRedHigh": {

@@ -286,6 +286,10 @@ fn gradient_overlay(
     fx.float(conv, "gradientFill/angle", "angle", -1.0, 90.0);
     fx.float(conv, "gradientFill/scale", "scale", 1.0, 0.0);
     fx.toggle(conv, "gradientFill/reverse", "reverse");
+    fx.set(
+        "colour_mixing",
+        EffectValue::Choice(lumit_core::oklab::CHOSEN_RGB),
+    );
     fx.choice(conv, "gradientFill/type", "gradient_type", |v| match v {
         1 => (0, None),
         2 => (1, None),

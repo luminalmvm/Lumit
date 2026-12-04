@@ -1521,6 +1521,7 @@ fn gradient_op(
         mid: p.mid,
         mid_alpha: p.mid_alpha,
         display: p.display,
+        blend: p.blend,
     }
 }
 

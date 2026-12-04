@@ -362,6 +362,7 @@ Colour dodge
 Colour edge
 Colour fringing
 Colour from image
+Colour mixing
 Colour name
 Colour noise
 Colour over life
@@ -1294,6 +1295,8 @@ OCIO configuration
 OCIO display transform
 OCIO file transform
 OCIO look transform
+OKLCh
+OKLab
 Ober
 Off
 Office
@@ -1508,6 +1511,7 @@ Product
 Profile
 Profile shift
 Profile span
+Project
 Projected from
 Projection time
 Propagate

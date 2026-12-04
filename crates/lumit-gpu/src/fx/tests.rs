@@ -7128,6 +7128,10 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
     let mut three = base;
     three.colours = 1;
     three.colour_2 = [1.0, 0.35, 0.0, 1.0];
+    let mut rgb = three;
+    rgb.colour_mixing = 3;
+    let mut oklch = three;
+    oklch.colour_mixing = 2;
 
     for (name, gradient, mix) in [
         ("linear", base, 1.0f32),
@@ -7141,6 +7145,9 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
         ("degenerate", degenerate, 1.0),
         ("three colours", three, 1.0),
         ("three colours in display", three, 1.0),
+        ("rgb", rgb, 1.0),
+        ("rgb in display", rgb, 1.0),
+        ("oklch", oklch, 1.0),
         ("mixed", base, 0.6),
         ("mix-zero", base, 0.0),
     ] {
@@ -7158,7 +7165,15 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
 
         let worst = worst_f16_ulp(&cpu, &gpu);
         eprintln!("gradient {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        if gradient.colour_mixing == 3 {
+            assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        } else {
+            let off = cpu
+                .iter()
+                .zip(&gpu)
+                .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+            assert!(off <= 2e-3, "{name}: off by {off}");
+        }
         if name == "mix-zero" {
             assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
         } else {
