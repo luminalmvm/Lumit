@@ -36,6 +36,7 @@ struct Params {
     spin_turns: f32,
     facets: f32,
     heat: f32,
+    textured: u32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -46,6 +47,8 @@ struct Params {
 
 const TAU: f32 = 6.28318530718;
 const MAX_ZOOM_LOG: f32 = 20.0;
+const EASE_IN: f32 = 0.15;
+const TEXTURE_GLINT: f32 = 0.25;
 
 fn pcg(v: u32) -> u32 {
     let s = v * 747796405u + 2891336453u;
@@ -82,6 +85,48 @@ fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32) -> vec3<f32> {
         }
     }
     return vec3<f32>(e, out);
+}
+
+struct Cell {
+    s: vec2<f32>,
+    g: vec2<i32>,
+};
+
+fn nearest(q: vec2<f32>, k: u32) -> Cell {
+    let gq = vec2<i32>(i32(floor(q.x)), i32(floor(q.y)));
+    var best = 1e9;
+    var cell: Cell;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let c = gq + vec2<i32>(i, j);
+            let si = site(c, k);
+            let d = (si.x - q.x) * (si.x - q.x) + (si.y - q.y) * (si.y - q.y);
+            if (d < best) {
+                best = d;
+                cell.s = si;
+                cell.g = c;
+            }
+        }
+    }
+    return cell;
+}
+
+fn flies(at: vec2<f32>, g: vec2<i32>, k: u32) -> bool {
+    let home = at * p.size;
+    let reach = sqrt(home.x * home.x + home.y * home.y);
+    return reach <= p.start_radius && reach >= p.hollow * p.start_radius && rnd(g, k, 5u) < p.density;
+}
+
+fn hole_at(pos: vec2<f32>) -> f32 {
+    var hole = 0.0;
+    for (var i = 0u; i < 4u; i++) {
+        let off = vec2<f32>(f32(i % 2u), f32(i / 2u)) * 0.5 - vec2<f32>(0.25);
+        let cell = nearest((pos + off - p.centre) / p.size, 0u);
+        if (flies(cell.s, cell.g, 0u)) {
+            hole += 0.25;
+        }
+    }
+    return hole;
 }
 
 fn sstep(a: f32, b: f32, x: f32) -> f32 {
@@ -130,13 +175,13 @@ struct Hit {
     a: f32,
 };
 
-fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: vec2<f32>, stretch: f32, sq: f32, shrink: f32) -> vec3<f32> {
+fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: vec2<f32>, stretch: f32, sq: f32, shrink: f32, ease: f32) -> vec3<f32> {
     let da = (d.x * a.x + d.y * a.y) / stretch;
     let db = (d.x * b.x + d.y * b.y) / sq;
     let x = vec2<f32>(s.x + (a.x * da + b.x * db) / shrink, s.y + (a.y * da + b.y * db) / shrink);
     let cut_a = TAU * rnd(g, k, 7u);
     let cut_n = vec2<f32>(cos(cut_a), sin(cut_a));
-    let cut_at = (rnd(g, k, 8u) - 0.5) * 0.4 + (1.0 - p.jagged) * 2.0;
+    let cut_at = (rnd(g, k, 8u) - 0.5) * 0.4 + (1.0 - p.jagged * ease) * 2.0;
     let cut = cut_at - ((x.x - s.x) * cut_n.x + (x.y - s.y) * cut_n.y);
     var hit = inside(x, s, g, k);
     if (cut < hit.x) {
@@ -149,33 +194,24 @@ fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: ve
     return vec3<f32>(hit.x * (shrink * min(sq, 1.0)), ns / nl);
 }
 
-fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
+fn layer(pos: vec2<f32>, plane: u32, z: f32, size2: vec2<i32>) -> Hit {
     var none: Hit;
     none.rgb = vec3<f32>(0.0);
     none.a = 0.0;
     let size = p.size;
+    let textured = p.textured != 0u;
+    let k = select(plane, 0u, textured);
+    var ease = 1.0;
+    if (textured) {
+        ease = sstep(0.0, EASE_IN, p.disperse);
+    }
     let kf = f32(k);
     let off = vec2<f32>(kf * 37.0, kf * 11.0);
     let q = vec2<f32>((pos.x - p.centre.x) / (z * size) + off.x, (pos.y - p.centre.y) / (z * size) + off.y);
-    let gq = vec2<i32>(i32(floor(q.x)), i32(floor(q.y)));
-    var best = 1e9;
-    var s = vec2<f32>(0.0);
-    var g = vec2<i32>(0);
-    for (var j = -1; j <= 1; j++) {
-        for (var i = -1; i <= 1; i++) {
-            let c = gq + vec2<i32>(i, j);
-            let si = site(c, k);
-            let d = (si.x - q.x) * (si.x - q.x) + (si.y - q.y) * (si.y - q.y);
-            if (d < best) {
-                best = d;
-                s = si;
-                g = c;
-            }
-        }
-    }
-    let home = vec2<f32>((s.x - off.x) * size, (s.y - off.y) * size);
-    let reach = sqrt(home.x * home.x + home.y * home.y);
-    if (reach > p.start_radius || reach < p.hollow * p.start_radius || rnd(g, k, 5u) >= p.density) {
+    let cell = nearest(q, k);
+    let s = cell.s;
+    let g = cell.g;
+    if (!flies(s - off, g, k) || (textured && u32(rnd(g, k, 18u) * f32(p.planes)) != plane)) {
         return none;
     }
     let r0 = rnd(g, k, 2u);
@@ -192,20 +228,24 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     if (p.tilt_range < 3.14159265359 - 1e-4) {
         th = p.tilt_range * sin(full);
     }
-    let tilt = cos(th);
-    let st = sin(th);
-    let stretch = 1.0 - p.stretch * r2;
+    let tilt = 1.0 + (cos(th) - 1.0) * ease;
+    let st = sin(th) * ease;
+    let stretch = 1.0 - p.stretch * r2 * ease;
     let sq = max(abs(tilt) * stretch, 0.04);
-    let shrink = max(1.0 - p.gap, 0.05);
+    let shrink = max(1.0 - p.gap * ease, 0.05);
     let d = q - s;
-    let face_hit = test_at(d, s, g, k, a, b, stretch, sq, shrink);
+    let face_hit = test_at(d, s, g, k, a, b, stretch, sq, shrink, ease);
     let face = face_hit.x;
     let px_per = z * size;
-    let cover = sstep(0.0, 1.0, face * px_per);
+    let soft = sstep(0.0, 1.0, face * px_per);
+    var cover = 0.0;
+    if (face > 0.0) {
+        cover = soft + (1.0 - soft) * (1.0 - ease);
+    }
     let back = sgn(tilt) * st * p.thickness / px_per;
     var side = 0.0;
     if (cover < 1.0 && back != 0.0) {
-        side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, k, a, b, stretch, sq, shrink).x;
+        side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, k, a, b, stretch, sq, shrink, ease).x;
     }
     if (face <= 0.0 && side <= 0.0) {
         return none;
@@ -218,14 +258,25 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     let diffuse0 = max(nd0, 0.0);
     let mixr = rnd(g, k, 6u);
     let side_cover = sstep(0.0, 1.0, side * px_per);
+    let fda = (d.x * a.x + d.y * a.y) / stretch;
+    let fdb = (d.x * b.x + d.y * b.y) / sq;
+    var tex = vec4<f32>(0.0);
+    if (textured) {
+        let from_cell = s - off + (a * fda + b * fdb) / shrink;
+        let at = p.centre + from_cell * size;
+        tex = behind(at.x, at.y, size2);
+    }
     let tint = warm(mixr);
     var wall: Hit;
-    wall.rgb = tint * 0.35 * (0.4 + diffuse0) * side_cover;
-    wall.a = side_cover * max(p.body, 0.6);
+    if (textured) {
+        wall.rgb = tex.rgb * 0.35 * (0.4 + diffuse0) * side_cover;
+        wall.a = tex.a * side_cover;
+    } else {
+        wall.rgb = tint * 0.35 * (0.4 + diffuse0) * side_cover;
+        wall.a = side_cover * max(p.body, 0.6);
+    }
     var h: Hit;
     if (face > 0.0) {
-        let fda = (d.x * a.x + d.y * a.y) / stretch;
-        let fdb = (d.x * b.x + d.y * b.y) / sq;
         let rel = vec2<f32>(
             (a.x * fda + b.x * fdb) / shrink - (rnd(g, k, 10u) - 0.5) * 0.3,
             (a.y * fda + b.y * fdb) / shrink - (rnd(g, k, 11u) - 0.5) * 0.3,
@@ -248,7 +299,7 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
             mid = 0.5 * (f1 + f2);
             pick = 16u;
         }
-        let tip = p.facets * (0.3 + 0.5 * rnd(g, k, pick));
+        let tip = p.facets * (0.3 + 0.5 * rnd(g, k, pick)) * ease;
         let fw = vec2<f32>(cos(mid), sin(mid));
         let fnn = vec3<f32>(n0.x + tip * fw.x, n0.y + tip * fw.y, n0.z);
         let fl = sqrt(fnn.x * fnn.x + fnn.y * fnn.y + fnn.z * fnn.z);
@@ -285,15 +336,27 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let top = 0.6 * sstep(0.55, 0.62, -rv.y);
         let horizon = 0.12 * (1.0 - abs(rv.y));
         let refl = p.reflection * (key + top + horizon) * (0.15 + 0.85 * fresnel * fresnel);
-        let lights = max(max(max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0))), min(refl, 1.0)), min(ridge, 1.0));
-        let alpha = (body_a + (1.0 - body_a) * lights) * cover;
         let shine_c = (0.5 * p.edge.rgb + vec3<f32>(0.6)) * (1.0 - p.heat) + p.edge.rgb * p.heat;
-        let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel + ridge) * bright + shine_c * refl;
-        let col = glass + (p.edge.rgb * bright - glass) * rim;
-        let g2 = col.y + p.heat * 0.5 * max(col.x - 1.0, 0.0);
-        let b2 = col.z + p.heat * 0.5 * max(g2 - 1.0, 0.0);
+        let light_on = p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel + ridge) * bright + shine_c * refl;
+        var rgb: vec3<f32>;
+        var alpha: f32;
+        if (textured) {
+            let flat_lit = max(1.0 + 0.75 * (diffuse - l.z), 0.0);
+            let glint = TEXTURE_GLINT * ease;
+            let c0 = tex.rgb * flat_lit + light_on * tex.a * glint;
+            rgb = (c0 + (p.edge.rgb * bright * tex.a - c0) * rim * glint) * cover;
+            alpha = tex.a * cover;
+        } else {
+            let lights = max(max(max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0))), min(refl, 1.0)), min(ridge, 1.0));
+            alpha = (body_a + (1.0 - body_a) * lights) * cover;
+            let glass = body * lit + under.rgb * 0.2 + light_on;
+            let col = glass + (p.edge.rgb * bright - glass) * rim;
+            let g2 = col.y + p.heat * 0.5 * max(col.x - 1.0, 0.0);
+            let b2 = col.z + p.heat * 0.5 * max(g2 - 1.0, 0.0);
+            rgb = vec3<f32>(col.x, g2, b2) * alpha;
+        }
         let under_face = 1.0 - cover;
-        h.rgb = vec3<f32>(col.x, g2, b2) * alpha + wall.rgb * under_face;
+        h.rgb = rgb + wall.rgb * under_face;
         h.a = alpha + wall.a * under_face;
     } else {
         h = wall;
@@ -320,7 +383,11 @@ fn shatter_burst(@builtin(global_invocation_id) gid: vec3<u32>) {
         out = vec4<f32>(h.rgb * fade + out.rgb * (1.0 - a), a + out.a * (1.0 - a));
     }
     let o = textureLoad(src, xy, 0);
-    let under = select(0.0, 1.0 - out.a, p.composite != 0u);
+    var kept = 1.0;
+    if (p.textured != 0u) {
+        kept = 1.0 - hole_at(pos);
+    }
+    let under = select(0.0, kept * (1.0 - out.a), p.composite != 0u);
     let res = out + o * under;
     textureStore(dst, xy, o + (res - o) * p.mix_amt);
 }

@@ -34740,6 +34740,14 @@
   "@fxAmberHit": {
     "description": "Effect presets: a Shatter burst look, hot amber glass that bursts once from the playhead."
   },
+  "fxBreakApart": "Break apart",
+  "@fxBreakApart": {
+    "description": "Effect presets: a Shatter burst look, the whole layer breaks into pieces that fly apart from the playhead."
+  },
+  "fxLayerTexture": "Layer texture",
+  "@fxLayerTexture": {
+    "description": "Effect controls: a switch on Shatter burst, the shards are pieces of the layer's own picture."
+  },
   "fxDisperse": "Disperse",
   "@fxDisperse": {
     "description": "Effect controls: a control on Shatter burst, how far the shards have flown; key it from 0 to 100."

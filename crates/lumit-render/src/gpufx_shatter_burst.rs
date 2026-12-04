@@ -47,6 +47,7 @@ pub(crate) fn op(s: &ShatterBurstParams) -> ShatterBurstOp {
         fade_from: s.fade_from,
         seed: s.seed,
         composite: s.composite,
+        textured: s.textured,
         mix: s.mix,
     }
 }

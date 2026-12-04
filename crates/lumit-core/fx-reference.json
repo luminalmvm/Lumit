@@ -18045,6 +18045,13 @@
       "category_slug": "generate",
       "params": [
         {
+          "id": "layer_texture",
+          "label": "Layer texture",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "centre_x",
           "label": "Centre X",
           "kind": "float",
@@ -18555,6 +18562,44 @@
             "reflection"
           ],
           "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "colour",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "colour_2",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "body_opacity",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "clarity",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "refraction",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "density",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
         }
       ],
       "matte_role": "strength"

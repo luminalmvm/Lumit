@@ -16827,6 +16827,12 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             heat: 100.0,
             ..base
         },
+        ShatterBurst {
+            disperse: 20.0,
+            layer_texture: true,
+            thickness: 4.0,
+            ..base
+        },
     ];
     for (n, case) in cases.iter().enumerate() {
         let mut p = case.packed(Params::EMPTY);
@@ -16871,6 +16877,7 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             fade_from: p.fade_from,
             seed: p.seed,
             composite: p.composite,
+            textured: p.textured,
             mix: p.mix,
         };
         let tex = upload_linear_f32(&ctx, &img, w, h);

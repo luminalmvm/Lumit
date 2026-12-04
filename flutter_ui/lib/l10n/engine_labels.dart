@@ -2476,6 +2476,8 @@ Map<String, String> get _built => {
       "Film burn": l10n.fxFilmBurn,
       "Shatter burst": l10n.fxShatterBurst,
       "Amber hit": l10n.fxAmberHit,
+      "Break apart": l10n.fxBreakApart,
+      "Layer texture": l10n.fxLayerTexture,
       "Hollow": l10n.fxHollow,
       "Highlight width": l10n.fxHighlightWidth,
       "Bevel inset": l10n.fxBevelInset,

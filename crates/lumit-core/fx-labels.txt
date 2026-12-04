@@ -238,6 +238,7 @@ Bow axis
 Box
 Boxes x
 Boxes y
+Break apart
 Bright spots
 Brighter
 Brightness
@@ -1059,6 +1060,7 @@ Layer knocks out shadow
 Layer out
 Layer points
 Layer size
+Layer texture
 Layer time
 Layer's box
 Layout
