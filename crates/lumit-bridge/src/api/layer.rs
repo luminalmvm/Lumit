@@ -7210,26 +7210,7 @@ impl LayerReference {
         &self,
         graph: &crate::api::composition::CompositionReference,
     ) -> Result<(), BridgeError> {
-        if graph.id() == self.comp_id {
-            return Err(BridgeError::InvalidComp);
-        }
-        let comp = self.composition()?;
-        let doc = self.document()?;
-        let bound = doc
-            .comp(graph.id())
-            .and_then(|c| c.graph.as_ref())
-            .ok_or(BridgeError::InvalidComp)?;
-        let mut instance = lumit_core::fx::builtins::instantiate_for_raster(
-            lumit_core::comp_graph::NODE_GRAPH,
-            f64::from(comp.width),
-            f64::from(comp.height),
-        )
-        .ok_or(BridgeError::UnknownEffectName)?;
-        lumit_core::fx::effects::node_graph::bind(&mut instance, graph.id(), bound);
-        self.with_effects(move |effects| {
-            effects.push(instance);
-            Ok(())
-        })
+        self.apply_node_graph(graph, None)
     }
 
     /// Without the decoder there is no file to read a channel list off, so an

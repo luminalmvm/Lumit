@@ -186,3 +186,81 @@ fn a_linked_sound_fades_across_the_pictures_overlap() {
     let heard = row_clips(&below).remove(0);
     assert_eq!(heard.fade_out.seconds, lumit_core::time::Rational::ZERO);
 }
+
+#[test]
+fn graphic_placements_keep_words_timing_and_effects_through_independence_and_undo() {
+    use crate::api::cut::place::graphics::BridgeGraphic;
+    use crate::api::template::BridgeControlValue;
+    let project = LumitBridgeState::new_project(None).expect("project");
+    let edit = project
+        .new_composition("Edit".into(), None)
+        .expect("timeline");
+    let add = |kind, target, at, end| {
+        edit.cut_insert_graphic(kind, "Title".into(), target, at, Some(end), None)
+            .expect("graphic")
+    };
+    let first = add(BridgeGraphic::Title, None, 12, 36);
+    let next = add(BridgeGraphic::Title, Some(first.layer.id()), 36, 60);
+    assert_eq!(first.layer.id(), next.layer.id());
+    let under = row_clips(&first.layer);
+    assert_eq!(under[0].source, under[1].source);
+    let overlay = add(BridgeGraphic::Rectangle, Some(first.layer.id()), 25, 50);
+    assert_ne!(overlay.layer.id(), first.layer.id());
+    assert_eq!(edit.get_layers().expect("layers")[0], overlay.layer);
+    assert_eq!(row_clips(&first.layer), under);
+    let row = &first.layer;
+    let words = |id| row.get_copy(Some(id)).expect("values").expect("copy").title;
+    row.set_copy_value(
+        "text".into(),
+        BridgeControlValue::Text("Second".into()),
+        Some(next.clip),
+    )
+    .expect("words");
+    assert_eq!(words(first.clip).as_deref(), Some("Title"));
+    assert_eq!(words(next.clip).as_deref(), Some("Second"));
+    let before = row_clips(row);
+    assert_eq!(
+        edit.cut_make_independent(next.clip).expect("independent"),
+        BridgeCutResult::Done
+    );
+    assert_ne!(row_clips(row)[0].source, row_clips(row)[1].source);
+    assert_eq!(words(next.clip).as_deref(), Some("Second"));
+    project.undo().expect("undo");
+    assert_eq!(row_clips(row), before);
+    let graph = edit
+        .cut_add_node_graph(next.clip, "Glow".into())
+        .expect("add")
+        .expect("graph");
+    let clips = row_clips(row);
+    assert!(clips[0].effects.is_empty());
+    assert_eq!(
+        lumit_core::fx::effects::node_graph::comp_of(&clips[1].effects[0]),
+        Some(graph.id())
+    );
+    assert_eq!(row_frames(row), [(12, 36), (36, 60)]);
+    project.undo().expect("undo");
+    assert_eq!(row_clips(row), before);
+    assert!(graph.get_settings().is_err());
+    let child = before[0].source.id();
+    let source = CompositionReference::new(edit.project_id(), child);
+    assert_eq!(
+        edit.cut_nested_frame(row.id(), next.clip, 41)
+            .expect("source time"),
+        5
+    );
+    assert_eq!(
+        edit.cut_nested_frame(row.id(), next.clip, 24)
+            .expect("first frame"),
+        0
+    );
+    let wrapper = source
+        .cut_timeline_from_source("Programme".into())
+        .expect("wrapper");
+    let placed = row_clips(&wrapper.get_layers().expect("layers")[0]);
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].source.id(), child);
+    project.undo().expect("undo wrapper");
+    assert!(wrapper.get_settings().is_err());
+    assert_eq!(words(next.clip).as_deref(), Some("Second"));
+}
+

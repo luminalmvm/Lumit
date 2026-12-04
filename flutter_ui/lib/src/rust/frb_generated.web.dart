@@ -21,6 +21,7 @@ import 'api/comp_graph.dart';
 import 'api/composition.dart';
 import 'api/cut.dart';
 import 'api/cut/multicam.dart';
+import 'api/cut/place/graphics.dart';
 import 'api/cut/transcript.dart';
 import 'api/denoise.dart';
 import 'api/drive.dart';
@@ -1279,6 +1280,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeGraphWiring dco_decode_bridge_graph_wiring(dynamic raw);
+
+  @protected
+  BridgeGraphic dco_decode_bridge_graphic(dynamic raw);
+
+  @protected
+  BridgeGraphicPlacement dco_decode_bridge_graphic_placement(dynamic raw);
 
   @protected
   BridgeGroupSwitch dco_decode_bridge_group_switch(dynamic raw);
@@ -4646,6 +4653,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeGraphWiring sse_decode_bridge_graph_wiring(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeGraphic sse_decode_bridge_graphic(SseDeserializer deserializer);
+
+  @protected
+  BridgeGraphicPlacement sse_decode_bridge_graphic_placement(
       SseDeserializer deserializer);
 
   @protected
@@ -8448,6 +8462,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_graph_wiring(
       BridgeGraphWiring self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_graphic(BridgeGraphic self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_graphic_placement(
+      BridgeGraphicPlacement self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_group_switch(

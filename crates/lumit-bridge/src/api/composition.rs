@@ -19,7 +19,10 @@ use crate::api::{
     BridgeError,
 };
 
+pub(crate) mod duplicate;
+mod graph_preview;
 mod groups;
+pub(crate) mod text;
 mod switches;
 
 /// One timeline marker (docs/03 §11): a cue on the comp's timebase, and — when
@@ -1359,45 +1362,8 @@ impl CompositionReference {
     /// Add a Text layer with the "Text" starter document, centred.
     #[frb(sync)]
     pub fn add_text_layer(&self, row: Option<u32>) -> Result<LayerReference, BridgeError> {
-        use lumit_core::anim::Property;
-        use lumit_core::model::{LinearColour, TextDocument, TransformGroup};
-
         let comp = self.composition()?;
-        let document = TextDocument {
-            text: "Text".into(),
-            expression: None,
-            keys: None,
-            number: None,
-            size: 72.0,
-            fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
-            path: None,
-            path_offset: lumit_core::anim::Property::zero(),
-            animators: Vec::new(),
-            // New text is kerned. Only a file with no kerning key reads as off.
-            style: Box::new(lumit_core::text::TextStyle {
-                kerning: lumit_core::text::Kerning::Metrics,
-                ..Default::default()
-            }),
-            paragraph: Default::default(),
-            captions: None,
-            extra: serde_json::Map::new(),
-        };
-        // The anchor sits in the middle of the line as the engine lays it out,
-        // so the layer rotates and scales about itself.
-        let line = lumit_text::layout(&lumit_text::TextBlock::of(&document, &document.text), false);
-
-        let layer = crate::edits::base_layer(
-            "Text".into(),
-            lumit_core::model::LayerKind::Text { document },
-            comp.duration.0,
-            TransformGroup {
-                anchor_x: Property::fixed(f64::from(line.width) * 0.5),
-                anchor_y: Property::fixed(f64::from(line.height) * 0.5),
-                position_x: Property::fixed(f64::from(comp.width) * 0.5),
-                position_y: Property::fixed(f64::from(comp.height) * 0.5),
-                ..TransformGroup::default()
-            },
-        );
+        let layer = text::starter(&comp, "Text".into());
         self.add_at(layer, row)
     }
 
@@ -1780,96 +1746,10 @@ impl CompositionReference {
     /// nothing is mistaken for its original. One undo step.
     #[frb(sync)]
     pub fn duplicate(&self, separate: bool) -> Result<CompositionReference, BridgeError> {
-        use lumit_core::model::ProjectItem;
-        use lumit_core::ops::Op;
-        use std::collections::HashMap;
-
         let doc = self.document()?;
-        let mut copies: HashMap<Uuid, Uuid> = HashMap::from([(self.id, Uuid::now_v7())]);
-        let mut order = vec![self.id];
-        let mut next = 0;
-        while separate && next < order.len() {
-            let comp = doc.comp(order[next]).ok_or(BridgeError::InvalidComp)?;
-            for nested in crate::edits::nested_comps(&doc, comp) {
-                if let std::collections::hash_map::Entry::Vacant(slot) = copies.entry(nested) {
-                    slot.insert(Uuid::now_v7());
-                    order.push(nested);
-                }
-            }
-            next += 1;
-        }
-
-        let mut names: Vec<String> = doc.items.iter().map(|i| i.name().to_owned()).collect();
-        let mut folders: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-        let mut made = Vec::new();
-        for id in &order {
-            let mut comp = doc.comp(*id).ok_or(BridgeError::InvalidComp)?.clone();
-            comp.id = copies[id];
-            // A duplicate of a graphics template is a template of its own,
-            // no longer the library's.
-            if let Some(mut template) = comp.template().map(|t| (*t).clone()) {
-                (template.library, template.version, template.saved) = (None, 0, None);
-                comp.set_template(Some(&template));
-            }
-            let base = format!("{} copy", comp.name);
-            comp.name = (1..)
-                .map(|n| {
-                    if n == 1 {
-                        base.clone()
-                    } else {
-                        format!("{base} {n}")
-                    }
-                })
-                .find(|name| !names.contains(name))
-                .unwrap_or_default();
-            names.push(comp.name.clone());
-            crate::edits::visit_comp_refs(&mut comp, &mut |nested| {
-                if let Some(copy) = copies.get(nested) {
-                    *nested = *copy;
-                }
-            });
-            made.push(comp);
-            // Filed in the original's folder, just after it.
-            let home = doc.items.iter().find_map(|i| match i {
-                ProjectItem::Folder(f) if f.children.contains(id) => Some(f),
-                _ => None,
-            });
-            if let Some(folder) = home {
-                let children = folders
-                    .entry(folder.id)
-                    .or_insert_with(|| folder.children.clone());
-                let at = children
-                    .iter()
-                    .position(|c| c == id)
-                    .map_or(children.len(), |i| i + 1);
-                children.insert(at, copies[id]);
-            }
-        }
-        // All at once, so a separate copy that names a layer in another one
-        // follows it to its new id.
-        lumit_render::passes::fresh_ids_keeping_parts(&doc, &mut made)
-            .ok_or(BridgeError::InvalidComp)?;
-        let mut ops: Vec<Op> = made
-            .into_iter()
-            .enumerate()
-            .map(|(n, comp)| Op::AddItem {
-                index: doc.items.len() + n,
-                item: Box::new(ProjectItem::Composition(comp)),
-            })
-            .collect();
-        for (id, copy) in &copies {
-            if let Some(label) = doc.item_labels.get(id) {
-                ops.push(Op::SetItemLabel {
-                    id: *copy,
-                    label: *label,
-                });
-            }
-        }
-        for (folder, children) in folders {
-            ops.push(Op::SetFolderChildren { folder, children });
-        }
-        self.commit(Op::Batch { ops })?;
-        Ok(CompositionReference::new(self.project, copies[&self.id]))
+        let (id, ops) = duplicate::ops(&doc, self.id, separate)?;
+        self.commit(lumit_core::ops::Op::Batch { ops })?;
+        Ok(CompositionReference::new(self.project, id))
     }
 
     /// Insert `layer` on `row`, soloed if the comp is showing only soloed
@@ -2687,44 +2567,6 @@ impl CompositionReference {
             graph_instances: None,
             effects: None,
             drivers: Some(drivers.iter().map(|i| i.get_effects()).collect()),
-            transform: None,
-            text: None,
-            paint: None,
-            contents: None,
-            masks: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
-            retime: None,
-        }))
-    }
-
-    /// Ask for `frame` with this **node graph's** Fx boxes replaced by
-    /// `instances`: the live drag on a box's number, which never touches the
-    /// document.
-    ///
-    /// The driver preview's twin, one function up, on the other canvas and for
-    /// the same reason: a box's value is one op per drag and not one per tick,
-    /// so the picture is kept in step by previewing rather than by writing.
-    /// Only the boxes are substituted: the wires, the layout and the badges are
-    /// the document's, and a drag on a number changes none of them.
-    #[frb(sync)]
-    pub fn render_frame_with_graph_preview(
-        &self,
-        frame: u64,
-        scale: f32,
-        instances: Vec<BridgeEffectInstance>,
-    ) -> Result<(), BridgeError> {
-        self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            // No layer: a node graph has none, and this is the one preview
-            // that is about the comp itself.
-            layer: None,
-            graph_instances: Some(instances.iter().map(|i| i.get_effects()).collect()),
-            effects: None,
-            drivers: None,
             transform: None,
             text: None,
             paint: None,

@@ -3130,6 +3130,10 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceApplyMaterialPreset(
           that: this, material: material, text: text, atFrame: atFrame);
 
+  void applyNodeGraph({required CompositionReference graph, UuidValue? clip}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceApplyNodeGraph(
+          that: this, graph: graph, clip: clip);
+
   /// Set `effect` to the settings a saved preset of its kind holds, as one
   /// undo step. Its name, its id and whether it is on stay; any keyframes
   /// start at comp frame `at_frame`, the playhead.

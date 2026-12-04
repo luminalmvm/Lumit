@@ -12,6 +12,7 @@ import 'captions.dart';
 import 'comp_graph.dart';
 import 'cut.dart';
 import 'cut/multicam.dart';
+import 'cut/place/graphics.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
@@ -1125,6 +1126,12 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceCropToRegion(
           that: this, region: region);
 
+  CompositionReference? cutAddNodeGraph(
+          {required UuidValue clip, required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutAddNodeGraph(
+              that: this, clip: clip, name: name);
+
   /// **Takes.** A clip's takes are numbered with the one it shows as
   /// nought and the rest in the order T steps through them, as
   /// `BridgeClip::takes` lists them. A linked clip playing the same media
@@ -1296,6 +1303,23 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCutHearAngle(
               that: this, clip: clip, angle: angle, on_: on_);
 
+  BridgeGraphicPlacement cutInsertGraphic(
+          {required BridgeGraphic graphic,
+          required String name,
+          UuidValue? target,
+          required int startFrame,
+          int? endFrame,
+          UuidValue? template}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutInsertGraphic(
+              that: this,
+              graphic: graphic,
+              name: name,
+              target: target,
+              startFrame: startFrame,
+              endFrame: endFrame,
+              template: template);
+
   /// **Join**: wherever two named clips meet and the later carries
   /// straight on from the earlier, they become one clip, as before a cut
   /// that changed nothing. A multicam clip takes the earlier piece's angle.
@@ -1304,6 +1328,11 @@ class CompositionReference {
           {required List<UuidValue> clips, required bool linked}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutJoin(
           that: this, clips: clips, linked: linked);
+
+  BridgeCutResult cutMakeIndependent({required UuidValue clip}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutMakeIndependent(
+              that: this, clip: clip);
 
   /// Match frame: the footage item and the moment of it that the clip
   /// under `frame` is showing, read through the clip's Retime.
@@ -1350,6 +1379,14 @@ class CompositionReference {
           target: target,
           linked: linked,
           how: how);
+
+  int cutNestedFrame(
+          {required UuidValue layer,
+          required UuidValue clip,
+          required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutNestedFrame(
+              that: this, layer: layer, clip: clip, frame: frame);
 
   /// Show each clip's next take, or with `back` the one before, round
   /// from the last to the first. `Nothing` when none holds another.
@@ -1778,6 +1815,11 @@ class CompositionReference {
               atFrame: atFrame,
               angle: angle,
               switch_: switch_);
+
+  CompositionReference cutTimelineFromSource({required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutTimelineFromSource(
+              that: this, name: name);
 
   /// **Cut to an angle**: cut the multicam clip under `at_frame` there, with
   /// its linked halves, and switch the piece after the cut to `angle`. The
@@ -3153,22 +3195,18 @@ class CompositionReference {
               layer: layer,
               drivers: drivers);
 
-  /// Ask for `frame` with this **node graph's** Fx boxes replaced by
-  /// `instances`: the live drag on a box's number, which never touches the
-  /// document.
-  ///
-  /// The driver preview's twin, one function up, on the other canvas and for
-  /// the same reason: a box's value is one op per drag and not one per tick,
-  /// so the picture is kept in step by previewing rather than by writing.
-  /// Only the boxes are substituted: the wires, the layout and the badges are
-  /// the document's, and a drag on a number changes none of them.
   void renderFrameWithGraphPreview(
           {required int frame,
           required double scale,
-          required List<BridgeEffectInstance> instances}) =>
+          required List<BridgeEffectInstance> instances,
+          CompositionReference? within}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithGraphPreview(
-              that: this, frame: frame, scale: scale, instances: instances);
+              that: this,
+              frame: frame,
+              scale: scale,
+              instances: instances,
+              within: within);
 
   /// Ask for `frame` with `layer`'s masks replaced by `masks` — the mask's
   /// half of the two calls above.

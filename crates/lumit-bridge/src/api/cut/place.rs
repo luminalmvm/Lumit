@@ -1,6 +1,10 @@
 //! Putting things down in the Cut workspace: a stretch of footage, with its
 //! sound on rows of its own, and a whole composition as one clip.
 
+pub mod graphics;
+pub mod nodes;
+pub mod timeline;
+
 use super::*;
 use crate::api::layer::BridgeSpan;
 use lumit_core::anim::Property;

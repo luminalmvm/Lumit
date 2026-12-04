@@ -2918,7 +2918,7 @@ pub struct RenderCompRequestWithPreview {
     /// is one op per drag, not one per tick. Patched onto the clone by id
     /// before any layer is looked up, the wires and the layout being the
     /// document's.
-    pub graph_instances: Option<Vec<EffectInstance>>,
+    pub graph_instances: Option<(Uuid, Vec<EffectInstance>)>,
     pub effects: Option<Vec<EffectInstance>>,
     /// The layer's driver graph **nodes**, while one of their numbers is being
     /// dragged. Exactly `effects`' reason, for the other half of the
@@ -4994,14 +4994,11 @@ fn render_comp_with_preview(
         crate::api::layer_solid::stage_solid(&mut document, layer, colour, all);
     }
 
-    let comp = document
-        .comp_mut(req.layer.map_or(req.comp.id, |l| l.comp_id))
-        .ok_or(BridgeError::InvalidComp)?;
-
     // The graph's boxes first, before any layer is looked up: a node graph has
     // none. Substituted by id, so a box the drag does not name keeps what the
     // document gave it.
-    if let (Some(staged), Some(graph)) = (req.graph_instances, comp.graph.as_mut()) {
+    if let Some((id, staged)) = req.graph_instances {
+        let graph = document.comp_mut(id).and_then(|c| c.graph.as_mut()).ok_or(BridgeError::InvalidComp)?;
         for node in &mut graph.nodes {
             let lumit_core::comp_graph::GraphNode::Fx(instance) = node else {
                 continue;
@@ -5015,6 +5012,10 @@ fn render_comp_with_preview(
     let Some(layer_ref) = req.layer else {
         return publish_preview(state, stream, &req.comp, req.frame, req.scale, document);
     };
+    let comp = document
+        .comp_mut(req.layer.map_or(req.comp.id, |l| l.comp_id))
+        .ok_or(BridgeError::InvalidComp)?;
+
     let index = comp
         .layers
         .iter()
