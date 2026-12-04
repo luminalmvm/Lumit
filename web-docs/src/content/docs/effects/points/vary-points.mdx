@@ -111,6 +111,7 @@ A stream carries at most 64 names. One more is not written.
 | **Colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **Use middle colour** | Checkbox | On or off | Off | - |
 | **Middle colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Colour mixing** | Dropdown | Project · OKLab · OKLCh · RGB | Project | - |
 | **Both ways** | Checkbox | On or off | Off | - |
 | **Rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Offset x** | Slider | -1000 to 1000; any value by typing | 0 | Pixels at composition size |
@@ -139,7 +140,7 @@ In the Effect Controls panel:
 
 - **Pattern** groups **Pattern**, **Curve**.
 - **Image** groups **Image layer**, **Map placement**, **Colour from image**.
-- **Change** groups **Size**, **Opacity**, **Stretch x**, **Stretch y**, **Start colour**, **Colour**, **Use middle colour**, **Middle colour**, **Both ways**, **Rotation**, **Offset x**, **Offset y**, **Offset z**, **Offset forward**, **Offset sideways**.
+- **Change** groups **Size**, **Opacity**, **Stretch x**, **Stretch y**, **Start colour**, **Colour**, **Use middle colour**, **Middle colour**, **Colour mixing**, **Both ways**, **Rotation**, **Offset x**, **Offset y**, **Offset z**, **Offset forward**, **Offset sideways**.
 - **Colour ramp** groups **Use colour ramp**, **Red**, **Green**, **Blue**.
 - **Number** groups **Set number**, **Name**, **Store**, **Number from**, **Number to**.
 - **Point** groups **Feather**.
@@ -151,6 +152,7 @@ In the Effect Controls panel:
 - **Start colour** is editable while **Use colour ramp** is off.
 - **Use middle colour** is editable while **Use colour ramp** is off.
 - **Middle colour** is editable while **Use colour ramp** is off.
+- **Colour mixing** is editable while **Use colour ramp** is off.
 - **Colour** is editable while **Use colour ramp** is off.
 - **Red** is editable while **Use colour ramp** is on.
 - **Green** is editable while **Use colour ramp** is on.
@@ -229,6 +231,8 @@ In the Effect Controls panel:
 - **Use middle colour**: runs the colours from Start colour through Middle colour to
   Colour.
 - **Middle colour**: multiplies the point's colour where the pattern reads a half.
+- **Colour mixing**: how Start colour, Middle colour and Colour mix between one another:
+  Project, OKLab, OKLCh or RGB, as on the [Gradient](/effects/generate/gradient/) effect.
 - **Both ways**: Rotation and the Offsets read the pattern as -1 to 1 in place of 0 to 1. A
   Random or Noise pattern rolls again for each Offset.
 - **Rotation**: the turn added where the pattern reads 1.
