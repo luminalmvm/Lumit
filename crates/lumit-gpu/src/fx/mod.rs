@@ -48,6 +48,7 @@ pub mod particulate_sim;
 pub mod patch_warp;
 pub mod points_draw;
 pub mod points_field;
+pub mod shatter_burst;
 pub mod slices;
 pub mod smoke;
 pub mod split;
@@ -369,6 +370,7 @@ pub struct FxEngine {
     lens_dirt: lens_dirt::LazyLensDirt,
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
+    shatter_burst: shatter_burst::LazyShatterBurst,
     light_rays: light_rays::LazyLightRays,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.

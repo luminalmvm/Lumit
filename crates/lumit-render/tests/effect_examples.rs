@@ -362,6 +362,11 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
         "broadcast_safe" => vec![("maximum_signal", f(72.0))],
 
         "flash" => vec![("trigger", f(0.55)), ("intensity", f(70.0))],
+        "shatter_burst" => vec![
+            ("disperse", f(30.0)),
+            ("centre_y", f(f64::from(H) * 0.5)),
+            ("shard_size", f(34.0)),
+        ],
         // Particulate's defaults are a working emitter, not a neutral one, so
         // this is not a picture that would otherwise be the plate — it is one
         // that would otherwise be unreadable. A second of a hundred and fifty

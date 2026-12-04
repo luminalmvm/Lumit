@@ -64,6 +64,7 @@ Alpha from
 Alternate
 Alternate rows
 Altitude
+Amber hit
 Ambient
 Amorphous
 Amount
@@ -171,6 +172,7 @@ Bevel and emboss
 Bevel depth
 Bevel from alpha
 Bevel height (µm)
+Bevel inset
 Bevel segments
 Bevel style
 Bevel width (mm)
@@ -210,6 +212,7 @@ Blur & sharpen
 Blur dissolve
 Blur radius
 Blur size
+Body opacity
 Boolean
 Boolean layer
 Boost light
@@ -235,6 +238,7 @@ Bow axis
 Box
 Boxes x
 Boxes y
+Break apart
 Bright spots
 Brighter
 Brightness
@@ -304,6 +308,7 @@ Chrome
 Circle
 Circular
 Clamp
+Clarity
 Clean black
 Clean white
 Clear
@@ -538,6 +543,7 @@ Dirt
 Dirt alone
 Dirt scale
 Disc
+Disperse
 Dispersion
 Displaced Voronoi
 Displaced turbulence
@@ -599,6 +605,7 @@ Edge sharpness
 Edge softness
 Edge thickness
 Edge type
+Edge width
 Edge width (nm)
 Edges
 Edit expression…
@@ -679,8 +686,10 @@ Extra scale
 Extract channels
 Extrusion depth
 F-stop
+Facets
 Fade
 Fade curve
+Fade from
 Fade in
 Fade length
 Fade out
@@ -812,6 +821,7 @@ Full off
 Full on
 Gain
 Gamma
+Gap
 Gate
 Gate weave
 Gaussian
@@ -900,6 +910,7 @@ Harmonics
 Haze
 Heading deviation
 Heading variation
+Heat
 Height
 Height map
 Hex
@@ -923,12 +934,14 @@ Highlight range
 Highlight saturation
 Highlight threshold
 Highlight tonal width
+Highlight width
 Highlights
 Hit
 Hold
 Hold frame
 Hold off
 Hole bevel depth
+Hollow
 Hologram
 Holographic foil
 Horizontal
@@ -1048,6 +1061,7 @@ Layer knocks out shadow
 Layer out
 Layer points
 Layer size
+Layer texture
 Layer time
 Layer's box
 Layout
@@ -1778,20 +1792,24 @@ Shadows
 Shake
 Shape
 Shapes
+Shard size
 Shard size (mm)
 Shard tilt
+Shards
 Share of frame
 Shared
 Sharp
 Sharp colours
 Sharpen
 Shatter
+Shatter burst
 Sheet
 Sheet width (mm)
 Shift per row
 Shift x
 Shift y
 Shimmer
+Shine
 Short waves
 Show
 Show points
@@ -1907,6 +1925,7 @@ Speed jitter
 Speed max
 Speed min
 Speed ramp
+Speed spread
 Speed variance
 Sphere
 Spherize
@@ -1948,6 +1967,7 @@ Start
 Start angle
 Start colour
 Start frequency
+Start radius
 Start size
 Start thickness
 Start x
@@ -2054,6 +2074,7 @@ Tile centre y
 Tile height
 Tile width
 Tilt
+Tilt range
 Tilt x
 Tilt y
 Time
@@ -2113,6 +2134,8 @@ Trim right
 Trim top
 Tritone
 True peak
+Tumble
+Tumble variation
 Tungsten
 Turbiniu
 Turbulence
