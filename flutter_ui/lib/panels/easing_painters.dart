@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -56,6 +57,9 @@ class EasingBoxPainter extends CustomPainter {
     _dashed(canvas, _at(0, 0), _at(1, 1), line);
 
     final handles = curve is! DynamicEasingCurve;
+    final steps = handles ? 64 : box.width.ceil();
+    _speed(canvas, steps);
+
     final p1 = _at(curve.x1, curve.y1);
     final p2 = _at(curve.x2, curve.y2);
     final stem = Paint()
@@ -67,7 +71,6 @@ class EasingBoxPainter extends CustomPainter {
     }
 
     final path = Path()..moveTo(_at(0, 0).dx, _at(0, 0).dy);
-    final steps = handles ? 64 : box.width.ceil();
     for (var i = 1; i <= steps; i++) {
       final u = i / steps;
       final p = _at(curve.xAt(u), curve.yAt(u));
@@ -108,6 +111,35 @@ class EasingBoxPainter extends CustomPainter {
       canvas.drawCircle(p, r + 1.5, Paint()..color = t.surface0);
       canvas.drawCircle(p, r, Paint()..color = t.textPrimary);
     }
+  }
+
+  Offset _speedAt(double u) {
+    final a = math.max(0.0, u - 1e-4), b = math.min(1.0, u + 1e-4);
+    return Offset(curve.xAt(u),
+        (curve.yAt(b) - curve.yAt(a)) / (curve.xAt(b) - curve.xAt(a)));
+  }
+
+  void _speed(Canvas canvas, int steps) {
+    final speeds = [for (var i = 0; i <= steps; i++) _speedAt(i / steps)];
+    final top = speeds
+        .fold(2.0,
+            (m, s) => math.max(m, math.max(s.dy, -s.dy / easingHandleReach)))
+        .clamp(2.0, 16.0);
+    final points = [
+      for (final s in speeds)
+        _at(s.dx, (s.dy / top).clamp(-easingHandleReach, 1.0))
+    ];
+    final outline = Path()..addPolygon(points, false);
+    final area = Path()..addPolygon([_at(0, 0), ...points, _at(1, 0)], true);
+    final colour = theme.curve[1];
+    canvas.drawPath(area, Paint()..color = colour.withValues(alpha: 0.16));
+    canvas.drawPath(
+      outline,
+      Paint()
+        ..color = colour.withValues(alpha: 0.65)
+        ..strokeWidth = 1
+        ..style = PaintingStyle.stroke,
+    );
   }
 
   static void _dashed(Canvas canvas, Offset a, Offset b, Paint paint) {
