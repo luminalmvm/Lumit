@@ -359,7 +359,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
         : shapeTargets(widget.uiState, only: box.id).firstOrNull;
     return held == null
         ? paintOfTools(tools)
-        : paintOfShape(shownShape(held), tools, widget.comp,
+        : paintOfShape(shownShape(held), tools, held.layer, widget.comp,
             widget.uiState.playheadFrame.value);
   }
 
