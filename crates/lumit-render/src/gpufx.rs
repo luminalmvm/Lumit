@@ -7568,6 +7568,7 @@ mod tests {
         inst.wind_y = -2.0;
         inst.turbulence_amount = 4.0;
         inst.streak_length = 0.08;
+        inst.colour_mixing = lumit_core::oklab::CHOSEN_RGB;
         let dt = 1.0 / 24.0;
         let t = 24.0 * dt;
         let rate = f64::from(inst.emit_rate);
