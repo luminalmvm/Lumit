@@ -61,6 +61,7 @@ A particle system.
 | **Colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **End colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **Colour over life** | Gradient | Up to 16 stops | None | - |
+| **Colour mixing** | Dropdown | Project · OKLab · OKLCh · RGB | Project | - |
 | **Rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Rotation jitter** | Slider | 0 to 360 | 360 | Degrees |
 | **Spin** | Slider | -720 to 720; any value by typing | 0 | Degrees |
@@ -131,7 +132,7 @@ In the Effect Controls panel:
 - **Simulation** groups **Simulate**, **Sub-steps**, **Bake**, **Cancel**.
 - **Emitter** groups **In the scene**, **Shape**, **Position x**, **Position y**, **Position z**, **Width**, **Height**, **Depth**, **Emitter angle**, **Follow**, **Mask path**, **Emitter layer**, **Density layer**, **Map placement**, **Emit rate**, **Direction**, **Direction z**, **Spread**, **Spread z**, **Initial speed**, **Speed jitter**.
 - **Bursts** groups **Burst**, **Burst count**, **Burst interval**, **Trigger**.
-- **Particle** groups **Life**, **Life jitter**, **Size**, **Size jitter**, **Size over life**, **Opacity over life**, **Colour**, **End colour**, **Colour over life**, **Rotation**, **Rotation jitter**, **Spin**, **Align to motion**.
+- **Particle** groups **Life**, **Life jitter**, **Size**, **Size jitter**, **Size over life**, **Opacity over life**, **Colour**, **End colour**, **Colour over life**, **Colour mixing**, **Rotation**, **Rotation jitter**, **Spin**, **Align to motion**.
 - **Variation** groups **Size by**, **Opacity by**, **Colour by**, **Speed min**, **Speed max**.
 - **Fields** groups **Field x**, **Field y**, **Field z**, **Field radius**, **Attractor**, **Vortex**, **Vortex axis**, **Sphere**.
 - **Forces** groups **Gravity**, **Wind x**, **Wind y**, **Wind z**, **Drag**, **Turbulence amount**, **Turbulence scale**, **Turbulence speed**.
@@ -287,6 +288,8 @@ The **Particle** group, how a particle looks:
   shape's [Gradient stops](/use/shapes/#gradient-stops) has. The ends are Colour and End
   colour, set on their own rows, and **Reverse** turns only the stops round. A stop's
   **Opacity** multiplies the particle's opacity there. The stops are not animatable.
+- **Colour mixing**: how Colour mixes to End colour and through the Colour over life stops:
+  Project, OKLab, OKLCh or RGB, as on the [Gradient](/effects/generate/gradient/) effect.
 - **Rotation**: the rotation of particles.
 - **Rotation jitter**: how much particles differ from one another in that rotation.
 - **Spin**: how fast that rotation turns.
