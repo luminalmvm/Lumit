@@ -1,6 +1,5 @@
 
 import 'dart:io';
-import 'dart:math' show max;
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -13,12 +12,9 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show newLayerRow;
 import '../shell/settings_account.dart' show askBefore;
-import '../state/copies.dart' show focusCopyWords;
 import '../state/dock.dart';
 import '../state/template_library.dart';
 import 'layer_fold_frb.dart' show startLayersAt;
-
-const int _titleSeconds = 5;
 
 /// Bring the library template at [path] into the open project, filed in the
 /// Graphics templates folder, and answer its composition. A project that has
@@ -74,13 +70,11 @@ Future<void> placeTemplateInTimeline(LumitState app, LumitUiState ui,
 }
 
 /// The template at [path] as one clip in [comp] at [frame], on [target] or a
-/// new track, as a composition dropped on the Cut timeline lands. With
-/// [title] a template that has an intro or an outro is made five seconds
-/// long. One undo step; the new clip is picked. Answers it, or null when
+/// new track, as a composition dropped on the Cut timeline lands. Answers it, or null when
 /// nothing was placed.
 Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
     LumitState app, LumitUiState ui, CompositionReference comp, String path,
-    {LayerReference? target, required int frame, bool title = false}) async {
+    {LayerReference? target, required int frame}) async {
   final project = app.project;
   if (project == null) return null;
   var result = BridgeCutResult.nothing;
@@ -101,20 +95,7 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
           .firstOrNull;
       if (clip != null) {
         made = (layer: layer, clip: clip.id);
-        final marks = template.getTemplate();
-        if (title && (marks?.intro != null || marks?.outro != null)) {
-          final settings = comp.getSettings();
-          final frames = (_titleSeconds *
-                  settings.fpsNum /
-                  max(1, settings.fpsDen))
-              .round();
-          comp.cutStretch(
-              clip: clip.id,
-              startFrame: clip.startFrame,
-              endFrame: clip.startFrame + frames,
-              ripple: false,
-              linked: false);
-        }
+
       }
     }
   } catch (_) {
@@ -126,9 +107,7 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
   app.notifyDocumentChanged();
   ui.model.refresh();
   if (made case final picked?) {
-    ui.cutPickRequest.value = {picked.clip.toString()};
-    ui.cutClip.value = picked;
-    ui.setSelection([picked.layer]);
+    ui.selectTimelineClip(picked.layer, picked.clip);
   }
   return made;
 }
@@ -160,26 +139,6 @@ Future<void> placeTemplateAtPlayhead(
     await placeTemplateInTimeline(app, ui, comp, path,
         row: newLayerRow(ui, comp), atFrame: frame);
   }
-}
-
-/// Insert title with a template chosen for it: the template as a clip at
-/// [frame] on the selected picture track, its first words ready to type.
-/// False when none is chosen or its file has left the library, and Insert
-/// title makes a Text layer as it always has.
-bool insertTitleTemplate(LumitState app, LumitUiState ui,
-    CompositionReference comp, int frame) {
-  final path = ui.workspace.titleTemplate;
-  if (path.isEmpty || !File(path).existsSync()) return false;
-  () async {
-    final made = await placeTemplateInCut(app, ui, comp, path,
-        target: _pictureTrack(ui), frame: frame, title: true);
-    if (made == null) return;
-    // Effect controls has to have read the new clip before its card can
-    // take the cursor.
-    WidgetsBinding.instance.addPostFrameCallback(
-        (_) => focusCopyWords(ui, made.layer, clip: made.clip));
-  }();
-  return true;
 }
 
 String _stem(String path) {

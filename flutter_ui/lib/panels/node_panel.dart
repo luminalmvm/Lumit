@@ -216,6 +216,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     ui.model.addListener(_reload);
     ui.panelSearchRequest.addListener(_onSearchRequested);
     ui.shaderGraphEntry.addListener(_reload);
+    ui.clipGraph.addListener(_reload);
     _reload();
   }
 
@@ -226,6 +227,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     _ui?.model.removeListener(_reload);
     _ui?.panelSearchRequest.removeListener(_onSearchRequested);
     _ui?.shaderGraphEntry.removeListener(_reload);
+    _ui?.clipGraph.removeListener(_reload);
   }
 
   @override
@@ -249,8 +251,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       _menuPick = null;
       _holdIndex = false;
     }
-    final comp = ui?.selectedComp;
-    if (ui != null && comp != null && ui.model.isNodeGraph) {
+    final comp = ui?.nodeSubject;
+    if (ui != null && comp != null && ui.nodeSubjectIsGraph) {
       _reloadGraphBox(ui, comp);
       return;
     }
@@ -415,7 +417,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     final id = picked.info.id;
     try {
       if (picked.graph) {
-        final comp = _ui?.selectedComp;
+        final comp = _ui?.nodeSubject;
         if (comp == null) return;
         final instances = comp.getNodeGraphInstances();
         for (final instance in instances) {
@@ -476,7 +478,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     ui.graphBoxMenuAsk.value = null;
     final picked = _picked;
     if (picked == null) return;
-    final comp = ui.selectedComp;
+    final comp = ui.nodeSubject;
     final layer = picked.driver || picked.graph ? null : _layer;
     final viewHere = !picked.driver &&
         (picked.graph
@@ -577,7 +579,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   /// release is: both halves moved, and one undo puts both back.
   void _writeAll(UuidValue effect, Map<String, BridgeEffectValue> values) {
     if (_picked?.graph ?? false) {
-      final comp = _ui?.selectedComp;
+      final comp = _ui?.nodeSubject;
       if (comp == null) return;
       _driverPreview.cancel();
       _stagedDriver
@@ -622,11 +624,12 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     if (ui == null) return;
     if (_picked?.graph ?? false) {
       setState(() => _stagedDriver[param] = value);
-      final graph = ui.selectedComp;
+      final graph = ui.nodeSubject;
       if (graph == null) return;
       // Read inside the closure: a held tick must send the newest staged
       // value, not the one that was current when it was held.
       _driverPreview.request(() => graph.renderFrameWithGraphPreview(
+            within: ui.clipGraph.value == null ? null : ui.selectedComp,
             frame: ui.playheadFrame.value,
             scale: ui.viewerScale,
             instances: _graphInstancesWith(graph, effect),
@@ -635,7 +638,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     }
     final layer = _layer;
     if (layer == null) return;
-    final comp = ui.selectedComp;
+    final comp = ui.nodeSubject;
     if (_picked?.driver ?? false) {
       setState(() => _stagedDriver[param] = value);
       if (comp == null) return;
@@ -660,7 +663,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   void _press(_Picked picked, UuidValue effect, String param) {
     final ui = _ui;
     if (ui == null) return;
-    final comp = ui.selectedComp;
+    final comp = ui.nodeSubject;
     final layer = _layer;
     final frame = ui.playheadFrame.value;
     final home = picked.graph
@@ -668,6 +671,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             ? null
             : InstanceHome.graph(comp,
                 draw: (staged) => comp.renderFrameWithGraphPreview(
+                    within: ui.clipGraph.value == null ? null : ui.selectedComp,
                     frame: frame, scale: ui.viewerScale, instances: staged))
         : layer == null
             ? null
@@ -753,7 +757,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       LumitUiState ui, _Picked picked, LayerReference? layer, int playhead) {
     if (picked.driver || (layer == null && !picked.graph)) return null;
     final id = picked.info.id;
-    final graph = picked.graph ? ui.selectedComp : null;
+    final graph = picked.graph ? ui.nodeSubject : null;
     final card = switch (picked.info.name) {
       'roto_brush' => RotoDisplayFrb(
           key: ValueKey<String>('node-roto-display-$id'),
@@ -790,7 +794,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     final linked = !picked.info.linkedPairs.contains(stem);
     try {
       if (picked.graph) {
-        final comp = _ui?.selectedComp;
+        final comp = _ui?.nodeSubject;
         if (comp == null) return;
         final instances = comp.getNodeGraphInstances();
         // The engine answers whether anything moved, so a toggle that would
@@ -861,7 +865,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     }
     final picked = _holdIndex ? null : _picked;
     final layer = _layer;
-    final comp = ui.selectedComp;
+    final comp = ui.nodeSubject;
     if (comp != null && picked == null && _box != null && !_holdIndex) {
       final box = _box!;
       return Column(
@@ -932,7 +936,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     if (picked == null &&
         (_box == null || _holdIndex) &&
         comp != null &&
-        ui.model.isNodeGraph) {
+        ui.nodeSubjectIsGraph) {
       if (_compIndex.isEmpty) return const SizedBox.shrink();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -985,7 +989,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     ? ui.viewerGraphPoint != null
                     : ui.viewerPrefixPoint != null),
           ),
-          Expanded(child: _rows(context, ui, picked, layer, playhead)),
+          Expanded(child: _rows(context, ui, picked, layer, picked.graph ? ui.nodeFrame(playhead) : playhead)),
         ],
       ),
     );
@@ -1253,7 +1257,10 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     // A node graph has no layers, so a Layer or MaskPath row has none to pick
     // from: it is a socket on the box instead, and the row draws its dash.
     final owner = layer?.internallayerId ?? id;
-    final owners = layer == null ? const <BridgeLayerEntry>[] : ui.model.layers;
+    final owners = layer != null ||
+            (ui.clipGraph.value != null && picked.info.name == 'audio_level')
+        ? ui.model.heldLayers
+        : const <BridgeLayerEntry>[];
     final values = {for (final v in picked.info.values) v.id: v.value};
     // The schema's rows, then the ones the instance's own state derives: a
     // nested Node graph box's Input rows arrive that way, as they do in
@@ -1283,14 +1290,14 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           child: ShaderGraphThumb(
             home: layer == null
-                ? InstanceHome.graph(ui.selectedComp!)
+                ? InstanceHome.graph(ui.nodeSubject!)
                 : InstanceHome.layer(layer),
             effect: id,
             onOpen: () {
               final name =
                   picked.info.customName ?? effectLabelOf(picked.info.name);
               if (layer == null) {
-                ui.enterShaderGraphInComp(ui.selectedComp!, id,
+                ui.enterShaderGraphInComp(ui.nodeSubject!, id,
                     effectName: name);
               } else {
                 ui.enterShaderGraph(layer, id, effectName: name);
@@ -1306,7 +1313,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             for (final p in params)
               if ((_staged(id, p.id) ?? values[p.id]) case final v?) p.id: v,
           },
-          comp: ui.selectedComp!,
+          comp: ui.nodeSubject!,
           playheadFrame: playhead,
           onWrite: _write,
           onLive: _live,
@@ -1321,7 +1328,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             key: ValueKey<String>('node-denoise-display-$id'),
             layer: layer,
             effectId: id,
-            comp: ui.selectedComp!,
+            comp: ui.nodeSubject!,
             playheadFrame: playhead,
             values: {
               for (final p in params)
@@ -1374,9 +1381,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             yParam: next,
             xValue: _staged(id, param.id) ?? values[param.id],
             yValue: _staged(id, next.id) ?? values[next.id],
-            comp: ui.selectedComp!,
+            comp: ui.nodeSubject!,
             playheadFrame: playhead,
-            onSeek: (frame) => ui.playheadFrame.value = frame,
+            onSeek: picked.graph ? ui.seekNodeFrame : (frame) => ui.playheadFrame.value = frame,
             onWrite: _write,
             onLive: _live,
             onWritePair: _writeAll,
@@ -1397,11 +1404,11 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           effectId: id,
           param: param,
           value: _staged(id, param.id) ?? values[param.id],
-          comp: ui.selectedComp!,
+          comp: ui.nodeSubject!,
           ownerLayerId: owner,
           ownerLayers: owners,
           playheadFrame: playhead,
-          onSeek: (frame) => ui.playheadFrame.value = frame,
+          onSeek: picked.graph ? ui.seekNodeFrame : (frame) => ui.playheadFrame.value = frame,
           onWrite: _write,
           onLive: _live,
           twoColumn: true,

@@ -1283,6 +1283,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // Entering (or leaving) a Custom shader's inner graph swaps this panel's
     // whole face, from either surface the double-click lives on.
     ui.shaderGraphEntry.addListener(_onShaderEntry);
+    ui.clipGraph.addListener(_onShaderEntry);
     ui.selectAllRequest.addListener(_onSelectAllRequested);
     ui.graphNode.addListener(_onGraphNodeAsked);
     ui.frameBoxRequest.addListener(_onFrameAsked);
@@ -1367,7 +1368,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// Whether the panel's face is the **node graph composition's** canvas,
   /// which holds its own pick and answers the keys itself. Read off the held
   /// model, so asking costs nothing.
-  bool get _showsCompGraph => _ui?.model.isNodeGraph ?? false;
+  bool get _showsCompGraph => _ui?.nodeSubjectIsGraph ?? false;
 
   bool Function()? _priorConsoleClaim;
 
@@ -1406,6 +1407,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     _ui?.selectedLayer.removeListener(_reload);
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphEntry.removeListener(_onShaderEntry);
+    _ui?.clipGraph.removeListener(_onShaderEntry);
     _ui?.selectAllRequest.removeListener(_onSelectAllRequested);
     _ui?.graphNode.removeListener(_onGraphNodeAsked);
     _ui?.graphBoxMenuAsk.removeListener(_onBoxMenuAsked);
@@ -3685,7 +3687,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // asked for, and before the layer branch because a node graph has no
     // layers for that branch to draw.
     if (_ui case final ui?) {
-      if (ui.selectedComp case final comp? when _showsCompGraph) {
+      if (ui.nodeSubject case final comp? when _showsCompGraph) {
         return CompGraphPanel(
           comp: comp,
           nodesLister: widget.graphNodesLister,

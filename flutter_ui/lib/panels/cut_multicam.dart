@@ -11,7 +11,7 @@ CompositionReference cutMulticamOf(
 
 extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
   List<Widget> _multicamRows(void Function(void) close, LumitUiState ui,
-      CompositionReference comp, BridgeClip clip) {
+      CompositionReference comp, LayerReference layer, BridgeClip clip) {
     final mc = cutMulticamOf(comp, clip);
     BridgeMulticam? info;
     try {
@@ -105,7 +105,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
       _cell(close, 'ctl-menu-show-angles', l10n.cutShowAngles,
           () => ui.showAngles(mc)),
       _cell(close, 'ctl-menu-open-multicam', l10n.multicamOpen,
-          () => _openAsComposition(ui, comp, clip)),
+          () => _openAsComposition(ui, comp, layer, clip)),
       _cell(close, 'ctl-menu-flatten', l10n.cutFlatten, () {
         ui.multicam.flatten(_selectedIds());
         _afterWrite();

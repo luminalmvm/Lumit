@@ -818,9 +818,11 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       // A node graph has no layers: a layer row is a socket on the box, and
       // the row draws its dash (§4.3).
       ownerLayerId: node.id,
-      ownerLayers: const [],
-      playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      ownerLayers: ui.clipGraph.value == widget.comp && info.name == 'audio_level'
+          ? ui.model.heldLayers
+          : const [],
+      playheadFrame: ui.nodeFrame(ui.playheadFrame.value),
+      onSeek: ui.seekNodeFrame,
       onWrite: (node, param, value) =>
           _writeParams(node, _withChained(info, param, value)),
       onLive: (node, param, value) =>
@@ -841,6 +843,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
               home: InstanceHome.graph(
                 widget.comp,
                 draw: (staged) => widget.comp.renderFrameWithGraphPreview(
+                  within: ui.clipGraph.value == widget.comp ? ui.selectedComp : null,
                   frame: ui.playheadFrame.value,
                   scale: ui.viewerScale,
                   instances: staged,
@@ -872,6 +875,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           home: InstanceHome.graph(
             widget.comp,
             draw: (staged) => widget.comp.renderFrameWithGraphPreview(
+              within: ui.clipGraph.value == widget.comp ? ui.selectedComp : null,
               frame: ui.playheadFrame.value,
               scale: ui.viewerScale,
               instances: staged,
@@ -880,7 +884,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           effect: effect,
           param: param,
           comp: widget.comp,
-          frame: ui.playheadFrame.value,
+          frame: ui.nodeFrame(ui.playheadFrame.value),
           onApplied: () {
             ui.model.refresh();
             _reload();
@@ -917,7 +921,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final ui = _ui;
     if (ui == null) return {param: value};
     return withChained(
-        info, param, value, widget.comp, ui.playheadFrame.value);
+        info, param, value, widget.comp, ui.nodeFrame(ui.playheadFrame.value));
   }
 
   List<BridgeEffectInstance> _instancesWith(
@@ -953,6 +957,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     _preview.request(() {
       try {
         widget.comp.renderFrameWithGraphPreview(
+          within: ui.clipGraph.value == widget.comp ? ui.selectedComp : null,
           frame: ui.playheadFrame.value,
           scale: ui.viewerScale,
           instances: _instancesWith(node, values),
@@ -2569,6 +2574,19 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Row(
           children: [
+            if (_ui?.clipGraph.value != null)
+              GestureDetector(
+                onTap: () {
+                  final ui = _ui!;
+                  ui.clipGraph.value = null;
+                  ui.compGraphNode.value = null;
+                  ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+                },
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 10),
+                  child: Text(l10n.cutReturnToTimeline, style: t.body),
+                ),
+              ),
             // The graph's name is the composition: its menu, as its tab has.
             Expanded(
               child: GestureDetector(

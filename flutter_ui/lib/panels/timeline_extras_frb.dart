@@ -64,6 +64,7 @@ class CompTabsFrb extends StatelessWidget {
   final VoidCallback onExport;
 
   final String? title;
+  final bool showLayerFocus;
 
   /// Which view is up and how to ask for another. Lantern draws the Layers
   /// and Graph pair on this line rather than on the chrome row under it; a
@@ -77,6 +78,7 @@ class CompTabsFrb extends StatelessWidget {
     required this.uiState,
     required this.onExport,
     this.title,
+    this.showLayerFocus = false,
     this.mode,
     this.onMode,
   });
@@ -115,6 +117,7 @@ class CompTabsFrb extends StatelessWidget {
               ],
             ),
           ),
+          if (showLayerFocus && uiState.focusedTimelineLayers.value.isNotEmpty) _showAll(),
           // The single filled action this surface is allowed (§3.1, §12A.1):
           // the same Export the File menu and the command palette run, one
           // click from the composition it would write.
@@ -138,6 +141,13 @@ class CompTabsFrb extends StatelessWidget {
       ),
     ));
   }
+
+  Widget _showAll() => HouseButton(
+    key: const ValueKey('timeline-show-all-layers'),
+    small: true,
+    onPressed: () => uiState.focusedTimelineLayers.value = const {},
+    child: Text(l10n.cutShowAllLayers),
+  );
 
   /// The open comps in the strip's own order. Served from LumitState's cached
   /// walk: the item tree is only re-read when the engine says it changed
@@ -241,6 +251,7 @@ class CompTabsFrb extends StatelessWidget {
                 ]),
                 const SizedBox(width: 6),
               ],
+              if (showLayerFocus && uiState.focusedTimelineLayers.value.isNotEmpty) _showAll(),
               LumitTooltip(
                 message: l10n.keyExportTheComposition,
                 action: 'file.export',

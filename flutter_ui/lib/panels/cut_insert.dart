@@ -1,22 +1,25 @@
 // A title or a solid put down from the Cut timeline: an ordinary layer of its
 // own, five seconds long, at the frame asked for.
 
+import 'dart:io';
 import 'dart:math' show max;
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/layer_settings_frb.dart' show newSolidFrb;
 import '../state/dock.dart';
+import '../state/copies.dart';
 import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../widgets/controls.dart';
 import 'layer_fold_frb.dart';
-import 'template_place.dart' show insertTitleTemplate;
+import 'template_place.dart' show bringTemplate;
 import 'viewer_type.dart' show textAnchor, viewerTypeEditRequest;
 
 const int _insertSeconds = 5;
@@ -60,7 +63,10 @@ void _place(CompositionReference comp, LayerReference layer, int frame) {
 void insertTitle(BuildContext context, LumitUiState ui,
     CompositionReference comp, int frame, int? row) {
   final app = Provider.of<LumitState>(context, listen: false);
-  if (insertTitleTemplate(app, ui, comp, frame)) return;
+  if (ui.isCutEditing || ui.workspace.titleTemplate.isNotEmpty) {
+    insertCutGraphic(app, ui, comp, frame, row, BridgeGraphic.title);
+    return;
+  }
   final settings = comp.getSettings();
   LayerReference? made;
   asOneUndoStep(app.project, () {
@@ -91,6 +97,49 @@ void insertTitle(BuildContext context, LumitUiState ui,
   activatePanelTab(ui.split, Panel.text);
   ui.workspace.touch();
   openTypeEdit(ui, layer);
+}
+
+Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
+    CompositionReference comp, int frame, int? row, BridgeGraphic kind) async {
+  final region = ui.activeCutTimeSelection;
+  final layers = comp.getLayers();
+  final target = row != null && row >= 0 && row < layers.length
+      ? layers[row].internallayerId
+      : null;
+  final title = kind == BridgeGraphic.title;
+  final path = ui.workspace.titleTemplate;
+  CompositionReference? template;
+  if (title && path.isNotEmpty && File(path).existsSync()) {
+    template = await bringTemplate(app, path);
+    if (template == null || ui.selectedComp != comp) return;
+  }
+  try {
+    final made = comp.cutInsertGraphic(
+      graphic: kind,
+      name: title ? l10n.menuText : l10n.toolShapeRectangle,
+      target: target,
+      startFrame: region?.start ?? frame,
+      endFrame: region?.end,
+      template: template?.internalid,
+    );
+    app.notifyDocumentChanged();
+    ui.model.refresh();
+    ui.selectTimelineClip(made.layer, made.clip);
+    if (title) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (ui.cutClip.value?.clip == made.clip) {
+          focusCopyWords(ui, made.layer, clip: made.clip);
+        }
+      });
+    } else {
+      setPanelVisible(ui.split, Panel.effectControls, true);
+      ui.frontPanel(Panel.effectControls);
+      ui.workspace.touch();
+    }
+  } catch (_) {
+    app.postNotice(title ? l10n.couldNotAddTextLayer : l10n.couldNotAddShapeLayer,
+        error: true);
+  }
 }
 
 /// Open [layer]'s words for typing in the Viewer, all of them picked, so a
@@ -134,10 +183,20 @@ List<Widget> cutInsertRows(
         key: const ValueKey('insert-title'),
         onPressed: () {
           close();
-          insertTitle(context, ui, comp, frame, row);
+          insertCutGraphic(context.read<LumitState>(), ui, comp, frame, row,
+              BridgeGraphic.title);
           onDone();
         },
         child: MenuLabel(l10n.insertTitle, action: 'cut.insert.title'),
+      ),
+      MenuRow(
+        key: const ValueKey('insert-rectangle'),
+        onPressed: () {
+          close();
+          insertCutGraphic(context.read<LumitState>(), ui, comp, frame, row,
+              BridgeGraphic.rectangle);
+        },
+        child: MenuLabel(l10n.cutInsertRectangle),
       ),
       MenuRow(
         key: const ValueKey('insert-solid'),

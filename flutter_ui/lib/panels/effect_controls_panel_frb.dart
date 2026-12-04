@@ -368,10 +368,20 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final ui = context.read<LumitUiState>();
     final project = Provider.of<LumitState>(context, listen: false).project;
     try {
-      for (final instance in layer.getEffects()) {
+      final pick = ui.cutClip.value;
+      final effects = pick != null && pick.layer == layer
+          ? layer.getClipEffects(clip: pick.clip, onCompClock: false)
+          : layer.getEffects();
+      for (final instance in effects) {
         if (instance.id() != effect) continue;
         final graph = graphCompById(project, instance.nodeGraphCompId());
-        if (graph != null) ui.setSelectedComp(graph);
+        if (graph != null) {
+          if (pick != null && pick.layer == layer) {
+            ui.editClipGraph(layer, pick.clip, graph);
+          } else {
+            ui.setSelectedComp(graph);
+          }
+        }
         return;
       }
     } catch (_) {

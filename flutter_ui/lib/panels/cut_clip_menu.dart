@@ -318,7 +318,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       return;
     }
     if (clip.sourceIsComp) {
-      _openAsComposition(ui, comp, clip);
+      _openAsComposition(ui, comp, track.entry.layer, clip);
       return;
     }
     openClipInSource(ui, comp, track.entry.layer, clip);
@@ -330,18 +330,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   void _foldPicked(LumitUiState ui, CompositionReference comp) {
     final CompositionReference? made;
     try {
-      made = comp.cutClipsToComposition(
-        clips: _selectedIds(),
-        linked: _linked,
-        name: l10n.cutSelectionCompName(comp.getSettings().name),
-      );
+      made = ui.foldTimelineSelection(comp, _selectedIds(), linked: _linked);
     } catch (_) {
       return;
     }
-    if (made == null) {
-      ui.reportCut(BridgeCutResult.locked);
-      return;
-    }
+    if (made == null) return;
     cutPicked = ({});
     Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
     _afterWrite();
@@ -351,7 +344,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   /// that composition fronted; a clip already playing one fronts it. The
   /// engine answers nothing for a locked track.
   void _openAsComposition(
-      LumitUiState ui, CompositionReference comp, BridgeClip clip) {
+      LumitUiState ui, CompositionReference comp, LayerReference layer, BridgeClip clip) {
     CompositionReference? made;
     try {
       made = comp.cutClipToComposition(clip: clip.id);
@@ -362,9 +355,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       ui.reportCut(BridgeCutResult.locked);
       return;
     }
-    Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
-    _afterWrite();
-    ui.setSelectedComp(made);
+    if (!clip.sourceIsComp) {
+      context.read<LumitState>().notifyDocumentChanged();
+      _afterWrite();
+    }
+    ui.openTimelineSource(comp, layer, clip.id, made);
   }
 
   /// Mod+K: a cut at the playhead on the picked clips' tracks, or on every
@@ -945,7 +940,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             ], width: 240),
           if (clip.angle != null) ...[
             const MenuDivider(),
-            ..._multicamRows(close, ui, comp, clip),
+            ..._multicamRows(close, ui, comp, track.entry.layer, clip),
           ],
           const MenuDivider(),
           // What opens or looks at the clip. A solid has nothing inside it to
@@ -964,6 +959,15 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             _cell(close, 'ctl-menu-pan-crop', l10n.cutPanCropMenu,
                 () => _badge(ui, track, clip, CutBadge.panCrop),
                 enabled: one),
+          _cell(close, 'ctl-menu-focus', l10n.cutFocusLayers,
+              () => ui.focusTimelineLayers(_selectedIds(), layer: track.entry.layer)),
+          if (!one && clip.sourceIsComp && clip.angle == null)
+            _cell(close, 'ctl-menu-move-inside', l10n.cutMoveIntoShot, () =>
+                ui.transferTimelineClips(_selectedIds().where((id) => id != clip.id).toList(),
+                    into: clip.id, linked: _linked)),
+          if (ui.hasTimelineParent)
+            _cell(close, 'ctl-menu-move-out', l10n.cutMoveToParent, () =>
+                ui.transferTimelineClips(_selectedIds(), linked: _linked)),
           if (!one)
             _cell(close, 'ctl-menu-fold', l10n.cutNewCompositionFromSelection,
                 () => _foldPicked(ui, comp))
@@ -975,7 +979,22 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 clip.sourceIsComp
                     ? l10n.cutOpenComposition
                     : l10n.cutNewCompositionFromClip,
-                () => _openAsComposition(ui, comp, clip)),
+                () => _openAsComposition(ui, comp, track.entry.layer, clip)),
+          if (one && picture)
+            _cell(close, 'ctl-menu-clip-graph', l10n.cutAddNodeGraph, () {
+              final graph = comp.cutAddNodeGraph(
+                  clip: clip.id, name: l10n.cutGraphName(shownClipName(clip)));
+              if (graph == null) {
+                ui.reportCut(BridgeCutResult.locked);
+                return;
+              }
+              _afterCut(BridgeCutResult.done);
+              ui.editClipGraph(track.entry.layer, clip.id, graph);
+            }, enabled: !track.entry.info.switches.locked),
+          if (one && clip.sourceIsComp && clip.angle == null)
+            _cell(close, 'ctl-menu-independent', l10n.cutMakeIndependent,
+                () => _afterCut(_cut(() => comp.cutMakeIndependent(clip: clip.id))),
+                enabled: !track.entry.info.switches.locked),
           const MenuDivider(),
           _cell(close, 'ctl-menu-cut', l10n.menuCut,
               () => _copyFromMenu(ui, comp, cut: true),

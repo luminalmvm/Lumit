@@ -32,7 +32,6 @@ import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/cache.dart'
     show
         cacheStats,
@@ -996,7 +995,9 @@ class LumitMenuBarFrb extends StatelessWidget {
       final layer = ui.selectedLayer.value;
       if (layer == null) return;
       try {
-        layer.addNodeGraphEffect(graph: graph);
+        final picked = ui.cutClip.value;
+        layer.applyNodeGraph(graph: graph,
+            clip: picked?.layer == layer ? picked?.clip : null);
       } catch (_) {
         // Refused for this layer, whose own comp is the graph.
       }
@@ -2348,18 +2349,11 @@ void foldCutClips(LumitState app, LumitUiState ui) {
   if (comp == null || ui.cutClips.value.isEmpty) return;
   CompositionReference? made;
   try {
-    made = comp.cutClipsToComposition(
-      clips: [for (final pick in ui.cutClips.value) pick.clip],
-      linked: ui.cutLinked.value,
-      name: l10n.cutSelectionCompName(comp.getSettings().name),
-    );
+    made = ui.foldTimelineSelection(comp, [for (final pick in ui.cutClips.value) pick.clip], linked: ui.cutLinked.value);
   } catch (_) {
     return;
   }
-  if (made == null) {
-    ui.reportCut(BridgeCutResult.locked);
-    return;
-  }
+  if (made == null) return;
   ui.cutClips.value = const [];
   app.notifyDocumentChanged();
 }

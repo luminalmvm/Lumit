@@ -73,13 +73,15 @@ colour of their own, and **Track colour** hands it back.
 A picture clip shows a strip of its frames. A retimed clip's frames follow its speed. A sound
 clip draws its waveform, the left channel over the right where the sound is stereo.
 
-Right-click the empty ground under the tracks for **Insert title** (`Ctrl`+`T`), **Insert
-solid**, **Insert audio layer**, **Insert bus**, **Insert Sequence layer** and **Insert
-adjustment layer**. Each adds a track above the selected one, or at the top. The first two
-are also under **Layer ▸ New**. With nothing selected an audio layer goes to the bottom. A
-title or a solid is five seconds long from the playhead, and a title opens for typing with
-the composition's name in it. A gap on a track has the title and the solid too, at the frame
-under the pointer.
+Right-click the empty ground or a gap and choose **Insert title** (`Ctrl`+`T`) or
+**Insert rectangle**. A marked region sets the start and end. Otherwise the graphic
+lasts five seconds, starting at the playhead or the gap you clicked. A graphic goes on
+a free picture layer above the shot. You can trim it, fade it and move it across cuts.
+
+Type the title in **Effect controls**. Each placement keeps its own words, even when two
+titles share a design. A rectangle has controls for its fill, width, height and roundness.
+The ground menu also offers **Insert solid**, **Insert audio layer**, **Insert bus**,
+**Insert Sequence layer** and **Insert adjustment layer**.
 
 <Shot file="use-cutting-ground-menu.webp" caption="The menu on the empty ground under the tracks." />
 
@@ -298,7 +300,7 @@ the Audio timeline and Audio layers in the Timeline follow it.
   start** and **Ripple trim end**, the same edits as `Alt`+`Q`, `Alt`+`W`, `Q` and `W`.
 - A cut that changed nothing, where the clip after carries straight on from the clip
   before, is drawn dotted. **Join** on either clip's menu takes it away.
-- Right-click a gap for **Paste**, **Close gap**, **Insert title**, **Insert solid**,
+- Right-click a gap for **Paste**, **Close gap**, **Insert title**, **Insert rectangle**, **Insert solid**,
   **Select layer**, **Select all** and **Add marker here**.
 - Right-click the ground under the last track for **Paste**, the insert rows, **Select all**
   and the same marker command.
@@ -513,17 +515,59 @@ delete together. A cut through a group leaves two groups, one each side. `Ctrl`+
 or **Ungroup**, takes the selected clips out of their group. A copy of a clip is outside the
 original's group.
 
+## Working on a shot in context
+
+Right-click a clip and choose **Focus selected layers** to see just the layers holding
+your selection. Cut and Audio share this view. The Viewer still shows the whole picture
+and the rest of the mix keeps playing. Choose **Show all layers** above either timeline
+to return. Focus changes the view without adding an undo step.
+
+On a picture clip, **Add node graph to clip** opens a graph with the incoming picture
+wired to Output. Add an effect between the two and watch it on the finished shot.
+An **Audio level** node can listen to a layer or a particular sound clip in the edit.
+Choose **Return to Cut** to pick up the same clip at the same programme frame. Reopen
+the graph from the clip’s **Effect controls** to keep working on it.
+
 ## Clips as compositions
 
 **New composition from clip** on a clip's menu turns the clip's footage into a composition and
 opens it. The clip plays that composition from then on, showing what it showed. Its linked
 sound clip is left as it was. On a clip that already plays a composition the row reads
-**Open composition**, and double-clicking the clip does the same.
+**Open composition**. Opening it maps the programme playhead to the frame this particular
+occurrence shows. Returning to the programme tab restores its playhead and the selected
+occurrence. **Make independent** gives this placement its own copy of the source
+composition. Its trim, words, effects and timing stay on the clip.
+
+To start an edit around a composition you already made, right-click it in the Project
+panel and choose **Create timeline from composition**. The first clip plays the original
+composition and follows its changes.
 
 With more than one clip picked, the row reads **New composition from selection**. The clips
 move into a new composition as long as their span, on the same tracks with their effects, fades
 and speed, and their linked sound comes too. One clip playing it takes their place. It goes on
 the first of their tracks if nothing there would act on it twice, and on a new track otherwise.
+Parent and matte links between layers moved together follow them inside. When you nest
+all the clips on one otherwise plain picture layer, its external matte or parent can
+stay live on the placement. Editing the original matte still changes the nested picture.
+If the selected
+sound shares a bus output or a fixed post-fader send, the new placement keeps that routing
+in the parent mix. The bus and its effects stay live there. Lumit explains when separate
+routes, a pre-fader send, ducking, a layer link, a group effect or the picture order
+would change.
+In that case the selection stays in place. Use **Focus selected layers** to work on those
+elements together in the programme.
+
+To move a title, logo or cue into a shot you have already nested, select it along with
+the destination clip. Right-click the destination and choose **Move other selected clips
+into this composition**. Lumit opens the shot and keeps the transferred material selected.
+To bring something back out, open the shot from its occurrence, select the clips and choose
+**Move selected clips to parent**. Each move is one undo step.
+
+These moves support a plain, original-speed occurrence at the same picture size and frame
+rate. The selection must fit inside the occurrence. Picture overlays enter at the top
+of the shot and come back out above it. If the shot has other uses, choose **Make
+independent** on the occurrence first. Lumit checks the timing, intervening layers and
+routing before moving anything.
 
 ## Freezing a frame
 

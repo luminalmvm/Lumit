@@ -24,6 +24,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/clip_edits.dart'
     show BridgeTransitionKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
@@ -242,6 +243,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// which track each clip stands on so a selection across tracks resolves
   /// without a walk.
   List<CutTrack> _tracks = const [];
+  Set<UuidValue> _focusRows = const {};
   late CutMoveRows _moveRows = CutMoveRows(_tracks);
   Map<String, int> _trackOfClip = const {};
   int? _tracksRevision;
@@ -423,6 +425,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui!.selectedLayer.addListener(_onLayerPicked);
     _ui!.selectAllRequest.addListener(_onSelectAll);
     _ui!.cutPickRequest.addListener(_onPickRequest);
+    _ui!.timelineClipIds.addListener(_followTimelineSelection);
+    _selected = _ui!.timelineClipIds.value;
+    _lastPressed = _ui!.cutClip.value?.clip.toString();
     _ui!.multicam.divided.addListener(_onAngleCut);
     // The playhead stays on screen while the transport runs, as it does in
     // the Timeline.
@@ -457,14 +462,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui?.selectedLayer.removeListener(_onLayerPicked);
     _ui?.selectAllRequest.removeListener(_onSelectAll);
     _ui?.cutPickRequest.removeListener(_onPickRequest);
+    _ui?.timelineClipIds.removeListener(_followTimelineSelection);
     _ui?.multicam.divided.removeListener(_onAngleCut);
     _ui?.playheadFrame.removeListener(_onPlayheadChanged);
     _ui?.playing.removeListener(_syncWaveMotion);
-    // After the frame: letting go of the clip tells Effect controls, which
-    // must not be told to rebuild while the tree is being taken down.
-    final ui = _ui;
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => ui?.cutClip.value = null);
     _releaseKeys();
     _settle.dispose();
     _strips.dispose();
@@ -533,12 +534,22 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     setState(() => _selected = _withAllMates(asked));
   }
 
+  void _followTimelineSelection() {
+    final ui = _ui!;
+    if (setEquals(_selected, ui.timelineClipIds.value)) return;
+    super.setState(() {
+      _selected = ui.timelineClipIds.value;
+      _lastPressed = ui.cutClip.value?.clip.toString();
+    });
+  }
+
   /// Every change of the selection goes through a `setState`, so this is
   /// where the one picked clip is told to the rest of the app.
   @override
   void setState(VoidCallback fn) {
+    final before = _selected;
     super.setState(fn);
-    _publishPick();
+    if (!identical(before, _selected)) _publishPick();
   }
 
   // A click changes the painted selection and the panels observing cutClip.
@@ -579,17 +590,21 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final clip = at == null ? null : _tracks[at].clip(first);
       if (clip != null) pick = (layer: _tracks[at!].entry.layer, clip: clip.id);
     }
+    if (ui.selectedComp != _tracksComp) return;
+    if (pick != null && ui.selectedLayer.value != pick.layer) {
+      final ids = _selected;
+      ui.setSelection([pick.layer]);
+      _selected = ids;
+    }
     _publishPicked(ui, first);
+    if (!setEquals(ui.timelineClipIds.value, _selected)) {
+      ui.timelineClipIds.value = _selected;
+    }
     if (ui.cutClip.value?.clip == pick?.clip) return;
+    ui.clipGraph.value = null;
     ui.cutClip.value = pick;
     // Effect controls goes with the clip, so an overlap's rows go with it too.
     ui.cutOverlap.value = null;
-    // The clip's layer is the picked layer, so the Viewer and the menus are
-    // on the same thing Effect controls is.
-    if (pick != null &&
-        ui.selectedLayer.value?.internallayerId != pick.layer.internallayerId) {
-      ui.setSelection([pick.layer]);
-    }
   }
 
   /// Every picked picture clip, the pressed one first, for the Retime panel.
@@ -997,8 +1012,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (comp != null && cutPicked.isNotEmpty) _duplicatePicked(comp);
       case 'cut.insert.title':
         if (comp != null) {
-          insertTitle(
-              context, ui, comp, ui.playheadFrame.value, newLayerRow(ui, comp));
+          insertCutGraphic(context.read<LumitState>(), ui, comp, ui.playheadFrame.value,
+              newLayerRow(ui, comp), BridgeGraphic.title);
           _afterWrite();
         }
       // The zoom keys, as the Timeline answers them: `=` in and `-` out
@@ -1440,7 +1455,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         (comp.internalproject, context.read<LumitState>().itemsRevision);
     // The revision is the document's, so fronting another composition
     // without an edit between keeps it: the composition is part of the key.
-    if (revision != null &&
+    final focus = _ui!.focusedTimelineLayers.value;
+    if (revision != null && identical(focus, _focusRows) &&
         revision == _tracksRevision &&
         comp == _tracksComp && _pictureRevision == pictureRevision &&
         anyOrder == _anyOrder) {
@@ -1477,9 +1493,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _tracksRevision = revision;
     _tracksComp = comp;
     _anyOrder = anyOrder;
-    _tracks = cutTimelineTracks(model.layers,
-        hasAudio: _hasAudio, anyOrder: anyOrder);
-    _moveRows = CutMoveRows(_tracks);
+    _focusRows = focus;
+    final all = cutTimelineTracks(model.layers, hasAudio: _hasAudio, anyOrder: anyOrder);
+    _tracks = focus.isEmpty ? all : [
+      for (final track in all)
+        if (focus.contains(track.entry.layer.internallayerId)) track,
+    ];
+    _moveRows = CutMoveRows(_tracks, allTracks: focus.isEmpty ? null : all);
     final of = <String, int>{};
     final byLink = <String, Set<String>>{};
     for (var i = 0; i < _tracks.length; i++) {
@@ -1532,7 +1552,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // A layer's own sound row arrives after its file has been asked about
     // sound, so its height is kept while the layer itself is here.
     final rows = {
-      for (final track in _tracks) ...[track.id, '${track.id}-sound'],
+      for (final track in all) ...[track.id, '${track.id}-sound'],
     };
     _heightsHere?.removeWhere((id, _) => !rows.contains(id));
     _rowFeedback.removeWhere((id, signal) {
@@ -1562,7 +1582,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         }
       }
     }
-    _selected = kept;
+    if (!setEquals(kept, _selected)) {
+      _selected = kept;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && identical(_selected, kept)) _publishPick();
+      });
+    }
   }
 
   /// A laid-out name, kept across paints. The cache empties when the style
@@ -4037,7 +4062,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // Everything drawn comes from the read model: zero bridge calls per
     // rebuild.
     return ListenableBuilder(
-      listenable: ui.model,
+      listenable: Listenable.merge([ui.model, ui.focusedTimelineLayers]),
       builder: (context, _) => _body(context, ui, comp),
     );
   }
@@ -4081,6 +4106,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           uiState: ui,
           onExport: () => exportFrb(context),
           title: l10n.panelCutTimeline,
+          showLayerFocus: true,
         ),
         _strip(t, ui),
         Expanded(

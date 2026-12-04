@@ -45,6 +45,7 @@ enum _ProjectMenuAction {
   addToComp,
   revealInComp,
   newCompFromSelection,
+  timelineFromComp,
   newMulticam,
   multicam,
   openInSource,
@@ -433,6 +434,8 @@ Future<void> showProjectMenuFrb({
             if (isComp) ...[
               row(_ProjectMenuAction.open, l10n.projectOpen,
                   key: 'open', enabled: !several),
+              row(_ProjectMenuAction.timelineFromComp, l10n.cutTimelineFromSource,
+                  key: 'timeline-from-comp', enabled: !several),
               row(_ProjectMenuAction.compSettings,
                   l10n.compositionSettingsEllipsis,
                   key: 'comp-settings',
@@ -736,6 +739,21 @@ Future<void> showProjectMenuFrb({
       onLocalEdit();
     case _ProjectMenuAction.revealInComp:
       revealInComposition(ui, item);
+    case _ProjectMenuAction.timelineFromComp:
+      if (item case ItemReference_Composition(:final field0)) {
+        final app = context.read<LumitState>();
+        try {
+          final timeline = field0.cutTimelineFromSource(
+              name: l10n.cutTimelineName(field0.getSettings().name));
+          final frame = ui.selectedComp == field0 ? ui.playheadFrame.value : 0;
+          app.notifyDocumentChanged();
+          ui.setSelectedComp(timeline, atFrame: frame);
+          ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+          onLocalEdit();
+        } catch (_) {
+          app.postNotice(l10n.cutTimelineFailed, error: true);
+        }
+      }
     case _ProjectMenuAction.newCompFromSelection:
       onNewComposition?.call([
         for (final target in acts)

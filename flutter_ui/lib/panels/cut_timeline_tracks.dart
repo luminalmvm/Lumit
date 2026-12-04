@@ -234,15 +234,17 @@ bool cutSameSide(CutTrack from, CutTrack to) =>
 /// layers and audio tracks interleaved with video do not consume a step.
 class CutMoveRows {
   final List<CutTrack> tracks;
-  final _lanes = <CutTrackKind, List<int>>{};
+  final _lanes = <CutTrackKind, List<int?>>{};
   final _position = <int, int>{};
 
-  CutMoveRows(this.tracks) {
-    for (var i = 0; i < tracks.length; i++) {
-      if (!tracks[i].takesClips) continue;
-      final rows = _lanes[tracks[i].kind] ??= [];
-      _position[i] = rows.length;
-      rows.add(i);
+  CutMoveRows(this.tracks, {List<CutTrack>? allTracks}) {
+    final visible = allTracks == null ? null : {for (final (i, track) in tracks.indexed) track.id: i};
+    for (final (i, track) in (allTracks ?? tracks).indexed) {
+      if (!track.takesClips) continue;
+      final rows = _lanes[track.kind] ??= [];
+      final index = visible == null ? i : visible[track.id];
+      if (index != null) _position[index] = rows.length;
+      rows.add(index);
     }
   }
 

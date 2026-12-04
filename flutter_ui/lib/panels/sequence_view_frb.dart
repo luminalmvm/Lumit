@@ -203,7 +203,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     widget.onSelect?.call();
     _picking = false;
     sequenceClipPick.value = (layer: widget.entry.layer, clip: clip.id);
-    _ui?.cutClip.value = (layer: widget.entry.layer, clip: clip.id);
+    _ui?.selectTimelineClip(widget.entry.layer, clip.id);
     // Delete is about the clip now, not an effect row picked before it.
     _ui?.clearEffectSelection();
   }

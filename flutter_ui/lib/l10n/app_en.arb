@@ -14268,6 +14268,84 @@
   "@insertVideoLayer": {
     "description": "Cut timeline, right-click on the empty ground below the rows: adds an empty Sequence layer for picture clips."
   },
+  "cutReturnToTimeline": "Return to Cut",
+  "@cutReturnToTimeline": {
+    "description": "Leave the selected clip's graph and return to the timeline."
+  },
+  "cutGraphName": "{name} effects",
+  "@cutGraphName": {
+    "description": "Initial name for a clip's node graph.",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "cutAddNodeGraph": "Add node graph to clip",
+  "@cutAddNodeGraph": {
+    "description": "Open a new graph in the selected clip's effect stack."
+  },
+  "cutFoldKeepLink": "This selection has a layer or sound link across the composition boundary.",
+  "@cutFoldKeepLink": {
+    "description": "A selection cannot be nested while a link would be lost."
+  },
+  "cutFoldKeepRouting": "Moving these clips would change their bus routing or ducking.",
+  "@cutFoldKeepRouting": {
+    "description": "A selection cannot be nested without changing its sound routing."
+  },
+  "cutFoldKeepOrder": "Making a composition here would change the picture.",
+  "@cutFoldKeepOrder": {
+    "description": "A selection cannot be nested without changing the order or blending of layers."
+  },
+  "cutFoldKeepGroup": "This selection belongs to a group with effects.",
+  "@cutFoldKeepGroup": {
+    "description": "A group effect would change if its clips were nested."
+  },
+  "cutFocusLayers": "Focus selected layers",
+  "@cutFocusLayers": {
+    "description": "Show just the selected layers in the Cut and Audio timelines."
+  },
+  "cutShowAllLayers": "Show all layers",
+  "@cutShowAllLayers": {
+    "description": "Leave layer focus in the editorial timelines."
+  },
+  "cutMoveIntoShot": "Move other selected clips into this composition",
+  "@cutMoveIntoShot": {
+    "description": "Clip menu command on the destination occurrence."
+  },
+  "cutMoveToParent": "Move selected clips to parent",
+  "@cutMoveToParent": {
+    "description": "Move a selection out through the occurrence it was opened from."
+  },
+  "cutKeepSharedShot": "This composition has other uses. Choose Make independent on this clip first.",
+  "@cutKeepSharedShot": {
+    "description": "A transfer would also change another use of this composition."
+  },
+  "cutKeepOccurrenceTiming": "The selection needs to fit inside the clip at its original speed and frame rate.",
+  "@cutKeepOccurrenceTiming": {
+    "description": "The selected timing cannot cross the composition boundary without changing."
+  },
+  "cutKeepPlacementEffects": "The composition or its placement changes the picture or sound. Move clips through a plain placement.",
+  "@cutKeepPlacementEffects": {
+    "description": "A boundary with a transform, effect or other processing changes the result of moving a clip."
+  },
+  "cutMakeIndependent": "Make independent",
+  "@cutMakeIndependent": {
+    "description": "Give the selected placement its own editable source composition."
+  },
+  "cutInsertRectangle": "Insert rectangle",
+  "@cutInsertRectangle": {
+    "description": "Place an editable rectangle at the Cut playhead or across the selection."
+  },
+  "cutTimelineFromSource": "Create timeline from composition",
+  "@cutTimelineFromSource": {
+    "description": "Make an editable timeline containing a live placement of the selected composition."
+  },
+  "cutTimelineFailed": "Could not create the timeline",
+  "@cutTimelineFailed": {
+    "description": "The selected composition could not be placed in a new timeline."
+  },
+  "cutTimelineName": "{name} timeline",
+  "@cutTimelineName": {
+    "description": "Initial name of a timeline made from a composition.",
+    "placeholders": { "name": { "type": "String" } }
+  },
   "insertTitle": "Insert title",
   "@insertTitle": {
     "description": "Cut timeline, right-click on the ground or a gap: adds a Text layer at that frame and opens it for typing."

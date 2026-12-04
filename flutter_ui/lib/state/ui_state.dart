@@ -48,6 +48,7 @@ import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
+import 'package:lumit_flutter/src/rust/api/cut/fold.dart' show BridgeCompositionEdit, BridgeFoldIssue;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/footage.dart'
     show BridgeFootageTrim, BridgeMediaInfo, FootageReference;
@@ -2467,6 +2468,10 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void setSelection(List<LayerReference> layers) {
+    final clipLayer = cutClip.value?.layer;
+    if (clipLayer != null && (layers.length != 1 || layers.first != clipLayer)) {
+      clearTimelineClips();
+    }
     selectedLayers.value = List.unmodifiable(layers);
     selectedLayer.value = layers.isEmpty ? null : layers.first;
     // An effect belongs to a layer, so picking a different layer cannot leave
@@ -2832,6 +2837,30 @@ class LumitUiState extends ChangeNotifier {
   /// gone, so the selection is left alone: clearing it there would drop the
   /// selection on every rebind.
   void _dropVanishedFromSelection() {
+    final pick = cutClip.value;
+    if (pick != null && model.heldRevision != null) {
+      final row = model.heldLayers.where((e) => e.layer == pick.layer).firstOrNull;
+      final clip = row?.info.clips.where((c) => c.id == pick.clip).firstOrNull;
+      if (clip == null) {
+        if (panelVisible(split, Panel.cutTimeline)) {
+          cutClip.value = null;
+          clipGraph.value = null;
+          cutClips.value = const [];
+        } else {
+          clearTimelineClips();
+        }
+      } else if (clipGraph.value case final graph?) {
+        _nodeOffset = row?.info.span.startOffset;
+        if (!clip.effects.any((e) => e.nodeGraphComp == graph.internalid)) {
+          clipGraph.value = null;
+          compGraphNode.value = null;
+        } else {
+          _hostRate = model.fpsExact;
+          final settings = graph.getSettings();
+          _nodeRate = (settings.fpsNum, settings.fpsDen);
+        }
+      }
+    }
     final held = selectedLayers.value;
     if (held.isEmpty) return;
     final live = model.heldLayers;
@@ -3672,6 +3701,9 @@ class LumitUiState extends ChangeNotifier {
     workspace.presetApplied.removeListener(_onPresetApplied);
     transcriptSpan.dispose();
     sourcePlaying.dispose();
+    clipGraph.dispose();
+    focusedTimelineLayers.dispose();
+    timelineClipIds.dispose();
     cutPickRequest.dispose();
     cutLinked.dispose();
     _grade?.dispose();
@@ -3831,11 +3863,37 @@ class LumitUiState extends ChangeNotifier {
         rememberCompView(leaving.toString(), frame: playheadFrame.value);
       }
     }
+    if (moved) {
+      final old = _selectedComp;
+      if (old != null && reference?.internalproject == old.internalproject) {
+        _timelineVisits[old] = (ids: timelineClipIds.value, primary: cutClip.value);
+        if (focusedTimelineLayers.value.isNotEmpty) _timelineFocusVisits[old] = focusedTimelineLayers.value;
+      } else {
+        _timelineParents.clear();
+        _timelineFocusVisits.clear();
+        _timelineVisits.clear();
+      }
+      focusedTimelineLayers.value = _timelineFocusVisits.remove(reference) ?? const {};
+      clearTimelineClips();
+      cutPickRequest.value = null;
+    }
     _selectedComp = reference;
     if (moved) compGraphNode.value = null;
     if (moved) shaderGraphEntry.value = null;
     model.bind(reference);
     if (moved && arriving != null) {
+      final visit = _timelineVisits.remove(reference);
+      if (visit != null && visit.ids.isNotEmpty) {
+        final live = {
+          for (final entry in model.layers)
+            for (final clip in entry.info.clips)
+              if (visit.ids.contains(clip.id.toString())) clip.id.toString(): entry.layer,
+        };
+        final pick = visit.primary;
+        final row = live[pick?.clip.toString()];
+        if (row != null && pick != null) selectTimelineClip(row, pick.clip);
+        timelineClipIds.value = live.keys.toSet();
+      }
       final want = atFrame ?? compViews[arriving.toString()]?.frame ?? 0;
       // A comp shortened since it was last left must not open past its end.
       final last = model.durationFrames - 1;
@@ -4248,6 +4306,158 @@ class LumitUiState extends ChangeNotifier {
   /// Effects & presets lands. Null with no clip picked, or several.
   final ValueNotifier<({LayerReference layer, UuidValue clip})?> cutClip =
       ValueNotifier(null);
+
+  CompositionReference? foldTimelineSelection(CompositionReference comp, List<UuidValue> clips, {required bool linked}) {
+    final outcome = comp.cutFoldSelection(clips: clips, linked: linked,
+        name: l10n.cutSelectionCompName(comp.getSettings().name));
+    return _compositionEditResult(outcome);
+  }
+
+  CompositionReference? _compositionEditResult(BridgeCompositionEdit outcome) {
+    final issue = outcome.issue;
+    if (issue != null) {
+      _app.postNotice(switch (issue) {
+        BridgeFoldIssue.layerLink => l10n.cutFoldKeepLink,
+        BridgeFoldIssue.soundRouting => l10n.cutFoldKeepRouting,
+        BridgeFoldIssue.layerOrder => l10n.cutFoldKeepOrder,
+        BridgeFoldIssue.group => l10n.cutFoldKeepGroup,
+        BridgeFoldIssue.sharedSource => l10n.cutKeepSharedShot,
+        BridgeFoldIssue.occurrenceTiming => l10n.cutKeepOccurrenceTiming,
+        BridgeFoldIssue.placementEffects => l10n.cutKeepPlacementEffects,
+      });
+    } else if (outcome.composition == null) {
+      reportCut(outcome.result);
+    }
+    return outcome.composition;
+  }
+
+  final clipGraph = ValueNotifier<CompositionReference?>(null);
+  CompositionReference? get nodeSubject => clipGraph.value ?? selectedComp;
+  bool get nodeSubjectIsGraph => clipGraph.value != null || model.isNodeGraph;
+
+  BridgeRational? _nodeOffset;
+  (int, int) _hostRate = (1, 1);
+  (int, int) _nodeRate = (1, 1);
+
+  int _nodeTime(int frame, {required bool toParent}) {
+    if (clipGraph.value == null) return frame;
+    final offset = _nodeOffset;
+    if (offset == null || offset.num == 0 && _hostRate == _nodeRate) return frame;
+    final from = toParent ? _nodeRate : _hostRate;
+    final to = toParent ? _hostRate : _nodeRate;
+    final origin = BigInt.from(toParent ? offset.num : -offset.num) * BigInt.from(from.$1);
+    final denominator = BigInt.from(from.$1) * BigInt.from(offset.den) * BigInt.from(to.$2);
+    final numerator = (BigInt.from(frame) * BigInt.from(from.$2) * BigInt.from(offset.den) + origin) * BigInt.from(to.$1);
+    final remainder = numerator.remainder(denominator);
+    final whole = (numerator ~/ denominator).toInt();
+    return whole + (toParent && remainder > BigInt.zero ? 1 : !toParent && remainder.isNegative ? -1 : 0);
+  }
+
+  int nodeFrame(int frame) => _nodeTime(frame, toParent: false);
+
+  void seekNodeFrame(int frame) {
+    final end = model.durationFrames;
+    playheadFrame.value = _nodeTime(frame, toParent: true).clamp(0, end > 0 ? end - 1 : 0);
+  }
+
+  void editClipGraph(LayerReference layer, UuidValue clip, CompositionReference graph) {
+    selectTimelineClip(layer, clip);
+    compGraphNode.value = null;
+    _nodeOffset = model.byId(layer.internallayerId)?.info.span.startOffset;
+    _hostRate = model.fpsExact;
+    final settings = graph.getSettings();
+    _nodeRate = (settings.fpsNum, settings.fpsDen);
+    clipGraph.value = graph;
+    workspace.applyWorkspacePreset(WorkspacePreset.nodes);
+  }
+
+  final focusedTimelineLayers = ValueNotifier<Set<UuidValue>>(const {});
+  final _timelineParents = <CompositionReference, ({CompositionReference host, UuidValue clip})>{};
+  bool get hasTimelineParent => _timelineParents.containsKey(selectedComp);
+
+  void transferTimelineClips(List<UuidValue> clips, {UuidValue? into, required bool linked}) {
+    final source = selectedComp;
+    if (source == null) return;
+    final parent = _timelineParents[source];
+    final host = into == null ? parent?.host : source;
+    final occurrence = into ?? parent?.clip;
+    if (host == null || occurrence == null || clips.isEmpty) return;
+    final BridgeCompositionEdit outcome;
+    try {
+      outcome = host.cutMoveAcrossComposition(occurrence: occurrence, clips: clips,
+          into: into != null, linked: linked, frame: playheadFrame.value);
+    } catch (_) {
+      reportCut(BridgeCutResult.nothing);
+      return;
+    }
+    final target = _compositionEditResult(outcome);
+    if (target == null) return;
+    if (into != null) _timelineParents[target] = (host: host, clip: occurrence);
+    _app.notifyDocumentChanged();
+    setSelectedComp(target, atFrame: outcome.frame);
+    model.refresh();
+    final selected = clips.toSet();
+    final placed = [
+      for (final entry in model.heldLayers)
+        for (final c in entry.info.clips)
+          if (selected.contains(c.id)) (entry.layer, c.id),
+    ];
+    if (placed.isEmpty) return;
+    selectTimelineClip(placed.first.$1, placed.first.$2);
+    timelineClipIds.value = {for (final p in placed) p.$2.toString()};
+  }
+
+  final _timelineFocusVisits = <CompositionReference, Set<UuidValue>>{};
+
+  void focusTimelineLayers(Iterable<UuidValue> clips, {required LayerReference layer}) {
+    final ids = clips.toSet();
+    focusedTimelineLayers.value = {
+      layer.internallayerId,
+      for (final entry in model.heldLayers)
+        if (entry.info.clips.any((clip) => ids.contains(clip.id))) entry.layer.internallayerId,
+    };
+  }
+
+  final timelineClipIds = ValueNotifier<Set<String>>(const {});
+  final _timelineVisits = <CompositionReference,
+      ({Set<String> ids, ({LayerReference layer, UuidValue clip})? primary})>{};
+
+  void openTimelineSource(CompositionReference host, LayerReference layer,
+      UuidValue clip, CompositionReference source) {
+    final frame = host.cutNestedFrame(layer: layer.internallayerId,
+        clip: clip, frame: playheadFrame.value);
+    selectTimelineClip(layer, clip);
+    _timelineParents[source] = (host: host, clip: clip);
+    setSelectedComp(source, atFrame: frame);
+  }
+
+  void clearTimelineClips() {
+    clipGraph.value = null;
+    cutClip.value = null;
+    if (cutClips.value.isNotEmpty) cutClips.value = const [];
+    cutOverlap.value = null;
+    if (timelineClipIds.value.isNotEmpty) timelineClipIds.value = const {};
+  }
+
+  void selectTimelineClip(LayerReference layer, UuidValue clip) {
+    if (selectedLayer.value != layer) setSelection([layer]);
+    cutOverlap.value = null;
+    if (cutClip.value?.clip != clip) clipGraph.value = null;
+    final target = (layer: layer, clip: clip);
+    cutClip.value = target;
+    final picture = model.byId(layer.internallayerId)?.info.kind == BridgeLayerKind.sequence;
+    if (picture) {
+      if (cutClips.value.length != 1 || cutClips.value.first != target) {
+        cutClips.value = [target];
+      }
+    } else if (cutClips.value.isNotEmpty) {
+      cutClips.value = const [];
+    }
+    if (timelineClipIds.value.length != 1 ||
+        !timelineClipIds.value.contains(clip.toString())) {
+      timelineClipIds.value = {clip.toString()};
+    }
+  }
 
   GradeTarget get grade => _grade ??= GradeTarget(
       layer: selectedLayer,

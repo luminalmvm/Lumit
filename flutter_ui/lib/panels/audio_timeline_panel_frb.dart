@@ -255,8 +255,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   String? _renaming;
   TextEditingController? _rename;
 
-  /// The picked clips, by id. The panel's own - nothing about a pick is in the
-  /// document. Delete, Cut and Copy take them while this panel holds the keys.
   Set<String> _pickedClips = const {};
 
   bool _copiedClips = false;
@@ -308,6 +306,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       ..pasteClaim = _pasteClaim;
     // The master's level is read here and on each document change, ahead of
     // the rebuild the same change brings, so the build reads a field.
+    _ui!.timelineClipIds.addListener(_followTimelineSelection);
+    _pickedClips = _ui!.timelineClipIds.value;
     _ui!.model.addListener(_onModel);
     _onModel();
     _share = Provider.of<LumitState>(context, listen: false).share
@@ -328,6 +328,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _share?.keys(const {}, from: 'audio');
     _escapeRelease?.call();
     _boundTools?.removeListener(_onToolChanged);
+    _ui?.timelineClipIds.removeListener(_followTimelineSelection);
     _ui?.model.removeListener(_onModel);
     _master.dispose();
     for (final mix in _busMix.values) {
@@ -369,6 +370,33 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (mounted) setState(() {});
   }
 
+  void _selectClips(Set<String> ids, {AudioTrackRow? track}) {
+    final ui = _ui!;
+    if (ids.isEmpty) {
+      ui.clearTimelineClips();
+      return;
+    }
+    final single = ids.length == 1;
+    if (single) {
+      for (final row in track == null ? _lastTracks : [track]) {
+        final clip = row.entry.info.clips.where((c) => ids.contains(c.id.toString())).firstOrNull;
+        if (clip == null) continue;
+        ui.selectTimelineClip(row.entry.layer, clip.id);
+        return;
+      }
+    }
+    if (track != null) ui.setSelection([track.entry.layer]);
+    ui.cutClip.value = null;
+    ui.clipGraph.value = null;
+    ui.cutClips.value = const [];
+    ui.timelineClipIds.value = ids;
+  }
+
+  void _followTimelineSelection() {
+    final ids = _ui!.timelineClipIds.value;
+    if (!identical(_pickedClips, ids)) setState(() => _pickedClips = ids);
+  }
+
   void _onModel() =>
       _master.readLevel(_ui?.selectedComp, _ui?.model.heldRevision);
 
@@ -405,7 +433,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   bool _escapeClaim() {
     if (!mounted || _pickedClips.isEmpty) return false;
-    setState(() => _pickedClips = const {});
+    _selectClips(const {});
     return true;
   }
 
@@ -621,7 +649,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         }
       }
     });
-    setState(() => _pickedClips = const {});
+    _selectClips(const {});
     _afterWrite();
   }
 
@@ -630,7 +658,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   List<(AudioTrackRow, BridgeClip)> _menuClips(
       AudioTrackRow track, BridgeClip clip) {
     if (!_pickedClips.contains(clip.id.toString())) {
-      setState(() => _pickedClips = {clip.id.toString()});
+      _selectClips({clip.id.toString()}, track: track);
       return [(track, clip)];
     }
     return _pickedOnTracks();
@@ -1214,7 +1242,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // Everything this panel draws comes from the read model: zero bridge calls
     // per rebuild.
     return ListenableBuilder(
-      listenable: ui.model,
+      listenable: Listenable.merge([ui.model, ui.focusedTimelineLayers]),
       builder: (context, _) => _body(context, ui, comp),
     );
   }
@@ -1239,11 +1267,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       hasAudio: _hasAudio,
       hasPicture: _hasPicture,
     );
+    final focus = ui.focusedTimelineLayers.value;
     final needle = _search.trim().toLowerCase();
     final tracks = audioTimelineTracks(
       layers: [
         for (final entry in view.shown)
-          if (needle.isEmpty || entry.info.name.toLowerCase().contains(needle))
+          if ((focus.isEmpty || focus.contains(entry.layer.internallayerId)) &&
+              (needle.isEmpty || entry.info.name.toLowerCase().contains(needle)))
             entry,
       ],
       dimmed: view.dimmed,
@@ -1301,6 +1331,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           uiState: ui,
           onExport: () => exportFrb(context),
           title: l10n.panelAudioTimeline,
+          showLayerFocus: true,
         ),
         Expanded(
           // Footage dropped on a track becomes a clip on it at the pointer,
@@ -1702,6 +1733,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// and anything else picks it alone.
   void _pickHead(LumitUiState ui, AudioTrackRow track, int buttons) {
     _headPicked = true;
+    ui.clearTimelineClips();
     final layer = track.entry.layer;
     final isIn = ui.selectedLayerIds.contains(layer.internallayerId);
     if (HardwareKeyboard.instance.isControlPressed ||
@@ -1816,7 +1848,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             select: track.entry.info.clips.isEmpty
                 ? null
                 : () {
-                    setState(() => _pickedClips = {
+                    _selectClips({
                           for (final c in track.entry.info.clips)
                             c.id.toString(),
                         });
@@ -2271,7 +2303,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         key: const ValueKey<String>('atl-menu-select-all'),
         onPressed: () {
           close();
-          setState(() => _pickedClips = {
+          _selectClips({
                 for (final t in _lastTracks)
                   for (final c in t.entry.info.clips) c.id.toString(),
               });
@@ -2637,19 +2669,18 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               row('effect-controls', l10n.effectControls,
                   () => _showClipEffects(ui, layer, clip), close),
             ],
+            if (ui.hasTimelineParent)
+              row('move-out', l10n.cutMoveToParent, () => ui.transferTimelineClips(ids, linked: false), close),
+            row('focus', l10n.cutFocusLayers, () => ui.focusTimelineLayers(ids, layer: layer), close),
             if ((picked?.length ?? 0) > 1)
               row('fold', l10n.cutNewCompositionFromSelection, () {
                 CompositionReference? made;
                 try {
-                  made = comp.cutClipsToComposition(
-                    clips: ids,
-                    linked: false,
-                    name: l10n.cutSelectionCompName(comp.getSettings().name),
-                  );
+                  made = ui.foldTimelineSelection(comp, ids, linked: false);
                 } catch (_) {
                   made = null;
                 }
-                if (made == null) ui.reportCut(BridgeCutResult.locked);
+                if (made == null) return;
                 _afterWrite();
               }, close)
             else if (!clip.sourceIsSolid)
@@ -2668,8 +2699,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                   ui.reportCut(BridgeCutResult.locked);
                   return;
                 }
-                _afterWrite();
-                ui.setSelectedComp(made);
+                if (!clip.sourceIsComp) _afterWrite();
+                ui.openTimelineSource(comp, layer, clip.id, made);
               }, close),
             const MenuDivider(),
             row('cut', l10n.menuCut, () {
@@ -2692,13 +2723,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               row('ungroup', l10n.cutUngroup, () => _groupClips(join: false),
                   close, action: 'cut.ungroup'),
             row('select-to-end', l10n.cutSelectToEnd, () {
-              setState(() => _pickedClips = {
+              _selectClips({
                     for (final c in info.clips)
                       if (c.startFrame >= clip.startFrame) c.id.toString(),
                   });
             }, close),
             row('select-track', l10n.cutSelectTrack, () {
-              setState(() => _pickedClips = {
+              _selectClips({
                     for (final c in info.clips) c.id.toString(),
                   });
             }, close),
@@ -2784,7 +2815,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final ids = [for (final (_, clip) in _pickedOnTracks()) clip.id];
     _afterCut(
         _cut(() => comp.cutDelete(clips: ids, ripple: true, linked: false)));
-    setState(() => _pickedClips = const {});
+    _selectClips(const {});
   }
 
   void _duplicateClips(CompositionReference comp,
@@ -2810,17 +2841,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   void _showClipEffects(
       LumitUiState ui, LayerReference layer, BridgeClip clip) {
-    ui.setSelection([layer]);
-    ui.cutClip.value = (layer: layer, clip: clip.id);
-    void release() {
-      if (ui.selectedLayer.value?.internallayerId == layer.internallayerId) {
-        return;
-      }
-      ui.selectedLayers.removeListener(release);
-      if (ui.cutClip.value?.clip == clip.id) ui.cutClip.value = null;
-    }
-
-    ui.selectedLayers.addListener(release);
+    ui.selectTimelineClip(layer, clip.id);
     setPanelVisible(ui.split, Panel.effectControls, true);
     activatePanelTab(ui.split, Panel.effectControls);
     ui.workspace.touch();
@@ -3070,7 +3091,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                                 onClear: () {
                                   _laneKeys.value = {};
                                   if (_pickedClips.isNotEmpty) {
-                                    setState(() => _pickedClips = const {});
+                                    _selectClips(const {});
                                   }
                                 },
                               ),
@@ -3289,12 +3310,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         final id = clip.id.toString();
         final adds = HardwareKeyboard.instance.isControlPressed ||
             HardwareKeyboard.instance.isShiftPressed;
-        setState(() => _pickedClips = adds
-            ? (_pickedClips.contains(id)
-                ? ({..._pickedClips}..remove(id))
-                : {..._pickedClips, id})
-            : {id});
-        _ui?.setSelection([track.entry.layer]);
+        _selectClips(adds
+            ? (_pickedClips.contains(id) ? ({..._pickedClips}..remove(id)) : {..._pickedClips, id})
+            : {id}, track: track);
       },
       onMenu: (clip, at) => _clipMenu(track, clip, at),
       onFadeMenu: (clip, into, at) => _fadeMenu(track, clip, into, at),

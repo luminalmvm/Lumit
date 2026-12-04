@@ -4,6 +4,12 @@
 
 **First workflow to prove.** Type a title and fade it in on Cut. Open Nodes on that title to make it glow on a drum hit. Nudge the hit in Audio. Return to Cut, change the words and extend the title over the next shot. The original fade and the glow should still be editable, and the glow should follow the moved hit. The sections below propose how to get there.
 
+## Available in the local build
+
+A title or rectangle placed in Cut is an editable clip. Open its node graph to see the result against the programme, or open Audio to move the cue driving its effect. Returning to Cut restores the selected placement. Focus selected layers narrows the rows in Cut and Audio while keeping the programme picture and mix.
+
+Clips can move into and out of a uniquely used shot with matching timing and geometry. Nesting preserves supported matte, parent and fixed post-fader bus connections. Lumit explains a connection or timing map it cannot carry before making the edit. The implementation and review table below also records the wider programme qualification still to do.
+
 ## What changes when the editor needs more room
 
 | What the editor wants | What Lumit should change |
@@ -14,7 +20,7 @@
 
 This distinction matters even with no compositing involved. An editor refining a dialogue cut may want only the two speakers' waveforms on screen, with the picture visible and the music audible. They should be able to do that as freely as a compositor can concentrate on two layers. Hiding unrelated rows, isolating what is seen or heard, and changing project structure are three different choices. Give each its own gesture.
 
-## What Lumit already has
+## Starting point before the NLE changes
 
 The Cut timeline shows the open composition. A picture or sound track can be a Sequence layer containing many clips. Cut also shows native picture layers as individual bars. A clip has its own source range, placement, Retime and effects. Its source can be footage, a composition or a solid. Cut already has source In and Out, insert, overwrite, roll, slip, slide, linked sound, regions, multicam and commands to make a composition from one or several clips. [Cut manual](../web-docs/src/content/docs/use/cutting.mdx) · [Clip model](../crates/lumit-core/src/sequence.rs)
 

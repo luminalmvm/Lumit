@@ -2889,18 +2889,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// too where it is on show. Another layer picked lets the clip go, so the
   /// panel follows the pick again.
   void _pickCopyClip(LumitUiState ui, LayerReference layer, UuidValue clip) {
-    ui.cutOverlap.value = null;
-    ui.cutClip.value = (layer: layer, clip: clip);
-    ui.cutPickRequest.value = {'$clip'};
-    void release() {
-      if (ui.selectedLayer.value?.internallayerId == layer.internallayerId) {
-        return;
-      }
-      ui.selectedLayers.removeListener(release);
-      if (ui.cutClip.value?.clip == clip) ui.cutClip.value = null;
-    }
-
-    ui.selectedLayers.addListener(release);
+    ui.selectTimelineClip(layer, clip);
   }
 
   /// A double-click opens what the layer holds: a text layer's words, for
