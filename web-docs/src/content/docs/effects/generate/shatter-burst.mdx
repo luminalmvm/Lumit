@@ -21,12 +21,17 @@ burst.
 
 The shards fly in up to four **Planes**, each at its own speed.
 
+With **Layer texture** on, the shards are pieces of the layer's picture. At Disperse 0 the
+picture is whole. As Disperse rises, the pieces inside **Start radius** break off and fly,
+each with its part of the picture, and leave holes behind.
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
+| **Layer texture** | Checkbox | On or off | Off | - |
 | **Centre X** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
 | **Centre Y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Disperse** | Slider | 0 to 100 | 0 | Per cent |
@@ -75,6 +80,12 @@ In the Effect Controls panel:
 - **Shards** groups **Shard size**, **Density**, **Gap**, **Stretch**, **Jagged**, **Tumble**, **Tumble variation**, **Tilt range**, **Spin**, **Thickness**.
 - **Glass** groups **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Clarity**, **Refraction**, **Facets**.
 - **Light** groups **Light direction**, **Shine**, **Heat**, **Highlight**, **Highlight width**, **Bevel**, **Bevel inset**, **Reflection**, and starts closed.
+- **Colour** is editable while **Layer texture** is off.
+- **Colour 2** is editable while **Layer texture** is off.
+- **Body opacity** is editable while **Layer texture** is off.
+- **Clarity** is editable while **Layer texture** is off.
+- **Refraction** is editable while **Layer texture** is off.
+- **Density** is editable while **Layer texture** is off.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -83,6 +94,10 @@ In the Effect Controls panel:
 
 ### The burst
 
+- **Layer texture** breaks the layer's picture into the shards, in place of glass. Every
+  piece inside Start radius and outside Hollow breaks off, each in one of the Planes. The
+  tilt, Gap, Stretch, Jagged, Facets and the light come in over the first 15 of Disperse,
+  and the light is a quarter as bright as on glass.
 - **Centre** is where the shards fly out of. Drag it in the Viewer.
 - **Disperse** is how far the shards have flown, from 0 to 100.
 - **Start radius** is the radius of the ball of shards before it bursts.
@@ -146,7 +161,8 @@ In the Effect Controls panel:
 
 - **Seed** picks another pattern of shards.
 - **Composite on original** draws the shards over the layer's picture. Off, the shards are
-  all there is.
+  all there is. With Layer texture on, the picture has a hole where each piece broke off,
+  and the holes stay once the pieces have faded.
 
 ## Presets
 
@@ -157,6 +173,9 @@ other row back to how the effect starts. The Seed and the Matte rows are kept.
   nothing shows before the playhead.
 - **Amber hit** is Hit in hot amber glass: it also sets **Colour**, **Colour 2**,
   **Edge colour** and **Heat**.
+- **Break apart** turns **Layer texture** on and keys **Disperse** from 0 to 100 over 1.2
+  seconds, easing out. It sets **Start radius** to 4000, with larger, slower shards and less
+  light on them. Mix is not keyed.
 
 ## Related
 
