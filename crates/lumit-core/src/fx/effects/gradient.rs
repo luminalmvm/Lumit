@@ -135,6 +135,9 @@ pub struct Gradient {
     #[choice(label = "Colours", options = ["Two", "Three", "Four", "Five"], default = 0)]
     pub colours: u32,
 
+    #[choice(label = "Colour mixing", options = ["Project", "OKLab", "OKLCh", "RGB"], default = 0)]
+    pub colour_mixing: u32,
+
     #[colour(label = "Colour 2", default = [1.0, 0.5, 0.0, 1.0], max = 4.0)]
     pub colour_2: [f32; 4],
 
@@ -242,6 +245,7 @@ impl Gradient {
             mid: self.mids(),
             mid_alpha: [self.colour_2[3], self.colour_3[3], self.colour_4[3]],
             focal: cpu::gradient::focal(axis, self.highlight, self.highlight_angle),
+            blend: crate::oklab::chosen(self.colour_mixing, crate::oklab::OKLAB),
             ..cpu::gradient::GradientParams::aimed([self.start_x, self.start_y], axis)
         }
     }
@@ -296,7 +300,10 @@ mod tests {
     use super::*;
 
     fn plain() -> Gradient {
-        Gradient::read(Params::EMPTY)
+        Gradient {
+            colour_mixing: crate::oklab::CHOSEN_RGB,
+            ..Gradient::read(Params::EMPTY)
+        }
     }
 
     #[test]
