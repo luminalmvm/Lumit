@@ -597,32 +597,43 @@ fn any_number_of_kept_models_still_draw() {
             ))
         })
         .collect();
+    let view = ModelView {
+        comp: (W, H),
+        render_scale: 1.0,
+        samples: 1,
+        camera,
+        model_to_comp,
+        shutter: &[],
+        shutter_scenes: &[],
+        lights: &[],
+        material: LightingMaterial {
+            eye,
+            ..LightingMaterial::default()
+        },
+        instances: &[],
+        casters: None,
+        maps: None,
+        display: Default::default(),
+        environment: None,
+        looks: &[],
+        behind: None,
+        poses: &[],
+    };
     let mut last = None;
     for scene in &scenes {
-        let view = ModelView {
-            comp: (W, H),
-            render_scale: 1.0,
-            samples: 1,
-            camera,
-            model_to_comp,
-            shutter: &[],
-            shutter_scenes: &[],
-            lights: &[],
-            material: LightingMaterial {
-                eye,
-                ..LightingMaterial::default()
-            },
-            instances: &[],
-            casters: None,
-            maps: None,
-            display: Default::default(),
-            environment: None,
-            looks: &[],
-            behind: None,
-            poses: &[],
-        };
         last = Some(lease.fx().model(&lease, scene, &view).expect("it draws"));
     }
+    let tier = lumit_budget::Tier::Vram;
+    let budget = lease.ledger().budget(tier);
+    lease.ledger().set_budget(tier, 0);
+    let new = Arc::new(fixtures::scene(
+        vec![(fixtures::cube(1.0, Some(0)), [0.0; 3])],
+        vec![material],
+        Vec::new(),
+    ));
+    let over = lease.fx().model(&lease, &new, &view).map(|_| ());
+    lease.ledger().set_budget(tier, budget);
+    over.expect("a model over the budget still draws");
     let px = lease
         .colour()
         .readback_linear_f32(&lease, &last.expect("drawn").colour)

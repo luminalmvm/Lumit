@@ -47,8 +47,6 @@ const KEPT_SLOTS: usize = 500_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MeshError {
-    #[error("there isn't the video memory for this model: {0}")]
-    Budget(#[from] lumit_budget::BudgetError),
     #[error("this model is larger than the graphics card can hold in one piece")]
     TooLarge,
 }
@@ -167,7 +165,7 @@ pub(crate) struct GpuModel {
     edges: OnceLock<(wgpu::Buffer, lumit_budget::Reservation)>,
     kept: Vec<look::Kept>,
     deforms: Option<deform::Deforms>,
-    _held: lumit_budget::Reservation,
+    _held: Option<lumit_budget::Reservation>,
 }
 
 pub(crate) struct MeshFx {
