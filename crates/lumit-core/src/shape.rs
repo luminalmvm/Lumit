@@ -332,6 +332,34 @@ impl ShapeItem {
         }
     }
 
+    fn has_keyed_colour(&self) -> bool {
+        let ramp = self
+            .stroke_gradient
+            .iter()
+            .flat_map(|g| g.colour.iter().chain(g.stops.iter().map(|s| &s.colour)));
+        self.fill
+            .iter()
+            .chain(&self.stroke)
+            .chain(&self.gradient_colour)
+            .chain(self.gradient_stops.iter().map(|s| &s.colour))
+            .chain(ramp)
+            .any(colour::is_animated)
+    }
+
+    fn colours_mut(&mut self) -> impl Iterator<Item = &mut [Property; 4]> {
+        let ramps = self.stroke_gradient.iter_mut().flat_map(|g| {
+            g.colour
+                .iter_mut()
+                .chain(g.stops.iter_mut().map(|s| &mut s.colour))
+        });
+        self.fill
+            .iter_mut()
+            .chain(&mut self.stroke)
+            .chain(&mut self.gradient_colour)
+            .chain(self.gradient_stops.iter_mut().map(|s| &mut s.colour))
+            .chain(ramps)
+    }
+
     pub fn fill_shown(&self) -> Option<&[Property; 4]> {
         self.fill.as_ref().filter(|_| !self.fill_hidden)
     }
@@ -545,12 +573,25 @@ pub fn contents_at<'a>(
     let paths_move = modifier::items(contents)
         .iter()
         .any(|item| item.path_is_animated());
-    let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move {
+    let mixing = context.document.colour_mixing;
+    let colours_move = mixing < crate::oklab::RGB
+        && modifier::items(contents)
+            .into_iter()
+            .any(|item| item.has_keyed_colour());
+    let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move || colours_move {
         let mut entries = contents.to_vec();
         modifier::items_mut(&mut entries, &mut |item| {
             if item.path_is_animated() {
                 item.path = item.path_at(t).into_owned();
                 item.path_keys.clear();
+            }
+            for c in item.colours_mut() {
+                let mut v = c.each_ref().map(|p| p.value_at(t));
+                if crate::oklab::mix_keys(c, &mut v, t, mixing) {
+                    for (channel, v) in c.iter_mut().zip(v).take(3) {
+                        *channel = Property::fixed(v);
+                    }
+                }
             }
         });
         entries.into()

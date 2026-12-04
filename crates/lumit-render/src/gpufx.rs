@@ -6719,6 +6719,7 @@ mod tests {
                     stop(70.0, [1.0; 4], 30.0),
                 ],
                 0.0,
+                lumit_core::oklab::RGB,
             );
             let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
             let packed = packed.framed(w as f32, h as f32);

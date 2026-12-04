@@ -4638,7 +4638,7 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
             )
         }
     };
-    let lights = comp.lights_at(1.0, &read(1.0), None);
+    let lights = comp.lights_at(1.0, &read(1.0), None, crate::oklab::RGB);
     assert_eq!(lights.len(), 2, "a light switched off is not a light");
 
     assert_eq!(lights[0].position.0, 300.0);
@@ -4656,7 +4656,9 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
         "a point light has no extent, whatever the stored numbers say"
     );
 
-    assert!(comp.lights_at(99.0, &read(99.0), None).is_empty());
+    assert!(comp
+        .lights_at(99.0, &read(99.0), None, crate::oklab::RGB)
+        .is_empty());
 
     assert_eq!(lights[1].colour, [1.0, 1.0, 1.0]);
 

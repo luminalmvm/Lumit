@@ -1,5 +1,7 @@
 use std::f32::consts::{PI, TAU};
 
+use crate::anim::{Animation, Property};
+
 pub const OKLAB: u32 = 0;
 pub const OKLCH: u32 = 1;
 pub const RGB: u32 = 2;
@@ -75,6 +77,48 @@ pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
+pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) -> bool {
+    if mode >= RGB || channels.len() < 3 || values.len() < 3 {
+        return false;
+    }
+    let (mut from, mut to, mut span) = ([0.0; 3], [0.0; 3], None);
+    for (c, p) in channels.iter().take(3).enumerate() {
+        match &p.animation {
+            Animation::Static(v) => (from[c], to[c]) = (*v, *v),
+            Animation::Keyframed(keys) => {
+                let next = keys.partition_point(|k| k.time.to_f64() <= t);
+                let (Some(a), Some(b)) = (keys[..next].last(), keys.get(next)) else {
+                    return false;
+                };
+                if span
+                    .replace((a.time, b.time))
+                    .is_some_and(|was| was != (a.time, b.time))
+                {
+                    return false;
+                }
+                (from[c], to[c]) = (a.value, b.value);
+            }
+            Animation::Expression(_) => return false,
+        }
+    }
+    let (mut along, mut length) = (0.0, 0.0);
+    for c in 0..3 {
+        let d = to[c] - from[c];
+        along += (values[c] - from[c]) * d;
+        length += d * d;
+    }
+    let k = along / length;
+    if span.is_none() || !(0.0..=1.0).contains(&k) {
+        return false;
+    }
+    let mixed = mix(from.map(|v| v as f32), to.map(|v| v as f32), k as f32, mode);
+    for (value, v) in values.iter_mut().zip(mixed) {
+        *value = f64::from(v);
+    }
+    true
+}
+
 pub(crate) fn keep_rgb(e: &mut crate::model::EffectInstance) {
     let mixes = matches!(
         e.effect.match_name.as_str(),
@@ -117,6 +161,30 @@ mod tests {
             RGB
         );
         assert_eq!(Document::new().colour_mixing, OKLAB);
+    }
+
+    #[test]
+    fn keyed_colours_blend_in_the_project_mode() {
+        use crate::anim::{Animation, Keyframe, Property, SideInterp};
+        let keyed = |a: f64, b: f64| {
+            let key = |at: i64, value| Keyframe {
+                time: crate::time::Rational::new(at, 1).unwrap(),
+                value,
+                interp_in: SideInterp::Linear,
+                interp_out: SideInterp::Linear,
+            };
+            let mut p = Property::zero();
+            p.animation = Animation::Keyframed(vec![key(0, a), key(2, b)]);
+            p
+        };
+        let red_to_green = [keyed(1.0, 0.0), keyed(0.0, 1.0), keyed(0.0, 0.0)];
+        let at = |mode| {
+            let mut v = [0.5, 0.5, 0.0];
+            mix_keys(&red_to_green, &mut v, 1.0, mode);
+            v.map(|v| v as f32)
+        };
+        assert_eq!(at(RGB), [0.5, 0.5, 0.0]);
+        assert_eq!(at(OKLAB), mix([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.5, OKLAB));
     }
 
     #[test]
