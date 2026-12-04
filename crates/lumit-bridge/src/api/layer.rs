@@ -5600,7 +5600,7 @@ impl LayerReference {
             .ok_or(BridgeError::InvalidLayer)?;
 
         copy.id = Uuid::now_v7();
-        copy.name = format!("{} copy", copy.name);
+        lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
         for effect in &mut copy.effects {
             effect.id = Uuid::now_v7();
         }

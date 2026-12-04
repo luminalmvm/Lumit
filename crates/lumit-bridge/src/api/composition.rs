@@ -1757,7 +1757,7 @@ impl CompositionReference {
             layer.out_point = out_point;
             layer.start_offset = start_offset;
         }
-
+        lumit_core::fx::names::name_layer_copy(&comp.layers, &mut layer);
         // A paste lands at the top, as it always has.
         self.add_at(layer, None)
     }
