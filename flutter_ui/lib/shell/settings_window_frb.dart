@@ -2438,6 +2438,26 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.playheadStaysOnStop = on;
             changed();
           }),
+          _row(
+            t,
+            l10n.settingsNewKeyframes,
+            _dropdown<NewKeyframes>(
+              key: 'settings-new-keyframes',
+              width: _ddWide,
+              value: settings.newKeyframes,
+              options: NewKeyframes.values,
+              label: (start) => switch (start) {
+                NewKeyframes.neighbours => l10n.settingsNewKeyframesMatch,
+                NewKeyframes.linear => l10n.easeLinear,
+                NewKeyframes.bezier => l10n.keyInterpBezier,
+                NewKeyframes.hold => l10n.easeHold,
+              },
+              onChanged: (start) => setState(() {
+                settings.newKeyframes = start;
+                changed();
+              }),
+            ),
+          ),
           // Which language a new expression starts in. Each expression keeps
           // its own afterwards, and its editor can change it.
           _row(

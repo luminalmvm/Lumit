@@ -17,7 +17,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::keys::{
-    animation_json, expressed, keyed, underneath, Ease, Interp, KeyArgs, Named, Side, Values,
+    animation_json, defaulted, expressed, keyed, underneath, Ease, Interp, KeyArgs, Named, Side,
+    Values,
 };
 use super::layers::LayerArgs;
 use super::{bad, commit, find_comp, find_layer, present};
@@ -306,7 +307,7 @@ pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
     }
     let change = match (a.value, a.keys, a.expression) {
         (Some(value), None, None) => Some(Change::Value(value)),
-        (None, Some(keys), None) => Some(Change::Keys(keys)),
+        (None, Some(keys), None) => Some(Change::Keys(defaulted(keys, host.new_key_side()))),
         (None, None, Some(text)) => Some(Change::Expression(text)),
         (None, None, None) => None,
         _ => return Err(bad("Give a value, keys or an expression, one at a time.")),
@@ -538,8 +539,8 @@ fn set_after_effects(
                 if times.last().is_some_and(|last| time <= *last) {
                     return Err(bad("Each key needs a time after the one before it."));
                 }
-                let (in_interp, in_ease) = ae_side(k.interp, k.into.as_ref());
-                let (out_interp, out_ease) = ae_side(k.interp, k.out.as_ref());
+                let (in_interp, in_ease) = ae_side(k.interp.unwrap_or_default(), k.into.as_ref());
+                let (out_interp, out_ease) = ae_side(k.interp.unwrap_or_default(), k.out.as_ref());
                 list.push(json!({
                     "t": time.to_f64(),
                     "v": match &k.value {

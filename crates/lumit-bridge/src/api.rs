@@ -61,6 +61,7 @@ pub mod mixer;
 pub mod model;
 pub mod model_rows;
 pub mod multicam;
+pub mod new_keys;
 pub mod notes;
 pub mod orient;
 pub mod place;

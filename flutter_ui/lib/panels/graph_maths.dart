@@ -32,6 +32,8 @@ const BridgeSideInterp easyEase = BridgeSideInterp.bezier(
   BridgeBezierSide(speed: 0, influence: 1 / 3),
 );
 
+BridgeSideInterp? Function() newKeySide = () => null;
+
 /// `keys` in time order — what [evaluateKeys] and [evaluateKeysSpeed] both
 /// require, and what a drag in flight can break.
 ///
@@ -1987,7 +1989,8 @@ List<BridgeKeyframe> keysWithKeyOnCurve(
         keyframeAmong(sorted, time, evaluateKeys(sorted, t)),
       ]..sort(
           (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
-  if (sorted.length < 2 ||
+  if (newKeySide() != null ||
+      sorted.length < 2 ||
       t <= rationalSeconds(sorted.first.time) ||
       t >= rationalSeconds(sorted.last.time)) {
     return plain();
@@ -2048,6 +2051,10 @@ BridgeKeyframe keyframeAmong(
   BridgeRational time,
   double value,
 ) {
+  if (newKeySide() case final side?) {
+    return BridgeKeyframe(
+        time: time, value: value, interpIn: side, interpOut: side);
+  }
   final seconds = rationalSeconds(time);
   BridgeKeyframe? before;
   BridgeKeyframe? after;

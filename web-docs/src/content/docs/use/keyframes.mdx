@@ -43,8 +43,10 @@ Timeline.
 | **Add keyframe** | Adds a keyframe at the playhead holding the value read there, or removes the one already there. It is lit while the playhead is on a keyframe. |
 
 A new keyframe takes its interpolation from the keyframes either side of it. The first
-keyframe on a property is linear. Removing a property's last keyframe leaves it at the value
-that keyframe held.
+keyframe on a property is linear. With **New keyframes** set to **Linear**, **Bezier** or
+**Hold** in [**Settings ▸ Timeline**](/use/settings/), every new keyframe starts that way,
+a Bezier one as an easy ease, and one added partway along an eased curve changes the curve
+around it. Removing a property's last keyframe leaves it at the value that keyframe held.
 
 ## Move and delete
 

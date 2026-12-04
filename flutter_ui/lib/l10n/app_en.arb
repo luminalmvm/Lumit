@@ -11055,6 +11055,14 @@
   "@settingsQualityTier": {
     "description": "Settings window: the name of one setting."
   },
+  "settingsNewKeyframes": "New keyframes",
+  "@settingsNewKeyframes": {
+    "description": "Settings window: the name of the setting choosing the easing a newly made keyframe starts with. Followed by a dropdown reading Match neighbours, Linear, Bezier or Hold."
+  },
+  "settingsNewKeyframesMatch": "Match neighbours",
+  "@settingsNewKeyframesMatch": {
+    "description": "Choice for the New keyframes setting: a new keyframe takes its easing from the keyframes either side of it."
+  },
   "settingsNewExpressionsLanguage": "New expressions are written in",
   "@settingsNewExpressionsLanguage": {
     "description": "Settings window: the name of the setting choosing which programming language a new expression starts in. Followed by a dropdown reading JavaScript or Rhai."
