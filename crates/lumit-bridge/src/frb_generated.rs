@@ -46103,10 +46103,27 @@ impl SseDecode for crate::api::shape::BridgeShapeModifierKind {
                 let mut var_field0 = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
                 return crate::api::shape::BridgeShapeModifierKind::Smooth(var_field0);
             }
+            6 => {
+                let mut var_field0 =
+                    <crate::api::shape::BridgeShapeMorph>::sse_decode(deserializer);
+                return crate::api::shape::BridgeShapeModifierKind::Morph(var_field0);
+            }
             _ => {
                 unimplemented!("");
             }
         }
+    }
+}
+
+impl SseDecode for crate::api::shape::BridgeShapeMorph {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_mix = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_offset = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        return crate::api::shape::BridgeShapeMorph {
+            mix: var_mix,
+            offset: var_offset,
+        };
     }
 }
 
@@ -64211,6 +64228,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::shape::BridgeShapeModifierKin
             crate::api::shape::BridgeShapeModifierKind::Smooth(field0) => {
                 [5.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::shape::BridgeShapeModifierKind::Morph(field0) => {
+                [6.into_dart(), field0.into_into_dart().into_dart()].into_dart()
+            }
             _ => {
                 unimplemented!("");
             }
@@ -64225,6 +64245,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::shape::BridgeShapeModifierKin
     for crate::api::shape::BridgeShapeModifierKind
 {
     fn into_into_dart(self) -> crate::api::shape::BridgeShapeModifierKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::shape::BridgeShapeMorph {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.mix.into_into_dart().into_dart(),
+            self.offset.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::shape::BridgeShapeMorph
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::shape::BridgeShapeMorph>
+    for crate::api::shape::BridgeShapeMorph
+{
+    fn into_into_dart(self) -> crate::api::shape::BridgeShapeMorph {
         self
     }
 }
@@ -73490,10 +73531,22 @@ impl SseEncode for crate::api::shape::BridgeShapeModifierKind {
                 <i32>::sse_encode(5, serializer);
                 <crate::api::effect::BridgeScalar>::sse_encode(field0, serializer);
             }
+            crate::api::shape::BridgeShapeModifierKind::Morph(field0) => {
+                <i32>::sse_encode(6, serializer);
+                <crate::api::shape::BridgeShapeMorph>::sse_encode(field0, serializer);
+            }
             _ => {
                 unimplemented!("");
             }
         }
+    }
+}
+
+impl SseEncode for crate::api::shape::BridgeShapeMorph {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::effect::BridgeScalar>::sse_encode(self.mix, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.offset, serializer);
     }
 }
 

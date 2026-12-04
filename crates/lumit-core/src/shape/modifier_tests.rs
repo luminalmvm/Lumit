@@ -327,3 +327,31 @@ fn an_older_files_modifiers_draw_as_they_did() {
         );
     }
 }
+
+#[test]
+fn a_morph_draws_each_shape_exactly_at_its_number_and_keeps_a_turned_square_square() {
+    let a = item(square(20.0, 20.0, 60.0));
+    let mut b = a.clone();
+    b.id = Uuid::now_v7();
+    b.path.vertices.rotate_left(1);
+    b.path.vertices.reverse();
+    b.fill = Some(colour::still(LinearColour([0.0, 0.0, 1.0, 1.0])));
+    let morph = |mix: f64| {
+        let mut out = entries(vec![a.clone(), b.clone()]);
+        out.push(super::tests::modifier(ModifierKind::Morph(
+            modifier::Morph {
+                mix: Property::fixed(mix),
+                offset: Property::zero(),
+                extra: serde_json::Map::new(),
+            },
+        )));
+        drawn(&out)
+    };
+    assert_eq!(morph(0.0), drawn(&entries(vec![a.clone()])));
+    assert_eq!(morph(1.0), drawn(&entries(vec![b.clone()])));
+    let half = morph(0.5);
+    let alpha: Vec<u8> = half.chunks(4).map(|p| p[3]).collect();
+    let square: Vec<u8> = drawn(&entries(vec![a])).chunks(4).map(|p| p[3]).collect();
+    assert!(alpha.iter().zip(&square).all(|(x, y)| x.abs_diff(*y) <= 1));
+    assert!(half[(50 * 100 + 50) * 4 + 2] > 0 && half[(50 * 100 + 50) * 4] > 0);
+}

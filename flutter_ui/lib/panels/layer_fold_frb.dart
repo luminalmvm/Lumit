@@ -335,6 +335,8 @@ enum ShapeValue {
   strokeGradientHighlight,
   strokeGradientHighlightAngle,
   smoothAmount,
+  morphMix,
+  morphOffset,
   twistAngle,
   twistRotation,
   twistAxis,
@@ -460,6 +462,7 @@ enum ShapeAdd {
   twist,
   deform,
   smooth,
+  morph,
   fill,
   stroke,
   taper,
@@ -501,6 +504,7 @@ String shapeAddLabel(ShapeAdd add) => switch (add) {
       ShapeAdd.twist => l10n.shapeTwist,
       ShapeAdd.deform => l10n.shapeDeform,
       ShapeAdd.smooth => l10n.shapeSmooth,
+      ShapeAdd.morph => l10n.shapeMorph,
       ShapeAdd.fill => l10n.shapeFill,
       ShapeAdd.stroke => l10n.shapeStroke,
       ShapeAdd.taper => l10n.shapeTaper,
@@ -509,6 +513,7 @@ String shapeAddLabel(ShapeAdd add) => switch (add) {
 
 ShapeAdd? shapeModifierOf(ShapeValue value) => switch (value) {
       ShapeValue.smoothAmount => ShapeAdd.smooth,
+      ShapeValue.morphMix || ShapeValue.morphOffset => ShapeAdd.morph,
       ShapeValue.twistAngle ||
       ShapeValue.twistRotation ||
       ShapeValue.twistAxis ||
@@ -712,6 +717,10 @@ List<ShapeValue> modifierValues(BridgeShapeModifier modifier) =>
           ShapeValue.deformDetail,
         ],
       BridgeShapeModifierKind_Smooth() => const [ShapeValue.smoothAmount],
+      BridgeShapeModifierKind_Morph() => const [
+          ShapeValue.morphMix,
+          ShapeValue.morphOffset,
+        ],
     };
 
 /// Which of a shape item's **choices** a [FoldShapePaintRow] carries. None
@@ -1420,6 +1429,8 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
       ShapeValue.twistAxis ||
       ShapeValue.deformEvolution ||
       ShapeValue.deformSeed ||
+      ShapeValue.morphMix ||
+      ShapeValue.morphOffset ||
       ShapeValue.taperEase =>
         0,
       ShapeValue.taperStartLength || ShapeValue.taperEndLength => 50,
@@ -1756,6 +1767,8 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.strokeGradientHighlight => l10n.shapeStrokeHighlightLength,
       ShapeValue.strokeGradientHighlightAngle => l10n.shapeStrokeHighlightAngle,
       ShapeValue.smoothAmount => l10n.shapeModifierAmount,
+      ShapeValue.morphMix => l10n.shapeMorphMix,
+      ShapeValue.morphOffset => l10n.shapeMorphOffset,
       ShapeValue.twistAngle => l10n.shapeTwistAngle,
       ShapeValue.twistRotation => l10n.shapeTwistRotation,
       ShapeValue.twistAxis => l10n.shapeTwistAxis,
@@ -1901,6 +1914,8 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       // A modifier's number is on the modifier's own row; asked of the item
       // it reads as the still zero nobody draws, as a gone stop does.
       ShapeValue.smoothAmount ||
+      ShapeValue.morphMix ||
+      ShapeValue.morphOffset ||
       ShapeValue.twistAngle ||
       ShapeValue.twistRotation ||
       ShapeValue.twistAxis ||
@@ -2130,6 +2145,10 @@ BridgeScalar modifierScalarOf(BridgeShapeModifier modifier, ShapeValue value) =>
     switch ((modifier.kind, value)) {
       (BridgeShapeModifierKind_Smooth(:final field0), ShapeValue.smoothAmount) =>
         field0,
+      (BridgeShapeModifierKind_Morph(:final field0), ShapeValue.morphMix) =>
+        field0.mix,
+      (BridgeShapeModifierKind_Morph(:final field0), ShapeValue.morphOffset) =>
+        field0.offset,
       (BridgeShapeModifierKind_Offset(:final field0), ShapeValue.offsetPath) =>
         field0,
       (BridgeShapeModifierKind_Trim(:final field0), ShapeValue.trimStart) =>
@@ -2215,6 +2234,11 @@ BridgeShapeModifier modifierWith(BridgeShapeModifier modifier,
   final kind = switch (modifier.kind) {
     BridgeShapeModifierKind_Smooth(:final field0) =>
       BridgeShapeModifierKind.smooth(at(ShapeValue.smoothAmount, field0)),
+    BridgeShapeModifierKind_Morph(:final field0) =>
+      BridgeShapeModifierKind.morph(BridgeShapeMorph(
+        mix: at(ShapeValue.morphMix, field0.mix),
+        offset: at(ShapeValue.morphOffset, field0.offset),
+      )),
     BridgeShapeModifierKind_Offset(:final field0) =>
       BridgeShapeModifierKind.offset(at(ShapeValue.offsetPath, field0)),
     BridgeShapeModifierKind_Trim(:final field0) =>
