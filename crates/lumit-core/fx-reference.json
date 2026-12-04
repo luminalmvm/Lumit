@@ -10963,6 +10963,20 @@
           "dividers_after": []
         },
         {
+          "id": "colour_mixing",
+          "label": "Colour mixing",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Project",
+            "OKLab",
+            "OKLCh",
+            "RGB"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "colour_2",
           "label": "Colour 2",
           "kind": "colour",
@@ -16681,6 +16695,20 @@
           "unit": "raw"
         },
         {
+          "id": "colour_mixing",
+          "label": "Colour mixing",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Project",
+            "OKLab",
+            "OKLCh",
+            "RGB"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "rotation",
           "label": "Rotation",
           "kind": "angle",
@@ -17447,6 +17475,7 @@
             "colour",
             "end_colour",
             "colour_over_life",
+            "colour_mixing",
             "rotation",
             "rotation_jitter",
             "spin",
@@ -22773,6 +22802,20 @@
           "slider_max": 4.0
         },
         {
+          "id": "colour_mixing",
+          "label": "Colour mixing",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Project",
+            "OKLab",
+            "OKLCh",
+            "RGB"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "label_scale",
           "label": "Label scale",
           "kind": "float",
@@ -22953,6 +22996,12 @@
         },
         {
           "param": "gradient_4",
+          "on": "flash_colour",
+          "cond": "choice_is",
+          "value": 4
+        },
+        {
+          "param": "colour_mixing",
           "on": "flash_colour",
           "cond": "choice_is",
           "value": 4
@@ -23627,6 +23676,20 @@
           "slider_max": 4.0
         },
         {
+          "id": "colour_mixing",
+          "label": "Colour mixing",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Project",
+            "OKLab",
+            "OKLCh",
+            "RGB"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "both_ways",
           "label": "Both ways",
           "kind": "bool",
@@ -24061,6 +24124,7 @@
             "colour",
             "use_colour_mid",
             "colour_mid",
+            "colour_mixing",
             "both_ways",
             "rotation",
             "offset_x",
@@ -24159,6 +24223,12 @@
         },
         {
           "param": "colour_mid",
+          "on": "use_ramp",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "colour_mixing",
           "on": "use_ramp",
           "cond": "bool_is",
           "value": false

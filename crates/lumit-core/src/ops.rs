@@ -827,6 +827,9 @@ pub enum Op {
     SetColourDepth {
         colour_depth: crate::model::ColourDepth,
     },
+    SetColourMixing {
+        colour_mixing: u32,
+    },
     /// Set how far past the frame a node graph box keeps its picture. An op
     /// for `SetAntiAliasing`'s reason: it changes the picture.
     SetGraphRoom {
@@ -1074,6 +1077,7 @@ impl Op {
             Op::SetCacheLocation { .. } => "Set cache location",
             Op::SetAntiAliasing { .. } => "Set anti-aliasing",
             Op::SetColourDepth { .. } => "Set colour depth",
+            Op::SetColourMixing { .. } => "Set colour mixing",
             Op::SetGraphRoom { .. } => "Set node graph overscan",
             Op::SetProjectSwatches { .. } => "Edit swatches",
             // Its own commands name their steps, so this is what an effect
@@ -2608,6 +2612,15 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             let previous = std::mem::replace(&mut doc.anti_aliasing, *anti_aliasing);
             Ok(Op::SetAntiAliasing {
                 anti_aliasing: previous,
+            })
+        }
+        Op::SetColourMixing { colour_mixing } => {
+            let previous = std::mem::replace(
+                &mut doc.colour_mixing,
+                (*colour_mixing).min(crate::oklab::RGB),
+            );
+            Ok(Op::SetColourMixing {
+                colour_mixing: previous,
             })
         }
         Op::SetColourDepth { colour_depth } => {

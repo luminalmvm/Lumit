@@ -78,6 +78,7 @@ camera has no label.
 | **Gradient 2** | Colour | Each channel 0 to 4, scene-linear | 0.63, 0.67, 0.34, 1 | - |
 | **Gradient 3** | Colour | Each channel 0 to 4, scene-linear | 0.08, 0.41, 0.13, 1 | - |
 | **Gradient 4** | Colour | Each channel 0 to 4, scene-linear | 0.006, 0.11, 0.22, 1 | - |
+| **Colour mixing** | Dropdown | Project · OKLab · OKLCh · RGB | Project | - |
 | **Label scale** | Slider | 0 to 400; higher | 100 | Per cent |
 | **Grow** | Slider | 0 to 200; higher | 0 | Per cent |
 | **Label rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
@@ -102,6 +103,7 @@ In the Effect Controls panel:
 - **Gradient 2** is editable while **Flash colour** is set to Gradient.
 - **Gradient 3** is editable while **Flash colour** is set to Gradient.
 - **Gradient 4** is editable while **Flash colour** is set to Gradient.
+- **Colour mixing** is editable while **Flash colour** is set to Gradient.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -138,6 +140,8 @@ In the Effect Controls panel:
   at 100, smoothly and whatever Change above says. Past 100 the hue keeps turning round.
 - **Flash colour** on **Gradient**: the label's own colour multiplied by a gradient of your
   colours, **Gradient 1** at Change 0 to the last of **Gradient stops** at 100, evenly spaced.
+- **Colour mixing**: how that gradient mixes between its colours: Project, OKLab, OKLCh or
+  RGB, as on the [Gradient](/effects/generate/gradient/) effect.
 - **Label scale**: how big a label is drawn, per cent of the Text layer's size; wired, each
   label takes its own. **Grow** adds to it with Change: at 100 a label is that much bigger.
 - **Label rotation**: how far a label turns about its anchor, clockwise; wired, each label

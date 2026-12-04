@@ -8371,6 +8371,7 @@ fn speed_and_random_drives_map_as_they_say() {
     let mut p = particulate_params(&particulate(&[]));
     p.particle.colour = [1.0, 0.0, 0.0, 1.0];
     p.particle.end_colour = [0.0, 0.0, 1.0, 1.0];
+    p.particle.colour_ramp.clear();
     p.emitter.speed = 200.0;
     p.emitter.speed_jitter = 1.0;
     let stream = |p: &points::PointsParams, t: f64| {

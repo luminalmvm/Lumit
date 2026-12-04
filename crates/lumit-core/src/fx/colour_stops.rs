@@ -103,8 +103,8 @@ impl ColourStops {
     /// are no stops. The ends are opaque, and it mixes in working space with a
     /// shape's gradient's rule: two stops at one place make a hard edge.
     #[must_use]
-    pub fn tables(&self, from: [f32; 4], to: [f32; 4]) -> Vec<[f32; CURVE_TABLE]> {
-        if self.is_empty() {
+    pub fn tables(&self, from: [f32; 4], to: [f32; 4], blend: u32) -> Vec<[f32; CURVE_TABLE]> {
+        if self.is_empty() && (blend == crate::oklab::RGB || from[..3] == to[..3]) {
             return Vec::new();
         }
         let mut points = Vec::with_capacity(self.len() + 2);
@@ -126,8 +126,9 @@ impl ColourStops {
             } else {
                 1.0
             };
-            for (k, table) in out.iter_mut().enumerate() {
-                table[i] = a[k] + (b[k] - a[k]) * v;
+            let [r, g, bl] = crate::oklab::mix([a[0], a[1], a[2]], [b[0], b[1], b[2]], v, blend);
+            for (table, c) in out.iter_mut().zip([r, g, bl, a[3] + (b[3] - a[3]) * v]) {
+                table[i] = c;
             }
         }
         out
@@ -191,9 +192,11 @@ mod tests {
     fn the_ramp_runs_through_its_stops() {
         let from = [1.0, 0.0, 0.0, 0.2];
         let to = [0.0, 0.0, 1.0, 0.2];
-        assert!(ColourStops::EMPTY.tables(from, to).is_empty());
+        assert!(ColourStops::EMPTY
+            .tables(from, to, crate::oklab::RGB)
+            .is_empty());
         let mid = ColourStops::sanitised(&[stop(50.0, [0.0, 1.0, 0.0, 1.0], 100.0)], 0.0);
-        let t = mid.tables(from, to);
+        let t = mid.tables(from, to, crate::oklab::RGB);
         assert_eq!(t.len(), 4);
         let last = CURVE_TABLE - 1;
         assert_eq!([t[0][0], t[1][0], t[2][0], t[3][0]], [1.0, 0.0, 0.0, 1.0]);
@@ -211,7 +214,7 @@ mod tests {
             ],
             0.0,
         );
-        let h = hard.tables(from, to);
+        let h = hard.tables(from, to, crate::oklab::RGB);
         assert!(h[0][half - 4] < 0.1 && h[0][half + 4] > 0.9, "a hard edge");
     }
 }

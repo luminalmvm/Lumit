@@ -1512,6 +1512,26 @@ impl ProjectReference {
         Ok(())
     }
 
+    #[frb(sync)]
+    pub fn colour_mixing(&self) -> Result<u32, BridgeError> {
+        let state = self.state()?;
+        let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok(state.store.snapshot().colour_mixing)
+    }
+
+    #[frb(sync)]
+    pub fn set_colour_mixing(&self, mode: u32) -> Result<(), BridgeError> {
+        let state = self.state()?;
+        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+        state
+            .store
+            .commit(Op::SetColourMixing {
+                colour_mixing: mode,
+            })
+            .map_err(BridgeError::OpError)?;
+        Ok(())
+    }
+
     /// The project's colour shelf, in the order the colours were kept.
     ///
     /// Empty for a project nobody has kept a colour in. The picker reads this

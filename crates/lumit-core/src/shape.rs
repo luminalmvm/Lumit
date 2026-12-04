@@ -171,6 +171,8 @@ pub struct ShapeItem {
     /// two-colour ramp, and is absent from the file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gradient_stops: Vec<GradientStop>,
+    #[serde(default = "rgb", skip_serializing_if = "is_rgb")]
+    pub gradient_mixing: u32,
     /// **A gradient outline**: the stroke's colour ramping to others across
     /// the art or along the line. `None` is the flat
     /// [`stroke`](Self::stroke) colour, and is absent from the file.
@@ -274,6 +276,14 @@ pub struct GradientStop {
 /// needs, and it keeps a wild number out of the document.
 pub const MAX_GRADIENT_STOPS: usize = 16;
 
+pub(super) fn rgb() -> u32 {
+    crate::oklab::CHOSEN_RGB
+}
+
+pub(super) fn is_rgb(choice: &u32) -> bool {
+    *choice == crate::oklab::CHOSEN_RGB
+}
+
 /// True for the zeroth reading of a choice — a flat fill, an item combined with
 /// nothing — and so nothing written to the file.
 pub(super) fn is_flat(kind: &u32) -> bool {
@@ -309,6 +319,7 @@ impl ShapeItem {
             gradient_highlight: Property::zero(),
             gradient_highlight_angle: Property::zero(),
             gradient_stops: Vec::new(),
+            gradient_mixing: crate::oklab::CHOSEN_RGB,
             stroke_gradient: None,
             path_keys: Vec::new(),
             combine: 0,
@@ -622,22 +633,25 @@ pub fn rasterise_contents(
     max_y: f64,
     t: f64,
 ) -> Vec<u8> {
-    rasterise_contents_in(contents, w, h, min_x, min_y, max_x, max_y, t, false)
+    rasterise_contents_in(
+        contents,
+        w,
+        h,
+        (min_x, min_y, max_x, max_y),
+        t,
+        (false, crate::oklab::OKLAB),
+    )
 }
 
 /// [`rasterise_contents`], with gradients mixing their colours as display
 /// values when `display` is set, for a layer in a comp that blends in display.
-#[allow(clippy::too_many_arguments)]
 pub fn rasterise_contents_in(
     contents: &[ShapeEntry],
     w: u32,
     h: u32,
-    min_x: f64,
-    min_y: f64,
-    max_x: f64,
-    max_y: f64,
+    (min_x, min_y, max_x, max_y): (f64, f64, f64, f64),
     t: f64,
-    display: bool,
+    (display, project): (bool, u32),
 ) -> Vec<u8> {
     let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
     if w == 0 || h == 0 {
@@ -712,7 +726,7 @@ pub fn rasterise_contents_in(
                     &joined
                 };
                 let coverage = crate::mask::rasterise_paths(filled, w, h, sx, sy, true);
-                match item.ramp_at(t, &to_box, (sx, sy), display) {
+                match item.ramp_at(t, &to_box, (sx, sy), (display, project)) {
                     None => {
                         let colour = crate::pixels::solid_rgba(fill);
                         let alpha = f32::from(colour[3]) / 255.0;
@@ -742,7 +756,7 @@ pub fn rasterise_contents_in(
             if let (Some(stroke), true) =
                 (item.stroke_shown().map(|c| colour::at(c, t)), width > 0.0)
             {
-                let outline_ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), display);
+                let outline_ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), (display, project));
                 // A gradient outline marks where it covers in white, and the
                 // ramp colours what it marked.
                 let stroke = match outline_ramp {

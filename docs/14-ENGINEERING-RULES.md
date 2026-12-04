@@ -110,6 +110,8 @@ Same project and inputs, same exported pixels, every run.
 - The glossary binds identifiers: `retime_map` not `time_remap`, `speed` not
   `velocity`, `clip` not `event`, `playhead` not `cti`, `export` not `render` when a file
   is written.
+- A new blend between colours a person picks, such as a gradient or a colour ramp, mixes in
+  OKLab by default with RGB as a choice. Saved work keeps the mix it was made with.
 
 ## 8. Logging
 

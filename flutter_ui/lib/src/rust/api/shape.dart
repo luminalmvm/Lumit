@@ -367,6 +367,7 @@ class BridgeStrokeGradient {
   final BridgeScalar highlight;
   final BridgeScalar highlightAngle;
   final List<BridgeGradientStop> stops;
+  final int mixing;
 
   const BridgeStrokeGradient({
     required this.kind,
@@ -380,6 +381,7 @@ class BridgeStrokeGradient {
     required this.highlight,
     required this.highlightAngle,
     required this.stops,
+    required this.mixing,
   });
 
   @override
@@ -394,7 +396,8 @@ class BridgeStrokeGradient {
       endOpacity.hashCode ^
       highlight.hashCode ^
       highlightAngle.hashCode ^
-      stops.hashCode;
+      stops.hashCode ^
+      mixing.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -411,5 +414,6 @@ class BridgeStrokeGradient {
           endOpacity == other.endOpacity &&
           highlight == other.highlight &&
           highlightAngle == other.highlightAngle &&
-          stops == other.stops;
+          stops == other.stops &&
+          mixing == other.mixing;
 }
