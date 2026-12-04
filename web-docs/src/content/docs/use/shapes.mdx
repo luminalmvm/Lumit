@@ -280,6 +280,8 @@ Points are paired by **order**, not by feature; where one path has fewer points,
 subdivided to match the denser one first. Whether a path is open or closed is held across
 the morph.
 
+[Morph](#morph) changes one shape into a different one.
+
 A **Path** row has no value to plot. In the [graph editor](/panels/graph-editor/) it draws
 its rate of change. Every number on a shape has a curve.
 
@@ -297,8 +299,9 @@ repeater under a repeater repeats the copies.
 | **Add** on a modifier's right-click menu | The same shapes as that modifier. It goes under it. |
 
 **Add** lists **Repeater**, **Trim paths**, **Offset paths**, **Twist**, **Deform** and
-**Smooth**. On a shape it also lists **Fill**, **Stroke** and **Stroke taper** where the
-shape has none, and on a shape or a group, **Group**.
+**Smooth**, and **Morph** everywhere but on a shape. On a shape it also lists **Fill**,
+**Stroke** and **Stroke taper** where the shape has none, and on a shape or a group,
+**Group**.
 
 <Shot file="shapes-add-menu.webp" caption="Add on an ellipse with a stroke and no fill." />
 
@@ -349,6 +352,27 @@ each point's distance from the middle of the shape.
 - **Deform seed**: picks a different noise.
 - **Deform detail**: how often the noise is read along the path, per feature. Lower values
   bend the outline more broadly.
+
+### Morph
+
+**Morph** draws the shapes above it in its group as one shape, which changes from each into
+the next. A shape here is a row with the rows [combined](#combine-two-shapes) into it.
+Shapes inside a group above it are left as they are.
+
+- **Mix**: which shape is drawn. 0 is the first, 1 the second, and 1.5 halfway between the
+  second and the third. Past the last shape it draws the last, and a new Morph starts at 0.
+- **Morph offset**: slides the next shape's points round it, in degrees, which turns the
+  shape as it changes. 360 is one full lap. It does nothing between two open paths.
+
+In between, the path moves from where one shape is drawn to where the next is. An open path
+and a closed one morph into each other. The paths of a combined shape pair off in order, and
+one with no partner shrinks to a point.
+
+Fill and stroke colours, the stroke width and the opacity blend, and a fill or stroke only
+one shape has fades. Gradients, dashes, tapers and **Combine** switch halfway.
+
+The result takes the first shape's place in the list, and the modifiers below that act on
+it. The layer's box stays the one round all its shapes.
 
 ### Stroke taper
 
@@ -431,6 +455,7 @@ made solid as the shape it paints. Repeater copies are solids of their own.
 ## Related
 
 - [A spinning arc from a circle](/tutorials/shape-modifiers/)
+- [Morphing one shape into another](/tutorials/shape-morph/)
 - [Masks](/use/masks/)
 - [Text](/use/text/)
 - [Layer styles](/use/layer-styles/)
