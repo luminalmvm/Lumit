@@ -1,14 +1,9 @@
-//! Shatter burst's pass: one dispatch of `fx_shatter_burst.wgsl`, built the
-//! first time one is drawn.
-
 use std::sync::OnceLock;
 
 use crate::GpuContext;
 
 use super::{work_texture, FxEngine};
 
-/// One frame of Shatter burst. Mirrors
-/// `lumit_core::fx::effects::shatter_burst::ShatterBurstParams`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShatterBurstOp {
     pub centre: [f32; 2],
@@ -96,8 +91,6 @@ struct Params {
 pub(super) type LazyShatterBurst = OnceLock<wgpu::ComputePipeline>;
 
 impl FxEngine {
-    /// Apply one frame of Shatter burst to a linear working texture, returning
-    /// a new texture of the same size.
     pub fn shatter_burst(
         &self,
         ctx: &GpuContext,

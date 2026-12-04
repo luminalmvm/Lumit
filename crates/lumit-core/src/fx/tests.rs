@@ -6128,7 +6128,6 @@ fn every_parameter_declares_a_unit() {
             ("particulate", "ground_height"),
             ("particulate", "flock_radius"),
             ("particulate", "spark_speed"),
-            // Shatter burst: its centre and every size a shard has.
             ("shatter_burst", "centre_x"),
             ("shatter_burst", "centre_y"),
             ("shatter_burst", "start_radius"),

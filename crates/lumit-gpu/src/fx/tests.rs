@@ -16782,10 +16782,6 @@ fn turbiniu_draws_over_the_layer() {
     );
 }
 
-/// Shatter burst: the GPU picks the same shards as the CPU oracle and draws
-/// them alike, at rest, dispersed, flat and thick, over the picture and alone.
-/// A pixel right on a shard's edge may land on the other side of it in one
-/// path, so a few may differ; nearly all must agree.
 #[test]
 fn wgsl_shatter_burst_matches_the_cpu_oracle() {
     use lumit_core::fx::effects::shatter_burst::{self as sb, ShatterBurst};
@@ -16834,7 +16830,6 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
     ];
     for (n, case) in cases.iter().enumerate() {
         let mut p = case.packed(Params::EMPTY);
-        // Some time on the clock, so the tumble and the spin show.
         p.turns = 0.3 * n as f32;
         p.spin_turns = 0.15 * n as f32;
         let mut cpu = img.clone();
@@ -16902,7 +16897,6 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             off * 100 <= (w * h) as usize,
             "case {n}: {off} pixels differ"
         );
-        // Case 3 has flown out of the frame and faded.
         assert!(cpu != img || n == 3, "case {n} drew nothing");
         let again =
             readback_linear_f32(&ctx, &fx.shatter_burst(&ctx, &tex, w, h, &op), w, h).unwrap();

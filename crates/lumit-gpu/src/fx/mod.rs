@@ -376,7 +376,6 @@ pub struct FxEngine {
     lens_dirt: lens_dirt::LazyLensDirt,
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
-    /// Shatter burst, built the first time one is drawn.
     shatter_burst: shatter_burst::LazyShatterBurst,
     light_rays: light_rays::LazyLightRays,
     minimax: minimax::LazyMinimax,

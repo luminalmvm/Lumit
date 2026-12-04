@@ -1,5 +1,3 @@
-//! Shatter burst's GPU pass, kept beside the dispatch table rather than in it.
-
 use lumit_core::fx::effects::shatter_burst::{ShatterBurst, ShatterBurstParams};
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
@@ -11,7 +9,6 @@ use crate::gpufx::{AuxSlot, GpuEffect};
 
 pub(crate) struct ShatterBurstFx;
 
-/// The op the GPU is handed, field for field.
 pub(crate) fn op(s: &ShatterBurstParams) -> ShatterBurstOp {
     ShatterBurstOp {
         centre: s.centre,

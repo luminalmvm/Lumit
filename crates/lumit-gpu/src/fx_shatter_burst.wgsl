@@ -1,8 +1,3 @@
-// Shatter burst: glass shards flying out of a centre, in layers that are the
-// same Voronoi pattern zoomed about it. Mirrors
-// lumit_core::fx::effects::shatter_burst op for op; the shards are picked by
-// whole-number hashes, so both paths pick the same ones.
-
 struct Params {
     centre: vec2<f32>,
     disperse: f32,
@@ -66,7 +61,6 @@ fn site(g: vec2<i32>, k: u32) -> vec2<f32> {
     return vec2<f32>(f32(g.x) + 0.1 + 0.8 * rnd(g, k, 0u), f32(g.y) + 0.1 + 0.8 * rnd(g, k, 1u));
 }
 
-// The depth inside the cell in x, and the outward normal of the nearest edge in yz.
 fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32) -> vec3<f32> {
     var e = 1e9;
     var out = vec2<f32>(1.0, 0.0);
@@ -98,7 +92,6 @@ fn sgn(x: f32) -> f32 {
     return select(1.0, -1.0, x < 0.0);
 }
 
-// == cpu::bilinear_edge with Edges None.
 fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
     let c = clamp(vec2<i32>(x, y), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
     let outside = x < 0 || y < 0 || x >= size.x || y >= size.y;
@@ -119,14 +112,11 @@ fn behind(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     return top * (1.0 - ty) + bottom * ty;
 }
 
-// Colour in the shade, Colour 2 in the light.
 fn warm(v: f32) -> vec3<f32> {
     let t = clamp(v, 0.0, 1.0);
     return p.colour.rgb + (p.colour_2.rgb - p.colour.rgb) * t;
 }
 
-// How far `rel` lies from the ray along `r` out of the ridge point; `c` is
-// their cross product.
 fn to_ray(rel: vec2<f32>, r: vec2<f32>, c: f32) -> f32 {
     if (rel.x * r.x + rel.y * r.y < 0.0) {
         return sqrt(rel.x * rel.x + rel.y * rel.y);
@@ -158,7 +148,6 @@ fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: ve
     return vec3<f32>(hit.x * (shrink * min(sq, 1.0)), ns / nl);
 }
 
-// == shatter_burst::layer.
 fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     var none: Hit;
     none.rgb = vec3<f32>(0.0);
@@ -290,15 +279,12 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let key = sstep(0.8, 0.86, rv.x * l.x + rv.y * l.y + rv.z * l.z);
         let top = 0.6 * sstep(0.55, 0.62, -rv.y);
         let horizon = 0.12 * (1.0 - abs(rv.y));
-        // Glass reflects little face on and much at a glancing angle.
         let refl = p.reflection * (key + top + horizon) * (0.15 + 0.85 * fresnel * fresnel);
         let lights = max(max(max(max(rim, flash), max(min(sweep, 1.0), min(bevel, 1.0))), min(refl, 1.0)), min(ridge, 1.0));
         let alpha = (body_a + (1.0 - body_a) * lights) * cover;
-        // Heat lights the glass in Edge colour rather than in white.
         let shine_c = (0.5 * p.edge.rgb + vec3<f32>(0.6)) * (1.0 - p.heat) + p.edge.rgb * p.heat;
         let glass = body * lit + under.rgb * 0.2 + p.edge.rgb * (fresnel * 0.08 + flash) * p.shine + p.edge.rgb * (sweep + bevel + ridge) * bright + shine_c * refl;
         let col = glass + (p.edge.rgb * bright - glass) * rim;
-        // And spills what red cannot hold into green, then green into blue.
         let g2 = col.y + p.heat * 0.5 * max(col.x - 1.0, 0.0);
         let b2 = col.z + p.heat * 0.5 * max(g2 - 1.0, 0.0);
         h.rgb = vec3<f32>(col.x * alpha, g2 * alpha, b2 * alpha);

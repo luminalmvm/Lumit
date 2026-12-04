@@ -1,32 +1,11 @@
-//! Shatter burst: shards of glass flying out of a centre toward the eye, as a
-//! star burst throws dots.
-//!
-//! The shards are Voronoi cells shrunk apart, in Layers that fly at different
-//! speeds. A shard moving straight out of Centre is its layer's pattern growing
-//! about Centre, so each layer is the same pattern zoomed by Disperse: no shard
-//! is ever looked for far from the pixel, however far it has flown, and the
-//! cost does not grow with Disperse.
-//!
-//! Each shard tumbles: a plate turning about an axis of its own, squeezed
-//! toward a sliver as it goes edge-on, lit from Light angle, with a flash where
-//! its face meets the light. Depth shows its side, darker, behind the face, as
-//! a solid would; at nought the shards are flat. The glass is a translucent
-//! body over a little of the picture behind it, bent by Refraction, a gradient
-//! across the face and a bright rim along its edges.
-//!
-//! The pattern is drawn from whole-number hashes, so the CPU and the GPU pick
-//! the same shards.
-
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, schema::EffectSchema, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
 
-/// The most layers.
 pub const MAX_LAYERS: u32 = 4;
 
-/// Shatter burst's panel: the shards' look and the glass fold away.
 pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
     ParamGroup {
         label: "Shards",
@@ -72,31 +51,24 @@ pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
     },
 ];
 
-/// Shatter burst's controls.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "shatter_burst",
     label = "Shatter burst",
     version = 1,
     category = Generate,
-    // A 3 by 3 and two 5 by 5 searches a layer.
     cost = Moderate,
-    // Refraction reads the picture away from the pixel.
     roi = FullFrame,
-    // The shards tumble with time under fixed controls.
     seeded = true,
     groups = SHATTER_BURST_GROUPS,
 )]
 pub struct ShatterBurst {
-    /// Where the shards fly out of, px@comp.
     #[slider(label = "Centre X", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 
-    /// px@comp; see [`centre_x`](Self::centre_x).
     #[slider(label = "Centre Y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub centre_y: f32,
 
-    /// How far the shards have flown, per cent. Key it from 0 to 100.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -107,7 +79,6 @@ pub struct ShatterBurst {
     )]
     pub disperse: f32,
 
-    /// How big the ball of shards is at Disperse 0, px@comp.
     #[slider(
         label = "Start radius",
         min = 0.0,
@@ -118,9 +89,6 @@ pub struct ShatterBurst {
     )]
     pub start_radius: f32,
 
-    /// How much of the middle of that ball is empty, per cent of it: the
-    /// shards that would fly straight at the eye, gone, so the burst opens
-    /// up in the middle as it spreads.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -131,7 +99,6 @@ pub struct ShatterBurst {
     )]
     pub hollow: f32,
 
-    /// How fast the shards fly at Disperse 100: they grow by e to this power.
     #[slider(
         min = 0.0,
         max = 10.0,
@@ -142,11 +109,9 @@ pub struct ShatterBurst {
     )]
     pub speed: f32,
 
-    /// How many layers of shards fly at their own speed, for depth.
     #[counter(min = 1, max = 4, default = 3, hard_min = 1, hard_max = 4, unit = Raw)]
     pub layers: i32,
 
-    /// How much faster the nearest layer flies than the farthest, per cent.
     #[slider(
         label = "Speed spread",
         min = 0.0,
@@ -158,7 +123,6 @@ pub struct ShatterBurst {
     )]
     pub speed_spread: f32,
 
-    /// How big a shard is at Disperse 0, px@comp.
     #[slider(
         label = "Shard size",
         min = 4.0,
@@ -169,7 +133,6 @@ pub struct ShatterBurst {
     )]
     pub shard_size: f32,
 
-    /// How many of the cells are shards, per cent.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -180,7 +143,6 @@ pub struct ShatterBurst {
     )]
     pub density: f32,
 
-    /// How far each shard is shrunk from its neighbours, per cent of it.
     #[slider(
         min = 0.0,
         max = 90.0,
@@ -191,7 +153,6 @@ pub struct ShatterBurst {
     )]
     pub gap: f32,
 
-    /// How thin a shard can be, for slivers, per cent.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -202,8 +163,6 @@ pub struct ShatterBurst {
     )]
     pub stretch: f32,
 
-    /// How much of each shard is cut away along a line of its own, for broken
-    /// edges and points, per cent.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -214,7 +173,6 @@ pub struct ShatterBurst {
     )]
     pub jagged: f32,
 
-    /// How fast the shards turn over, in turns a second.
     #[slider(
         min = 0.0,
         max = 10.0,
@@ -224,8 +182,6 @@ pub struct ShatterBurst {
     )]
     pub tumble: f32,
 
-    /// How much the shards' turning speeds differ, per cent: 0 turns them all
-    /// alike.
     #[slider(
         label = "Tumble variation",
         min = 0.0,
@@ -237,8 +193,6 @@ pub struct ShatterBurst {
     )]
     pub tumble_variation: f32,
 
-    /// How far a shard tips, degrees: 180 turns it right over, less rocks it
-    /// to and fro within that angle, 0 keeps it facing the eye.
     #[slider(
         label = "Tilt range",
         min = 0.0,
@@ -250,11 +204,9 @@ pub struct ShatterBurst {
     )]
     pub tilt_range: f32,
 
-    /// How fast the shards turn in the picture's plane, degrees a second.
     #[slider(min = -720.0, max = 720.0, default = 0.0, unit = Degrees)]
     pub spin: f32,
 
-    /// How thick a shard is, px@comp. 0 is a flat shard.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -264,19 +216,15 @@ pub struct ShatterBurst {
     )]
     pub depth: f32,
 
-    /// The glass in the shade, scene-linear; Colour 2 is the glass in the
-    /// light.
     #[colour(default = [0.06, 0.08, 0.09, 1.0], max = 4.0)]
     pub colour: [f32; 4],
 
     #[colour(label = "Colour 2", default = [0.7, 0.8, 0.85, 1.0], max = 4.0)]
     pub colour_2: [f32; 4],
 
-    /// The light along a shard's edges, scene-linear.
     #[colour(label = "Edge colour", default = [0.9, 0.97, 1.0, 1.0], max = 4.0)]
     pub edge_colour: [f32; 4],
 
-    /// How wide the bright rim is, px@comp.
     #[slider(
         label = "Edge width",
         min = 0.0,
@@ -287,8 +235,6 @@ pub struct ShatterBurst {
     )]
     pub edge_width: f32,
 
-    /// How opaque the glass is, per cent. The rim and the flash are always
-    /// solid.
     #[slider(
         label = "Body opacity",
         min = 0.0,
@@ -300,7 +246,6 @@ pub struct ShatterBurst {
     )]
     pub body_opacity: f32,
 
-    /// How bright the flash and the rim are, per cent.
     #[slider(
         min = 0.0,
         max = 400.0,
@@ -310,11 +255,9 @@ pub struct ShatterBurst {
     )]
     pub shine: f32,
 
-    /// Where the light comes from, degrees. 0 is from the right.
     #[dial(label = "Light angle", default = -45.0, step = 15.0)]
     pub light_angle: f32,
 
-    /// How far the glass bends the picture behind it, px@comp.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -324,8 +267,6 @@ pub struct ShatterBurst {
     )]
     pub refraction: f32,
 
-    /// A sharp band of light sweeping across each face as it turns, as a
-    /// strip light on glass, per cent.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -336,7 +277,6 @@ pub struct ShatterBurst {
     )]
     pub highlight: f32,
 
-    /// How wide that band is, per cent of a shard.
     #[slider(
         label = "Highlight width",
         min = 1.0,
@@ -348,8 +288,6 @@ pub struct ShatterBurst {
     )]
     pub highlight_width: f32,
 
-    /// A second line of light just inside the rim, as the bevelled edge of
-    /// a thick piece of glass, per cent.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -360,7 +298,6 @@ pub struct ShatterBurst {
     )]
     pub bevel: f32,
 
-    /// How far inside the edge the bevel line runs, px@comp.
     #[slider(
         label = "Bevel inset",
         min = 0.0,
@@ -371,8 +308,6 @@ pub struct ShatterBurst {
     )]
     pub bevel_inset: f32,
 
-    /// How much clearer the middle of a face is than its edges, per cent:
-    /// glass is thin to look through and thick at its rim.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -383,9 +318,6 @@ pub struct ShatterBurst {
     )]
     pub clarity: f32,
 
-    /// How much each face reflects a studio's lights, per cent: a softbox
-    /// from Light angle, a strip overhead and a soft horizon, sliding across
-    /// the face as it turns.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -396,8 +328,6 @@ pub struct ShatterBurst {
     )]
     pub reflection: f32,
 
-    /// How far each face is cut into three planes meeting at a ridge, per
-    /// cent: each plane catches the light on its own, as cut glass does.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -408,9 +338,6 @@ pub struct ShatterBurst {
     )]
     pub facets: f32,
 
-    /// How hot the light on the glass runs, per cent: brighter goes from the
-    /// glass's colour through Edge colour to white, as glowing metal does,
-    /// rather than toward a pale tint of the glass.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -421,8 +348,6 @@ pub struct ShatterBurst {
     )]
     pub heat: f32,
 
-    /// Where in Disperse the shards start to fade out, per cent; they are
-    /// gone at 100.
     #[slider(
         label = "Fade from",
         min = 0.0,
@@ -434,16 +359,12 @@ pub struct ShatterBurst {
     )]
     pub fade_from: f32,
 
-    /// Per instance, so two bursts do not match.
     #[seed]
     pub seed: u32,
 
-    /// On, the shards fly over the layer's own picture. Off, they are all
-    /// there is.
     #[toggle(label = "Composite on original", default = true)]
     pub composite_on_original: bool,
 
-    /// The host-uniform Mix every effect ends with (docs/08 §1.5), per cent.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -455,15 +376,11 @@ pub struct ShatterBurst {
     pub mix: f32,
 }
 
-/// One frame of Shatter burst, as both render paths draw it. Distances are
-/// raster pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShatterBurstParams {
     pub centre: [f32; 2],
-    /// 0..2: Disperse as a fraction.
     pub disperse: f32,
     pub start_radius: f32,
-    /// 0..1 of Start radius.
     pub hollow: f32,
     pub size: f32,
     pub density: f32,
@@ -473,7 +390,6 @@ pub struct ShatterBurstParams {
     pub gap: f32,
     pub stretch: f32,
     pub jagged: f32,
-    /// Turns so far: Tumble times the layer time.
     pub turns: f32,
     pub depth: f32,
     pub colour: [f32; 3],
@@ -482,28 +398,18 @@ pub struct ShatterBurstParams {
     pub edge_width: f32,
     pub body: f32,
     pub shine: f32,
-    /// Toward the light, normalised.
     pub light: [f32; 3],
     pub refraction: f32,
-    /// 0..4: the sweeping band's strength, and its width in cells.
     pub highlight: f32,
     pub highlight_width: f32,
-    /// 0..4, and the line's distance in from the edge, raster pixels.
     pub bevel: f32,
     pub bevel_inset: f32,
-    /// 0..1.
     pub clarity: f32,
-    /// 0..4.
     pub reflection: f32,
-    /// 0..2: how far the facets tip from the face.
     pub facets: f32,
-    /// 0..1.
     pub heat: f32,
-    /// 0..1: how much turning speeds differ.
     pub variation: f32,
-    /// Radians; pi turns right over.
     pub tilt_range: f32,
-    /// Turns in the plane so far: Spin times the layer time.
     pub spin_turns: f32,
     pub fade_from: f32,
     pub seed: u32,
@@ -512,7 +418,6 @@ pub struct ShatterBurstParams {
 }
 
 impl ShatterBurstParams {
-    /// Nothing drawn: the picture goes through untouched, bit for bit.
     #[must_use]
     pub fn is_identity(&self) -> bool {
         self.mix == 0.0 || (self.density == 0.0 && self.composite)
@@ -520,11 +425,8 @@ impl ShatterBurstParams {
 }
 
 impl ShatterBurst {
-    /// Layer time, seconds. Never a panel row.
     pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
 
-    /// The numbers both kernels read, from the rows and the time in `p`.
-    /// Positions and sizes arrive already scaled to the raster.
     #[must_use]
     pub fn packed(self, p: Params<'_>) -> ShatterBurstParams {
         let t = p.float(Self::DERIVED_TIME, 0.0);
@@ -576,20 +478,17 @@ impl ShatterBurst {
 
 const TAU: f32 = std::f32::consts::TAU;
 
-/// PCG's output stage. The WGSL twin is the same.
 fn pcg(v: u32) -> u32 {
     let s = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
     let w = ((s >> ((s >> 28) + 4)) ^ s).wrapping_mul(277_803_737);
     (w >> 22) ^ w
 }
 
-/// 0..1 from grid cell `g` of layer `k`, the `n`th number of that cell.
 fn rnd(g: [i32; 2], k: u32, n: u32, seed: u32) -> f32 {
     let h = pcg(pcg(pcg(pcg(seed ^ k.wrapping_mul(0x9E37_79B9)) ^ g[0] as u32) ^ g[1] as u32) ^ n);
     (h >> 8) as f32 / 16_777_216.0
 }
 
-/// Grid cell `g`'s site, in cell units.
 fn site(g: [i32; 2], k: u32, seed: u32) -> [f32; 2] {
     [
         g[0] as f32 + 0.1 + 0.8 * rnd(g, k, 0, seed),
@@ -597,8 +496,6 @@ fn site(g: [i32; 2], k: u32, seed: u32) -> [f32; 2] {
     ]
 }
 
-/// How far `x` lies inside the cell of site `s` of grid cell `g`, cell units
-/// (below nought, outside), and the outward normal of the nearest edge.
 fn inside(x: [f32; 2], s: [f32; 2], g: [i32; 2], k: u32, seed: u32) -> (f32, [f32; 2]) {
     let mut e = 1e9f32;
     let mut out = [1.0f32, 0.0];
@@ -634,7 +531,6 @@ fn sgn(x: f32) -> f32 {
     }
 }
 
-/// What a layer draws over a pixel: premultiplied colour and coverage.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Hit {
     rgb: [f32; 3],
@@ -646,8 +542,6 @@ const NONE: Hit = Hit {
     a: 0.0,
 };
 
-/// Layer `k`'s shard over the pixel at `pos`, zoomed by `z`. `behind` reads
-/// the picture at a raster position.
 fn layer(
     pos: [f32; 2],
     k: u32,
@@ -678,8 +572,6 @@ fn layer(
             }
         }
     }
-    // Only the shards that start inside Start radius and out of Hollow,
-    // Density of them.
     let home = [(s[0] - off[0]) * size, (s[1] - off[1]) * size];
     let reach = (home[0] * home[0] + home[1] * home[1]).sqrt();
     if reach > p.start_radius
@@ -692,15 +584,12 @@ fn layer(
     let r1 = rnd(g, k, 3, p.seed);
     let r2 = rnd(g, k, 4, p.seed);
     let r3 = rnd(g, k, 9, p.seed);
-    // Spin turns the shard's axis in the picture; each shard's speeds are
-    // off the set ones by up to Tumble variation.
     let spun = r0 + p.spin_turns * (1.0 + p.variation * (2.0 * r3 - 1.0));
     let ax = TAU * (spun - spun.floor());
     let a = [ax.cos(), ax.sin()];
     let b = [-a[1], a[0]];
     let turn = r1 + p.turns * (1.0 + p.variation * (2.0 * r2 - 1.0));
     let full = TAU * (turn - turn.floor());
-    // Under Tilt range a shard rocks within the angle rather than turning over.
     let th = if p.tilt_range >= std::f32::consts::PI - 1e-4 {
         full
     } else {
@@ -708,13 +597,10 @@ fn layer(
     };
     let tilt = th.cos();
     let st = th.sin();
-    // Edge-on a plate is a line: squeezed along b by |cos|, and by Stretch
-    // more along one way than the other, for slivers.
     let stretch = 1.0 - p.stretch * r2;
     let sq = (tilt.abs() * stretch).max(0.04);
     let shrink = (1.0 - p.gap).max(0.05);
     let scale = shrink * sq.min(1.0);
-    // Jagged cuts each cell along a line of its own, for a broken edge.
     let cut_a = TAU * rnd(g, k, 7, p.seed);
     let cut_n = [cut_a.cos(), cut_a.sin()];
     let cut_at = (rnd(g, k, 8, p.seed) - 0.5) * 0.4 + (1.0 - p.jagged) * 2.0;
@@ -729,8 +615,6 @@ fn layer(
         let cut = cut_at - ((x[0] - s[0]) * cut_n[0] + (x[1] - s[1]) * cut_n[1]);
         let (e, n) = inside(x, s, g, k, p.seed);
         let (e, n) = if cut < e { (cut, cut_n) } else { (e, n) };
-        // The edge's normal on the picture: through the squeeze's inverse
-        // transpose.
         let na = dot(n, a) / stretch;
         let nb = dot(n, b) / sq;
         let ns = [a[0] * na + b[0] * nb, a[1] * na + b[1] * nb];
@@ -739,14 +623,12 @@ fn layer(
     };
     let d = [q[0] - s[0], q[1] - s[1]];
     let (face, edge_n) = test(d);
-    // The side: the face moved back along b by Depth as the plate tips.
     let back = sgn(tilt) * st * p.depth / (z * size);
     let (side, _) = test([d[0] + b[0] * back, d[1] + b[1] * back]);
     let px_per = z * size;
     if face <= 0.0 && side <= 0.0 {
         return NONE;
     }
-    // The face's normal tips toward b as the plate turns.
     let nn = [b[0] * st, b[1] * st, tilt.abs()];
     let nl = (nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]).sqrt();
     let n = [nn[0] / nl, nn[1] / nl, nn[2] / nl];
@@ -754,15 +636,12 @@ fn layer(
     let nd = n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
     let diffuse = nd.max(0.0);
     let mixr = rnd(g, k, 6, p.seed);
-    // Colour in the shade, Colour 2 in the light, each shard a little off.
     let warm = |v: f32| {
         let v = v.clamp(0.0, 1.0);
         [0, 1, 2].map(|c| p.colour[c] + (p.colour_2[c] - p.colour[c]) * v)
     };
     let tint = warm(mixr);
     if face > 0.0 {
-        // Facets: three planes meeting at a ridge point near the middle, in
-        // the shard's own frame, each tipped out along its middle line.
         let da = dot(d, a) / stretch;
         let db = dot(d, b) / sq;
         let rel = [
@@ -788,7 +667,6 @@ fn layer(
         let fnn = [n[0] + tip * fw[0], n[1] + tip * fw[1], n[2]];
         let fl = (fnn[0] * fnn[0] + fnn[1] * fnn[1] + fnn[2] * fnn[2]).sqrt();
         let n = [fnn[0] / fl, fnn[1] / fl, fnn[2] / fl];
-        // The ridges: the three lines out of the ridge point.
         let to_ray = |r: [f32; 2], c: f32| {
             if dot(rel, r) < 0.0 {
                 (rel[0] * rel[0] + rel[1] * rel[1]).sqrt()
@@ -797,8 +675,6 @@ fn layer(
             }
         };
         let ridge_d = to_ray(r0, c0).min(to_ray(r1, c1)).min(to_ray(r2, c2)) * scale * px_per;
-        // The light again, on the facet, and reflected about its normal
-        // against the eye (0, 0, 1).
         let nd = n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
         let diffuse = nd.max(0.0);
         let rz = 2.0 * nd * n[2] - l[2];
@@ -806,36 +682,28 @@ fn layer(
         let fresnel = (1.0 - n[2]).max(0.0);
         let rw = ridge_d / 0.9;
         let ridge = p.facets.min(1.0) * 0.6 * (-(rw * rw)).exp() * (0.3 + 0.7 * diffuse);
-        // A gradient across the face, darker away from the light.
         let toward = sgn(b[0] * l[0] + b[1] * l[1]);
         let across = (0.5 + dot(d, b) / (0.5 * sq).max(0.05) * 0.5 * toward).clamp(0.0, 1.0);
         let body = warm(across * (0.3 + 0.7 * diffuse) + 0.3 * (mixr - 0.5));
         let lit = 0.35 + 0.75 * diffuse;
         let under = behind(pos[0] + n[0] * p.refraction, pos[1] + n[1] * p.refraction);
-        // The rim is lit where the edge faces the light.
         let ll = (l[0] * l[0] + l[1] * l[1]).sqrt().max(1e-6);
         let facing = ((edge_n[0] * l[0] + edge_n[1] * l[1]) / ll).clamp(0.0, 1.0);
         let rim =
             (1.0 - smoothstep(0.0, p.edge_width.max(0.01), face * px_per)) * (0.2 + 0.8 * facing);
         let bright = 1.0 + p.shine * (0.5 + diffuse);
         let cover = smoothstep(0.0, 1.0, face * px_per);
-        // Bevel: a second line just inside the rim, brightest on the far side,
-        // where light that came in through the near edge leaves.
         let inset = face * px_per - p.bevel_inset;
         let bevel_w = 0.6 + 0.15 * p.bevel_inset;
         let bevel = p.bevel
             * (-(inset / bevel_w) * (inset / bevel_w)).exp()
             * (0.35 + 0.65 * (1.0 - facing))
             * (0.4 + 0.6 * diffuse);
-        // Highlight: a sharp band sweeping across the face as it turns.
         let u = dot(d, a) / stretch;
         let du = (u - 0.6 * st) / p.highlight_width;
         let sweep = p.highlight * (-(du * du)).exp();
-        // Clarity: the middle of the face clearer than its rim.
         let deep = (face * px_per / (4.0 * p.edge_width + 8.0)).clamp(0.0, 1.0);
         let body_a = p.body * (1.0 - p.clarity * deep);
-        // Reflection: the face bends a little, so the studio's lights slide
-        // across it with hard edges as it turns.
         let ca = dot(d, a) / stretch;
         let cb = dot(d, b) / sq;
         let bent = [
@@ -853,7 +721,6 @@ fn layer(
         let key = smoothstep(0.8, 0.86, rv[0] * l[0] + rv[1] * l[1] + rv[2] * l[2]);
         let top = 0.6 * smoothstep(0.55, 0.62, -rv[1]);
         let horizon = 0.12 * (1.0 - rv[1].abs());
-        // Glass reflects little face on and much at a glancing angle.
         let refl = p.reflection * (key + top + horizon) * (0.15 + 0.85 * fresnel * fresnel);
         let lights = rim
             .max(flash)
@@ -863,7 +730,6 @@ fn layer(
             .max(ridge.min(1.0));
         let alpha = (body_a + (1.0 - body_a) * lights) * cover;
         let col = [0, 1, 2].map(|c| {
-            // Heat lights the glass in Edge colour rather than in white.
             let shine_c = (0.5 * p.edge[c] + 0.6) * (1.0 - p.heat) + p.edge[c] * p.heat;
             let glass = body[c] * lit
                 + under[c] * 0.2
@@ -872,14 +738,11 @@ fn layer(
                 + shine_c * refl;
             glass + (p.edge[c] * bright - glass) * rim
         });
-        // And spills what red cannot hold into green, then green into blue:
-        // red, orange, yellow, white.
         let g2 = col[1] + p.heat * 0.5 * (col[0] - 1.0).max(0.0);
         let b2 = col[2] + p.heat * 0.5 * (g2 - 1.0).max(0.0);
         let rgb = [col[0] * alpha, g2 * alpha, b2 * alpha];
         Hit { rgb, a: alpha }
     } else {
-        // The side, a darker band of the same glass.
         let cover = smoothstep(0.0, 1.0, side * px_per);
         Hit {
             rgb: tint.map(|c| c * 0.35 * (0.4 + diffuse) * cover),
@@ -888,7 +751,6 @@ fn layer(
     }
 }
 
-/// The shards over one pixel, every layer far to near, premultiplied.
 #[must_use]
 pub fn shards_at(
     pos: [f32; 2],
@@ -911,7 +773,6 @@ pub fn shards_at(
     out
 }
 
-/// The CPU oracle.
 pub fn shatter_burst(rgba: &mut [f32], w: u32, h: u32, p: &ShatterBurstParams) {
     if p.is_identity() || w == 0 || h == 0 {
         return;
@@ -935,7 +796,6 @@ pub fn shatter_burst(rgba: &mut [f32], w: u32, h: u32, p: &ShatterBurstParams) {
     }
 }
 
-/// Shatter burst's behaviour.
 pub struct ShatterBurstDef;
 
 impl EffectDef for ShatterBurstDef {
@@ -1055,8 +915,6 @@ mod tests {
         let flat = render(s);
         s.facets = 150.0;
         assert_ne!(render(s), flat, "facets light the planes apart");
-        // Heat: the reflections are yellow, not a pale pink. Only they light
-        // the glass here.
         s.colour = [0.55, 0.03, 0.0, 1.0];
         s.colour_2 = [1.0, 0.45, 0.02, 1.0];
         s.edge_colour = [1.0, 0.8, 0.25, 1.0];

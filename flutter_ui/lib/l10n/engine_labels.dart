@@ -2474,7 +2474,6 @@ Map<String, String> get _built => {
       "Soft pastel satin": l10n.fxSoftPastelSatin,
       "Light leak": l10n.fxLightLeak,
       "Film burn": l10n.fxFilmBurn,
-      // Shatter burst.
       "Shatter burst": l10n.fxShatterBurst,
       "Hollow": l10n.fxHollow,
       "Highlight width": l10n.fxHighlightWidth,
