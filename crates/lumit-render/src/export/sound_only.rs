@@ -6,7 +6,7 @@ use std::sync::Arc;
 use lumit_core::model::Document;
 use uuid::Uuid;
 
-use super::frame::{carries_sound, cut, desk, Span};
+use super::frame::{carries_sound, desk, range_sound, Span};
 use super::{AudioFormat, ExportEvent, ExportFormat, ExportSpec};
 use crate::mix::jobs::AudioJob;
 
@@ -128,7 +128,9 @@ pub(super) fn write_stems(
         let Some(stem) = crate::mix::render::stem(&plan, i as u16) else {
             continue;
         };
-        let full = crate::mix::render::render(Arc::new(stem), spec.audio_rate, false, &mut |_| {});
+        let Some(audio) = range_sound(spec, &span, stem, false, cancel, &mut |_| {}) else {
+            break;
+        };
         let name = comp
             .layers
             .iter()
@@ -140,7 +142,7 @@ pub(super) fn write_stems(
             &path,
             format,
             spec,
-            &cut(spec, &span, &full),
+            &audio,
             cancel,
             &mut |_| {},
             &mut |_| {},

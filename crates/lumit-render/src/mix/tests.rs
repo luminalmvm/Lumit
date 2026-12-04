@@ -297,6 +297,17 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
         l0.abs() > r0.abs() && r1.abs() > l1.abs(),
         "the sweep starts on the left and ends on the right"
     );
+    let plan = Arc::new(plan);
+    let whole = super::render::render(Arc::clone(&plan), rate, true, &mut |_| {});
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let first = 12513;
+    let size = frames - first + 201;
+    let slice = super::render::render_range(plan, rate, true, first, size, &stop, &mut |_| {})
+        .expect("range mix");
+    assert_eq!(&slice[..(frames - first) * 2], &whole[first * 2..]);
+    assert!(slice[(frames - first) * 2..]
+        .iter()
+        .all(|sample| *sample == 0.0));
 }
 
 #[test]

@@ -18,7 +18,7 @@ use crate::mix::graph::{build_graph, GraphInfo};
 use crate::mix::jobs::AudioJob;
 use crate::mix::live::RackBakes;
 use crate::mix::mixdown::audio_samples_through;
-use crate::mix::render::{aim, render};
+use crate::mix::render::{aim, render_range};
 
 pub(super) struct Span {
     pub fps: f64,
@@ -87,23 +87,21 @@ pub(super) fn sound(
     }
     let rate = spec.audio_rate;
     let (mut plan, _) = desk(spec, doc, comp, jobs, cancel)?;
-    let full = match spec.loudness {
-        Some(target) => {
-            aim(
-                &mut plan,
-                rate,
-                target.lufs,
-                target.true_peak_db,
-                cancel,
-                &mut |f| on_progress(f * 0.5),
-            )?;
-            render(Arc::new(plan), rate, true, &mut |f| {
-                on_progress(0.5 + f * 0.5)
-            })
-        }
-        None => render(Arc::new(plan), rate, true, on_progress),
-    };
-    Some(cut(spec, span, &full))
+    if let Some(target) = spec.loudness {
+        aim(
+            &mut plan,
+            rate,
+            target.lufs,
+            target.true_peak_db,
+            cancel,
+            &mut |f| on_progress(f * 0.5),
+        )?;
+        range_sound(spec, span, plan, true, cancel, &mut |f| {
+            on_progress(0.5 + f * 0.5)
+        })
+    } else {
+        range_sound(spec, span, plan, true, cancel, on_progress)
+    }
 }
 
 pub(super) fn carries_sound(spec: &ExportSpec) -> bool {
@@ -138,24 +136,30 @@ pub(super) fn desk(
     .ok()
 }
 
-/// A whole mix cut to the export range and padded so sound and picture end
-/// together, folded to the spec's layout.
-pub(super) fn cut(spec: &ExportSpec, span: &Span, full: &[f32]) -> Vec<f32> {
+pub(super) fn range_sound(
+    spec: &ExportSpec,
+    span: &Span,
+    plan: MixPlan,
+    limit: bool,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f64),
+) -> Option<Vec<f32>> {
     let rate = spec.audio_rate;
-    // The cut starts where the range starts on the comp's own clock, and
-    // covers the output's duration — total frames at the *output* rate —
-    // so sound and picture end together whatever rate was chosen.
-    let start = audio_samples_through(span.first, span.fps, rate).min(full.len() / 2);
-    let expect = audio_samples_through(span.total, span.out_fps, rate);
-    let mut cut = full[start * 2..(start + expect).min(full.len() / 2) * 2].to_vec();
-    cut.resize(expect * 2, 0.0);
-    // The mix is stereo throughout — playback's own mix, so preview and
-    // export cannot disagree — and folds down once, at the very end,
-    // where nothing else reads it.
-    match spec.audio_layout {
-        AudioLayout::Stereo => cut,
-        AudioLayout::Mono => lumit_audio::mix::downmix_to_mono(&cut),
-    }
+    let first = audio_samples_through(span.first, span.fps, rate);
+    let frames = audio_samples_through(span.total, span.out_fps, rate);
+    let mix = render_range(
+        Arc::new(plan),
+        rate,
+        limit,
+        first,
+        frames,
+        cancel,
+        on_progress,
+    )?;
+    Some(match spec.audio_layout {
+        AudioLayout::Stereo => mix,
+        AudioLayout::Mono => lumit_audio::mix::downmix_to_mono(&mix),
+    })
 }
 
 /// The frame the file is delivered at, before any rule of the codec's.

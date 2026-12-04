@@ -99,6 +99,48 @@ pub fn render(
     out
 }
 
+pub(crate) fn render_range(
+    plan: Arc<MixPlan>,
+    rate: u32,
+    limit: bool,
+    first: usize,
+    frames: usize,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f64),
+) -> Option<Vec<f32>> {
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    let total = plan.total_frames;
+    let end = first.saturating_add(frames).min(total);
+    let mut out = vec![0.0; frames.checked_mul(2)?];
+    if first >= end || (plan.clips.is_empty() && plan.racks.is_empty()) {
+        on_progress(1.0);
+        return Some(out);
+    }
+    let mut run = Render::new(plan, rate, limit);
+    let mut scratch = vec![0.0; STEP_FRAMES.min(total) * 2];
+    for at in (0..end).step_by(STEP_FRAMES) {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let next = at.saturating_add(STEP_FRAMES).min(total);
+        if first <= at && next <= end {
+            run.fill(&mut out[(at - first) * 2..(next - first) * 2]);
+        } else {
+            run.fill(&mut scratch[..(next - at) * 2]);
+            let begin = first.max(at);
+            let stop = end.min(next);
+            if begin < stop {
+                out[(begin - first) * 2..(stop - first) * 2]
+                    .copy_from_slice(&scratch[(begin - at) * 2..(stop - at) * 2]);
+            }
+        }
+        on_progress(next.min(end) as f64 / end as f64);
+    }
+    Some(out)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Measured {
     /// Integrated loudness, in LUFS. Minus infinity for a silent mix.
