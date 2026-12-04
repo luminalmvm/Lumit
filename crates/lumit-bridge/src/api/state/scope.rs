@@ -56,6 +56,7 @@ pub(crate) fn op_scope(op: &lumit_core::ops::Op) -> (Option<Uuid>, Option<Uuid>,
         // reported rather than fall through silently.
         | Op::SetAntiAliasing { .. }
         | Op::SetColourDepth { .. }
+        | Op::SetColourMixing { .. }
         | Op::SetGraphRoom { .. }
         // Which OCIO config the project's colour names come from, and what one
         // footage item arrives as. Both rename frames — the config

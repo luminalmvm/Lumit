@@ -4002,6 +4002,11 @@ pub struct Document {
     /// match.
     #[serde(default)]
     pub colour_depth: ColourDepth,
+    #[serde(
+        default = "crate::oklab::rgb",
+        skip_serializing_if = "crate::oklab::is_rgb"
+    )]
+    pub colour_mixing: u32,
     /// How far past the frame a node graph box keeps its picture. A project
     /// property for `anti_aliasing`'s reason: it changes what a graph looks
     /// like, so it travels in the `.lum`. Absent from the file at the default.
@@ -4382,6 +4387,7 @@ impl Document {
             auto_pack: false,
             anti_aliasing: AntiAliasing::default(),
             colour_depth: ColourDepth::default(),
+            colour_mixing: crate::oklab::OKLAB,
             graph_room: GraphRoom::default(),
             cache_location: None,
             colour: ColourManagement::default(),
