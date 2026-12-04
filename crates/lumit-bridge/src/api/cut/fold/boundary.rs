@@ -1,0 +1,198 @@
+use super::*;
+use lumit_core::comp_graph::GraphNode;
+use lumit_core::model::{Document, EffectInstance, EffectValue};
+
+pub(super) fn linked_carrier(
+    edit: &Edit<'_>,
+    chosen: &HashSet<Uuid>,
+    layers: &HashSet<Uuid>,
+) -> Option<Uuid> {
+    let mut pictures = edit
+        .comp
+        .layers
+        .iter()
+        .filter(|l| !l.audio_only && layers.contains(&l.id));
+    let layer = pictures.next()?;
+    if pictures.next().is_some() {
+        return None;
+    }
+    let links: Vec<_> = layer
+        .parent
+        .into_iter()
+        .chain(layer.matte.iter().map(|m| m.layer))
+        .collect();
+    if links.is_empty() || links.iter().any(|id| layers.contains(id)) {
+        return None;
+    }
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    if !clips.iter().all(|c| chosen.contains(&c.id)) {
+        return None;
+    }
+    let mut neutral = layer.clone();
+    neutral.parent = None;
+    neutral.matte = None;
+    plain_row(&neutral, &edit.comp).then_some(layer.id)
+}
+
+pub(super) fn issue(
+    edit: &Edit<'_>,
+    doc: &Document,
+    clips: &HashSet<Uuid>,
+    layers: &HashSet<Uuid>,
+    from: Rational,
+    to: Rational,
+    carry_routes: bool,
+    carrier: Option<Uuid>,
+) -> Option<BridgeFoldIssue> {
+    let comp = &edit.comp;
+    let partial: HashSet<_> = edit
+        .rows
+        .iter()
+        .filter(|row| layers.contains(&row.id) && row.clips.iter().any(|c| !clips.contains(&c.id)))
+        .map(|row| row.id)
+        .collect();
+    if comp
+        .groups
+        .iter()
+        .any(|g| !g.effects.is_empty() && g.members.iter().any(|id| layers.contains(id)))
+    {
+        return Some(BridgeFoldIssue::Group);
+    }
+    let picture: Vec<_> = comp
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| layers.contains(&l.id) && !l.audio_only)
+        .map(|(i, _)| i)
+        .collect();
+    if let (Some(first), Some(last)) = (picture.first(), picture.last()) {
+        for layer in &comp.layers[*first..=*last] {
+            if layer.audio_only || !layer.switches.visible {
+                continue;
+            }
+            let overlaps = edit.rows.iter().find(|r| r.id == layer.id).map_or_else(
+                || layer.in_point.0 < to && layer.out_point.0 > from,
+                |r| {
+                    r.clips
+                        .iter()
+                        .any(|c| !clips.contains(&c.id) && covers(c, from, to))
+                },
+            );
+            if overlaps {
+                return Some(BridgeFoldIssue::LayerOrder);
+            }
+        }
+    }
+    for layer in &comp.layers {
+        let moving = layers.contains(&layer.id);
+        let split = partial.contains(&layer.id);
+        if layer
+            .duck
+            .as_ref()
+            .is_some_and(|duck| moving || layers.contains(&duck.behind))
+            || moving && !carry_routes && !layer.audio_routes.is_master()
+        {
+            return Some(BridgeFoldIssue::SoundRouting);
+        }
+        if moving
+            && (layer.is_adjustment()
+                || layer.blend != lumit_core::model::BlendMode::Normal
+                || layer.switches.three_d)
+        {
+            return Some(BridgeFoldIssue::LayerOrder);
+        }
+        if layer
+            .parent
+            .into_iter()
+            .chain(layer.matte.iter().map(|m| m.layer))
+            .any(|id| {
+                let carried = moving && carrier == Some(layer.id) && !layers.contains(&id)
+                    || !moving && carrier == Some(id);
+                !carried
+                    && (moving != layers.contains(&id)
+                        || moving && (split || partial.contains(&id)))
+            })
+        {
+            return Some(BridgeFoldIssue::LayerLink);
+        }
+        let external = |effect: &EffectInstance, inside, shared| {
+            let mut seen = HashSet::new();
+            crosses(
+                doc, effect, inside, shared, false, layers, &partial, clips, &mut seen,
+            )
+        };
+        if layer
+            .effects
+            .iter()
+            .chain(&layer.styles)
+            .chain(&layer.graph.nodes)
+            .any(|e| external(e, moving, split))
+        {
+            return Some(BridgeFoldIssue::LayerLink);
+        }
+        if let LayerKind::Sequence { clips: row } = &layer.kind {
+            for c in row {
+                if c.effects
+                    .iter()
+                    .chain(&c.inputs)
+                    .any(|e| external(e, clips.contains(&c.id), false))
+                {
+                    return Some(BridgeFoldIssue::LayerLink);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn crosses(
+    doc: &Document,
+    effect: &EffectInstance,
+    inside: bool,
+    shared: bool,
+    graph: bool,
+    layers: &HashSet<Uuid>,
+    partial: &HashSet<Uuid>,
+    clips: &HashSet<Uuid>,
+    seen: &mut HashSet<Uuid>,
+) -> bool {
+    if inside
+        && effect.effect.match_name == "audio_level"
+        && effect.effect.version >= 2
+        && effect.param("source").is_none_or(|v| {
+            matches!(
+                v,
+                EffectValue::Choice(lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP)
+            )
+        })
+    {
+        return true;
+    }
+    if effect.params.iter().any(|p| match &p.value {
+        EffectValue::Layer(Some(id)) => {
+            inside != layers.contains(id) || inside && (graph || shared || partial.contains(id))
+        }
+        EffectValue::Clip(Some(id)) => inside != clips.contains(id) || inside && (graph || shared),
+        _ => false,
+    }) {
+        return true;
+    }
+    let Some(id) = lumit_core::fx::effects::node_graph::comp_of(effect) else {
+        return false;
+    };
+    if !seen.insert(id) {
+        return false;
+    }
+    doc.comp(id)
+        .and_then(|c| c.graph.as_ref())
+        .is_some_and(|g| {
+            g.nodes.iter().any(|node| match node {
+                GraphNode::Fx(e) => {
+                    crosses(doc, e, inside, shared, true, layers, partial, clips, seen)
+                }
+                _ => false,
+            })
+        })
+}

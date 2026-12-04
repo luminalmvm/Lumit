@@ -17,6 +17,7 @@ import 'api/colour_expression.dart';
 import 'api/comp_graph.dart';
 import 'api/composition.dart';
 import 'api/cut.dart';
+import 'api/cut/fold.dart';
 import 'api/cut/multicam.dart';
 import 'api/cut/place/graphics.dart';
 import 'api/cut/transcript.dart';
@@ -401,6 +402,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeFlowParams dco_decode_box_autoadd_bridge_flow_params(dynamic raw);
+
+  @protected
+  BridgeFoldIssue dco_decode_box_autoadd_bridge_fold_issue(dynamic raw);
 
   @protected
   BridgeFootageFacts dco_decode_box_autoadd_bridge_footage_facts(dynamic raw);
@@ -1001,6 +1005,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCompWiring dco_decode_bridge_comp_wiring(dynamic raw);
 
   @protected
+  BridgeCompositionEdit dco_decode_bridge_composition_edit(dynamic raw);
+
+  @protected
   BridgeComputer dco_decode_bridge_computer(dynamic raw);
 
   @protected
@@ -1197,6 +1204,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeFlowParams dco_decode_bridge_flow_params(dynamic raw);
+
+  @protected
+  BridgeFoldIssue dco_decode_bridge_fold_issue(dynamic raw);
 
   @protected
   BridgeFontAxis dco_decode_bridge_font_axis(dynamic raw);
@@ -2984,6 +2994,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeFoldIssue? dco_decode_opt_box_autoadd_bridge_fold_issue(dynamic raw);
+
+  @protected
   BridgeGraphPoint? dco_decode_opt_box_autoadd_bridge_graph_point(dynamic raw);
 
   @protected
@@ -3612,6 +3625,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeFlowParams sse_decode_box_autoadd_bridge_flow_params(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeFoldIssue sse_decode_box_autoadd_bridge_fold_issue(
       SseDeserializer deserializer);
 
   @protected
@@ -4325,6 +4342,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCompWiring sse_decode_bridge_comp_wiring(SseDeserializer deserializer);
 
   @protected
+  BridgeCompositionEdit sse_decode_bridge_composition_edit(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeComputer sse_decode_bridge_computer(SseDeserializer deserializer);
 
   @protected
@@ -4556,6 +4577,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeFlowParams sse_decode_bridge_flow_params(SseDeserializer deserializer);
+
+  @protected
+  BridgeFoldIssue sse_decode_bridge_fold_issue(SseDeserializer deserializer);
 
   @protected
   BridgeFontAxis sse_decode_bridge_font_axis(SseDeserializer deserializer);
@@ -6676,6 +6700,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeFoldIssue? sse_decode_opt_box_autoadd_bridge_fold_issue(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeGraphPoint? sse_decode_opt_box_autoadd_bridge_graph_point(
       SseDeserializer deserializer);
 
@@ -7348,6 +7376,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_flow_params(
       BridgeFlowParams self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_fold_issue(
+      BridgeFoldIssue self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_footage_facts(
@@ -8104,6 +8136,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeCompWiring self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_composition_edit(
+      BridgeCompositionEdit self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_computer(
       BridgeComputer self, SseSerializer serializer);
 
@@ -8354,6 +8390,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_flow_params(
       BridgeFlowParams self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_fold_issue(
+      BridgeFoldIssue self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_font_axis(
@@ -10623,6 +10663,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_expression_row(
       BridgeExpressionRow? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_fold_issue(
+      BridgeFoldIssue? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_graph_point(

@@ -2,7 +2,32 @@
 //! plays.
 
 use super::*;
-use lumit_core::model::{Document, Switches};
+use lumit_core::model::Switches;
+use std::collections::HashSet;
+
+pub(super) mod boundary;
+mod routing;
+mod transfer;
+
+#[frb(non_opaque)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BridgeFoldIssue {
+    LayerLink,
+    SoundRouting,
+    LayerOrder,
+    Group,
+    SharedSource,
+    OccurrenceTiming,
+    PlacementEffects,
+}
+
+#[frb(non_opaque)]
+pub struct BridgeCompositionEdit {
+    pub composition: Option<CompositionReference>,
+    pub result: BridgeCutResult,
+    pub issue: Option<BridgeFoldIssue>,
+    pub frame: Option<i64>,
+}
 
 /// A clip that plays the whole of composition `id`, `length` long, at `at`.
 #[frb(ignore)]
@@ -13,7 +38,7 @@ fn playing(id: Uuid, length: Rational, at: Rational) -> Clip {
 /// Whether a composition-sized picture placed on this row lands exactly as it
 /// does in the composition, with nothing on the row to act on it a second time.
 #[frb(ignore)]
-fn plain_row(layer: &Layer, comp: &Composition) -> bool {
+pub(super) fn plain_row(layer: &Layer, comp: &Composition) -> bool {
     let placed = crate::edits::centred_transform(
         f64::from(comp.width),
         f64::from(comp.height),
@@ -22,6 +47,19 @@ fn plain_row(layer: &Layer, comp: &Composition) -> bool {
     );
     layer.transform == placed
         && layer.effects.is_empty()
+        && layer.styles.is_empty()
+        && layer.volume_db == lumit_core::anim::Property::zero()
+        && layer.pan == lumit_core::anim::Property::zero()
+        && layer.audio_gain_db == 0.0
+        && layer.audio_routes.is_master()
+        && layer.duck.is_none()
+        && layer.retime.is_none()
+        && layer.graph.is_empty()
+        && layer.paint.is_empty()
+        && layer.puppet.is_none()
+        && layer.switches.visible
+        && layer.switches.audible
+        && !layer.is_adjustment()
         && layer.masks.is_empty()
         && layer.matte.is_none()
         && layer.parent.is_none()
@@ -35,7 +73,7 @@ impl Edit<'_> {
     /// effects, masks and keys still act on the clips as they did, its clips
     /// the chosen ones and its zero moved so they fall from the composition's
     /// start.
-    fn folded_rows(&self, chosen: &[Uuid], from: Rational, doc: &Document) -> Cut<Vec<Layer>> {
+    fn folded_rows(&self, chosen: &HashSet<Uuid>, from: Rational) -> Cut<Vec<Layer>> {
         let mut inner = Vec::new();
         for row in &self.rows {
             let clips: Vec<Clip> = row
@@ -56,14 +94,6 @@ impl Edit<'_> {
             };
             let zero = row.offset.checked_sub(from)?;
             let mut copy = layer.clone();
-            copy.id = Uuid::now_v7();
-            for effect in &mut copy.effects {
-                effect.id = Uuid::now_v7();
-            }
-            lumit_core::grade::versions::respawn(&mut copy.grade_versions);
-            lumit_render::passes::follow_copy(doc, layer, &mut copy);
-            copy.parent = None;
-            copy.matte = None;
             copy.start_offset = CompTime(zero);
             copy.in_point = CompTime(zero.checked_add(start)?);
             copy.out_point = CompTime(zero.checked_add(end)?);
@@ -89,8 +119,15 @@ impl Edit<'_> {
         linked: bool,
         name: String,
         made: &mut Option<Uuid>,
+        issue: &mut Option<BridgeFoldIssue>,
     ) -> Cut {
-        let chosen = self.chosen(clips, linked)?;
+        let chosen: HashSet<_> = self.chosen(clips, linked)?.into_iter().collect();
+        let moving: HashSet<_> = self
+            .rows
+            .iter()
+            .filter(|row| row.clips.iter().any(|c| chosen.contains(&c.id)))
+            .map(|row| row.id)
+            .collect();
         let all = self.rows.iter().flat_map(|row| &row.clips);
         let picked: Vec<&Clip> = all.filter(|c| chosen.contains(&c.id)).collect();
         let (Some(from), Some(to)) = (
@@ -100,11 +137,32 @@ impl Edit<'_> {
             return Err(BridgeCutResult::Nothing.into());
         };
         let length = self.time(self.frame_up(to.checked_sub(from)?)?)?;
-        let (id, ops) = {
+        let carrier = boundary::linked_carrier(&self, &chosen, &moving);
+        let (id, ops, routes) = {
             let proj = self.of.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
             let doc = state.store.snapshot();
-            let inner = self.folded_rows(&chosen, from, &doc)?;
+            let routes = match routing::shared(&self, &doc, &chosen) {
+                Ok(routes) => routes,
+                Err(why) => {
+                    *issue = Some(why);
+                    return Err(BridgeCutResult::Nothing.into());
+                }
+            };
+            if let Some(why) =
+                boundary::issue(&self, &doc, &chosen, &moving, from, to, true, carrier)
+            {
+                *issue = Some(why);
+                return Err(BridgeCutResult::Nothing.into());
+            }
+            let mut inner = self.folded_rows(&chosen, from)?;
+            for layer in &mut inner {
+                layer.audio_routes = Default::default();
+                if Some(layer.id) == carrier {
+                    layer.parent = None;
+                    layer.matte = None;
+                }
+            }
             let rate = self.comp.frame_rate;
             let settings = BridgeCompSettings {
                 width: self.comp.width,
@@ -122,10 +180,17 @@ impl Edit<'_> {
                 if let Op::AddItem { item, .. } = op {
                     if let ProjectItem::Composition(made) = item.as_mut() {
                         made.layers.clone_from(&inner);
+                        made.background = lumit_core::model::LinearColour([0.0; 4]);
+                        made.motion_blur = self.comp.motion_blur;
+                        lumit_render::passes::fresh_ids_keeping_parts(
+                            &doc,
+                            std::slice::from_mut(made),
+                        )
+                        .ok_or(BridgeError::InvalidComp)?;
                     }
                 }
             }
-            (id, ops)
+            (id, ops, routes)
         };
         self.first = ops;
         // The row it goes on: the first with a chosen picture, or sound when
@@ -148,17 +213,33 @@ impl Edit<'_> {
                 .iter()
                 .find(|l| l.id == row.id)
                 .is_some_and(|l| plain_row(l, &self.comp));
-            open && plain
+            open && (plain && routes.is_master() || Some(row.id) == carrier)
         });
         let r = match target {
             Some(r) => r,
             None => {
                 let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
                 let row = self.add_row(None, sound_only, w, h);
-                self.rows[row].at = first.unwrap_or(0).min(self.comp.layers.len());
+                self.rows[row].at = first
+                    .and_then(|r| {
+                        self.comp
+                            .layers
+                            .iter()
+                            .position(|l| l.id == self.rows[r].id)
+                    })
+                    .unwrap_or(0);
                 row
             }
         };
+        if let Some(layer) = self.rows[r].fresh.as_mut() {
+            layer.audio_routes = routes;
+        } else if !routes.is_master() {
+            self.first.push(Op::SetLayerRoutes {
+                comp: self.comp.id,
+                layer: self.rows[r].id,
+                routes,
+            });
+        }
         self.hear(r);
         self.rows[r].clips.push(playing(id, length, from));
         // What is left of the rows the clips came off.
@@ -172,7 +253,7 @@ impl Edit<'_> {
             .rows
             .iter()
             .filter(|row| row.clips.is_empty() && row.fresh.is_none() && !leaning(row.id))
-            .filter(|row| first.is_some_and(|f| self.rows[f].id == row.id) || row.audio_only)
+            .filter(|row| moving.contains(&row.id))
             .map(|row| row.id)
             .collect();
         self.gone.extend(empty);
@@ -269,7 +350,33 @@ pub(crate) fn fold_clips(
     linked: bool,
     name: String,
 ) -> Result<Option<Uuid>, BridgeError> {
-    let mut made = None;
-    let result = cut(of, |edit| edit.fold(clips, linked, name, &mut made))?;
-    Ok(made.filter(|_| result == BridgeCutResult::Done))
+    Ok(of
+        .cut_fold_selection(clips.to_vec(), linked, name)?
+        .composition
+        .map(|c| c.id()))
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn cut_fold_selection(
+        &self,
+        clips: Vec<Uuid>,
+        linked: bool,
+        name: String,
+    ) -> Result<BridgeCompositionEdit, BridgeError> {
+        let mut made = None;
+        let mut issue = None;
+        let result = cut(self, |edit| {
+            edit.fold(&clips, linked, name, &mut made, &mut issue)
+        })?;
+        let composition = made
+            .filter(|_| result == BridgeCutResult::Done)
+            .map(|id| CompositionReference::new(self.project_id(), id));
+        Ok(BridgeCompositionEdit {
+            composition,
+            frame: None,
+            result,
+            issue,
+        })
+    }
 }

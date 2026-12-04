@@ -39,6 +39,54 @@ fn folded_clips_keep_their_places_and_come_back_whole() {
     assert_eq!(row_frames(&top), before);
 }
 
+#[test]
+fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
+    use crate::api::cut::fold::BridgeFoldIssue;
+    use crate::api::effect::BridgeScalar;
+    use crate::api::routes::BridgeSend;
+    let (project, comp, row, _) = cut_row(3);
+    let clips = row_clips(&row);
+    let bus = comp.add_bus_layer(None).expect("bus");
+    let send = |pre| BridgeSend {
+        bus: bus.id(),
+        level: BridgeScalar::Static(-6.0),
+        pre,
+        muted: false,
+    };
+    row.set_audio_routes(None, vec![send(false)])
+        .expect("route");
+    let chosen = vec![clips[1].id, clips[2].id];
+    let child = comp
+        .cut_fold_selection(chosen.clone(), false, "Montage".into())
+        .expect("answer")
+        .composition
+        .expect("montage");
+    let rows = comp.get_layers().expect("outer layers");
+    let wrapper = rows
+        .iter()
+        .find(|r| r.id() != row.id() && r.id() != bus.id())
+        .expect("placement");
+    assert_eq!(
+        wrapper.item().expect("wrapper").audio_routes,
+        row.item().expect("original row").audio_routes
+    );
+    assert!(child.get_layers().expect("inner")[0]
+        .item()
+        .expect("row")
+        .audio_routes
+        .is_master());
+    assert_eq!(row_clips(&row), vec![clips[0].clone()]);
+    project.undo().expect("undo");
+    assert_eq!(row_clips(&row), clips);
+    row.set_audio_routes(None, vec![send(true)])
+        .expect("pre-fader");
+    let result = comp
+        .cut_fold_selection(chosen, false, "Montage".into())
+        .expect("answer");
+    assert_eq!(result.issue, Some(BridgeFoldIssue::SoundRouting));
+    assert_eq!(row_clips(&row), clips);
+}
+
 /// A freeze cuts the clip at the playhead, holds that frame between the halves,
 /// and moves what follows later by the hold, with no source lost either side.
 #[test]
@@ -264,3 +312,242 @@ fn graphic_placements_keep_words_timing_and_effects_through_independence_and_und
     assert_eq!(words(next.clip).as_deref(), Some("Second"));
 }
 
+#[test]
+fn folding_keeps_internal_mattes_and_parents_and_refuses_to_sever_external_ones() {
+    use crate::api::cut::{fold::BridgeFoldIssue, place::graphics::BridgeGraphic};
+    use crate::api::layer::BridgeMatte;
+    let project = LumitBridgeState::new_project(None).expect("project");
+    let edit = project
+        .new_composition("Edit".into(), None)
+        .expect("timeline");
+    let lower = edit
+        .cut_insert_graphic(
+            BridgeGraphic::Rectangle,
+            "Box".into(),
+            None,
+            12,
+            Some(40),
+            None,
+        )
+        .expect("box");
+    let upper = edit
+        .cut_insert_graphic(
+            BridgeGraphic::Title,
+            "Words".into(),
+            Some(lower.layer.id()),
+            12,
+            Some(40),
+            None,
+        )
+        .expect("title");
+    let empty = edit.add_sequence_layer(None).expect("empty layer");
+    upper
+        .layer
+        .set_parent(Some(lower.layer.id()), 12)
+        .expect("parent");
+    upper
+        .layer
+        .set_matte(Some(BridgeMatte {
+            layer: lower.layer.id(),
+            luma: false,
+            inverted: true,
+        }))
+        .expect("matte");
+    let before = row_clips(&upper.layer);
+    let external = edit
+        .cut_fold_selection(vec![upper.clip], false, "Caption".into())
+        .expect("answer")
+        .composition
+        .expect("nested with parent links");
+    assert_eq!(
+        upper.layer.get_parent().expect("live parent"),
+        Some(lower.layer.id())
+    );
+    assert_eq!(
+        upper
+            .layer
+            .get_matte()
+            .expect("live matte")
+            .expect("present")
+            .layer,
+        lower.layer.id()
+    );
+    let inner = external.get_layers().expect("inner")[0].clone();
+    assert_eq!(inner.get_parent().expect("applied in parent"), None);
+    assert_eq!(inner.get_matte().expect("applied in parent"), None);
+    project.undo().expect("undo");
+    let copied = edit
+        .cut_duplicate(
+            vec![upper.clip],
+            upper.clip,
+            50,
+            None,
+            false,
+            BridgeCutMove {
+                overlap: false,
+                ripple: false,
+                nudge_ticks: 0,
+                transition: None,
+            },
+        )
+        .expect("duplicate");
+    assert_eq!(copied, BridgeCutResult::Done);
+    let refused = edit
+        .cut_fold_selection(vec![upper.clip], false, "Partial".into())
+        .expect("answer");
+    assert_eq!(refused.issue, Some(BridgeFoldIssue::LayerLink));
+    assert!(refused.composition.is_none());
+    project.undo().expect("remove later title");
+    assert_eq!(row_clips(&upper.layer), before);
+    let made = edit
+        .cut_fold_selection(vec![upper.clip, lower.clip], false, "Card".into())
+        .expect("answer")
+        .composition
+        .expect("nested");
+    let rows = made.get_layers().expect("inner layers");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].get_parent().expect("parent"), Some(rows[1].id()));
+    assert_eq!(
+        rows[0].get_matte().expect("matte").expect("present").layer,
+        rows[1].id()
+    );
+    assert!(edit.get_layers().expect("outer layers").contains(&empty));
+    project.undo().expect("undo");
+    assert_eq!(row_clips(&upper.layer), before);
+    assert_eq!(
+        upper.layer.get_parent().expect("original parent"),
+        Some(lower.layer.id())
+    );
+}
+
+#[test]
+fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo() {
+    use crate::api::cut::{fold::BridgeFoldIssue, place::graphics::BridgeGraphic};
+    let project = LumitBridgeState::new_project(None).expect("project");
+    let shot = project.new_composition("Shot".into(), None).expect("shot");
+    let background = shot
+        .cut_insert_graphic(
+            BridgeGraphic::Rectangle,
+            "Box".into(),
+            None,
+            0,
+            Some(100),
+            None,
+        )
+        .expect("rectangle");
+    background
+        .layer
+        .set_copy_value(
+            "fill".into(),
+            crate::api::template::BridgeControlValue::Colour(vec![0.1, 0.02, 0.6, 1.0]),
+            Some(background.clip),
+        )
+        .expect("fill");
+    let edit = shot
+        .cut_timeline_from_source("Edit".into())
+        .expect("timeline");
+    let row = edit.get_layers().expect("layers").remove(0);
+    let occurrence = row_clips(&row)[0].id;
+    let offset = edit.time_of_frame(12).expect("offset");
+    let end = edit.time_of_frame(400).expect("end");
+    row.set_span(crate::api::layer::BridgeSpan {
+        in_point: offset,
+        start_offset: offset,
+        out_point: end,
+    })
+    .expect("offset placement");
+    let title = edit
+        .cut_insert_graphic(
+            BridgeGraphic::Title,
+            "Words".into(),
+            None,
+            30,
+            Some(60),
+            None,
+        )
+        .expect("overlay");
+    title
+        .layer
+        .set_clip_fade(
+            title.clip,
+            Some(crate::api::layer::BridgeClipFade {
+                seconds: 0.25,
+                shape: crate::api::layer::BridgeClipFadeShape::Linear,
+            }),
+            None,
+        )
+        .expect("fade");
+    let mut renderer = lumit_render::headless::HeadlessRenderer::new().ok();
+    let mut pixels = || {
+        renderer.as_mut().map(|r| {
+            r.render_rgba(&edit.document().expect("document"), edit.id(), 32, 0.25)
+                .expect("programme frame")
+                .0
+        })
+    };
+    let before = pixels();
+    let clips = row_clips(&title.layer);
+    let opened = edit
+        .cut_move_across_composition(occurrence, vec![title.clip], true, true, 44)
+        .expect("move in");
+    assert_eq!(opened.issue, None);
+    assert_eq!(opened.frame, Some(32));
+    assert!(
+        pixels() == before,
+        "the programme frame changed on entering the shot"
+    );
+    assert_eq!(opened.composition.as_ref(), Some(&shot));
+    let inside = shot.get_layers().expect("layers").remove(0);
+    assert_eq!(inside.id(), title.layer.id());
+    assert_eq!(row_clips(&inside), clips);
+    assert_eq!(row_frames(&inside), [(18, 48)]);
+    assert_eq!(
+        inside
+            .get_copy(Some(title.clip))
+            .expect("values")
+            .expect("copy")
+            .title
+            .as_deref(),
+        Some("Words")
+    );
+    let folder = tempfile::tempdir().expect("project folder");
+    let path = folder.path().join("programme.lum");
+    let saved = project
+        .save(path.to_string_lossy().into_owned())
+        .expect("save nested edit");
+    let (reopened, _) = lumit_project::open(std::path::Path::new(&saved)).expect("reopen edit");
+    let saved_shot = reopened.comp(shot.id()).expect("original composition id");
+    let saved_row = saved_shot
+        .layers
+        .iter()
+        .find(|l| l.id == inside.id())
+        .expect("original layer id");
+    assert_eq!(saved_row.kind, inside.item().expect("row").kind);
+    assert_eq!(
+        saved_row.start_offset,
+        inside.item().expect("row").start_offset
+    );
+    let lifted = edit
+        .cut_move_across_composition(occurrence, vec![title.clip], false, true, 32)
+        .expect("move out");
+    assert_eq!(lifted.issue, None);
+    assert_eq!(lifted.frame, Some(44));
+    assert!(
+        pixels() == before,
+        "the programme frame changed on returning to the parent"
+    );
+    assert_eq!(row_frames(&title.layer), [(30, 60)]);
+    assert_eq!(row_clips(&title.layer), clips);
+    project.undo().expect("undo lift");
+    assert_eq!(row_frames(&inside), [(18, 48)]);
+    project.undo().expect("undo move");
+    assert_eq!(row_frames(&title.layer), [(30, 60)]);
+    let _other = shot
+        .cut_timeline_from_source("Another edit".into())
+        .expect("second use");
+    let refused = edit
+        .cut_move_across_composition(occurrence, vec![title.clip], true, false, 44)
+        .expect("refused");
+    assert_eq!(refused.issue, Some(BridgeFoldIssue::SharedSource));
+    assert_eq!(row_clips(&title.layer), clips);
+}

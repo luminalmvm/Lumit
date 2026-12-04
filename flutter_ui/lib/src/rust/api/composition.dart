@@ -11,6 +11,7 @@ import 'beats.dart';
 import 'captions.dart';
 import 'comp_graph.dart';
 import 'cut.dart';
+import 'cut/fold.dart';
 import 'cut/multicam.dart';
 import 'cut/place/graphics.dart';
 import 'cut/transcript.dart';
@@ -1274,6 +1275,14 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutFlatten(
           that: this, clips: clips, linked: linked);
 
+  BridgeCompositionEdit cutFoldSelection(
+          {required List<UuidValue> clips,
+          required bool linked,
+          required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutFoldSelection(
+              that: this, clips: clips, linked: linked, name: name);
+
   /// **Freeze frame** on a clip: hold the frame it shows at `at_frame` for
   /// `hold_frames`, as a clip of its own between its two halves, with what
   /// follows moved later on every unlocked Sequence layer. With `linked` the
@@ -1379,6 +1388,21 @@ class CompositionReference {
           target: target,
           linked: linked,
           how: how);
+
+  BridgeCompositionEdit cutMoveAcrossComposition(
+          {required UuidValue occurrence,
+          required List<UuidValue> clips,
+          required bool into,
+          required bool linked,
+          required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutMoveAcrossComposition(
+              that: this,
+              occurrence: occurrence,
+              clips: clips,
+              into: into,
+              linked: linked,
+              frame: frame);
 
   int cutNestedFrame(
           {required UuidValue layer,
