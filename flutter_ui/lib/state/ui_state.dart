@@ -4131,6 +4131,18 @@ class LumitUiState extends ChangeNotifier {
   /// which a dock tree cannot say. So choosing Cut puts one there, and choosing
   /// any other workspace, one of the user's own included, takes it away.
   void _onPresetApplied() {
+    if (workspace.activePreset == WorkspacePreset.nodes && clipGraph.value == null) {
+      final pick = cutClip.value;
+      if (pick != null && timelineClipIds.value.length == 1) {
+        final row = model.byId(pick.layer.internallayerId);
+        final clip = row?.info.clips.where((c) => c.id == pick.clip).firstOrNull;
+        final graphs = clip?.effects.map((e) => e.nodeGraphComp).nonNulls.toSet();
+        if (graphs != null && graphs.length == 1) {
+          final graph = _app.comps().where((c) => c.$1.internalid == graphs.single).firstOrNull;
+          if (graph != null) _focusClipGraph(pick.layer, graph.$1);
+        }
+      }
+    }
     if (workspace.activePreset == WorkspacePreset.cut) {
       showSourceView();
       return;
@@ -4362,13 +4374,17 @@ class LumitUiState extends ChangeNotifier {
 
   void editClipGraph(LayerReference layer, UuidValue clip, CompositionReference graph) {
     selectTimelineClip(layer, clip);
+    _focusClipGraph(layer, graph);
+    workspace.applyWorkspacePreset(WorkspacePreset.nodes);
+  }
+
+  void _focusClipGraph(LayerReference layer, CompositionReference graph) {
     compGraphNode.value = null;
     _nodeOffset = model.byId(layer.internallayerId)?.info.span.startOffset;
     _hostRate = model.fpsExact;
     final settings = graph.getSettings();
     _nodeRate = (settings.fpsNum, settings.fpsDen);
     clipGraph.value = graph;
-    workspace.applyWorkspacePreset(WorkspacePreset.nodes);
   }
 
   final focusedTimelineLayers = ValueNotifier<Set<UuidValue>>(const {});

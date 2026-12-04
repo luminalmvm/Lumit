@@ -356,35 +356,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// click on a heading wait out the recogniser.
   final Map<UuidValue, DoubleTap> _headingTaps = {};
 
-  /// Front the composition a **Node graph** effect applies
-  /// (docs/impl/node-graph-comp.md §4.4), which is its Open graph row.
-  ///
-  /// The bound comp is asked for here rather than held on the card: pressing
-  /// the row is a gesture, and the read model does not carry the binding.
-  /// Nothing happens when the comp has been deleted from under the effect,
-  /// which renders its input unchanged and has nothing to open, and nothing
-  /// when the layer itself has gone: this panel keeps the last one it drew.
-  void _openGraphOn(LayerReference layer, UuidValue effect) {
+  void _openGraphOn(LayerReference layer, BridgeEffectInstanceInfo effect,
+      {UuidValue? clip}) {
     final ui = context.read<LumitUiState>();
-    final project = Provider.of<LumitState>(context, listen: false).project;
-    try {
-      final pick = ui.cutClip.value;
-      final effects = pick != null && pick.layer == layer
-          ? layer.getClipEffects(clip: pick.clip, onCompClock: false)
-          : layer.getEffects();
-      for (final instance in effects) {
-        if (instance.id() != effect) continue;
-        final graph = graphCompById(project, instance.nodeGraphCompId());
-        if (graph != null) {
-          if (pick != null && pick.layer == layer) {
-            ui.editClipGraph(layer, pick.clip, graph);
-          } else {
-            ui.setSelectedComp(graph);
-          }
-        }
-        return;
-      }
-    } catch (_) {
+    final graph = graphCompById(context.read<LumitState>().project, effect.nodeGraphComp);
+    if (graph == null) return;
+    if (clip == null) {
+      ui.setSelectedComp(graph);
+    } else {
+      ui.editClipGraph(layer, clip, graph);
     }
   }
 
@@ -1361,6 +1341,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       curvePlotSize: ui.workspace.curvePlotSize,
       onCurvePlotSize: ui.workspace.setCurvePlotSize,
       onAction: (effect, param) {
+        if (fx.name == 'node_graph' && param == 'open') {
+          _openGraphOn(layer, fx, clip: clip);
+          return;
+        }
         try {
           fireEffectAction(
               layer: layer,
@@ -2213,7 +2197,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           // The Node graph's Open graph row is the frontend's own the same
           // way: fronting a comp is not an event the engine could answer.
           if (fx.name == 'node_graph' && param == 'open') {
-            _openGraphOn(layer, effect);
+            _openGraphOn(layer, fx);
             return;
           }
           try {

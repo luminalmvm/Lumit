@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
 import 'package:lumit_flutter/state/dock.dart';
@@ -71,7 +72,14 @@ void main() {
     expect(find.byKey(ValueKey('ctl-lane-${second.layer.internallayerId}')),
         findsOneWidget);
     expect(ui.focusedTimelineLayers.value, {second.layer.internallayerId});
-    ui.editClipGraph(second.layer, second.clip, graph);
+    await show(const EffectControlsPanelFrb());
+    await tester.tap(find.text('Open graph'));
+    await tester.pump();
+    expect(ui.workspace.activePreset, WorkspacePreset.nodes);
+    expect(ui.clipGraph.value, graph);
+    ui.clipGraph.value = null;
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.nodes);
     expect(ui.clipGraph.value, graph);
     expect(ui.cutClip.value?.clip, second.clip);
     expect(graph.getNodeGraph().wiring.edges, hasLength(1));
