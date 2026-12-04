@@ -64,6 +64,7 @@ Alpha from
 Alternate
 Alternate rows
 Altitude
+Amber hit
 Ambient
 Amorphous
 Amount
@@ -1060,7 +1061,6 @@ Layer points
 Layer size
 Layer time
 Layer's box
-Layers
 Layout
 Leading tip
 Leading tip reach
@@ -1091,7 +1091,6 @@ Life jitter
 Lifespan
 Lift
 Light
-Light angle
 Light balance
 Light colour
 Light direction

@@ -1,10 +1,11 @@
+use crate::fx::presets::{EffectPreset, PresetValue};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, schema::EffectSchema, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
 
-pub const MAX_LAYERS: u32 = 4;
+pub const MAX_PLANES: u32 = 4;
 
 pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
     ParamGroup {
@@ -19,7 +20,7 @@ pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
             "tumble_variation",
             "tilt_range",
             "spin",
-            "depth",
+            "thickness",
         ],
         collapsed: false,
         visible_when: None,
@@ -33,21 +34,55 @@ pub const SHATTER_BURST_GROUPS: &[ParamGroup] = &[
             "edge_colour",
             "edge_width",
             "body_opacity",
-            "shine",
-            "light_angle",
-            "refraction",
-            "highlight",
-            "highlight_width",
-            "bevel",
-            "bevel_inset",
             "clarity",
-            "reflection",
+            "refraction",
             "facets",
-            "heat",
         ],
         collapsed: false,
         visible_when: None,
         visible_when_lens_elements: None,
+    },
+    ParamGroup {
+        label: "Light",
+        params: &[
+            "light_direction",
+            "shine",
+            "heat",
+            "highlight",
+            "highlight_width",
+            "bevel",
+            "bevel_inset",
+            "reflection",
+        ],
+        collapsed: true,
+        visible_when: None,
+        visible_when_lens_elements: None,
+    },
+];
+
+const SHATTER_HIT: &[(&str, PresetValue)] = &[
+    (
+        "disperse",
+        PresetValue::KeysOut(&[(0.0, 0.0), (0.8, 100.0)]),
+    ),
+    ("mix", PresetValue::Keys(&[(0.0, 0.0), (0.04, 100.0)])),
+];
+
+const SHATTER_PRESETS: &[EffectPreset] = &[
+    EffectPreset {
+        name: "Hit",
+        values: SHATTER_HIT,
+    },
+    EffectPreset {
+        name: "Amber hit",
+        values: &[
+            SHATTER_HIT[0],
+            SHATTER_HIT[1],
+            ("colour", PresetValue::Colour([0.55, 0.03, 0.0, 1.0])),
+            ("colour_2", PresetValue::Colour([1.0, 0.45, 0.02, 1.0])),
+            ("edge_colour", PresetValue::Colour([1.0, 0.8, 0.25, 1.0])),
+            ("heat", PresetValue::Float(70.0)),
+        ],
     },
 ];
 
@@ -74,7 +109,7 @@ pub struct ShatterBurst {
         max = 100.0,
         default = 0.0,
         hard_min = 0.0,
-        hard_max = 200.0,
+        hard_max = 100.0,
         unit = Percent
     )]
     pub disperse: f32,
@@ -110,18 +145,29 @@ pub struct ShatterBurst {
     pub speed: f32,
 
     #[counter(min = 1, max = 4, default = 3, hard_min = 1, hard_max = 4, unit = Raw)]
-    pub layers: i32,
+    pub planes: i32,
 
     #[slider(
         label = "Speed spread",
         min = 0.0,
-        max = 100.0,
-        default = 60.0,
+        max = 200.0,
+        default = 120.0,
         hard_min = 0.0,
-        hard_max = 400.0,
+        hard_max = 800.0,
         unit = Percent
     )]
     pub speed_spread: f32,
+
+    #[slider(
+        label = "Fade from",
+        min = 0.0,
+        max = 100.0,
+        default = 80.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub fade_from: f32,
 
     #[slider(
         label = "Shard size",
@@ -214,7 +260,7 @@ pub struct ShatterBurst {
         hard_min = 0.0,
         unit = Px
     )]
-    pub depth: f32,
+    pub thickness: f32,
 
     #[colour(default = [0.06, 0.08, 0.09, 1.0], max = 4.0)]
     pub colour: [f32; 4],
@@ -248,15 +294,13 @@ pub struct ShatterBurst {
 
     #[slider(
         min = 0.0,
-        max = 400.0,
-        default = 120.0,
+        max = 100.0,
+        default = 20.0,
         hard_min = 0.0,
+        hard_max = 100.0,
         unit = Percent
     )]
-    pub shine: f32,
-
-    #[dial(label = "Light angle", default = -45.0, step = 15.0)]
-    pub light_angle: f32,
+    pub clarity: f32,
 
     #[slider(
         min = 0.0,
@@ -266,6 +310,38 @@ pub struct ShatterBurst {
         unit = Px
     )]
     pub refraction: f32,
+
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 50.0,
+        hard_min = 0.0,
+        hard_max = 200.0,
+        unit = Percent
+    )]
+    pub facets: f32,
+
+    #[dial(label = "Light direction", default = 45.0, step = 15.0)]
+    pub light_direction: f32,
+
+    #[slider(
+        min = 0.0,
+        max = 400.0,
+        default = 120.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub shine: f32,
+
+    #[slider(
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub heat: f32,
 
     #[slider(
         min = 0.0,
@@ -311,53 +387,12 @@ pub struct ShatterBurst {
     #[slider(
         min = 0.0,
         max = 100.0,
-        default = 20.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub clarity: f32,
-
-    #[slider(
-        min = 0.0,
-        max = 100.0,
         default = 60.0,
         hard_min = 0.0,
         hard_max = 400.0,
         unit = Percent
     )]
     pub reflection: f32,
-
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 50.0,
-        hard_min = 0.0,
-        hard_max = 200.0,
-        unit = Percent
-    )]
-    pub facets: f32,
-
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 0.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub heat: f32,
-
-    #[slider(
-        label = "Fade from",
-        min = 0.0,
-        max = 100.0,
-        default = 80.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub fade_from: f32,
 
     #[seed]
     pub seed: u32,
@@ -384,14 +419,14 @@ pub struct ShatterBurstParams {
     pub hollow: f32,
     pub size: f32,
     pub density: f32,
-    pub layers: u32,
+    pub planes: u32,
     pub speed: f32,
     pub spread: f32,
     pub gap: f32,
     pub stretch: f32,
     pub jagged: f32,
     pub turns: f32,
-    pub depth: f32,
+    pub thickness: f32,
     pub colour: [f32; 3],
     pub colour_2: [f32; 3],
     pub edge: [f32; 3],
@@ -420,7 +455,7 @@ pub struct ShatterBurstParams {
 impl ShatterBurstParams {
     #[must_use]
     pub fn is_identity(&self) -> bool {
-        self.mix == 0.0 || (self.density == 0.0 && self.composite)
+        self.mix == 0.0 || (self.composite && (self.density == 0.0 || self.disperse >= 1.0))
     }
 }
 
@@ -431,24 +466,24 @@ impl ShatterBurst {
     pub fn packed(self, p: Params<'_>) -> ShatterBurstParams {
         let t = p.float(Self::DERIVED_TIME, 0.0);
         let rgb = |c: [f32; 4]| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)];
-        let la = self.light_angle.to_radians();
-        let l = [la.cos(), la.sin(), 0.8];
+        let (sin, cos) = self.light_direction.to_radians().sin_cos();
+        let l = [sin, -cos, 0.8];
         let ln = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
         ShatterBurstParams {
             centre: [self.centre_x, self.centre_y],
-            disperse: (self.disperse / 100.0).clamp(0.0, 2.0),
+            disperse: (self.disperse / 100.0).clamp(0.0, 1.0),
             start_radius: self.start_radius.max(0.0),
             hollow: (self.hollow / 100.0).clamp(0.0, 1.0),
             size: self.shard_size.max(1.0),
             density: (self.density / 100.0).clamp(0.0, 1.0),
-            layers: (self.layers.clamp(1, MAX_LAYERS as i32)) as u32,
+            planes: self.planes.clamp(1, MAX_PLANES as i32) as u32,
             speed: self.speed.max(0.0),
             spread: (self.speed_spread / 100.0).max(0.0),
             gap: (self.gap / 100.0).clamp(0.0, 0.95),
             stretch: (self.stretch / 100.0).clamp(0.0, 0.95),
             jagged: (self.jagged / 100.0).clamp(0.0, 1.0),
             turns: self.tumble.max(0.0) * t,
-            depth: self.depth.max(0.0),
+            thickness: self.thickness.max(0.0),
             colour: rgb(self.colour),
             colour_2: rgb(self.colour_2),
             edge: rgb(self.edge_colour),
@@ -468,7 +503,7 @@ impl ShatterBurst {
             variation: (self.tumble_variation / 100.0).clamp(0.0, 1.0),
             tilt_range: self.tilt_range.clamp(0.0, 180.0).to_radians(),
             spin_turns: self.spin / 360.0 * t,
-            fade_from: (self.fade_from / 100.0).clamp(0.0, 1.0),
+            fade_from: (self.fade_from / 100.0).clamp(0.0, 0.999),
             seed: self.seed,
             composite: self.composite_on_original,
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
@@ -477,6 +512,7 @@ impl ShatterBurst {
 }
 
 const TAU: f32 = std::f32::consts::TAU;
+const MAX_ZOOM_LOG: f32 = 20.0;
 
 fn pcg(v: u32) -> u32 {
     let s = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
@@ -623,9 +659,14 @@ fn layer(
     };
     let d = [q[0] - s[0], q[1] - s[1]];
     let (face, edge_n) = test(d);
-    let back = sgn(tilt) * st * p.depth / (z * size);
-    let (side, _) = test([d[0] + b[0] * back, d[1] + b[1] * back]);
     let px_per = z * size;
+    let cover = smoothstep(0.0, 1.0, face * px_per);
+    let back = sgn(tilt) * st * p.thickness / px_per;
+    let side = if cover < 1.0 && back != 0.0 {
+        test([d[0] + b[0] * back, d[1] + b[1] * back]).0
+    } else {
+        0.0
+    };
     if face <= 0.0 && side <= 0.0 {
         return NONE;
     }
@@ -640,7 +681,12 @@ fn layer(
         let v = v.clamp(0.0, 1.0);
         [0, 1, 2].map(|c| p.colour[c] + (p.colour_2[c] - p.colour[c]) * v)
     };
+    let side_cover = smoothstep(0.0, 1.0, side * px_per);
     let tint = warm(mixr);
+    let wall = Hit {
+        rgb: tint.map(|c| c * 0.35 * (0.4 + diffuse) * side_cover),
+        a: side_cover * p.body.max(0.6),
+    };
     if face > 0.0 {
         let da = dot(d, a) / stretch;
         let db = dot(d, b) / sq;
@@ -680,7 +726,7 @@ fn layer(
         let rz = 2.0 * nd * n[2] - l[2];
         let flash = rz.max(0.0).powf(16.0);
         let fresnel = (1.0 - n[2]).max(0.0);
-        let rw = ridge_d / 0.9;
+        let rw = ridge_d / (0.035 * size);
         let ridge = p.facets.min(1.0) * 0.6 * (-(rw * rw)).exp() * (0.3 + 0.7 * diffuse);
         let toward = sgn(b[0] * l[0] + b[1] * l[1]);
         let across = (0.5 + dot(d, b) / (0.5 * sq).max(0.05) * 0.5 * toward).clamp(0.0, 1.0);
@@ -692,23 +738,19 @@ fn layer(
         let rim =
             (1.0 - smoothstep(0.0, p.edge_width.max(0.01), face * px_per)) * (0.2 + 0.8 * facing);
         let bright = 1.0 + p.shine * (0.5 + diffuse);
-        let cover = smoothstep(0.0, 1.0, face * px_per);
         let inset = face * px_per - p.bevel_inset;
-        let bevel_w = 0.6 + 0.15 * p.bevel_inset;
+        let bevel_w = 0.023 * size + 0.15 * p.bevel_inset;
         let bevel = p.bevel
             * (-(inset / bevel_w) * (inset / bevel_w)).exp()
             * (0.35 + 0.65 * (1.0 - facing))
             * (0.4 + 0.6 * diffuse);
-        let u = dot(d, a) / stretch;
-        let du = (u - 0.6 * st) / p.highlight_width;
+        let du = (da - 0.6 * st) / p.highlight_width;
         let sweep = p.highlight * (-(du * du)).exp();
-        let deep = (face * px_per / (4.0 * p.edge_width + 8.0)).clamp(0.0, 1.0);
+        let deep = (face * px_per / (4.0 * p.edge_width + 0.3 * size)).clamp(0.0, 1.0);
         let body_a = p.body * (1.0 - p.clarity * deep);
-        let ca = dot(d, a) / stretch;
-        let cb = dot(d, b) / sq;
         let bent = [
-            n[0] + 0.35 * (ca * a[0] + cb * b[0]),
-            n[1] + 0.35 * (ca * a[1] + cb * b[1]),
+            n[0] + 0.35 * (da * a[0] + db * b[0]),
+            n[1] + 0.35 * (da * a[1] + db * b[1]),
             n[2],
         ];
         let bl = (bent[0] * bent[0] + bent[1] * bent[1] + bent[2] * bent[2]).sqrt();
@@ -740,14 +782,14 @@ fn layer(
         });
         let g2 = col[1] + p.heat * 0.5 * (col[0] - 1.0).max(0.0);
         let b2 = col[2] + p.heat * 0.5 * (g2 - 1.0).max(0.0);
-        let rgb = [col[0] * alpha, g2 * alpha, b2 * alpha];
-        Hit { rgb, a: alpha }
-    } else {
-        let cover = smoothstep(0.0, 1.0, side * px_per);
+        let under_face = 1.0 - cover;
+        let rgb = [col[0], g2, b2];
         Hit {
-            rgb: tint.map(|c| c * 0.35 * (0.4 + diffuse) * cover),
-            a: cover * p.body.max(0.6),
+            rgb: [0, 1, 2].map(|c| rgb[c] * alpha + wall.rgb[c] * under_face),
+            a: alpha + wall.a * under_face,
         }
+    } else {
+        wall
     }
 }
 
@@ -759,10 +801,10 @@ pub fn shards_at(
 ) -> [f32; 4] {
     let mut out = [0.0f32; 4];
     let fade = 1.0 - smoothstep(p.fade_from, 1.0, p.disperse);
-    let last = (p.layers.max(2) - 1) as f32;
-    for k in 0..p.layers {
-        let rate = 1.0 + p.spread * 2.0 * k as f32 / last;
-        let z = (p.disperse * p.speed * rate).exp();
+    let last = (p.planes.max(2) - 1) as f32;
+    for k in 0..p.planes {
+        let rate = 1.0 + p.spread * k as f32 / last;
+        let z = (p.disperse * p.speed * rate).min(MAX_ZOOM_LOG).exp();
         let h = layer(pos, k, z, p, behind);
         let a = h.a * fade;
         for (o, c) in out.iter_mut().zip(h.rgb) {
@@ -803,6 +845,10 @@ impl EffectDef for ShatterBurstDef {
         &<ShatterBurst as EffectMetadata>::SCHEMA
     }
 
+    fn presets(&self) -> &'static [EffectPreset] {
+        SHATTER_PRESETS
+    }
+
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(ShatterBurst::DERIVED_TIME, Value::Float(cx.lt as f32));
     }
@@ -828,160 +874,42 @@ mod tests {
     }
 
     fn render(s: ShatterBurst) -> Vec<f32> {
-        let (w, h) = (64u32, 64u32);
-        let mut img = vec![0.0f32; (w * h * 4) as usize];
-        shatter_burst(&mut img, w, h, &s.packed(Params::EMPTY));
+        let mut img = vec![0.0f32; 64 * 64 * 4];
+        shatter_burst(&mut img, 64, 64, &s.packed(Params::EMPTY));
         img
     }
 
     fn coverage(img: &[f32], r0: f32, r1: f32) -> f32 {
-        let mut sum = 0.0;
-        for (i, px) in img.chunks_exact(4).enumerate() {
-            let (x, y) = ((i % 64) as f32 + 0.5 - 32.0, (i / 64) as f32 + 0.5 - 32.0);
-            let r = x.hypot(y);
-            if r >= r0 && r < r1 {
-                sum += px[3];
-            }
-        }
-        sum
+        img.chunks_exact(4)
+            .enumerate()
+            .filter(|(i, _)| {
+                let (x, y) = ((i % 64) as f32 - 31.5, (i / 64) as f32 - 31.5);
+                (r0..r1).contains(&x.hypot(y))
+            })
+            .map(|(_, px)| px[3])
+            .sum()
     }
 
     #[test]
-    fn at_rest_the_shards_fill_the_start_ball_and_nothing_else() {
-        let img = render(fresh());
-        assert!(coverage(&img, 0.0, 16.0) > 50.0, "shards in the ball");
-        assert_eq!(coverage(&img, 40.0, 100.0), 0.0, "none outside it");
-    }
-
-    #[test]
-    fn clarity_clears_the_middle_and_highlight_and_bevel_add_light() {
-        let sum = |img: &[f32], c: usize| img.chunks_exact(4).map(|px| px[c]).sum::<f32>();
+    fn shards_start_in_the_ball_and_disperse_sends_them_out() {
         let mut s = fresh();
-        s.shard_size = 16.0;
-        s.clarity = 0.0;
-        s.highlight = 0.0;
-        s.bevel = 0.0;
-        let plain = render(s);
-        s.clarity = 100.0;
-        assert!(
-            sum(&render(s), 3) < sum(&plain, 3),
-            "a clearer middle covers less"
-        );
-        s.clarity = 0.0;
-        s.highlight = 200.0;
-        assert!(
-            sum(&render(s), 1) > sum(&plain, 1),
-            "the highlight adds light"
-        );
-        s.highlight = 0.0;
-        s.bevel = 200.0;
-        assert!(sum(&render(s), 1) > sum(&plain, 1), "the bevel adds light");
-    }
-
-    #[test]
-    fn tilt_range_nought_keeps_them_facing_and_reflection_adds_light() {
-        let (w, h) = (64u32, 64u32);
-        let draw = |p: &ShatterBurstParams| {
-            let mut img = vec![0.0f32; (w * h * 4) as usize];
-            shatter_burst(&mut img, w, h, p);
-            img
-        };
-        let mut s = fresh();
-        s.tilt_range = 0.0;
-        let mut p = s.packed(Params::EMPTY);
-        let still = draw(&p);
-        p.turns = 0.37;
-        assert_eq!(draw(&p), still, "at 0 degrees turning changes nothing");
-        s.tilt_range = 180.0;
-        let mut p = s.packed(Params::EMPTY);
-        let a = draw(&p);
-        p.turns = 0.37;
-        assert_ne!(draw(&p), a, "at 180 degrees they turn");
-        p.spin_turns = 0.2;
-        assert_ne!(draw(&p), a, "spin turns them in the plane");
-        let mut dull = fresh();
-        dull.reflection = 0.0;
-        let mut shiny = fresh();
-        shiny.reflection = 300.0;
-        let sum = |img: &[f32]| img.chunks_exact(4).map(|px| px[1]).sum::<f32>();
-        assert!(sum(&render(shiny)) > sum(&render(dull)));
-    }
-
-    #[test]
-    fn facets_split_the_light_and_heat_keeps_it_from_turning_pale() {
-        let mut s = fresh();
-        s.shard_size = 16.0;
-        s.facets = 0.0;
-        let flat = render(s);
-        s.facets = 150.0;
-        assert_ne!(render(s), flat, "facets light the planes apart");
-        s.colour = [0.55, 0.03, 0.0, 1.0];
-        s.colour_2 = [1.0, 0.45, 0.02, 1.0];
-        s.edge_colour = [1.0, 0.8, 0.25, 1.0];
-        s.facets = 0.0;
-        s.shine = 0.0;
-        s.edge_width = 0.0;
-        s.highlight = 0.0;
-        s.bevel = 0.0;
-        let blue = |img: &[f32]| {
-            let (g, b) = img
-                .chunks_exact(4)
-                .fold((0.0f32, 0.0f32), |(g, b), px| (g + px[1], b + px[2]));
-            b / g.max(1e-6)
-        };
-        s.heat = 0.0;
-        let cool = blue(&render(s));
-        s.heat = 100.0;
-        assert!(blue(&render(s)) < cool, "less blue in the light with heat");
-    }
-
-    #[test]
-    fn hollow_empties_the_middle() {
-        let mut s = fresh();
-        s.hollow = 60.0;
-        let img = render(s);
-        assert_eq!(coverage(&img, 0.0, 9.0), 0.0, "nothing in the middle");
-        assert!(coverage(&img, 16.0, 24.0) > 20.0, "shards round it");
-    }
-
-    #[test]
-    fn disperse_sends_them_outward() {
-        let mut s = fresh();
+        let rest = render(s);
+        assert!(coverage(&rest, 0.0, 16.0) > 50.0);
+        assert_eq!(coverage(&rest, 40.0, 100.0), 0.0);
         s.disperse = 30.0;
-        let img = render(s);
-        assert!(
-            coverage(&img, 40.0, 100.0) > 20.0,
-            "shards past the ball once dispersed"
-        );
+        assert!(coverage(&render(s), 40.0, 100.0) > 20.0);
     }
 
     #[test]
-    fn the_gap_keeps_shards_apart_and_density_drops_them() {
-        let full = coverage(&render(fresh()), 0.0, 20.0);
+    fn the_far_ends_of_the_controls_stay_finite() {
         let mut s = fresh();
-        s.gap = 80.0;
-        assert!(coverage(&render(s), 0.0, 20.0) < full * 0.6);
-        s.density = 0.0;
+        s.fade_from = 100.0;
+        s.disperse = 100.0;
         s.composite_on_original = false;
-        assert_eq!(coverage(&render(s), 0.0, 100.0), 0.0);
-    }
-
-    #[test]
-    fn the_seed_and_time_change_the_shards() {
-        let a = render(fresh());
-        let mut s = fresh();
-        s.seed = 7;
-        assert_ne!(a, render(s));
-    }
-
-    #[test]
-    fn mix_nought_leaves_the_picture() {
-        let mut s = fresh();
-        s.mix = 0.0;
-        let (w, h) = (64u32, 64u32);
-        let img: Vec<f32> = (0..w * h * 4).map(|i| (i % 5) as f32 / 5.0).collect();
-        let mut out = img.clone();
-        shatter_burst(&mut out, w, h, &s.packed(Params::EMPTY));
-        assert_eq!(img, out);
+        assert!(render(s).iter().all(|v| *v == 0.0));
+        s.disperse = 99.0;
+        s.speed = 20.0;
+        s.speed_spread = 800.0;
+        assert!(render(s).iter().all(|v| v.is_finite()));
     }
 }

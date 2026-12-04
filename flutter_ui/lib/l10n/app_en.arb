@@ -34736,6 +34736,10 @@
   "@fxShatterBurst": {
     "description": "Effect name: shards of glass flying out of a centre toward the viewer."
   },
+  "fxAmberHit": "Amber hit",
+  "@fxAmberHit": {
+    "description": "Effect presets: a Shatter burst look, hot amber glass that bursts once from the playhead."
+  },
   "fxDisperse": "Disperse",
   "@fxDisperse": {
     "description": "Effect controls: a control on Shatter burst, how far the shards have flown; key it from 0 to 100."

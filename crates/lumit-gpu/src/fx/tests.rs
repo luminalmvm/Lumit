@@ -16804,12 +16804,12 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
         base,
         ShatterBurst {
             disperse: 40.0,
-            depth: 0.0,
+            thickness: 0.0,
             ..base
         },
         ShatterBurst {
             disperse: 25.0,
-            depth: 4.0,
+            thickness: 4.0,
             gap: 10.0,
             hollow: 40.0,
             composite_on_original: false,
@@ -16817,7 +16817,7 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
         },
         ShatterBurst {
             disperse: 90.0,
-            layers: 4,
+            planes: 4,
             seed: 9,
             mix: 60.0,
             tilt_range: 40.0,
@@ -16841,14 +16841,14 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             hollow: p.hollow,
             size: p.size,
             density: p.density,
-            layers: p.layers,
+            planes: p.planes,
             speed: p.speed,
             spread: p.spread,
             gap: p.gap,
             stretch: p.stretch,
             jagged: p.jagged,
             turns: p.turns,
-            depth: p.depth,
+            thickness: p.thickness,
             colour: p.colour,
             colour_2: p.colour_2,
             edge: p.edge,
@@ -16881,18 +16881,6 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             .zip(gpu.chunks_exact(4))
             .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| (x - y).abs() > 1e-2))
             .count();
-        eprintln!("shatter burst case {n}: {off} of {} pixels differ", w * h);
-        if let Some((i, (a, b))) = cpu
-            .chunks_exact(4)
-            .zip(gpu.chunks_exact(4))
-            .enumerate()
-            .find(|(_, (a, b))| a.iter().zip(*b).any(|(x, y)| (x - y).abs() > 1e-2))
-        {
-            eprintln!(
-                "first at {i}: cpu {a:?} gpu {b:?} img {:?}",
-                &img[i * 4..i * 4 + 4]
-            );
-        }
         assert!(
             off * 100 <= (w * h) as usize,
             "case {n}: {off} pixels differ"

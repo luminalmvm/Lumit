@@ -6132,7 +6132,7 @@ fn every_parameter_declares_a_unit() {
             ("shatter_burst", "centre_y"),
             ("shatter_burst", "start_radius"),
             ("shatter_burst", "shard_size"),
-            ("shatter_burst", "depth"),
+            ("shatter_burst", "thickness"),
             ("shatter_burst", "edge_width"),
             ("shatter_burst", "refraction"),
             ("shatter_burst", "bevel_inset"),

@@ -18071,7 +18071,7 @@
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
-          "hard_max": 200.0
+          "hard_max": 100.0
         },
         {
           "id": "start_radius",
@@ -18106,8 +18106,8 @@
           "hard_max": 20.0
         },
         {
-          "id": "layers",
-          "label": "Layers",
+          "id": "planes",
+          "label": "Planes",
           "kind": "int",
           "unit": "raw",
           "default": 3,
@@ -18121,11 +18121,22 @@
           "label": "Speed spread",
           "kind": "float",
           "unit": "percent",
-          "default": 60.0,
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 800.0
+        },
+        {
+          "id": "fade_from",
+          "label": "Fade from",
+          "kind": "float",
+          "unit": "percent",
+          "default": 80.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
-          "hard_max": 400.0
+          "hard_max": 100.0
         },
         {
           "id": "shard_size",
@@ -18223,8 +18234,8 @@
           "slider_max": 720.0
         },
         {
-          "id": "depth",
-          "label": "Depth",
+          "id": "thickness",
+          "label": "Thickness",
           "kind": "float",
           "unit": "px",
           "default": 6.0,
@@ -18296,22 +18307,15 @@
           "hard_max": 100.0
         },
         {
-          "id": "shine",
-          "label": "Shine",
+          "id": "clarity",
+          "label": "Clarity",
           "kind": "float",
           "unit": "percent",
-          "default": 120.0,
+          "default": 20.0,
           "slider_min": 0.0,
-          "slider_max": 400.0,
-          "hard_min": 0.0
-        },
-        {
-          "id": "light_angle",
-          "label": "Light angle",
-          "kind": "angle",
-          "unit": "degrees",
-          "default": -45.0,
-          "dial_step": 15.0
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "refraction",
@@ -18322,6 +18326,46 @@
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0
+        },
+        {
+          "id": "facets",
+          "label": "Facets",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "light_direction",
+          "label": "Light direction",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 45.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "shine",
+          "label": "Shine",
+          "kind": "float",
+          "unit": "percent",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "heat",
+          "label": "Heat",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "highlight",
@@ -18367,17 +18411,6 @@
           "hard_min": 0.0
         },
         {
-          "id": "clarity",
-          "label": "Clarity",
-          "kind": "float",
-          "unit": "percent",
-          "default": 20.0,
-          "slider_min": 0.0,
-          "slider_max": 100.0,
-          "hard_min": 0.0,
-          "hard_max": 100.0
-        },
-        {
           "id": "reflection",
           "label": "Reflection",
           "kind": "float",
@@ -18387,39 +18420,6 @@
           "slider_max": 100.0,
           "hard_min": 0.0,
           "hard_max": 400.0
-        },
-        {
-          "id": "facets",
-          "label": "Facets",
-          "kind": "float",
-          "unit": "percent",
-          "default": 50.0,
-          "slider_min": 0.0,
-          "slider_max": 100.0,
-          "hard_min": 0.0,
-          "hard_max": 200.0
-        },
-        {
-          "id": "heat",
-          "label": "Heat",
-          "kind": "float",
-          "unit": "percent",
-          "default": 0.0,
-          "slider_min": 0.0,
-          "slider_max": 100.0,
-          "hard_min": 0.0,
-          "hard_max": 100.0
-        },
-        {
-          "id": "fade_from",
-          "label": "Fade from",
-          "kind": "float",
-          "unit": "percent",
-          "default": 80.0,
-          "slider_min": 0.0,
-          "slider_max": 100.0,
-          "hard_min": 0.0,
-          "hard_max": 100.0
         },
         {
           "id": "seed",
@@ -18524,7 +18524,7 @@
             "tumble_variation",
             "tilt_range",
             "spin",
-            "depth"
+            "thickness"
           ],
           "collapsed": false
         },
@@ -18536,19 +18536,25 @@
             "edge_colour",
             "edge_width",
             "body_opacity",
-            "shine",
-            "light_angle",
+            "clarity",
             "refraction",
+            "facets"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Light",
+          "params": [
+            "light_direction",
+            "shine",
+            "heat",
             "highlight",
             "highlight_width",
             "bevel",
             "bevel_inset",
-            "clarity",
-            "reflection",
-            "facets",
-            "heat"
+            "reflection"
           ],
-          "collapsed": false
+          "collapsed": true
         }
       ],
       "matte_role": "strength"

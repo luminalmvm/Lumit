@@ -4,13 +4,13 @@ struct Params {
     start_radius: f32,
     size: f32,
     density: f32,
-    layers: u32,
+    planes: u32,
     speed: f32,
     spread: f32,
     gap: f32,
     stretch: f32,
     turns: f32,
-    depth: f32,
+    thickness: f32,
     edge_width: f32,
     body: f32,
     shine: f32,
@@ -45,6 +45,7 @@ struct Params {
 @group(0) @binding(4) var matte: texture_2d<f32>;
 
 const TAU: f32 = 6.28318530718;
+const MAX_ZOOM_LOG: f32 = 20.0;
 
 fn pcg(v: u32) -> u32 {
     let s = v * 747796405u + 2891336453u;
@@ -199,9 +200,13 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     let d = q - s;
     let face_hit = test_at(d, s, g, k, a, b, stretch, sq, shrink);
     let face = face_hit.x;
-    let back = sgn(tilt) * st * p.depth / (z * size);
-    let side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, k, a, b, stretch, sq, shrink).x;
     let px_per = z * size;
+    let cover = sstep(0.0, 1.0, face * px_per);
+    let back = sgn(tilt) * st * p.thickness / px_per;
+    var side = 0.0;
+    if (cover < 1.0 && back != 0.0) {
+        side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, k, a, b, stretch, sq, shrink).x;
+    }
     if (face <= 0.0 && side <= 0.0) {
         return none;
     }
@@ -212,7 +217,11 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
     let nd0 = n0.x * l.x + n0.y * l.y + n0.z * l.z;
     let diffuse0 = max(nd0, 0.0);
     let mixr = rnd(g, k, 6u);
+    let side_cover = sstep(0.0, 1.0, side * px_per);
     let tint = warm(mixr);
+    var wall: Hit;
+    wall.rgb = tint * 0.35 * (0.4 + diffuse0) * side_cover;
+    wall.a = side_cover * max(p.body, 0.6);
     var h: Hit;
     if (face > 0.0) {
         let fda = (d.x * a.x + d.y * a.y) / stretch;
@@ -250,7 +259,7 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let rz = 2.0 * nd * n.z - l.z;
         let flash = pow(max(rz, 0.0), 16.0);
         let fresnel = max(1.0 - n.z, 0.0);
-        let rw = ridge_d / 0.9;
+        let rw = ridge_d / (0.035 * size);
         let ridge = min(p.facets, 1.0) * 0.6 * exp(-(rw * rw)) * (0.3 + 0.7 * diffuse);
         let toward = sgn(b.x * l.x + b.y * l.y);
         let across = clamp(0.5 + (d.x * b.x + d.y * b.y) / max(0.5 * sq, 0.05) * 0.5 * toward, 0.0, 1.0);
@@ -261,18 +270,14 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let facing = clamp((face_hit.y * l.x + face_hit.z * l.y) / ll, 0.0, 1.0);
         let rim = (1.0 - sstep(0.0, max(p.edge_width, 0.01), face * px_per)) * (0.2 + 0.8 * facing);
         let bright = 1.0 + p.shine * (0.5 + diffuse);
-        let cover = sstep(0.0, 1.0, face * px_per);
         let inset = face * px_per - p.bevel_inset;
-        let bevel_w = 0.6 + 0.15 * p.bevel_inset;
+        let bevel_w = 0.023 * size + 0.15 * p.bevel_inset;
         let bevel = p.bevel * exp(-(inset / bevel_w) * (inset / bevel_w)) * (0.35 + 0.65 * (1.0 - facing)) * (0.4 + 0.6 * diffuse);
-        let u = (d.x * a.x + d.y * a.y) / stretch;
-        let du = (u - 0.6 * st) / p.highlight_width;
+        let du = (fda - 0.6 * st) / p.highlight_width;
         let sweep = p.highlight * exp(-(du * du));
-        let deep = clamp(face * px_per / (4.0 * p.edge_width + 8.0), 0.0, 1.0);
+        let deep = clamp(face * px_per / (4.0 * p.edge_width + 0.3 * size), 0.0, 1.0);
         let body_a = p.body * (1.0 - p.clarity * deep);
-        let ca = (d.x * a.x + d.y * a.y) / stretch;
-        let cb = (d.x * b.x + d.y * b.y) / sq;
-        let bent = vec3<f32>(n.x + 0.35 * (ca * a.x + cb * b.x), n.y + 0.35 * (ca * a.y + cb * b.y), n.z);
+        let bent = vec3<f32>(n.x + 0.35 * (fda * a.x + fdb * b.x), n.y + 0.35 * (fda * a.y + fdb * b.y), n.z);
         let bl = sqrt(bent.x * bent.x + bent.y * bent.y + bent.z * bent.z);
         let nc = bent / bl;
         let rv = vec3<f32>(2.0 * nc.z * nc.x, 2.0 * nc.z * nc.y, 2.0 * nc.z * nc.z - 1.0);
@@ -287,12 +292,11 @@ fn layer(pos: vec2<f32>, k: u32, z: f32, size2: vec2<i32>) -> Hit {
         let col = glass + (p.edge.rgb * bright - glass) * rim;
         let g2 = col.y + p.heat * 0.5 * max(col.x - 1.0, 0.0);
         let b2 = col.z + p.heat * 0.5 * max(g2 - 1.0, 0.0);
-        h.rgb = vec3<f32>(col.x * alpha, g2 * alpha, b2 * alpha);
-        h.a = alpha;
+        let under_face = 1.0 - cover;
+        h.rgb = vec3<f32>(col.x, g2, b2) * alpha + wall.rgb * under_face;
+        h.a = alpha + wall.a * under_face;
     } else {
-        let cover = sstep(0.0, 1.0, side * px_per);
-        h.rgb = tint * 0.35 * (0.4 + diffuse0) * cover;
-        h.a = cover * max(p.body, 0.6);
+        h = wall;
     }
     return h;
 }
@@ -307,10 +311,10 @@ fn shatter_burst(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pos = vec2<f32>(xy) + vec2<f32>(0.5);
     var out = vec4<f32>(0.0);
     let fade = 1.0 - sstep(p.fade_from, 1.0, p.disperse);
-    let last = f32(max(p.layers, 2u) - 1u);
-    for (var k = 0u; k < p.layers; k++) {
-        let rate = 1.0 + p.spread * 2.0 * f32(k) / last;
-        let z = exp(p.disperse * p.speed * rate);
+    let last = f32(max(p.planes, 2u) - 1u);
+    for (var k = 0u; k < p.planes; k++) {
+        let rate = 1.0 + p.spread * f32(k) / last;
+        let z = exp(min(p.disperse * p.speed * rate, MAX_ZOOM_LOG));
         let h = layer(pos, k, z, size2);
         let a = h.a * fade;
         out = vec4<f32>(h.rgb * fade + out.rgb * (1.0 - a), a + out.a * (1.0 - a));
