@@ -1,6 +1,7 @@
 //! Fresh links for the later pieces of a divided link.
 
 use super::*;
+use std::collections::HashMap;
 
 /// Give the later pieces of a divided link an id of their own.
 ///
@@ -12,33 +13,24 @@ use super::*;
 #[frb(ignore)]
 pub(super) fn relink(rows: &mut [Row]) {
     // A link, and the ids its later pieces have been given so far.
-    let mut fresh: Vec<(Uuid, Vec<Uuid>)> = Vec::new();
+    let mut fresh: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     for row in rows {
-        let mut order: Vec<usize> = (0..row.clips.len()).collect();
+        let mut order: Vec<usize> = (0..row.clips.len())
+            .filter(|&i| row.clips[i].link.is_some())
+            .collect();
         order.sort_by_key(|i| row.clips[*i].place_start);
-        let mut seen: Vec<(Uuid, usize)> = Vec::new();
+        let mut seen = HashMap::<Uuid, usize>::new();
         for i in order {
             let Some(link) = row.clips[i].link else {
                 continue;
             };
-            let nth = match seen.iter_mut().find(|(l, _)| *l == link) {
-                Some((_, count)) => {
-                    *count += 1;
-                    *count
-                }
-                None => {
-                    seen.push((link, 0));
-                    continue;
-                }
-            };
-            let at = match fresh.iter().position(|(l, _)| *l == link) {
-                Some(at) => at,
-                None => {
-                    fresh.push((link, Vec::new()));
-                    fresh.len() - 1
-                }
-            };
-            let ids = &mut fresh[at].1;
+            let count = seen.entry(link).or_default();
+            let nth = *count;
+            *count += 1;
+            if nth == 0 {
+                continue;
+            }
+            let ids = fresh.entry(link).or_default();
             while ids.len() < nth {
                 ids.push(Uuid::now_v7());
             }

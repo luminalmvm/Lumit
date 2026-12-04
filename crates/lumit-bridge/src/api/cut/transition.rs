@@ -4,6 +4,7 @@
 use super::*;
 use lumit_core::model::EffectInstance;
 use lumit_core::sequence::transition;
+use std::collections::HashMap;
 
 /// A Sequence layer's clips as the document holds them, for comparing with what
 /// an edit is about to write.
@@ -19,12 +20,35 @@ fn stored<'c>(comp: &'c Composition, row: Uuid) -> &'c [Clip] {
         .unwrap_or(&[])
 }
 
-/// The clip `clip` overlaps across its start on the row: the one running into it.
 #[frb(ignore)]
-fn running_into<'c>(clips: &'c [Clip], clip: &Clip) -> Option<&'c Clip> {
-    clips
-        .iter()
-        .find(|o| o.id != clip.id && follows(o, clip) && clip.place_start < o.place_end())
+fn incoming_overlaps(clips: &[Clip]) -> HashMap<Uuid, Uuid> {
+    let mut order: Vec<usize> = (0..clips.len()).collect();
+    order.sort_by_key(|&i| clips[i].place_start);
+    let mut result = HashMap::new();
+    let mut active: Vec<(usize, Rational)> = Vec::new();
+    let mut remaining = order.as_slice();
+    while let Some(&first) = remaining.first() {
+        let start = clips[first].place_start;
+        let count = remaining.partition_point(|&i| clips[i].place_start == start);
+        let (group, later) = remaining.split_at(count);
+        remaining = later;
+        active.retain(|&(_, end)| end > start);
+        active.extend(group.iter().map(|&i| (i, clips[i].place_end())));
+        for &i in group {
+            let end = clips[i].place_end();
+            let outgoing = active
+                .iter()
+                .filter(|&&(j, other_end)| {
+                    clips[j].id != clips[i].id && start < other_end && other_end <= end
+                })
+                .map(|&(j, _)| j)
+                .min();
+            if let Some(j) = outgoing {
+                result.insert(clips[i].id, clips[j].id);
+            }
+        }
+    }
+    result
 }
 
 /// An overlap an edit has made or kept: its two clips, outgoing first, their
@@ -368,11 +392,19 @@ impl Edit<'_> {
             if self.rows[r].audio_only {
                 continue;
             }
+            let clips = &self.rows[r].clips;
+            if arriving.is_none() && clips.iter().all(|c| c.transition.is_none()) {
+                continue;
+            }
             let row = self.rows[r].id;
-            let was = stored(&self.comp, row);
+            let now = incoming_overlaps(clips);
+            let before = arriving
+                .as_ref()
+                .filter(|_| !now.is_empty())
+                .map(|_| incoming_overlaps(stored(&self.comp, row)));
             let mut kinds: Vec<(usize, Option<EffectInstance>)> = Vec::new();
-            for (at, clip) in self.rows[r].clips.iter().enumerate() {
-                let Some(other) = running_into(&self.rows[r].clips, clip) else {
+            for (at, clip) in clips.iter().enumerate() {
+                let Some(other) = now.get(&clip.id) else {
                     if clip.transition.is_some() {
                         kinds.push((at, None));
                     }
@@ -381,9 +413,7 @@ impl Edit<'_> {
                 let Some(kind) = &arriving else {
                     continue;
                 };
-                let held = was.iter().find(|c| c.id == clip.id);
-                let before = held.and_then(|c| running_into(was, c));
-                if before.is_some_and(|b| b.id == other.id) {
+                if before.as_ref().and_then(|pairs| pairs.get(&clip.id)) == Some(other) {
                     continue;
                 }
                 kinds.push((at, self.fresh_kind(row, clip.id, kind.as_deref(), None)?));
