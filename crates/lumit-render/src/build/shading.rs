@@ -45,7 +45,12 @@ pub fn shading_lights(
     }
     let encoded = comp.lighting == lumit_core::model::CompLighting::AfterEffects { linear: false };
     let read = lumit_core::model::context_reader(context, t_comp);
-    let mut lights = comp.lights_at(t_comp, &read, crate::track::solves_for(&context.document));
+    let mut lights = comp.lights_at(
+        t_comp,
+        &read,
+        crate::track::solves_for(&context.document),
+        context.document.colour_mixing,
+    );
     if unlit {
         lights.retain(|l| l.shadow_darkness > 0.0);
     }

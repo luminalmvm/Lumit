@@ -424,6 +424,8 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
   /// curve: an Orientation's angles turn as one. Null for no answer.
   final List<double>? Function(BridgeRational time)? valuesAt;
 
+  final bool blended;
+
   /// The navigator's steps either side of the diamond. A row short of room
   /// keeps the diamond alone.
   final bool steps;
@@ -444,6 +446,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
     this.navigatorOnly = false,
     this.navigatorApart = false,
     this.valuesAt,
+    this.blended = false,
     this.steps = true,
     this.onExpression,
   });
@@ -458,6 +461,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
         fixedColumns: !fold,
         navigatorOnly: true,
         valuesAt: valuesAt,
+        blended: blended,
         steps: steps,
       );
 
@@ -703,9 +707,21 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
       // A key on a curve cuts the span in two and leaves the curve as it was
       // (the value is what the curve reads here). Keys must stay strictly
       // ascending in time — the engine enforces it on the way in.
-      final added = keys.isEmpty
+      var added = keys.isEmpty
           ? [_newKeyAt(keys, frame, values[axis])]
           : keysWithKeyOnCurve(keys, comp.timeOfFrame(frame: frame));
+      if (blended && valuesAt != null) {
+        added = [
+          for (final k in added)
+            comp.frameAtTime(time: k.time) == frame
+                ? BridgeKeyframe(
+                    time: k.time,
+                    value: values[axis],
+                    interpIn: k.interpIn,
+                    interpOut: k.interpOut)
+                : k,
+        ];
+      }
       next.add(withKeys(scalars[axis], added, values[axis]));
     }
     onWrite(next);

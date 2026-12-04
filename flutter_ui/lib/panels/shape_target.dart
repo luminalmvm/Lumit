@@ -78,9 +78,11 @@ double _now(BridgeScalar s, CompositionReference comp, int frame) =>
         : sampledScalar(s, timeOfFrame(comp, frame));
 
 ShapePaint paintOfShape(BridgeShapeItem item, ToolPaint tools,
-    CompositionReference comp, int frame) {
-  ToolColour colour(BridgeColour c) => ToolColour(
-      _now(c.r, comp, frame), _now(c.g, comp, frame), _now(c.b, comp, frame));
+    LayerReference layer, CompositionReference comp, int frame) {
+  ToolColour colour(BridgeColour c) {
+    final v = sampledColour(c, timeOfFrame(comp, frame), layer);
+    return ToolColour(v[0], v[1], v[2]);
+  }
   return (
     fillOn: item.fill != null && !item.fillHidden,
     fill: item.fill == null ? tools.fill : colour(item.fill!),

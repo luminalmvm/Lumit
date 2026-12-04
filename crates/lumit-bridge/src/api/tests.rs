@@ -3953,7 +3953,7 @@ fn the_front_view_wireframes_put_a_fresh_cameras_frustum_on_the_comp_corners() {
     let c = doc.comp(comp.id).expect("comp");
     let context = lumit_core::model::comp_context(&doc, c, 0.0);
     let read = lumit_core::model::context_reader(&context, 0.0);
-    let lit = c.lights_at(0.0, &read, None);
+    let lit = c.lights_at(0.0, &read, None, lumit_core::oklab::RGB);
     let lit = match lit.as_slice() {
         [only] => only,
         other => panic!("one light, not {}", other.len()),

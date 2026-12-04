@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
+use lumit_core::anim::{Animation, Property};
 use lumit_core::expression::{ExpressionContext, Row};
 use lumit_core::time::Rational;
 use uuid::Uuid;
@@ -32,7 +33,15 @@ pub fn sample_colour_with_context(
             inputs: None,
         })
     });
-    [colour.r, colour.g, colour.b, colour.a]
+    let channels = [colour.r, colour.g, colour.b, colour.a];
+    let keys = channels.each_ref().map(|scalar| {
+        let mut p = Property::zero();
+        p.animation = scalar
+            .animation_at(Rational::ZERO)
+            .unwrap_or(Animation::Static(0.0));
+        p
+    });
+    let mut values: Vec<f64> = channels
         .into_iter()
         .enumerate()
         .map(|(channel, scalar)| match (scalar, &context) {
@@ -55,5 +64,14 @@ pub fn sample_colour_with_context(
             }
             (scalar, _) => sample_scalar_with_context(scalar, time, layer, None, None),
         })
-        .collect()
+        .collect();
+    if let Some(context) = &context {
+        lumit_core::oklab::mix_keys(
+            &keys,
+            &mut values,
+            context.comp_time,
+            context.document.colour_mixing,
+        );
+    }
+    values
 }

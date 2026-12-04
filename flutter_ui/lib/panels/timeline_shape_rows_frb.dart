@@ -1086,6 +1086,16 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         null => entries.withItem(widget.item!.id, (was) => _with(was, to)),
       };
 
+  List<double> _colourAt(BridgeRational time) => sampledColour(
+          BridgeColour(
+              r: _scalars[0],
+              g: _scalars[1],
+              b: _scalars[2],
+              a: const BridgeScalar.static_(1)),
+          time,
+          widget.layer)
+      .sublist(0, 3);
+
   /// The colour as it reads under the playhead. Picking one writes each keyed
   /// channel a key there and sets a still one, as an effect's colour does.
   Widget _swatch(BuildContext context) {
@@ -1093,12 +1103,11 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
     final rgb = _scalars;
     Widget swatch() {
       final frame = ui.playheadFrame.value;
-      double now(BridgeScalar s) =>
-          sampledScalar(s, timeOfFrame(widget.comp, frame));
-      int byte(BridgeScalar s) => (now(s).clamp(0.0, 1.0) * 255).round();
+      final now = _colourAt(timeOfFrame(widget.comp, frame));
+      int byte(double v) => (v.clamp(0.0, 1.0) * 255).round();
       return ColourSwatchButton(
         key: ValueKey<String>(_rowKey),
-        colour: documentColour(byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 255),
+        colour: documentColour(byte(now[0]), byte(now[1]), byte(now[2]), 255),
         // A shape's colours are scene-linear, so the picker counts in 0—1
         // rather than in bytes.
         linear: true,
@@ -1257,6 +1266,11 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
       onSeek: widget.onSeek,
       rowKey: _rowKey,
       navigatorApart: true,
+      valuesAt: _scalars.length == 3 &&
+              !_scalars.any((s) => s is BridgeScalar_Expression)
+          ? _colourAt
+          : null,
+      blended: _scalars.length == 3,
     );
     final pathKeys = !_isPath
         ? null
@@ -1439,11 +1453,14 @@ class ShapePaintRow extends StatelessWidget {
   }
 
   /// One of the gradient's colours as it reads under the playhead.
-  BridgeColourRgba _nowColour(BridgeColour? c, LumitUiState ui) => switch (c) {
-        final c? => BridgeColourRgba(
-            r: _now(c.r, ui), g: _now(c.g, ui), b: _now(c.b, ui), a: _now(c.a, ui)),
-        null => _defaultEnd,
-      };
+  BridgeColourRgba _nowColour(BridgeColour? c, LumitUiState ui) {
+    if (c == null) return _defaultEnd;
+    final comp = ui.selectedComp;
+    final v = comp == null
+        ? [_now(c.r, ui), _now(c.g, ui), _now(c.b, ui), _now(c.a, ui)]
+        : sampledColour(c, timeOfFrame(comp, ui.playheadFrame.value), layer);
+    return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
+  }
 
   GradientRamp _rampOf(BridgeShapeItem i, LumitUiState ui) => GradientRamp(
         startColour: _nowColour(i.fill, ui),
