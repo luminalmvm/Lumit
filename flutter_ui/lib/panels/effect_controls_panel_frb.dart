@@ -36,6 +36,7 @@
 // one undo entry rather than one per tick, which is the whole reason the staged
 // shape exists.
 
+import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show listEquals, mapEquals;
@@ -3213,6 +3214,10 @@ class _EffectSection extends StatelessWidget {
     final params = [
       for (final p in _rows)
         if (!hidden.contains(p.id) &&
+            (p.id != 'colour_mixing' ||
+                showColourMixingRows ||
+                values[p.id] is! BridgeEffectValue_Choice ||
+                (values[p.id] as BridgeEffectValue_Choice).field0 != 0) &&
             (filter.isEmpty ||
                 engineLabel(p.label).toLowerCase().contains(filter)))
           p,
