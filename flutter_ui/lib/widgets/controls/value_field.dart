@@ -516,6 +516,7 @@ class _DragValueFieldState extends State<DragValueField>
     setState(() {
       _editing = true;
       _typed = false;
+      _focused = false;
       _autofocus = false;
       _seed();
     });
