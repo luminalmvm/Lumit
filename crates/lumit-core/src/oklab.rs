@@ -45,7 +45,11 @@ pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
                 b[2] = a[2];
             }
             let turn = (b[2] - a[2] + PI).rem_euclid(TAU) - PI;
-            let [l, c, h] = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + turn * k];
+            let [l, c, h] = [
+                a[0] + (b[0] - a[0]) * k,
+                a[1] + (b[1] - a[1]) * k,
+                a[2] + turn * k,
+            ];
             to_linear([l, c * h.cos(), c * h.sin()])
         }
         _ => lerp(from, to),
@@ -59,7 +63,10 @@ mod tests {
     #[test]
     fn red_lands_where_the_reference_puts_it_and_each_blend_keeps_its_ends() {
         let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
-        assert!(near(from_linear([1.0, 0.0, 0.0]), [0.627_98, 0.224_86, 0.125_85]));
+        assert!(near(
+            from_linear([1.0, 0.0, 0.0]),
+            [0.627_98, 0.224_86, 0.125_85]
+        ));
         let (red, blue) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
         for blend in [OKLAB, OKLCH, RGB] {
             assert!(near(mix(red, blue, 0.0, blend), red));
