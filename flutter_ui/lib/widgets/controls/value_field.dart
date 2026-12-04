@@ -174,6 +174,22 @@ class ValueMenuScope extends InheritedWidget {
   bool updateShouldNotify(ValueMenuScope old) => false;
 }
 
+class ValueTabScope extends InheritedWidget {
+  const ValueTabScope({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(ValueTabScope old) => false;
+}
+
+class _WellFocusNode extends ControlFocusNode {
+  _WellFocusNode() : super(debugLabel: 'value');
+}
+
+class _WellOrder extends ReadingOrderTraversalPolicy {
+  List<FocusNode> sorted(List<FocusNode> nodes, FocusNode from) =>
+      sortDescendants(nodes, from).toList();
+}
+
 /// The **value well** (docs/15-DESIGN.md §2.1/§3.1): drag horizontally
 /// to adjust, click to type, right-click for Reset / Copy / Paste.
 ///
@@ -415,10 +431,41 @@ class _DragValueFieldState extends State<DragValueField>
       setState(() => _editing = false);
       return KeyEventResult.handled;
     }
+    if (event is! KeyUpEvent &&
+        event.logicalKey == LogicalKeyboardKey.tab &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        _editing) {
+      final back = HardwareKeyboard.instance.isShiftPressed;
+      if (_neighbour(back) case final next?) {
+        FocusTraversalPolicy.defaultTraversalRequestFocusCallback(next,
+            alignmentPolicy: back
+                ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+                : ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+        return KeyEventResult.handled;
+      }
+    }
     return KeyEventResult.ignored;
   }
 
-  final ControlFocusNode _idleFocus = ControlFocusNode(debugLabel: 'value');
+  FocusNode? _neighbour(bool back) {
+    final panel =
+        context.getElementForInheritedWidgetOfExactType<ValueTabScope>();
+    final scope = _focus.nearestScope;
+    if (panel == null || scope == null) return null;
+    final order = _WellOrder().sorted([
+      _focus,
+      for (final node in scope.traversalDescendants)
+        if (node is _WellFocusNode &&
+            node.context
+                    ?.getElementForInheritedWidgetOfExactType<ValueTabScope>() ==
+                panel)
+          node,
+    ], _focus);
+    if (order.length < 2) return null;
+    return order[(order.indexOf(_focus) + (back ? -1 : 1)) % order.length];
+  }
+
+  final _WellFocusNode _idleFocus = _WellFocusNode();
 
   final GlobalKey<EditableTextState> textFieldKey = GlobalKey();
 

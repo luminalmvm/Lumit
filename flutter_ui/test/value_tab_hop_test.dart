@@ -1,11 +1,11 @@
 // Tab hops between value wells, and the well it lands on is ready to type in
 // (15-DESIGN §12A.3).
 //
-// Two halves, both binding behaviour of every value field rather than of any
-// one panel: a well reached by keyboard traversal **opens its editor with the
-// whole value selected**, so the first keystroke replaces it; and the hop
-// **runs on past the end of a row** into the next row's first well, with
-// `Shift+Tab` mirroring back up.
+// Binding behaviour of every value field in a panel rather than of any one
+// panel: the hop **opens the next well's editor with the whole value
+// selected**, goes past other controls and **runs on past the end of a row**,
+// with `Shift+Tab` mirroring back up. A well only walked through is not
+// written.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,35 +13,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
+final _written = <num>[];
+
 Widget _harness() => MaterialApp(
       home: ThemeScope(
         theme: LumitTheme.dark(),
         animationLevel: AnimationLevel.none,
         showTooltips: false,
-        child: Overlay(
-          initialEntries: [
-            OverlayEntry(
-              builder: (_) => Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var row = 0; row < 2; row++)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var col = 0; col < 2; col++)
-                          DragValueField(
-                            key: ValueKey('r${row}c$col'),
-                            value: row * 10 + col,
-                            min: 0,
-                            max: 100,
-                            onChanged: (_) {},
-                          ),
-                      ],
-                    ),
-                ],
+        child: ValueTabScope(
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var row = 0; row < 2; row++)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          HouseButton(
+                              onPressed: () {}, child: const Text('key')),
+                          for (var col = 0; col < 2; col++)
+                            DragValueField(
+                              key: ValueKey('r${row}c$col'),
+                              value: row * 10 + col,
+                              min: 0,
+                              max: 100,
+                              onChanged: _written.add,
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -64,27 +70,23 @@ Future<void> _tab(WidgetTester tester, {bool shift = false}) async {
 }
 
 void main() {
-  testWidgets('a well reached by Tab arrives with its value selected',
+  testWidgets('Tab walks the wells in reading order and writes only the typed',
       (tester) async {
     await tester.pumpWidget(_harness());
-    await _tab(tester);
-
-    expect(_editing(tester), 'r0c0');
-    final editor = tester.widget<EditableText>(find.byType(EditableText));
-    expect(editor.controller.text, '0');
-    expect(editor.controller.selection,
-        const TextSelection(baseOffset: 0, extentOffset: 1));
-  });
-
-  testWidgets('Tab off a row\'s last well lands on the next row\'s first',
-      (tester) async {
-    await tester.pumpWidget(_harness());
-    await _tab(tester);
-    expect(_editing(tester), 'r0c0');
+    await tester.tap(find.byKey(const ValueKey('r0c0')));
+    await tester.pumpAndSettle();
     await _tab(tester);
     expect(_editing(tester), 'r0c1');
+    final editor = tester.widget<EditableText>(find.byType(EditableText));
+    expect(editor.controller.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 1));
 
+    await tester.enterText(find.byType(EditableText), '7');
     await _tab(tester);
     expect(_editing(tester), 'r1c0');
+    await _tab(tester, shift: true);
+    expect(_editing(tester), 'r0c1');
+
+    expect(_written, [7]);
   });
 }
