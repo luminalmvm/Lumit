@@ -36962,6 +36962,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeShapeMorph dco_decode_box_autoadd_bridge_shape_morph(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_shape_morph(raw);
+  }
+
+  @protected
   BridgeShapePrimitive dco_decode_box_autoadd_bridge_shape_primitive(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -42655,9 +42661,25 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         return BridgeShapeModifierKind_Smooth(
           dco_decode_box_autoadd_bridge_scalar(raw[1]),
         );
+      case 6:
+        return BridgeShapeModifierKind_Morph(
+          dco_decode_box_autoadd_bridge_shape_morph(raw[1]),
+        );
       default:
         throw Exception("unreachable");
     }
+  }
+
+  @protected
+  BridgeShapeMorph dco_decode_bridge_shape_morph(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return BridgeShapeMorph(
+      mix: dco_decode_bridge_scalar(arr[0]),
+      offset: dco_decode_bridge_scalar(arr[1]),
+    );
   }
 
   @protected
@@ -47721,6 +47743,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_shape_modifier(deserializer));
+  }
+
+  @protected
+  BridgeShapeMorph sse_decode_box_autoadd_bridge_shape_morph(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_shape_morph(deserializer));
   }
 
   @protected
@@ -53804,9 +53833,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 5:
         var var_field0 = sse_decode_box_autoadd_bridge_scalar(deserializer);
         return BridgeShapeModifierKind_Smooth(var_field0);
+      case 6:
+        var var_field0 =
+            sse_decode_box_autoadd_bridge_shape_morph(deserializer);
+        return BridgeShapeModifierKind_Morph(var_field0);
       default:
         throw UnimplementedError('');
     }
+  }
+
+  @protected
+  BridgeShapeMorph sse_decode_bridge_shape_morph(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_mix = sse_decode_bridge_scalar(deserializer);
+    var var_offset = sse_decode_bridge_scalar(deserializer);
+    return BridgeShapeMorph(mix: var_mix, offset: var_offset);
   }
 
   @protected
@@ -60773,6 +60814,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_shape_morph(
+      BridgeShapeMorph self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_shape_morph(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_bridge_shape_primitive(
       BridgeShapePrimitive self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -65440,7 +65488,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case BridgeShapeModifierKind_Smooth(field0: final field0):
         sse_encode_i_32(5, serializer);
         sse_encode_box_autoadd_bridge_scalar(field0, serializer);
+      case BridgeShapeModifierKind_Morph(field0: final field0):
+        sse_encode_i_32(6, serializer);
+        sse_encode_box_autoadd_bridge_shape_morph(field0, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_bridge_shape_morph(
+      BridgeShapeMorph self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_scalar(self.mix, serializer);
+    sse_encode_bridge_scalar(self.offset, serializer);
   }
 
   @protected

@@ -91,7 +91,9 @@ class ShapeItemRow extends StatelessWidget {
         add == ShapeAdd.taper ? tapers : (paints || !isItemAdd(add));
     return [
       for (final add in ShapeAdd.values)
-        if (!isItemAdd(add) || (offered(add) && !has(add))) add,
+        if (add != ShapeAdd.morph &&
+            (!isItemAdd(add) || (offered(add) && !has(add))))
+          add,
     ];
   }
 
@@ -248,6 +250,7 @@ ShapeAdd shapeAddOf(BridgeShapeModifier modifier) => switch (modifier.kind) {
       BridgeShapeModifierKind_Twist() => ShapeAdd.twist,
       BridgeShapeModifierKind_Deform() => ShapeAdd.deform,
       BridgeShapeModifierKind_Smooth() => ShapeAdd.smooth,
+      BridgeShapeModifierKind_Morph() => ShapeAdd.morph,
     };
 
 /// [entries] with [add] given at the entry [at]: a stroke taper on the item
@@ -369,6 +372,10 @@ BridgeShapeEntryKind newShapeModifier(
             seed: BridgeScalar.static_(0),
             detail: BridgeScalar.static_(4),
           )),
+        ShapeAdd.morph => const BridgeShapeModifierKind.morph(BridgeShapeMorph(
+            mix: BridgeScalar.static_(0),
+            offset: BridgeScalar.static_(0),
+          )),
         _ => const BridgeShapeModifierKind.smooth(BridgeScalar.static_(10)),
       };
       final alike = entries.modifiers.where((m) => shapeAddOf(m) == add).length;
@@ -380,7 +387,7 @@ BridgeShapeEntryKind newShapeModifier(
           name: name,
           kind: kind,
           hidden: false,
-          own: own));
+          own: own && add != ShapeAdd.morph));
 }
 
 /// A modifier entry in the Timeline: a repeater, a trim, an offset, a twist,
@@ -1208,6 +1215,8 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.strokeGradientHighlightAngle =>
           (-3600, 3600, '°'),
         ShapeValue.smoothAmount => (0, 1000, ' px'),
+        ShapeValue.morphMix => (0, 100, ''),
+        ShapeValue.morphOffset => (-3600, 3600, '°'),
         ShapeValue.twistAngle ||
         ShapeValue.twistRotation ||
         ShapeValue.twistAxis =>

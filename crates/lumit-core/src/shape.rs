@@ -576,7 +576,8 @@ pub fn outline_at(contents: &[ShapeEntry], t: f64) -> crate::mask::MaskPolyline 
         return out;
     };
     let to_box = Affine::translation(-x0, -y0);
-    let items = modifier::lowered(contents);
+    let contents = morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
     for run in runs(&items) {
         let Some(art) = Art::at(&items, run, t) else {
             continue;
@@ -645,7 +646,8 @@ pub fn rasterise_contents_in(
     let sx = f64::from(w) / (max_x - min_x).max(1e-9);
     let sy = f64::from(h) / (max_y - min_y).max(1e-9);
 
-    let items = modifier::lowered(contents);
+    let contents = morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
     for run in runs(&items) {
         // A combined run is drawn once, with the paint and the modifiers of the
         // **first** item in it; the ones after it lend their path and
@@ -830,6 +832,7 @@ pub mod modifier;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod modifier_tests;
+pub mod morph;
 pub mod primitive;
 mod raster;
 pub mod solid;
