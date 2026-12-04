@@ -112,6 +112,12 @@ class ScrubLadder extends StatelessWidget {
   }
 }
 
+class ValueEditorFocusNode extends FocusNode {
+  final VoidCallback leave;
+
+  ValueEditorFocusNode({required this.leave, super.onKeyEvent});
+}
+
 /// A value well's height in a panel: **20** (docs/15 §12A.6). Fixed
 /// rather than grown from the number inside it, because the mockups' heights
 /// are canonical and a well that measured its own font drifted with the face.
@@ -327,7 +333,8 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   late TextEditingController _controller;
-  late final FocusNode _focus = FocusNode(onKeyEvent: _onEditorKey);
+  late final FocusNode _focus =
+      ValueEditorFocusNode(leave: _leave, onKeyEvent: _onEditorKey);
 
   /// The floating [ScrubLadder], up only while a drag runs (polish 27).
   ///
@@ -528,6 +535,11 @@ class _DragValueFieldState extends State<DragValueField>
       }
     }
     setState(() => _editing = false);
+  }
+
+  void _leave() {
+    _commitText();
+    _focus.unfocus();
   }
 
   /// What was typed could not be read: the edge takes the error colour for a
