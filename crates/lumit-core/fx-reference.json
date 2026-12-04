@@ -18066,6 +18066,574 @@
       "matte_role": "strength"
     },
     {
+      "slug": "shatter-burst",
+      "match_name": "shatter_burst",
+      "label": "Shatter burst",
+      "version": 1,
+      "category": "Generate",
+      "category_slug": "generate",
+      "params": [
+        {
+          "id": "layer_texture",
+          "label": "Layer texture",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "centre_x",
+          "label": "Centre X",
+          "kind": "float",
+          "unit": "px",
+          "default": 960.0,
+          "slider_min": 0.0,
+          "slider_max": 3840.0
+        },
+        {
+          "id": "centre_y",
+          "label": "Centre Y",
+          "kind": "float",
+          "unit": "px",
+          "default": 540.0,
+          "slider_min": 0.0,
+          "slider_max": 2160.0
+        },
+        {
+          "id": "disperse",
+          "label": "Disperse",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "start_radius",
+          "label": "Start radius",
+          "kind": "float",
+          "unit": "px",
+          "default": 160.0,
+          "slider_min": 0.0,
+          "slider_max": 2000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "hollow",
+          "label": "Hollow",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "kind": "float",
+          "unit": "raw",
+          "default": 3.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "planes",
+          "label": "Planes",
+          "kind": "int",
+          "unit": "raw",
+          "default": 3,
+          "slider_min": 1.0,
+          "slider_max": 4.0,
+          "hard_min": 1.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "speed_spread",
+          "label": "Speed spread",
+          "kind": "float",
+          "unit": "percent",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 800.0
+        },
+        {
+          "id": "fade_from",
+          "label": "Fade from",
+          "kind": "float",
+          "unit": "percent",
+          "default": 80.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "shard_size",
+          "label": "Shard size",
+          "kind": "float",
+          "unit": "px",
+          "default": 26.0,
+          "slider_min": 4.0,
+          "slider_max": 400.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "density",
+          "label": "Density",
+          "kind": "float",
+          "unit": "percent",
+          "default": 55.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "gap",
+          "label": "Gap",
+          "kind": "float",
+          "unit": "percent",
+          "default": 35.0,
+          "slider_min": 0.0,
+          "slider_max": 90.0,
+          "hard_min": 0.0,
+          "hard_max": 95.0
+        },
+        {
+          "id": "stretch",
+          "label": "Stretch",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 95.0
+        },
+        {
+          "id": "jagged",
+          "label": "Jagged",
+          "kind": "float",
+          "unit": "percent",
+          "default": 70.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "tumble",
+          "label": "Tumble",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.5,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "tumble_variation",
+          "label": "Tumble variation",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "tilt_range",
+          "label": "Tilt range",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 180.0,
+          "slider_min": 0.0,
+          "slider_max": 180.0,
+          "hard_min": 0.0,
+          "hard_max": 180.0
+        },
+        {
+          "id": "spin",
+          "label": "Spin",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -720.0,
+          "slider_max": 720.0
+        },
+        {
+          "id": "thickness",
+          "label": "Thickness",
+          "kind": "float",
+          "unit": "px",
+          "default": 6.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "colour",
+          "label": "Colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.06,
+            0.08,
+            0.09,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "colour_2",
+          "label": "Colour 2",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.7,
+            0.8,
+            0.85,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "edge_colour",
+          "label": "Edge colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "edge_width",
+          "label": "Edge width",
+          "kind": "float",
+          "unit": "px",
+          "default": 3.0,
+          "slider_min": 0.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "body_opacity",
+          "label": "Body opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 35.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "clarity",
+          "label": "Clarity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 20.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "refraction",
+          "label": "Refraction",
+          "kind": "float",
+          "unit": "px",
+          "default": 12.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "facets",
+          "label": "Facets",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "light_direction",
+          "label": "Light direction",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 45.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "shine",
+          "label": "Shine",
+          "kind": "float",
+          "unit": "percent",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "heat",
+          "label": "Heat",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "highlight",
+          "label": "Highlight",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "highlight_width",
+          "label": "Highlight width",
+          "kind": "float",
+          "unit": "percent",
+          "default": 10.0,
+          "slider_min": 1.0,
+          "slider_max": 50.0,
+          "hard_min": 0.5,
+          "hard_max": 100.0
+        },
+        {
+          "id": "bevel",
+          "label": "Bevel",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "bevel_inset",
+          "label": "Bevel inset",
+          "kind": "float",
+          "unit": "px",
+          "default": 5.0,
+          "slider_min": 0.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "reflection",
+          "label": "Reflection",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "composite_on_original",
+          "label": "Composite on original",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Shards",
+          "params": [
+            "shard_size",
+            "density",
+            "gap",
+            "stretch",
+            "jagged",
+            "tumble",
+            "tumble_variation",
+            "tilt_range",
+            "spin",
+            "thickness"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Glass",
+          "params": [
+            "colour",
+            "colour_2",
+            "edge_colour",
+            "edge_width",
+            "body_opacity",
+            "clarity",
+            "refraction",
+            "facets"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Light",
+          "params": [
+            "light_direction",
+            "shine",
+            "heat",
+            "highlight",
+            "highlight_width",
+            "bevel",
+            "bevel_inset",
+            "reflection"
+          ],
+          "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "colour",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "colour_2",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "body_opacity",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "clarity",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "refraction",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "density",
+          "on": "layer_texture",
+          "cond": "bool_is",
+          "value": false
+        }
+      ],
+      "matte_role": "strength"
+    },
+    {
       "slug": "grid",
       "match_name": "grid",
       "label": "Grid",

@@ -807,6 +807,7 @@ impl FxEngine {
             lens_blur_bakes: Default::default(),
             lens_dirt: Default::default(),
             holographic_foil: Default::default(),
+            shatter_burst: Default::default(),
             light_rays: Default::default(),
             minimax: Default::default(),
             hologram: Default::default(),
