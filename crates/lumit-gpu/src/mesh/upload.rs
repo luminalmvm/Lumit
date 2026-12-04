@@ -194,10 +194,11 @@ impl GpuModel {
             .iter()
             .map(|(_, (_, _, px))| px.len() as u64 / 3 * 4)
             .sum();
-        let held = ctx.ledger().reserve(
-            lumit_budget::Tier::Vram,
-            vertex_bytes + index_bytes + texture_bytes + plan.bytes(),
-        )?;
+        let wanted = vertex_bytes + index_bytes + texture_bytes + plan.bytes();
+        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, wanted).ok();
+        if held.is_none() {
+            ctx.charge_vram(wanted);
+        }
 
         // Never an empty buffer, which the card won't make.
         if vertices.is_empty() {

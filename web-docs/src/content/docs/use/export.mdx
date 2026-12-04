@@ -295,7 +295,7 @@ names the encoder, and pointing at a failure shows the whole of it. The footer c
 A frame the graphics card had no room to draw is drawn again, up to twice more, and the
 export carries on more slowly. If it still cannot be drawn the export fails, naming the
 frame. Where the frame needs more video memory than Lumit may use, the failure gives both
-sizes. It is never written black.
+sizes. A frame the card rejects for any other reason fails the export too.
 
 - **Start** sets the waiting rows running.
 - **Add compositions…** queues several compositions at once. See

@@ -10,4 +10,6 @@ section below, and when the release note is written the lines move into it.
 - Accumulation motion blur on a clip that uses Flow now flows its in-between moments, where it crossfaded them.
 - A dissolve into a float picture, such as an OpenEXR, keeps the other clip when the two are different sizes, where it dropped it.
 - Flow now makes its in-between frames on every slowed clip in a Sequence layer. It stayed off on most clips after the first on a row.
+- A 3D model that was left out when Lumit's video memory budget was full now draws.
+- A shape or text layer wider or taller than the graphics card's largest texture now draws, where it was left out.
 - Text with depth now follows a Character offset animator, where it drew the letters as typed.
