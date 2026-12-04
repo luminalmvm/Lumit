@@ -646,6 +646,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       gradientHighlight: const BridgeScalar.static_(0),
       gradientHighlightAngle: const BridgeScalar.static_(0),
       gradientStops: const [],
+      gradientMixing: 0,
       combine: 0,
       hidden: false,
       fillHidden: false,

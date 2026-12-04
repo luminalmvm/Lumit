@@ -131,9 +131,11 @@ Under a shape, in order:
 | **Fill** | The colour inside the path. |
 | **Gradient** | Flat, Linear, Radial or Angle. |
 | **Gradient colour**, **Gradient stops** | The colour the ramp ends at, and the ramp's editor. With a ramp. |
+| **Colour mixing** | How the ramp mixes between its colours: Project, OKLab, OKLCh or RGB. With a ramp that is not on Project. |
 | **Stroke** | The outline's colour. |
 | **Stroke gradient** | Flat, Linear, Radial, Angle or Along the path. |
 | **Stroke gradient colour**, **Stroke gradient stops** | The colour the outline's ramp ends at, and that ramp's editor. With a ramp. |
+| **Colour mixing** | The same for the outline's ramp. |
 | **Stroke width** | The outline's width in pixels. |
 | **Opacity** | How opaque the shape is. |
 | **Gradient start opacity**, **Gradient end opacity** | How opaque each end of the ramp is. With a ramp. |
@@ -203,8 +205,9 @@ ends at, **Gradient stops**, an opacity for each end, and the two points that ai
 Linear ramps along the line between the points; radial ramps outwards from the first,
 with the second on the outer edge; angle sweeps once round the first, clockwise, starting
 towards the second. A new ramp runs down the shape's box, or out from or round its middle.
-Its colours mix in linear light, or as display values in a composition that
-[blends in display colours](/use/compositions/#the-settings).
+**Colour mixing** sets how its colours mix, as on the
+[Gradient](/effects/generate/gradient/) effect. A ramp switched on starts on Project, with
+the row hidden, and one saved before the row existed is on RGB.
 
 **Gradient start opacity** is how opaque the Fill end is and **Gradient end opacity** how
 opaque the Gradient colour end is, as a percentage. The ramp fades evenly between them, and
