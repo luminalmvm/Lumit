@@ -33,6 +33,7 @@ mod animator_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
 mod item_tests;
+mod journal_tests;
 #[cfg(feature = "media")]
 mod layered_import_tests;
 mod paint_tests;
@@ -158,7 +159,7 @@ fn add_comp(project: &ProjectReference, name: &str) -> CompositionReference {
         .store
         .commit(Op::AddItem {
             index: 0,
-            item: Box::new(ProjectItem::Composition(comp)),
+            item: Box::new(ProjectItem::Composition(comp.into())),
         })
         .expect("comp added");
 
@@ -2806,24 +2807,6 @@ fn every_commit_is_journalled_and_a_save_clears_it() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// A project that was never saved leaves nothing behind when it closes. The
-/// cache used to keep a journal folder for every project ever made.
-#[test]
-fn closing_a_never_saved_project_removes_its_journal() {
-    let journals = tempfile::tempdir().expect("temp dir");
-    let _journals = crate::api::state::journals_in(journals.path());
-    let held = || std::fs::read_dir(journals.path()).expect("listed").count();
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    project
-        .new_composition("Scene".into(), None)
-        .expect("an edit");
-    assert_eq!(held(), 1, "the edit was journalled");
-
-    project.close().expect("closed");
-    assert_eq!(held(), 0, "its journal and folders went with it");
-}
-
 /// A project with a file keeps its journal through a close, since recovery
 /// can still replay it onto that file.
 #[test]
@@ -3578,6 +3561,7 @@ fn converting_a_text_layer_leaves_the_original_where_it_was() {
         text: "Lumit".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 72.0,
         fill: BridgeColourRgba {
             r: 1.0,
@@ -3629,6 +3613,7 @@ fn converting_a_text_layer_leaves_the_original_where_it_was() {
         text: "   ".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 72.0,
         fill: BridgeColourRgba {
             r: 1.0,
@@ -3676,6 +3661,7 @@ fn a_text_layer_round_trips_its_document() {
         text: "Hello".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 48.0,
         fill: BridgeColourRgba {
             r: 1.0,
@@ -3711,6 +3697,7 @@ fn a_text_layer_round_trips_its_document() {
             text: "no".into(),
             expression: None,
             keys: None,
+            number: None,
             size: 1.0,
             fill: BridgeColourRgba {
                 r: 0.0,
@@ -5409,7 +5396,7 @@ fn clearing_beats_keeps_the_markers_a_person_made() {
 
     // A beat marker, placed the way detection places them.
     {
-        let mut markers = comp.composition().expect("comp").markers;
+        let mut markers = comp.composition().expect("comp").markers.clone();
         markers.push(lumit_core::markers::Marker::beat(
             Uuid::now_v7(),
             lumit_core::time::Rational::new(1, 1).expect("1 s"),
@@ -5503,7 +5490,7 @@ fn dragging_a_beat_marker_leaves_it_a_beat_marker() {
         .collect();
     comp.set_markers(dragged).expect("dragged");
 
-    let stored = comp.composition().expect("comp").markers;
+    let stored = comp.composition().expect("comp").markers.clone();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].label, "Moved", "the edit landed");
     assert_eq!(
@@ -9680,7 +9667,7 @@ fn an_addon_installs_lists_and_removes_and_is_refused_honestly() {
 
     // A manifest from a newer build is refused with the engine's own sentence,
     // which is the only thing the page can say about it.
-    let refusal = addon_install(an_addon_manifest("newer", 2, 12), vec![path])
+    let refusal = addon_install(an_addon_manifest("newer", 3, 12), vec![path])
         .expect_err("a newer format is refused");
     let BridgeError::AddonInvalid(why) = &refusal else {
         panic!("the wrong refusal: {refusal:?}");

@@ -266,7 +266,12 @@ fn a_template_is_set_and_undone_through_its_op() {
         children: Vec::new(),
         extra: serde_json::Map::new(),
     }));
-    assert_eq!(author::library_folder(&kit.doc, "Templates"), Some(folder));
+    assert_eq!(
+        author::templates_folder(&kit.doc, "Templates"),
+        Some(folder)
+    );
+    kit.doc.auto_folders.templates = Some(folder);
+    assert_eq!(author::templates_folder(&kit.doc, "Vorlagen"), Some(folder));
     assert_eq!(author::free_name("Card", &["Other"]), "Card");
     assert_eq!(
         author::free_name("Card", &["Card", "Card 2", "Card 4"]),
@@ -703,7 +708,7 @@ fn a_control_of_a_template_placed_inside_another_reaches_that_copy() {
     let inner_id = inner.id;
     let card = kit::comp("Card", 1920, 1080, 5, vec![inner]);
     let card_id = card.id;
-    kit.doc.items.push(ProjectItem::Composition(card));
+    kit.doc.items.push(ProjectItem::Composition(card.into()));
     let target = Target::Copy {
         layer: inner_id,
         control: "title".into(),

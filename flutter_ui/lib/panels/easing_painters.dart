@@ -2,6 +2,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/theme.dart';
+import 'dynamic_ease.dart';
 import 'easing_curve.dart';
 
 class EasingBoxPainter extends CustomPainter {
@@ -29,7 +30,7 @@ class EasingBoxPainter extends CustomPainter {
     final t = theme;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-          Offset.zero & size, Radius.circular(t.tokens.wellRadius)),
+          Offset.zero & size, Radius.circular(t.tokens.rSm)),
       Paint()..color = t.surface0,
     );
 
@@ -54,16 +55,19 @@ class EasingBoxPainter extends CustomPainter {
 
     _dashed(canvas, _at(0, 0), _at(1, 1), line);
 
+    final handles = curve is! DynamicEasingCurve;
     final p1 = _at(curve.x1, curve.y1);
     final p2 = _at(curve.x2, curve.y2);
     final stem = Paint()
       ..color = t.textMuted
       ..strokeWidth = 1;
-    canvas.drawLine(_at(0, 0), p1, stem);
-    canvas.drawLine(_at(1, 1), p2, stem);
+    if (handles) {
+      canvas.drawLine(_at(0, 0), p1, stem);
+      canvas.drawLine(_at(1, 1), p2, stem);
+    }
 
     final path = Path()..moveTo(_at(0, 0).dx, _at(0, 0).dy);
-    const steps = 64;
+    final steps = handles ? 64 : box.width.ceil();
     for (var i = 1; i <= steps; i++) {
       final u = i / steps;
       final p = _at(curve.xAt(u), curve.yAt(u));
@@ -98,10 +102,11 @@ class EasingBoxPainter extends CustomPainter {
           end);
     }
 
+    if (!handles) return;
     for (final (handle, p) in [(1, p1), (2, p2)]) {
       final r = lit == handle ? 6.0 : 4.5;
       canvas.drawCircle(p, r + 1.5, Paint()..color = t.surface0);
-      canvas.drawCircle(p, r, Paint()..color = t.accent);
+      canvas.drawCircle(p, r, Paint()..color = t.textPrimary);
     }
   }
 
@@ -151,7 +156,7 @@ class EasingPreviewPainter extends CustomPainter {
           Offset(at(time), y), 3, Paint()..color = theme.textDisabled);
     }
     final x = at(curve.valueAt(time)).clamp(3.0, size.width - 3).toDouble();
-    canvas.drawCircle(Offset(x, y), 4.5, Paint()..color = theme.accent);
+    canvas.drawCircle(Offset(x, y), 4.5, Paint()..color = theme.textPrimary);
   }
 
   @override
@@ -180,7 +185,7 @@ class EasingTilePainter extends CustomPainter {
     if (!current) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Offset.zero & size, Radius.circular(theme.tokens.wellRadius)),
+            Offset.zero & size, Radius.circular(theme.tokens.rSm)),
         Paint()..color = theme.surface0,
       );
     }
@@ -190,8 +195,18 @@ class EasingTilePainter extends CustomPainter {
     final h = size.height - 2 * pad;
     final w = (size.width * 0.76).clamp(0.0, h * 2.2).toDouble();
     final box = Rect.fromLTWH((size.width - w) / 2, pad, w, h);
-    Offset at(double x, double y) =>
-        Offset(box.left + x * box.width, box.bottom - y * box.height);
+    final c = curve;
+    final steps = c is DynamicEasingCurve ? w.ceil().clamp(32, 400) : 32;
+    double yAt(double u) =>
+        c is DynamicEasingCurve ? dynamicShape(c.side, u) : c.yAt(u);
+    var lo = 0.0, hi = 1.0;
+    for (var i = 1; i < steps; i++) {
+      final y = yAt(i / steps);
+      if (y < lo) lo = y;
+      if (y > hi) hi = y;
+    }
+    Offset at(double x, double y) => Offset(box.left + x * box.width,
+        box.bottom - (y - lo) / (hi - lo) * box.height);
 
     canvas.drawLine(
       at(0, 0),
@@ -201,10 +216,9 @@ class EasingTilePainter extends CustomPainter {
         ..strokeWidth = 1,
     );
     final path = Path()..moveTo(at(0, 0).dx, at(0, 0).dy);
-    const steps = 32;
     for (var i = 1; i <= steps; i++) {
       final u = i / steps;
-      final p = at(curve.xAt(u), curve.yAt(u));
+      final p = at(curve.xAt(u), yAt(u));
       path.lineTo(p.dx, p.dy);
     }
     canvas.drawPath(

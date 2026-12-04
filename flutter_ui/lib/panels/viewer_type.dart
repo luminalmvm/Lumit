@@ -16,7 +16,7 @@
 // **Why the document is written only once.** Every edit to the document is an
 // undo step, so writing the layer on each keystroke would make `Ctrl+Z` walk
 // back through a sentence one letter at a time. Instead the picture is kept in
-// step with `render_frame_with_text_preview` — the same live-preview path a
+// step with a staged write of the typed words — the same live path a
 // dragged transform uses, which shows a provisional value without the
 // document ever holding it — and the layer is written once, when the edit ends.
 // One typing session, one undo step.
@@ -53,7 +53,7 @@ import 'package:lumit_flutter/state/tools.dart';
 import '../l10n/strings.dart';
 import '../state/layer_bounds.dart' show measuredText;
 import '../state/text_documents.dart';
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'timeline_captions_frb.dart' show typeCaptionAtPlayhead;
@@ -297,7 +297,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     skipTraversal: true,
     canRequestFocus: false,
   );
-  final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _tick = StagedEdit();
 
   /// Whether the drag recogniser takes part in a press. It asks as the press
   /// arrives, which is after [_onPointerDown] has looked at where it landed.
@@ -488,7 +488,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     _escapeRelease?.call();
     _escapeRelease = null;
     _clearLive();
-    _throttle.cancel();
+    _tick.cancel();
     _clickRun?.cancel();
     _controller.dispose();
     _focus.dispose();
@@ -920,6 +920,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       }
     }();
     if (document == null) return;
+    if (document.number != null) {
+      widget.uiState.setSelection([layer]);
+      return;
+    }
     // Keyed words are typed at the playhead: the edit opens on the word shown
     // there, and the preview and the write treat it as the layer's own words.
     final keyed = document.keys != null;
@@ -958,10 +962,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     final typed = document.copyWith(text: _controller.text, clearKeys: true);
     widget.uiState.liveText.value = {layer.internallayerId: typed};
     // Centred or right-aligned point text grows from that side, so the
-    // preview moves its anchor, and the box and caret move with it.
-    // Keyed words are written as a key, which moves no anchor.
-    final shift =
-        document.keys != null ? Offset.zero : typedAnchorShift(document, typed);
+    // preview moves its anchor, and the box and caret move with it. Keyed
+    // words keep the side of the words typed before the stopwatch went on.
+    final shift = typedAnchorShift(document, typed);
     BridgeTransform? tf;
     if (shift != Offset.zero) {
       try {
@@ -1011,20 +1014,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // written once, when the edit ends — so a box measured from the document
     // does not grow as the words do.
     _publishLive(layer);
-    _throttle.request(() {
-      try {
-        final document = _typedDocument(_controller.text);
-        if (document == null) return;
-        widget.comp.renderFrameWithTextPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: layer,
-          document: document,
-        );
-      } catch (_) {
-        // A preview is a courtesy; the typing carries on without it.
-      }
-    });
+    final document = _typedDocument(_controller.text);
+    if (document == null) return;
+    _tick.tick(widget.state.project, () => _write(layer, document));
   }
 
   void _finish() {
@@ -1034,7 +1026,6 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // Read before the edit is closed, since it is the open edit's document.
     final document = _typedDocument(text);
     final unchanged = !_created && text == _held?.text;
-    _throttle.cancel();
     _clearLive();
     setState(() {
       _editing = null;
@@ -1061,6 +1052,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       if (document != null && !unchanged) _write(layer, document);
       widget.onChanged();
     } catch (_) {
+    } finally {
+      _tick.cancel();
     }
   }
 

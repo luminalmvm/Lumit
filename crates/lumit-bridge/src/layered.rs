@@ -27,11 +27,12 @@
 use std::path::Path;
 
 use lumit_core::anim::Property;
+use lumit_core::file_layer::FileLayer;
 use lumit_core::group::LayerGroup;
 use lumit_core::mask::{BezierPath, Mask, MaskMode, Vertex};
 use lumit_core::model::{
-    BlendMode, Composition, EffectInstance, EffectValue, Folder, FootageItem, Layer, LayerKind,
-    LinearColour, MatteChannel, MatteRef, MediaRef, MotionBlur, ProjectItem, SolidDef,
+    BlendMode, Composition, Document, EffectInstance, EffectValue, Folder, FootageItem, Layer,
+    LayerKind, LinearColour, MatteChannel, MatteRef, MediaRef, MotionBlur, ProjectItem, SolidDef,
 };
 use lumit_core::ops::Op;
 use lumit_core::time::{Duration, FrameRate, Rational};
@@ -562,7 +563,35 @@ impl Layered {
     }
 }
 
-fn layer_item(path: &Path, id: Uuid, index: usize, name: &str) -> ProjectItem {
+pub(crate) fn remember_ids(doc: &mut Document) {
+    let mut read = std::collections::HashMap::new();
+    for item in doc.items.iter_mut() {
+        let ProjectItem::Footage(f) = item else {
+            continue;
+        };
+        let path = Path::new(&f.media.absolute_path);
+        let Some(layer) = f.source_layer.as_mut().filter(|l| l.id.is_none()) else {
+            continue;
+        };
+        if !lumit_media::psd::is_psd(path) {
+            continue;
+        }
+        let psd = read
+            .entry(path.to_path_buf())
+            .or_insert_with(|| lumit_media::psd::open(path).ok());
+        layer.id = psd
+            .as_ref()
+            .and_then(|psd| psd.layers.get(layer.place as usize)?.id());
+    }
+}
+
+fn layer_item(
+    path: &Path,
+    id: Uuid,
+    index: usize,
+    name: &str,
+    file_id: Option<u32>,
+) -> ProjectItem {
     let file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -581,7 +610,9 @@ fn layer_item(path: &Path, id: Uuid, index: usize, name: &str) -> ProjectItem {
         },
         colour_space: None,
         sequence: None,
-        source_layer: u32::try_from(index).ok(),
+        source_layer: u32::try_from(index)
+            .ok()
+            .map(|place| FileLayer { place, id: file_id }),
         interpretation: Default::default(),
         extra: serde_json::Map::new(),
     })
@@ -648,7 +679,7 @@ fn ai_ops(
     // The file lists its layers bottom first, and a comp lists them top first.
     for (index, record) in ai.layers.iter().enumerate().rev() {
         let id = Uuid::now_v7();
-        items.push(layer_item(path, id, index, &record.name));
+        items.push(layer_item(path, id, index, &record.name, None));
         let (width, height) = (f64::from(ai.width), f64::from(ai.height));
         let mut layer = crate::edits::base_layer(
             record.name.clone(),
@@ -696,8 +727,9 @@ fn psd_ops(
     out: Rational,
     first_index: usize,
 ) -> (Vec<Op>, u32) {
-    let footage =
-        |id: Uuid, index: usize, record: &PsdLayer| layer_item(path, id, index, &record.name);
+    let footage = |id: Uuid, index: usize, record: &PsdLayer| {
+        layer_item(path, id, index, &record.name, record.id())
+    };
     let centred = |width: u32, height: u32| {
         let (width, height) = (f64::from(width), f64::from(height));
         crate::edits::centred_transform(width, height, comp_size.0, comp_size.1)
@@ -912,7 +944,7 @@ fn close(
     // A collapsed Precomp layer lets its layers blend with what is under it,
     // which is what a group with no blend mode of its own does.
     layer.switches.collapse = header.blend == *b"pass";
-    items.push(ProjectItem::Composition(inner));
+    items.push(ProjectItem::Composition(inner.into()));
     around.place(layer);
     true
 }

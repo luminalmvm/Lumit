@@ -24,6 +24,8 @@ pub enum FlowError {
     Readback(String),
     #[error("frame dimensions differ")]
     DimensionMismatch,
+    #[error("no room for the flow solver while an export runs")]
+    NoRoom,
 }
 
 /// One uniform block per pyramid level (matches `Params` in dis.wgsl).
@@ -126,6 +128,7 @@ struct Plan {
     /// groups alone.
     init: wgpu::Buffer,
     staging: wgpu::Buffer,
+    _held: Option<lumit_budget::Reservation>,
     /// (bind group, w, h) per downsample dispatch, then per Sobel dispatch.
     pyramid_binds: Vec<(wgpu::BindGroup, usize, usize)>,
     grad_binds: Vec<(wgpu::BindGroup, usize, usize)>,
@@ -152,6 +155,8 @@ pub struct GpuFlow {
     luma: wgpu::ComputePipeline,
     luma_params: wgpu::Buffer,
     plan: Option<Plan>,
+    pub(crate) stop: Option<fn() -> bool>,
+    pub(crate) may_yield: bool,
 }
 
 fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -314,6 +319,8 @@ impl GpuFlow {
             luma,
             luma_params,
             plan: None,
+            stop: None,
+            may_yield: false,
         })
     }
 
@@ -471,6 +478,7 @@ impl GpuFlow {
             .as_ref()
             .is_none_or(|p| p.w != w || p.h != h || p.set != *set)
         {
+            self.plan = None;
             self.plan = Some(self.build_plan(w, h, set)?);
         }
         Ok(())
@@ -631,12 +639,6 @@ impl GpuFlow {
     }
 
     fn build_plan(&self, w: usize, h: usize, set: &crate::FlowSettings) -> Result<Plan, FlowError> {
-        self.ctx
-            .device
-            .push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        self.ctx
-            .device
-            .push_error_scope(wgpu::ErrorFilter::Validation);
         // The same level dims the CPU pyramid produces.
         let floor = (set.min_level_dim as usize).max(PATCH);
         let mut dims = vec![(w, h)];
@@ -648,6 +650,22 @@ impl GpuFlow {
             }
             dims.push(next);
         }
+        let levels_bytes: usize = dims.iter().map(|&(lw, lh)| lw * lh * 72).sum();
+        let np0 = patch_count(w) * patch_count(h);
+        let held = self
+            .ctx
+            .reserve_waiting(
+                (levels_bytes + w * h * 112 + np0 * 16) as u64,
+                self.stop,
+                self.may_yield,
+            )
+            .map_err(|_| FlowError::NoRoom)?;
+        self.ctx
+            .device
+            .push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        self.ctx
+            .device
+            .push_error_scope(wgpu::ErrorFilter::Validation);
         let buf = |label: &str, bytes: usize| {
             self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -704,7 +722,6 @@ impl GpuFlow {
                 params: pbuf,
             });
         }
-        let np0 = patch_count(w) * patch_count(h);
         let init = buf("dis-init", w * h * 16);
         let tmp = buf("dis-tmp", w * h * 16);
         let patch = buf("dis-patch", np0 * 16);
@@ -829,6 +846,7 @@ impl GpuFlow {
             levels,
             init,
             staging,
+            _held: held,
             pyramid_binds,
             grad_binds,
             dir_binds,
@@ -839,5 +857,41 @@ impl GpuFlow {
             }
         }
         Ok(plan)
+    }
+}
+
+impl crate::FlowEngine {
+    pub fn let_go_of_scratch(&mut self) {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.plan = None;
+        }
+        if let Some(synth) = self.synth.as_ref() {
+            synth.let_go();
+        }
+    }
+}
+
+impl crate::FlowEngine {
+    #[must_use]
+    pub fn yielding(self, stop: fn() -> bool) -> Self {
+        let mut engine = self.stopping(stop);
+        if let Some(gpu) = engine.gpu.as_mut() {
+            gpu.may_yield = true;
+        }
+        if let Some(synth) = engine.synth.as_mut() {
+            synth.may_yield = true;
+        }
+        engine
+    }
+
+    #[must_use]
+    pub fn stopping(mut self, stop: fn() -> bool) -> Self {
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.stop = Some(stop);
+        }
+        if let Some(synth) = self.synth.as_mut() {
+            synth.stop = Some(stop);
+        }
+        self
     }
 }

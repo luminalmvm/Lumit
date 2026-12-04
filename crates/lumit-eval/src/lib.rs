@@ -46,6 +46,7 @@ mod orient;
 mod overlap_key;
 pub mod pool;
 mod projection;
+mod puppet_key;
 mod quality;
 pub mod schedule;
 
@@ -450,7 +451,7 @@ fn feed_comp(
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
         // As the build draws it: a Sequence layer wearing its clip's effects
         // and blend mode, so a change to either retires the frame.
-        let worn = lumit_core::grade::groups::worn_at(doc, layer, lt);
+        let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         moments::feed_own_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
         let layer = worn.as_ref().unwrap_or(layer);
         feed_layer(h, doc, comp, layer, t, lt, quality, stamper, visited)?;
@@ -1168,6 +1169,41 @@ fn feed_effect_stack(
                 feed_depth(h, tr, slt, &|p| p.value_at(slt));
                 if src.parent.is_some() {
                     feed_parents(h, doc, comp, src, at, stamper);
+                }
+            }
+        }
+        if allow_after_effects_refs && e.effect.match_name == "particulate" {
+            let plan = lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt);
+            let src = plan
+                .as_ref()
+                .and_then(|p| comp.layers.iter().find(|l| l.id == p.layer));
+            let others: Vec<f64> = plan
+                .iter()
+                .flat_map(|p| p.times.iter().copied())
+                .filter(|at| at.to_bits() != t.to_bits())
+                .collect();
+            if let (Some(src), false) = (src, others.is_empty()) {
+                h.update(b"sprite-time/");
+                for at in others {
+                    feed_f64(h, at);
+                    let slt = lumit_core::time::layer_time(at, src.start_offset.0);
+                    feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
+                    if e.layer_source("sprite_layer").folds_effects() {
+                        feed_effect_stack(
+                            h,
+                            src.switches.fx,
+                            &src.effects,
+                            Some(src),
+                            comp,
+                            doc,
+                            at,
+                            slt,
+                            quality,
+                            stamper,
+                            visited,
+                            false,
+                        )?;
+                    }
                 }
             }
         }
@@ -2015,28 +2051,7 @@ fn feed_layer(
     // name and the cache would hand back the first one for the whole of
     // playback. Hashed only when the layer carries a block, so every layer
     // nobody has pinned — which is nearly all of them — keeps the name it had.
-    if let Some(puppet) = &layer.puppet {
-        h.update(b"puppet");
-        feed_f64(h, puppet.density);
-        feed_f64(h, puppet.expansion);
-        feed_f64(h, puppet.reference_time.to_f64());
-        for pin in puppet.pins_at(lt) {
-            h.update(pin.id.as_bytes());
-            h.update(&[pin.kind as u8]);
-            for v in [
-                pin.rest[0],
-                pin.rest[1],
-                pin.now[0],
-                pin.now[1],
-                pin.rotation,
-                pin.scale,
-                pin.amount,
-                pin.extent,
-            ] {
-                feed_f64(h, v);
-            }
-        }
-    }
+    puppet_key::feed_puppet(h, layer, lt);
 
     // Masks: static paths are plain data, so the serialised list names them.
     //
@@ -2350,16 +2365,7 @@ fn feed_source(
                     doc, owner, layer, document, words, comp_time, &spoken,
                 )
             }) {
-                let lone = [x.rotation, x.opacity, x.depth];
-                let pairs = x.position.into_iter().chain(x.scale).chain(x.turn);
-                for v in pairs.chain(lone).chain(x.fill).chain(x.plate) {
-                    h.update(&v.to_le_bytes());
-                }
-                for i in 0..usize::from(x.axes.len) {
-                    h.update(&x.axes.tags[i]);
-                    h.update(&x.axes.keep[i].to_le_bytes());
-                    h.update(&x.axes.add[i].to_le_bytes());
-                }
+                h.update(&x.key_bytes());
             }
         }
         LayerKind::Precomp { comp } => {
@@ -2475,7 +2481,7 @@ fn feed_source(
                     ClipSource::Footage(item) => {
                         let seq_interp = flow_effective_at(
                             &clip.interpolation,
-                            || lumit_core::retime::property_speed_at(clip.retime.as_ref(), lt),
+                            || clip.speed_at(lt),
                             item,
                             lt,
                             comp_fps,
@@ -2560,13 +2566,10 @@ fn feed_source(
                     }
                     feed_clip(h, clip)?;
                 }
-                Shown::Two {
-                    outgoing,
-                    incoming,
-                    gain,
-                    opacity,
+                shown @ Shown::Two {
+                    outgoing, incoming, ..
                 } => {
-                    overlap_key::feed_overlap(h, outgoing, incoming, gain, opacity, lt);
+                    overlap_key::feed_overlap(h, doc, layer, shown, lt);
                     feed_clip(h, outgoing)?;
                     feed_clip(h, incoming)?;
                 }
@@ -2974,6 +2977,7 @@ mod tests {
                     text: text.into(),
                     expression: None,
                     keys: None,
+                    number: None,
                     size: 72.0,
                     fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                     path: None,
@@ -4188,6 +4192,18 @@ mod tests {
         assert_ne!(tracked, bold);
         assert_ne!(plain, centred, "alignment left the name alone");
         assert_eq!(plain, styled(&|d| d.style.scale_x = 100.0));
+        let offset = |by: f64| {
+            styled(&move |d| {
+                let mut a = lumit_core::text::TextAnimator::new("A");
+                a.character_offset = lumit_core::anim::Property::fixed(by);
+                d.animators = vec![a];
+            })
+        };
+        assert_ne!(
+            offset(1.0),
+            offset(2.0),
+            "character offset left the name alone"
+        );
     }
 
     #[test]
@@ -4490,7 +4506,7 @@ mod tests {
             let mut inner = comp_with(vec![held]);
             inner.id = Uuid::from_u128(2);
             let mut doc = Document::new();
-            doc.items.push(ProjectItem::Composition(inner));
+            doc.items.push(ProjectItem::Composition(inner.into()));
             let mut row = text_layer("", 0.0, 10.0, 0.0);
             row.id = Uuid::from_u128(3);
             let plays = ClipSource::Comp(Uuid::from_u128(2));
@@ -4522,12 +4538,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 40, which renamed every frame.
+        // Pinned under ALGO_VERSION 47, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                121_904_752_002_553_138_433_212_294_008_473_459_933,
-                81_906_824_575_257_275_316_757_728_574_062_438_238
+                184_433_581_281_814_578_199_613_035_059_401_143_809,
+                200_954_332_835_995_925_747_878_817_835_523_064_114
             )
         );
 
@@ -4693,7 +4709,7 @@ mod tests {
         let (mut doc, graph_comp, _, fx_id, _) = node_graph_doc();
         let graph_id = graph_comp.id;
         let graph = graph_comp.graph.clone().unwrap();
-        doc.items.push(ProjectItem::Composition(graph_comp));
+        doc.items.push(ProjectItem::Composition(graph_comp.into()));
 
         let mut inst = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
         lumit_core::fx::effects::node_graph::bind(&mut inst, graph_id, &graph);
@@ -4769,7 +4785,7 @@ mod tests {
         };
         let nested = comp_with(vec![mover]);
         let nested_id = nested.id;
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
 
         let plain = comp_with(vec![precomp_layer(nested_id)]);
         let mut halved = precomp_layer(nested_id);

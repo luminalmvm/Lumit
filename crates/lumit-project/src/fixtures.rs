@@ -184,7 +184,7 @@ pub fn stress_document(p: &StressParams) -> Document {
             });
             layer_index += 1;
         }
-        items.push(ProjectItem::Composition(Composition {
+        items.push(ProjectItem::Composition(std::sync::Arc::new(Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -207,7 +207,7 @@ pub fn stress_document(p: &StressParams) -> Document {
             markers: Vec::new(),
             motion_blur: Default::default(),
             extra: serde_json::Map::new(),
-        }));
+        })));
     }
 
     Document {

@@ -720,7 +720,7 @@ fn write(
             .ok_or(BridgeError::InvalidEffect)?;
         for (id, value) in rows {
             if let Some(param) = fx.params.iter_mut().find(|p| p.id == *id) {
-                crate::api::track::write_row(
+                lumit_core::fx::settle::write_row(
                     &mut param.value,
                     lumit_core::fx::params::Value::Float(*value),
                     at,
@@ -813,7 +813,9 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
     scratch_comp.height = h;
     scratch_comp.layers = vec![solo];
     let mut scratch = Document::clone(&doc);
-    scratch.items.push(ProjectItem::Composition(scratch_comp));
+    scratch
+        .items
+        .push(ProjectItem::Composition(scratch_comp.into()));
     let scratch = Arc::new(scratch);
     crate::render::with_ready(|renderer| {
         renderer.sync_colour(&scratch);

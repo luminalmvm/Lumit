@@ -1,6 +1,7 @@
 use lumit_core::fx::effects::particulate::sprite_shape::{self, SpriteShape};
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
+use lumit_gpu::fx::sprite_atlas::SpriteFrames;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -91,6 +92,44 @@ pub(crate) fn particulate_op<'a>(
         density,
         blend,
         sim: None,
+        sprite_frames: Default::default(),
+    }
+}
+
+pub(crate) fn sprite_pictures(aux: AuxSlot<'_>) -> Vec<&Tex> {
+    use lumit_core::fx::effects::particulate::Particulate as P;
+    let schema = &<P as EffectMetadata>::SCHEMA;
+    let at = schema.layer_inputs().position(|row| row == "sprite_layer");
+    let list = aux.layer_inputs();
+    at.and_then(|at| list.get(at))
+        .into_iter()
+        .chain(
+            list.get(schema.layer_inputs().count()..)
+                .into_iter()
+                .flatten(),
+        )
+        .filter_map(|l| l.as_ref().map(|l| &l.tex))
+        .collect()
+}
+
+pub(crate) fn sprite_atlas(
+    fx: &FxEngine,
+    ctx: &GpuContext,
+    pictures: &[&Tex],
+    p: Params<'_>,
+) -> (Option<Tex>, SpriteFrames) {
+    use lumit_core::fx::effects::particulate::Particulate as P;
+    match fx.sprite_atlas(ctx, pictures) {
+        Some((atlas, cols)) => (
+            Some(atlas),
+            SpriteFrames {
+                time: P::read(p).sprite_time,
+                count: pictures.len() as u32,
+                cols,
+                rate: P::sprite_rate_of(p),
+            },
+        ),
+        None => (None, SpriteFrames::default()),
     }
 }
 
@@ -222,10 +261,19 @@ impl Particulate {
             .map_or((None, inst.sprite_shape_key().is_some()), |(fx, ctx)| {
                 Self::preset_sprite(fx, ctx, p)
             });
+        let pictures = if ready_made {
+            Vec::new()
+        } else {
+            sprite_pictures(aux)
+        };
+        let (atlas, sprite_frames) = match gpu {
+            Some((fx, ctx)) => sprite_atlas(fx, ctx, &pictures, p),
+            None => (None, SpriteFrames::default()),
+        };
         let sprite = if ready_made {
             preset.as_ref()
         } else {
-            picture("sprite_layer")
+            atlas.as_ref().or(pictures.first().copied())
         };
         let mode = match style.mode {
             RenderMode::Disc => 0,
@@ -272,7 +320,15 @@ impl Particulate {
             density,
             inst.particle_blend,
         );
-        f(&op, sprite.filter(|_| mode == 1))
+        let op = lumit_gpu::fx::particulate::ParticulateOp {
+            sprite_frames,
+            ..op
+        };
+        let out = f(&op, sprite.filter(|_| mode == 1));
+        if let (Some((_, ctx)), Some(atlas)) = (gpu, atlas) {
+            ctx.recycle(atlas);
+        }
+        out
     }
 
     /// The particles a collider walk got to, drawn through the shared points
@@ -294,33 +350,47 @@ impl Particulate {
         let (preset, ready_made) = Self::preset_sprite(fx, ctx, p);
         let px_scale = P::px_scale_of(p);
         let points = stream_points(&stream.rescaled(px_scale), style.streak_seconds);
-        let sprite = <P as EffectMetadata>::SCHEMA
-            .layer_inputs()
-            .position(|row| row == "sprite_layer")
-            .and_then(|at| aux.layer_inputs().get(at)?.as_ref().map(|l| &l.tex))
-            .filter(|_| style.mode == lumit_core::fx::points::RenderMode::Sprite);
-        let sprite = if ready_made { preset.as_ref() } else { sprite };
+        let pictures = if ready_made || style.mode != lumit_core::fx::points::RenderMode::Sprite {
+            Vec::new()
+        } else {
+            sprite_pictures(aux)
+        };
+        let (atlas, frames) = sprite_atlas(fx, ctx, &pictures, p);
+        let sprite = if ready_made {
+            preset.as_ref()
+        } else {
+            atlas.as_ref().or(pictures.first().copied())
+        };
         let projection = aux
             .schedule()
             .and_then(|sched| sched.projection)
             .map(|proj| proj.rescaled(px_scale).m);
-        fx.points_draw(
+        let out = fx.points_draw_runs(
             ctx,
             tex,
             w,
             h,
-            None,
-            &lumit_gpu::fx::points_draw::PointsDrawOp {
-                points: &points,
-                feather: style.feather,
-                mix: style.mix,
-                projection,
-                field: lumit_gpu::fx::points_draw::FieldTest::None,
-                seed: inst.seed,
-                mode: u32::from(sprite.is_some()),
-                sprite,
-            },
-        )
+            &[(
+                lumit_gpu::fx::points_draw::PointsDrawOp {
+                    points: &points,
+                    feather: style.feather,
+                    mix: style.mix,
+                    projection,
+                    field: lumit_gpu::fx::points_draw::FieldTest::None,
+                    seed: inst.seed,
+                    mode: u32::from(sprite.is_some()),
+                    sprite,
+                },
+                lumit_gpu::fx::points_draw::SpriteFit {
+                    frames,
+                    ..Default::default()
+                },
+            )],
+        );
+        if let Some(atlas) = atlas {
+            ctx.recycle(atlas);
+        }
+        out
     }
 }
 

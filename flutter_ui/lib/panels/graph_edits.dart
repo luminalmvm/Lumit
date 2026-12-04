@@ -1,9 +1,9 @@
 
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 
+import '../state/text_documents.dart' show writeTextSourceScalar;
 import 'easing_curve.dart';
 import 'effect_param_row_frb.dart' show graphInputsOf;
 import 'graph_channels.dart';
@@ -173,6 +173,8 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       channel.entry.layer.setRetimeProperty(value: next);
     } else if (channel.volume) {
       channel.entry.layer.setVolumeDb(value: next);
+    } else if (channel.text case final source?) {
+      writeTextSourceScalar(channel.entry.layer, source.counts, next);
     } else if (channel.effect != null && channel.param != null) {
       final slot = effects[layerId] ??= (channel.entry.layer, {});
       (slot.$2[channel.effect!.id.toString()] ??= {})[channel.component < 0
@@ -251,101 +253,19 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   }
 }
 
-/// Show the edits a gesture is *about* to make, without making them: the same
-/// scalars [commitChannelEdits] writes on release, rendered through the
-/// engine's patched clone.
-///
-/// **Why this exists.** A drag is one op on release, so between the
-/// first move and the mouse-up the document still holds the old curve and the
-/// Viewer still shows it. On a transform or an effect that is merely awkward;
-/// on a **Retime** it is the whole edit — you are choosing which frame of the
-/// source to land on, by eye, against a picture that will not move until you
-/// let go. Every other live drag in the editor already previews (transform
-/// rows, effect rows, paint, masks, clip envelopes); the graph is where curves
-/// are actually shaped, and it was the one place that did not.
-///
-/// **One layer, one kind, per gesture.** A preview request patches a single
-/// layer's single state (see `RenderCompRequestWithPreview`), so this previews
-/// the grabbed channel's layer and the channels that patch the same way; a
-/// selection spanning several layers or a transform *and* an effect at once
-/// shows the rest on release, as it always did. That is what a gesture is in
-/// practice: one property of one layer.
-void previewChannelEdits({
-  required CompositionReference comp,
-  required Map<GraphChannel, BridgeScalar> edits,
-  required int frame,
-  required double scale,
-}) {
-  if (edits.isEmpty) return;
+(UuidValue, BridgeTransform)? liveTransformOf(
+    Map<GraphChannel, BridgeScalar> edits) {
+  if (edits.isEmpty || edits.keys.first.prop == null) return null;
   final all = withLinkedPartners(edits);
-  final lead = all.keys.first;
-  final layer = lead.entry.layer;
-  final layerId = layer.internallayerId.toString();
-  bool sameLayer(GraphChannel c) =>
-      c.entry.layer.internallayerId.toString() == layerId;
-  final bigFrame = frame;
-
-  if (lead.retime) {
-    comp.renderFrameWithRetime(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      retime: all[lead]!,
-    );
-    return;
-  }
-
-  if (lead.prop != null) {
-    var transform = layer.getTransform();
-    all.forEach((channel, next) {
-      if (!sameLayer(channel) || channel.prop == null) return;
-      transform = writeScalar(transform, channel.prop!, next);
-    });
-    comp.renderFrameWithTransformPreview(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      transform: transform,
-    );
-    return;
-  }
-
-  if (lead.effect == null || lead.param == null) return;
-  final drivers = layer.getGraphDrivers();
-  final driver =
-      drivers.any((d) => d.id().toString() == lead.effect!.id.toString());
-  final staged = driver ? drivers : layer.getEffects();
-  for (final instance in staged) {
-    all.forEach((channel, next) {
-      if (!sameLayer(channel) ||
-          channel.effect == null ||
-          channel.param == null) {
-        return;
-      }
-      if (channel.effect!.id.toString() != instance.id().toString()) return;
-      setChannelValue(
-          instance,
-          channel.component < 0
-              ? channel.param!.id
-              : '${channel.param!.id}#${channel.component}',
-          next);
-    });
-  }
-  if (driver) {
-    comp.renderFrameWithDriverPreview(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      drivers: staged,
-    );
-    return;
-  }
-  comp.renderFrameWithPreview(
-    frame: bigFrame,
-    scale: scale,
-    layer: layer,
-    effects: staged,
-  );
+  final entry = all.keys.first.entry;
+  final id = entry.layer.internallayerId;
+  var transform = entry.info.transform;
+  all.forEach((channel, next) {
+    final prop = channel.prop;
+    if (prop == null || channel.entry.layer.internallayerId != id) return;
+    transform = writeScalar(transform, prop, next);
+  });
+  return (id, transform);
 }
 
 /// One side of `keys[index]` as a bezier reaching [percent] of its span, at
@@ -572,7 +492,8 @@ bool anyHandlesSplit({
 void applyInterpToSpan(GraphChannel channel, int span, BridgeSideInterp side) {
   final keys = channel.keys;
   if (span < 0 || span + 1 >= keys.length) return;
-  final hold = side is BridgeSideInterp_Hold;
+  final hold =
+      side is BridgeSideInterp_Hold || side is BridgeSideInterp_Dynamic;
   commitChannelEdits({
     channel: BridgeScalar.keyframed([
       for (var i = 0; i < keys.length; i++)
@@ -873,7 +794,10 @@ void applyEasingToSelection({
       next[i + 1] = BridgeKeyframe(
         time: next[i + 1].time,
         value: next[i + 1].value,
-        interpIn: sides == EaseSides.outOf ? next[i + 1].interpIn : eased.inTo,
+        interpIn: sides == EaseSides.outOf ||
+                eased.out is BridgeSideInterp_Dynamic
+            ? next[i + 1].interpIn
+            : eased.inTo,
         interpOut: next[i + 1].interpOut,
       );
       touched = true;

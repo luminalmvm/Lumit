@@ -9,7 +9,7 @@ use super::jobs::{AudioChain, AudioJob, Carrier, ClipFade, ExpressionScope};
 use super::mixdown::{audio_samples_through, mixdown_prepared};
 use crate::headless::tests::{push_comp, push_footage_item, push_layer, seed_has_audio};
 use crate::headless::AudioJobsBuilder;
-use lumit_core::model::{LayerKind, ProjectItem};
+use lumit_core::model::LayerKind;
 
 #[test]
 fn volume_bake_static_gain_and_animated_envelope() {
@@ -413,7 +413,7 @@ fn a_clips_rack_runs_ahead_of_the_rows_and_a_missing_rack_is_not_run() {
     push_layer(&mut doc, comp, LayerKind::Footage { item: song });
     let through = |clip: Option<Arc<AudioChain>>, row: Vec<lumit_core::model::EffectInstance>| {
         let mut doc = doc.clone();
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             c.layers[0].effects = row;
         }
         let doc = Arc::new(doc);
@@ -498,7 +498,7 @@ fn a_precomp_layers_rack_hears_the_summed_comp() {
     push_layer(&mut doc, outer, LayerKind::Precomp { comp: inner });
     let through = |volume_db: f64, racked: bool| {
         let mut doc = doc.clone();
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(outer) {
+        if let Some(c) = doc.comp_mut(outer) {
             c.layers[0].volume_db = lumit_core::anim::Property::fixed(volume_db);
             if racked {
                 c.layers[0].effects = vec![audio_effect("audio_limiter", &[("ceiling", -6.0)])];

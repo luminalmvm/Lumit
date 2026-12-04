@@ -7,6 +7,7 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+#[cfg(windows)]
 use windows::{
     core::PCWSTR,
     Win32::{
@@ -20,12 +21,14 @@ use windows::{
 
 // One transient delivery surface per connection, sized to the current preview.
 // The next request acknowledges that the client has finished reading it.
+#[cfg(windows)]
 struct Transfer {
     handle: HANDLE,
     view: MEMORY_MAPPED_VIEW_ADDRESS,
     name: String,
     size: usize,
 }
+#[cfg(windows)]
 impl Transfer {
     fn new(size: usize) -> std::io::Result<Self> {
         let name = format!(
@@ -63,6 +66,7 @@ impl Transfer {
         })
     }
 }
+#[cfg(windows)]
 impl Drop for Transfer {
     fn drop(&mut self) {
         // SAFETY: both resources belong exclusively to this connection.
@@ -75,7 +79,7 @@ impl Drop for Transfer {
 
 pub(crate) enum Preview {
     Memory(u32, u32, Vec<u8>),
-    #[cfg_attr(not(feature = "shared-texture"), allow(dead_code))]
+    #[cfg_attr(not(all(windows, feature = "shared-texture")), allow(dead_code))]
     Shared(u32, u32, u64),
 }
 
@@ -176,7 +180,7 @@ pub(super) fn frame(
     if u64::from(width) * u64::from(height) * 4 > 256 << 20 {
         return Err("Preview exceeds the transfer limit.".into());
     }
-    #[cfg(feature = "shared-texture")]
+    #[cfg(all(windows, feature = "shared-texture"))]
     if gpu {
         // A delivery surface in the existing viewer pool, independent of the
         // visible view. No second renderer or frame cache. The client finishes
@@ -224,6 +228,7 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
     if u32::from_le_bytes(word) != 3 {
         return Err(std::io::Error::other("Update Lumit and the OFX together."));
     }
+    #[cfg(windows)]
     let mut transfer: Option<Transfer> = None;
     loop {
         // Probe before consuming a packet, so an idle timeout cannot discard
@@ -314,6 +319,7 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
             Ok(Preview::Shared(w, h, handle)) => (3u32, w, h, handle.to_le_bytes().to_vec()),
             Err(error) => (1, 0, 0, error.into_bytes()),
         };
+        #[cfg(windows)]
         let payload = if status == 0 {
             if transfer.as_ref().is_none_or(|t| t.size != bytes.len()) {
                 transfer = Some(Transfer::new(bytes.len())?);
@@ -334,6 +340,8 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
         } else {
             &bytes
         };
+        #[cfg(not(windows))]
+        let payload = &bytes;
         for value in [
             0x33524d4c,
             status,
@@ -352,13 +360,35 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
     }
 }
 
-// Whether the Resolve plugin sits beside Lumit, where the installer's Resolve
-// linking component and ofx/build.ps1 put it. Without it nothing can connect.
+// Whether the Settings switch has added the Resolve menu command, which it does
+// with the plugin. Without it nothing can connect.
 fn installed() -> bool {
-    std::env::current_exe().is_ok_and(|exe| {
-        exe.with_file_name("Resolve/LumitPreview.ofx.bundle")
-            .is_dir()
+    #[cfg(windows)]
+    let scripts = std::env::var_os("APPDATA").map(|folder| {
+        std::path::PathBuf::from(folder)
+            .join("Blackmagic Design/DaVinci Resolve/Support/Fusion/Scripts")
+    });
+    #[cfg(not(windows))]
+    let scripts = std::env::var_os("HOME").map(|folder| {
+        std::path::PathBuf::from(folder)
+            .join("Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts")
+    });
+    scripts.is_some_and(|scripts| {
+        scripts
+            .join("Utility/Create Lumit Composition.lua")
+            .is_file()
     })
+}
+
+fn folder() -> std::io::Result<std::path::PathBuf> {
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    #[cfg(not(windows))]
+    let base = std::env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join("Library/Application Support"));
+    Ok(base
+        .ok_or_else(|| std::io::Error::other("No local app data folder."))?
+        .join("Lumit/Resolve Preview"))
 }
 
 // The process record, removed however the listener stops.
@@ -380,11 +410,7 @@ pub(super) fn start(project: ProjectReference) {
         let run = || -> std::io::Result<()> {
             let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
             listener.set_nonblocking(true)?;
-            let folder = std::path::PathBuf::from(
-                std::env::var_os("LOCALAPPDATA")
-                    .ok_or_else(|| std::io::Error::other("No local app data folder."))?,
-            )
-            .join("Lumit/Resolve Preview");
+            let folder = folder()?;
             std::fs::create_dir_all(&folder)?;
             let path = folder.join(format!("{}-{}.txt", std::process::id(), project.id));
             let _written = Written(path.clone());
@@ -508,7 +534,7 @@ mod tests {
         );
         assert!(frame(&mut state, "missing", 0.0).is_err());
         assert!(frame(&mut state, "Scene", f64::NAN).is_err());
-        #[cfg(feature = "shared-texture")]
+        #[cfg(all(windows, feature = "shared-texture"))]
         {
             let hits = state.renderer.frame_texture_hits();
             match super::frame(&mut state, "Scene", 0.0, true, None).expect("GPU delivery") {

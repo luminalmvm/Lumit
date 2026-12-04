@@ -157,6 +157,7 @@ pub struct ParticulateOp<'a> {
     pub blend: u32,
     /// The particles a simulation got to, which then stand in for the schedule.
     pub sim: Option<super::particulate_sim::SimView<'a>>,
+    pub sprite_frames: super::sprite_atlas::SpriteFrames,
 }
 
 /// [`ParticulateOp::blend`]'s Add, the one mode besides Normal the card's own

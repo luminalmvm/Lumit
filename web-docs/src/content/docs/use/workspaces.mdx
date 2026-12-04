@@ -17,6 +17,8 @@ are seven shipped ones plus however many you save.
 Every panel is under **Window ▸ Panels**, with a tick showing whether it is in the
 arrangement. Toggling one adds or drops it.
 
+<Shot file="workspaces-panels-menu.webp" caption="Window ▸ Panels, with a tick beside each panel in the arrangement."/>
+
 | Panel | What it is for |
 | --- | --- |
 | [**Viewer**](/panels/viewer/) | The picture, and the tools that work on it. |
@@ -25,6 +27,7 @@ arrangement. Toggling one adds or drops it.
 | **Cut timeline** | The composition's layers as tracks of clips. See [Cutting](/use/cutting/). |
 | **Transcript** | What the Cut timeline's composition says, as text that cuts it. See [Editing by transcript](/use/editing-by-transcript/). |
 | [**Effect controls**](/panels/effect-controls/) | The selected layer's whole effect stack, parameter by parameter. |
+| [**Properties**](/panels/properties/) | The selected layer's own properties: its transform, and what its kind adds. |
 | [**Effects & presets**](/panels/effects-presets/) | Every effect, preset and installed [plugin](/use/plugins/). |
 | **Node graph** | Boxes and wires: the selected layer's stack, a Custom shader's inner graph, or a [node graph composition](/use/node-graphs/). See [The node graph](/use/nodes/). |
 | **Node** | The parameter rows of whichever box the Node graph has picked, and the form of a Read or Input box. |
@@ -66,6 +69,8 @@ Drag a panel's tab. The frame you drag it over shows where it would land:
 - **Near an edge** splits the frame and puts the panel on that side. The panels either side
   resize proportionally.
 
+<Shot file="workspaces-drag-zone.webp" caption="The Project tab dragged over the right of the Viewer, with the half it would take shaded."/>
+
 Drag a seam between two panels to change their share. A double-click on a seam, or **Reset
 split** on its right-click, gives the two sides the same room. Press `` ` `` (backtick) with
 the pointer over a panel to maximise it to the whole window, and again to put it back. A
@@ -84,12 +89,16 @@ strip offers:
 | **Stacked group**, **One open at a time** | See [Stack a group](#stack-a-group). |
 | **Reset workspace** | Puts the preset in use back to how it shipped, or the Edit arrangement under a workspace of your own. |
 
+<Shot file="workspaces-tab-menu.webp" caption="The right-click menu on a panel's tab."/>
+
 A tab strip too narrow for its tabs lists them at the top of this menu.
 
 ## Stack a group
 
 Right-click a tab and tick **Stacked group**. The group's panels are drawn one above
 another, each under a header with its name.
+
+<Shot file="workspaces-stacked-group.webp" caption="A stacked group with Project open, and Effect controls and Notes shut."/>
 
 - Click a header to twirl its panel open or shut. The open panels share the height.
 - Drag the seam between two open panels to change their heights.
@@ -156,9 +165,11 @@ Workspace**. With the toolbar on the left, the strip is on the menu bar's line.
 `Alt+Shift+1` to `Alt+Shift+9` reach them by position, counting the presets
 first and then your own. Each button's tooltip gives its name and its shortcut.
 
+<Shot file="workspaces-strip.webp" caption="The workspace strip, on Edit."/>
+
 | Workspace | Arranged for |
 | --- | --- |
-| **Edit** | The default. Project, Effect controls and Notes tabbed on the left, Viewer centre, Timeline across the bottom, and a stack on the right: Effects & presets open, with Text, Paragraph, Align and Stagger shut below it. |
+| **Edit** | The default. Project, Effect controls and Notes tabbed on the left, Viewer centre, Timeline across the bottom, and a stack on the right: Effects & presets open, with Properties, Text, Paragraph, Align and Stagger shut below it. |
 | **Effects** | Project and Effect controls tabbed on the left, Viewer centre, the Easing panel beside it, and a stack at the right-hand edge with Effects & presets open and Expressions and Scopes shut. |
 | **Nodes** | The [Node graph](/use/nodes/) across most of the window, a short Timeline under it, a small Viewer down the right, and the Node panel open under it with Effects & presets and Expressions shut. |
 | **Colour** | Gallery and Project tabbed on the left, the Viewer over Shots in the centre, Grade nodes and Effect controls tabbed over Scopes on the right, and Grade across the bottom with the Timeline behind it. See [Grading](/use/grading/). |
@@ -174,6 +185,8 @@ workspace. On a preset, **Reset workspace** there puts that preset back to how i
 **Window ▸ Workspace ▸ Reset workspace** does the same for the preset in use, and puts the
 Edit arrangement back under a workspace of your own.
 
+<Shot file="workspaces-strip-menu.webp" caption="The right-click menu on Effects in the strip."/>
+
 **Change shortcut…**, in either menu, takes the next keys pressed, and **Apply** makes them
 switch to that workspace. The shortcut belongs to the workspace's place
 on the strip, so renaming a workspace of your own can move it to another. The row is
@@ -188,6 +201,8 @@ The same menu carries **Rename workspace…**, **Delete workspace** and **Export
 each live only on one of your own, and **Import workspace…**. Export
 writes a `.lumworkspace` file; Import reads one and adds it to the strip. A file that is
 not a workspace is refused.
+
+<Shot file="workspaces-menu.webp" caption="Window ▸ Workspace, with a shipped workspace in use."/>
 
 Your workspaces are listed alphabetically. A name is taken only once: saving a second
 *Grading* gives you *Grading 2*.
@@ -243,8 +258,8 @@ run, from it or from the menus.
 
 A command its menu shows disabled is listed greyed, after the rest.
 
-The box in the menu bar is hidden in a window under 1,000 pixels wide, and
-**Settings ▸ Appearance ▸ Command box in the top line** turns it off.
+The box in the menu bar is hidden in a window under 1,000 pixels wide, or on macOS narrows
+to its search mark, and **Settings ▸ Appearance ▸ Command box in the top line** turns it off.
 
 ## The menu bar
 
@@ -259,8 +274,10 @@ window, and a double-click maximises it or puts it back. A right-click there has
 three commands. Windows 11 opens its snap layouts over **Maximise**. On Linux the same line
 replaces
 the system's title bar when **Settings ▸ Appearance ▸ Lumit's own title bar** is on, from
-the next start. macOS keeps its own title bar, and has the menus in the system's menu bar,
-with **Settings…** and **About Lumit** in the **Lumit** menu.
+the next start. On macOS the menus are in the system's menu bar, with **Settings…** and
+**About Lumit** in the **Lumit** menu, and the top line stands in the title bar beside the
+system's three buttons. Dragging its empty part moves the window, and a double-click does
+what **System Settings ▸ Desktop & Dock ▸ Double-click a window's title bar to** says.
 
 The window is at least 840 × 560.
 
@@ -281,6 +298,8 @@ and place** on one that resizes, and **Close**.
 | **Keyboard shortcuts…** | Opens **Settings ▸ Shortcuts**. |
 | **Enable debug panel** | Shows or hides the Debug panel. |
 
+<Shot file="workspaces-help-menu.webp" caption="The Help menu."/>
+
 ## Undo and history
 
 **Edit ▸ Undo** and **Redo** name the step they would take. `Ctrl+Z` undoes and
@@ -290,27 +309,67 @@ and place** on one that resizes, and **Close**.
 **Edit ▸ Clear** empties the stores of rendered frames with **Memory cache**, **Disk
 cache…** and **All caches…**, and has **Undo history…**. The disk cache asks first.
 
-## The status line
+## The top line
 
-The strip along the bottom of the window. Left to right:
+After the menus, the top line carries these marks. Left to right:
 
 | Part | Shows |
 | --- | --- |
+| **Command box** | Opens the [command palette](#the-command-palette). |
+| **Project** | In the middle: the project's name, or **Untitled** before it has a file, with a dot before it while it has unsaved changes. The tooltip reads **Saved**, **Unsaved changes** or **Not saved yet**, and a click saves. A right-click has **Save**, **Save as…**, **Revert to saved…** and **Show in folder**. With no project it reads **No project**. |
+| **Backup** | The open project's backup, with Pro. See [Backup](/use/backup/#the-mark-on-the-top-line). |
+| **Power saving** | While a laptop runs on battery or in a power-saving mode. |
+| **Driving** | While another program is connected and can [edit the open project](/use/command-line/#let-another-program-edit-the-project-open-in-lumit), its name, with **Disconnect**. |
+| **Shared** | While a project is shared, who is in it. It opens the **Multi-edit** window. See [Shared projects](/use/projects/#shared-projects). |
+| **Extension** | The line an extension keeps there. |
+| **Output peak** | While playing, what the sound output peaked at, in dB. |
 | **Profile** | The profile button. See [Profiles](/use/profiles/). |
 | **Update** | Where the updater has got to. A press checks, downloads or restarts, and the tooltip lists what the waiting releases change. See [Updating](/start/install/#updating). |
 | **Nightly** | A pill, on a nightly build only. |
 | **Previews** | Comments nobody has looked at, or a ring while a composition uploads. It opens the Previews window. See [Previews](/use/review-links/). |
-| **Project** | The project's name, or **Untitled** before it has a file, with a dot before it while it has unsaved changes. The tooltip reads **Saved**, **Unsaved changes** or **Not saved yet**, and a click saves. A right-click has **Save**, **Save as…**, **Revert to saved…** and **Show in folder**. With no project it reads **No project**. |
-| **Backup** | The open project's backup, with Pro. See [Backup](/use/backup/#the-mark-on-the-bottom-strip). |
 | **Cache** | How full the RAM, VRAM and disk tiers are. A click opens the three with a **Clear** each, and the disk tier asks first. A right-click has **Clear all caches…** and **Preview and cache settings…**. |
-| **Hourglass** | Turns render-time measuring on and off. See [the Timeline](/panels/timeline/#render-times). |
-| **Power saving** | While a laptop runs on battery or in a power-saving mode. |
-| **Driving** | While another program is connected and can [edit the open project](/use/command-line/#let-another-program-edit-the-project-open-in-lumit), its name, with **Disconnect**. |
-| **Shared** | While a project is shared, who is in it. It opens the **Multi-edit** window. See [Shared projects](/use/projects/#shared-projects). |
-| **Notice** | The latest message, with **×** to dismiss it. Click it to list the last twenty. |
-| **Jobs** | A running export or proxy, or an [export sent to another computer](/use/remote-export/#the-status-line), with its frame count, a bar and a **Cancel**. An export adds the time left once it has run for five seconds. A finished job reads where the file went, that it was cancelled, or why it failed. A click on a finished export opens its folder. |
-| **Output peak** | While playing, what the sound output peaked at, in dB. |
-| **Hint** | While `Shift`, `Alt` or `Ctrl` is held, what it does to the armed tool, at the right-hand end. |
+| **Activity** | A ring while a job runs, and a dot while an error has not been read. See [Activity](#activity). |
+
+In a narrow window the project's name shortens first, then the cache loses its megabytes,
+then the command box narrows. With the toolbar on the [left](/panels/toolbar/#where-the-toolbar-stands)
+the project's name stands after the command box, and the middle of the line carries the
+tool options and the workspaces.
+
+On macOS the line starts after the window's buttons with the command box, then the
+project's name. Nothing stands in the middle. In full screen the line sits below the menu bar, and nothing stands under the
+camera of a MacBook's screen. In a narrow window the project's name goes first.
+
+## Notices
+
+A notice is a card in the bottom right corner of the window. It states what happened.
+
+- The newest card is in front. Up to two more show as edges behind it, and pointing at the
+  pile, or reaching it with `Tab`, spreads the three into a list.
+- A quiet notice leaves after four seconds. The timer waits while the pile is spread.
+- An error, a warning and a notice with a button stay until **×** is pressed.
+- A notice has at most one button, such as **Open** or **Show in folder**.
+- An export and a proxy show a card with a ring and **Cancel** as they start. The card
+  leaves after four seconds, and the same card returns with where the file went, that it
+  was cancelled, or why it failed.
+- A click on a card opens [Activity](#activity). A click on a notice that leads somewhere
+  and has no button goes there.
+- While `Shift`, `Alt` or `Ctrl` is held, a chip above the cards says what it does to the
+  armed tool.
+
+Cards never take a click meant for the panel under them, except on the card itself.
+
+## Activity
+
+The ring at the right of the top line. A click lists:
+
+- Every running job: a transcription, a multicam sync, a proxy, an export, or an
+  [export sent to another computer](/use/remote-export/#activity), each with a bar and a
+  **Cancel**. An export adds its frame count, and the time left once it has run for five
+  seconds.
+- The last twenty notices of this run, newest first. An error has a red dot, a warning an
+  amber one.
+
+Opening the list clears the dot on the ring.
 
 ## Related
 

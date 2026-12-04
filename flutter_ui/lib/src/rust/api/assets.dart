@@ -6,11 +6,12 @@
 import '../api.dart';
 import '../frb_generated.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 import 'text_keys.dart';
 
-// These functions are ignored because they are not marked as `pub`: `colour_of`, `linear_of`, `shift_property`, `text_document_of`, `with_camera_at`
+// These functions are ignored because they are not marked as `pub`: `colour_of`, `linear_of`, `put_text_held`, `shift_property`, `text_document_of`, `with_camera_at`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The style a text layer has before anything is styled.
@@ -104,8 +105,7 @@ class BridgeAnimatorAxis {
           value == other.value;
 }
 
-/// How letters make room for each other while animators move them on the
-/// font's axes: Variable font spacing.
+/// Variable font spacing: how letters make room as animators move them.
 enum BridgeAxisSpacing {
   adaptive,
   perCharacter,
@@ -301,14 +301,14 @@ class BridgeParagraphStyle {
           vertical == other.vertical;
 }
 
-/// Which stretch of the words an animator reaches, in per cent of the run, or
-/// for a Proximity selector which letters are near its target.
+/// The letters an animator reaches: a stretch of the run, or those near a target.
 class BridgeRangeSelector {
   final BridgeScalar start;
   final BridgeScalar end;
   final BridgeScalar offset;
   final BridgeSelectorBasis basis;
   final BridgeSelectorShape shape;
+  final List<Float32List> curve;
   final BridgeSelectorMode mode;
 
   /// Seconds a spoken word takes to change.
@@ -322,28 +322,24 @@ class BridgeRangeSelector {
   final BridgeScalar radius;
   final bool invert;
 
-  /// Per cent, −100 to 100: After Effects' Ease High and Ease Low on a
-  /// Range selector's ramp.
+  /// Per cent, −100 to 100, bending a Range selector's ramp.
   final BridgeScalar easeHigh;
   final BridgeScalar easeLow;
 
-  /// A Stagger selector: the animation every unit plays (per cent), the
-  /// seconds between starts, how the delays are shared out (per cent) and
-  /// the order. Its Random order uses `seed`.
+  /// A Stagger selector: every unit's animation (per cent), seconds between
+  /// starts, how the delays are shared out (per cent) and the order.
   final BridgeScalar amount;
   final BridgeScalar delay;
   final BridgeScalar delayEase;
   final BridgeStaggerOrder order;
 
-  /// A Stagger selector's bounce: amplitude (0 is none), swings a second
-  /// and how fast it dies away.
+  /// A Stagger's bounce: amplitude (0 is none), swings a second, decay.
   final BridgeScalar bounceAmplitude;
   final BridgeScalar bounceFrequency;
   final BridgeScalar bounceDecay;
 
-  /// A Wiggly selector: the range of weights, per cent, how often they
-  /// change course a second, how much the letters wander together, per
-  /// cent, and which wander.
+  /// A Wiggly selector: the range of weights (per cent), changes of course a
+  /// second, how much the letters wander together (per cent), and the seed.
   final BridgeScalar minAmount;
   final BridgeScalar maxAmount;
   final BridgeScalar wiggles;
@@ -375,6 +371,7 @@ class BridgeRangeSelector {
     required this.offset,
     required this.basis,
     required this.shape,
+    required this.curve,
     required this.mode,
     required this.ease,
     required this.kind,
@@ -411,6 +408,7 @@ class BridgeRangeSelector {
       offset.hashCode ^
       basis.hashCode ^
       shape.hashCode ^
+      curve.hashCode ^
       mode.hashCode ^
       ease.hashCode ^
       kind.hashCode ^
@@ -449,6 +447,7 @@ class BridgeRangeSelector {
           offset == other.offset &&
           basis == other.basis &&
           shape == other.shape &&
+          curve == other.curve &&
           mode == other.mode &&
           ease == other.ease &&
           kind == other.kind &&
@@ -532,6 +531,11 @@ enum BridgeSelectorShape {
   ramp,
   smooth,
   bounce,
+  rampDown,
+  triangle,
+  round,
+  bell,
+  custom,
   ;
 }
 
@@ -855,6 +859,7 @@ class BridgeTextDocument {
   /// restores what was typed.
   final String? expression;
   final BridgeTextKeys? keys;
+  final BridgeTextNumber? number;
 
   /// Pixel size at natural scale.
   final double size;
@@ -882,6 +887,7 @@ class BridgeTextDocument {
     required this.text,
     this.expression,
     this.keys,
+    this.number,
     required this.size,
     required this.fill,
     this.path,
@@ -896,6 +902,7 @@ class BridgeTextDocument {
       text.hashCode ^
       expression.hashCode ^
       keys.hashCode ^
+      number.hashCode ^
       size.hashCode ^
       fill.hashCode ^
       path.hashCode ^
@@ -912,6 +919,7 @@ class BridgeTextDocument {
           text == other.text &&
           expression == other.expression &&
           keys == other.keys &&
+          number == other.number &&
           size == other.size &&
           fill == other.fill &&
           path == other.path &&

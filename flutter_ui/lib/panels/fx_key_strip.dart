@@ -32,10 +32,10 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart' show iconSize;
-import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/dock.dart' show Panel;
+import '../state/playhead_drag.dart';
 import '../theme/theme.dart';
 import 'timeline_extras_frb.dart' show addMarkerFrb, showRulerMenu;
 import '../widgets/controls.dart';
@@ -152,6 +152,9 @@ class FxKeyStripScope extends InheritedWidget {
 
   static FxKeyStripScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<FxKeyStripScope>();
+
+  static bool quietNames(BuildContext context) =>
+      maybeOf(context)?._host.widget.panel == Panel.properties;
 
   /// The column a row reserves for its lane: zero outside the strip, and
   /// zero while it is stacked, where a lane has a line of its own.
@@ -319,6 +322,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
 
   @override
   void dispose() {
+    playheadDragged(false);
     _unbind();
     _open.dispose();
     _selected.dispose();
@@ -521,6 +525,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         keyPrefix: 'fx-key-menu',
         many: _selection.length > 1,
         onInterp: interp,
+        onInterpOut: (side) => interp(side, inSide: false),
         onEaseIn: () => interp(easyEase, outSide: false),
         onEaseOut: () => interp(easyEase, inSide: false),
         onTangents: (mode) => _rewrite((keys, i) => BridgeKeyframe(
@@ -896,7 +901,7 @@ class _Seam extends StatelessWidget {
                   top: 0,
                   bottom: 0,
                   width: 1,
-                  child: ColoredBox(color: t.accent),
+                  child: ColoredBox(color: t.m.drop),
                 ),
               // The grip: a short bar in the ruler band, brighter under the
               // pointer, which is what says the hairline below it moves.
@@ -908,7 +913,7 @@ class _Seam extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: Color.lerp(t.hairlineStrong, t.textMuted, lit),
-                    borderRadius: BorderRadius.circular(1),
+                    borderRadius: BorderRadius.circular(ShapeTokens.stadium),
                   ),
                 ),
               ),
@@ -967,8 +972,13 @@ class _FxRuler extends StatelessWidget {
       key: const ValueKey('fx-key-strip-ruler'),
       behavior: HitTestBehavior.opaque,
       onTapDown: (d) => _seek(d.localPosition.dx),
-      onHorizontalDragStart: (d) => _seek(d.localPosition.dx),
+      onHorizontalDragStart: (d) {
+        playheadDragged(true);
+        _seek(d.localPosition.dx);
+      },
       onHorizontalDragUpdate: (d) => _seek(d.localPosition.dx),
+      onHorizontalDragEnd: (_) => playheadDragged(false),
+      onHorizontalDragCancel: () => playheadDragged(false),
       onSecondaryTapUp: (d) => _menu(context, d),
       child: ClipRect(
         child: CustomPaint(
@@ -1077,8 +1087,8 @@ class _FxPlayhead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final half = PlayheadMarker.halfWidthFor(t.shape);
-    final head = PlayheadMarker.headHeightFor(t.shape);
+    final half = PlayheadMarker.halfWidthOf(t);
+    final head = PlayheadMarker.headHeightOf(t);
     return RepaintBoundary(
       child: ValueListenableBuilder<int>(
         valueListenable: playhead,
@@ -1315,6 +1325,7 @@ class FxKeySummaryLane extends StatelessWidget {
         colour: t.animated,
         chosen: t.textPrimary,
         half: laneKeyHalf / 2,
+        corner: t.m.keyCorner / 2,
         shapes: [for (final k in keys) keyShapeOf(k)],
       ),
     );
@@ -1338,7 +1349,8 @@ class FxKeyStripToggle extends StatelessWidget {
           small: true,
           padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
           onPressed: () => ws.setFxKeyStrip(!ws.fxKeyStrip),
-          child: LumitIcon(LumitIcons.addKey,
+          child: ToggleGlyph(LumitIcons.addKey,
+              on: ws.fxKeyStrip,
               size: iconSize,
               colour: ws.fxKeyStrip ? t.textPrimary : t.textMuted),
         ),

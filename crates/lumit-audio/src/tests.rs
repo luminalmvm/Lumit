@@ -67,13 +67,18 @@ fn callback_plays_advances_clock_and_stops_at_end() {
     let mut out = vec![1.0f32; 256 * 2];
     let mut scrub = Scrub::default();
     let mut work = block::MixWork::new(48_000);
+    let mut plans = held::Plans::new(48_000, &shared);
 
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert!(out.iter().all(|s| *s == 0.0));
     assert_eq!(shared.playhead.load(Ordering::Relaxed), 0);
 
     shared.playing.store(true, Ordering::Relaxed);
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(shared.playhead.load(Ordering::Relaxed), 256);
     assert!((out[0] - 0.0).abs() < 1e-6);
     let late = work.latency() as f32;
@@ -81,7 +86,9 @@ fn callback_plays_advances_clock_and_stops_at_end() {
     assert!((out[510] - expected).abs() < 1e-5);
 
     for _ in 0..10 {
-        fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+        fill(
+            &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+        );
     }
     assert_eq!(shared.playhead.load(Ordering::Relaxed), 1000);
     assert!(!shared.playing.load(Ordering::Relaxed));
@@ -97,9 +104,12 @@ fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
     shared.scrub.store(pack_scrub(1000, 600), Ordering::Relaxed);
     let mut scrub = Scrub::default();
     let mut work = block::MixWork::new(48_000);
+    let mut plans = held::Plans::new(48_000, &shared);
     let mut out = vec![0.0f32; 256 * 2];
 
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(out[0], 0.0, "the burst starts from nothing");
     assert!((out[255 * 2] - 0.5).abs() < 1e-6, "and reaches the mix");
     assert!(
@@ -111,20 +121,26 @@ fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
     assert!(!shared.playing.load(Ordering::Relaxed));
 
     shared.scrub.store(pack_scrub(2000, 600), Ordering::Relaxed);
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(scrub.now.at, 2256);
     assert_eq!(scrub.was.left, 0, "the old burst has faded out");
     assert!(out.iter().all(|s| *s <= 0.5 + 1e-6));
 
     for _ in 0..3 {
-        fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+        fill(
+            &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+        );
     }
     assert!(out.iter().all(|s| *s == 0.0), "a burst is not a loop");
     assert_eq!(shared.meters.read(meter::MASTER).peak[0], 0.0);
 
     shared.scrub.store(pack_scrub(2000, 600), Ordering::Relaxed);
     shared.playing.store(true, Ordering::Relaxed);
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(shared.scrub.load(Ordering::Relaxed), 0);
     assert_eq!(shared.playhead.load(Ordering::Relaxed), 256);
 }
@@ -136,24 +152,43 @@ fn swapping_the_plan_keeps_the_clock_and_changes_the_sound() {
     let mut out = vec![0.0f32; 128 * 2];
     let mut scrub = Scrub::default();
     let mut work = block::MixWork::new(48_000);
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    let mut plans = held::Plans::new(48_000, &shared);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(shared.playhead.load(Ordering::Relaxed), 128);
 
-    *shared.plan.write() = Some(Arc::new(plan::MixPlan {
+    shared.plan.store(Some(Arc::new(plan::MixPlan {
         total_frames: 1000,
         ..plan::MixPlan::default()
-    }));
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    })));
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(
         shared.playhead.load(Ordering::Relaxed),
         256,
         "the clock kept running across the swap"
     );
     assert!(shared.playing.load(Ordering::Relaxed));
+    let steps = out
+        .windows(4)
+        .map(|w| (w[2] - w[0]).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        out.iter().any(|s| *s != 0.0) && steps < 0.02,
+        "the old plan fades out"
+    );
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     let late = work.latency() as usize;
     assert!(
         out[late * 2..].iter().all(|s| *s == 0.0),
-        "the new plan is heard immediately"
+        "and the new plan is all that is heard once it has faded in"
     );
 }
 
@@ -182,16 +217,21 @@ fn a_missing_block_is_silence_that_is_counted_and_then_filled() {
     shared.playing.store(true, Ordering::Relaxed);
     let mut scrub = Scrub::default();
     let mut work = block::MixWork::new(48_000);
+    let mut plans = held::Plans::new(48_000, &shared);
     let mut out = vec![1.0f32; 256 * 2];
 
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert!(out.iter().all(|s| *s == 0.0), "nothing decoded: silence");
     assert_eq!(shared.playhead.load(Ordering::Relaxed), 256, "and no wait");
     assert_eq!(shared.starved.load(Ordering::Relaxed), 256);
     assert_eq!(pool.resident_bytes(), 0, "the callback decoded nothing");
 
     while fill_ahead(&shared, RATE) {}
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     let late = work.latency() as usize;
     assert!(
         out[late * 2..] == whole.samples[256 * 2..(512 - late) * 2],
@@ -203,10 +243,14 @@ fn a_missing_block_is_silence_that_is_counted_and_then_filled() {
     shared
         .scrub_wanted
         .store(pack_scrub(30_000, 400), Ordering::Relaxed);
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert!(out.iter().all(|s| *s == 0.0));
     fill_ahead(&shared, RATE);
-    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(
         scrub.now.at, 30_256,
         "the burst sounds from where it was asked"

@@ -5,6 +5,8 @@ sidebar:
   order: 13.4
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 The **Roto brush** builds a matte from strokes drawn on a shot and carries it from frame
 to frame. The matte belongs to a [Roto brush](/effects/utility/roto-brush/) effect on the
 layer, and that page lists the effect's controls.
@@ -34,6 +36,8 @@ A stroke belongs to the frame of the footage it was drawn on, and is stored in t
 footage's own pixels, so the matte stays in place under a transform or a
 [Retime](/use/retime/). Releasing a stroke solves that frame's matte at once.
 
+<Shot file="roto-brush-strokes.webp" caption="Strokes through the subject and, either side, through the background, with the frame's matte solved." eager/>
+
 ## The base frame
 
 The first stroke sets the **base frame**, the frame the matte is carried outward from.
@@ -51,6 +55,8 @@ directions, in the background, through the frames the effect's **Frames** row al
 card counts the frames as they are solved, then says how far the matte reaches: a span of
 frames, or the whole shot. **Cancel** keeps the frames already solved, and a later
 Propagate carries on from them.
+
+<Shot file="roto-brush-card.webp" caption="The Roto brush card after a propagation, the matte covering frames 9 to 44 round base frame 24." />
 
 One propagation runs at a time. Frames it has not reached render untouched.
 
@@ -97,7 +103,7 @@ selected on the canvas, over the footage wired into it.
 
 ## Refusals
 
-A stroke that cannot be placed says why in the status line. A Propagate that cannot run
+A stroke that cannot be placed says why in a notice. A Propagate that cannot run
 says why on the effect's card.
 
 | Message | When |

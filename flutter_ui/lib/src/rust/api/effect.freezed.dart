@@ -2647,7 +2647,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult Function(String default_)? text,
     TResult Function()? layer,
     TResult Function()? clip,
-    TResult Function()? maskPath,
+    TResult Function(BridgeUnsetMask unset)? maskPath,
     TResult Function(List<Float32List> default_)? curve,
     TResult Function()? shape,
     TResult Function(String from, String to)? gradient,
@@ -2684,7 +2684,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip() when clip != null:
         return clip();
       case BridgeParamKind_MaskPath() when maskPath != null:
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve() when curve != null:
         return curve(_that.default_);
       case BridgeParamKind_Shape() when shape != null:
@@ -2734,7 +2734,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     required TResult Function(String default_) text,
     required TResult Function() layer,
     required TResult Function() clip,
-    required TResult Function() maskPath,
+    required TResult Function(BridgeUnsetMask unset) maskPath,
     required TResult Function(List<Float32List> default_) curve,
     required TResult Function() shape,
     required TResult Function(String from, String to) gradient,
@@ -2771,7 +2771,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip():
         return clip();
       case BridgeParamKind_MaskPath():
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve():
         return curve(_that.default_);
       case BridgeParamKind_Shape():
@@ -2817,7 +2817,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult? Function(String default_)? text,
     TResult? Function()? layer,
     TResult? Function()? clip,
-    TResult? Function()? maskPath,
+    TResult? Function(BridgeUnsetMask unset)? maskPath,
     TResult? Function(List<Float32List> default_)? curve,
     TResult? Function()? shape,
     TResult? Function(String from, String to)? gradient,
@@ -2854,7 +2854,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Clip() when clip != null:
         return clip();
       case BridgeParamKind_MaskPath() when maskPath != null:
-        return maskPath();
+        return maskPath(_that.unset);
       case BridgeParamKind_Curve() when curve != null:
         return curve(_that.default_);
       case BridgeParamKind_Shape() when shape != null:
@@ -3698,20 +3698,65 @@ class BridgeParamKind_Clip extends BridgeParamKind {
 /// @nodoc
 
 class BridgeParamKind_MaskPath extends BridgeParamKind {
-  const BridgeParamKind_MaskPath() : super._();
+  const BridgeParamKind_MaskPath({required this.unset}) : super._();
+
+  final BridgeUnsetMask unset;
+
+  /// Create a copy of BridgeParamKind
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeParamKind_MaskPathCopyWith<BridgeParamKind_MaskPath> get copyWith =>
+      _$BridgeParamKind_MaskPathCopyWithImpl<BridgeParamKind_MaskPath>(
+          this, _$identity);
 
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        (other.runtimeType == runtimeType && other is BridgeParamKind_MaskPath);
+        (other.runtimeType == runtimeType &&
+            other is BridgeParamKind_MaskPath &&
+            (identical(other.unset, unset) || other.unset == unset));
   }
 
   @override
-  int get hashCode => runtimeType.hashCode;
+  int get hashCode => Object.hash(runtimeType, unset);
 
   @override
   String toString() {
-    return 'BridgeParamKind.maskPath()';
+    return 'BridgeParamKind.maskPath(unset: $unset)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeParamKind_MaskPathCopyWith<$Res>
+    implements $BridgeParamKindCopyWith<$Res> {
+  factory $BridgeParamKind_MaskPathCopyWith(BridgeParamKind_MaskPath value,
+          $Res Function(BridgeParamKind_MaskPath) _then) =
+      _$BridgeParamKind_MaskPathCopyWithImpl;
+  @useResult
+  $Res call({BridgeUnsetMask unset});
+}
+
+/// @nodoc
+class _$BridgeParamKind_MaskPathCopyWithImpl<$Res>
+    implements $BridgeParamKind_MaskPathCopyWith<$Res> {
+  _$BridgeParamKind_MaskPathCopyWithImpl(this._self, this._then);
+
+  final BridgeParamKind_MaskPath _self;
+  final $Res Function(BridgeParamKind_MaskPath) _then;
+
+  /// Create a copy of BridgeParamKind
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? unset = null,
+  }) {
+    return _then(BridgeParamKind_MaskPath(
+      unset: null == unset
+          ? _self.unset
+          : unset // ignore: cast_nullable_to_non_nullable
+              as BridgeUnsetMask,
+    ));
   }
 }
 
@@ -4496,6 +4541,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     TResult Function(BridgeSideInterp_Linear value)? linear,
     TResult Function(BridgeSideInterp_Bezier value)? bezier,
     TResult Function(BridgeSideInterp_Auto value)? auto,
+    TResult Function(BridgeSideInterp_Dynamic value)? dynamic_,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -4508,6 +4554,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that);
       case BridgeSideInterp_Auto() when auto != null:
         return auto(_that);
+      case BridgeSideInterp_Dynamic() when dynamic_ != null:
+        return dynamic_(_that);
       case _:
         return orElse();
     }
@@ -4532,6 +4580,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     required TResult Function(BridgeSideInterp_Linear value) linear,
     required TResult Function(BridgeSideInterp_Bezier value) bezier,
     required TResult Function(BridgeSideInterp_Auto value) auto,
+    required TResult Function(BridgeSideInterp_Dynamic value) dynamic_,
   }) {
     final _that = this;
     switch (_that) {
@@ -4543,6 +4592,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that);
       case BridgeSideInterp_Auto():
         return auto(_that);
+      case BridgeSideInterp_Dynamic():
+        return dynamic_(_that);
     }
   }
 
@@ -4564,6 +4615,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     TResult? Function(BridgeSideInterp_Linear value)? linear,
     TResult? Function(BridgeSideInterp_Bezier value)? bezier,
     TResult? Function(BridgeSideInterp_Auto value)? auto,
+    TResult? Function(BridgeSideInterp_Dynamic value)? dynamic_,
   }) {
     final _that = this;
     switch (_that) {
@@ -4575,6 +4627,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that);
       case BridgeSideInterp_Auto() when auto != null:
         return auto(_that);
+      case BridgeSideInterp_Dynamic() when dynamic_ != null:
+        return dynamic_(_that);
       case _:
         return null;
     }
@@ -4598,6 +4652,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     TResult Function()? linear,
     TResult Function(BridgeBezierSide field0)? bezier,
     TResult Function(BridgeAutoSide field0)? auto,
+    TResult Function(BridgeDynamicSide field0)? dynamic_,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -4610,6 +4665,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that.field0);
       case BridgeSideInterp_Auto() when auto != null:
         return auto(_that.field0);
+      case BridgeSideInterp_Dynamic() when dynamic_ != null:
+        return dynamic_(_that.field0);
       case _:
         return orElse();
     }
@@ -4634,6 +4691,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     required TResult Function() linear,
     required TResult Function(BridgeBezierSide field0) bezier,
     required TResult Function(BridgeAutoSide field0) auto,
+    required TResult Function(BridgeDynamicSide field0) dynamic_,
   }) {
     final _that = this;
     switch (_that) {
@@ -4645,6 +4703,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that.field0);
       case BridgeSideInterp_Auto():
         return auto(_that.field0);
+      case BridgeSideInterp_Dynamic():
+        return dynamic_(_that.field0);
     }
   }
 
@@ -4666,6 +4726,7 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
     TResult? Function()? linear,
     TResult? Function(BridgeBezierSide field0)? bezier,
     TResult? Function(BridgeAutoSide field0)? auto,
+    TResult? Function(BridgeDynamicSide field0)? dynamic_,
   }) {
     final _that = this;
     switch (_that) {
@@ -4677,6 +4738,8 @@ extension BridgeSideInterpPatterns on BridgeSideInterp {
         return bezier(_that.field0);
       case BridgeSideInterp_Auto() when auto != null:
         return auto(_that.field0);
+      case BridgeSideInterp_Dynamic() when dynamic_ != null:
+        return dynamic_(_that.field0);
       case _:
         return null;
     }
@@ -4849,6 +4912,71 @@ class _$BridgeSideInterp_AutoCopyWithImpl<$Res>
           ? _self.field0
           : field0 // ignore: cast_nullable_to_non_nullable
               as BridgeAutoSide,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeSideInterp_Dynamic extends BridgeSideInterp {
+  const BridgeSideInterp_Dynamic(this.field0) : super._();
+
+  final BridgeDynamicSide field0;
+
+  /// Create a copy of BridgeSideInterp
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeSideInterp_DynamicCopyWith<BridgeSideInterp_Dynamic> get copyWith =>
+      _$BridgeSideInterp_DynamicCopyWithImpl<BridgeSideInterp_Dynamic>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeSideInterp_Dynamic &&
+            (identical(other.field0, field0) || other.field0 == field0));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, field0);
+
+  @override
+  String toString() {
+    return 'BridgeSideInterp.dynamic_(field0: $field0)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeSideInterp_DynamicCopyWith<$Res>
+    implements $BridgeSideInterpCopyWith<$Res> {
+  factory $BridgeSideInterp_DynamicCopyWith(BridgeSideInterp_Dynamic value,
+          $Res Function(BridgeSideInterp_Dynamic) _then) =
+      _$BridgeSideInterp_DynamicCopyWithImpl;
+  @useResult
+  $Res call({BridgeDynamicSide field0});
+}
+
+/// @nodoc
+class _$BridgeSideInterp_DynamicCopyWithImpl<$Res>
+    implements $BridgeSideInterp_DynamicCopyWith<$Res> {
+  _$BridgeSideInterp_DynamicCopyWithImpl(this._self, this._then);
+
+  final BridgeSideInterp_Dynamic _self;
+  final $Res Function(BridgeSideInterp_Dynamic) _then;
+
+  /// Create a copy of BridgeSideInterp
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? field0 = null,
+  }) {
+    return _then(BridgeSideInterp_Dynamic(
+      null == field0
+          ? _self.field0
+          : field0 // ignore: cast_nullable_to_non_nullable
+              as BridgeDynamicSide,
     ));
   }
 }

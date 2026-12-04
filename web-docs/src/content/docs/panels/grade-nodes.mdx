@@ -11,7 +11,7 @@ The Grade nodes panel draws the current shot's stack as nodes, left to right fro
 to what the shot shows. It is another view of the stack
 [Effect controls](/panels/effect-controls/) lists. See [Grading](/use/grading/#nodes).
 
-<Shot file="grade-nodes.png" caption="Three nodes, the second a parallel run of two, with a key wire under them." eager/>
+<Shot file="grade-nodes.png" caption="Four nodes, the second and third a parallel run, with a key wire from the first to the fourth." eager/>
 
 ## The canvas
 
@@ -20,7 +20,7 @@ to what the shot shows. It is another view of the stack
 - A Correction's tile marks what it uses: curves, a qualifier, windows. A LUT node is marked
   too.
 - A [shared node](/use/grading/#shared-nodes) shows a link mark and the shared node's name.
-- The current node has an accent outline. A bypassed node is dimmed, with a slash across it.
+- The current node has a bright outline. A bypassed node is dimmed, with a slash across it.
 - A Parallel or Layer run is drawn as tiles stacked between a split and a mixer: a plus for
   Parallel, two bars for Layer.
 - A key wire is a dashed line from one tile to the effect whose Matte it feeds.
@@ -49,6 +49,8 @@ a serial node.
 | `←`, `→` | The node before or after, round from either end. |
 
 Right-click a tile:
+
+<Shot file="grade-nodes-menu.webp" caption="A tile's right-click menu." />
 
 | Row | Does |
 | --- | --- |
@@ -80,9 +82,13 @@ group's nodes, which add, bypass, reset, rename, move and delete there for every
 the [Grade panel](/panels/grade/) and the Viewer's grading tools follow. A group takes
 serial nodes and colour warpers, at its end, and has no key wires.
 
+<Shot file="grade-nodes-group.webp" caption="A shot in a grade group, with Group pre in view." />
+
 **Node thumbnails** shows in each tile what its node puts out: the shot alone at the
 playhead, its grade stopping after that node. It is off until turned on, and the pictures
 are made once the playhead rests.
+
+<Shot file="grade-nodes-thumbnails.webp" caption="Node thumbnails on." />
 
 The add button adds a serial node. A right-click on it offers every kind.
 

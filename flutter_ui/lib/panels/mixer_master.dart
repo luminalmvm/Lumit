@@ -473,7 +473,7 @@ class _LimiterLamp extends StatelessWidget {
               decoration: BoxDecoration(
                 color: t.error.withValues(alpha: lit ? 0.18 : 0),
                 border: Border.all(color: lit ? t.error : t.hairlineStrong),
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(t.tokens.rAction),
               ),
               child: Text(
                 'LIM',

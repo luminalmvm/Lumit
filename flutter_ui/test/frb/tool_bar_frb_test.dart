@@ -132,7 +132,7 @@ void main() {
         of: find.byKey(const ValueKey('workspace-user-Grading')),
         matching: find.byType(HouseButton),
       ));
-      expect(button.active, isTrue);
+      expect(button.current, isTrue);
 
       await tester.tap(find.byKey(const ValueKey('workspace-edit')));
       await tester.pump();

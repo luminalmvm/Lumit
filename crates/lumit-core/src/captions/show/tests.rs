@@ -100,6 +100,7 @@ fn caption_layer(captions: Captions) -> Layer {
                 text: String::new(),
                 expression: None,
                 keys: None,
+                number: None,
                 size: 60.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,
@@ -116,8 +117,12 @@ fn caption_layer(captions: Captions) -> Layer {
 
 fn holding(comps: Vec<Composition>) -> Arc<Document> {
     let mut doc = Document::new();
-    doc.items
-        .extend(comps.into_iter().map(ProjectItem::Composition));
+    doc.items.extend(
+        comps
+            .into_iter()
+            .map(Arc::new)
+            .map(ProjectItem::Composition),
+    );
     Arc::new(doc)
 }
 
@@ -206,6 +211,7 @@ fn edit(item: Uuid) -> (Arc<Document>, Uuid, Uuid) {
                 text: String::new(),
                 expression: None,
                 keys: None,
+                number: None,
                 size: 60.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,
@@ -244,7 +250,7 @@ fn edit(item: Uuid) -> (Arc<Document>, Uuid, Uuid) {
         extra: serde_json::Map::new(),
     };
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), picture_id, text_id)
 }
 
@@ -293,6 +299,7 @@ fn linked_captions_follow_the_cut() {
     let ProjectItem::Composition(comp) = &mut moved.items[0] else {
         panic!()
     };
+    let comp = Arc::make_mut(comp);
     for layer in &mut comp.layers {
         match &mut layer.kind {
             LayerKind::Sequence { clips } => {
@@ -325,6 +332,7 @@ fn linked_captions_follow_the_cut() {
     let ProjectItem::Composition(comp) = &mut gone.items[0] else {
         panic!()
     };
+    let comp = Arc::make_mut(comp);
     comp.layers
         .retain(|l| matches!(l.kind, LayerKind::Text { .. }));
     assert!(shown(&Arc::new(gone), text, 4.7).text.is_empty());

@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 mod clip_opacity;
 mod freeze_auto;
+mod speed;
 pub mod spoken;
 pub mod takes;
 pub mod transition;
@@ -497,12 +498,13 @@ impl Clip {
         if keys.len() < 2 {
             return None;
         }
+        let keys = &*crate::anim::dynamic::baked(keys);
         // Through `resolved_side`, so an automatic tangent reads as the speed
         // its neighbours give it rather than as the ease it is remembering.
         let side = |s: SideInterp, chord: f64| match s {
             SideInterp::Bezier { speed, .. } => speed,
             SideInterp::Hold => 0.0,
-            SideInterp::Linear | SideInterp::Auto { .. } => chord,
+            SideInterp::Linear | SideInterp::Auto { .. } | SideInterp::Dynamic(_) => chord,
         };
         let mut out = Vec::with_capacity((keys.len() - 1) * 2);
         for i in 0..keys.len() - 1 {
@@ -1449,7 +1451,7 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
 }
 
 #[must_use]
-pub fn worn_at(layer: &Layer, lt: f64) -> Option<Layer> {
+pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64) -> Option<Layer> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return None;
     };
@@ -1465,8 +1467,8 @@ pub fn worn_at(layer: &Layer, lt: f64) -> Option<Layer> {
             gain,
             ..
         } => (
-            // A transition draws each clip on its own, each with its own stack.
-            if incoming.drawn_transition().is_some() {
+            // An overlap drawn apart draws each clip on its own, each with its own stack.
+            if transition::drawn_apart(doc, layer, outgoing, incoming) {
                 Vec::new()
             } else {
                 vec![(outgoing, 1.0 - gain), (incoming, gain)]

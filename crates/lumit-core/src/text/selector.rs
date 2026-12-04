@@ -69,9 +69,9 @@ pub enum StaggerRepeat {
 ///
 /// `Square` is in-or-out: everything inside the range is moved the whole way,
 /// everything outside is left alone. `Ramp` rises evenly from nothing at the
-/// range's start to the whole way at its end, and stays there afterwards —
-/// which is what turns a cascade into a sweep.
-///
+/// range's start to the whole way at its end, and stays there afterwards.
+/// `RampDown` is that turned over. `Triangle`, `Round` and `Bell` rise to the
+/// middle of the range and fall again. `Custom` reads [`RangeSelector::curve`].
 /// `Smooth` is the ramp eased in and out, so the letters at either end of the
 /// slope barely move and the ones in the middle of it move most. `Bounce`
 /// overshoots by about a tenth, then settles. Following spoken words, the
@@ -83,6 +83,11 @@ pub enum SelectorShape {
     Ramp,
     Smooth,
     Bounce,
+    RampDown,
+    Triangle,
+    Round,
+    Bell,
+    Custom,
 }
 
 /// What the selector follows: its own range, or the words as they are said.
@@ -230,6 +235,8 @@ pub struct RangeSelector {
     pub basis: SelectorBasis,
     #[serde(default, skip_serializing_if = "is_default_shape")]
     pub shape: SelectorShape,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub curve: Vec<[f32; 2]>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub mode: SelectorMode,
     /// Seconds a spoken word takes to change.
@@ -402,6 +409,7 @@ impl Default for RangeSelector {
             offset: Property::zero(),
             basis: SelectorBasis::default(),
             shape: SelectorShape::default(),
+            curve: Vec::new(),
             mode: SelectorMode::default(),
             ease: 0.0,
             kind: SelectorKind::default(),
@@ -642,6 +650,9 @@ impl RangeSelector {
             std::mem::swap(&mut lo, &mut hi);
         }
         let shape = self.shape;
+        let table = (shape == SelectorShape::Custom).then(|| {
+            crate::fx::cpu::curve_table(&crate::fx::params::CurvePoints::sanitised(&self.curve))
+        });
         let ease = Ease {
             high: (self.ease_high.value_at(lt) / 100.0).clamp(-1.0, 1.0),
             low: (self.ease_low.value_at(lt) / 100.0).clamp(-1.0, 1.0),
@@ -657,7 +668,7 @@ impl RangeSelector {
                 // middle yet, and one at 100 % has passed the last letter's.
                 #[allow(clippy::cast_precision_loss)] // a run of 2^24 letters is not a line
                 let p = (i as f64 + 0.5) / units as f64;
-                let w = weight(shape, lo, hi, p, ease);
+                let w = weight(shape, table.as_ref(), lo, hi, p, ease);
                 // Subtract: the letters the range reaches are the ones left
                 // alone.
                 if self.invert {
@@ -715,7 +726,7 @@ pub(super) fn near_weight(shape: SelectorShape, d: f32, radius: f32) -> f32 {
         SelectorShape::Square => f32::from(u8::from(d <= radius)),
         SelectorShape::Ramp => u,
         SelectorShape::Smooth => u * u * (3.0 - 2.0 * u),
-        SelectorShape::Bounce => {
+        _ => {
             #[allow(clippy::cast_possible_truncation)] // 0 to about 1.1
             let b = super::spoken::curve(shape, f64::from(u)) as f32;
             b
@@ -775,13 +786,39 @@ impl Ease {
     }
 }
 
-fn weight(shape: SelectorShape, lo: f64, hi: f64, p: f64, ease: Ease) -> f32 {
+fn weight(
+    shape: SelectorShape,
+    table: Option<&[f32; crate::fx::cpu::CURVE_TABLE]>,
+    lo: f64,
+    hi: f64,
+    p: f64,
+    ease: Ease,
+) -> f32 {
+    let flat = hi <= lo;
+    let t = if flat {
+        f64::from(u8::from(p >= hi))
+    } else {
+        ((p - lo) / (hi - lo)).clamp(0.0, 1.0)
+    };
     let w = match shape {
         SelectorShape::Square => f64::from(u8::from(p >= lo && p < hi)),
+        SelectorShape::Triangle | SelectorShape::Round | SelectorShape::Bell => {
+            if flat || p < lo || p > hi {
+                0.0
+            } else {
+                super::spoken::curve(shape, ease.bend(1.0 - (2.0 * t - 1.0).abs()))
+            }
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        SelectorShape::Custom => table.map_or(t, |table| {
+            f64::from(crate::fx::cpu::curve_at(t as f32, table))
+        }),
+        SelectorShape::RampDown if flat => 1.0 - t,
+        SelectorShape::RampDown => 1.0 - ease.bend(t),
         // A zero-width ramp is a step, which is the honest limit of the ramp
         // rather than a division by nothing.
-        _ if hi <= lo => f64::from(u8::from(p >= hi)),
-        _ => super::spoken::curve(shape, ease.bend((p - lo) / (hi - lo))),
+        _ if flat => t,
+        _ => super::spoken::curve(shape, ease.bend(t)),
     };
     #[allow(clippy::cast_possible_truncation)]
     let w = w as f32;
@@ -846,5 +883,56 @@ pub fn near_of(
             .map(|middles| middles(layer, document, line, lt))
             .unwrap_or_default(),
         targets,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RangeSelector, SelectorShape};
+    use crate::anim::Property;
+
+    #[test]
+    fn the_newer_shapes_weigh_the_letters_as_drawn() {
+        let weights = |shape, curve: &[[f32; 2]]| {
+            RangeSelector {
+                start: Property::fixed(20.0),
+                end: Property::fixed(80.0),
+                shape,
+                curve: curve.to_vec(),
+                ..RangeSelector::default()
+            }
+            .weights_at(10, 0.0)
+        };
+        let close = |got: &[f32], want: [f32; 5]| {
+            let got = [got[0], got[2], got[4], got[7], got[9]];
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{got:?} {want:?}"
+            );
+        };
+        close(
+            &weights(SelectorShape::RampDown, &[]),
+            [1.0, 0.917, 0.583, 0.083, 0.0],
+        );
+        close(
+            &weights(SelectorShape::Triangle, &[]),
+            [0.0, 0.167, 0.833, 0.167, 0.0],
+        );
+        close(
+            &weights(SelectorShape::Round, &[]),
+            [0.0, 0.553, 0.986, 0.553, 0.0],
+        );
+        close(
+            &weights(SelectorShape::Bell, &[]),
+            [0.0, 0.074, 0.926, 0.074, 0.0],
+        );
+        close(
+            &weights(SelectorShape::Custom, &[]),
+            [0.0, 0.083, 0.417, 0.917, 1.0],
+        );
+        let dip = [[0.0, 1.0], [0.5, 0.0], [1.0, 1.0]];
+        let custom = weights(SelectorShape::Custom, &dip);
+        assert!(custom[0] > 0.99 && custom[9] > 0.99, "{custom:?}");
+        assert!(custom[4] < 0.1 && custom[5] < 0.1, "{custom:?}");
     }
 }

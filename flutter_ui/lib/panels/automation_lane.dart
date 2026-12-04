@@ -36,7 +36,7 @@ import 'layer_fold_frb.dart';
 import 'mixer_panel_frb.dart' show panLabel;
 import 'param_row_menu.dart';
 import 'timeline_metrics_frb.dart' show dimmedRowOpacity;
-import 'timeline_extras_frb.dart' show TimelineAxis, laneRowGap, rowSelectionFill;
+import 'timeline_extras_frb.dart' show TimelineAxis;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
 
@@ -359,7 +359,7 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
               ]),
             ),
             SizedBox(
-              height: lane.rowHeight - laneRowGap(t) * 2,
+              height: lane.rowHeight,
               child: Row(children: [
                 const Spacer(),
                 if (animated) keys.navigator(),
@@ -389,6 +389,7 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                           reading: reading,
                           speed: speed,
                           onChanged: (v) => _commitAt(scalar, v, frame),
+                          stageLive: false,
                           onChangeLive: _move,
                           onChangeEnd: (v) => _commitAt(scalar, v, frame),
                           onDragCancel: () {
@@ -434,16 +435,13 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
         }
         widget.onSelect();
       },
-      child: Container(
+      child: SizedBox(
         key: ValueKey<String>('atl-lane-row-${lane.id}'),
         height: lane.height,
-        padding: EdgeInsets.symmetric(vertical: laneRowGap(t)),
         child: Container(
           decoration: BoxDecoration(
-            color: widget.selected ? rowSelectionFill(t) : null,
-            borderRadius: t.shape == ThemeShape.lantern
-                ? BorderRadius.circular(t.tokens.controlRadius)
-                : null,
+            color: widget.selected ? t.m.fill : null,
+            borderRadius: BorderRadius.circular(t.m.timeline.rowRadius),
           ),
           padding: EdgeInsets.only(
               left: widget.indent, right: outlineRowTrailing),
@@ -619,7 +617,7 @@ class AutomationLaneArea extends StatelessWidget {
             onChanged: onChanged,
             selected: selected,
             onSelectKey: onSelectKey,
-            line: t.accent,
+            line: t.m.inkAt(0.6),
             flat: t.hairlineStrong,
           ),
         ),
@@ -700,7 +698,7 @@ class RowResizeEdge extends StatelessWidget {
             child: Align(
               alignment: Alignment.bottomCenter,
               child:
-                  Container(height: 2, color: t.accent.withValues(alpha: lit)),
+                  Container(height: 2, color: t.m.drop.withValues(alpha: lit)),
             ),
           ),
         ),

@@ -77,6 +77,8 @@ Off, the size and colour change this layer alone, and it gets a solid item of it
 change the shared item, and every layer using it. The name stays the layer's own and never
 renames a shared solid.
 
+<Shot file="layers-solid-settings.webp" caption="Layer settings on a solid that other layers use." eager/>
+
 On a Camera, a Light or a Model layer the command opens that layer's own window:
 [Camera settings](/use/camera/#camera-settings), [Light settings](#light-layers) or
 [Model settings](/use/importing/#3d-models).
@@ -112,6 +114,8 @@ A layer's bar is moved and trimmed in the [Timeline](/panels/timeline/#the-lanes
 The **Stagger** panel starts the selected layers one after another. **Layer ▸ Stagger
 layers…** opens it. Locked layers stay put.
 
+<Shot file="layers-stagger-panel.webp" caption="The Stagger panel, with an overlap of 12 frames and Crossfade ticked." />
+
 - **Offset per layer**: how many frames each layer starts after the one before it.
 - **Overlap**: above 0, the layers lie end to end instead, each starting this many frames
   before the one before it ends. The offset is not read.
@@ -123,6 +127,8 @@ layers…** opens it. Locked layers stay put.
   after it starts later by the offset, or end to end with an overlap.
 - **Line up**: every layer starts on that earliest in point. With Crossfade ticked, each
   also fades in and out over the Overlap at both ends.
+
+<Shot file="layers-stagger-result.webp" caption="Four layers after Stagger: end to end, with Opacity keys across each overlap." />
 
 Hold `Ctrl+Alt` and drag a selected layer's bar to stagger by hand: `Cmd+Option` on macOS,
 `Ctrl+Shift` on Linux. The drag follows the panel's order. The first layer stays put, the
@@ -138,7 +144,7 @@ time they share, as one undo step. It lists the same **Wipes ▸**, **Moves ▸*
 
 - It is **refused** for a layer with no picture, which is an Audio, Null, Camera or Light
   layer, for an overlap shorter than two frames, and where the layer that starts later also
-  ends first. The status line says so.
+  ends first. A notice says so.
 - The layer that starts first is the outgoing one. With the same start, it is the one that
   ends first.
 - A wipe is added to the upper layer only, keyed across the overlap. On the incoming layer
@@ -204,6 +210,8 @@ outside the selection is selected first. Its commands act on every selected laye
 out on locked ones. Each row shows its shortcut where it has one. A row that could never
 apply to the layer is left out.
 
+<Shot file="layers-row-menu.webp" caption="The row menu of a Footage layer." />
+
 | Item | Does |
 | --- | --- |
 | **Open** | Fronts the composition a Precomp layer draws. |
@@ -217,6 +225,7 @@ apply to the layer is left out.
 | **Animate text ▸** | On a text layer. See [Text](/use/text/#animators). |
 | **Replace source ▸** | See [Replace a layer's source](#replace-a-layers-source). |
 | **Create ▸** | Shapes or points from a text layer, shapes from a vector file, one layer per shape. On the layers that have something to make. |
+| **Add to controls ▸** | **Words** on a text layer, **Footage** on a Footage or Precomp layer, and **Visibility**, each ticked while it is a control. See [Graphics templates](/use/graphics-templates/). |
 | **Convert to sequence layer**, **Convert to footage layer** | Turns a Footage layer into a [Sequence layer](/use/sequence-layers/), and back. A retimed Footage layer and a Sequence layer of several clips are **refused**. |
 | **Copy sequence shape**, **Paste sequence shape** | On Sequence layers. See [Sequence layers](/use/sequence-layers/). |
 | **Cut**, **Copy**, **Paste**, **Duplicate**, **Split layer** | The Edit menu's commands. |
@@ -239,6 +248,8 @@ apply to the layer is left out.
 The dot after the layer number is the layer's **label colour**. Click it for twelve chips;
 the first is plain grey. The pick applies to every selected layer, locked ones included.
 The label colours the dot and the layer's bar.
+
+<Shot file="layers-label-colours.webp" caption="The twelve chips, open under a layer's dot." />
 
 Each new layer starts on its kind's colour:
 
@@ -321,8 +332,9 @@ The Motion blur effect is different, see
 drawn straight into this one with the Precomp layer's transform applied to each. The nested
 composition is not drawn to a picture of its own first, and its layers are not cut off at
 its edges. Its shape and text layers are drawn at the size they are shown and stay sharp
-when the Precomp layer is scaled up. An ordinary Precomp layer is drawn at the nested
-composition's size and then scaled.
+when the Precomp layer is scaled up. An ordinary Precomp layer shown larger than its nested
+composition, by its own scale, a parent's or the camera, has the composition drawn at that
+size, up to about 4096 × 4096 pixels. Past that it is drawn at that size and scaled.
 
 The switch does nothing, and the layer draws as an ordinary Precomp layer, while any of
 these holds:
@@ -377,6 +389,8 @@ centre; an area light starts at a fifth of the composition. **Layer ▸ 3D ▸ L
 the window again for the selected light. A keyframed option reads **animated** there and is
 left alone. The first 3D model dropped into a composition with no lights brings an
 **Ambient light** and a **Key light** with it.
+
+<Shot file="layers-light-settings.webp" caption="Light settings for a spot light, with Point of interest ticked." />
 
 A light is placed by its ordinary transform, so it animates and parents like anything
 else. A layer takes light on its front, so a floor lies flat at X rotation -90. Which layers
@@ -485,6 +499,8 @@ or inside a collapsed precomp.
 toolbar adds the one in hand where the Viewer is clicked. A 3D shape is always 3D, casts
 shadows and, in a composition with no lights, brings an **Ambient light** and a **Key light**.
 
+<Shot file="layers-3d-shapes.webp" caption="A cube, a sphere and a torus in the Viewer." />
+
 Its **Geometry options** are its size, in pixels, and key like any row:
 
 | Shape | Rows |
@@ -533,6 +549,7 @@ or a light but never stretches or mirrors it. See
 | **Blending mode ▸** | The [blend mode](/use/blend-modes/), with **Next blending mode** and **Previous blending mode** at its foot. |
 | **Matte ▸** | Gates the layer by [another layer](/use/mattes/#the-layer-menu). |
 | **Layer styles ▸** | Adds a [layer style](/use/layer-styles/). |
+| **Grade ▸** | Adds a node to the layer's [grade](/use/grading/), with **Bypass grade**, **Reset grade**, **Grab still**, **Auto balance**, **Export LUT…**, **Import CDL…** and **Export CDL…**. |
 | **Reveal ▸** | The Timeline's [reveal keys](/panels/timeline/#reveal-keys) as commands, with **Expand all** and **Collapse all**. |
 | **Create ▸** | **Shapes from text**, **Shapes from vector layer**, **Split into shape layers** and **Points from text**. See [Text](/use/text/#convert-it) and [Shapes](/use/shapes/). |
 | **3D ▸** | **Camera settings**, **Light settings** and **Model settings** for the selected layer of that kind, then **Project from camera**, **Edit in 3D app** and **Create cameras and lights**, on a [Model layer](/use/importing/#3d-models). |

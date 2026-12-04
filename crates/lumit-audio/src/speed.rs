@@ -10,6 +10,8 @@
 //! output frames and straight lines between. A speed ramp, a freeze or a run
 //! backwards are all just a table.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 pub const STEP: usize = 64;
 
 fn position(table: &[f64], i: usize) -> f64 {
@@ -34,10 +36,13 @@ fn frame_at(src: &[f32], at: i64) -> (f32, f32) {
 /// The source read at the table's positions, between samples by a straight
 /// line: faster is higher, slower is lower, the way tape plays.
 #[must_use]
-pub fn tape(src: &[f32], table: &[f64], frames: usize) -> Vec<f32> {
+pub fn tape(src: &[f32], table: &[f64], frames: usize, stop: &AtomicBool) -> Option<Vec<f32>> {
     let mut out = vec![0.0f32; frames * 2];
     let reach = (src.len() / 2) as f64 + 1.0;
     for (i, pair) in out.chunks_exact_mut(2).enumerate() {
+        if i % 65_536 == 0 && stop.load(Ordering::Relaxed) {
+            return None;
+        }
         let p = position(table, i);
         if !(p > -1.0 && p < reach) {
             continue;
@@ -50,7 +55,7 @@ pub fn tape(src: &[f32], table: &[f64], frames: usize) -> Vec<f32> {
         pair[0] = l0 + (l1 - l0) * f;
         pair[1] = r0 + (r1 - r0) * f;
     }
-    out
+    Some(out)
 }
 
 /// The source played at the table's speed with its pitch kept.
@@ -60,7 +65,13 @@ pub fn tape(src: &[f32], table: &[f64], frames: usize) -> Vec<f32> {
 /// the table says, moved by up to 10 ms to where it best matches what the
 /// last grain would have carried on into, so the joins don't beat.
 #[must_use]
-pub fn keep_pitch(src: &[f32], table: &[f64], frames: usize, rate: u32) -> Vec<f32> {
+pub fn keep_pitch(
+    src: &[f32],
+    table: &[f64],
+    frames: usize,
+    rate: u32,
+    stop: &AtomicBool,
+) -> Option<Vec<f32>> {
     let grain = ((rate as usize / 25) & !1).max(64);
     let hop = grain / 2;
     let seek = (rate as i64 / 100).max(1);
@@ -81,6 +92,9 @@ pub fn keep_pitch(src: &[f32], table: &[f64], frames: usize, rate: u32) -> Vec<f
     let mut last: Option<i64> = None;
     let mut at = 0usize;
     while at < frames + hop {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
         let o = at as i64 - hop as i64;
         let want = position(table, o.max(0) as usize) + o.min(0) as f64;
         if want.is_finite() {
@@ -140,10 +154,11 @@ pub fn keep_pitch(src: &[f32], table: &[f64], frames: usize, rate: u32) -> Vec<f
         at += hop;
     }
     out.truncate(frames * 2);
-    out
+    Some(out)
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -174,8 +189,9 @@ mod tests {
         let table: Vec<f64> = (0..=frames / STEP + 1)
             .map(|c| (c * STEP) as f64 * 0.5)
             .collect();
-        let tape = tape(&src, &table, frames);
-        let kept = keep_pitch(&src, &table, frames, rate);
+        let never = AtomicBool::new(false);
+        let tape = tape(&src, &table, frames, &never).unwrap();
+        let kept = keep_pitch(&src, &table, frames, rate, &never).unwrap();
         let body = |s: &[f32]| s[rate as usize / 2..rate as usize * 3].to_vec();
         assert!((crossings(&body(&tape), rate) - 220.0).abs() < 5.0);
         assert!((crossings(&body(&kept), rate) - 440.0).abs() < 10.0);
@@ -187,7 +203,7 @@ mod tests {
         let src = sine(440.0, rate as usize, rate);
         let frames = rate as usize / 2;
         let table: Vec<f64> = (0..=frames / STEP + 1).map(|c| (c * STEP) as f64).collect();
-        let kept = keep_pitch(&src, &table, frames, rate);
+        let kept = keep_pitch(&src, &table, frames, rate, &AtomicBool::new(false)).unwrap();
         let worst = kept
             .iter()
             .zip(&src)

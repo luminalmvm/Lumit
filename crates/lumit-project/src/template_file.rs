@@ -162,7 +162,7 @@ pub fn document_of(doc: &Document, comp: Uuid) -> Result<Document, ProjectError>
         .collect();
     for item in &mut held.items {
         if let ProjectItem::Composition(c) = item {
-            c.set_template_data(None);
+            std::sync::Arc::make_mut(c).set_template_data(None);
         }
     }
     Ok(held)

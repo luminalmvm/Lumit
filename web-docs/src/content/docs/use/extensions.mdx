@@ -5,6 +5,8 @@ sidebar:
   order: 9.8
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 An **extension** is a folder somebody else made that adds a panel, effects, or both. It
 holds an `extension.json`, and Lumit shows its web page in a panel of its own. Its effects
 are [LFX effects](/make/lfx-effects/) or an [OpenFX plugin](/use/plugins/). To make one, see
@@ -44,10 +46,12 @@ headed **It can**:
 | **Import files, and watch a folder you pick** | The `import` permission. |
 | **Open the Multi-edit window, see who's in a shared project, and read its invite link** | The `share` permission. |
 | **Edit your project** | The `edit` permission. |
-| **Send to and fetch from**, then the sites it named | An extension that names sites. |
+| **Send to and fetch from**, the sites it named, then **through Lumit** | An extension that names sites. |
 | **Show its own panel, and a line at the bottom of the window** | An extension with a panel. |
 
-An install that is refused says why on the bottom strip:
+<Shot file="extensions-install-question.webp" caption="The question for a package named Shot notes." eager/>
+
+An install that is refused says why in a notice:
 
 - **No extension.json in that folder**
 - **Needs Lumit**, then a version, **or newer**
@@ -61,6 +65,10 @@ An install that is refused says why on the bottom strip:
 **Window ▸ Extensions** lists every installed extension with a panel, ticked while its
 panel is in the arrangement. The panel docks, tabs and saves with a workspace like any
 other. **Manage extensions…** at the foot of that menu opens the Addons page.
+
+<Shot file="extensions-window-menu.webp" caption="Window ▸ Extensions, with Shot notes ticked."/>
+
+<Shot file="extensions-panel.webp" caption="The Shot notes panel, docked under Effects & presets."/>
 
 An extension's effects are in the Effect menu under their categories, and their right-click
 menu in [Effects & presets](/panels/effects-presets/) reads **From an extension**. An effect
@@ -92,8 +100,10 @@ Each installed extension has a row on **Settings ▸ Addons** with its name and 
 **Show panel** or **Hide panel**, and **Remove**. A row reads **Files are missing** when the
 installed folder has lost its page.
 
+<Shot file="extensions-settings-rows.webp" caption="Settings ▸ Addons with three extensions installed, and the extension folders under them."/>
+
 **Remove** deletes the extension's folder. What its page stored is kept. An extension in the
-machine-wide folder or an added folder is left where it is, and the bottom strip says it is
+machine-wide folder or an added folder is left where it is, and a notice says it is
 in a folder Lumit doesn't own.
 
 ## Extension folders

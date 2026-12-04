@@ -29,7 +29,7 @@ const double numberCellWidth = 19;
 /// view, for no reason beyond the two being written in different units. The
 /// gutter keeps its width; the thumb is centred in it. That is the Studio
 /// literal the tests measure against; the gutter itself reads
-/// `density.scrollbar`, which Desk sets to 8.
+/// `density.scrollbar`.
 const double scrollbarThickness = 7;
 
 /// Where something [size] across starts when it is centred in [extent] **on
@@ -43,13 +43,9 @@ const double scrollbarThickness = 7;
 double wholePixelInset(double extent, double size) =>
     ((extent - size) / 2).floorToDouble().clamp(0.0, extent);
 
-/// Half a keyframe's height on a property's own lane — **the same in Layers
-/// mode and in Keys mode**. The drawing measures the key 11px point
-/// to point in both, so this is 5.5. Layers mode used to draw them at 8: a
-/// mark you take hold of should not shrink because there happen to be bars
-/// beside it, and the two modes showing the same key at two sizes made the
-/// switch between them look like a change to the comp.
-const double laneKeyHalf = 5.5;
+/// Half a keyframe's height on a property's own lane, the same in Layers
+/// mode and in Keys mode: a 7px square stood on its point.
+const double laneKeyHalf = 5;
 
 /// How a key is drawn: the shape says its interpolation (§12A.1 — **diamond
 /// linear, hourglass bezier, square hold**), which is what lets a lane of keys
@@ -67,7 +63,8 @@ enum KeyShape { diamond, hourglass, square }
 KeyShape keyShapeOfSide(BridgeSideInterp side) => switch (side) {
       BridgeSideInterp_Hold() => KeyShape.square,
       BridgeSideInterp_Bezier() ||
-      BridgeSideInterp_Auto() =>
+      BridgeSideInterp_Auto() ||
+      BridgeSideInterp_Dynamic() =>
         KeyShape.hourglass,
       _ => KeyShape.diamond,
     };
@@ -657,6 +654,7 @@ class LazyBlocks extends StatefulWidget {
     required this.viewport,
     required this.builder,
     this.raised,
+    this.memo,
   });
 
   /// The scroll this stack sits in. Listened to rather than rebuilt from
@@ -674,6 +672,8 @@ class LazyBlocks extends StatefulWidget {
   /// layer a drag has in hand ([LayerDragState.raised]). Null for a stack
   /// nothing is dragged in.
   final ValueListenable<int?>? raised;
+
+  final List<Object?>? memo;
 
   @override
   State<LazyBlocks> createState() => _LazyBlocksState();
@@ -784,10 +784,16 @@ class _LazyBlocksState extends State<LazyBlocks> {
     }
     // A new widget carries a new builder closure — over new rows, a new
     // selection, a new zoom — so every cached block is answering from the last
-    // one. Dropped whole: which of them actually moved is the panel's question,
-    // not this stack's, and a rebuild of the window is what a panel rebuild has
-    // always cost.
-    _built.clear();
+    // one. Dropped unless the panel's memo for it is the same: which moved is
+    // the panel's question, not this stack's, and a rebuild of the window is
+    // what a panel rebuild has always cost.
+    final memo = widget.memo, was = old.memo;
+    if (memo == null || was == null) {
+      _built.clear();
+    } else {
+      _built.removeWhere((i, _) =>
+          i >= memo.length || i >= was.length || memo[i] != was[i]);
+    }
     // An edit or a resize is rebuilding this anyway, and either can change
     // which blocks are in view, so take the window again rather than hold one
     // measured against heights that have gone.

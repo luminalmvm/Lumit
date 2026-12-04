@@ -16565,7 +16565,7 @@ fn dof_pro(
         sensor_w_mm: 36.0,
         aspect: h as f32 / w as f32,
     };
-    let bake = || {
+    let bake: crate::fx::lens_blur::LensBlurBake = std::sync::Arc::new(move || {
         let b = lens_blur::bake(&optics, None)?;
         Some(LensBlurBakeData {
             kernels: b.kernels,
@@ -16578,7 +16578,7 @@ fn dof_pro(
             azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
             kernel_res: lens_blur::KERNEL_RES as u32,
         })
-    };
+    });
     let ray_lens = || {
         let r = lens_blur::ray_lens(&optics, None)?;
         Some(RayLensData {

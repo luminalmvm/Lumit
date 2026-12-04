@@ -48,7 +48,7 @@ use super::{flow_for, flow_settings_key, CompJob, FlowFieldData, FramePixels};
 /// as it is and kept by nobody.
 #[allow(clippy::too_many_arguments)] // one worker call; bundling would hide it
 pub(super) fn neighbour_fields(
-    flow_engine: &mut Option<lumit_flow::FlowEngine>,
+    flow_engine: &mut super::flow_engine::Lazy,
     flow_cache: &mut FlowCache,
     gpu: Option<&lumit_gpu::GpuContext>,
     job: &CompJob,
@@ -103,7 +103,7 @@ pub(super) fn neighbour_fields(
             FlowWant::Still if repeated => continue,
             FlowWant::Measured if repeated => continue,
             FlowWant::Still => Arc::new(Leg::from_planes(&[0.0], &[0.0], &[1.0], 1, 1)),
-            FlowWant::Full => full(flow_engine, flow_cache, gpu, job, px, other, nb),
+            FlowWant::Full => full(flow_engine, flow_cache, gpu, job, px, other, nb)?,
             FlowWant::Measured => {
                 let side = if offset > 0 { &mut ahead } else { &mut behind };
                 let (from, from_px) = match side.as_ref() {
@@ -118,7 +118,7 @@ pub(super) fn neighbour_fields(
                     (from, from_px),
                     (nb, other),
                     file,
-                );
+                )?;
                 let step = if from < nb { &link.on } else { &link.back };
                 let leg = match side.take() {
                     Some((_, _, so_far)) => Arc::new(so_far.then(step)),
@@ -152,7 +152,7 @@ fn settings() -> lumit_flow::FlowSettings {
 /// frame in a run of stills, which may have been saved over.
 fn link(
     (flow_engine, flow_cache, gpu): (
-        &mut Option<lumit_flow::FlowEngine>,
+        &mut super::flow_engine::Lazy,
         &mut FlowCache,
         Option<&lumit_gpu::GpuContext>,
     ),
@@ -161,7 +161,7 @@ fn link(
     a: (usize, &[u8]),
     b: (usize, &[u8]),
     file: bool,
-) -> Arc<Link> {
+) -> Result<Arc<Link>, String> {
     let (early, late) = if a.0 <= b.0 { (a, b) } else { (b, a) };
     let size = (px.width as usize, px.height as usize);
     let set = settings();
@@ -171,7 +171,7 @@ fn link(
     };
     let key = (job.item, read(early.0), read(late.0), setting, size);
     if let Some(HeldLink(hit)) = flow_cache.links.get(&key).filter(|_| file) {
-        return Arc::clone(hit);
+        return Ok(Arc::clone(hit));
     }
     let floats = px.format == lumit_media::decode::PixelFormat::LinearF32;
     let mut gray = |(frame, rgba): (usize, &[u8])| {
@@ -190,9 +190,7 @@ fn link(
         g
     };
     let (ga, gb) = (gray(early), gray(late));
-    let (on, back) = flow_engine
-        .get_or_insert_with(|| super::flow_engine_for(gpu))
-        .flow_pair_with(&ga, &gb, &set);
+    let (on, back) = flow_engine.get(gpu)?.flow_pair_with(&ga, &gb, &set);
     let link = Arc::new(Link {
         on: Arc::new(Leg::measured(&on, &back)),
         back: Arc::new(Leg::measured(&back, &on)),
@@ -200,20 +198,20 @@ fn link(
     if file {
         flow_cache.links.insert(key, HeldLink(Arc::clone(&link)));
     }
-    link
+    Ok(link)
 }
 
 /// The field from this frame to neighbour frame `nb` (`other`), with its
 /// confidence, at the frame's own size: what Motion blur and Datamosh read.
 fn full(
-    flow_engine: &mut Option<lumit_flow::FlowEngine>,
+    flow_engine: &mut super::flow_engine::Lazy,
     flow_cache: &mut FlowCache,
     gpu: Option<&lumit_gpu::GpuContext>,
     job: &CompJob,
     px: &FramePixels,
     other: &[u8],
     nb: usize,
-) -> FlowFieldData {
+) -> Result<FlowFieldData, String> {
     let (w, h) = (px.width as usize, px.height as usize);
     // An effect asking for motion has no parameters of its own, and sharing
     // the retime policy's settings would make one layer's blur depend on the
@@ -231,35 +229,23 @@ fn full(
     // guessing. It is also the working resolution docs/impl/optical-flow.md §1
     // names as the default, and a quarter of the cost.
     let set = settings();
-    let key = (
+    let (fwd, bwd) = flow_for(
+        flow_engine,
+        flow_cache,
+        gpu,
         job.item,
         job.source_frame,
         nb,
-        flow_settings_key(&set),
-        false,
-    );
-    let (fwd, bwd) = match flow_cache.get(&key) {
-        Some(hit) => (hit.fwd.clone(), hit.bwd.clone()),
-        None => {
-            let (ga, gb, _) = if px.format == lumit_media::decode::PixelFormat::LinearF32 {
+        || {
+            if px.format == lumit_media::decode::PixelFormat::LinearF32 {
                 lumit_flow::flow_grays_f32(&px.rgba, other, w, h, &set)
             } else {
                 lumit_flow::flow_grays(&px.rgba, other, w, h, &set)
-            };
-            flow_for(
-                flow_engine,
-                flow_cache,
-                gpu,
-                job.item,
-                job.source_frame,
-                nb,
-                &ga,
-                &gb,
-                &set,
-                false,
-            )
-        }
-    };
+            }
+        },
+        &set,
+        false,
+    )?;
     // The per-pixel confidence Motion blur tapers the streak by (FX-19); the
     // same deterministic function export runs, so the two match. Datamosh
     // ignores it. The vectors scale with the image (a 3 px move at half res
@@ -267,5 +253,5 @@ fn full(
     // touched by that scaling.
     let conf = lumit_flow::confidence(&fwd, &bwd);
     let (u, v, c) = lumit_flow::field_to_size(&fwd, &conf, w, h);
-    Arc::new(Leg::from_planes(&u, &v, &c, w, h))
+    Ok(Arc::new(Leg::from_planes(&u, &v, &c, w, h)))
 }

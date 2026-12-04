@@ -54,7 +54,9 @@ Shut, a layer's keys are summarised as diamonds within its own bar.
 ## The Animated filter
 
 **Animated**, on the bottom bar, lists only the rows that have keyframes, across every
-layer.
+layer. A layer with none keeps its own row, shut.
+
+<Shot file="timeline-animated-filter.webp" caption="Animated on: two layers open to their keyed rows, the other two shut." />
 
 Beside it, the **shy filter** hides every layer with its shy switch on, and a master
 **motion blur** toggles motion blur for all layers in the composition with the switch on.
@@ -98,13 +100,15 @@ A twirl pressed on a selected layer twirls every selected layer with it.
 
 ## The ruler
 
+<Shot file="timeline-ruler.webp" caption="The ruler over the lanes: the work area, two composition markers, one of them a region, beat markers, and a layer marker on its bar." />
+
 | Item | What it is |
 | --- | --- |
 | **Work area** | The stretch that plays and exports. Drag either end; it defaults to the whole composition. |
 | **Markers ribbon** | Composition markers. |
 | **Layer markers** | Markers sitting on a layer. |
 | **Beat markers** | Markers placed by **Composition ▸ Detect beats**. |
-| **Cache bar** | Which frames are cached, coloured by which tier they are in. |
+| **Cache bar** | Which frames are cached. Frames cached on disk take a colour of their own. |
 
 - Click or drag on the ruler to move the playhead. Dragging it past either end of the lanes
   scrolls them.
@@ -144,6 +148,12 @@ columns are kept between launches.
 **Switches** is what the Timeline keeps about a layer, and **Modes** is how the layer is
 rendered. See [Layers](/use/layers/#switches).
 
+A blend, matte or parent picker left as it shipped is not drawn until the pointer is over
+its row or the row has the keyboard. Its cell keeps its width, and a click on the empty
+cell opens it. One that is set shows its choice as a word, and takes its box under the
+pointer. **Always show layer pickers**, in **Settings ▸ Appearance ▸ Panels**, draws every
+picker in its box at all times.
+
 A matte or parent picker shows the number and name of the layer it points at, and its list
 numbers every layer the same way. A layer's number is its place in the composition, and it
 keeps that number while a search or the shy filter hides other layers.
@@ -159,7 +169,8 @@ keeps that number while a search or the shy filter hides other layers.
 - Drag an effect's row by its name to move it within the layer's **Effects** group. The
   upper half of another effect's row places it before that effect, the lower half after.
 - Footage, a composition or a solid dragged from the Project panel lands in the stack where
-  it is dropped. Over the lanes it starts at the pointer, an outline shows where it will
+  it is dropped. The layers below the pointer move down a row and leave an empty slot where
+  it will land. Over the lanes it starts at the pointer, an outline shows where it will
   land, and its start or end [snaps](#snapping) as a dragged bar's does. Over the layer
   names it starts at the playhead. Several files lie end to end from there, and with
   `Shift` held they all start together. A still on its own ends with the composition. A
@@ -172,7 +183,7 @@ keeps that number while a search or the shy filter hides other layers.
 - Click empty ground in either half to select nothing.
 
 A property row carries a stopwatch, a previous-keyframe and a next-keyframe arrow, a
-keyframe button, and its value. See [Keyframes](/use/keyframes/). A row whose expression
+keyframe button, and its value. The stopwatch is lit while the property is keyframed. See [Keyframes](/use/keyframes/). A row whose expression
 sits over keyframes has an **Expression** line under it. See
 [Expressions](/use/expressions/#keyframes-under-an-expression).
 
@@ -210,8 +221,10 @@ beside it twirls it open. Its rows are laid out as
 their headings, and **Compositing** at the foot. A shut heading summarises its rows' keys
 as diamonds on its lane, which are not dragged.
 
-A text layer with [animators](/use/text/#animators) has an **Animators** heading, and a
-layer with [Puppet](/use/puppet/#pins-in-the-timeline) pins a **Puppet** heading.
+A text layer has a **Source** heading above Transform, with its
+[words or number](/use/text/#the-source-rows). One with [animators](/use/text/#animators)
+also has an **Animators** heading, and a layer with
+[Puppet](/use/puppet/#pins-in-the-timeline) pins a **Puppet** heading.
 
 A layer that makes a sound has an **Audio** group: **Volume**, **Pan**, **Gain** from −24 to
 +24 dB, a **Sends** fold with a keyable row and a **Pre** or **Post** switch for each send, and
@@ -274,7 +287,7 @@ nested composition and takes the row away.
 | **Masks** | **Add mask**, a rectangle the size of the composition, **Paste** and **Delete all masks**. |
 | **A mask's row** | **Rename**, the Layer menu's Mask rows with **Mode ▸**, **Feather per point**, **Cut**, **Copy**, **Paste**, **Duplicate** and **Delete mask**, on every picked mask. |
 | **A mask's Path** | **Copy path**, **Paste path**, **Add keyframe** or **Remove keyframe** and **Reveal in graph**. **Paste path** writes every picked mask, and a pasted path on a keyed shape is a key at the playhead. |
-| **A property's name, stopwatch or value** | **Reset**, **Copy value**, **Paste value**, **Copy link**, **Paste link**, **Add keyframe** or **Remove keyframe**, **Stop animating**, **Add expression**, **Drive with ▸**, **Edit expression**, **Convert to keyframes** or **Remove expression** and **Reveal in graph**. On a row with several axes, **Add expression ▸** names the axis. |
+| **A property's name, stopwatch or value** | **Reset**, **Copy value**, **Paste value**, **Copy link**, **Paste link**, **Add keyframe** or **Remove keyframe**, **Stop animating**, **Add expression**, **Drive with ▸**, **Edit expression**, **Convert to keyframes** or **Remove expression**, **Reveal in graph**, and **Add to controls** or **Remove from controls**. On a row with several axes, **Add expression ▸** names the axis. |
 | **The Retime row's name** | **Stretch…**, **Freeze frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer, and **Disable Retime**. See [Retiming and speed](/use/retime/). |
 | **The Sound mix row** | **Open Audio workspace** and **Convert to precomp**. |
 
@@ -288,6 +301,8 @@ With it on, a dragged bar, keyframe, work-area edge or marker lands on the neare
 within twelve pixels on screen: an edit point, a layer's in or out point, a keyframe, a
 marker, the playhead, or a work-area edge. With none near, it lands on a whole frame. The
 thing it has landed on is marked with a line while it holds the drag.
+
+<Shot file="timeline-snapping.webp" caption="A bar dragged onto the out point of the layer below, with the line and the readout." />
 
 With it off, nothing snaps and a keyframe can sit between frames.
 
@@ -311,7 +326,7 @@ With it off, nothing snaps and a keyframe can sit between frames.
   drag either end of it to zoom, and press outside it to bring the window there.
 - **Minimap under the lanes**, in **Settings ▸ Appearance ▸ Panels**, draws every layer's
   bar as a thin line in a strip under the lanes. The part in view is a window on it, and
-  dragging the window scrolls. It is on by default in the Lantern shape.
+  dragging the window scrolls.
 
 During playback the lanes jump on a page when the playhead leaves the view.
 
@@ -333,7 +348,7 @@ Under the lanes:
 
 | Item | Does |
 | --- | --- |
-| **Zoom** | A slider from the whole composition at the left to twenty frames across the lanes at the right. The mark at each end steps the zoom, and pointing at the slider gives the zoom in per cent. The Desk shape draws a dial in its place, with the number of frames one ruler tick spans beside it. |
+| **Zoom** | A slider from the whole composition at the left to twenty frames across the lanes at the right. The mark at each end steps the zoom, and pointing at the slider gives the zoom in per cent. |
 | **Magnet** | Turns [snapping](#snapping) on and off. |
 | **Linear**, **Easy ease**, **Hold**, **Easing…**, **Auto**, **Clamp**, **Free**, **Break handles** | In Graph mode. See [the graph editor](/panels/graph-editor/#controls). |
 | **Scope**, **Auto fit**, **Fit selection** | In Graph mode. See [the graph editor](/panels/graph-editor/#controls). |
@@ -361,10 +376,13 @@ See [Editing many keyframes at once](/tutorials/many-keyframes/).
 
 ## Render times
 
-The hourglass on the bottom strip turns render-time measuring on and off. It starts on.
+The hourglass on the Timeline's bottom bar turns render-time measuring on and off, and so
+does **View ▸ Measure render times**. It starts on.
 Each layer's row shows how long that layer took on the last measured frame in
 milliseconds, each effect's heading shows its own, and the column heading carries the whole
 frame's. A Precomp layer's number includes everything inside it.
+
+<Shot file="timeline-render-times.webp" caption="Render times: one for each layer, one on the Glow heading, and the whole frame's in the column heading." />
 
 ## Related
 

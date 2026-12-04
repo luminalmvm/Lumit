@@ -16,7 +16,6 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/state/app_state.dart';
-import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -26,6 +25,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../panels/layer_fold_frb.dart' show asOneUndoStep;
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -54,20 +54,19 @@ Future<bool> showLayerSettingsFrb({
   }
 
   final project = Provider.of<LumitState>(context, listen: false).project;
-  final ui = Provider.of<LumitUiState>(context, listen: false);
-  var previewed = false;
+  final staged = StagedEdit();
   void preview(BridgeColourRgba colour, bool all) {
-    final comp = ui.selectedComp;
-    if (comp == null) return;
-    previewed = true;
-    try {
-      comp.renderFrameWithSolidPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: layer,
-          colour: colour,
-          allLayers: all);
-    } catch (_) {}
+    final def = definition;
+    if (def == null) return;
+    staged.tick(
+        project,
+        () => layer.setSolidSettings(
+            definition: BridgeSolidDef(
+                name: def.name,
+                colour: colour,
+                width: def.width,
+                height: def.height),
+            allLayers: all));
   }
 
   final applied = await showLumitModal<bool>(
@@ -82,6 +81,7 @@ Future<bool> showLayerSettingsFrb({
       sharedBy: sharedBy,
       onPreview: solid == null ? null : preview,
       onConfirm: (wanted, def, all) {
+        staged.cancel();
         try {
           asOneUndoStep(project, () {
             if (wanted.isNotEmpty && wanted != name) {
@@ -100,9 +100,7 @@ Future<bool> showLayerSettingsFrb({
       onCancel: () => close(false),
     ),
   );
-  if (applied != true && previewed && definition != null) {
-    preview(definition.colour, true);
-  }
+  if (applied != true) staged.cancel();
   return applied ?? false;
 }
 

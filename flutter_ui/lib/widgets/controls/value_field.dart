@@ -9,11 +9,14 @@ import 'package:provider/provider.dart';
 import '../../l10n/strings.dart';
 import '../../src/rust/api/project.dart' show ProjectReference;
 import '../../state/app_state.dart' show LumitState;
+import '../../state/staged_edit.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
 import '../time_readout.dart' show monoSlotWidth;
 import 'base.dart';
+import 'digits.dart';
 import 'menus.dart';
+import 'motion.dart';
 import 'popups.dart';
 import 'text_field.dart' show TextFieldGestures;
 import 'value_arithmetic.dart';
@@ -67,15 +70,11 @@ class ScrubLadder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    // The hint pill's own ground and face (§4.2): every readout a gesture
-    // summons in this application is 9px mono on `surface_4`.
+    final m = t.m;
     return IgnorePointer(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-        decoration: BoxDecoration(
-          color: t.surface4,
-          borderRadius: BorderRadius.circular(2),
-        ),
+        decoration: m.raisedBox(context, const {}, radius: m.rSm),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -85,16 +84,11 @@ class ScrubLadder extends StatelessWidget {
             for (var i = scrubLadder.length - 1; i >= 0; i--)
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 1),
-                padding: const EdgeInsets.symmetric(horizontal: 3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(
-                  // The box is the whole mark: no fill, no colour beyond the
-                  // one selection speaks in (P4).
-                  border: Border.all(
-                    color: factor == scrubLadder[i]
-                        ? t.textPrimary
-                        : const Color(0x00000000),
-                  ),
-                  borderRadius: BorderRadius.circular(2),
+                  color: factor == scrubLadder[i] ? m.press : null,
+                  borderRadius: BorderRadius.circular(m.rSm - m.pad),
                 ),
                 child: Text(
                   labels[i],
@@ -178,12 +172,10 @@ class ValueMenuScope extends InheritedWidget {
 /// to adjust, click to type, right-click for Reset / Copy / Paste.
 ///
 /// In plain terms, a number you can edit is drawn as a *recess* rather than as
-/// a raised box — a `surface0` fill, darker than the panel around it, inside a
-/// hairline. The well is what says "editable", so a resting panel keeps to its
-/// three greys however many numbers it carries, and no colour has to be spent
-/// saying it. The number itself is mono at [wellTextSize] (§7.1's absolute
-/// rule, and its property-value row) and turns `accent` while it is actually
-/// being dragged, `animated` when the property is keyed ([keyed]).
+/// a raised box: the sunk surface, darker than the panel around it, inside an
+/// ink ring. The well is what says "editable". The number itself is mono at
+/// [wellTextSize]. The ring firms under the pointer and while it is dragged,
+/// and the number takes `animated` when the property is keyed ([keyed]).
 ///
 /// [resetTo] is the field's known default — Reset appears only when a call site
 /// supplies one.
@@ -241,10 +233,10 @@ class DragValueField extends StatefulWidget {
 
   final VoidCallback? onChangeStart;
 
-  /// Fired with the live value on every accumulated drag tick, in place of
-  /// [onChanged], when supplied (a live-preview fast path — see
-  /// [onChangeEnd]). Falls back to [onChanged] when null, so every existing
-  /// call site behaves exactly as before.
+  /// Fired with the live value on every accumulated drag tick, when
+  /// supplied, for a row that echoes the number itself. Either way the
+  /// release's edit is staged on each tick, shown and heard but not written,
+  /// and committed once when the drag ends.
   final ValueChanged<num>? onChangeLive;
 
   /// Fired once, with the final value, when a drag ends (mouse-up). Falls
@@ -256,6 +248,10 @@ class DragValueField extends StatefulWidget {
   /// Fired when a drag is cancelled (a gesture cancel, or a released drag
   /// that never crossed one [speed] increment — so nothing was ever ticked).
   final VoidCallback? onDragCancel;
+
+  final bool stageLive;
+
+  final ValueChanged<num>? onStage;
 
   const DragValueField({
     super.key,
@@ -277,6 +273,8 @@ class DragValueField extends StatefulWidget {
     this.onChangeLive,
     this.onChangeEnd,
     this.onDragCancel,
+    this.stageLive = true,
+    this.onStage,
     this.setExpression,
     this.autofocus = false,
     this.onSubmitted,
@@ -309,7 +307,7 @@ class _DragValueFieldState extends State<DragValueField>
   bool _dragging = false;
   double _dragAccum = 0;
 
-  /// The last value ticked this drag (via [onChangeLive]/[onChanged]), or
+  /// The last value ticked this drag (shown, or sent to [onChangeLive]), or
   /// null before the first tick / after a commit or cancel. Distinguishes "a
   /// released drag that ticked at least once" (commit the last value) from "a
   /// released drag that never crossed one [DragValueField.speed] increment"
@@ -320,6 +318,11 @@ class _DragValueFieldState extends State<DragValueField>
   /// The project while a drag holds an undo group open. A row that writes on
   /// every tick would otherwise leave one undo step per tick.
   ProjectReference? _group;
+  final StagedEdit _staged = StagedEdit();
+
+  num get _shown => widget.onChangeLive == null
+      ? _lastDragValue ?? widget.value
+      : widget.value;
 
   void _closeGroup() {
     _group?.endUndoGroup();
@@ -446,6 +449,7 @@ class _DragValueFieldState extends State<DragValueField>
     // The chip lives in the Overlay rather than under this field, so a field
     // disposed mid-drag would leave it on screen over whatever came next.
     _hideLadder();
+    _staged.cancel();
     _closeGroup();
     _refusal?.cancel();
     _factor.dispose();
@@ -477,13 +481,13 @@ class _DragValueFieldState extends State<DragValueField>
   TextStyle _valueStyle(LumitTheme t) =>
       t.mono.copyWith(fontSize: widget.bare ? barValueTextSize : wellTextSize);
 
-  /// How wide the resting face draws — the reading's own width plus the well's
+  /// How wide the open editor draws — the full number's width plus the well's
   /// padding and its edge, and never narrower than [_minWidth].
   ///
   /// The reading is monospaced, so a character count is a width; [monoSlotWidth]
   /// is the same measurement the readouts use, and caches by face and length.
   double _restingWidth(LumitTheme t) => math.max(
-      monoSlotWidth(_valueStyle(t), _format(widget.value).length) +
+      monoSlotWidth(_valueStyle(t), _format(widget.value, full: true).length) +
           (widget.bare ? 0 : 12) +
           2,
       _minWidth(t));
@@ -495,10 +499,10 @@ class _DragValueFieldState extends State<DragValueField>
   double _minWidth(LumitTheme t) =>
       widget.bare ? 0 : monoSlotWidth(_valueStyle(t), 6) + 12 + 2;
 
-  String _format(num v) {
+  String _format(num v, {bool full = false}) {
     if (widget.reading case final reading?) return reading(v);
     if (v == 0 && widget.zeroLabel != null) return widget.zeroLabel!;
-    var s = _plain(v);
+    var s = full ? _plain(v) : _short(v);
     // `toStringAsFixed` already carries a minus; only the plus has to be put
     // back, and only where the reading is signed.
     if (widget.signed && !s.startsWith('-')) s = '+$s';
@@ -535,9 +539,14 @@ class _DragValueFieldState extends State<DragValueField>
   bool _refused = false;
   Timer? _refusal;
 
+  int _refusals = 0;
+
   void _refuse() {
     _refusal?.cancel();
-    setState(() => _refused = true);
+    setState(() {
+      _refused = true;
+      _refusals++;
+    });
     _refusal = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _refused = false);
     });
@@ -548,6 +557,15 @@ class _DragValueFieldState extends State<DragValueField>
   String _plain(num v) => widget.decimals == 0
       ? v.round().toString()
       : v.toDouble().toStringAsFixed(widget.decimals);
+
+  String _short(num v) {
+    if (v.abs() < 1) return _plain(v);
+    final whole = v.abs().round().toString().length;
+    final places = math.min(widget.decimals, math.max(0, 3 - whole));
+    return places == 0
+        ? v.round().toString()
+        : v.toDouble().toStringAsFixed(places);
+  }
 
   bool get _atDefault {
     final fallback = widget.resetTo;
@@ -640,6 +658,7 @@ class _DragValueFieldState extends State<DragValueField>
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final motion = scope.motion;
+    final m = t.m;
     if (_editing) {
       // **The editor is the resting face, with a caret in it.** Same box, same
       // padding, same border, same type, same right-hand anchor — because
@@ -647,18 +666,19 @@ class _DragValueFieldState extends State<DragValueField>
       // which the owner read as jarring and was right to. It used to be a
       // fixed 72-wide box with the text against its *left* edge, so clicking
       // a well both resized the box and threw the digits across it.
-      return SizedBox(
+      return Shake(
+        count: _refusals,
+        child: SizedBox(
         width: _restingWidth(t),
         height: widget.bare ? null : wellHeight,
-        child: DecoratedBox(
-          decoration: dress(BoxDecoration(
-            color: widget.bare ? null : widget.fill ?? t.surface0,
-            borderRadius: BorderRadius.circular(t.tokens.wellRadius),
-            border:
-                Border.all(color: _refused ? t.error : t.accent, width: 1),
-          ), widget.bare
-              ? PartStyle.none
-              : partStyle(context, t, 'well', states: const {'focus'})),
+        child: Container(
+          decoration: widget.bare
+              ? null
+              : m.wellBox(context, const {WidgetState.focused},
+                  fill: widget.fill),
+          foregroundDecoration: m.wellEdge({
+            _refused ? WidgetState.error : WidgetState.focused
+          }, style: widget.bare ? PartStyle.none : m.part(context, 'well')),
           // The selection gestures, so a press puts the caret down and a drag
           // highlights — without this the editor took keys but a drag over the
           // text selected nothing. The I-beam says it can be typed in, and a
@@ -700,7 +720,7 @@ class _DragValueFieldState extends State<DragValueField>
                       textAlign: TextAlign.right,
                       // A number reads left to right in every language.
                       textDirection: TextDirection.ltr,
-                      cursorColor: t.accent,
+                      cursorColor: m.accentLine,
                       backgroundCursorColor: t.surface2,
                       selectionColor: t.accent.withValues(alpha: 0.5),
                       selectionControls: desktopTextSelectionHandleControls,
@@ -716,8 +736,17 @@ class _DragValueFieldState extends State<DragValueField>
           ),
           ),
         ),
+        ),
       );
     }
+    final states = {
+      if (_refused) WidgetState.error,
+      if (_hover) WidgetState.hovered,
+      if (_focused) WidgetState.focused,
+      if (_dragging) WidgetState.pressed,
+    };
+    final well =
+        widget.bare ? PartStyle.none : m.part(context, 'well', states);
     return FocusableActionDetector(
       focusNode: _idleFocus,
       autofocus: _autofocus,
@@ -775,8 +804,19 @@ class _DragValueFieldState extends State<DragValueField>
                 .clamp(widget.min, widget.max);
             _dragAccum = 0;
             _lastDragValue = next;
-            _edit(
-                false, () => (widget.onChangeLive ?? widget.onChanged)(next));
+            final live = widget.onChangeLive;
+            setState(() {});
+            if (live != null) _edit(false, () => live(next));
+            if (widget.stageLive) {
+              final commit =
+                  widget.onStage ?? widget.onChangeEnd ?? widget.onChanged;
+              _staged.tick(
+                  _group,
+                  () => _edit(false, () {
+                        commit(next);
+                        live?.call(next);
+                      }));
+            }
           }
         },
         onHorizontalDragEnd: (_) {
@@ -788,6 +828,7 @@ class _DragValueFieldState extends State<DragValueField>
             try {
               _edit(false, () => (widget.onChangeEnd ?? widget.onChanged)(v));
             } finally {
+              _staged.cancel();
               _closeGroup();
             }
           } else {
@@ -797,6 +838,7 @@ class _DragValueFieldState extends State<DragValueField>
             // is open the editor. Before this, a click that moved
             // at all did nothing, and value boxes felt like they swallowed
             // clicks.
+            _staged.cancel();
             _closeGroup();
             widget.onDragCancel?.call();
             _beginEdit();
@@ -806,6 +848,7 @@ class _DragValueFieldState extends State<DragValueField>
           _lastDragValue = null;
           _hideLadder();
           setState(() => _dragging = false);
+          _staged.cancel();
           widget.onDragCancel?.call();
           _closeGroup();
         },
@@ -818,47 +861,14 @@ class _DragValueFieldState extends State<DragValueField>
           height: widget.bare ? null : wellHeight,
           constraints: BoxConstraints(minWidth: _minWidth(t)),
           padding: widget.bare
-              ? EdgeInsets.zero
-              : const EdgeInsets.symmetric(horizontal: 6),
-          foregroundDecoration: widget.bare
+              ? const EdgeInsets.all(1)
+              : const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+          decoration: widget.bare
               ? null
-              : insetDecoration(
-                  partStyle(context, t, 'well'),
-                  BorderRadius.circular(
-                      partStyle(context, t, 'well').radius ??
-                          t.tokens.wellRadius)),
-          decoration: dress(BoxDecoration(
-            // The inset stays the inset in every state: a well does not lift
-            // under the pointer, because then it would stop being a recess
-            // (§2.1). Hover and scrub speak through the edge instead.
-            color: widget.bare ? null : widget.fill ?? t.surface0,
-            borderRadius: widget.bare
-                ? BorderRadius.circular(t.tokens.wellRadius)
-                : wellCorners(t),
-            border: widget.bare
-                ? Border.all(
-                    color: _refused ? t.error : const Color(0x00000000),
-                    width: 1)
-                : wellBorder(
-                    t,
-                    _refused
-                        ? t.error
-                        : _dragging
-                            ? t.accent
-                            : _focused
-                                ? t.accent
-                                : _hover
-                                    ? t.hairlineStrong
-                                    : t.hairline,
-                    lit: _refused || _dragging || _focused || _hover,
-                  ),
-          ), widget.bare
-              ? PartStyle.none
-              : partStyle(context, t, 'well', states: {
-                  if (_hover) 'hover',
-                  if (_focused) 'focus',
-                  if (_dragging) 'pressed',
-                })),
+              : m.wellBox(context, states, fill: widget.fill, style: well),
+          foregroundDecoration: widget.bare && !_refused
+              ? null
+              : m.wellEdge(states, style: well),
           child: Align(
             alignment: Alignment.centerRight,
             widthFactor: 1,
@@ -868,26 +878,19 @@ class _DragValueFieldState extends State<DragValueField>
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
-              child: Text(
-                _format(widget.value),
-                textAlign: TextAlign.right,
-                textDirection: TextDirection.ltr,
-                maxLines: 1,
-                softWrap: false,
+              child: PopDigits(
+                _format(_shown, full: _dragging),
+                value: _shown,
+                live: _dragging,
                 style: _valueStyle(t).copyWith(
-                  color: _dragging
-                      ? t.accent
-                      : widget.keyed
-                          ? t.animated
-                          // A bare number has no well to say "editable", so it
-                          // rests muted at its default and bright once changed.
-                          // A number in a well at its default rests a step down,
-                          // so one that has been changed stands out down a list.
-                          : _hover || _focused || !_atDefault
-                              ? t.textPrimary
-                              : widget.bare
-                                  ? t.textMuted
-                                  : t.textSecondary,
+                  color: !widget.bare ||
+                          _dragging ||
+                          widget.keyed ||
+                          _hover ||
+                          _focused ||
+                          !_atDefault
+                      ? t.textPrimary
+                      : t.textMuted,
                 ),
               ),
             ),

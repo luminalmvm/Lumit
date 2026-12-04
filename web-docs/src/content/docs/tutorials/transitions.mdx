@@ -5,6 +5,8 @@ sidebar:
   order: 12
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A [transition](/use/cutting/#fades-and-dissolves) runs across the overlap of two clips in the
 Cut timeline. The same ones can be keyed between two layers.
 
@@ -15,6 +17,10 @@ toolbar, and open the composition.
 clip and choose **Transition ▸ Moves ▸ Move ▸ Whip left**. The two clips overlap by a second,
 and the transition's rows open in [Effect controls](/panels/effect-controls/), marked
 **Transition**. With no spare media at the cut it is refused.
+
+<Shot file="transitions-cut-menu.webp" caption="A clip's Transition menu in the Cut timeline, open on Moves ▸ Move." eager/>
+
+<Shot file="transitions-cut-move.webp" caption="The whip part way through: the two clips overlapping in the Cut timeline, and the Move's rows in Effect controls, marked Transition." />
 
 **3. Set its length.** Right-click the overlap, choose **Length…** and type the length in
 frames.
@@ -44,13 +50,15 @@ until it starts before the other ends.
 **3. Choose Layer ▸ Transition ▸ Moves ▸ Move ▸ Whip left.** A Move is added to each layer
 and keyed across the overlap. The upper layer's **Opacity** is keyed across the crossfade.
 
+<Shot file="transitions-layers.webp" caption="The Move keyed across the overlap of the two layers, part way through the whip." />
+
 **4. Tune both layers.** Select one layer and change **Smear** and **Ease** on its Move in
 Effect controls. Do the same on the other.
 
 ## Save the look
 
 **1. Save the outgoing side.** Select the layer that starts first, right-click the **Move**
-heading in Effect controls and choose **Save preset…**. Name it. The bottom strip reads
+heading in Effect controls and choose **Save preset…**. Name it. A notice reads
 **Preset saved**.
 
 **2. Save the incoming side.** Do the same on the other layer, under another name. Each

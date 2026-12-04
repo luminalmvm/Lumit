@@ -7,8 +7,8 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-**File ▸ Export as Lottie or SVG** (`Ctrl+Shift+M`) writes a composition as shapes and keys
-that a player draws in an app or on a page, rather than as pixels.
+**File ▸ Export as ▸ Lottie or SVG** (`Ctrl+Shift+M`) writes a composition as shapes and
+keys that a player draws in an app or on a page, rather than as pixels.
 
 <Shot file="lottie-and-svg.png" caption="The Lottie and SVG window." eager/>
 
@@ -60,6 +60,8 @@ Lines that say the same thing show once with a count, and open to the layers the
 Click a layer to select it in the Timeline. Right-click a line to copy it, its layers or the
 whole check.
 
+<Shot file="lottie-check.webp" caption="The check on a composition named Shapes, with three lines under Left out."/>
+
 ## The player
 
 **Lottie** plays the file in the player Flutter apps draw Lottie with. **Browser** plays it
@@ -82,11 +84,11 @@ frame, and Enter exports.
 
 | | |
 | --- | --- |
-| Shapes | Paths, rectangles, ellipses, stars and polygons, fills, strokes, dashes, gradients, trim paths, repeaters, offset paths |
+| Shapes | Paths, rectangles, ellipses, stars and polygons, fills, strokes, dashes, gradients, trim paths, repeaters, offset paths, Morph |
 | Text | Outlines, or text naming its font |
 | Layers | Shape, text, solid, null, picture and precomp layers, parenting and Retime |
 | Masks and mattes | Every mask mode, and alpha and luma mattes, inverted or not |
-| Keys | Every key with its easing, exactly. Expressions are baked into keys |
+| Keys | Every key with its easing, exactly. Expressions are baked into keys. Bounce, elastic and back stretches are written as bezier keys |
 | Effects | Drop shadow, Gaussian blur, Levels, Transform and Set matte, and Fill, Tint, Tritone and Stroke in a Lottie |
 | Other | Blend modes, and markers as named segments |
 
@@ -95,8 +97,10 @@ while nothing in them moves.
 
 :::note[Left out]
 Cameras, lights, 3D models and 3D shapes, adjustment layers, Sequence layers, the words of a caption layer, video, motion
-blur, layer styles, paint, puppet pins, stroke taper and every other effect. Mask feather
-in a Lottie. A 3D layer is drawn flat.
+blur, layer styles, paint, puppet pins, stroke taper and every other effect. Gradients,
+dashes and intersect on the shapes of a Morph. Twist, Deform and Smooth below a Morph in a
+Lottie. A second Morph in a group, its shapes drawn as they are. Mask feather in a Lottie.
+A 3D layer is drawn flat.
 :::
 
 Players blend colours as browsers do, not in linear light as Lumit does, which changes soft

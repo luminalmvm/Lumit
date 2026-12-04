@@ -387,6 +387,35 @@ pub(super) fn gain_bake(
     len: usize,
     rate: u32,
 ) -> ([f32; 2], Option<lumit_audio::mix::GainEnvelope>) {
+    type Held = (Option<(u64, f32)>, Option<(u64, [f32; 2])>);
+    let memo: std::cell::RefCell<Vec<Held>> =
+        std::cell::RefCell::new(vec![(None, None); carriers.len() + 1]);
+    let level = |i: usize, db: f64, pan: f64| {
+        let mut memo = memo.borrow_mut();
+        let Some(m) = memo.get_mut(i) else {
+            return (
+                lumit_audio::mix::db_to_gain(db),
+                lumit_audio::mix::pan_gains(pan),
+            );
+        };
+        let g = match m.0 {
+            Some((bits, g)) if bits == db.to_bits() => g,
+            _ => {
+                let g = lumit_audio::mix::db_to_gain(db);
+                m.0 = Some((db.to_bits(), g));
+                g
+            }
+        };
+        let lr = match m.1 {
+            Some((bits, lr)) if bits == pan.to_bits() => lr,
+            _ => {
+                let lr = lumit_audio::mix::pan_gains(pan);
+                m.1 = Some((pan.to_bits(), lr));
+                lr
+            }
+        };
+        (g, lr)
+    };
     let gain_at = |t: f64| {
         let mut g = 1.0;
         let mut lr = [1.0f32, 1.0];
@@ -399,13 +428,8 @@ pub(super) fn gain_bake(
                 .as_ref()
                 .and_then(|d| d.db_at(t))
                 .unwrap_or_else(|| read(&job.volume, t - job.offset_s, t, job.scope.as_deref()));
-            g = lumit_audio::mix::db_to_gain(volume_db);
-            lr = lumit_audio::mix::pan_gains(read(
-                &job.pan,
-                t - job.offset_s,
-                t,
-                job.scope.as_deref(),
-            ));
+            let pan = read(&job.pan, t - job.offset_s, t, job.scope.as_deref());
+            (g, lr) = level(0, volume_db, pan);
             // A clip's own crossfade ramps multiply in too: they are the
             // join's, not the layer's, and they ride on whatever the Volume is
             // doing.
@@ -413,18 +437,14 @@ pub(super) fn gain_bake(
                 g *= fade.gain_at(t);
             }
         }
-        for c in carriers {
-            g *= lumit_audio::mix::db_to_gain(read(
-                &c.volume,
-                t - c.offset_s,
-                t,
-                c.scope.as_deref(),
-            ));
+        for (k, c) in carriers.iter().enumerate() {
+            let volume = read(&c.volume, t - c.offset_s, t, c.scope.as_deref());
+            let pan = read(&c.pan, t - c.offset_s, t, c.scope.as_deref());
+            let (cg, cp) = level(k + 1, volume, pan);
+            g *= cg;
             if let Some(fade) = &c.fade {
                 g *= fade.gain_at(t);
             }
-            let cp =
-                lumit_audio::mix::pan_gains(read(&c.pan, t - c.offset_s, t, c.scope.as_deref()));
             lr[0] *= cp[0];
             lr[1] *= cp[1];
         }

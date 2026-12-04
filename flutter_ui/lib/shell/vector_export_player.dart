@@ -279,7 +279,7 @@ extension _PlayerColumn on _VectorWindowState {
     return GestureDetector(
       onSecondaryTapUp: (press) => _stageMenu(press.globalPosition),
       child: ClipRRect(
-      borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rMd),
       child: Container(
         key: const ValueKey<String>('vector-stage'),
         decoration: BoxDecoration(
@@ -351,6 +351,7 @@ extension _PlayerColumn on _VectorWindowState {
           key: const ValueKey<String>('vector-loop'),
           icon: LumitIcon.loop,
           colour: _settings.loopPlayback ? t.textPrimary : t.textMuted,
+          on: _settings.loopPlayback,
           onPressed: () => _setLoop(!_settings.loopPlayback),
           tip: l10n.vectorTipLoop,
         ),
@@ -387,6 +388,7 @@ extension _PlayerColumn on _VectorWindowState {
           decimals: 0,
           resetTo: 0,
           onChanged: (f) => _seek(f.round(), stop: true),
+          stageLive: false,
           onChangeLive: (f) => _seek(f.round(), stop: true),
         ),
         Text(
@@ -478,10 +480,10 @@ extension _PlayerColumn on _VectorWindowState {
           key: const ValueKey<String>('vector-ground'),
           icon: LumitIcon.checkerboard,
           colour: _ground == _Ground.board ? t.textMuted : t.textPrimary,
+          on: _ground == _Ground.board,
           onPressed: () => _setGround(
               _Ground.values[(_ground.index + 1) % _Ground.values.length]),
           tip: rows.firstWhere((r) => r.$1 == _ground).$2,
-          keyed: false,
         ),
       ),
     );

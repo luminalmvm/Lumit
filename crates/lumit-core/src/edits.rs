@@ -152,6 +152,7 @@ pub fn ensure_auto_folder_ops(
     let slot = match kind {
         AutoFolderKind::Solids => doc.auto_folders.solids,
         AutoFolderKind::Compositions => doc.auto_folders.compositions,
+        AutoFolderKind::Templates => doc.auto_folders.templates,
     };
     if let Some(id) = slot {
         if doc.folder(id).is_some() {
@@ -162,6 +163,7 @@ pub fn ensure_auto_folder_ops(
     let name = match kind {
         AutoFolderKind::Solids => "Solids",
         AutoFolderKind::Compositions => "Compositions",
+        AutoFolderKind::Templates => "Graphics templates",
     };
     (
         id,
@@ -733,7 +735,7 @@ pub fn precompose_ops(
         .count();
     ops.push(Op::AddItem {
         index: doc.items.len() + queued,
-        item: Box::new(ProjectItem::Composition(inner)),
+        item: Box::new(ProjectItem::Composition(inner.into())),
     });
     ops.push(file_into_folder_op(doc, folder, inner_id));
 
@@ -1148,7 +1150,7 @@ pub fn new_comp_ops(
         .count();
     ops.push(Op::AddItem {
         index: doc.items.len() + queued,
-        item: Box::new(ProjectItem::Composition(comp)),
+        item: Box::new(ProjectItem::Composition(comp.into())),
     });
 
     // The folder may have been created earlier in this same batch, so it is

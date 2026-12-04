@@ -7,7 +7,34 @@ pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
             & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                 | wgpu::Features::FLOAT32_FILTERABLE),
         required_limits: widest_texture(adapter),
+        memory_hints: memory_hints(adapter),
         ..Default::default()
+    }
+}
+
+fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
+    const SMALL_CARD_BUDGET: u64 = 4 << 30;
+    const SMALL_BLOCK: u64 = 8 << 20;
+    const SHARED_BLOCK: u64 = 64 << 20;
+    let small = |budget: u64| budget > 0 && budget < SMALL_CARD_BUDGET;
+    let (vram, ram) = lumit_budget::machine();
+    let kind = adapter.get_info().device_type;
+    let discrete = kind == wgpu::DeviceType::DiscreteGpu;
+    let shared = kind == wgpu::DeviceType::IntegratedGpu;
+    let budgets = lumit_budget::process::process_budgets()
+        .or_else(|| (vram > 0 && ram > 0).then(|| lumit_budget::budgets_for(vram, ram, shared)));
+    let block = match budgets {
+        Some((card, _)) if (discrete || shared) && small(card) => Some(SMALL_BLOCK),
+        Some((_, host)) if shared && small(host) => Some(SHARED_BLOCK),
+        Some(_) => None,
+        None => (discrete && vram > 0 && small(lumit_budget::vram_budget_for(vram)))
+            .then_some(SMALL_BLOCK),
+    };
+    match block {
+        Some(size) => wgpu::MemoryHints::Manual {
+            suballocated_device_memory_block_size: size..size,
+        },
+        None => wgpu::MemoryHints::Performance,
     }
 }
 

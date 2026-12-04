@@ -36,9 +36,9 @@ impl Svg<'_> {
     ) -> Result<(), LottieError> {
         let clock = Svg::layer_clock(scope, layer);
         // The words at every frame, through the one resolver the renderer
-        // reads, when an expression or keys write them.
-        let words: Vec<String> = match (&document.expression, &document.keys) {
-            (None, None) => vec![document.text.clone()],
+        // reads, when an expression, a number or keys write them.
+        let words: Vec<String> = match (&document.expression, &document.number, &document.keys) {
+            (None, None, None) => vec![document.text.clone()],
             _ => self
                 .span
                 .grid
@@ -116,6 +116,12 @@ impl Svg<'_> {
                 document.path_offset.value_at(lt0) as f32,
             );
             let animated = !document.animators.is_empty() && spine.is_none() && plain(document);
+            let [dx, dy] = lumit_core::captions::show::typed_side(document, text);
+            let moved = dx != 0.0 || dy != 0.0;
+            if moved {
+                let (x, y) = (self.px(dx), self.px(dy));
+                let _ = write!(out, "<g transform=\"translate({x},{y})\">");
+            }
             if animated {
                 self.animated_glyphs(scope, layer, document, text, &glyphs, place, out)?;
             } else {
@@ -124,6 +130,9 @@ impl Svg<'_> {
                         self.shape_entries(scope, layer, &g.entries, place, None, out)?;
                     }
                 }
+            }
+            if moved {
+                out.push_str("</g>");
             }
             if steps {
                 out.push_str("</g>");

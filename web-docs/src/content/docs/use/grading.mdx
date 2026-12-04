@@ -150,6 +150,8 @@ click turns it off, and a right-click picks what Highlight shows around the key,
 Lumit closes. The matte view is never exported, and it turns off when the current node is
 not a Correction.
 
+<Shot file="grading-matte-highlight.webp" caption="A key in Highlight over mid grey, with the chip on the Viewer's bar." />
+
 ## Windows
 
 A Correction has four window slots. Each is an **Ellipse**, a **Rectangle**, a **Polygon**
@@ -168,6 +170,8 @@ The picked slot's handles show on the Viewer:
 - On a gradient, the aim handle sets its direction, and two handles its outer and inner
   softness.
 
+<Shot file="grade-windows.webp" caption="An ellipse window picked on the Windows page, with its handles on the Viewer." />
+
 Other slots show a dot at their centre. Click one to pick it. Right-click a handle to change
 the window's shape or turn it off. A keyed row takes a key at the playhead, and each drag is
 one undo step. `Escape` lets a drag go.
@@ -182,7 +186,7 @@ Drag a point to move it. Click a point and press `Delete` to remove it.
 node, inside the picked window, from the playhead to the end or the start of the shot. They
 key the window's centre, size and angle on every frame, linear, as one undo step, in place
 of any keys already in that span. **Stop** keeps the frames done. A window that loses the
-picture stops there, keeps the frames done, and the status line names the frame.
+picture stops there, keeps the frames done, and a notice names the frame.
 
 Only footage and precomps track, as layers or as clips. A track is **refused** while
 another analysis runs. A window in a group's grade or in a shared node cannot be tracked.
@@ -231,7 +235,7 @@ holding several corrections asks which.
 
 **Export CDL…** writes a Correction or CDL node as a `.cc`, or as a `.cdl` decision list
 when the name ends so. A Correction that moves only Offset, Lift, Gamma, Gain and Saturation
-exports exactly. Any other is fitted, and the status line says *CDL exported, fitted*. The
+exports exactly. Any other is fitted, and a notice says *CDL exported, fitted*. The
 numbers are in the node's Space, read at the playhead, as if its key took the whole picture.
 
 Both are on the Look page, **Layer ▸ Grade** and a node's menu in the Grade nodes panel.
@@ -241,6 +245,8 @@ Both are on the Look page, **Layer ▸ Grade** and a node's menu in the Grade no
 A shot can keep **versions** of its grade: *Version 1*, *Version 2*. One is live, in the
 stack, and the others are kept aside. The version button in the Grade panel's header, and
 **Versions ▸** on a tile's menu in the Shots panel, list them.
+
+<Shot file="grade-versions.webp" caption="The version button's list, with Version 3 live." />
 
 - Picking a version swaps it into the stack where the grade was.
 - **New version** starts an empty grade. **Duplicate version** starts a copy of the live
@@ -323,6 +329,8 @@ clears it, and a right-click offers **Show reference**, the styles, **Swap sides
 divider** and **Clear reference**. A shot's frame is read once, when it becomes the
 reference.
 
+<Shot file="grading-reference-wipe.webp" caption="A still as the reference in Wipe, with its chip on the Viewer's bar." />
+
 ## The grid
 
 The Viewer can show up to nine pictures in place of the picture, each in the picture's
@@ -335,9 +343,11 @@ two, and more three by three:
 | **Stills in a grid** | The stills selected in the Gallery. | Puts the still's grade on the current shot. |
 | **Shots in a grid** | The picked shots. | Puts that shot's grade on the current shot. |
 
-Each cell is named, and the live version or the current shot is outlined in the accent. A
+Each cell is named, and the live version or the current shot is outlined brightly. A
 chip on the Viewer's bar names the grid: a click or its cross closes it, and a right-click
 switches what it shows. `Escape` closes it too.
+
+<Shot file="grading-versions-grid.webp" caption="Versions in a grid, with the live version outlined." />
 
 ## Shortcuts
 

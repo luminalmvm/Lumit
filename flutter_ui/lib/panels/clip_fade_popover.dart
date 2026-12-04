@@ -258,18 +258,8 @@ class _ClipFadePopoverState extends State<_ClipFadePopover> {
     final t = ThemeScope.of(context).theme;
     return Container(
       width: _popoverWidth,
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-        boxShadow: t.floatShadow,
-      ),
-      // The edge again over the content, which would otherwise cover it where
-      // the corner curves.
-      foregroundDecoration: BoxDecoration(
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-      ),
+      padding: const EdgeInsets.all(1),
+      decoration: t.m.overlayBox(context),
       clipBehavior: Clip.antiAlias,
       child: Entrance.content(
         spec: ThemeScope.of(context).motion.content,
@@ -432,7 +422,7 @@ class _FadeBoxPainter extends CustomPainter {
         ..strokeWidth = 2
         ..style = PaintingStyle.stroke,
     );
-    final knob = Paint()..color = theme.accent;
+    final knob = Paint()..color = theme.textPrimary;
     canvas.drawCircle(p1, 4.5, knob);
     canvas.drawCircle(p2, 4.5, knob);
   }

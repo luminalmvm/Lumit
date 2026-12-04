@@ -39,6 +39,7 @@ use lumit_fx_macros::Effect;
 
 pub mod rows;
 pub mod sprite_shape;
+pub mod sprite_time;
 
 const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
@@ -688,6 +689,12 @@ pub struct Particulate {
     #[layer(label = "Sprite layer")]
     pub sprite_layer: bool,
 
+    #[choice(label = "Sprite time", options = *sprite_time::OPTIONS, default = 0)]
+    pub sprite_time: u32,
+
+    #[counter(label = "Sprite frame", min = 0, max = 100, default = 0, hard_min = 0, unit = Raw)]
+    pub sprite_frame: i32,
+
     /// How long a streak's tail is, seconds: the line runs from `p(t − length)`
     /// to `p(t)`, which is the closed form again and needs no history.
     #[slider(
@@ -759,6 +766,13 @@ impl Particulate {
     #[must_use]
     pub fn px_scale_of(p: Params<'_>) -> f32 {
         p.float(Self::DERIVED_PX_SCALE, 1.0)
+    }
+
+    pub const DERIVED_SPRITE_RATE: ParamId = ParamId::new("derived.sprite_rate");
+
+    #[must_use]
+    pub fn sprite_rate_of(p: Params<'_>) -> f32 {
+        p.float(Self::DERIVED_SPRITE_RATE, 0.0)
     }
 
     #[must_use]
@@ -938,5 +952,13 @@ impl EffectDef for ParticulateDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(Particulate::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
+        let doc = &cx.context.document;
+        let rate = cx
+            .context
+            .comp
+            .and_then(|id| doc.comp(id))
+            .and_then(|comp| sprite_time::planned(cx.inst, comp, cx.context.comp_time, cx.lt))
+            .map_or(0.0, |plan| plan.rate);
+        push(Particulate::DERIVED_SPRITE_RATE, Value::Float(rate));
     }
 }

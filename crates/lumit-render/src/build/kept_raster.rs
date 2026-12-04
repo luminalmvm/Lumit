@@ -16,7 +16,7 @@ use lumit_core::mask::{BezierPath, Mask, MaskPolyline};
 use lumit_core::model::{Composition, Document, Layer, LinearColour, TextDocument};
 use lumit_core::paint::PaintStroke;
 use lumit_core::shape::modifier::ShapeEntry;
-use lumit_core::text::{GlyphAxes, GlyphXform};
+use lumit_core::text::GlyphXform;
 use lumit_gpu::composite::MbSample;
 
 use crate::extrude::{name_of, Kept, Shelf};
@@ -47,6 +47,10 @@ impl ByteSized for Kept<KeptRaster> {
     fn byte_size(&self) -> usize {
         self.0.rgba.len() + 24
     }
+}
+
+fn widest_zoom(w: f64, h: f64) -> f64 {
+    f64::from(lumit_core::largest_picture::card()) / w.max(h).max(1.0)
 }
 
 fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
@@ -102,48 +106,7 @@ fn text_name(
     h.update(&block.key_bytes());
     h.update(&(xforms.len() as u64).to_le_bytes());
     for x in xforms {
-        // Every field by name, so a new one will not build until it is here.
-        let GlyphXform {
-            position,
-            rotation,
-            scale,
-            opacity,
-            fill,
-            depth,
-            turn,
-            plate,
-            axes,
-            skew,
-            skew_axis,
-            tracking,
-            blur,
-            char_offset,
-        } = *x;
-        let pairs = position.into_iter().chain(scale).chain(turn);
-        let lone = [
-            rotation,
-            opacity,
-            depth,
-            skew,
-            skew_axis,
-            tracking,
-            blur,
-            char_offset,
-        ];
-        for v in pairs.chain(lone).chain(fill).chain(plate) {
-            h.update(&v.to_le_bytes());
-        }
-        let GlyphAxes {
-            tags,
-            keep,
-            add,
-            len,
-        } = axes;
-        h.update(&tags.concat());
-        for v in keep.into_iter().chain(add) {
-            h.update(&v.to_le_bytes());
-        }
-        h.update(&[len]);
+        h.update(&x.key_bytes());
     }
     if let Some(path) = spine {
         h.update(b"spine/");
@@ -262,18 +225,26 @@ pub(super) fn text(
         return ((raster, Some(name)), r.origin);
     };
     // **A fade between keyed words**: each word laid out and drawn on its
-    // own, at the same zoom and grown the same, then mixed. Named by both and
-    // the weight, so a kept raster of one frame of the fade is never served
-    // for another.
+    // own, at the same zoom, padded on the left to sit on its own side, then
+    // mixed. The part pixel the padding misses rides on the fainter word.
+    // Named by both and the weight, so no frame of the fade serves another.
     let mut offset_fade = None;
     let fade = laid(at, &other, &[], &mut offset_fade);
     let zoom = words.zoom.min(fade.zoom);
     let wider = (words.own.0.max(fade.own.0), words.own.1.max(fade.own.1));
     let most = std::array::from_fn(|i| words.grow[i].max(fade.grow[i]));
     let grow = lumit_text::animated::trimmed(most, wider, zoom);
+    let side = |line: &str| lumit_core::captions::show::typed_side(document, line)[0];
+    let apart = side(&other) - side(&line);
+    let pad = |by: f64| {
+        let mut g = grow;
+        g[0] += by.round().max(0.0) as u32;
+        g
+    };
+    let grows = [pad(-apart), pad(apart)];
     let mut h = blake3::Hasher::new();
-    h.update(b"text/fade/1/");
-    for one in [&words, &fade] {
+    h.update(b"text/fade/2/");
+    for (one, grow) in [&words, &fade].into_iter().zip(grows) {
         let name = text_name(
             &one.block,
             &one.xforms,
@@ -286,14 +257,15 @@ pub(super) fn text(
     h.update(&w.to_le_bytes());
     let name = name_of(&h);
     let r = kept(name, || {
-        let (a, a_natural) = draw(&words, spine, offset, zoom, grow);
-        let (b, b_natural) = draw(&fade, spine, offset, zoom, grow);
+        let (a, a_natural) = draw(&words, spine, offset, zoom, grows[0]);
+        let (b, b_natural) = draw(&fade, spine, offset, zoom, grows[1]);
         let mixed = lumit_text::blend::crossfade(&a, &b, w);
         let natural = (a_natural.0.max(b_natural.0), a_natural.1.max(b_natural.1));
-        kept_of((mixed, natural), grow)
+        kept_of((mixed, natural), grows[0])
     });
     let raster = (Arc::clone(&r.rgba), r.w, r.h, r.natural);
-    ((raster, Some(name)), r.origin)
+    let miss = (apart.round() - apart) as f32 * w;
+    ((raster, Some(name)), (r.origin.0 + miss, r.origin.1))
 }
 
 /// What one set of words is laid out from: the document and layer, the comp
@@ -361,7 +333,9 @@ fn laid<'a>(
     let (zoom, own, grow) = match spine {
         Some(path) => {
             let (w, h) = lumit_text::path_box(path, document.size as f32);
-            let zoom = f64::from(boxed((w, h))).clamp(1.0, room(w, h)) as f32;
+            let zoom = f64::from(boxed((w, h)))
+                .clamp(1.0, room(w, h))
+                .min(widest_zoom(f64::from(w), f64::from(h))) as f32;
             (zoom, (w, h), reach)
         }
         None if flat <= 1.0 && reach == [0; 4] && !seen.camera_sees(three_d) => {
@@ -372,7 +346,9 @@ fn laid<'a>(
             let own = (laid.width, laid.height);
             let [l, t, r, b] = reach;
             let (w, h) = (own.0.saturating_add(l + r), own.1.saturating_add(t + b));
-            let zoom = f64::from(boxed(own)).clamp(1.0, room(w, h)) as f32;
+            let zoom = f64::from(boxed(own))
+                .clamp(1.0, room(w, h))
+                .min(widest_zoom(f64::from(w), f64::from(h))) as f32;
             (zoom, own, lumit_text::animated::trimmed(reach, own, zoom))
         }
     };
@@ -443,7 +419,9 @@ pub(super) fn shape(
     let most = (SHAPE_RASTER_PIXELS / (natural_w * natural_h))
         .sqrt()
         .max(1.0);
-    let k = f64::from(shown).clamp(1.0, most);
+    let k = f64::from(shown)
+        .clamp(1.0, most)
+        .min(widest_zoom(natural_w, natural_h));
     let w = (natural_w * k).round().max(1.0) as u32;
     let h = (natural_h * k).round().max(1.0) as u32;
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
@@ -552,7 +530,8 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         let doc = Arc::new(doc);
         let context = Arc::new(ExpressionContext {
             document: doc.clone(),

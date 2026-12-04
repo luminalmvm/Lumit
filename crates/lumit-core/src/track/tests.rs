@@ -169,7 +169,7 @@ fn comp(name: &str, layers: Vec<Layer>) -> Composition {
 fn document(comps: Vec<Composition>) -> Document {
     let mut doc = Document::new();
     for c in comps {
-        doc.items.push(ProjectItem::Composition(c));
+        doc.items.push(ProjectItem::Composition(c.into()));
     }
     doc
 }

@@ -19,7 +19,7 @@ fn shape_raster_scale(m: [[f32; 4]; 4]) -> f32 {
 /// they are drawn into, in its frame, inside the placement of any collapsed
 /// precomps on the way.
 #[derive(Clone, Copy)]
-pub(super) struct Seen {
+pub(crate) struct Seen {
     /// The camera the 3D layers are drawn through.
     pub(super) camera: CameraPose,
     /// The frame that camera draws into, comp pixels.
@@ -29,21 +29,27 @@ pub(super) struct Seen {
     outer: Option<Place>,
     /// One of those precomps is 3D, so a flat layer is seen by the camera too.
     on_plane: bool,
+    gain: f32,
 }
 
 impl Seen {
     /// A comp drawn on its own, through `camera`.
-    pub(super) fn own(camera: CameraPose, comp: &Composition) -> Self {
+    pub(crate) fn own(camera: CameraPose, comp: &Composition) -> Self {
         Seen {
             camera,
             frame: (f64::from(comp.width), f64::from(comp.height)),
             outer: None,
             on_plane: false,
+            gain: 1.0,
         }
     }
 
+    pub(crate) fn magnified(self, gain: f32) -> Self {
+        Seen { gain, ..self }
+    }
+
     /// As seen from inside a collapsed precomp layer placed by `place`.
-    pub(super) fn within(self, place: Place, three_d: bool) -> Self {
+    pub(crate) fn within(self, place: Place, three_d: bool) -> Self {
         Seen {
             outer: Some(self.outer.map_or(place, |o| concat_place(o, place))),
             on_plane: self.on_plane || three_d,
@@ -54,6 +60,10 @@ impl Seen {
     /// How many frame pixels one of a layer's own pixels covers at most, the
     /// camera left out: `world` places it in its own comp.
     pub(super) fn flat(&self, world: Place) -> f32 {
+        self.placed(world) * self.gain
+    }
+
+    fn placed(&self, world: Place) -> f32 {
         shape_raster_scale(self.outer.map_or(world, |o| concat_place(o, world)))
     }
 
@@ -71,19 +81,27 @@ impl Seen {
     /// steps of an eighth of a doubling, so a moving camera does not have the
     /// layer rasterised afresh on every frame.
     pub(super) fn scale(&self, world: Place, three_d: bool, size: (f64, f64)) -> f32 {
-        let flat = self.flat(world);
+        let flat = self.placed(world);
         if !self.camera_sees(three_d) {
-            return flat;
+            return flat * self.gain;
         }
         let world = self.outer.map_or(world, |o| concat_place(o, world));
-        match self.through_camera(world, size) {
-            // A hair under a step stays on it, so rounding never adds one.
-            Some(k) if k > f64::from(flat) => {
-                let step = (k.log2() * 8.0 - 1e-6).ceil() / 8.0;
-                2f64.powf(step) as f32
-            }
+        let shown = match self.through_camera(world, size) {
+            Some(k) if k > f64::from(flat) => stepped(k) as f32,
             _ => flat,
-        }
+        };
+        shown * self.gain
+    }
+
+    pub(crate) fn nested(&self, world: Place, three_d: bool, nested: &Composition) -> (f32, f32) {
+        let (w, h) = (f64::from(nested.width), f64::from(nested.height));
+        let shown = f64::from(self.scale(world, three_d, (w, h)));
+        let absolute = if shown <= 1.0 + 1e-4 {
+            1.0
+        } else {
+            stepped(shown).min(most(nested.width, nested.height)) as f32
+        };
+        (absolute / self.gain, absolute)
     }
 
     /// The most frame pixels one of the layer's pixels covers through the
@@ -130,6 +148,19 @@ impl Seen {
     }
 }
 
+pub(crate) fn most(width: u32, height: u32) -> f64 {
+    let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
+    (super::SHAPE_RASTER_PIXELS / (w * h))
+        .sqrt()
+        .min(f64::from(lumit_core::largest_picture::side()) / w.max(h))
+        .max(1.0)
+}
+
+fn stepped(k: f64) -> f64 {
+    // A hair under a step stays on it, so rounding never adds one.
+    2f64.powf((k.log2() * 8.0 - 1e-6).ceil() / 8.0)
+}
+
 /// The part of polygon `poly` where `side[0] + side[1] u + side[2] v` is not
 /// below nought.
 fn clip(poly: &[(f64, f64)], side: [f64; 3]) -> Vec<(f64, f64)> {
@@ -162,6 +193,7 @@ mod tests {
             frame: (1920.0, 1080.0),
             outer: None,
             on_plane: false,
+            gain: 1.0,
         };
         let half = (camera.zoom * -0.5) as f32;
         let at = |x: f32| {
@@ -176,5 +208,28 @@ mod tests {
         assert!((seen.scale(at(960.0), true, size) - 2.0).abs() < 1e-4);
         assert_eq!(seen.scale(at(960.0), false, size), 1.0);
         assert_eq!(seen.scale(at(9000.0), true, size), 1.0);
+    }
+
+    #[test]
+    fn a_nested_comp_is_drawn_as_large_as_it_is_shown() {
+        let comp = crate::build::render_below_at_tests::comp_with(30, Vec::new());
+        let seen = Seen::own(lumit_core::camera::default_pose(1920.0, 1080.0), &comp);
+        let at = |k: f32| {
+            lumit_gpu::composite::place_matrix_3d(
+                (0.0, 0.0, 0.0),
+                (0.0, 0.0, 0.0),
+                (k * 100.0, k * 100.0, 100.0),
+                (0.0, 0.0, 0.0),
+            )
+        };
+        let (relative, gain) = seen.nested(at(3.0), false, &comp);
+        assert!((3.0..3.2).contains(&relative) && relative == gain);
+        assert_eq!(seen.nested(at(1.0), false, &comp), (1.0, 1.0));
+        assert_eq!(seen.nested(at(0.5), false, &comp), (1.0, 1.0));
+        let mut big = comp.clone();
+        (big.width, big.height) = (8192, 4096);
+        assert_eq!(seen.nested(at(3.0), false, &big), (1.0, 1.0));
+        let within = seen.magnified(4.0);
+        assert_eq!(within.nested(at(0.25), false, &comp), (0.25, 1.0));
     }
 }

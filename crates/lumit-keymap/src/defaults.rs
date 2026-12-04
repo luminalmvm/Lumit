@@ -274,6 +274,7 @@ pub fn default_keymap() -> Keymap {
         row(Graph, "F9", "graph.ease"),
         row(Graph, "Shift+F9", "graph.ease.in"),
         row(Graph, "Mod+Shift+F9", "graph.ease.out"),
+        row(Graph, "Alt+R", "graph.reverse"),
         row(Graph, "F", "graph.fit"),
         row(Graph, "Shift+F", "graph.frame.all"),
         row(Nodes, "F", "nodes.frame.selected"),
@@ -525,6 +526,7 @@ const UNBOUND: &[(KeyContext, &str)] = &[
     (KeyContext::Panels, "panel.float"),
     (KeyContext::Panels, "panel.dock"),
     (KeyContext::Global, "layer.stabilise"),
+    (KeyContext::Global, "portfolio.open"),
 ];
 
 /// Defaults that were later given another key: Ctrl+D added the default

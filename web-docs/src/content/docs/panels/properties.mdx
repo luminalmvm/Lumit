@@ -1,0 +1,74 @@
+---
+title: Properties
+description: The selected layer's own properties.
+sidebar:
+  order: 6.5
+---
+
+import Shot from "../../../components/Shot.astro";
+
+Properties lists the selected layer's own properties: its transform, and what its kind adds.
+
+<Shot file="properties.png" caption="Properties, with a text layer selected." eager/>
+
+It sits shut in the stack on the right of the **Edit** workspace. Click its header to twirl
+it open, or tick **Window ▸ Panels ▸ Properties** in another workspace.
+
+## What it shows
+
+The layer's name heads the panel. With no layer selected the panel reads
+**No layer selected**.
+
+| Section | Shown on | Holds |
+| --- | --- | --- |
+| **Transform** | Every layer | The [transform properties](/use/transform/). A 3D layer has its z boxes and rotation rows, a camera [its own rows](/use/camera/#the-cameras-rows), and a light and a Model layer theirs. |
+| The template's name | A copy of a [graphics template](/use/graphics-templates/#editing-a-copy) | The copy's controls. |
+| **Inputs** | A [node graph placed as a layer](/use/node-graphs/#place-a-graph-as-a-layer) | The graph's Inputs. |
+| **Source** | Text, solid and footage layers | A text layer's [words or number, expression and path](/use/text/#the-source-rows), a solid's colour and size, and a footage layer's **In-between frames**. |
+| **Contents** | Shape layers | Each shape's [fill, stroke](/use/shapes/#fills-and-strokes), opacity and size, and the layer's [modifiers and groups](/use/shapes/#modifiers). |
+| **Text** | Text layers | The [Text panel](/use/text/#style-it)'s controls. |
+| **Paragraph** | Text layers | The [Paragraph panel](/use/text/#lay-out-the-lines)'s controls. |
+| **Retime** | A layer with [Retime](/use/retime/#retime-on-a-layer) on | The Retime row. |
+| **Flow** | A layer with the [Flow](/use/retime/) switch on | The Flow group. |
+| **Animators** | Text layers | The layer's [animators](/use/text/#animators). |
+| **Animation** and **Parts** | [Model layers](/use/importing/#3d-models) | The take, and the file's parts. |
+| **Materials** | Model layers | A group of rows for each material. |
+| **Geometry options** | Text and Shape layers | The depth, bevel and material that [make it a solid](/use/text/#give-it-depth). |
+| **Masks** | A layer with [masks](/use/masks/#the-masks-rows) | Each mask's row and its properties. |
+| **Paint** | A layer with [paint strokes](/use/paint/#editing-strokes) | Each stroke's row and its properties. |
+| **Puppet** | A layer with [pins](/use/puppet/#pins-in-the-timeline) | Each pin's row and its numbers. |
+| **Audio** | A layer with sound | [Volume and Pan](/use/audio/#volume-and-pan), [Gain](/use/mixing/#gain-and-volume) and its sends. |
+
+Each section twirls shut. The panel keeps which are shut apart from
+[Effect controls](/panels/effect-controls/), and they come back with the project.
+
+## Rows
+
+Every row is the one the Timeline and Effect controls show, with the same **stopwatch**,
+keyframe arrows and [menu](/panels/effect-controls/#a-rows-menu). Right-click the
+**Transform** heading to add a keyframe to every transform property, or to copy and paste
+the whole transform.
+
+The [keyframe strip](/panels/effect-controls/#the-keyframe-strip) is drawn here while it is
+on in Effect controls. The rows of **Inputs**, **Contents**, **Retime** and the sections from
+**Animation** down have no lane in it.
+
+## Contents
+
+<Shot file="properties-shape.png" caption="Properties, with a shape layer selected." />
+
+A shape layer's entries start twirled open while it has four or fewer. **Global add** on the
+heading adds a modifier to the whole layer. The eye at the end of a shape's row, and of its
+**Fill** and **Stroke** rows, switches it off and keeps it.
+
+The layer's effects, styles and drivers stay in Effect controls, and a layer's waveform in
+the Timeline. **Transform in Effect controls** in
+[Settings](/use/settings/) still puts Source, Flow and Transform at the top of that panel.
+
+## Related
+
+- [Effect controls](/panels/effect-controls/)
+- [Transforming layers](/use/transform/)
+- [Text](/use/text/)
+- [Shapes](/use/shapes/)
+- [Cameras and 3D](/use/camera/)

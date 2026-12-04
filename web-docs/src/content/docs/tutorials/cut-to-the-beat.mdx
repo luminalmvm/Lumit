@@ -5,6 +5,7 @@ sidebar:
   order: 12
 ---
 
+import Shot from "../../../components/Shot.astro";
 import Clip from "../../../components/Clip.astro";
 
 Lumit places a [beat marker](/use/markers/) on each beat of a composition's music. Cuts snap
@@ -22,10 +23,12 @@ or leave it on **This comp** to hear the whole mix.
 **4. Set how keen the detection is.** Raise **Sensitivity** for more beats, lower it for
 fewer. To fix the tempo instead, type it into **BPM**, or press **Tap** in time with the song.
 
-**5. Place the markers.** Press **Generate beat markers**. The status line says how many were
+**5. Place the markers.** Press **Generate beat markers**. A notice says how many were
 placed, and the markers appear on the ruler. Press it again after a change to replace them.
 
-<Clip name="beat-markers" caption="Generate beat markers: the markers land on the ruler and the status line counts them."/>
+<Shot file="cut-to-the-beat-panel.webp" caption="The Audio panel with Beats twirled open." eager/>
+
+<Clip name="beat-markers" caption="Generate beat markers: the markers land on the ruler and a notice counts them."/>
 
 **6. Move the playhead to a beat.** Switch back to the **Edit** workspace. Hold `Shift` and
 drag along the Timeline ruler, and the playhead lands on the nearest marker.

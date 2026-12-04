@@ -41,9 +41,13 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
+import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
+import 'portfolio_popups.dart' show portfolioErrorText;
+import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
 import 'pro_window.dart';
 import 'profile_chip.dart';
+import 'project_history_window.dart' show proEndedStrip;
 import 'review_drawing.dart';
 import 'review_link_page.dart';
 import 'review_link_parts.dart';
@@ -68,6 +72,10 @@ enum _Page { comments, link }
 Future<void> showReviewLinks(BuildContext context,
     {String? link, CompositionReference? send}) async {
   final ui = context.read<LumitUiState>();
+  if (proGated(ui, ProFeature.previews) ||
+      (send != null && !ui.account.pro)) {
+    return showProWindow(context, focus: ProFeature.previews);
+  }
   final app = context.read<LumitState>();
   final reviews = ui.reviews;
   // A send that failed while the window was shut is said once, as it opens.
@@ -172,6 +180,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     if (widget.ui.account.signedIn) {
       _asked = true;
       unawaited(_reviews.refresh());
+      if (_portfolioOffered) unawaited(widget.ui.portfolio.refresh());
     }
     final first = widget.link ??
         (_reviews.newestUnseen ?? _reviews.links.firstOrNull)?.id;
@@ -179,6 +188,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     _found();
     _reviews.addListener(_changed);
     widget.ui.account.addListener(_changed);
+    widget.ui.portfolio.addListener(_changed);
     // Escape with a reply half typed puts the reply away and leaves the
     // window up. The window's own claim is asked after this one.
     _escape = EscapeLadder.register(EscapeRung.gesture, () {
@@ -195,6 +205,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   void dispose() {
     _reviews.removeListener(_changed);
     widget.ui.account.removeListener(_changed);
+    widget.ui.portfolio.removeListener(_changed);
     _escape();
     _frame?.dispose();
     _reply.dispose();
@@ -555,9 +566,34 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     widget.app.postNotice(l10n.reviewCopied);
   }
 
+  bool get _portfolioOffered => portfolioOffered(widget.ui.account);
+
+  Future<void> _showOnPortfolio(Review review, bool on) async {
+    final portfolio = widget.ui.portfolio;
+    if (on &&
+        (review.password || review.expires != null) &&
+        !await _ask(
+            review.password ? l10n.portfolioHasPassword : l10n.portfolioHasEnd,
+            l10n.portfolioShowAnyway)) {
+      return;
+    }
+    final why = on
+        ? await portfolio.add(review.id)
+        : await portfolio.drop(review.id);
+    if (!mounted) return;
+    if (why != null) {
+      setState(() => _error = portfolioErrorText(why));
+    } else if (on) {
+      widget.app.postNotice(l10n.portfolioOnIt,
+          action: l10n.portfolioTitle,
+          onTap: () => portfolio.show?.call(review: review.id));
+    }
+  }
+
   void _linkMenu(BuildContext row, Review review, Offset at) {
     final comp = _moved.contains(review.id) ? _compOf(review) : null;
-    reviewRowMenu(row, at, [
+    final onPage = widget.ui.portfolio.has(review.id);
+    reviewRowMenu(row, at, ticks: {if (_portfolioOffered) 'portfolio': onPage}, [
       ('copy-link', l10n.reviewCopyLink, () => _copy(review.url)),
       (
         'open',
@@ -577,6 +613,12 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 _sendFor = comp;
                 _sendInto = review;
               }),
+        ),
+      if (_portfolioOffered && widget.ui.account.pro)
+        (
+          'portfolio',
+          l10n.portfolioShowOn,
+          () => unawaited(_showOnPortfolio(review, !onPage)),
         ),
       null,
       (
@@ -705,12 +747,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     // Sending is what needs Lumit Pro. An account that had it once still has
     // its links, and can read and delete them. A send under way when Pro
     // ended stays in sight until it lands or is refused.
-    if (!widget.ui.account.pro &&
-        !busy &&
-        (_reviews.links.isEmpty || _sendFor != null)) {
-      return _offer(t);
-    }
-    if (_sendFor != null || busy) {
+    if ((_sendFor != null && widget.ui.account.pro) || busy) {
       return ReviewSendFace(
         ui: widget.ui,
         app: widget.app,
@@ -750,7 +787,8 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   VoidCallback? get _sendPress {
     final comp = widget.ui.selectedComp;
     return !widget.ui.account.pro
-        ? () => unawaited(showProWindow(context))
+        ? () => unawaited(
+            showProWindow(context, focus: ProFeature.previews))
         : comp == null
             ? null
             : () => setState(() {
@@ -763,16 +801,11 @@ class _ReviewWindowState extends State<_ReviewWindow> {
       _error ??
       (_reviews.failure == null ? null : reviewErrorText(_reviews.failure!));
 
-  Widget _offer(LumitTheme t) => DialogFrame(
-        width: reviewNarrowWidth,
-        children: [
-          _titleBar(t),
-          ProOffer(
-            headline: l10n.reviewProHeadline,
-            preview: widget.ui.account.config?.preview ?? false,
-          ),
-        ],
-      );
+  Widget? _endedStrip(LumitTheme t) => widget.ui.account.pro
+      ? null
+      : proEndedStrip(context, t,
+          focus: ProFeature.previews,
+          files: () => unawaited(showBackups(context)));
 
   Widget _none(LumitTheme t) {
     final failure = _failure;
@@ -780,6 +813,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
       width: reviewNarrowWidth,
       children: [
         _titleBar(t),
+        if (_endedStrip(t) case final strip?) strip,
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
           child: !_reviews.loaded && failure == null
@@ -816,6 +850,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
         width: reviewWindowWidth,
         children: [
           _titleBar(t),
+          if (_endedStrip(t) case final strip?) strip,
           SizedBox(
             height: _bodyHeight,
             child: Row(
@@ -832,7 +867,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                       ]),
                       child: ReviewScroll(
                         controller: _listScroll,
-                        ground: t.surface1,
+                        ground: t.m.overlay,
                         child: Padding(
                           padding:
                               const EdgeInsets.symmetric(vertical: _listMargin),
@@ -879,7 +914,14 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 : l10n.reviewStorage(writtenBytes(_reviews.usedBytes),
                     writtenBytes(_reviews.limitBytes)),
             keyPrefix: 'review',
-            actions: [_sendButton(t)],
+            actions: [
+              if (_portfolioOffered)
+                dialogPlainAction(t,
+                    key: const ValueKey('review-portfolio-open'),
+                    label: l10n.portfolioTitle,
+                    onPressed: () => unawaited(showPortfolio(context))),
+              _sendButton(t),
+            ],
           ),
         ],
       ),
@@ -950,7 +992,8 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                   key: const ValueKey('review-send-version'),
                   small: true,
                   onPressed: !widget.ui.account.pro
-                      ? () => unawaited(showProWindow(context))
+                      ? () => unawaited(showProWindow(context,
+                          focus: ProFeature.previews))
                       : () => setState(() {
                             _sendFor = _comp;
                             _sendInto = review;
@@ -996,7 +1039,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 )
               : ReviewScroll(
                   controller: _detailScroll,
-                  ground: t.surface1,
+                  ground: t.m.overlay,
                   child: turn(Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                     child: Column(
@@ -1019,6 +1062,13 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                                 onCopy: _copy,
                                 onRemoveClean: () =>
                                     unawaited(_removeClean(review)),
+                                onPortfolio: _portfolioOffered &&
+                                        widget.ui.account.pro
+                                    ? (on) => unawaited(
+                                        _showOnPortfolio(review, on))
+                                    : null,
+                                onPortfolioNow:
+                                    widget.ui.portfolio.has(review.id),
                               ),
                             ],
                     ),

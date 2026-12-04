@@ -18,7 +18,9 @@ import '../widgets/controls.dart';
 import 'text_target.dart';
 
 class ParagraphPanelFrb extends StatefulWidget {
-  const ParagraphPanelFrb({super.key});
+  const ParagraphPanelFrb({super.key, this.section});
+
+  final Widget Function(List<Widget> rows)? section;
 
   @override
   State<ParagraphPanelFrb> createState() => _ParagraphPanelFrbState();
@@ -36,6 +38,8 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
         final target = targetOf(ui);
         final paragraph = target.document.paragraph;
 
+        var pad = const EdgeInsets.symmetric(horizontal: 4);
+
         Widget align(BridgeTextAlign side, LumitIcon icon, String tip) {
           final on = paragraph.align == side;
           return LumitTooltip(
@@ -45,7 +49,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
               small: true,
               frameless: !on,
               active: on,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: pad,
               onPressed: () => commitText(
                   ui, target, reflow((p) => p.copyWith(align: side))),
               child: lumitIcon(icon,
@@ -63,7 +67,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
               small: true,
               frameless: !on,
               active: on,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: pad,
               onPressed: paragraph.boxHeight == null
                   ? null
                   : () => commitText(
@@ -92,6 +96,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                 suffix: ' px',
                 zeroLabel: zeroLabel,
                 resetTo: 0,
+                stageLive: false,
                 onChangeLive: (v) => previewText(
                     ui, target, reflow((p) => set(p, v.toDouble()))),
                 onChangeEnd: (v) => commitText(
@@ -102,15 +107,17 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
               ),
             );
 
-        return paragraphMenu(ui, target, Container(
-          color: t.surface0,
-          child: ListView(
+        final flat = widget.section != null;
+        return paragraphMenu(ui, target, textBody(t, widget.section,
+            heading: target.name,
             children: [
-              textTargetHeading(t, target.name),
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
-                child: Wrap(
-                  spacing: 4,
+                padding: EdgeInsets.fromLTRB(textInset(flat), 2, 10, 4),
+                child: LayoutBuilder(builder: (context, box) {
+                  final tight = box.maxWidth < 218;
+                  pad = EdgeInsets.symmetric(horizontal: tight ? 2 : 4);
+                  return Wrap(
+                  spacing: tight ? 2 : 4,
                   children: [
                     align(BridgeTextAlign.left, LumitIcon.textAlignLeft,
                         l10n.tipParagraphAlignLeft),
@@ -125,7 +132,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                         small: true,
                         frameless: !paragraph.justify,
                         active: paragraph.justify,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        padding: pad,
                         onPressed: paragraph.boxWidth == null
                             ? null
                             : () => commitText(
@@ -133,14 +140,15 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                                 target,
                                 reflow((p) =>
                                     p.copyWith(justify: !paragraph.justify))),
-                        child: lumitIcon(LumitIcon.textJustify,
+                        child: lumitToggle(LumitIcon.textJustify,
+                            on: paragraph.justify,
                             size: iconSize,
                             color: paragraph.justify
                                 ? t.textPrimary
                                 : t.textMuted),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: tight ? 6 : 8),
                     vertical(BridgeVerticalAlign.top, LumitIcon.textAlignTop,
                         l10n.tipParagraphAlignTop),
                     vertical(BridgeVerticalAlign.middle,
@@ -150,9 +158,10 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                         LumitIcon.textAlignBottom,
                         l10n.tipParagraphAlignBottom),
                   ],
-                ),
+                );
+                }),
               ),
-              textGrid([
+              ...textRows(flat, [
                 textCell(
                   t,
                   l10n.paragraphBoxWidth,
@@ -217,7 +226,6 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                 ),
               ]),
             ],
-          ),
         ));
       },
     );

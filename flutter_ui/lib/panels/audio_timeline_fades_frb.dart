@@ -28,6 +28,7 @@ import '../widgets/drag_escape.dart';
 import 'audio_timeline_clips_frb.dart';
 import 'audio_timeline_rows_frb.dart';
 import 'clip_fades.dart';
+import 'graph_painters.dart' show HandleDotPainter;
 import 'timeline_bar_frb.dart' show BarGrab;
 import 'timeline_extras_frb.dart';
 import 'timeline_snap.dart';
@@ -37,9 +38,9 @@ const double audioFadeHandleHeight = 14;
 const double _handleHeight = audioFadeHandleHeight;
 const double _handleMark = 5;
 
-/// How strongly the room under a ramp is filled. Light: it says which part of
-/// the clip is quiet, and the wave under it has to stay readable.
-const double clipFadeFillAlpha = 0.14;
+Color fadeCurveColour(LumitTheme t) => t.m.inkAt(0.6);
+
+Color fadeWedgeColour(LumitTheme t) => t.m.sunk.withValues(alpha: 0.35);
 
 /// A corner drag, let go: [clip] is null on an unconverted Audio layer, whose
 /// bar is its one clip before the conversion is made, and the seconds are the
@@ -113,6 +114,8 @@ class AudioFadeLayer extends StatefulWidget {
   /// trim the clip's own edge commits.
   final void Function(AudioClipEdit edit) onCommit;
 
+  final void Function(AudioClipEdit? edit, AudioClipFade? fade)? onStage;
+
   const AudioFadeLayer({
     super.key,
     required this.track,
@@ -124,6 +127,7 @@ class AudioFadeLayer extends StatefulWidget {
     required this.razor,
     required this.onFade,
     required this.onCommit,
+    this.onStage,
   });
 
   @override
@@ -209,7 +213,10 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
           from: event.position,
           at: event.position,
         ));
-    _escape.begin(() => setState(() => _grab = null));
+    _escape.begin(() {
+      setState(() => _grab = null);
+      widget.onStage?.call(null, null);
+    });
   }
 
   void _move(PointerMoveEvent event) {
@@ -222,28 +229,48 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
           from: held.from,
           at: event.position,
         ));
+    final now = _grab;
+    final stage = widget.onStage;
+    if (now == null || stage == null) return;
+    final shift = _shiftOf(now);
+    if (shift == 0) return;
+    final (edit, fade) = _gestureOf(now, shift);
+    stage(edit, fade);
   }
+
+  (AudioClipEdit?, AudioClipFade?) _gestureOf(_FadeGrab held, int shift) =>
+      held.trim && held.clip != null
+          ? (
+              (
+                clip: held.clip,
+                grab: held.into ? BarGrab.trimIn : BarGrab.trimOut,
+                shift: shift,
+                sub: 0,
+                at: held.at,
+                stretch: false,
+              ),
+              null
+            )
+          : (
+              null,
+              (
+                clip: held.clip,
+                into: held.into,
+                seconds: _secondsOf(held, shift)
+              )
+            );
 
   void _up(PointerUpEvent event) {
     final held = _grab;
     final commit = _escape.end();
     setState(() => _grab = null);
-    if (held == null || !commit) return;
-    final shift = _shiftOf(held);
-    if (shift == 0) return;
-    if (held.trim && held.clip != null) {
-      widget.onCommit((
-        clip: held.clip,
-        grab: held.into ? BarGrab.trimIn : BarGrab.trimOut,
-        shift: shift,
-        sub: 0,
-        at: held.at,
-        stretch: false,
-      ));
-      return;
+    final shift = held == null ? 0 : _shiftOf(held);
+    if (held != null && commit && shift != 0) {
+      final (edit, fade) = _gestureOf(held, shift);
+      if (edit != null) widget.onCommit(edit);
+      if (fade != null) widget.onFade(fade);
     }
-    widget.onFade(
-        (clip: held.clip, into: held.into, seconds: _secondsOf(held, shift)));
+    widget.onStage?.call(null, null);
   }
 
   @override
@@ -283,8 +310,8 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
                 for (final clip in _clips) clip.id.toString(): clip.gainDb,
               },
               axis: widget.axis,
-              rising: t.curve.first,
-              falling: t.curve.length > 1 ? t.curve[1] : t.curve.first,
+              curve: fadeCurveColour(t),
+              wedge: fadeWedgeColour(t),
             ),
           ),
         ),
@@ -355,17 +382,10 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
             child: Align(
             alignment: Alignment.topCenter,
             child: Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Transform.rotate(
-                angle: math.pi / 4,
-                child: Container(
-                  width: _handleMark,
-                  height: _handleMark,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: t.textSecondary),
-                    color: t.surface1,
-                  ),
-                ),
+              padding: const EdgeInsets.only(top: 2),
+              child: CustomPaint(
+                size: const Size.square(_handleMark + 2),
+                painter: HandleDotPainter(colour: t.m.ink, fill: t.m.sunk),
               ),
             ),
           ),
@@ -405,15 +425,15 @@ class ClipFadePainter extends CustomPainter {
   final Map<String, double> gains;
 
   final TimelineAxis axis;
-  final Color rising;
-  final Color falling;
+  final Color curve;
+  final Color wedge;
 
   const ClipFadePainter({
     required this.ramps,
     required this.gains,
     required this.axis,
-    required this.rising,
-    required this.falling,
+    required this.curve,
+    required this.wedge,
   });
 
   /// Where the ramps of [clip] top out on a lane [height] pixels tall: its own
@@ -444,19 +464,17 @@ class ClipFadePainter extends CustomPainter {
           curve.lineTo(point.dx, point.dy);
         }
       }
-      final colour = ramp.into ? rising : falling;
       canvas.drawPath(
         Path.from(curve)
-          ..lineTo(right, bottom)
-          ..lineTo(left, bottom)
+          ..lineTo(ramp.into ? left : right, top)
           ..close(),
-        Paint()..color = colour.withValues(alpha: clipFadeFillAlpha),
+        Paint()..color = wedge,
       );
       canvas.drawPath(
         curve,
         Paint()
-          ..color = colour
-          ..strokeWidth = 1.2
+          ..color = this.curve
+          ..strokeWidth = 1
           ..style = PaintingStyle.stroke,
       );
     }
@@ -467,6 +485,6 @@ class ClipFadePainter extends CustomPainter {
       old.ramps != ramps ||
       !mapEquals(old.gains, gains) ||
       old.axis != axis ||
-      old.rising != rising ||
-      old.falling != falling;
+      old.curve != curve ||
+      old.wedge != wedge;
 }

@@ -274,6 +274,7 @@ fn fixture() -> (Arc<Document>, Uuid) {
         text: "Lumit".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 64.0,
         fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
         path: None,
@@ -360,8 +361,8 @@ fn fixture() -> (Arc<Document>, Uuid) {
     let main_id = main.id;
     let mut doc = Document::new();
     doc.items.push(ProjectItem::Solid(solid_def));
-    doc.items.push(ProjectItem::Composition(inner));
-    doc.items.push(ProjectItem::Composition(main));
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    doc.items.push(ProjectItem::Composition(main.into()));
     (Arc::new(doc), main_id)
 }
 
@@ -617,4 +618,133 @@ fn a_dotlottie_holds_its_manifest_animation_and_pictures() {
     assert_eq!(image["p"], "image_1.jpg");
     let jpeg = read("i/image_1.jpg");
     assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
+}
+
+#[test]
+fn a_morph_exports_as_shape_keys_a_player_blends_as_lumit_does() {
+    let item = |name: &str, path: BezierPath| {
+        ShapeEntry::Item(ShapeItem::filled(
+            name,
+            path,
+            LinearColour([1.0, 0.5, 0.1, 1.0]),
+        ))
+    };
+    let ring = |points: Vec<(f64, f64)>| BezierPath {
+        vertices: points.into_iter().map(|(x, y)| vertex(x, y)).collect(),
+        closed: true,
+    };
+    let shapes = vec![
+        item(
+            "Tri",
+            ring(vec![(100.0, 40.0), (160.0, 150.0), (40.0, 150.0)]),
+        ),
+        item(
+            "Square",
+            ring(vec![
+                (50.0, 50.0),
+                (150.0, 50.0),
+                (150.0, 150.0),
+                (50.0, 150.0),
+            ]),
+        ),
+        item("Circle", Mask::ellipse(100.0, 100.0, 60.0, 60.0).path),
+    ];
+    let straight = keyed(vec![
+        key(0.0, 0.0, SideInterp::Linear, SideInterp::Linear),
+        key(2.0, 2.0, SideInterp::Linear, SideInterp::Linear),
+    ]);
+    let eased = keyed(vec![
+        key(0.0, 0.0, SideInterp::Linear, ease(0.0, 0.6)),
+        key(1.0, 1.0, ease(0.0, 0.6), ease(0.0, 0.6)),
+        key(2.0, 2.0, ease(0.0, 0.6), SideInterp::Linear),
+    ]);
+    for (mix, few) in [(straight, false), (eased, true)] {
+        let morph = lumit_core::shape::modifier::Morph {
+            mix,
+            offset: Property::zero(),
+            extra: serde_json::Map::new(),
+        };
+        let mut contents = shapes.clone();
+        contents.push(ShapeEntry::Modifier(ShapeModifier {
+            id: Uuid::now_v7(),
+            name: "Morph".into(),
+            hidden: false,
+            own: false,
+            kind: ModifierKind::Morph(morph.clone()),
+        }));
+        let art = base_layer(
+            "Shapes".into(),
+            LayerKind::Shape { contents },
+            Rational::new(2, 1).unwrap(),
+            at(0.0, 0.0),
+        );
+        let main = comp("Main", 200, 200, 2, vec![art]);
+        let id = main.id;
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Composition(main.into()));
+        let out = crate::export(&Arc::new(doc), id, &Settings::default(), &Stills).unwrap();
+        let json: Value = serde_json::from_slice(&out.bytes).unwrap();
+        let groups = layer(&json["layers"], "Shapes")["shapes"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(groups.len(), 1);
+        let keys = groups[0]["it"][0]["ks"]["k"].as_array().unwrap().clone();
+        let count = keys[0]["s"][0]["v"].as_array().unwrap().len();
+        assert!(keys
+            .iter()
+            .all(|k| k["s"][0]["v"].as_array().unwrap().len() == count));
+        assert_eq!(
+            few,
+            keys.iter()
+                .any(|k| k.get("o").is_some_and(|o| o["x"] != o["y"]))
+        );
+        let shown = |f: f64| -> Vec<(f64, f64)> {
+            let t = |k: &Value| k["t"].as_f64().unwrap();
+            let i = keys.iter().rposition(|k| t(k) <= f).unwrap_or(0);
+            let (a, b) = (&keys[i], keys.get(i + 1).unwrap_or(&keys[i]));
+            let s = if t(b) > t(a) {
+                (f - t(a)) / (t(b) - t(a))
+            } else {
+                0.0
+            };
+            let side = |k: &str, d: &str, or: f64| a[k][d].as_f64().unwrap_or(or);
+            let u = CubicSpan::from_points(
+                [0.0, side("o", "x", 0.0), side("i", "x", 1.0), 1.0],
+                [0.0, side("o", "y", 0.0), side("i", "y", 1.0), 1.0],
+            )
+            .value_at(s);
+            let v = |k: &Value, n: usize, d: usize| k["s"][0]["v"][n][d].as_f64().unwrap();
+            (0..count)
+                .map(|n| {
+                    let p = |d| v(a, n, d) + (v(b, n, d) - v(a, n, d)) * u;
+                    (p(0), p(1))
+                })
+                .collect()
+        };
+        let refs: Vec<Vec<&ShapeItem>> = shapes
+            .iter()
+            .map(|e| match e {
+                ShapeEntry::Item(i) => vec![i],
+                _ => Vec::new(),
+            })
+            .collect();
+        for f in [0.0, 7.0, 15.0, 29.0, 30.0, 31.0, 44.0, 59.0, 60.0] {
+            let lt = f / 30.0;
+            let mix = morph.mix.value_at(lt);
+            let k = (mix.floor() as usize).min(1);
+            let u = mix - k as f64;
+            let pairs = lumit_core::shape::morph::contours(&refs[k], &refs[k + 1], lt, 0.0);
+            let want = lumit_core::shape::morph::lerped(&pairs[0].0, &pairs[0].1, u);
+            let got = shown(f);
+            for (n, w) in want.vertices.iter().enumerate() {
+                let g = got[n];
+                assert!(
+                    (g.0 - w.pos.0).abs() < 0.05 && (g.1 - w.pos.1).abs() < 0.05,
+                    "vertex {n} at frame {f}: {g:?} against {:?}",
+                    w.pos
+                );
+            }
+        }
+    }
 }

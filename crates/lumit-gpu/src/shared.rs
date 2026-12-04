@@ -843,10 +843,30 @@ unsafe fn create_shared_resource(
     Ok((resource, handle.0 as isize))
 }
 
+#[must_use]
+pub fn default_adapter_ids() -> Option<(u32, u32)> {
+    // SAFETY: plain DXGI factory creation and the first adapter's description,
+    // each result checked before it is read.
+    let desc = unsafe {
+        CreateDXGIFactory1::<IDXGIFactory1>()
+            .ok()?
+            .EnumAdapters(0)
+            .ok()?
+            .GetDesc()
+            .ok()?
+    };
+    Some((desc.VendorId, desc.DeviceId))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_adapter_reads() {
+        let _ = default_adapter_ids();
+    }
 
     /// The whole point of the hop, proven end to end for both ways a frame can
     /// take: pixels written through wgpu come back out of the **legacy** share

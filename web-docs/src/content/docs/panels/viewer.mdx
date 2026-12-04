@@ -34,6 +34,8 @@ The preview quality menu stays open while rows are picked. See
 [Preview and playback](/use/preview/#preview-resolution) for what each row does, and
 [Colour management](/use/colour-management/) for the colour pipeline.
 
+<Shot file="viewer-preview-quality.webp" caption="The preview quality menu, with Full and Every frame ticked." />
+
 The same commands are on the **View** menu and the keyboard.
 
 | Command | Shortcut |
@@ -67,7 +69,7 @@ folds the other pickers into one mark.
 | **Exposure** | The number shows on hover, or while it isn't zero. Drag the number; click the mark to go back to zero. |
 | **Transport** | First frame, previous frame, play or pause, next frame, last frame. |
 | **Clock** | The playhead's time, counted from the composition's [**Start timecode**](/use/compositions/). Click it to type one; a time past either end clamps. |
-| **Loop** | What playback does at the end of the work area: loop, play once, or ping-pong. Click to step through the three. |
+| **Loop** | What playback does at the end of the work area: loop, play once, or ping-pong. Click to step through the three. Ping-pong has a mark of its own, two arrows passing. |
 | **Reading** | The composition's size. While the preview is made smaller than the composition, the size reads as the pair, source → preview, in the warning colour. |
 
 The snapshot photographs **what is on screen**, at the resolution it is drawn at. Holding
@@ -107,7 +109,7 @@ bottom strip to arrange the strips.
 | The clock | **Copy time**, **Copy frame number**, then the transport's rows. |
 | The loop mark | **Loop**, **Ping-pong**, **Play once**. |
 | The reading | **Composition background…**, **Composition settings…**. |
-| An empty stretch | **Style's choice**, **Split, top and bottom**, **One bar, at the top**, **One bar, at the bottom**, **Deck**. |
+| An empty stretch | **Split, top and bottom**, **One bar, at the top**, **One bar, at the bottom**, **Deck**. |
 
 **Show snapshot** in a menu keeps the snapshot up until it is chosen again.
 
@@ -124,10 +126,9 @@ The two strips can also be gathered into one, at the top or at the bottom, under
 
 ### The deck
 
-**Viewer bars** in the same settings group also offers **Deck**, which the Desk and
-Lantern styles use unless told otherwise. The ways of looking, the magnification and the
-colour pipeline sit in one strip above the picture, and everything about playing sits in
-a strip under it:
+**Viewer bars** in the same settings group also offers **Deck**. The ways of looking, the
+magnification and the colour pipeline sit in one strip above the picture, and everything
+about playing sits in a strip under it:
 
 | Control | Does |
 | --- | --- |
@@ -145,12 +146,16 @@ a strip under it:
 | **Cache ready** | How much of the work area is cached at the size the Viewer shows, as a meter and a percentage. It shows once something is cached. |
 | **Progress** | The [progress bar](/use/preview/#the-progress-bar), at the right. |
 
+<Shot file="viewer-deck.webp" caption="The Viewer with its bars set to Deck." />
+
 A deck too narrow for its row scrolls sideways.
 
 ## Guides, grid and rulers
 
 The **Guides** menu on the bar lists the marks drawn over the picture. Its mark is lit
 while any of them is showing.
+
+<Shot file="viewer-guides-menu.webp" caption="The Guides menu, opened from its mark on the bottom strip." />
 
 | Row | Does |
 | --- | --- |
@@ -183,6 +188,8 @@ an export writes it.
 Press in a ruler and drag onto the picture to pull out a guide: a horizontal one from the
 top ruler, a vertical one from the left. Drag a guide to move it. Drop it back on a ruler,
 or off the picture, to remove it.
+
+<Shot file="viewer-rulers-guides.webp" caption="The rulers and title/action safe showing, with a guide pulled out of each ruler." />
 
 Guides stay when the rulers are hidden. They are kept with the project, per composition.
 Undo does not touch them, and no export draws them. A locked guide still catches a dragged
@@ -243,6 +250,8 @@ drag.
 With an effect selected, or one of a point's rows, each of its points is marked on the
 picture. Only points in pixels or per cent get a mark. **Guides ▸ Layer controls** hides
 the marks.
+
+<Shot file="viewer-effect-point.webp" caption="The mark on a Radial blur's Centre, moved away from the middle of the layer." />
 
 - Only the Selection tool drags a mark. **Shift** keeps it to one axis.
 - A point with a wire on either half does not drag, and neither does one an expression
@@ -426,12 +435,17 @@ Double-click the divider to centre it. In a wipe, where the two sides differ in 
 channel, each side is named at its foot, and a second side showing another composition
 names it.
 
+<Shot file="viewer-compare-wipe.webp" caption="A wipe against another composition, As shot, which is named at the foot of its side." />
+
 ### Footage in a view
 
-Double-click footage in the [Project panel](/panels/project/) and a view shows the file on
-its own: the **source view**, with a strip to drag through it, **In** and **Out** marks,
-and **Insert** and **Overwrite**. It has no layer controls or guides. See
+In the **Cut** workspace, double-click footage in the [Project panel](/panels/project/) and
+a view shows the file on its own: the **source view**, with a strip to drag through it,
+**In** and **Out** marks, and **Insert** and **Overwrite**. It has no layer controls or
+guides. In the other workspaces the double-click opens **New composition**. See
 [Cutting](/use/cutting/#the-source-view).
+
+<Shot file="viewer-source-view.webp" caption="The Cut workspace, with footage in the source view beside the composition." />
 
 ## 3D views
 
@@ -464,6 +478,15 @@ Surround** sets it to **Theme colour**.
 - **Cut**: a small mark at the bottom right, while the frame was cut to **Largest
   picture**. Its tooltip reads **Cut to the largest picture**, and a click opens that row in
   [Settings ▸ Preview and cache](/use/settings/#preview-and-cache).
+- **Nearest frame**: a small mark at the top right, while the playhead is dragged with the
+  pointer and footage has not been read at that frame. The picture shows the nearest frame
+  of the footage already read, at most 30 frames away, until the exact one replaces it.
+- **Preparing effect**: a small mark at the top right, the first time
+  [Film](/effects/stylise/film/), [Hologram](/effects/stylise/hologram/),
+  [Holographic foil](/effects/stylise/holographic-foil/),
+  [Lens dirt](/effects/stylise/lens-dirt/) or
+  [Sprite flare](/effects/stylise/sprite-flare/) is drawn. The layer shows without the
+  effect until it is ready.
 - On Linux, a machine rendering on an NVIDIA card while drawing its window with another
   shows a message in place of the picture. Switch to NVIDIA Performance mode, or start
   Lumit with PRIME render offload.

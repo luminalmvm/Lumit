@@ -156,7 +156,8 @@ fn the_points_socket_hands_on_the_tips() {
         extra: serde_json::Map::new(),
     };
     let comp_id = comp.id;
-    doc.items.push(crate::model::ProjectItem::Composition(comp));
+    doc.items
+        .push(crate::model::ProjectItem::Composition(comp.into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(comp_id),

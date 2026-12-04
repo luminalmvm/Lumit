@@ -353,6 +353,7 @@ Colour 4
 Colour 4 position
 Colour A
 Colour B
+Colour and alpha
 Colour balance
 Colour boost
 Colour burn
@@ -456,6 +457,7 @@ Crossfade Bastiuni
 Crosshatch
 Crystal Archive paper
 Curl noise
+Current time
 Curve
 Curves
 Custom
@@ -502,7 +504,8 @@ Density layer
 Dents
 Depth
 Depth (nm)
-Depth Anything V3 Small
+Depth Anything V3
+Depth Pro 2
 Depth channel
 Depth layer
 Depth map
@@ -530,6 +533,7 @@ Direction map
 Direction x
 Direction y
 Direction z
+Directional
 Directional blur
 Directions
 Dirt
@@ -792,6 +796,7 @@ Frames
 Frames blended
 Free
 Freeze
+Freeze frame
 Frequency
 Frequency x
 Frequency y
@@ -1023,6 +1028,7 @@ Jitter z
 Jolt
 Jolts only
 Jumpy
+Keep edges
 Keep in picked
 Keep inside
 Keep luma
@@ -1206,6 +1212,7 @@ Maximum length
 Maximum scale
 Maximum signal
 Maximum span length
+Maximum then minimum
 Measure
 Median
 Medium
@@ -1227,8 +1234,10 @@ Midtones
 Min
 Min area
 Min width
+Minimax
 Minimum
 Minimum gap
+Minimum then maximum
 Mirror
 Mirror edges
 Mirror repeat
@@ -1458,6 +1467,7 @@ Plane
 Planes
 Plasma
 Plastic
+Play once
 Plum
 Point
 Point 1 x
@@ -1540,11 +1550,13 @@ Raking
 Ramp
 Random
 Random hue
+Random loop
 Random offset scale
 Random order
 Random origin
 Random rate
 Random span offsets
+Random still
 Randomness
 Range
 Raster
@@ -1929,8 +1941,10 @@ Spread
 Spread z
 Sprite
 Sprite flare
+Sprite frame
 Sprite layer
 Sprite shape
+Sprite time
 Square
 Squeeze
 Stabilise

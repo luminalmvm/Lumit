@@ -955,7 +955,7 @@ void main() {
         await hover();
         await tester.pump();
         expect(highlight(),
-            Border.all(color: LumitTheme.dark().accent, width: 1.5),
+            Border.all(color: LumitTheme.dark().m.drop, width: 1.5),
             reason: 'the drop-target treatment, as the folder rows wear it');
 
         await dropEvent('performOperation', <String>['C:/clips/shot.mov']);

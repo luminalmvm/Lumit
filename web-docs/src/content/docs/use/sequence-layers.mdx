@@ -52,6 +52,8 @@ To edit a Sequence layer's clips or their speed, double-click the Sequence layer
 Timeline. The row opens in place, with the clips across the top and their speed envelope
 below. Double-click the clips to shut it.
 
+<Shot file="sequence-layers-open.webp" caption="A Sequence layer open in place: three clips, and under them the speed envelope, with the middle clip ramped down." />
+
 - Drag a clip's edge to trim it.
 - Drag a clip along the row to move it. It overwrites what it lands on.
 - With the [Razor](/panels/toolbar/) armed, click a clip to cut it there. `Shift`+click
@@ -89,6 +91,18 @@ the layer keeps its own footage.
 
 Masks, transforms and switches on a Sequence layer apply to its **whole output**, once
 the clips have been retimed. So do the layer's own effects.
+
+An effect on the layer that reads other frames reads a clip that plays a composition at
+those frames, as it does a Precomp layer. [Echo](/effects/temporal/echo/),
+[Motion blur](/effects/temporal/motion-blur/), [Timewarp](/effects/temporal/timewarp/) and
+[Posterize time](/effects/temporal/posterize-time/) read whatever the layer shows at each
+frame. So does any other where the layer shows a clip that plays a composition: the next
+clip across a cut, a fading clip faded, and both clips inside a dissolve. A gap is no
+frame. Where the layer shows a footage clip, any other reads no frame at which another
+clip or a gap is showing.
+
+A Sequence layer chosen as a matte, or in an effect's layer picker, shows a clip that plays
+a composition or a solid, with its fades and dissolves, as a Precomp layer does.
 
 A clip also carries an effect stack and a blend mode of its own, set in the
 [Cut workspace](/use/cutting/#effects-and-blend-mode-on-a-clip).

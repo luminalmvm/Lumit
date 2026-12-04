@@ -16,6 +16,7 @@
 //! looks ahead.
 
 use crate::block::{MixWork, RingSource};
+use crate::held::Plans;
 use crate::{meter, nanos, plan::MixPlan, put, AudioEngine, Scrub, Shared};
 use std::sync::atomic::Ordering;
 
@@ -92,6 +93,7 @@ impl Stretch {
     pub(crate) fn fill(
         &mut self,
         shared: &Shared,
+        plans: &mut Plans,
         scrub: &mut Scrub,
         work: &mut MixWork,
         out: &mut [f32],
@@ -102,14 +104,12 @@ impl Stretch {
             self.left_at = None;
             return false;
         }
+        plans.update(shared, false, work);
         out.fill(0.0);
         shared.scrub.store(0, Ordering::Relaxed);
         shared.jog.store(crate::jog::NO_JOG, Ordering::Relaxed);
         *scrub = Scrub::default();
-        let Some(guard) = shared.plan.try_read() else {
-            return true;
-        };
-        let Some(plan) = guard.as_ref() else {
+        let Some(plan) = plans.now.clone() else {
             shared.meters.silence();
             return true;
         };
@@ -133,7 +133,7 @@ impl Stretch {
                 break;
             }
             if self.given >= self.hop {
-                missed += self.lay(plan, at, work, &mut rings, &mut acc);
+                missed += self.lay(&plan, at, work, &mut rings, &mut acc);
             }
             let i = self.given * 2;
             put(frame, self.ready[i], self.ready[i + 1], None);
@@ -251,10 +251,11 @@ mod tests {
             shared.slow.store(slow, Ordering::Relaxed);
             let (mut stretch, mut scrub) = (Stretch::new(rate), Scrub::default());
             let mut work = MixWork::new(rate);
+            let mut plans = Plans::new(rate, &shared);
             let mut out = vec![0.0f32; 480 * 2];
             let mut left = Vec::new();
             for _ in 0..100 {
-                assert!(stretch.fill(&shared, &mut scrub, &mut work, &mut out, 2));
+                assert!(stretch.fill(&shared, &mut plans, &mut scrub, &mut work, &mut out, 2));
                 left.extend(out.chunks_exact(2).map(|f| f[0]));
             }
             let moved = shared.playhead.load(Ordering::Relaxed);

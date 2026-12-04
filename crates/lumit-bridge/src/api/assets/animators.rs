@@ -33,7 +33,13 @@ fn read_selector(s: &RangeSelector, offset: lumit_core::time::Rational) -> Bridg
             SelectorShape::Ramp => BridgeSelectorShape::Ramp,
             SelectorShape::Smooth => BridgeSelectorShape::Smooth,
             SelectorShape::Bounce => BridgeSelectorShape::Bounce,
+            SelectorShape::RampDown => BridgeSelectorShape::RampDown,
+            SelectorShape::Triangle => BridgeSelectorShape::Triangle,
+            SelectorShape::Round => BridgeSelectorShape::Round,
+            SelectorShape::Bell => BridgeSelectorShape::Bell,
+            SelectorShape::Custom => BridgeSelectorShape::Custom,
         },
+        curve: s.curve.iter().map(|xy| xy.to_vec()).collect(),
         mode: match s.mode {
             SelectorMode::Range => BridgeSelectorMode::Range,
             SelectorMode::Current => BridgeSelectorMode::Current,
@@ -180,7 +186,18 @@ fn selector_from(
             BridgeSelectorShape::Ramp => SelectorShape::Ramp,
             BridgeSelectorShape::Smooth => SelectorShape::Smooth,
             BridgeSelectorShape::Bounce => SelectorShape::Bounce,
+            BridgeSelectorShape::RampDown => SelectorShape::RampDown,
+            BridgeSelectorShape::Triangle => SelectorShape::Triangle,
+            BridgeSelectorShape::Round => SelectorShape::Round,
+            BridgeSelectorShape::Bell => SelectorShape::Bell,
+            BridgeSelectorShape::Custom => SelectorShape::Custom,
         },
+        curve: s
+            .curve
+            .iter()
+            .take(lumit_core::fx::params::CURVE_MAX_POINTS)
+            .filter_map(|xy| Some([*xy.first()?, *xy.get(1)?]))
+            .collect(),
         mode: match s.mode {
             BridgeSelectorMode::Range => SelectorMode::Range,
             BridgeSelectorMode::Current => SelectorMode::Current,

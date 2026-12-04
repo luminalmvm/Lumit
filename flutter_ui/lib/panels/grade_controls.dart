@@ -3,7 +3,6 @@ import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 
 import '../icons/icons.dart' show iconSize;
-import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../theme/theme.dart';
@@ -24,7 +23,7 @@ Widget gradeDotted(LumitTheme t, Widget child, bool on) => Row(
           width: 4,
           height: 4,
           decoration: BoxDecoration(
-            color: on ? t.accent : null,
+            color: on ? t.textSecondary : null,
             shape: BoxShape.circle,
           ),
         ),
@@ -134,7 +133,7 @@ class GradeIconButton extends StatelessWidget {
         padding: const EdgeInsets.all(2),
         onPressed: onPressed,
         child: HoverMark(
-          builder: (context, lit) => LumitIcon(
+          builder: (context, lit) => ToggleGlyph(
             glyph,
             size: iconSize,
             colour: onPressed == null
@@ -226,7 +225,11 @@ class _GradeSliderState extends State<GradeSlider> {
   final DoubleTap _taps = DoubleTap();
 
   double _at(double x, double width) =>
-      widget.min + (x / width).clamp(0.0, 1.0) * (widget.max - widget.min);
+      widget.min +
+      ((x - HouseSliderPainter.inset) /
+                  (width - 2 * HouseSliderPainter.inset))
+              .clamp(0.0, 1.0) *
+          (widget.max - widget.min);
 
   @override
   Widget build(BuildContext context) {
@@ -307,28 +310,17 @@ class _GradeSliderState extends State<GradeSlider> {
                     child: SizedBox(
                       height: 22,
                       child: CustomPaint(
-                        painter: _TrackPainter(
-                          at: ((value - widget.min) / (widget.max - widget.min))
-                              .clamp(0.0, 1.0),
+                        painter: HouseSliderPainter.of(
+                          context,
+                          frac:
+                              ((value - widget.min) / (widget.max - widget.min))
+                                  .clamp(0.0, 1.0),
                           from: ((widget.neutral - widget.min) /
                                   (widget.max - widget.min))
                               .clamp(0.0, 1.0),
-                          track: widget.enabled ? t.hairlineStrong : t.hairline,
-                          tint: widget.enabled ? widget.tint : null,
-                          fill: !widget.enabled
-                              ? t.hairline
-                              : widget.keyed
-                                  ? t.animated
-                                  : t.accent,
-                          knob: !widget.enabled
-                              ? t.textDisabled
-                              : _live != null
-                                  ? t.accent
-                                  : widget.keyed
-                                      ? t.animated
-                                      : (_over
-                                          ? t.textPrimary
-                                          : t.textSecondary),
+                          lit: _over || _live != null ? 1 : 0,
+                          enabled: widget.enabled,
+                          tint: widget.tint,
                         ),
                       ),
                     ),
@@ -356,6 +348,7 @@ class _GradeSliderState extends State<GradeSlider> {
                   keyed: widget.keyed,
                   resetTo: widget.neutral,
                   onChangeStart: widget.onStart,
+                  stageLive: false,
                   onChangeLive: (v) => widget.onLive(v.toDouble()),
                   onChangeEnd: (v) => widget.onCommit(v.toDouble()),
                   onDragCancel: widget.onCancel,
@@ -378,57 +371,4 @@ class _GradeSliderState extends State<GradeSlider> {
     final menu = widget.menu;
     return menu == null ? body : GradeMenu(rows: menu, child: body);
   }
-}
-
-class _TrackPainter extends CustomPainter {
-  final double at, from;
-  final Color track, fill, knob;
-  final List<Color>? tint;
-
-  const _TrackPainter({
-    required this.at,
-    required this.from,
-    required this.track,
-    required this.fill,
-    required this.knob,
-    this.tint,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final y = size.height / 2;
-    final inset = 4.0;
-    final w = size.width - inset * 2;
-    final line = Paint()
-      ..color = track
-      ..strokeWidth = 1;
-    if (tint case final tint?) {
-      line
-        ..strokeWidth = 2
-        ..shader = LinearGradient(colors: tint).createShader(
-            Rect.fromLTWH(inset, y - 1, w, 2));
-    }
-    canvas.drawLine(Offset(inset, y), Offset(inset + w, y), line);
-    final x0 = inset + from * w;
-    final x1 = inset + at * w;
-    if ((x1 - x0).abs() > 0.5) {
-      canvas.drawLine(
-        Offset(x0, y),
-        Offset(x1, y),
-        Paint()
-          ..color = fill
-          ..strokeWidth = 2,
-      );
-    }
-    canvas.drawCircle(Offset(x1, y), 3.5, Paint()..color = knob);
-  }
-
-  @override
-  bool shouldRepaint(_TrackPainter old) =>
-      old.at != at ||
-      old.from != from ||
-      old.fill != fill ||
-      old.knob != knob ||
-      old.track != track ||
-      old.tint != tint;
 }

@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import '../l10n/strings.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -28,6 +30,8 @@ import 'graph_clipboard.dart'
         graphKeyClipboard,
         pasteEaseOnSelection;
 import 'graph_edits.dart';
+import 'dynamic_ease.dart';
+import 'easing_editor.dart' show dynamicShapeName;
 import 'graph_maths.dart' show TangentMode, easyEase;
 
 /// One keyed property's lane: its keyframes as diamonds, each draggable in
@@ -88,6 +92,10 @@ class KeyLane extends StatefulWidget {
   /// rows this lane does not have.
   final ValueChanged<KeyStretch> onMoveKeys;
 
+  final void Function(KeyStretch moved)? onStageKeys;
+
+  final ProjectReference? project;
+
   final List<List<String>> Function()? staggerUnits;
   final VoidCallback onChanged;
 
@@ -110,6 +118,8 @@ class KeyLane extends StatefulWidget {
     required this.onSelectKey,
     required this.onKeyMenu,
     required this.onMoveKeys,
+    this.onStageKeys,
+    this.project,
     this.staggerUnits,
     required this.onChanged,
   });
@@ -213,6 +223,11 @@ class _KeyLaneState extends State<KeyLane> {
   void _dragBy(DragUpdateDetails d) {
     setState(() => _deltaPx += d.delta.dx);
     _publish();
+    final moved = widget.stretch.value;
+    final stage = widget.onStageKeys;
+    if (stage != null && moved != null) {
+      _tick.tick(widget.project, () => stage(moved));
+    }
     _pointer = Rect.fromCenter(center: d.globalPosition, width: 40, height: 0);
     _scrollToPointer();
   }
@@ -222,8 +237,11 @@ class _KeyLaneState extends State<KeyLane> {
     _stopScroll();
     _escape.dispose();
     _hoverIx.dispose();
+    _tick.cancel();
     super.dispose();
   }
+
+  final StagedEdit _tick = StagedEdit();
 
   /// The key nearest [dx], within the twelve-pixel grab the per-key slots
   /// give, or null on open ground. Binary search over [_xs].
@@ -377,6 +395,7 @@ class _KeyLaneState extends State<KeyLane> {
 
   void _abandon() {
     _stopScroll();
+    _tick.cancel();
     widget.stretch.value = null;
     if (!mounted) return;
     setState(() {
@@ -411,6 +430,7 @@ class _KeyLaneState extends State<KeyLane> {
     // A drag that stayed inside the frame it started on writes nothing — there
     // is no travel to apply, and an undo step for it would undo nothing.
     if (moved != null) widget.onMoveKeys(moved);
+    _tick.cancel();
   }
 
   @override
@@ -463,6 +483,7 @@ class _KeyLaneState extends State<KeyLane> {
               axis: widget.axis,
               colour: t.animated,
               chosen: t.textPrimary,
+              corner: t.m.keyCorner,
               hovered: dense ? null : _hovered,
               hoverOf: dense ? _hoverIx : null,
               // The same size and the same shapes in both modes: a key says
@@ -485,7 +506,7 @@ class _KeyLaneState extends State<KeyLane> {
             bottom: 0,
             width: 1,
             child: IgnorePointer(
-              child: ColoredBox(color: t.accent),
+              child: ColoredBox(color: t.m.accentLine),
             ),
           ),
         if (dense)
@@ -499,6 +520,7 @@ class _KeyLaneState extends State<KeyLane> {
           Positioned.fill(
             key: ValueKey<String>('tl-key-strip-${widget.rowId}'),
             child: MouseRegion(
+              hitTestBehavior: HitTestBehavior.deferToChild,
               cursor: SystemMouseCursors.resizeLeftRight,
               onHover: (d) => _hoverIx.value = _nearestKey(d.localPosition.dx),
               onExit: (_) => _hoverIx.value = null,
@@ -823,6 +845,72 @@ class RowDividerPainter extends CustomPainter {
 
 const double keyMenuWidth = 218;
 
+List<Widget> dynamicEaseMenuRows({
+  required String keyPrefix,
+  required VoidCallback close,
+  required ValueChanged<BridgeDynamicSide> onPick,
+  bool? ticked,
+  (BridgeDynamicKind?, BridgeEaseDirection?) current = (null, null),
+}) =>
+    [
+      for (final (kind, label) in [
+        (BridgeDynamicKind.bounce, l10n.easingBounceMenu),
+        (BridgeDynamicKind.elastic, l10n.easingElasticMenu),
+        (BridgeDynamicKind.back, l10n.easingBackMenu),
+      ])
+        SubmenuRow(
+          key: ValueKey<String>('$keyPrefix-dynamic-${kind.name}'),
+          selected: current.$1 == kind,
+          closeParent: close,
+          submenu: (dismiss) => FloatSurface(
+            width: 140,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final direction in BridgeEaseDirection.values)
+                  MenuRow(
+                    key: ValueKey<String>(
+                        '$keyPrefix-dynamic-${kind.name}-${direction.name}'),
+                    selected: current == (kind, direction),
+                    onPressed: () {
+                      dismiss();
+                      onPick(defaultDynamicSide(kind, direction));
+                    },
+                    child: Text(dynamicShapeName(kind, direction)),
+                  ),
+              ],
+            ),
+          ),
+          child: MenuLabel(label, ticked: ticked),
+        ),
+    ];
+
+Widget menuPicker<T>({
+  required Key key,
+  required String label,
+  required List<Widget> Function(void Function(T?) close) rows,
+  required ValueChanged<T> onPicked,
+}) =>
+    Builder(key: key, builder: (context) {
+      final t = ThemeScope.of(context).theme;
+      return dropdownButton(
+        t: t,
+        dense: false,
+        face: dropdownFace(t, label),
+        onPressed: () async {
+          final box = context.findRenderObject();
+          if (box is! RenderBox) return;
+          final picked = await showMenuAt<T>(
+            context: context,
+            position: box.localToGlobal(Offset(0, box.size.height + 2)),
+            rows: rows,
+          );
+          if (picked != null) onPicked(picked);
+        },
+      );
+    });
+
 /// The rows of a key's right-click menu, on every surface that draws keys, so
 /// one key reads the same wherever it is clicked. How it eases first, then what
 /// shapes it, then the clipboard, with Delete last. A surface hands in what it
@@ -831,6 +919,7 @@ const double keyMenuWidth = 218;
 List<Widget> keyMenuRows({
   required VoidCallback close,
   required ValueChanged<BridgeSideInterp> onInterp,
+  ValueChanged<BridgeSideInterp>? onInterpOut,
   VoidCallback? onEaseIn,
   VoidCallback? onEaseOut,
   ValueChanged<TangentMode>? onTangents,
@@ -872,6 +961,11 @@ List<Widget> keyMenuRows({
       row('ease-out', l10n.keyEasyEaseOut, onEaseOut, action: 'graph.ease.out'),
     row('hold', l10n.easeHold, () => onInterp(const BridgeSideInterp.hold()),
         action: 'keyframe.hold.toggle'),
+    if (onInterpOut != null)
+      ...dynamicEaseMenuRows(
+          keyPrefix: keyPrefix,
+          close: close,
+          onPick: (side) => onInterpOut(BridgeSideInterp.dynamic_(side))),
     if (onTangents != null)
       SubmenuRow(
         key: ValueKey<String>('$keyPrefix-tangents'),
@@ -909,7 +1003,8 @@ List<Widget> keyMenuRows({
       row('join', l10n.keyMenuJoinHandles,
           canJoinHandles ? onJoinHandles : null),
     if (onReverse != null)
-      row('reverse', l10n.easingReverse, many ? onReverse : null),
+      row('reverse', l10n.easingReverse, many ? onReverse : null,
+          action: 'graph.reverse'),
     const MenuDivider(),
     if (onCopy != null) row('copy', l10n.menuCopy, onCopy, action: 'edit.copy'),
     if (onPaste != null)
@@ -968,6 +1063,7 @@ List<Widget> channelKeyMenuRows(
     keyPrefix: keyPrefix,
     many: count > 1,
     onInterp: interp,
+    onInterpOut: (side) => interp(side, inSide: false),
     onEaseIn: () => interp(easyEase, outSide: false),
     onEaseOut: () => interp(easyEase, inSide: false),
     onTangents: (mode) => edit((c, keys) => applyTangentModeToSelection(

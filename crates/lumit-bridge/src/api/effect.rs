@@ -1256,6 +1256,13 @@ pub struct BridgeParamInfo {
     pub derived: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeUnsetMask {
+    FirstMask,
+    FirstPath,
+    Nothing,
+}
+
 /// What kind of control a parameter wants, and the numbers that control needs.
 ///
 /// Mirrors [`lumit_core::fx::schema::ParamKind`]. `Seed` and `Layer` carry nothing: a
@@ -1342,9 +1349,11 @@ pub enum BridgeParamKind {
     Clip,
     /// One of the **owning layer's masks**, whose geometry the effect walks
     /// (docs/08 §1.2). The panel draws the layer's masks by name, with
-    /// "First mask" as the unset entry; the mask names come from the read model
+    /// `unset` naming the unset entry; the mask names come from the read model
     /// the panel already holds, so the row costs no call of its own.
-    MaskPath,
+    MaskPath {
+        unset: BridgeUnsetMask,
+    },
     /// A tone curve, drawn as a curve editor. The panel edits the
     /// point list itself; there is no range to declare, because the points
     /// live in the unit square by definition. `default` is the shape Reset
@@ -1518,11 +1527,15 @@ pub(crate) fn bridge_param(param: &lumit_core::fx::schema::ParamSchema) -> Bridg
         // Nothing to send: the list a clip row offers is the chosen layer's
         // clips, which the read model already carries.
         ParamKind::Clip => BridgeParamKind::Clip,
-        // `self_default` is an engine-side resolution detail here too:
-        // the panel always offers "First mask" as its unset
-        // entry, and what an unset row comes to is the render's answer,
-        // not a control the panel draws differently.
-        ParamKind::MaskPath { .. } => BridgeParamKind::MaskPath,
+        // Turbiniu's second guide follows its first when unset, as the draw
+        // builder has it, so it is named for that.
+        ParamKind::MaskPath { self_default } => BridgeParamKind::MaskPath {
+            unset: match (self_default, param.id) {
+                (true, _) => BridgeUnsetMask::FirstMask,
+                (false, "mask_2") => BridgeUnsetMask::FirstPath,
+                (false, _) => BridgeUnsetMask::Nothing,
+            },
+        },
         // The declared shape, which is what Reset goes back to.
         ParamKind::Curve { default } => BridgeParamKind::Curve {
             default: default.iter().map(|xy| xy.to_vec()).collect(),
@@ -1861,6 +1874,7 @@ pub enum BridgeSideInterp {
     Linear,
     Bezier(BridgeBezierSide),
     Auto(BridgeAutoSide),
+    Dynamic(dynamic_side::BridgeDynamicSide),
 }
 
 impl BridgeSideInterp {
@@ -1881,6 +1895,9 @@ impl BridgeSideInterp {
                 speed,
                 influence,
             }),
+            SideInterp::Dynamic(ease) => {
+                BridgeSideInterp::Dynamic(dynamic_side::BridgeDynamicSide::read(ease))
+            }
         }
     }
 
@@ -1898,6 +1915,7 @@ impl BridgeSideInterp {
                 speed: side.speed,
                 influence: side.influence,
             },
+            BridgeSideInterp::Dynamic(side) => SideInterp::Dynamic(side.write()),
         }
     }
 }
@@ -2422,8 +2440,8 @@ fn clamp_animation(animation: Animation, bounds: (Option<f64>, Option<f64>)) -> 
 ///
 /// A **detached copy**, not a live handle: reading the stack clones it out of the
 /// document, and [`Self::set_value`] edits that clone without committing
-/// anything. That is what makes a drag cheap — Dart stages a value, renders it
-/// through `CompositionReference::render_frame_with_preview`, and touches the
+/// anything. That is what makes a drag cheap — Dart stages a value, shows it
+/// through a staged `LayerReference::set_effects`, and touches the
 /// document, the undo history and the disk exactly once, on release, through
 /// `LayerReference::set_effects` (docs/17 ABI v11/v12; GUIDE "Staging versus
 /// committing").
@@ -3696,6 +3714,8 @@ impl BridgeEffectInstance {
             .ok_or(BridgeError::InvalidParam)
     }
 }
+
+pub mod dynamic_side;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

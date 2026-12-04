@@ -28,7 +28,8 @@ class KeyGlyphPainter extends CustomPainter {
         key_.interpIn is BridgeSideInterp_Bezier ||
         key_.interpOut is BridgeSideInterp_Bezier ||
         key_.interpIn is BridgeSideInterp_Auto ||
-        key_.interpOut is BridgeSideInterp_Auto) {
+        key_.interpOut is BridgeSideInterp_Auto ||
+        key_.interpOut is BridgeSideInterp_Dynamic) {
       canvas.drawCircle(Offset(half, half), half - 1, paint);
       return;
     }
@@ -115,12 +116,12 @@ class HandleRingState extends State<HandleRing> {
         height: widget.size,
         child: Center(
           child: SizedBox(
-            width: 8,
-            height: 8,
+            width: 7,
+            height: 7,
             child: CustomPaint(
               painter: HandleDotPainter(
-                colour: t.accent,
-                fill: t.surface0,
+                colour: t.textPrimary,
+                fill: t.m.sunk,
                 hovered: _hovered,
               ),
             ),

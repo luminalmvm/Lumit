@@ -202,8 +202,7 @@ class TimelineNavigator extends StatefulWidget {
   final VoidCallback? onWindowEnd;
 
   /// Studio's band: the strip's own 11 plus the hairline it closes with. The
-  /// strip itself stands at `density.navigatorBand`, which Desk sets to 16;
-  /// this number is the Studio literal the tests measure against.
+  /// strip itself stands at `density.navigatorBand`; this number is the Studio literal the tests measure against.
   static const double band = 12;
 
   /// How near an end of the window counts as taking hold of that end, the
@@ -343,7 +342,8 @@ class _TimelineNavigatorState extends State<TimelineNavigator> {
               ],
             ),
           ),
-          SizedBox(height: 1, child: ColoredBox(color: t.hairline)),
+          SizedBox(
+              height: 1, child: ColoredBox(color: t.m.timeline.seam)),
         ],
       ),
     );
@@ -402,18 +402,14 @@ class _TimelineNavigatorState extends State<TimelineNavigator> {
                     start: window.start,
                     end: window.end,
                     playhead: widget.playhead.value.toDouble(),
-                    ground: t.timelineOutOfRange,
-                    // The minimap's window is a step lighter, so it reads
-                    // over the bars it covers.
-                    fill: widget.bars == null
-                        ? t.surface2
-                        : t.surface4.withValues(alpha: 0.5),
+                    ground: t.m.timeline.ground,
+                    fill: t.m.fill,
                     bars: widget.bars,
                     bar: t.textMuted,
-                    edge: t.hairline,
-                    handle: t.hairlineStrong,
+                    edge: t.m.line,
+                    handle: t.m.lineStrong,
                     handleLit: t.textMuted,
-                    accent: t.accent,
+                    accent: t.m.accentLine,
                     lit: _grab ?? _hover,
                   ),
                 );
@@ -529,7 +525,7 @@ class _NavigatorPainter extends CustomPainter {
           RRect.fromRectAndRadius(
             Rect.fromLTRB(axis.xOf(inFrame), 1 + i * pitch, axis.xOf(outFrame),
                 1 + i * pitch + thick),
-            const Radius.circular(1),
+            const Radius.circular(ShapeTokens.stadium),
           ),
           paint,
         );
@@ -540,7 +536,7 @@ class _NavigatorPainter extends CustomPainter {
     final x1 = axis.xOf(end);
     final window = RRect.fromRectAndRadius(
       Rect.fromLTRB(x0, 0.5, x1, size.height - 0.5),
-      const Radius.circular(2),
+      const Radius.circular(ShapeTokens.stadium),
     );
     canvas.drawRRect(window, Paint()..color = fill);
     canvas.drawRRect(
@@ -558,7 +554,7 @@ class _NavigatorPainter extends CustomPainter {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(at - _tab / 2, 1, _tab, size.height - 2),
-          const Radius.circular(1.5),
+          const Radius.circular(ShapeTokens.stadium),
         ),
         Paint()..color = lit == which ? handleLit : handle,
       );

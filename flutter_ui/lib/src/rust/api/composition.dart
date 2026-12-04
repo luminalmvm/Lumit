@@ -14,6 +14,7 @@ import 'cut.dart';
 import 'cut/multicam.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'export.dart';
 import 'folder.dart';
 import 'footage.dart';
@@ -27,6 +28,7 @@ import 'import.dart';
 import 'layer.dart';
 import 'mixer.dart';
 import 'model.dart';
+import 'model_patch.dart';
 import 'model_rows.dart';
 import 'multicam.dart';
 import 'orient.dart';
@@ -2158,6 +2160,10 @@ class CompositionReference {
         that: this,
       );
 
+  BridgeModelPatch getModelPatch({required int held}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceGetModelPatch(
+          that: this, held: held);
+
   /// This composition's **node graph**, whole, in one crossing
   /// (docs/impl/node-graph-comp.md §4.1): every box the canvas draws with its
   /// sockets, plus the wiring the user edits.
@@ -3042,240 +3048,6 @@ class CompositionReference {
           view: view,
           active: active);
 
-  /// Ask for `frame` with one clip's retime replaced — the live envelope
-  /// drag, which never touches the document.
-  ///
-  /// A retime decides *which frame of the source* is decoded, so unlike a
-  /// transform it cannot be previewed by re-compositing pixels that are
-  /// already in hand: the provisional map has to reach the render plan, and
-  /// it does that by riding along with the request and being patched onto a
-  /// clone.
-  void renderFrameWithClipRetime(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required UuidValue clip,
-          required BridgeScalar retime}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithClipRetime(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              clip: clip,
-              retime: retime);
-
-  /// Ask for `frame` with one clip trimmed to `start_frame..end_frame`, as
-  /// `LayerReference::trim_clip` would leave it: the live edge drag, which
-  /// never touches the document. A moved head moves the source in-point
-  /// with it, so the Viewer shows the frame at the edge.
-  void renderFrameWithClipSpan(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required UuidValue clip,
-          required int startFrame,
-          required int endFrame}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithClipSpan(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              clip: clip,
-              startFrame: startFrame,
-              endFrame: endFrame);
-
-  /// Ask for `frame` with `layer`'s **driver graph nodes** replaced by
-  /// `drivers` — the live drag on a driver's number, which never touches the
-  /// document.
-  ///
-  /// The stack's twin, one function up, and for the same reason: a driver's
-  /// value is one op per drag and not one per tick, so the picture is kept in
-  /// step by previewing rather than by writing. Only the graph's *nodes* are
-  /// substituted — its wires, layout and badges are the document's, and a
-  /// drag on a number changes none of them.
-  void renderFrameWithDriverPreview(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required List<BridgeEffectInstance> drivers}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithDriverPreview(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              drivers: drivers);
-
-  /// Ask for `frame` with this **node graph's** Fx boxes replaced by
-  /// `instances`: the live drag on a box's number, which never touches the
-  /// document.
-  ///
-  /// The driver preview's twin, one function up, on the other canvas and for
-  /// the same reason: a box's value is one op per drag and not one per tick,
-  /// so the picture is kept in step by previewing rather than by writing.
-  /// Only the boxes are substituted: the wires, the layout and the badges are
-  /// the document's, and a drag on a number changes none of them.
-  void renderFrameWithGraphPreview(
-          {required int frame,
-          required double scale,
-          required List<BridgeEffectInstance> instances}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithGraphPreview(
-              that: this, frame: frame, scale: scale, instances: instances);
-
-  /// Ask for `frame` with `layer`'s masks replaced by `masks` — the mask's
-  /// half of the two calls above.
-  void renderFrameWithMaskPreview(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required List<BridgeMask> masks}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithMaskPreview(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              masks: masks);
-
-  /// Ask for `frame` with `layer`'s paint replaced by `strokes` — the same
-  /// live path as the three above, for a stroke being dragged in the Timeline.
-  ///
-  /// A stroke's opacity is committed once, on release, so the drag is one undo
-  /// step. Without a preview that also meant the picture did not move
-  /// until the button came up, which is the wrong half of the trade: a value
-  /// you drag has to show what it is doing. The whole list rides along rather
-  /// than one stroke's opacity, because paint is stored and committed as a
-  /// whole list, and a preview that took a different shape from the op would
-  /// be a second way to describe the same thing.
-  void renderFrameWithPaintPreview(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required List<BridgeStroke> strokes}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithPaintPreview(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              strokes: strokes);
-
-  /// Ask for `frame` with `layer`'s effect stack replaced by `effects` — the
-  /// live drag path, which never touches the document.
-  void renderFrameWithPreview(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required List<BridgeEffectInstance> effects}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithPreview(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              effects: effects);
-
-  /// Ask for `frame` with one layer's Retime map replaced — the live graph
-  /// drag on the Retime channel, which never touches the document.
-  ///
-  /// The same reason as [`Self::render_frame_with_clip_retime`] one function
-  /// up, for the layer's own map rather than a clip's: a retime
-  /// decides *which frame of the source* is decoded, so it cannot be
-  /// previewed by re-compositing pixels already in hand. Without it the
-  /// picture does not move until the key is let go, which is the one edit
-  /// where watching it matters most.
-  ///
-  /// `retime` arrives on the comp clock like every keyframed value that
-  /// crosses the seam; the worker returns it to the layer's own.
-  void renderFrameWithRetime(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required BridgeScalar retime}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithRetime(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              retime: retime);
-
-  /// Ask for `frame` with `layer`'s art replaced by `contents` — the shape
-  /// layer's half of the call above.
-  ///
-  /// `transform` is for the one caller that needs both at once: a point drag
-  /// that moves the art's bounding box has to move the layer with it, or the
-  /// preview shows the untouched art sliding and the commit puts it back.
-  /// Every other caller passes `None`.
-  void renderFrameWithShapePreview(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required List<BridgeShapeEntry> contents,
-          BridgeTransform? transform}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithShapePreview(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              contents: contents,
-              transform: transform);
-
-  void renderFrameWithSolidPreview(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required BridgeColourRgba colour,
-          required bool allLayers}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithSolidPreview(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              colour: colour,
-              allLayers: allLayers);
-
-  /// Ask for `frame` with `layer`'s text document replaced by `document` —
-  /// the same live path as the two above, for the Type tool.
-  ///
-  /// Typing is the one edit where the provisional value changes many times a
-  /// second and the document must *not*: a `set_text` per keystroke would be
-  /// an undo step per keystroke. So the tool previews as it types and writes
-  /// once, when the edit ends.
-  void renderFrameWithTextPreview(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required BridgeTextDocument document}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithTextPreview(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              document: document);
-
-  /// Ask for `frame` with `layer`'s transform replaced by `transform` — the
-  /// same live-drag path as [`Self::render_frame_with_preview`], for the
-  /// Transform rows. Never touches the document.
-  void renderFrameWithTransformPreview(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required BridgeTransform transform}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithTransformPreview(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              transform: transform);
-
   /// Ask for up to eight scope traces of `frame`, all from the one picture and
   /// each its own reply: 0 luma waveform, 1 RGB waveform, 2 vectorscope, 3 RGB
   /// histogram, 4 parade, 5 luma histogram, 6 CIE xy, 7 vectorscope at 2x.
@@ -3294,6 +3066,10 @@ class CompositionReference {
           kinds: kinds,
           colours: colours,
           view: view);
+
+  void renderStagedAt({required int frame}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceRenderStagedAt(
+          that: this, frame: frame);
 
   /// Whether `layer` may send or output to `bus` without the sound going
   /// round in a circle, for a menu to ask before it offers the bus.

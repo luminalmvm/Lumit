@@ -307,7 +307,7 @@ mod tests {
             clip: None,
         };
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
 
         let (second, op) = add(&doc, shot, false).unwrap();
         crate::ops::apply(&mut doc, &op.unwrap()).unwrap();

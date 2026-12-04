@@ -1069,10 +1069,6 @@
   "@backupProEnded": {
     "description": "Bottom-strip notice, said once when Lumit Pro ends while a project that was being backed up is open."
   },
-  "backupProHeadline": "Backup e cronologia sono inclusi in Lumit Pro.",
-  "@backupProHeadline": {
-    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
-  },
   "backupPutBack": "Ripristina",
   "@backupPutBack": {
     "description": "Project history window: button, and the button that confirms it. Makes the chosen version the project again."
@@ -11058,10 +11054,6 @@
   "@proWaiting": {
     "description": "Line in the Lumit Pro window after the shop has been opened in the browser."
   },
-  "proWaitingCancel": "Non ora",
-  "@proWaitingCancel": {
-    "description": "Link in the Lumit Pro window that stops waiting for the shop."
-  },
   "proYearly": "Annuale",
   "@proYearly": {
     "description": "One of the two ways to pay for Lumit Pro, on a two-way switch."
@@ -11766,10 +11758,6 @@
   "@reviewMore": {
     "description": "Previews window: what the three-dot button at the end of a row is called. It opens the row's menu."
   },
-  "reviewNeedsPro": "Le anteprime fanno parte di Lumit Pro.",
-  "@reviewNeedsPro": {
-    "description": "Settings, Account: under the switch for emails about new comments, for an account without Lumit Pro."
-  },
   "reviewNoComments": "Ancora nessun commento.",
   "@reviewNoComments": {
     "description": "Previews window: a version nobody has commented on."
@@ -11947,10 +11935,6 @@
   "reviewPasswordSet": "Imposta",
   "@reviewPasswordSet": {
     "description": "Previews window: button beside the password field that puts the typed password on the link. A verb."
-  },
-  "reviewProHeadline": "Le anteprime sono incluse in Lumit Pro.",
-  "@reviewProHeadline": {
-    "description": "Heading in the Previews window for someone without Lumit Pro, over a button that opens the Lumit Pro window."
   },
   "reviewRange": "Da {from} a {to}",
   "@reviewRange": {
@@ -13460,10 +13444,6 @@
   "settingsSync": "Sincronizzazione",
   "@settingsSync": {
     "description": "Group heading on the Account page of Settings."
-  },
-  "settingsSyncNeedsPro": "La sincronizzazione fa parte di Lumit Pro.",
-  "@settingsSyncNeedsPro": {
-    "description": "Line in the Sync group of Settings for an account without Pro."
   },
   "settingsSyncNow": "Sincronizza ora",
   "@settingsSyncNow": {
@@ -16131,15 +16111,6 @@
       },
       "last": {
         "type": "int"
-      }
-    }
-  },
-  "timelineTickReadout": "1 tacca = {frames} f",
-  "@timelineTickReadout": {
-    "description": "Timeline: the zoom dial's reading in the lane bottom bar, how many frames one ruler tick spans.",
-    "placeholders": {
-      "frames": {
-        "type": "String"
       }
     }
   },

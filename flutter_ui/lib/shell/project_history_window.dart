@@ -377,7 +377,7 @@ class _BackupStillState extends State<BackupStill> {
     final t = ThemeScope.of(context).theme;
     final small = (widget.height ?? 100) < 60;
     final radius = BorderRadius.circular(
-        small ? t.tokens.controlRadius : t.tokens.sectionRadius);
+        small ? t.tokens.rSm : t.tokens.rMd);
     final nothing = Center(
       child: glyph.LumitIcon(LumitIcons.composition,
           size: small ? 14 : 24, colour: t.textDisabled),
@@ -483,11 +483,14 @@ Widget backupStrip(LumitTheme t,
         bool badge = true,
         Widget? mark,
         String words = '',
+        String more = '',
         BackupTone tone = BackupTone.quiet,
+        int lines = 1,
         List<Widget> trailing = const []}) =>
     Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: dialogPadding),
+      constraints: const BoxConstraints(minHeight: 38),
+      padding: EdgeInsets.symmetric(
+          horizontal: dialogPadding, vertical: lines > 1 ? 7 : 0),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: t.hairline)),
       ),
@@ -499,8 +502,13 @@ Widget backupStrip(LumitTheme t,
           ],
           if (mark != null) ...[mark, const SizedBox(width: 7)],
           Expanded(
-            child: Text(
-              words,
+            child: Text.rich(
+              TextSpan(text: words, children: [
+                if (more.isNotEmpty)
+                  TextSpan(
+                      text: '   $more',
+                      style: TextStyle(color: t.textMuted)),
+              ]),
               key: const ValueKey('backup-strip-words'),
               style: t.small.copyWith(
                   color: switch (tone) {
@@ -508,7 +516,7 @@ Widget backupStrip(LumitTheme t,
                 BackupTone.told => t.textPrimary,
                 BackupTone.refused => t.warning,
               }),
-              maxLines: 1,
+              maxLines: lines,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -517,30 +525,40 @@ Widget backupStrip(LumitTheme t,
       ),
     );
 
-Widget backupEndedStrip(BuildContext context, LumitTheme t,
-        {List<Widget> trailing = const []}) =>
-    backupStrip(
-      t,
-      preview: false,
-      badge: false,
-      mark: glyph.LumitIcon(LumitIcons.missing, size: 12, colour: t.warning),
-      words: l10n.backupProEnded,
-      tone: BackupTone.refused,
-      trailing: [
-        SizedBox(
+Widget proEndedStrip(BuildContext context, LumitTheme t,
+    {required ProFeature focus,
+    VoidCallback? files,
+    List<Widget> trailing = const []}) {
+  Widget action(String id, String label, VoidCallback onPressed) => Padding(
+        padding: const EdgeInsetsDirectional.only(start: 8),
+        child: SizedBox(
           height: dialogControlHeight,
           child: HouseButton(
-            key: const ValueKey('backup-ended-pro'),
+            key: ValueKey<String>(id),
             small: true,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            onPressed: () => unawaited(showProWindow(context)),
-            child: Text(l10n.menuLumitPro,
-                style: t.small.copyWith(color: t.textPrimary)),
+            onPressed: onPressed,
+            child:
+                Text(label, style: t.small.copyWith(color: t.textPrimary)),
           ),
         ),
-        ...trailing,
-      ],
-    );
+      );
+  return backupStrip(
+    t,
+    preview: false,
+    badge: false,
+    mark: glyph.LumitIcon(LumitIcons.missing, size: 12, colour: t.warning),
+    words: proEndedWords,
+    tone: BackupTone.told,
+    lines: 3,
+    trailing: [
+      action('pro-ended-renew', l10n.proRenew,
+          () => unawaited(showProWindow(context, focus: focus))),
+      if (files != null) action('pro-ended-files', l10n.backupMenuOpen, files),
+      ...trailing,
+    ],
+  );
+}
 
 /// Make [version] the open project again. True when it was.
 ///
@@ -629,14 +647,16 @@ Future<void> noticeMissingFootage(LumitState app, LumitUiState ui) async {
 /// File ▸ Save a version: ask for a name, save the project, and give the
 /// version that save made the name. A named version is kept for good.
 ///
-/// Without Lumit Pro there is nothing to name, so the Project history window
-/// opens in its place, which says what this comes with.
+/// Without Lumit Pro there is nothing to name, so the Lumit Pro window
+/// opens in its place, on what this comes with.
 ///
 /// [picker] is the seam `saveProjectFrb` takes, for a test.
 Future<void> saveVersionFrb(
     BuildContext context, LumitState app, LumitUiState ui,
     {Future<String?> Function()? picker}) async {
-  if (!ui.account.pro) return showProjectHistory(context);
+  if (!ui.account.pro) {
+    return showProWindow(context, focus: ProFeature.backup);
+  }
   final name = await askProfileName(context,
       title: l10n.backupSaveVersionTitle,
       confirm: l10n.save);
@@ -672,6 +692,9 @@ Future<bool> saveNamedVersion(LumitState app, LumitUiState ui, String name,
 Future<void> showProjectHistory(BuildContext context, {BackupProject? of}) {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
+  if (proGated(ui, ProFeature.backup)) {
+    return showProWindow(context, focus: ProFeature.backup);
+  }
   return showLumitModal<void>(
     context: context,
     id: 'project-history',
@@ -1329,25 +1352,6 @@ class _HistoryState extends State<_History> {
       onClose: widget.close,
       keyPrefix: 'history',
     );
-    // Without Pro, and with no history from when there was: what this is,
-    // and the way to it. Not before the server has answered, since an
-    // account whose Pro has ended still has its history.
-    final answered = _versions != null ||
-        _error != null ||
-        _id == null ||
-        !_account.signedIn;
-    if (versions.isEmpty && !_account.pro && answered) {
-      return DialogFrame(
-        width: proWindowWidth,
-        children: [
-          title,
-          ProOffer(
-            headline: l10n.backupProHeadline,
-            preview: _account.config?.preview ?? false,
-          ),
-        ],
-      );
-    }
     final chosen = versions.where((v) => v.n == _chosen).firstOrNull;
     final line = _line;
     return Focus(
@@ -1419,10 +1423,14 @@ class _HistoryState extends State<_History> {
     );
   }
 
-  bool get _ended => !_account.pro && (_versions?.isNotEmpty ?? false);
+  bool get _ended => !_account.pro;
 
   Widget _strip(LumitTheme t) {
-    if (_ended && !_busy && _said == null) return backupEndedStrip(context, t);
+    if (_ended && !_busy && _said == null) {
+      return proEndedStrip(context, t,
+          focus: ProFeature.backup,
+          files: () => unawaited(showBackups(context)));
+    }
     final mine = _account.pro && _open && _path != null;
     var (words, tone) =
         mine ? backupStatusWords(_backup) : ('', BackupTone.quiet);
@@ -1782,7 +1790,7 @@ class _HistoryState extends State<_History> {
               padding: const EdgeInsetsDirectional.only(start: _railAt * 2, top: 1),
               alignment: AlignmentDirectional.centerStart,
               decoration: BoxDecoration(
-                color: t.surface1,
+                color: t.m.overlay,
                 border: Border(
                   bottom: BorderSide(
                       color: t.hairline.withValues(alpha: at > 0 ? null : 0)),
@@ -1839,8 +1847,8 @@ class _HistoryState extends State<_History> {
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
                                   colors: [
-                                    t.surface1.withValues(alpha: 0),
-                                    t.surface1,
+                                    t.m.overlay.withValues(alpha: 0),
+                                    t.m.overlay,
                                   ],
                                 ),
                               ),
@@ -2090,15 +2098,10 @@ class _FoldRowState extends State<_FoldRow> {
         child: Container(
           height: _quietRowHeight,
           color: widget.chosen
-              ? t.selectionFill
+              ? t.m.fill
               : _hover
-                  ? t.surface2
+                  ? t.m.wash
                   : null,
-          foregroundDecoration: widget.chosen
-              ? BoxDecoration(
-                  border: Border(left: BorderSide(color: t.accent, width: 2)),
-                )
-              : null,
           child: Row(
             children: [
               _Rail(
@@ -2234,17 +2237,10 @@ class _VersionRowState extends State<_VersionRow> {
         child: Container(
           height: height,
           color: widget.chosen
-              ? t.selectionFill
+              ? t.m.fill
               : _hover
-                  ? t.surface2
+                  ? t.m.wash
                   : null,
-          // The chosen row wears the edge the page in force wears in
-          // Settings. Painted over the row, so nothing in it moves.
-          foregroundDecoration: widget.chosen
-              ? BoxDecoration(
-                  border: Border(left: BorderSide(color: t.accent, width: 2)),
-                )
-              : null,
           child: Row(
             children: [
               _Rail(

@@ -21,12 +21,8 @@
 //! arb, the way an import report's reasons are.
 
 use flutter_rust_bridge::frb;
-use lumit_core::anim::{Animation, Property};
-use lumit_core::fx::{params::Value, registry::PressFrame};
-use lumit_core::model::{
-    Composition, EffectNamespace, EffectValue, Fingerprint, LayerKind, ProjectItem,
-};
-use lumit_core::time::Rational;
+use lumit_core::fx::{registry::PressFrame, settle};
+use lumit_core::model::{Composition, EffectNamespace, Fingerprint, LayerKind, ProjectItem};
 use lumit_core::track::LinkState;
 use uuid::Uuid;
 
@@ -673,47 +669,9 @@ pub(crate) fn press_plugin_now(
             .iter_mut()
             .find(|e| e.id == effect)
             .ok_or(BridgeError::InvalidEffect)?;
-        keep(fx, pressed, at);
+        settle::keep(fx, pressed, at);
         Ok(())
     })
-}
-
-/// Let each plugin in an edited list answer the edit, and keep what it wrote
-/// on the list.
-///
-/// A plugin answers an edit by setting, hiding and greying its other
-/// controls. Only a new instance, or one whose values moved, is news to it.
-/// Called before the commit and with no lock held, since the plugin is asked
-/// in its own process and a render in flight is waited for.
-pub(crate) fn settle(
-    before: &[lumit_core::model::EffectInstance],
-    after: &mut [lumit_core::model::EffectInstance],
-) {
-    for fx in after {
-        let was = before.iter().find(|held| held.id == fx.id);
-        if was.is_some_and(|was| was.params == fx.params) {
-            continue;
-        }
-        let answer = lumit_core::fx::builtins::def(fx.effect.match_name.as_str())
-            .and_then(|def| def.settle(was, fx));
-        if let Some(answer) = answer {
-            keep(fx, answer, Rational::ZERO);
-        }
-    }
-}
-
-/// Put what a plugin wrote onto the document's copy of its instance.
-pub(crate) fn keep(
-    fx: &mut lumit_core::model::EffectInstance,
-    pressed: lumit_core::fx::registry::Pressed,
-    at: Rational,
-) {
-    for (row, value) in pressed.rows {
-        if let Some(param) = fx.params.iter_mut().find(|p| p.id == row) {
-            write_row(&mut param.value, value, at);
-        }
-    }
-    fx.set_plugin_state(pressed.memory.as_deref().unwrap_or(&[]));
 }
 
 /// The picture the plugin's window is shown: the comp at `frame` with the
@@ -742,7 +700,7 @@ fn press_frame(
     let mut doc = lumit_core::model::Document::clone(&state.store.snapshot());
     drop(state);
     let staged = doc.items.iter_mut().find_map(|item| match item {
-        ProjectItem::Composition(c) if c.id == layer.comp_id => Some(c),
+        ProjectItem::Composition(c) if c.id == layer.comp_id => Some(std::sync::Arc::make_mut(c)),
         _ => None,
     });
     if let Some(item) = staged.and_then(|c| c.layers.iter_mut().find(|l| l.id == layer.layer_id)) {
@@ -758,42 +716,6 @@ fn press_frame(
         .unwrap_or_else(black)
 }
 
-/// Put a value the plugin wrote onto the document's row at `at`, keeping the
-/// row's animation: a static row takes the value, a keyed row gets a key
-/// there, and a row an expression drives stays the expression's.
-pub(crate) fn write_row(value: &mut EffectValue, written: Value, at: Rational) {
-    fn set(property: &mut Property, v: f64, at: Rational) {
-        if let Animation::Static(held) = &mut property.animation {
-            *held = v;
-            return;
-        }
-        if matches!(property.animation, Animation::Expression(_)) {
-            return;
-        }
-        property.insert_key_preserving_shape(at);
-        if let Animation::Keyframed(keys) = &mut property.animation {
-            let there = keys
-                .iter_mut()
-                .find(|key| (key.time.to_f64() - at.to_f64()).abs() < 1e-9);
-            if let Some(key) = there {
-                key.value = v;
-            }
-        }
-    }
-    match (value, written) {
-        (EffectValue::Float(property), Value::Float(v)) => set(property, f64::from(v), at),
-        (EffectValue::Float(property), Value::Int(v)) => set(property, f64::from(v), at),
-        (EffectValue::Bool(held), Value::Bool(v)) => *held = v,
-        (EffectValue::Choice(held), Value::Choice(v)) => *held = v,
-        (EffectValue::Colour(channels), Value::Colour(colour)) => {
-            for (property, v) in channels.iter_mut().zip(colour) {
-                set(property, f64::from(v), at);
-            }
-        }
-        _ => {}
-    }
-}
-
 // ---------------------------------------------------------------------------
 // The gestures a solve offers
 // ---------------------------------------------------------------------------
@@ -807,7 +729,7 @@ pub(crate) fn write_row(value: &mut EffectValue, written: Value, at: Rational) {
 /// it — and they start at the pose captured here, which is that lane's nought.
 #[frb(sync)]
 pub fn add_solved_camera(tracked: LayerReference) -> Result<LayerReference, BridgeError> {
-    let layer = solved_camera_layer(&tracked.composition()?, tracked.layer_id);
+    let layer = solved_camera_layer(&*tracked.composition()?, tracked.layer_id);
     let id = layer.id;
     tracked.commit(lumit_core::ops::Op::AddLayer {
         comp: tracked.comp_id,

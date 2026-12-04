@@ -121,8 +121,8 @@ class _GutterScrollbarState extends State<GutterScrollbar>
                     // `surface_4`, the mockup's own thumb value: a raised
                     // block, not a rule. `hairline_strong` is for lines.
                     color:
-                        scrollThumbColour(t, _glow.light, held: _glow.held),
-                    borderRadius: BorderRadius.circular(3),
+                        scrollThumbColour(context, t, _glow.light, held: _glow.held),
+                    borderRadius: BorderRadius.circular(ShapeTokens.stadium),
                   ),
                 ),
               ),
@@ -187,6 +187,9 @@ const Widget rowSeam = SizedBox(width: groupDividerWidth);
 /// The header's seam: the hairline that names the grouping, and the handle
 /// that resizes the group to its left (docs/07 §4.2). Everything else keeps
 /// its width, so a drag here widens or narrows the whole outline.
+TextStyle columnHeadingStyle(LumitTheme t) =>
+    t.kicker.copyWith(fontWeight: FontWeight.w400);
+
 class _GroupSeam extends StatefulWidget {
   /// Null for a group whose width is fixed: the rule still draws, but the seam
   /// is not a handle and does not offer a resize cursor.
@@ -226,15 +229,24 @@ class _GroupSeamState extends State<_GroupSeam> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final rule = SizedBox(
-      width: groupDividerWidth,
-      child: Center(
-        child: Container(width: 1, height: 14, color: t.hairlineStrong),
+    final resize = widget.onResize;
+    if (resize == null) return const SizedBox(width: groupDividerWidth);
+    final staged = _staged;
+    final rule = HoverMark(
+      cursor: SystemMouseCursors.resizeColumn,
+      builder: (context, lit) => SizedBox(
+        width: groupDividerWidth,
+        height: t.density.timelineHeaderRow,
+        child: Center(
+          child: Container(
+            width: 1,
+            height: 14,
+            color: t.m.lineStrong.withValues(
+                alpha: t.m.lineStrong.a * (staged == null ? lit : 1)),
+          ),
+        ),
       ),
     );
-    final resize = widget.onResize;
-    if (resize == null) return rule;
-    final staged = _staged;
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
@@ -282,7 +294,7 @@ class _GroupSeamState extends State<_GroupSeam> {
                   child: Container(
                     key: const ValueKey('tl-seam-preview'),
                     width: 1,
-                    color: t.accent,
+                    color: t.m.drop,
                   ),
                 ),
               ),
@@ -350,11 +362,8 @@ class ColumnHeader extends StatelessWidget {
       height: t.density.timelineHeaderRow,
       // The panel's own ground with a rule under it, like the timecode row
       // above — the mockup draws no raised strip here.
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border(bottom: BorderSide(color: t.hairline)),
-      ),
-      padding: const EdgeInsets.only(left: 10, right: 8),
+      color: t.m.panel,
+      padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
       child: Row(
         children: [
           for (var i = 0; i < order.length; i++) ...[
@@ -409,7 +418,7 @@ class ColumnHeader extends StatelessWidget {
         ),
         childWhenDragging: Opacity(opacity: 0.4, child: content),
         child: Container(
-          color: candidate.isEmpty ? null : t.accent.withValues(alpha: 0.18),
+          color: candidate.isEmpty ? null : t.m.drop.withValues(alpha: 0.18),
           child: content,
         ),
       ),
@@ -435,7 +444,7 @@ class ColumnHeader extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.only(left: inset),
                 child: Text(t.kickerCase(text),
-                    style: t.kicker,
+                    style: columnHeadingStyle(t),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
               ),
@@ -483,7 +492,7 @@ class ColumnHeader extends StatelessWidget {
             ),
             Expanded(
               child: Text(t.kickerCase(l10n.columnLayer),
-                  style: t.kicker,
+                  style: columnHeadingStyle(t),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis),
             ),
@@ -615,40 +624,56 @@ class KeyReadoutRow extends StatelessWidget {
         border: Border(top: BorderSide(color: t.hairline)),
       ),
       padding: const EdgeInsets.only(left: 10, right: 8),
-      child: Row(
-        children: [
-          Text(t.kickerCase(l10n.graphKeyKicker), style: t.kicker),
-          const SizedBox(width: 8),
-          Text(l10n.graphKeyFrame(frame),
-              style: t.mono.copyWith(fontSize: 10, color: t.textPrimary)),
-          const SizedBox(width: 8),
-          Text(keysNumberText(value),
-              style: t.mono.copyWith(fontSize: 10, color: t.textPrimary)),
-          if (graphChannelUnit(channel) case final String unit) ...[
-            const SizedBox(width: 3),
-            Text(unit, style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
-          ],
-          const Spacer(),
-          Text(t.kickerCase(l10n.graphEaseIn), style: t.kicker),
-          const SizedBox(width: 6),
-          _well(
-              'tl-graph-key-in',
-              (sideInfluence(key.interpIn) * 100).roundToDouble(),
-              (v) => _setInfluence(channel, index, false, v.toDouble())),
-          const SizedBox(width: 3),
-          Text(l10n.unitSymbolPercent,
-              style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
-          const SizedBox(width: 8),
-          Text(t.kickerCase(l10n.graphEaseOut), style: t.kicker),
-          const SizedBox(width: 6),
-          _well(
-              'tl-graph-key-out',
-              (sideInfluence(key.interpOut) * 100).roundToDouble(),
-              (v) => _setInfluence(channel, index, true, v.toDouble())),
-          const SizedBox(width: 3),
-          Text(l10n.unitSymbolPercent,
-              style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: box.maxWidth),
+            child: IntrinsicWidth(
+              child: Row(
+                children: [
+                  Text(t.kickerCase(l10n.graphKeyKicker), style: t.kicker),
+                  const SizedBox(width: 8),
+                  Text(l10n.graphKeyFrame(frame),
+                      style:
+                          t.mono.copyWith(fontSize: 10, color: t.textPrimary)),
+                  const SizedBox(width: 8),
+                  Text(keysNumberText(value),
+                      style:
+                          t.mono.copyWith(fontSize: 10, color: t.textPrimary)),
+                  if (graphChannelUnit(channel) case final String unit) ...[
+                    const SizedBox(width: 3),
+                    Text(unit,
+                        style:
+                            t.mono.copyWith(fontSize: 9, color: t.textMuted)),
+                  ],
+                  const Spacer(),
+                  Text(t.kickerCase(l10n.graphEaseIn), style: t.kicker),
+                  const SizedBox(width: 6),
+                  _well(
+                      'tl-graph-key-in',
+                      (sideInfluence(key.interpIn) * 100).roundToDouble(),
+                      (v) => _setInfluence(
+                          channel, index, false, v.toDouble())),
+                  const SizedBox(width: 3),
+                  Text(l10n.unitSymbolPercent,
+                      style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
+                  const SizedBox(width: 8),
+                  Text(t.kickerCase(l10n.graphEaseOut), style: t.kicker),
+                  const SizedBox(width: 6),
+                  _well(
+                      'tl-graph-key-out',
+                      (sideInfluence(key.interpOut) * 100).roundToDouble(),
+                      (v) =>
+                          _setInfluence(channel, index, true, v.toDouble())),
+                  const SizedBox(width: 3),
+                  Text(l10n.unitSymbolPercent,
+                      style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -854,21 +879,14 @@ class _LayerBlockState extends State<LayerBlock> {
     if (dropped == null) return block;
     return DragTarget<EffectDragData>(
       onAcceptWithDetails: (details) => dropped(details.data),
-      builder: (context, candidate, _) {
-        final t = ThemeScope.of(context).theme;
-        // Always there, lit or not: a box that came and went with the drag
-        // would rebuild the row under the pointer from nothing.
-        return DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: candidate.isEmpty
-              ? const BoxDecoration()
-              : BoxDecoration(
-                  border: Border.all(color: t.accent),
-                  color: t.accent.withValues(alpha: 0.06),
-                ),
-          child: block,
-        );
-      },
+      // Always there, lit or not: a box that came and went with the drag
+      // would rebuild the row under the pointer from nothing.
+      builder: (context, candidate, _) => DropZone(
+        lit: candidate.isNotEmpty,
+        weight: 1,
+        wash: 0.06,
+        child: block,
+      ),
     );
   }
 }
@@ -929,6 +947,8 @@ class Outline extends StatelessWidget {
   /// there are no lanes beside it for the card to run on into.
   final bool liftWhole;
 
+  final List<Object?>? memo;
+
   const Outline({
     super.key,
     required this.comp,
@@ -956,6 +976,7 @@ class Outline extends StatelessWidget {
     required this.vScroll,
     required this.viewport,
     this.liftWhole = false,
+    this.memo,
   });
 
   @override
@@ -982,6 +1003,7 @@ class Outline extends StatelessWidget {
       heights: blockHeights,
       viewport: viewport,
       raised: layerDrag.raised,
+      memo: memo,
       builder: (context, i) => LayerDragSlide(
         drag: layerDrag,
         heights: blockHeights,

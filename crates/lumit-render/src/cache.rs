@@ -413,7 +413,7 @@ impl NestedKeyer for NestedKeys<'_> {
         nested: &Composition,
         lt: f64,
     ) -> Option<u128> {
-        if self.quality.draft {
+        if self.quality.draft || crate::nearest::active() {
             return None;
         }
         // Named the way this thread shows models, as the frame around it is.
@@ -613,7 +613,8 @@ mod tests {
             motion_blur: Default::default(),
             extra: serde_json::Map::new(),
         };
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         (std::sync::Arc::new(doc), comp, item)
     }
 

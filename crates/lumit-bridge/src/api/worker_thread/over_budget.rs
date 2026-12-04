@@ -68,6 +68,9 @@ pub(super) fn tell(
         }
         return;
     };
+    if state.sharpen.is_some() && smaller(state, before).is_some() {
+        return;
+    }
     let Some(undoable) = state.refusals.refused(revision, comp, can_undo) else {
         return;
     };
@@ -78,6 +81,19 @@ pub(super) fn tell(
             undoable,
         },
     ));
+}
+
+#[frb(ignore)]
+pub(super) fn smaller(state: &WorkerState, before: (u64, u64)) -> Option<u32> {
+    let skipped = state.renderer.refuses_frames_over_budget()
+        && state.renderer.frames_over_budget() != before.0;
+    let over = skipped.then(|| state.renderer.over_budget()).flatten()?;
+    let ledger = state.renderer.ledger();
+    let tier = lumit_budget::Tier::Vram;
+    let floor = ledger.outside(tier).saturating_add(ledger.others(tier));
+    let fits = |room: u64| (2..=8u32).find(|by| over.wanted / u64::from(by * by) <= room);
+    let most = over.budget / 4 * 3;
+    fits(most.min(over.budget.saturating_sub(floor))).or(fits(most).map(|_| 8))
 }
 
 #[cfg(test)]

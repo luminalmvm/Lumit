@@ -1,0 +1,236 @@
+use super::Realiser;
+use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
+use crate::fxops::LayerInput;
+
+pub(super) const CLEARED: u128 = 0;
+
+fn done(h: blake3::Hasher) -> u128 {
+    let mut k = [0u8; 16];
+    k.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    u128::from_le_bytes(k)
+}
+
+fn floats(h: &mut blake3::Hasher, values: &[f32]) {
+    for v in values {
+        h.update(&v.to_le_bytes());
+    }
+}
+
+fn named_inputs(list: &[LayerInputDraw]) -> Option<Vec<LayerInput>> {
+    list.iter()
+        .map(|d| match d {
+            LayerInputDraw::Absent => Some(LayerInput::Absent),
+            LayerInputDraw::ThisLayer => Some(LayerInput::ThisLayer),
+            LayerInputDraw::EffectOutput(id) => Some(LayerInput::EffectOutput(*id)),
+            LayerInputDraw::EffectKey(id) => Some(LayerInput::EffectKey(*id)),
+            _ => None,
+        })
+        .collect()
+}
+
+impl Realiser<'_> {
+    pub(super) fn keeps_composites(&self) -> bool {
+        !cfg!(target_arch = "wasm32")
+            && self.colour_inputs.is_none()
+            && !crate::build::outlines_only()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn segment_key(
+        &self,
+        seed: Option<u128>,
+        camera: Option<lumit_core::model::CameraPose>,
+        (width, height): (u32, u32),
+        background: [f64; 4],
+        layers: &[CompLayerDraw],
+    ) -> Option<u128> {
+        let seed = seed?;
+        let mut h = blake3::Hasher::new();
+        h.update(b"below/1/");
+        h.update(&seed.to_le_bytes());
+        h.update(format!("{camera:?}").as_bytes());
+        h.update(&width.to_le_bytes());
+        h.update(&height.to_le_bytes());
+        for v in background {
+            h.update(&v.to_le_bytes());
+        }
+        h.update(&self.render_scale.to_le_bytes());
+        h.update(&self.samples.to_le_bytes());
+        h.update(format!("{:?}", self.ctx.working()).as_bytes());
+        for l in layers {
+            self.feed_draw(&mut h, l)?;
+        }
+        Some(done(h))
+    }
+
+    pub(super) fn adjusted_key(&self, below: Option<u128>, l: &CompLayerDraw) -> Option<u128> {
+        let below = below?;
+        if l.matte.is_some() || !self.plain_carriage(l) {
+            return None;
+        }
+        let mut h = blake3::Hasher::new();
+        h.update(b"adjusted/1/");
+        h.update(&self.stack_key(l, below)?.to_le_bytes());
+        self.feed_placement(&mut h, l);
+        if let Some((rgba, w, hh)) = &l.mask_cov {
+            h.update(&w.to_le_bytes());
+            h.update(&hh.to_le_bytes());
+            h.update(rgba);
+        }
+        Some(done(h))
+    }
+
+    pub(super) fn adjust_input(below: Option<u128>, l: &CompLayerDraw) -> Option<u128> {
+        (l.accumulation_below.is_none() && l.temporal_below.is_none() && l.flow_below.is_empty())
+            .then_some(below)
+            .flatten()
+    }
+
+    fn plain_carriage(&self, l: &CompLayerDraw) -> bool {
+        l.neighbours.is_empty()
+            && l.flow_fields.is_empty()
+            && l.graph_fx.is_empty()
+            && l.temporal_below.is_none()
+            && l.accumulation_below.is_none()
+            && l.flow_below.is_empty()
+            && l.in_scene.is_none()
+            && l.roto_mattes.iter().all(Option::is_none)
+            && l.planes.iter().all(Option::is_none)
+            && l.flare_lens_files.iter().all(Option::is_none)
+    }
+
+    fn feed_placement(&self, h: &mut blake3::Hasher, l: &CompLayerDraw) {
+        floats(
+            h,
+            &[
+                l.natural_size.0,
+                l.natural_size.1,
+                l.position.0,
+                l.position.1,
+                l.anchor.0,
+                l.anchor.1,
+                l.scale.0,
+                l.scale.1,
+                l.rotation_deg,
+                l.opacity,
+                l.z,
+                l.rotation_x_deg,
+                l.rotation_y_deg,
+                l.fx_ref_width.unwrap_or(-1.0),
+            ],
+        );
+        h.update(&[
+            u8::from(l.three_d),
+            u8::from(l.ends_run),
+            u8::from(l.display_blend),
+        ]);
+        h.update(format!("{:?}|{:?}", l.blend, l.pre).as_bytes());
+    }
+
+    fn feed_draw(&self, h: &mut blake3::Hasher, l: &CompLayerDraw) -> Option<()> {
+        match &l.source {
+            DrawSource::Pixels {
+                tex_w,
+                tex_h,
+                format,
+                colour_space: None,
+                ..
+            } => {
+                h.update(b"px");
+                h.update(&tex_w.to_le_bytes());
+                h.update(&tex_h.to_le_bytes());
+                h.update(format!("{format:?}").as_bytes());
+            }
+            DrawSource::Nested {
+                width,
+                height,
+                background,
+                camera,
+                paint,
+                flow: None,
+                scale,
+                ..
+            } if paint.is_empty() => {
+                h.update(b"nest");
+                h.update(&width.to_le_bytes());
+                h.update(&height.to_le_bytes());
+                h.update(&scale.to_le_bytes());
+                for v in background {
+                    h.update(&v.to_le_bytes());
+                }
+                h.update(format!("{camera:?}").as_bytes());
+            }
+            _ => return None,
+        }
+        if l.matte.is_some() || l.mask_cov.is_some() || !self.plain_carriage(l) {
+            return None;
+        }
+        let input = l.fx_input_key?;
+        h.update(&self.stack_key(l, input)?.to_le_bytes());
+        self.feed_placement(h, l);
+        for s in &l.mb {
+            h.update(format!("{s:?}").as_bytes());
+        }
+        for light in &l.lights {
+            h.update(format!("{light:?}").as_bytes());
+        }
+        h.update(format!("{:?}", l.material).as_bytes());
+        Some(())
+    }
+
+    fn stack_key(&self, l: &CompLayerDraw, input: u128) -> Option<u128> {
+        if l.fx.is_empty() {
+            return Some(input);
+        }
+        let inputs = named_inputs(&l.dof_inputs)?;
+        let mattes = named_inputs(&l.mattes)?;
+        let tables = self.load_tables(&l.colour_tables);
+        crate::fxops::op_keys(
+            input,
+            0,
+            0,
+            self.fx.flare_substitutions(),
+            &l.fx,
+            false,
+            &tables,
+            &inputs,
+            &[],
+            &mattes,
+            &l.mask_paths,
+            &l.points_schedules,
+            &crate::fxops::Side::NONE,
+        )
+        .last()
+        .copied()
+        .flatten()
+    }
+
+    pub(super) fn kept_segment(
+        &self,
+        key: Option<u128>,
+        make: impl FnOnce() -> wgpu::Texture,
+    ) -> wgpu::Texture {
+        let Some(key) = key else {
+            return make();
+        };
+        let measured = self
+            .profiler
+            .is_some_and(crate::profile::FrameProfiler::timing);
+        if let Some(held) = (!measured)
+            .then(|| self.fx_cache.borrow_mut().kept(key))
+            .flatten()
+        {
+            return held;
+        }
+        let substitutions = self.fx.flare_substitutions();
+        let made = make();
+        if !crate::cancel::requested()
+            && self.fx.flare_substitutions() == substitutions
+            && self.fx_cache.borrow_mut().keep_picture(key, made.clone())
+        {
+            self.ctx
+                .hand_off_vram(u64::from(made.width()) * u64::from(made.height()) * 8);
+        }
+        made
+    }
+}

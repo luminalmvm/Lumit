@@ -126,6 +126,7 @@ pub enum AuxData<'a> {
         neighbours: &'a [(i32, Tex)],
     },
     FlowFields(&'a [(i32, Tex)], &'a [(i32, Tex)]),
+    Fetch(&'a dyn Fn(i32) -> Option<Tex>),
 }
 
 impl<'a> AuxSlot<'a> {
@@ -403,6 +404,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Warp,
     &RoughenEdges,
     &Median,
+    &crate::gpufx_minimax::MinimaxFx,
     &Mosaic,
     &FindEdges,
     &MoodLighting,
@@ -2799,7 +2801,7 @@ impl GpuEffect for DofPro {
                     0
                 },
             },
-            &move || {
+            &(std::sync::Arc::new(move || {
                 let b = lens_blur::bake(&optics, text.as_deref())?;
                 Some(lumit_gpu::fx::lens_blur::LensBlurBakeData {
                     kernels: b.kernels,
@@ -2812,7 +2814,7 @@ impl GpuEffect for DofPro {
                     azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
                     kernel_res: lens_blur::KERNEL_RES as u32,
                 })
-            },
+            }) as lumit_gpu::fx::lens_blur::LensBlurBake),
             &move || {
                 let r = lens_blur::ray_lens(&optics, ray_text.as_deref())?;
                 Some(lumit_gpu::fx::lens_blur::RayLensData {
@@ -2974,12 +2976,12 @@ impl GpuEffect for StyleDropShadow {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let d = lumit_core::fx::styles::defs::DropShadowStyle::read(p).packed();
-        fx.drop_shadow(
+        fx.style_shadow(
             ctx,
             tex,
+            aux.matte(),
             w,
             h,
-            aux.matte(),
             &lumit_gpu::fx::blur::DropShadowOp {
                 colour: d.colour,
                 opacity: d.opacity,
@@ -3022,12 +3024,12 @@ macro_rules! drop_shadow_core_style {
                 aux: AuxSlot<'_>,
             ) -> Tex {
                 let d = lumit_core::fx::styles::defs::$ty::read(p).packed();
-                fx.drop_shadow(
+                fx.style_shadow(
                     ctx,
                     tex,
+                    aux.matte(),
                     w,
                     h,
-                    aux.matte(),
                     &lumit_gpu::fx::blur::DropShadowOp {
                         colour: d.colour,
                         opacity: d.opacity,
@@ -3826,11 +3828,10 @@ impl GpuEffect for Echo {
         // the old arm called it: an offset with no frame simply contributes
         // nothing, so a layer at its first frame trails off rather than
         // flickering between an echoed and an un-echoed picture.
-        let by_offset: Vec<(i32, &Tex)> = aux.neighbours().iter().map(|(o, t)| (*o, t)).collect();
-        fx.echo(
+        fx.echo_fetching(
             ctx,
             tex,
-            &by_offset,
+            &|offset| aux.neighbour(offset),
             w,
             h,
             aux.matte(),
@@ -4781,7 +4782,7 @@ fn draw_points_tailed(
                 // The stream's `id` is the generator's own index, and it fits a
                 // word: a lattice and a candidate set are both bounded by the
                 // cap.
-                id: u32::try_from(s.id.get(i).copied().unwrap_or(0)).unwrap_or(u32::MAX),
+                id: s.id.get(i).map_or(0, |id| (id ^ (id >> 32)) as u32),
                 tail: tails.get(i).copied().unwrap_or(position),
                 // A capsule keeps its round ends, so only a dot is stretched.
                 stretch: if tails.get(i).is_some_and(|t| *t != position) {
@@ -4789,6 +4790,8 @@ fn draw_points_tailed(
                 } else {
                     s.stretch_of(i)
                 },
+                age: s.age.get(i).copied().unwrap_or(0.0),
+                life: s.life.get(i).copied().unwrap_or(0.0),
             }
         })
         .collect()
@@ -5370,6 +5373,7 @@ impl GpuEffect for CloneToPoints {
                         anchor: fit.anchor,
                         uv: fit.uv,
                         corner: fit.corner,
+                        ..Default::default()
                     },
                 ));
             }
@@ -5857,6 +5861,8 @@ fn stamp_box(
         id: 0,
         tail: centre,
         stretch: [1.0; 2],
+        age: 0.0,
+        life: 0.0,
     }];
     fx.points_draw_runs(
         ctx,
@@ -7267,6 +7273,7 @@ mod tests {
                 anchor: fit.anchor,
                 uv: fit.uv,
                 corner: fit.corner,
+                ..Default::default()
             },
         )];
         let out = fx.points_draw_runs(&ctx, &tex, w, h, &runs);

@@ -178,10 +178,6 @@ class LayerArea extends StatelessWidget {
 
   final void Function(BridgeLayerEntry entry, double height)? onGraphHeight;
 
-  final void Function(
-          BridgeLayerEntry entry, BridgeClip clip, List<BridgeKeyframe> keys)?
-      onClipPreview;
-
   /// The lane's horizontal scroll, so an open view's axis labels can sit at
   /// the window's edge rather than at the start of time.
   final ScrollController? hScroll;
@@ -325,6 +321,10 @@ class LayerArea extends StatelessWidget {
 
   final SelectionMove Function() selectionMove;
 
+  final List<Object?>? memo;
+
+  final HeldSnapTargets? snapInto;
+
   const LayerArea({
     super.key,
     required this.comp,
@@ -338,7 +338,6 @@ class LayerArea extends StatelessWidget {
     this.onGraphHeight,
     this.sequenceBlanks = const [],
     this.hScroll,
-    this.onClipPreview,
     required this.summaries,
     required this.waveformStyle,
     required this.fps,
@@ -377,6 +376,8 @@ class LayerArea extends StatelessWidget {
     required this.wheelClaimed,
     required this.onPan,
     required this.selectionMove,
+    this.memo,
+    this.snapInto,
   });
 
   /// Every keyframe the box caught, walking the same rows the lanes draw —
@@ -489,20 +490,20 @@ class LayerArea extends StatelessWidget {
   /// rows and layers, and a lane knows only its own — the same reason the
   /// block stretch commits here.
   void _moveHeldKeys(KeyStretch moved) {
-    if (commitKeyGesture(
-      places: _selectedKeyPlaces(),
-      moved: moved,
-      whole: magnet &&
-          !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
-      fpsNum: fpsNum,
-      fpsDen: fpsDen,
-      project: project,
-      comp: comp,
-    )) {
-      onChanged();
-    }
+    if (_writeHeldKeys(moved)) onChanged();
   }
+
+  bool _writeHeldKeys(KeyStretch moved) => commitKeyGesture(
+        places: _selectedKeyPlaces(),
+        moved: moved,
+        whole: magnet &&
+            !snapSuspended(
+                controlPressed: HardwareKeyboard.instance.isControlPressed),
+        fpsNum: fpsNum,
+        fpsDen: fpsDen,
+        project: project,
+        comp: comp,
+      );
 
   /// Every **selected** key, with where it sits: the one walk the block box,
   /// its badge, the stretch commit, Reverse and Stagger all read.
@@ -589,7 +590,10 @@ class LayerArea extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     // Gathered once for the whole area, not once per lane (docs/07 §4.5).
-    final snap = _snapTargets();
+    final snap = switch (snapInto) {
+      final into? => into..held = _snapTargets(),
+      null => _snapTargets(),
+    };
     // Where a razor cut lands, as a frame — the *one* answer the blade's line
     // and the cut itself both read, so the mark cannot stand anywhere but
     // where the edge bites. The cut was always quantised (`frameAt` rounds);
@@ -730,18 +734,11 @@ class LayerArea extends StatelessWidget {
                               // The lower reach of the one band the ruler
                               // starts (§12A.1) — behind the bars, the keys
                               // and the marquee, because it is the ground they
-                              // stand on. Desk paints nothing in, and
-                              // Lantern's lanes stand on a surface2 band.
-                              inside: switch (t.shape) {
-                                ThemeShape.studio => Color.alphaBlend(
-                                    t.animated.withValues(
-                                        alpha: workAreaLaneFillAlpha),
-                                    t.surface1),
-                                ThemeShape.desk => t.surface1,
-                                ThemeShape.lantern => t.surface2,
-                              },
-                              outside: t.timelineOutOfRange,
-                              edge: workAreaEdgeColour(t),
+                              // stand on. Lantern's lanes stand on a surface2
+                              // band.
+                              inside: t.m.timeline.ground,
+                              outside: t.m.timeline.outside,
+                              edge: t.m.line,
                             ),
                             // Behind the bars: dragging empty lane space boxes up
                             // keyframes (docs/07 §4.3); bars and key handles above
@@ -784,6 +781,8 @@ class LayerArea extends StatelessWidget {
                                   stretch: stretch,
                                   magnet: magnet,
                                   onMove: _moveHeldKeys,
+                                  onStage: _writeHeldKeys,
+                                  project: project,
                                   staggerUnits: _staggerUnits,
                                 ),
                               ),
@@ -802,6 +801,7 @@ class LayerArea extends StatelessWidget {
                               heights: blockHeights,
                               viewport: box.maxHeight,
                               raised: layerDrag.raised,
+                              memo: memo,
                               builder: (context, i) =>
                                   // The block slides by the same rule and
                                   // the same heights the outline's does, so
@@ -831,11 +831,10 @@ class LayerArea extends StatelessWidget {
                                           null
                                       ? BoxDecoration(
                                           border: Border.all(
-                                            color:
-                                                t.accent.withValues(alpha: 0.5),
+                                            color: t.m.inkAt(0.5),
                                           ),
                                           borderRadius:
-                                              BorderRadius.circular(3),
+                                              BorderRadius.circular(t.tokens.rSm),
                                         )
                                       : null,
                                   child: Column(
@@ -1036,9 +1035,6 @@ class LayerArea extends StatelessWidget {
                                               sequenceClipExtra,
                                           onGraphHeight: (h) => onGraphHeight
                                               ?.call(rows[i].entry, h),
-                                          onPreview: (clip, keys) =>
-                                              onClipPreview?.call(
-                                                  rows[i].entry, clip, keys),
                                           onChanged: onChanged,
                                         ),
                                       // One lane per fold-out row the outline shows,
@@ -1083,9 +1079,9 @@ class LayerArea extends StatelessWidget {
                               preview: workPreview,
                               committed: work,
                               axis: axis,
-                              inside: t.surface1.withValues(alpha: 0),
+                              inside: t.m.inkAt(0),
                               outside:
-                                  t.timelineOutOfRange.withValues(alpha: 0.55),
+                                  t.m.timeline.outside.withValues(alpha: 0.55),
                             ),
                             // The markers' regions, over the bars for the same
                             // reason: a region is there to line a layer up
@@ -1133,14 +1129,14 @@ class LayerArea extends StatelessWidget {
                                     foregroundPainter:
                                         switch (layerDrag.mark.value) {
                                       final y? => DropMarkPainter(
-                                          y: y, colour: t.accent),
+                                          y: y, colour: t.m.drop),
                                       null => null,
                                     },
                                     painter: RowDividerPainter(
                                       step: rows.isEmpty
                                           ? 0
                                           : t.density.laneRow,
-                                      colour: rowSeamColour(t),
+                                      colour: t.m.timeline.seam,
                                       // Only the fraction: rounding is
                                       // invariant under whole-pixel shifts,
                                       // so a whole-pixel scroll changes
@@ -1442,6 +1438,8 @@ class LayerArea extends StatelessWidget {
         onKeyMenu: (index, position) => onKeyMenu('$rowId#$index', position),
         onSelectKey: (index, additive) => _selectKey('$rowId#$index', additive),
         onMoveKeys: _moveHeldKeys,
+        onStageKeys: _writeHeldKeys,
+        project: project,
         staggerUnits: _staggerUnits,
         onChanged: onChanged,
       ),

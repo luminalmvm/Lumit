@@ -11,6 +11,7 @@ import 'audio.dart';
 import 'captions.dart';
 import 'composition.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_groups.dart';
@@ -959,6 +960,7 @@ class BridgeLayerInfo {
   /// its curves from here, and asking per row per frame is exactly the cost
   /// the read model removes. Edits still go through `set_text`.
   final List<BridgeTextAnimator> textAnimators;
+  final BridgeTextSource? textSource;
 
   /// The project item this layer is made of, or None for a kind with its
   /// content in the document (Text, Shape, Null, Camera, Adjustment).
@@ -1054,6 +1056,7 @@ class BridgeLayerInfo {
     required this.flowInputRate,
     required this.trackCorrected,
     required this.textAnimators,
+    this.textSource,
     this.source,
     this.sourceSize,
     this.sourceFrames,
@@ -1107,6 +1110,7 @@ class BridgeLayerInfo {
       flowInputRate.hashCode ^
       trackCorrected.hashCode ^
       textAnimators.hashCode ^
+      textSource.hashCode ^
       source.hashCode ^
       sourceSize.hashCode ^
       sourceFrames.hashCode ^
@@ -1162,6 +1166,7 @@ class BridgeLayerInfo {
           flowInputRate == other.flowInputRate &&
           trackCorrected == other.trackCorrected &&
           textAnimators == other.textAnimators &&
+          textSource == other.textSource &&
           source == other.source &&
           sourceSize == other.sourceSize &&
           sourceFrames == other.sourceFrames &&
@@ -4961,8 +4966,8 @@ class LayerReference {
           that: this, effect: effect, enabled: enabled);
 
   /// Commit a staged effect stack — the mouse-up for a gesture Dart has been
-  /// editing through `BridgeEffectInstance::set_value` and previewing through
-  /// `CompositionReference::render_frame_with_preview`. The whole drag becomes
+  /// editing through `BridgeEffectInstance::set_value` and staging through
+  /// this same call between `ProjectReference::stage_arm` and its disarm. The whole drag becomes
   /// one undo step, which is the entire point of staging (docs/17 ABI v12).
   ///
   /// Only parameter *values* may cross this way: the staged stack must still
@@ -5397,6 +5402,9 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceShareGradeNode(
           that: this, clip: clip, node: node, shots: shots);
 
+  BridgeShownText shownTextAt({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceShownTextAt(that: this, frame: frame);
+
   /// Slide a clip along the row so it starts at `to_frame` (docs/04 §8.2).
   ///
   /// Its length, its trim and its map are untouched — the same frames play,
@@ -5485,6 +5493,9 @@ class LayerReference {
   void startTextKeys({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceStartTextKeys(that: this, frame: frame);
 
+  void startTextNumber({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceStartTextNumber(that: this, frame: frame);
+
   /// This shot's stack with the still at `path` graded on it in place of
   /// its own grade, to preview and never to write: the old grade stays in
   /// the list switched off, and the still's comes right after it. The list
@@ -5498,6 +5509,11 @@ class LayerReference {
   /// The stopwatch off: the words shown at comp frame `frame` are kept.
   void stopTextKeys({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceStopTextKeys(that: this, frame: frame);
+
+  void stopTextNumber() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceStopTextNumber(
+        that: this,
+      );
 
   /// **Stretch** the layer (docs/04 §11.2): play it at `speed_percent` of the
   /// rate it plays at now, and give it the length that implies — 50% is half
@@ -5555,8 +5571,8 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSwitchGradeVersion(
           that: this, clip: clip, version: version);
 
-  /// The words typed or keyed at comp frame `frame`. During a fade, the word
-  /// with more of the weight.
+  /// The words typed, keyed or counted at comp frame `frame`. During a fade,
+  /// the word with more of the weight.
   String textAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceTextAt(that: this, frame: frame);
 

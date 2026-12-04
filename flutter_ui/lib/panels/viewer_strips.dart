@@ -17,11 +17,13 @@ import 'package:provider/provider.dart';
 import '../icons/icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
-import '../shell/dock_widget.dart' show DockPaneHandle, dockTopLine;
+import '../shell/dock_widget.dart'
+    show DockPaneFocus, DockPaneHandle, DockTabMark, dockTopLine;
 import '../shell/project_settings_frb.dart' show showProjectSettingsFrb;
 import '../state/settings.dart';
 import '../state/viewer_view.dart';
 import '../state/workspace.dart' show ViewerLook;
+import '../theme/materials.dart' show CurrentMark;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
@@ -86,9 +88,7 @@ Widget viewerBarMark({
   required String tip,
   String? action,
   Widget? face,
-  // Whether Desk draws it as a round key, as it does the deck's. The ways of
-  // looking stay bare marks, like the pickers among them.
-  bool keyed = true,
+  bool? on,
 }) =>
     LumitTooltip(
       message: tip,
@@ -98,35 +98,19 @@ Widget viewerBarMark({
         frameless: true,
         padding: EdgeInsets.zero,
         onPressed: onPressed,
-        // The button's own hover fill is hidden behind Desk's round key, so
-        // the key lights itself.
         child: HoverMark(
-          builder: (context, lit) {
-            final t = ThemeScope.of(context).theme;
-            final key = keyed && t.shape == ThemeShape.desk;
-            return Container(
-              width: key ? viewerDeskKey : viewerBarIconSize,
-              height: key ? viewerDeskKey : viewerStripHeight - 2 * viewerMarkEdge,
-              decoration: key
-                  ? BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color.lerp(t.surface2, t.surface4, lit),
-                      border: Border.all(
-                          color:
-                              Color.lerp(t.hairlineStrong, t.textMuted, lit)!),
-                    )
-                  : null,
-              child: Center(
-                child: face ??
-                    lumitIcon(icon, size: viewerBarIconSize, color: colour),
-              ),
-            );
-          },
+          builder: (context, lit) => SizedBox(
+            width: viewerBarIconSize,
+            height: viewerStripHeight - 2 * viewerMarkEdge,
+            child: Center(
+              child: face ??
+                  lumitToggle(icon,
+                      on: on, size: viewerBarIconSize, color: colour),
+            ),
+          ),
         ),
       ),
     );
-
-const double viewerDeskKey = 24;
 
 /// The room between two marks' boxes that leaves [glyphGap] between the glyphs
 /// themselves — the number the drawing states.
@@ -137,15 +121,31 @@ const double viewerTransportPillHeight = 26;
 
 /// The strip's own ground: `surface_2` welded to the panel edge under Sharp,
 /// and a tile of its own — rounded, outlined, shadowed — under Round.
+Widget viewerTitle(LumitTheme t, Widget word) =>
+    t.m.currentMark != CurrentMark.underline
+        ? word
+        : SizedBox(
+            height: viewerStripHeightFor(t),
+            child: Stack(
+              children: [
+                Center(widthFactor: 1, child: word),
+                const PositionedDirectional(
+                  start: 0,
+                  end: 0,
+                  bottom: 0,
+                  height: 1.5,
+                  child: DockTabMark(),
+                ),
+              ],
+            ),
+          );
+
 BoxDecoration viewerStripDecoration(LumitTheme t, bool detached) =>
     BoxDecoration(
-      color: t.surface2,
-      // A detached strip is a pill like every other on the room, so its
-      // ends are semicircles, not the float radius's uneven corners.
-      borderRadius:
-          detached ? BorderRadius.circular(t.tokens.actionRadius) : null,
-      border: detached ? Border.all(color: t.hairline) : null,
-      boxShadow: detached ? t.tokens.cardShadow : null,
+      color: t.m.panel,
+      borderRadius: detached ? BorderRadius.circular(t.m.rLg) : null,
+      border: detached ? Border.all(color: t.m.inkAt(0)) : null,
+      boxShadow: detached ? t.m.cardShadow : null,
     );
 
 /// The corners of the Viewer's pane where it stands on the room, for the
@@ -157,12 +157,10 @@ BorderRadius viewerPaneCorners(BuildContext context, LumitTheme t) {
           .watch<LumitUiState?>()
           ?.workspace
           .interface
-          .viewerBarsFor(t.shape) ??
+          .viewerBars ??
       ViewerBars.deck;
-  // A strip's corner is the action radius, which a capsule holds to half its
-  // own height.
   Radius strip(double height) =>
-      Radius.circular(math.min(t.tokens.actionRadius, height / 2));
+      Radius.circular(math.min(t.m.rLg, height / 2));
   final bar = strip(viewerStripHeightFor(t));
   final card = Radius.circular(t.tokens.cardRadius);
   return BorderRadius.vertical(
@@ -243,8 +241,9 @@ class ViewerHeader extends StatelessWidget {
           // (§7.1), and lit because this is the container rather than one of
           // several tabs in it.
           final word = Text(
-              t.kickerCase(viewport ? l10n.panel3dViewport : l10n.panelViewer),
-              style: t.kickerOn,
+              t.paneTitleCase(
+                  viewport ? l10n.panel3dViewport : l10n.panelViewer),
+              style: t.paneTitleOn,
               maxLines: 1,
               overflow: TextOverflow.ellipsis);
           // A tight strip gives up the composition's name first: the tabs say
@@ -253,15 +252,18 @@ class ViewerHeader extends StatelessWidget {
               name != null && constraints.maxWidth >= _headerMinimum;
           final title = Row(mainAxisSize: MainAxisSize.min, children: [
             if (t.tokens.headerDot) ...[
-              Container(
-                width: 6,
-                height: 6,
-                decoration:
-                    BoxDecoration(color: t.accent, shape: BoxShape.circle),
+              DockPaneFocus(
+                builder: (context, focused) => Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                      color: focused ? t.m.accentLine : t.m.lineStrong,
+                      shape: BoxShape.circle),
+                ),
               ),
               const SizedBox(width: 6),
             ],
-            Flexible(child: word),
+            Flexible(child: viewerTitle(t, word)),
             if (named && name!.isNotEmpty) ...[
               const SizedBox(width: viewerBarGap),
               Flexible(
@@ -675,7 +677,8 @@ class _ColourDropdown extends StatelessWidget {
               engaged ? l10n.viewerDisplayTransformPreview(name) : name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: t.small.copyWith(color: engaged ? t.accent : t.textMuted),
+              style: t.small
+                  .copyWith(color: engaged ? t.textPrimary : t.textMuted),
             ),
           ),
         ),
@@ -700,7 +703,7 @@ class _ColourDropdown extends StatelessWidget {
                   engaged ? l10n.viewerDisplayTransformPreview(name) : name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: engaged ? t.accent : null),
+                  style: TextStyle(color: engaged ? t.textPrimary : null),
                 ),
               ),
             ),

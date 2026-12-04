@@ -306,18 +306,14 @@ class AccountSettings extends StatelessWidget {
       _row(
         t,
         l10n.settingsReviewMail,
-        IgnorePointer(
-          ignoring: !account.pro,
-          child: Opacity(
-            opacity: account.pro ? 1 : 0.4,
-            child: HouseToggle(
-              key: const ValueKey('settings-review-mail'),
-              value: account.reviewMail,
-              onChanged: (on) => unawaited(_setReviewMail(context, on)),
-            ),
-          ),
-        ),
-        description: account.pro ? '' : l10n.reviewNeedsPro,
+        account.pro
+            ? HouseToggle(
+                key: const ValueKey('settings-review-mail'),
+                value: account.reviewMail,
+                onChanged: (on) => unawaited(_setReviewMail(context, on)),
+              )
+            : const ProGate(ProFeature.previews,
+                key: ValueKey('settings-review-mail-pro')),
       ),
     ];
   }
@@ -379,15 +375,8 @@ class AccountSettings extends StatelessWidget {
         l10n.settingsSyncOn,
         pro
             ? toggle('on', current.sync, profiles.setSync)
-            : LumitTooltip(
-                message: l10n.settingsSyncNeedsPro,
-                child: IgnorePointer(
-                  child: Opacity(
-                    opacity: 0.4,
-                    child: toggle('on', false, profiles.setSync),
-                  ),
-                ),
-              ),
+            : const ProGate(ProFeature.sync,
+                key: ValueKey('settings-sync-pro')),
       ),
       if (pro && current.sync)
         for (final group in ProfileGroup.values)
@@ -617,7 +606,8 @@ class _KeptOnlineState extends State<_KeptOnline> {
               HouseButton(
                 key: const ValueKey('settings-online-pro'),
                 small: true,
-                onPressed: () => unawaited(showProWindow(context)),
+                onPressed: () => unawaited(
+                    showProWindow(context, focus: ProFeature.online)),
                 child: Text(l10n.shareCloudSee, style: t.small),
               ),
             ],
@@ -1201,11 +1191,12 @@ class _ComputersState extends State<_Computers> {
 /// is the title, and the whole of the window. [no] words the other answer
 /// where Cancel would read like yes.
 Future<bool> askBefore(BuildContext context, String question, String yes,
-    {String? no}) async {
+    {String? no, String summary = ''}) async {
   final sure = await showLumitModal<bool>(
     context: context,
     builder: (close) => QuestionWindow(
       title: question,
+      summary: summary,
       keyPrefix: 'confirm',
       onClose: () => close(false),
       actions: [

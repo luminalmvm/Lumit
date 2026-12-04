@@ -1,8 +1,8 @@
 // How the icon set is drawn, and where a person's own icons come from.
 //
 // Every glyph in the set is an SVG string drawn with strokes, so one weight
-// applies to the whole set at once: the style's own (Desk engraves at 1.25,
-// the others draw at 1.5), or the one the person picked in Settings. On top
+// applies to the whole set at once: the style's own 1.5, or the one the
+// person picked in Settings (Engraved is 1.25, Bold is 2). On top
 // of that a folder of SVG files, one per icon and named after it
 // (`pointer.svg`, `razor.svg`), replaces single icons or, dropped in whole,
 // the lot. The folder lives beside the workspace store and is read once at
@@ -17,6 +17,7 @@
 // `var(--accent)`, keeps them, and only its `currentColor` parts follow.
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/painting.dart' show Color;
@@ -27,9 +28,7 @@ import 'icons.dart' show LumitIcon, glyphOf;
 import 'lumit_icons.dart';
 
 enum IconSet {
-  /// The style's own weight: Desk's 1.25, the others' 1.5.
-  styleChoice,
-
+  /// The style's own weight: 1.5, unless a style file sets another.
   regular,
 
   engraved,
@@ -51,8 +50,7 @@ abstract final class IconStyle {
   static double weightFor(LumitTheme t) => weight ?? t.tokens.strokeWeight;
 
   static double? weightOf(IconSet set) => switch (set) {
-        IconSet.styleChoice => null,
-        IconSet.regular => 1.5,
+        IconSet.regular => null,
         IconSet.engraved => 1.25,
         IconSet.bold => 2.0,
       };
@@ -74,14 +72,40 @@ abstract final class IconStyle {
 
   /// The SVG to draw for `glyph`, one of the [LumitIcons]: the person's own
   /// file if one is in the folder, else the glyph at the weight in force.
-  static String resolve(String glyph, LumitTheme t) {
+  static String resolve(String glyph, LumitTheme t, [double size = 16]) {
     final name = _names[glyph];
     final own = name == null ? null : _overrides[name];
     if (own != null) return own;
-    final w = weightFor(t);
-    if (w == 1.5) return glyph;
-    return _restyled.putIfAbsent(
-        '$w|$glyph', () => glyph.replaceAll('stroke-width="1.5"', 'stroke-width="$w"'));
+    final w = strokeFor(weightFor(t), size);
+    final r = boxCorner(t);
+    return _restyled.putIfAbsent('$w|$r|$glyph', () => _restyle(glyph, w, r));
+  }
+
+  static double strokeFor(double weight, double size) {
+    final px = size < 14
+        ? math.max(1.0, weight * 5 / 6)
+        : size > 20
+            ? weight * size / 20
+            : weight;
+    return (px * 16 / size * 100).round() / 100;
+  }
+
+  static double boxCorner(LumitTheme t) =>
+      (t.tokens.rSm * 0.75 - 2).clamp(0.0, 3.0);
+
+  static final _rect = RegExp(r'<rect (?![^>]* rx=)([^>]*)>');
+  static final _side = RegExp(r'(?:width|height)="([0-9.]+)"');
+
+  static String _restyle(String glyph, double w, double r) {
+    final out = glyph.replaceFirst('stroke-width="1.5"', 'stroke-width="$w"');
+    if (r == 0) return out;
+    return out.replaceAllMapped(_rect, (m) {
+      var rx = r;
+      for (final s in _side.allMatches(m[1]!)) {
+        rx = math.min(rx, double.parse(s[1]!) / 4);
+      }
+      return '<rect rx="$rx" ${m[1]}>';
+    });
   }
 
   /// Read every `<name>.svg` in [folder]; a missing folder is no icons.

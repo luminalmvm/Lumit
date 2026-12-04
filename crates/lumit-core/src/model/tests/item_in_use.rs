@@ -36,8 +36,8 @@ fn an_item_is_used_when_some_comps_layer_names_it() {
     doc.items.push(ProjectItem::Footage(footage));
     doc.items.push(ProjectItem::Footage(idle_footage));
     doc.items.push(ProjectItem::Solid(solid));
-    doc.items.push(ProjectItem::Composition(inner));
-    doc.items.push(ProjectItem::Composition(outer));
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    doc.items.push(ProjectItem::Composition(outer.into()));
 
     assert!(doc.item_is_used(used_footage));
     assert!(doc.item_is_used(solid_id));

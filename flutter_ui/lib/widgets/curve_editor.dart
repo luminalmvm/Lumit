@@ -137,6 +137,42 @@ List<double> _slopes(List<List<double>> p) {
   return m;
 }
 
+Future<void> showCurveEditorPopup(
+  BuildContext context, {
+  required List<List<double>> points,
+  required ValueChanged<List<List<double>>> onLive,
+  required ValueChanged<List<List<double>>> onCommit,
+  List<List<double>> rest = curveIdentity,
+  double Function(double x)? warp,
+}) {
+  final t = ThemeScope.of(context).theme;
+  final box = context.findRenderObject();
+  var held = points;
+  return showLumitPopup<void>(
+    context: context,
+    position: box is RenderBox
+        ? box.localToGlobal(Offset(0, box.size.height))
+        : Offset.zero,
+    builder: (close) => Container(
+      padding: const EdgeInsets.all(11),
+      decoration: t.m.overlayBox(context),
+      child: StatefulBuilder(
+        builder: (context, again) => CurveEditor(
+          points: held,
+          rest: rest,
+          size: 210,
+          warp: warp,
+          onLive: onLive,
+          onCommit: (p) {
+            onCommit(p);
+            again(() => held = p);
+          },
+        ),
+      ),
+    ),
+  );
+}
+
 /// One channel's curve: the unit square, the spline, and the points on it.
 ///
 /// A drag reports live through [onLive] and commits once on release through
@@ -473,7 +509,7 @@ class _CurveEditorState extends State<CurveEditor> {
             grid: t.hairline,
             diagonal: t.hairlineStrong,
             line: widget.line ?? t.textPrimary,
-              knob: t.accent,
+              knob: t.textPrimary,
               warp: widget.warp,
             ),
           ),

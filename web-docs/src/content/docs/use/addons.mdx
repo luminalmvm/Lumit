@@ -13,7 +13,7 @@ your footage and hands back one thing: an in-between frame, a depth map, a matte
 of what you clicked, the words said, or the voice in a recording. They run on your own
 machine. Lumit works without any of them.
 
-<Shot file="models-installed.png" caption="Settings ▸ Addons with the runtime and all five packs installed." eager/>
+<Shot file="models-installed.png" caption="Settings ▸ Addons with the runtime and five packs installed." eager/>
 
 ## What each one is for
 
@@ -22,6 +22,9 @@ machine. Lumit works without any of them.
 | **Model runtime** | | Nothing on its own. Every pack needs it. | All of them |
 | **RIFE 4.9** | 20 MB | The frame between two real ones. | [Flow](#flow-rife) |
 | **Depth Anything V3 Small** | 100 MB | A depth map from a single frame. | [Depth](#depth) |
+| **Depth Anything V3 Base** | 394 MB | The same from a larger model, more accurate and slower. | [Depth](#depth) |
+| **Depth Anything V3 Large** | 1.3 GB | The most accurate of the three. Non-commercial use only. | [Depth](#depth) |
+| **Depth Pro 2 B** | 240 MB | A depth map with sharp edges. Non-commercial research and academic use only. | [Depth](#depth) |
 | **Robust Video Matting** | 14 MB | A matte for a person, carried frame to frame. | [Remove background](#remove-background) |
 | **BiRefNet Lite** | 214 MB | A matte for the main subject of a frame. | [Remove background](#remove-background) |
 | **SAM 2.1 Hiera Tiny** | 111 MB | The outline of the thing you click on. | [Roto brush](#roto-brush) |
@@ -45,10 +48,13 @@ Lumit and check again.
 **3. Install the Model runtime.** Press **Install** on its row.
 
 **4. Install the packs you want.** Each download is checked against its published hash
-before Lumit uses it.
+before Lumit uses it. A pack for non-commercial use asks first: **Non-commercial use only**,
+with **Cancel** and **Install**.
 
 One addon installs at a time. A download shows a bar and **Cancel**. A pack already
 installed at another version reads **Update**.
+
+<Shot file="addons-downloading.webp" caption="BiRefNet Lite downloading, with its bar and Cancel on the row."/>
 
 The runtime loads the first time an effect asks for it. The line under its row then names
 the graphics provider it is running on and its version, or reads **Installed. Would not
@@ -79,11 +85,14 @@ An install or a removal takes effect at once. An install that fails says why und
 ## Without a pack
 
 - An effect that needs a pack wears **This effect needs an addon that is not installed**,
-  names the pack beneath, and passes its picture, or its sound, through unchanged.
+  names the pack beneath, or `runtime` with no runtime, and passes its picture, or its
+  sound, through unchanged.
 - The Flow group, the Roto brush and the export dialogue show **Open addons**, which opens
   the Addons page.
 - An installed addon whose files are gone or the wrong size reads **Files are missing** and
   does not run.
+
+<Shot file="addons-missing-pack.webp" caption="Depth in Effect controls, with no runtime installed."/>
 
 ## Where they are used
 
@@ -111,6 +120,10 @@ once, in the background, and nearer is brighter.
 
 Point a [Depth of field](/effects/blur-sharpen/depth-of-field/)'s Matte row, a **Set matte**
 or a track matte at the layer to use it.
+
+With more than one Depth Anything pack installed, the largest runs, and a shot already
+analysed reads **Not analysed yet** until **Analyse** runs again. **Model** set to **Depth
+Pro 2** runs Depth Pro 2 B.
 
 Depth Anything V3 Small replaces Depth Anything V2 Small in the list. A V2 pack already
 installed stays, and the V3 pack runs first when both are. A build older than V3 is
@@ -156,7 +169,9 @@ DeepFilterNet3 the sound plays untouched, in an export too.
 ## Licences
 
 Each pack keeps its own licence, named on its row. BiRefNet's weights are trained on
-DIS5K, whose terms are non-commercial.
+DIS5K, whose terms are non-commercial. Depth Anything V3 Large is CC-BY-NC-4.0,
+non-commercial. Depth Pro 2 B is under the Apple ML Research Model License, for
+non-commercial research and academic use only.
 
 ## Related
 

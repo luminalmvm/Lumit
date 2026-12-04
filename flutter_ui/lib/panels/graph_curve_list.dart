@@ -67,7 +67,7 @@ class GraphCurveList extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: t.surface0,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
         ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: 2),

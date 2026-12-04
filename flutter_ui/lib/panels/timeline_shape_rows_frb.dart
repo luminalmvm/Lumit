@@ -19,7 +19,8 @@ import '../state/layer_bounds.dart' show shapeContentsRect;
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'text_animator_rows_frb.dart';
-import 'package:lumit_flutter/state/preview_throttle.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
+import 'package:lumit_flutter/state/staged_edit.dart';
 import 'control_rows.dart' show ControlMark, shapeControlRow;
 import 'gradient_stops_popover.dart';
 import 'keyframe_controls_frb.dart';
@@ -91,7 +92,9 @@ class ShapeItemRow extends StatelessWidget {
         add == ShapeAdd.taper ? tapers : (paints || !isItemAdd(add));
     return [
       for (final add in ShapeAdd.values)
-        if (!isItemAdd(add) || (offered(add) && !has(add))) add,
+        if (add != ShapeAdd.morph &&
+            (!isItemAdd(add) || (offered(add) && !has(add))))
+          add,
     ];
   }
 
@@ -248,6 +251,7 @@ ShapeAdd shapeAddOf(BridgeShapeModifier modifier) => switch (modifier.kind) {
       BridgeShapeModifierKind_Twist() => ShapeAdd.twist,
       BridgeShapeModifierKind_Deform() => ShapeAdd.deform,
       BridgeShapeModifierKind_Smooth() => ShapeAdd.smooth,
+      BridgeShapeModifierKind_Morph() => ShapeAdd.morph,
     };
 
 /// [entries] with [add] given at the entry [at]: a stroke taper on the item
@@ -369,6 +373,10 @@ BridgeShapeEntryKind newShapeModifier(
             seed: BridgeScalar.static_(0),
             detail: BridgeScalar.static_(4),
           )),
+        ShapeAdd.morph => const BridgeShapeModifierKind.morph(BridgeShapeMorph(
+            mix: BridgeScalar.static_(0),
+            offset: BridgeScalar.static_(0),
+          )),
         _ => const BridgeShapeModifierKind.smooth(BridgeScalar.static_(10)),
       };
       final alike = entries.modifiers.where((m) => shapeAddOf(m) == add).length;
@@ -380,7 +388,7 @@ BridgeShapeEntryKind newShapeModifier(
           name: name,
           kind: kind,
           hidden: false,
-          own: own));
+          own: own && add != ShapeAdd.morph));
 }
 
 /// A modifier entry in the Timeline: a repeater, a trim, an offset, a twist,
@@ -612,7 +620,6 @@ class StrokeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ui = Provider.of<LumitUiState>(context, listen: false);
     return ItemOpacityRow(
       icon: _icon,
       name: stroke.name,
@@ -620,25 +627,6 @@ class StrokeRow extends StatelessWidget {
       id: stroke.id.toString(),
       opacity: stroke.opacity,
       valueColumn: valueColumn,
-      // The *whole* stroke list is sent, with this one stroke's opacity
-      // replaced, because paint is stored and committed as a whole list. A
-      // preview shaped differently from the op would be a second description
-      // of the same thing.
-      onPreview: (opacity) {
-        try {
-          comp.renderFrameWithPaintPreview(
-            frame: ui.playheadFrame.value,
-            scale: ui.viewerScale,
-            layer: layer,
-            strokes: [
-              for (final s in layer.getPaint())
-                if (s.id == stroke.id) _with(s, opacity: opacity) else s,
-            ],
-          );
-        } catch (_) {
-          // A preview is a courtesy; the drag carries on without it.
-        }
-      },
       onCommit: (opacity) {
         try {
           layer.setStroke(stroke: _with(stroke, opacity: opacity));
@@ -738,42 +726,10 @@ class StrokeValueRow extends StatefulWidget {
 
 class _StrokeValueRowState extends State<StrokeValueRow> {
   double? _staged;
-  final PreviewThrottle _throttle = PreviewThrottle();
 
   BridgeScalar get _scalar => strokeScalarOf(widget.stroke, widget.value);
 
   String get _rowKey => 'tl-stroke-${widget.value.name}-${widget.stroke.id}';
-
-  @override
-  void dispose() {
-    _throttle.cancel();
-    super.dispose();
-  }
-
-  /// Show the value the drag is passing through without writing it.
-  /// The whole stroke list is sent with this one number replaced, because
-  /// paint is stored and committed as a whole list.
-  void _preview(BridgeScalar v) {
-    final ui = Provider.of<LumitUiState>(context, listen: false);
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithPaintPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: widget.layer,
-          strokes: [
-            for (final s in widget.layer.getPaint())
-              if (s.id == widget.stroke.id)
-                strokeWithScalar(s, widget.value, v)
-              else
-                s,
-          ],
-        );
-      } catch (_) {
-        // A preview is a courtesy; the drag carries on without it.
-      }
-    });
-  }
 
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
@@ -807,7 +763,7 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
           const SizedBox(width: 4),
           Expanded(
             child: Text(t.propertyCase(strokeValueLabel(widget.value)),
-                style: t.body, overflow: TextOverflow.ellipsis),
+                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
           ),
           if (keys.trailingNavigator case final nav?) nav,
           SizedBox(
@@ -837,15 +793,12 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
         decimals: 1,
         suffix: '%',
         onChanged: _commitStatic,
-        onChangeLive: (v) {
-          setState(() => _staged = v.toDouble());
-          _preview(BridgeScalar.static_(v.toDouble()));
-        },
+        onChangeLive: (v) => setState(() => _staged = v.toDouble()),
         onChangeEnd: _commitStatic,
-        onDragCancel: () {
-          setState(() => _staged = null);
-          _preview(scalar);
-        },
+        onStage: (v) => widget.layer.setStroke(
+            stroke: strokeWithScalar(widget.stroke, widget.value,
+                BridgeScalar.static_(v.toDouble()))),
+        onDragCancel: () => setState(() => _staged = null),
       );
     }
     return PlayheadKeyedField(
@@ -917,8 +870,19 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       ? delayScale(selectorAt(widget.animator, widget.selector), widget.comp)
       : 1;
 
+  void _live(double stored) => showLiveSelector(
+      widget.layer,
+      widget.index,
+      widget.selector,
+      selectorAt(
+          animatorWithScalar(
+              widget.animator, widget.value, BridgeScalar.static_(stored),
+              selector: widget.selector),
+          widget.selector));
+
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
+    liveSelector.value = null;
     try {
       writeTextAnimatorScalar(
         layer: widget.layer,
@@ -965,7 +929,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
               child: Text(
                   t.propertyCase(
                       textAnimatorValueLabel(widget.value, widget.animator)),
-                  style: t.body,
+                  style: t.body.copyWith(color: t.textMuted),
                   overflow: TextOverflow.ellipsis),
             ),
           ),
@@ -1016,9 +980,15 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
         resetTo: textAnimatorDefault(widget.value) * _scale,
         decimals: 1,
         onChanged: _commitStatic,
-        onChangeLive: (v) => setState(() => _staged = v.toDouble()),
+        onChangeLive: (v) {
+          setState(() => _staged = v.toDouble());
+          _live(v.toDouble() / _scale);
+        },
         onChangeEnd: _commitStatic,
-        onDragCancel: () => setState(() => _staged = null),
+        onDragCancel: () {
+          setState(() => _staged = null);
+          liveSelector.value = null;
+        },
       );
     }
     return PlayheadKeyedField(
@@ -1029,6 +999,8 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       max: 100000,
       resetTo: textAnimatorDefault(widget.value),
       onWrite: _write,
+      onLive: _live,
+      onEnd: () => liveSelector.value = null,
     );
   }
 }
@@ -1072,7 +1044,6 @@ class ShapeValueRow extends StatefulWidget {
 
 class _ShapeValueRowState extends State<ShapeValueRow> {
   double? _staged;
-  final PreviewThrottle _throttle = PreviewThrottle();
 
   BridgeScalar get _scalar => switch (widget.modifier) {
         final m? => modifierScalarOf(m, widget.value),
@@ -1208,6 +1179,8 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.strokeGradientHighlightAngle =>
           (-3600, 3600, '°'),
         ShapeValue.smoothAmount => (0, 1000, ' px'),
+        ShapeValue.morphMix => (0, 100, ''),
+        ShapeValue.morphOffset => (-3600, 3600, '°'),
         ShapeValue.twistAngle ||
         ShapeValue.twistRotation ||
         ShapeValue.twistAxis =>
@@ -1257,34 +1230,9 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
   double get _max => _units.$2;
   String get _suffix => _units.$3;
 
-  @override
-  void dispose() {
-    _throttle.cancel();
-    super.dispose();
-  }
-
-  void _preview(BridgeScalar v) => _previewAll([v]);
-
-  void _previewAll(List<BridgeScalar> v) {
-    final ui = Provider.of<LumitUiState>(context, listen: false);
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithShapePreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: widget.layer,
-          contents: _entriesWith(widget.layer.getShapeContents(), v),
-        );
-      } catch (_) {
-        // A preview is a courtesy; the drag carries on without it.
-      }
-    });
-  }
-
   void _write(BridgeScalar v) => _writeAll([v]);
 
   void _writeAll(List<BridgeScalar> v) {
-    _throttle.cancel();
     setState(() => _staged = null);
     try {
       widget.layer.setShapeContents(
@@ -1340,7 +1288,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
               child: Text(
                   t.propertyCase(
                       shapeValueLabel(widget.value, stop: widget.stop)),
-                  style: t.body, overflow: TextOverflow.ellipsis),
+                  style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
             ),
             ControlMark(control),
           ]),
@@ -1384,15 +1332,13 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         decimals: 1,
         suffix: _suffix,
         onChanged: _commitStatic,
-        onChangeLive: (v) {
-          setState(() => _staged = v.toDouble());
-          _preview(BridgeScalar.static_(v.toDouble()));
-        },
+        onChangeLive: (v) => setState(() => _staged = v.toDouble()),
         onChangeEnd: _commitStatic,
-        onDragCancel: () {
-          setState(() => _staged = null);
-          _preview(scalar);
-        },
+        onStage: (v) => widget.layer.setShapeContents(
+            contents: _entriesWith(widget.layer.getShapeContents(),
+                [BridgeScalar.static_(v.toDouble())]),
+            at: null),
+        onDragCancel: () => setState(() => _staged = null),
       );
     }
     return PlayheadKeyedField(
@@ -1596,7 +1542,7 @@ class ShapePaintRow extends StatelessWidget {
   /// letting go writes the whole list back as one step.
   void _editStops(BuildContext context, Offset at) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final throttle = PreviewThrottle();
+    final tick = StagedEdit();
     final known = {
       for (final (index, s) in _view(item).gradientStops.indexed) index: s,
     };
@@ -1609,20 +1555,10 @@ class ShapePaintRow extends StatelessWidget {
       context: context,
       position: at,
       ramp: _rampOf(_view(item), ui),
-      onPreview: (ramp) => throttle.request(() {
-        try {
-          ui.selectedComp?.renderFrameWithShapePreview(
-            frame: ui.playheadFrame.value,
-            scale: ui.viewerScale,
-            layer: layer,
-            contents: contents(ramp),
-          );
-        } catch (_) {
-          // A preview is a courtesy; the drag carries on without it.
-        }
-      }),
+      onPreview: (ramp) => tick.tick(
+          ProjectReference(internalid: layer.internalprojectId),
+          () => layer.setShapeContents(contents: contents(ramp), at: null)),
       onCommit: (ramp) {
-        throttle.cancel();
         try {
           final written = contents(ramp);
           layer.setShapeContents(contents: written, at: null);
@@ -1636,8 +1572,9 @@ class ShapePaintRow extends StatelessWidget {
           onChanged();
         } catch (_) {
         }
+        tick.cancel();
       },
-    ).whenComplete(throttle.cancel);
+    ).whenComplete(tick.cancel);
   }
 
   @override
@@ -1651,7 +1588,7 @@ class ShapePaintRow extends StatelessWidget {
         const SizedBox(width: 24),
         Expanded(
           child: Text(t.propertyCase(shapePaintLabel(which)),
-              style: t.body, overflow: TextOverflow.ellipsis),
+              style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
         ),
         SizedBox(
           width: valueColumn.width,
@@ -1821,6 +1758,7 @@ class AnimatorSettingRow extends StatelessWidget {
   Widget _control(BuildContext context) => animatorSettingControl(
         context,
         layer: layer,
+        index: index,
         s: selectorAt(animator, selector),
         k: selector,
         setting: setting,
@@ -1842,7 +1780,7 @@ class AnimatorSettingRow extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: onLabelTap,
             child: Text(t.propertyCase(_label),
-                style: t.body, overflow: TextOverflow.ellipsis),
+                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
           ),
         ),
         SizedBox(
@@ -1937,7 +1875,7 @@ class AnimatorLinkRow extends StatelessWidget {
                 t.propertyCase(offset
                     ? l10n.textAnimatorLinkOffset
                     : l10n.textAnimatorLink),
-                style: t.body,
+                style: t.body.copyWith(color: t.textMuted),
                 overflow: TextOverflow.ellipsis),
           ),
         ),

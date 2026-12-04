@@ -697,7 +697,7 @@ fn a_node_graph_effects_demands_join_the_layers_window() {
     graph_comp.graph = Some(graph.clone());
     comp.id = uuid::Uuid::now_v7();
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(graph_comp));
+    doc.items.push(ProjectItem::Composition(graph_comp.into()));
 
     let mut inst = instantiate("node_graph").unwrap();
     crate::fx::effects::node_graph::bind(&mut inst, graph_comp_id, &graph);
@@ -4678,7 +4678,7 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
     let mut document = crate::model::Document::new();
     document
         .items
-        .push(crate::model::ProjectItem::Composition(comp));
+        .push(crate::model::ProjectItem::Composition(comp.into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(document),
         comp: Some(comp_id),
@@ -5526,7 +5526,7 @@ pub(crate) fn lit_document(n: usize) -> (crate::model::Document, Uuid) {
     }
     let comp_id = comp.id;
     let mut document = Document::new();
-    document.items.push(ProjectItem::Composition(comp));
+    document.items.push(ProjectItem::Composition(comp.into()));
     (document, comp_id)
 }
 
@@ -6299,6 +6299,7 @@ fn every_parameter_declares_a_unit() {
             ("roughen_edges", "offset_x"),
             ("roughen_edges", "offset_y"),
             ("median", "radius"),
+            ("minimax", "radius"),
             ("emboss", "relief"),
             ("texturize", "relief"),
             ("mood_lighting", "scale"),
@@ -9924,8 +9925,7 @@ fn two_solids(
     target.masks = vec![crate::mask::Mask::rectangle(100.0, 100.0, 400.0, 200.0)];
     comp.layers = vec![owner.clone(), target.clone()];
     let mut doc = Document::new();
-    doc.items.push(item);
-    doc.items.push(ProjectItem::Composition(comp.clone()));
+    doc.items = vec![item, ProjectItem::Composition(comp.clone().into())];
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(comp.id),

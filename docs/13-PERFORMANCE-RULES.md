@@ -102,9 +102,24 @@ clones the whole document.
 
 One component owns memory. `lumit-budget` is the ledger.
 
-- Defaults: VRAM 70% of a dedicated card, 40% of RAM for shared-memory GPUs. RAM 60% for
-  caches, queues and buffers. Both can be changed in settings.
-- Every renderer takes its ceilings from the machine, an export's own included.
+- Defaults: VRAM 70% of a dedicated card. RAM 60% for caches, queues and buffers. A
+  shared-memory GPU takes 40% of RAM out of that 60%, never on top. Both can be changed in
+  settings.
+- The budgets cover the real figures, not only the ledger's: the process's memory above its
+  idle floor, and the card's own usage. They also shrink to what the system says is left
+  when another program takes memory. What no reservation covers is read from the
+  platform's counters (Windows only so far), held on the ledger, and caches give way to it.
+- Every renderer takes its ceilings from the machine, an export's own included. The Viewer,
+  an export and the thumbnail renderer share one pair of budgets for the whole process, and
+  take turns: a frame that does not fit waits while another renderer draws, and an export
+  also waits while the others give memory back. While an export runs the Viewer gives way:
+  a frame that still does not fit is not drawn, the last picture stays up and the Viewer
+  tries again smaller. An export never stops for memory.
+- A frame's estimate counts its heaviest Precomp and the neighbour frames a temporal effect
+  holds. Echo reads its neighbours one at a time, so it holds one. What a frame takes beyond
+  its estimate is kept free for the next one.
+- Under pressure the Viewer also gives back its kept attachments and the motion solver's
+  working memory. The solver reserves that memory before it makes it.
 - Every frame-sized allocation registers its size, tier and owner. A request is granted or
   denied, and a deny starts the ladder.
 - Every queue is bounded.

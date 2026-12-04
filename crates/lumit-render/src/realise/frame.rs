@@ -18,11 +18,11 @@ impl Realiser<'_> {
     /// what is drawn, so they belong to the caller, which reads the denial
     /// count and steps down deliberately; export never takes them at all.
     ///
-    /// A frame that is still refused after both is **rendered anyway**. There
-    /// is nothing honest to return instead — a texture cannot be refused half
-    /// way through a pass, and a black frame is a worse answer than a slow one
-    /// — so what the refusal buys is a truthful readout and a governor that
-    /// says no earlier next time, not an abort. Nested frames take this path
+    /// A frame that is still refused after both is **rendered anyway** by an
+    /// export: a texture cannot be refused half way through a pass, and a black
+    /// frame is a worse answer than a slow one. The Viewer's context yields it
+    /// instead, so the last picture stays up and the frame is asked again
+    /// smaller. Nested frames take this path
     /// too and reserve nothing: they are already inside their parent's
     /// reservation, and counting them again would refuse a frame that fits.
     ///
@@ -30,7 +30,9 @@ impl Realiser<'_> {
     /// a context that refuses those (the Viewer's): false, and the caller
     /// draws nothing ([`lumit_gpu::GpuContext::skip_over_budget`]).
     pub(super) fn open_frame(&self, tw: u32, th: u32, layers: &[CompLayerDraw]) -> bool {
-        let estimate = self.frame_estimate(tw, th, layers);
+        let estimate = self
+            .frame_estimate(tw, th, layers)
+            .saturating_add(self.kept_scratch(tw, th, layers));
         if self.ctx.try_begin_frame(estimate).is_ok() {
             return true;
         }
@@ -40,11 +42,27 @@ impl Realiser<'_> {
         // later remember to clear. Rung two is this.
         self.fx_cache.borrow_mut().trim_under_pressure();
         self.let_go_of_kept();
-        if self.ctx.try_begin_frame(estimate).is_ok() {
+        if self.ctx.try_begin_frame(estimate).is_ok()
+            || (!self.ctx.yields_to_export()
+                && self
+                    .ctx
+                    .wait_for_frame_room(estimate, crate::cancel::requested))
+        {
             return true;
         }
         self.ctx.begin_frame();
-        !self.ctx.skip_over_budget(estimate)
+        if !self.ctx.yields_to_export() && self.ctx.skip_over_budget(estimate) {
+            return false;
+        }
+        if self.ctx.yields_to_export() {
+            self.ctx.note_yield();
+            return false;
+        }
+        if self.ctx.gives_way(estimate) {
+            self.ctx.give_way(estimate);
+            return false;
+        }
+        true
     }
 
     /// What this frame is expected to hold on the card at its **peak** — not
@@ -69,7 +87,99 @@ impl Realiser<'_> {
                 matches!(l.source, DrawSource::Adjust | DrawSource::Haze(_)) || !l.mb.is_empty()
             })
             .count() as u64;
-        lumit_gpu::texture_bytes(self.ctx.working(), tw, th)
-            .saturating_mul(FRAME_PEAK_TEXTURES.saturating_add(staged))
+        let one = lumit_gpu::texture_bytes(self.ctx.working(), tw, th);
+        let deepest = layers
+            .iter()
+            .map(|l| self.inner_peak(l, one, tw, th))
+            .max()
+            .unwrap_or(0);
+        one.saturating_mul(FRAME_PEAK_TEXTURES.saturating_add(staged))
+            .saturating_add(deepest)
     }
+
+    fn kept_scratch(&self, tw: u32, th: u32, layers: &[CompLayerDraw]) -> u64 {
+        let one = lumit_gpu::texture_bytes(self.ctx.working(), tw, th);
+        let msaa = if self.samples > 1 {
+            one.saturating_mul(u64::from(self.samples))
+        } else {
+            0
+        };
+        let blur = if layers.iter().any(blurs) {
+            one.saturating_mul(5)
+        } else {
+            0
+        };
+        msaa.saturating_add(blur)
+    }
+
+    fn inner_peak(&self, l: &CompLayerDraw, one: u64, tw: u32, th: u32) -> u64 {
+        let k = match &l.source {
+            DrawSource::Nested {
+                width,
+                height,
+                scale,
+                ..
+            } => (self.render_scale * scale)
+                .min(crate::build::raster_scale::most(*width, *height) as f32),
+            _ => self.render_scale,
+        };
+        let nested = |w: u32, h: u32, draws: &[CompLayerDraw]| {
+            let (nw, nh) = lumit_gpu::composite::scaled_size(w, h, k);
+            self.frame_estimate(nw, nh, draws)
+        };
+        let (w, h, own) = match &l.source {
+            DrawSource::Nested {
+                width,
+                height,
+                draws,
+                ..
+            } => (*width, *height, nested(*width, *height, draws)),
+            _ => (tw, th, 0),
+        };
+        let picture = lumit_gpu::composite::scaled_size(w, h, k);
+        let picture = lumit_gpu::texture_bytes(self.ctx.working(), picture.0, picture.1);
+        let one_by_one = super::neighbour_textures::one_at_a_time(l);
+        let at_once = |n: usize| if one_by_one { n.min(1) } else { n };
+        let held = |n: usize, each: u64| (at_once(n) as u64).saturating_mul(each);
+        let rebuilt = l
+            .flow_below
+            .iter()
+            .map(|(_, draws, _, _)| nested(w, h, draws))
+            .max()
+            .unwrap_or(0)
+            .saturating_add(held(l.flow_below.len(), picture));
+        let decoded = l
+            .neighbours
+            .iter()
+            .take(at_once(usize::MAX))
+            .map(|(_, _, nw, nh)| lumit_gpu::texture_bytes(self.ctx.working(), *nw, *nh))
+            .sum::<u64>();
+        let shutter = l.accumulation_below.as_ref().map_or(0, |ab| {
+            ab.samples
+                .iter()
+                .map(|(draws, _)| nested(w, h, draws))
+                .max()
+                .unwrap_or(0)
+                .saturating_add(held(2, one))
+        });
+        let posterised = l
+            .temporal_below
+            .as_ref()
+            .map_or(0, |tb| nested(w, h, &tb.draws).saturating_add(one));
+        own.saturating_add(rebuilt)
+            .max(decoded)
+            .max(shutter)
+            .max(posterised)
+    }
+}
+
+fn blurs(l: &CompLayerDraw) -> bool {
+    let inner = |draws: &[CompLayerDraw]| draws.iter().any(blurs);
+    !l.mb.is_empty()
+        || matches!(&l.source, DrawSource::Nested { draws, .. } if inner(draws))
+        || l.flow_below.iter().any(|(_, draws, _, _)| inner(draws))
+        || l.temporal_below.as_ref().is_some_and(|tb| inner(&tb.draws))
+        || l.accumulation_below
+            .as_ref()
+            .is_some_and(|ab| ab.samples.iter().any(|(draws, _)| inner(draws)))
 }

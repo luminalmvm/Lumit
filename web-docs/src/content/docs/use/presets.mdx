@@ -16,7 +16,7 @@ keyframes. It can also hold a layer's transform keys and a text layer's animator
 
 A preset is saved as a `.lumfx` file. The Windows and macOS installers register the extension,
 so double-clicking one opens Lumit. With Lumit running, a double-clicked preset is applied
-to the selected layer, and with none selected the bottom strip reads **Select a layer**.
+to the selected layer, and with none selected a notice reads **Select a layer**.
 
 A preset that uses effects your copy of Lumit doesn't have will still load. Unknown effects come
 in as placeholders with their parameters preserved, so if you later install the effect, it will
@@ -31,6 +31,8 @@ begin to work.
 4. **Save** puts it in the preset library, under **Saved presets**. A name already there asks
    before it is replaced.
 
+<Shot file="presets-save.webp" caption="The Save preset dialogue, on a layer with transform keys." />
+
 The preset is listed under the file's name.
 
 **Save preset…** is also on the right-click menu of
@@ -39,7 +41,7 @@ The preset is listed under the file's name.
 where to write the file.
 
 To save one effect alone, right-click its heading in Effect controls and choose
-**Save preset…**. The bottom strip reads **Preset saved**. An effect on a layer group's
+**Save preset…**. A notice reads **Preset saved**. An effect on a layer group's
 header has no **Save preset…**.
 
 ## Apply a preset
@@ -71,6 +73,8 @@ A preset that carries transform keys or animators wears a key mark in the panel.
 comes with, then the saved presets that hold that effect alone. Choosing one sets the
 effect, and any other picked effect of the same kind, to it. Keyframes start at the
 playhead.
+
+<Shot file="presets-effect-menu.webp" caption="Presets, open on Flash's heading menu." />
 
 :::note
 Files saved outside the default preset library folder don't appear within the Effects and

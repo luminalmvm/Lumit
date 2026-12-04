@@ -33,12 +33,13 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/state/preview_throttle.dart';
+import 'package:lumit_flutter/state/staged_edit.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../state/os_keys.dart';
 import '../state/keymap.dart';
+import '../state/comp_time.dart' show holdSample, timeOfFrame;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -48,7 +49,8 @@ import 'graph_maths.dart';
 import 'key_block.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart';
-import 'timeline_key_lane_frb.dart' show channelKeyMenuRows, keyMenuWidth;
+import 'timeline_key_lane_frb.dart'
+    show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
 import 'timeline_snap.dart';
 import 'graph_channels.dart';
 import 'graph_clipboard.dart';
@@ -529,7 +531,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   final _keyTap = DoubleTap();
   String? _keyTapId;
 
-  final PreviewThrottle _preview = PreviewThrottle();
+  final StagedEdit _preview = StagedEdit();
 
   @override
   void initState() {
@@ -543,6 +545,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   @override
   void didUpdateWidget(GraphEditorFrb oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _shownMemo = null;
     _probeRates();
     if (oldWidget.hScroll != widget.hScroll) {
       oldWidget.hScroll?.removeListener(_scrolled);
@@ -629,9 +632,20 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   // this hears them all. The properties on show are in this person's hand
   // while one is under way, which the others in a shared project are told.
   // One that someone else is changing is not dragged.
+  bool _publishedLive = false;
+
   @override
   void setState(VoidCallback fn) {
+    _shownMemo = null;
     super.setState(fn);
+    if (_publishedLive &&
+        _keyDrag == null &&
+        _boxDrag == null &&
+        _handleDrag == null) {
+      _publishedLive = false;
+      Provider.of<LumitUiState>(context, listen: false).liveTransforms.value =
+          const {};
+    }
     final rows = _keyDrag == null && _boxDrag == null && _handleDrag == null
         ? const <String>[]
         : {
@@ -654,6 +668,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.hScroll?.removeListener(_scrolled);
     _preview.cancel();
     _escape.dispose();
+    if (_publishedLive) {
+      final live = Provider.of<LumitUiState>(context, listen: false)
+          .liveTransforms;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => live.value = const {});
+    }
     super.dispose();
   }
 
@@ -1371,7 +1391,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final at = _secondsOfX(local.dx);
     final i = keys.lastIndexWhere((k) => rationalSeconds(k.time) <= at);
     if (i < 0 || i + 1 >= keys.length) return false;
-    if (keys[i].interpOut is BridgeSideInterp_Hold) return false;
+    if (keys[i].interpOut is BridgeSideInterp_Hold ||
+        keys[i].interpOut is BridgeSideInterp_Dynamic) {
+      return false;
+    }
     final spanPx = _xOfSeconds(rationalSeconds(keys[i + 1].time)) -
         _xOfSeconds(rationalSeconds(keys[i].time));
     if (spanPx < 1) return false;
@@ -1579,12 +1602,18 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   void _previewDrag(Map<GraphChannel, BridgeScalar> edits) {
     if (edits.isEmpty) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    _preview.request(() => previewChannelEdits(
-          comp: widget.comp,
-          edits: edits,
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-        ));
+    if (liveTransformOf(edits) case (final id, final transform)) {
+      final time = timeOfFrame(widget.comp, ui.playheadFrame.value);
+      for (final s in withLinkedPartners(edits).values) {
+        if (s is BridgeScalar_Keyframed) {
+          holdSample(s, time, evaluateScalar(s, rationalSeconds(time)));
+        }
+      }
+      ui.liveTransforms.value = {id: transform};
+      _publishedLive = true;
+    }
+    _preview.tick(ProjectReference(internalid: widget.comp.internalproject),
+        () => commitChannelEdits(edits));
   }
 
   Offset _keyPoint(
@@ -1855,7 +1884,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       channel: channel,
       index: index,
       isOut: isOut,
-      mirrored: hasOther && !widget.breakHandles && (alt ? !joined : joined),
+      mirrored: hasOther &&
+          !spanIsDynamic(keys, index, isOut: !isOut) &&
+          !widget.breakHandles &&
+          (alt ? !joined : joined),
       speed: speed,
       influence: sideInfluence(side),
       partnerSpeed: sideSpeedAtKey(keys, index, isOut: !isOut),
@@ -2275,10 +2307,17 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// that holds an index takes them as they are.
   List<BridgeKeyframe> _shownKeys(GraphChannel channel,
       {bool painting = false}) {
-    final keys =
-        _withMove(channel, _keysWithSideDrags(channel, painting: painting));
-    return painting ? keysInTimeOrder(keys) : keys;
+    List<BridgeKeyframe> shown() {
+      final keys =
+          _withMove(channel, _keysWithSideDrags(channel, painting: painting));
+      return painting ? keysInTimeOrder(keys) : keys;
+    }
+
+    final memo = _shownMemo;
+    return memo == null ? shown() : memo[(channel, painting)] ??= shown();
   }
+
+  Map<(GraphChannel, bool), List<BridgeKeyframe>>? _shownMemo;
 
   /// The move a gesture in flight is making, or null when none is — the key
   /// drag's delta, or the transform box's scale.
@@ -2824,6 +2863,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     // below works with no channels; the message is drawn over the top instead.
     return LayoutBuilder(
       builder: (context, constraints) {
+        _shownMemo = {};
         final height = constraints.maxHeight;
         final range = _range();
         _lastRange = range;
@@ -2879,14 +2919,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         palette: t.curve,
                         comp: Provider.of<LumitUiState>(context, listen: false)
                             .model,
-                        grid: t.hairline,
-                        // The axis numbers are numbers, so they are set in the
-                        // mono face at 9, the smallest type the editor uses.
-                        // Hanken at 10 read as body text ruling the graph.
-                        label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
+                        grid: t.m.line,
+                        zero: t.m.lineStrong,
+                        label:
+                            t.mono.copyWith(fontSize: 9, color: t.textDisabled),
                         viewportLeft: _viewportLeft,
+                        scroll: widget.hScroll,
                         viewportWidth: _viewportWidth(constraints.maxWidth),
-                        gutterFill: t.surface0.withValues(alpha: 0.85),
+                        gutterFill: t.m.sunk.withValues(alpha: 0.85),
                         vegas: widget.vegas,
                         lit: _litCurve,
                         unit: _axisUnit,
@@ -2937,9 +2977,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         key: const ValueKey<String>('graph-gutter'),
                         painter: _GutterPainter(
                           range: range,
-                          label:
-                              t.mono.copyWith(fontSize: 9, color: t.textMuted),
-                          fill: t.surface0.withValues(alpha: 0.85),
+                          label: t.mono
+                              .copyWith(fontSize: 9, color: t.textDisabled),
+                          fill: t.m.sunk.withValues(alpha: 0.85),
                           unit: _axisUnit,
                         ),
                       ),
@@ -2999,11 +3039,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               if (widget.otherKeys.isNotEmpty)
                 ..._otherKeyRings(t, range, height),
               if (widget.lens == GraphLens.value) ...[
-                ..._keyHandles(t, range, height),
+                _keyHandleLayer(t, range, height),
                 ..._tangentHandles(range, height),
               ] else ...[
                 ..._tangentHandles(range, height),
-                ..._keyHandles(t, range, height),
+                _keyHandleLayer(t, range, height),
               ],
               ..._snapCapture(t),
               ..._valueHint(range, height, constraints.maxWidth),
@@ -3183,8 +3223,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             decoration: BoxDecoration(
-              color: t.surface4,
-              borderRadius: BorderRadius.circular(2),
+              color: t.m.raised,
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
             child: Text(
               l10n.keyBlockBadge(
@@ -3298,7 +3338,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         top: 0,
         bottom: 0,
         width: 1,
-        child: IgnorePointer(child: ColoredBox(color: t.accent)),
+        child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
       ),
     ];
   }
@@ -3421,9 +3461,22 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     return out;
   }
 
+  Widget _keyHandleLayer(
+          LumitTheme t, (double, double) range, double height) =>
+      Positioned.fill(
+        child: _ViewportBand(
+          controller: widget.hScroll,
+          builder: (context) => Stack(children: _keyHandles(t, range, height)),
+        ),
+      );
+
   List<Widget> _keyHandles(
       LumitTheme t, (double, double) range, double height) {
     final out = <Widget>[];
+    _shownMemo ??= {};
+    final width = _viewportWidth(_paneSize.width);
+    final left = _viewportLeft - width;
+    final right = _viewportLeft + width * 2;
     for (final channel in _channels) {
       final keys = channel.keys;
       for (var i = 0; i < keys.length; i++) {
@@ -3441,7 +3494,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               ];
         for (final isOut in sides) {
           final point = _keyPoint(channel, i, range, height, isOut: isOut);
+          if (!chosen && (point.dx < left || point.dx > right)) continue;
           out.add(Positioned(
+            key: ValueKey<String>('graph-key-at-$id-$isOut'),
             left: point.dx - _keyGrab / 2,
             top: point.dy - _keyGrab / 2,
             child: GestureDetector(
@@ -3561,9 +3616,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         // selection speaks in. Not the accent: its jobs are
                         // the playhead, the one filled button and the active
                         // tab tick, and nothing else.
-                        colour: chosen
-                            ? t.textPrimary
-                            : t.curve[channel.colourIndex % t.curve.length],
+                        colour: chosen ? t.textPrimary : t.animated,
                         speedDot: widget.lens != GraphLens.value,
                       ),
                     ),
@@ -3649,6 +3702,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       GraphChannel channel, List<BridgeKeyframe> keys, int index, bool isOut) {
     final nb = _neighbour(keys, index, isOut);
     if (nb == null) return null;
+    if (spanIsDynamic(keys, index, isOut: isOut)) return null;
     final key = keys[index];
     final side = isOut ? key.interpOut : key.interpIn;
     if (widget.lens == GraphLens.value) {
@@ -3731,6 +3785,7 @@ class _GraphPainter extends CustomPainter {
 
   final List<Color> palette;
   final Color grid;
+  final Color zero;
   final TextStyle label;
   final CompModel comp;
 
@@ -3743,6 +3798,14 @@ class _GraphPainter extends CustomPainter {
   /// nothing naming them. Painting at the viewport's edge keeps the axis
   /// readable wherever the view is and at whatever zoom.
   final double viewportLeft;
+
+  final ScrollController? scroll;
+
+  double get _left => scroll != null &&
+          scroll!.hasClients &&
+          scroll!.position.hasPixels
+      ? scroll!.offset
+      : viewportLeft;
 
   final double viewportWidth;
 
@@ -3774,9 +3837,11 @@ class _GraphPainter extends CustomPainter {
     required this.range,
     required this.palette,
     required this.grid,
+    required this.zero,
     required this.label,
     required this.comp,
     required this.viewportLeft,
+    this.scroll,
     required this.viewportWidth,
     required this.gutterFill,
     this.vegas = false,
@@ -3799,6 +3864,12 @@ class _GraphPainter extends CustomPainter {
     if (channels.isNotEmpty) _paintGrid(canvas, size);
     _paintGuides(canvas, size);
     final f = fps <= 0 ? 1.0 : fps;
+    const step = 2.5;
+    final left = (_left - viewportWidth).clamp(0.0, size.width);
+    final right =
+        (_left + viewportWidth * 2).clamp(0.0, size.width).toDouble();
+    double onStep(double from) =>
+        from < left ? from + ((left - from) / step).floor() * step : from;
     for (var c = 0; c < channels.length; c++) {
       final channel = channels[c];
       final keys = shownKeys[c];
@@ -3815,7 +3886,7 @@ class _GraphPainter extends CustomPainter {
         ..color = lit == null || lit == channel.id
             ? colour
             : colour.withValues(alpha: 0.35)
-        ..strokeWidth = lit == channel.id ? 2.2 : 1.4
+        ..strokeWidth = lit == channel.id ? 2 : 1.5
         ..style = PaintingStyle.stroke;
 
       if (channel.scalar is! BridgeScalar_Expression) {
@@ -3835,7 +3906,6 @@ class _GraphPainter extends CustomPainter {
       }
 
       final path = Path();
-      const step = 2.5;
       var first = true;
       if (channel.scalar case BridgeScalar_Expression _) {
         // An expression has no keys to walk, so the curve is sampled from the
@@ -3866,8 +3936,9 @@ class _GraphPainter extends CustomPainter {
         // An envelope has nothing to say past its own ends, where a flat tail
         // at nought would read as a freeze that is not there.
         final from = envelope ? axis.xOf(keyFrame(keys.first, f)) : 0.0;
-        final to = envelope ? axis.xOf(keyFrame(keys.last, f)) : size.width;
-        for (var x = from; x <= to; x += step) {
+        final to = math.min(
+            envelope ? axis.xOf(keyFrame(keys.last, f)) : size.width, right);
+        for (var x = onStep(from); x <= to; x += step) {
           final seconds = axis.frameAtExact(x) / f;
           // The line is held inside the parameter's hard range (M28's
           // leftover, [GraphChannel.drawnValueAt]). Unbounded channels — a
@@ -3900,7 +3971,7 @@ class _GraphPainter extends CustomPainter {
         for (final later in channel.staggerCopies) {
           final copy = Path();
           var start = true;
-          for (var x = 0.0; x <= size.width; x += step) {
+          for (var x = onStep(0); x <= right; x += step) {
             final seconds = axis.frameAtExact(x) / f - later;
             final y = _yOf(channel.drawnValueAt(keys, seconds), range, size);
             start ? copy.moveTo(x, y) : copy.lineTo(x, y);
@@ -3922,6 +3993,7 @@ class _GraphPainter extends CustomPainter {
           ..strokeWidth = 1;
         for (var i = 0; i < keys.length; i++) {
           final x = axis.xOf(keyFrame(keys[i], f));
+          if (x < left || x > right) continue;
           final yIn = _yOf(atKey(keys, i, isOut: false), range, size);
           final yOut = _yOf(atKey(keys, i, isOut: true), range, size);
           if ((yIn - yOut).abs() > 1) {
@@ -3939,8 +4011,8 @@ class _GraphPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
       return;
     }
-    final right = viewportLeft + viewportWidth;
-    for (var x = (viewportLeft / 12).floor() * 12.0; x < right; x += 12) {
+    final right = _left + viewportWidth;
+    for (var x = (_left / 12).floor() * 12.0; x < right; x += 12) {
       canvas.drawLine(Offset(x, y), Offset(x + 6, y), paint);
     }
   }
@@ -3958,9 +4030,9 @@ class _GraphPainter extends CustomPainter {
       ..strokeWidth = 1;
     // A viewport either side as well: the offset this is drawn at can be a
     // frame behind a zoom, and the edges must not show unruled ground.
-    final left = (viewportLeft - viewportWidth).clamp(0.0, size.width);
+    final left = (_left - viewportWidth).clamp(0.0, size.width);
     final right =
-        (viewportLeft + viewportWidth * 2).clamp(0.0, size.width).toDouble();
+        (_left + viewportWidth * 2).clamp(0.0, size.width).toDouble();
 
     final (lo, hi) = range;
     final span = (hi - lo).abs() < 1e-12 ? 1.0 : hi - lo;
@@ -3974,6 +4046,15 @@ class _GraphPainter extends CustomPainter {
     for (final v in gridLines(lo, hi, vMajor)) {
       final y = _yOf(v, range, size);
       canvas.drawLine(Offset(left, y), Offset(right, y), major);
+    }
+    if (lo < 0 && hi > 0) {
+      final y = _yOf(0, range, size);
+      canvas.drawLine(
+          Offset(left, y),
+          Offset(right, y),
+          Paint()
+            ..color = zero
+            ..strokeWidth = 1);
     }
 
     final perFrame = axis.xOf(1) - axis.xOf(0);
@@ -4008,8 +4089,8 @@ class _GraphPainter extends CustomPainter {
       final y = _yOf(speed, range, size);
       if (y < 0 || y > size.height) continue;
       paint.color = speed == caughtGuide ? caughtColour ?? faint : faint;
-      final right = viewportLeft + viewportWidth - graphGutterWidth;
-      for (var x = (viewportLeft / 10).floor() * 10.0; x < right; x += 10) {
+      final right = _left + viewportWidth - graphGutterWidth;
+      for (var x = (_left / 10).floor() * 10.0; x < right; x += 10) {
         canvas.drawLine(Offset(x, y), Offset(x + 6, y), paint);
       }
       final text = TextPainter(
@@ -4019,7 +4100,7 @@ class _GraphPainter extends CustomPainter {
             style: guideLabel),
         textDirection: TextDirection.ltr,
       )..layout();
-      text.paint(canvas, Offset(viewportLeft + 8, y - text.height));
+      text.paint(canvas, Offset(_left + 8, y - text.height));
     }
   }
 
@@ -4038,6 +4119,57 @@ class _GraphPainter extends CustomPainter {
 /// belongs to which key, and it must not be mistaken for a curve. The dashes
 /// are stepped along the line here rather than cut out of a path's metrics: it
 /// is one straight segment, so the arithmetic is a lerp.
+class _ViewportBand extends StatefulWidget {
+  final ScrollController? controller;
+  final WidgetBuilder builder;
+
+  const _ViewportBand({required this.controller, required this.builder});
+
+  @override
+  State<_ViewportBand> createState() => _ViewportBandState();
+}
+
+class _ViewportBandState extends State<_ViewportBand> {
+  double? _builtAt;
+
+  double? get _now {
+    final c = widget.controller;
+    return c != null && c.hasClients && c.position.hasPixels ? c.offset : null;
+  }
+
+  void _moved() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller?.addListener(_moved);
+  }
+
+  @override
+  void didUpdateWidget(_ViewportBand old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller?.removeListener(_moved);
+      widget.controller?.addListener(_moved);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller?.removeListener(_moved);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _builtAt = _now;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _now != _builtAt) setState(() {});
+    });
+    return widget.builder(context);
+  }
+}
+
 class _HandlesPainter extends CustomPainter {
   final GraphEditorFrbState state;
   final (double, double) range;
@@ -4054,7 +4186,7 @@ class _HandlesPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = colour.withValues(alpha: 0.8)
+      ..color = colour.withValues(alpha: 0.5)
       ..strokeWidth = 1;
     final widget = state.widget;
     for (final channel in state._channels) {

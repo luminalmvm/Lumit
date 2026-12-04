@@ -51,7 +51,10 @@ List<double> turningPointsOf(List<BridgeKeyframe> keys, GraphLens lens,
     if (t1 - t0 <= 1e-9 || t1 - t0 < shortest) continue;
     if (t1 < from || t0 > to) continue;
     // A hold or a straight span has no turning point inside it.
-    if (keys[k].interpOut is BridgeSideInterp_Hold) continue;
+    if (keys[k].interpOut is BridgeSideInterp_Hold ||
+        keys[k].interpOut is BridgeSideInterp_Dynamic) {
+      continue;
+    }
     double at(double t) => lens == GraphLens.acceleration
         ? accelerationInSpan(keys, k, t)
         : speedInSpan(keys, k, t);
@@ -212,7 +215,7 @@ class GraphLensReadout extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         decoration: BoxDecoration(
           color: ground,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(ThemeScope.of(context).theme.tokens.rSm),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -297,12 +300,18 @@ class GraphLensSwitch extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: t.surface0,
                     borderRadius:
-                        BorderRadius.circular(t.tokens.actionRadius),
+                        BorderRadius.circular(t.tokens.rAction),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(t.kickerCase(_word(lens)), style: t.kickerOn),
+                      Flexible(
+                        child: Text(t.kickerCase(_word(lens)),
+                            style: t.kickerOn,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis),
+                      ),
                       const SizedBox(width: 6),
                       Caret(colour: t.textMuted),
                     ],

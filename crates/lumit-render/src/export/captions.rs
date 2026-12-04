@@ -91,7 +91,7 @@ pub(super) fn leave_out(
     for item in &mut copy.items {
         if let ProjectItem::Composition(c) = item {
             if c.id == comp {
-                for layer in c.layers.iter_mut().filter(|l| hides(l)) {
+                for layer in Arc::make_mut(c).layers.iter_mut().filter(|l| hides(l)) {
                     layer.switches.visible = false;
                 }
             }
@@ -363,6 +363,7 @@ mod tests {
         let caption_id = Uuid::now_v7();
         for item in &mut doc.items {
             if let ProjectItem::Composition(c) = item {
+                let c = Arc::make_mut(c);
                 let mut layer = c.layers[0].clone();
                 layer.id = caption_id;
                 layer.kind = LayerKind::Text {
@@ -370,6 +371,7 @@ mod tests {
                         text: String::new(),
                         expression: None,
                         keys: None,
+                        number: None,
                         size: 24.0,
                         fill: lumit_core::model::LinearColour([1.0, 1.0, 1.0, 1.0]),
                         path: None,
@@ -412,6 +414,7 @@ mod tests {
         let mut without = Document::clone(&doc);
         for item in &mut without.items {
             if let ProjectItem::Composition(c) = item {
+                let c = Arc::make_mut(c);
                 c.layers.retain(|l| l.id != caption);
             }
         }

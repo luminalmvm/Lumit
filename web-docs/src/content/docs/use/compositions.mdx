@@ -53,14 +53,18 @@ Each open composition has a tab at the top of the [Timeline](/panels/timeline/#t
 | **Background** | The composition's background colour. Black by default. |
 | **Shutter angle** | How long the shutter is open on layers with the motion blur switch on, from 0° to 720°. 180° by default. |
 | **Samples** | How many times a blurred layer is drawn across the open shutter, from the first count **to** the second, each from 1 to 256. 16 to 128 by default. See [Layers](/use/layers/). |
-| **Lights start from black** | Lights the composition's layers from black, with ambient lights as the base. Off by default, and on for a composition imported from an After Effects project. Absent from a node graph. |
+| **Lights start from black** | Lights the composition's layers from black, with ambient lights as the base. Off by default, and on for a composition imported from an After Effects project or from a [Blender scene](/use/importing/#cameras-and-lights-from-blender) with lights. Absent from a node graph. |
 | **Blend in display colours** | Mixes the composition's layers, opacity, masks, track mattes and blend modes in display sRGB values, as a web browser, Figma or After Effects at 8 or 16 bit does, instead of linear light. The [Gradient](/effects/generate/gradient/) effect, the [Gradient overlay](/use/layer-styles/#gradient-overlay) style and [gradient fills and outlines](/use/shapes/#gradient-fills) on shapes mix their colours the same way. Other effects work in linear light, and the composition's finished picture is linear. Off by default. Absent from a node graph. |
+
+<Shot file="compositions-blend-display.webp" caption="Composition settings, with Blend in display colours on." />
 
 ## Change the settings
 
 Choose **Composition ▸ Composition settings…**, `Ctrl+K` by default. Any of these settings
 can be changed at any time. Additionally, right-clicking a composition in the Timeline or
 Project panel brings up a popup menu with the composition settings as an option.
+
+A change shows in the Viewer at once and is written on **Save**. **Cancel** puts it back.
 
 Changing the width or height keeps the picture centred: every layer without a parent moves
 by half the change.
@@ -103,9 +107,11 @@ Select the layers and choose **Layer ▸ Precompose…**, or right-click one of 
 timeline and choose **Precompose…**. The shortcut by default is `Ctrl+Shift+C`. Each
 opens the **Precompose** dialogue.
 
+<Shot file="compositions-precompose.webp" caption="The Precompose dialogue for several layers, with Leave all attributes greyed." />
+
 | Option | Does |
 | --- | --- |
-| **New composition name** | The new composition's name. It starts as the first layer's name followed by *Comp*. |
+| **Name** | The new composition's name. It starts as the first layer's name followed by *Comp*. |
 | **Leave all attributes in '*composition*'** | Moves the one layer in as its bare source, and keeps its transform, effects, masks, Retime, blend mode and switches on the Precomp layer. One layer only. |
 | **Move all attributes into the new composition** | Puts the selected layers and everything on them in the new composition. |
 | **Trim to the layers' span** | Makes the new composition as long as the selection instead of the composition. |
@@ -139,6 +145,8 @@ The flowchart draws the open composition between the compositions it is used in,
 left under **Used in**, and the compositions it contains, on the right under
 **Contains**. Press `Tab`, or choose
 **Composition ▸ Flowchart**. It opens at the pointer.
+
+<Shot file="compositions-flowchart.webp" caption="The flowchart of a composition used in two others, with two inside it." />
 
 | Gesture | Result |
 | --- | --- |

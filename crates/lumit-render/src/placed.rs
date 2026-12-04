@@ -9,7 +9,6 @@
 
 use std::collections::HashMap;
 
-use lumit_core::comp_graph::GraphNode;
 use lumit_core::model::{Composition, Document, EffectInstance};
 use uuid::Uuid;
 
@@ -102,17 +101,7 @@ pub(crate) fn pixels_of_walk<'a>(
         place(layer.id);
     }
     let mut boxes = Vec::new();
-    for node in comp.graph.iter().flat_map(|g| &g.nodes) {
-        place(node.id());
-        if let GraphNode::Fx(inst) = node {
-            crate::build::applied_boxes(
-                doc,
-                std::slice::from_ref(inst),
-                &mut Vec::new(),
-                &mut boxes,
-            );
-        }
-    }
+    crate::build::graph_boxes::comp_boxes(doc, comp, &mut Vec::new(), &mut boxes);
     for (id, _) in boxes {
         place(id);
     }
@@ -131,7 +120,7 @@ pub(crate) fn pixels_on_clock<'a>(
     pixels: &HashMap<Uuid, &'a CompLayerPixels>,
 ) -> Option<HashMap<Uuid, &'a CompLayerPixels>> {
     let mut boxes = Vec::new();
-    crate::build::applied_boxes(doc, effects, &mut Vec::new(), &mut boxes);
+    crate::build::graph_boxes::applied_boxes(doc, effects, &mut Vec::new(), &mut boxes);
     let mut out: Option<HashMap<Uuid, &'a CompLayerPixels>> = None;
     for (id, graph_dt) in boxes {
         let Some(lp) = pixels

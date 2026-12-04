@@ -166,7 +166,7 @@ Widget templateSwatch(LumitTheme t, List<double> colour, {double lit = 0}) {
     height: 18,
     decoration: BoxDecoration(
       color: documentColour(byte(0), byte(1), byte(2), 255),
-      borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rSm),
       border: Border.all(
           color: Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
     ),
@@ -186,7 +186,7 @@ Widget templateWell(LumitTheme t, String name) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
         color: t.surface0,
-        borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
         border: Border.all(color: t.hairline),
       ),
       child: Row(
@@ -336,7 +336,6 @@ class TemplateValue extends StatelessWidget {
         speed: span <= 0 ? 0.5 : span / 200,
         decimals: 2,
         onChanged: set,
-        onChangeLive: set,
         onChangeEnd: set,
       ),
     );
@@ -390,7 +389,6 @@ class TemplateValue extends StatelessWidget {
               speed: 1,
               decimals: 1,
               onChanged: (v) => set(axis, v),
-              onChangeLive: (v) => set(axis, v),
               onChangeEnd: (v) => set(axis, v),
             ),
           ),
@@ -452,7 +450,6 @@ class _AngleValueState extends State<_AngleValue> {
                 decimals: 1,
                 suffix: '°',
                 onChanged: (v) => _set(v.toDouble()),
-                onChangeLive: (v) => _set(v.toDouble()),
                 onChangeEnd: (v) => _set(v.toDouble()),
               ),
             )

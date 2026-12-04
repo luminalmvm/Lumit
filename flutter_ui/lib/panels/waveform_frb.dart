@@ -306,6 +306,8 @@ class WaveformPainter extends CustomPainter {
   /// leave it in the band's own.
   final Color? full;
 
+  final Color? centre;
+
   const WaveformPainter({
     required this.peaks,
     required this.originSeconds,
@@ -318,6 +320,7 @@ class WaveformPainter extends CustomPainter {
     this.height,
     this.gainDb = 0,
     this.full,
+    this.centre,
   });
 
   /// The bands to draw, back to front: which slice of the answer each one is,
@@ -365,6 +368,7 @@ class WaveformPainter extends CustomPainter {
           height: height == null ? null : height! / 2,
           gainDb: gainDb,
           full: full,
+          centre: centre,
         ).paint(canvas, half);
         canvas.restore();
       }
@@ -399,6 +403,11 @@ class WaveformPainter extends CustomPainter {
     // floor spends the whole height on one rectified half, so `reach` is twice
     // what a centred wave's is.
     final baseline = style.fromBottom ? top + tall - inset : top + tall / 2;
+    if (centre case final rule? when !style.fromBottom) {
+      final y = baseline.floorToDouble() + 0.5;
+      canvas.drawLine(Offset(math.max(0.0, left), y),
+          Offset(math.min(size.width, right), y), Paint()..color = rule);
+    }
     // How far each band sits above the one behind it, and how much room that
     // costs the wave itself. Proportional to the band so a tall clip fans wider
     // than a 22 px lane, and capped at both ends: below a pixel the offset is
@@ -588,7 +597,8 @@ class WaveformPainter extends CustomPainter {
       old.inset != inset ||
       old.height != height ||
       old.gainDb != gainDb ||
-      old.full != full;
+      old.full != full ||
+      old.centre != centre;
 
   /// A background painter's default is to absorb hits across its whole rect,
   /// which would eat the keyframe marquee underneath. The lane is a picture,

@@ -1,5 +1,5 @@
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
@@ -42,9 +42,12 @@ import 'package:lumit_flutter/panels/caption_layers.dart'
 import 'package:lumit_flutter/shell/menu_animation_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/menu_layer_frb.dart';
+import 'package:lumit_flutter/shell/portfolio_window.dart'
+    show portfolioOffered, showPortfolio;
 import 'package:lumit_flutter/shell/over_budget_window.dart';
 import 'package:lumit_flutter/shell/project_history_window.dart'
     show saveVersionFrb;
+import 'package:lumit_flutter/shell/pro_window.dart' show showProWindow;
 import 'package:lumit_flutter/shell/project_settings_frb.dart';
 import 'package:lumit_flutter/shell/resolve_import.dart';
 import 'package:lumit_flutter/shell/resolve_project.dart';
@@ -53,7 +56,7 @@ import 'package:lumit_flutter/shell/run_script_frb.dart'
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/shell/share_dialog_frb.dart';
 import 'package:lumit_flutter/shell/splash.dart';
-import 'package:lumit_flutter/shell/status_line_frb.dart';
+import 'package:lumit_flutter/shell/activity.dart';
 import 'package:lumit_flutter/shell/tool_bar_frb.dart';
 import 'package:lumit_flutter/shell/tour_frb.dart';
 import 'package:lumit_flutter/theme/style_sheet.dart';
@@ -72,8 +75,9 @@ import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
 import 'package:lumit_flutter/state/keymap.dart' show chordText;
+import 'package:lumit_flutter/state/pro_reminder.dart';
 import 'package:lumit_flutter/state/settings.dart'
-    show LoopMode, ToolBarPosition;
+    show LoopMode, ToolBarPosition, effectiveUiScale;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/state/app_state.dart';
@@ -139,7 +143,9 @@ class LumitAppNew extends StatelessWidget {
           child: ListenableBuilder(
             listenable: uiState,
             builder: (context, _) => ThemeScope(
-              theme: uiState.theme,
+              theme: uiState.workspace.themeAt(
+                  MediaQuery.devicePixelRatioOf(context) *
+                      effectiveUiScale(uiState.workspace.interface.uiScale)),
               // The system's own "reduce motion" setting brings Lumit down to
               // Minimal, which keeps the short fades that say what happened.
               // Only Lumit's own None stills everything.
@@ -460,7 +466,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         showFrameOverBudget(context, context.read<LumitState>(), over);
       }
     };
+    _proReminder = scheduleProReminder(
+        context.read<LumitState>(), context.read<LumitUiState>(), () {
+      if (mounted) unawaited(showProWindow(context));
+    });
   }
+
+  Timer? _proReminder;
 
   /// A project, an extension package, a style, a preset, a theme or a
   /// graphics template double-clicked, or an invite link clicked in a browser, while Lumit is
@@ -573,6 +585,7 @@ class _LumitAppViewState extends State<LumitAppView> {
   void dispose() {
     _captionUi?.captionSelection.typeRequest.removeListener(_frontCaptions);
     _share.removeListener(_offerConflicts);
+    _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackPointer);
     _escapeRelease?.call();
@@ -668,10 +681,11 @@ class _LumitAppViewState extends State<LumitAppView> {
     // left edge, and the menu bar's line carries the options and the
     // workspace strip, so the strip above the dock is not mounted at all.
     // The dock keeps its own inset either way.
-    final rail =
-        uiState.workspace.interface.toolBarPositionFor(uiState.theme.shape) ==
-            ToolBarPosition.left;
-    return Column(
+    final rail = uiState.workspace.interface.toolBarPosition ==
+        ToolBarPosition.left;
+    return ActivityHost(
+        child: Stack(children: [
+      Column(
       children: [
         LumitMenuBarFrb(app: state),
         if (!rail) const LumitToolBarFrb(),
@@ -689,9 +703,14 @@ class _LumitAppViewState extends State<LumitAppView> {
             ],
           ),
         ),
-        const StatusLineFrb(),
       ],
-    );
+      ),
+      PositionedDirectional(
+        end: 14,
+        bottom: 28,
+        child: const NoticeCorner(),
+      ),
+    ]));
   }
 
   /// Which keymap context the focused panel is. Panels with no bindings of
@@ -1555,6 +1574,12 @@ class _LumitAppViewState extends State<LumitAppView> {
         showExportQueueFrb(context: context);
       case 'library.open':
         showLibrary(context);
+      case 'portfolio.open':
+        if (portfolioOffered(ui.account)) {
+          unawaited(showPortfolio(context));
+        } else {
+          handled = false;
+        }
       case 'help.open':
         openLumitHelp(state);
       case 'viewer.controls.toggle':
@@ -1638,6 +1663,7 @@ bool _pressedOnce(String action) =>
       'export.queue.add',
       'export.queue.open',
       'library.open',
+      'portfolio.open',
       'help.open',
       'viewer.controls.toggle',
       'viewer.snap.grid.toggle',

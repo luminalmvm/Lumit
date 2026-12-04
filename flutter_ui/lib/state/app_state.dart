@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -145,10 +145,57 @@ class LumitState extends ChangeNotifier {
 
   Stream<WorkerResponse> get onWorkerResponse => _onWorkerResponse.stream;
 
-  /// The status bar's one-line notice: the latest quiet message or genuine
-  /// error, dismissed by its close button. One current notice rather than a
-  /// feed, which is what the egui shell's `app.notice` was too.
-  final ValueNotifier<LumitNotice?> notice = ValueNotifier(null);
+  late final ValueNotifier<LumitNotice?> notice = ValueNotifier(null)
+    ..addListener(_noticeMoved);
+
+  final ValueNotifier<List<LumitNotice>> noticeStack = ValueNotifier(const []);
+
+  final ValueNotifier<bool> unreadError = ValueNotifier(false);
+
+  LumitNotice? _noticeWas;
+
+  void _noticeMoved() {
+    final was = _noticeWas;
+    final now = _noticeWas = notice.value;
+    if (now == null && was != null) {
+      noticeStack.value = [
+        for (final n in noticeStack.value)
+          if (!identical(n, was)) n,
+      ];
+    } else if (now != null) {
+      _stack(now);
+    }
+  }
+
+  void _stack(LumitNotice posted) {
+    final shown = [...noticeStack.value];
+    if (shown.any((n) => identical(n, posted))) return;
+    final slot = posted.slot;
+    final at = slot == null ? -1 : shown.indexWhere((n) => n.slot == slot);
+    if (at >= 0) {
+      shown[at] = posted;
+    } else {
+      shown.insert(0, posted);
+      if (shown.length > 3) {
+        final quiet = shown.lastIndexWhere((n) => !n.lasting);
+        shown.removeAt(quiet > 0 ? quiet : shown.length - 1);
+      }
+    }
+    noticeStack.value = shown;
+    if (posted.error) unreadError.value = true;
+  }
+
+  void dismissNotice(LumitNotice gone) {
+    if (identical(notice.value, gone)) {
+      notice.value = null;
+    } else {
+      noticeStack.value = [
+        for (final n in noticeStack.value)
+          if (!identical(n, gone)) n,
+      ];
+    }
+    if (!noticeStack.value.any((n) => n.error)) unreadError.value = false;
+  }
 
   /// The line each extension keeps on the bottom strip, by its id, with its
   /// name in front. Shown while there is no notice. Never saved.
@@ -162,24 +209,51 @@ class LumitState extends ChangeNotifier {
     extensionStatus.value = now;
   }
 
-  /// The last twenty notices, newest first: what a click on the status bar's
-  /// notice lists. Held while Lumit is open and never written anywhere.
+  /// The last twenty notices, newest first: what the activity mark lists.
+  /// Held while Lumit is open and never written anywhere.
   final List<LumitNotice> recentNotices = [];
 
   void postNotice(String message,
       {bool error = false,
       bool sticky = false,
+      bool done = false,
       String? action,
-      VoidCallback? onTap}) {
+      VoidCallback? onTap,
+      Object? slot,
+      ValueListenable<double>? progress}) {
     final posted = LumitNotice(message,
-        error: error, sticky: sticky, action: action, onTap: onTap);
-    // One that stays until it is dismissed keeps the line from anything
-    // quiet, which waits behind it in the list a press on the line shows.
+        error: error,
+        sticky: sticky,
+        done: done,
+        action: action,
+        onTap: onTap,
+        slot: slot,
+        progress: progress);
+    final earlier =
+        slot == null ? -1 : recentNotices.indexWhere((n) => n.slot == slot);
+    if (earlier >= 0) {
+      recentNotices[earlier] = posted;
+      final held = notice.value;
+      if (held != null && held.slot == slot) {
+        _noticeWas = posted;
+        _stack(posted);
+        notice.value = posted;
+      } else {
+        _stack(posted);
+      }
+      return;
+    }
+    // One that stays until it is dismissed keeps its place from anything
+    // quiet, which waits behind it in the list.
     final kept = notice.value;
     final behind = kept != null && kept.sticky && !error && !sticky;
     recentNotices.insert(behind && recentNotices.isNotEmpty ? 1 : 0, posted);
     if (recentNotices.length > 20) recentNotices.removeLast();
-    if (!behind) notice.value = posted;
+    if (behind) {
+      _stack(posted);
+    } else {
+      notice.value = posted;
+    }
   }
 
   /// How the shell asks what to do with unsaved changes. It answers true when
@@ -570,6 +644,7 @@ class LumitState extends ChangeNotifier {
     // in the list a press on the line shows.
     if ((notice.value?.error ?? false) || (notice.value?.sticky ?? false)) {
       recentNotices.insert(0, recentNotices.removeAt(1));
+      _stack(said);
     } else {
       notice.value = said;
     }
@@ -1486,8 +1561,10 @@ class LumitState extends ChangeNotifier {
   }
 }
 
-/// One status-bar notice: what to say, and whether it is a genuine error
-/// (drawn in the warning tint) rather than quiet feedback.
+enum NoticeKind { info, success, warning, error, working }
+
+/// One notice: what to say, and whether it is a genuine error rather than
+/// quiet feedback.
 class LumitNotice {
   final String message;
   final bool error;
@@ -1496,9 +1573,35 @@ class LumitNotice {
   /// next quiet thing said. For the few a person must not miss.
   final bool sticky;
 
+  final bool done;
+
   final VoidCallback? onTap;
 
   final String? action;
+
+  final Object? slot;
+
+  final ValueListenable<double>? progress;
+
   const LumitNotice(this.message,
-      {this.error = false, this.sticky = false, this.action, this.onTap});
+      {this.error = false,
+      this.sticky = false,
+      this.done = false,
+      this.action,
+      this.onTap,
+      this.slot,
+      this.progress});
+
+  NoticeKind get kind => progress != null
+      ? NoticeKind.working
+      : error
+          ? NoticeKind.error
+          : done
+              ? NoticeKind.success
+              : sticky
+                  ? NoticeKind.warning
+                  : NoticeKind.info;
+
+  bool get lasting =>
+      progress == null && (error || sticky || action != null);
 }

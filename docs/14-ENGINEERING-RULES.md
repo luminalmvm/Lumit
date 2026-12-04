@@ -99,7 +99,8 @@ Same project and inputs, same exported pixels, every run.
 
 - Clippy runs with warnings as errors.
 - `unsafe` only in `lumit-gpu`, `lumit-media`, the plugin hosts, their brokers and test
-  plugins, the bridge, and `lumit-core`'s denormal guard. Each block is wrapped in a safe API, has a
+  plugins, the bridge, `lumit-core`'s denormal guard and `lumit-audio`'s thread priorities (a sound
+  thread raises itself, so the call has to run on it). Each block is wrapped in a safe API, has a
   `// SAFETY:` comment and a test.
 - FFI: check pointers, turn C return codes into typed errors at the edge, wrap C-owned
   memory in RAII types, `catch_unwind` in every callback, `#[repr(C)]` with layout tests.
@@ -117,7 +118,6 @@ Same project and inputs, same exported pixels, every run.
 - No logging in per-pixel or per-sample paths.
 - Every degradation step and device reset shows a calm status line. Silent degradation is
   a bug.
-- Lumit never phones home by default.
 
 ## 9. Dependencies
 

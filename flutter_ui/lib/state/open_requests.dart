@@ -14,11 +14,24 @@ const _openRequests = MethodChannel('lumit/open');
 /// start passed on, and empty at start-up.
 Future<List<String>> takeOpenRequests() async {
   try {
-    return await _openRequests.invokeListMethod<String>('take') ?? const [];
+    final asked =
+        await _openRequests.invokeListMethod<String>('take') ?? const [];
+    return [for (final one in asked) ..._resolveLink(one)];
   } catch (_) {
     // No runner to ask, as in a widget test.
     return const [];
   }
+}
+
+Iterable<String> _resolveLink(String asked) {
+  final uri = Uri.tryParse(asked);
+  if (uri == null || uri.scheme != 'lumit' || uri.host != 'resolve') {
+    return [asked];
+  }
+  return [
+    for (final MapEntry(:key, :value) in uri.queryParameters.entries)
+      '--resolve-$key=$value',
+  ];
 }
 
 /// Hand [open] whatever Lumit is asked to open from here on. A click that

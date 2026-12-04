@@ -24,6 +24,7 @@ fn adding_the_first_animator_moves_the_anchor_and_undoes_in_one_step() {
         text: "Lumit".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 72.0,
         fill: BridgeColourRgba {
             r: 1.0,
@@ -56,6 +57,7 @@ fn adding_the_first_animator_moves_the_anchor_and_undoes_in_one_step() {
             offset: zero(),
             basis: BridgeSelectorBasis::Characters,
             shape: BridgeSelectorShape::Square,
+            curve: Vec::new(),
             mode: BridgeSelectorMode::Range,
             ease: 0.0,
             kind: crate::api::assets::BridgeSelectorKind::Range,

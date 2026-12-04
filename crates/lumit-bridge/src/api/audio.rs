@@ -498,6 +498,11 @@ pub(crate) fn audio_resync(secs: f64) {
     let _ = secs;
 }
 
+#[frb(sync)]
+pub fn set_playhead_dragged(held: bool) {
+    crate::preview_size::PLAYHEAD_DRAGGED.store(held, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Move the clock to `secs` — a scrub. The play state is untouched, so
 /// scrubbing while playing keeps playing.
 #[frb(sync)]

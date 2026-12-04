@@ -42,6 +42,7 @@ import '../state/template_controls.dart' show ControlRow;
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart' show hsvToRgb;
 import '../widgets/controls.dart';
@@ -123,6 +124,7 @@ class _GradePanelFrbState extends State<GradePanelFrb>
   void dispose() {
     _changes?.cancel();
     _trackStop(quiet: true);
+    _beforeTick.cancel();
     _editor.clear();
     while (_touches > 0) {
       _touches--;
@@ -164,7 +166,7 @@ class _GradePanelFrbState extends State<GradePanelFrb>
               child: GradeMenu(
                 rows: _groundMenu,
                 child: Container(
-                  color: t.surface0,
+                  color: t.m.panel,
                   child: LayoutBuilder(builder: (context, box) {
                     if (enabled && !_onCorrection) {
                       return _scroll(_generic(t));
@@ -508,14 +510,12 @@ class _GradePanelFrbState extends State<GradePanelFrb>
                 builder: (context, over) => Container(
                   constraints: const BoxConstraints(minWidth: 18),
                   height: 18,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Color.lerp(t.surface1, t.surface2, over),
-                    borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-                    border: Border.all(
-                        color: lit ? t.accent : t.hairline, width: lit ? 1.5 : 1),
-                  ),
+                  decoration: t.m.raisedBox(
+                      context, {if (over > 0.5) WidgetState.hovered}),
+                  foregroundDecoration:
+                      t.m.pickRing(selected: lit, radius: t.m.rAction),
                   child: Text(label,
                       style: t.small.copyWith(
                           color: off

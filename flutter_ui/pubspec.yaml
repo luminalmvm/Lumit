@@ -1,7 +1,7 @@
 name: lumit_flutter
 description: "Lumit's Flutter frontend; see docs/archive/flutter-port/."
 publish_to: 'none'
-version: 0.11.2+1
+version: 0.11.3+1
 
 environment: 
   sdk: '>=3.6.0 <4.0.0'
@@ -68,6 +68,9 @@ flutter:
   uses-material-design: true
   # Turns lib/l10n/*.arb into Dart at `flutter pub get` time (see l10n.yaml).
   generate: true
+  shaders:
+    - shaders/wave.frag
+    - shaders/band.frag
   assets:
     # The brand's own drawings — the wordmark on the welcome screen.
     # The site's file, copied rather than redrawn (shell/wordmark.dart).
@@ -91,6 +94,10 @@ flutter:
           weight: 400
         - asset: assets/fonts/PaperMono-Medium.otf
           weight: 500
+    - family: Instrument Serif
+      fonts:
+        - asset: assets/fonts/InstrumentSerif-Regular.ttf
+          weight: 400
     # Paper Mono has no Cyrillic, so Geist Mono (the mono face before it)
     # stays as its fallback for the Ukrainian and Kazakh locales.
     - family: Geist Mono
@@ -99,17 +106,6 @@ flutter:
           weight: 400
         - asset: assets/fonts/GeistMono-Medium.otf
           weight: 500
-    # Desk's one face (docs/design-alt/15-DESIGN-DESK.md 7.2): IBM Plex Sans
-    # with tabular figures for every number, and Plex Mono only for text
-    # that is machine output.
-    - family: IBM Plex Sans
-      fonts:
-        - asset: assets/fonts/IBMPlexSans-Regular.otf
-          weight: 400
-    - family: IBM Plex Mono
-      fonts:
-        - asset: assets/fonts/IBMPlexMono-Regular.otf
-          weight: 400
     # Inter is on its way out; panels still name it until the panels phase.
     - family: Inter
       fonts:

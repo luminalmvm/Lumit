@@ -158,6 +158,7 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("intensity", f(7.0)),
         ],
         "median" => vec![("radius", f(3.0))],
+        "minimax" => vec![("radius", f(8.0)), ("directional", f(0.0))],
         // Down columns, with a much shorter span than the default and a Min
         // that leaves the darkest quarter of the street alone. Min does not go
         // much higher than this on a photograph, since the noise starts
@@ -374,17 +375,11 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("height", f(500.0)),
             ("initial_speed", f(220.0)),
         ],
-        // The physical flare, driven hard and pointed at a bright part of the
-        // plate: the ghost train only reads at figure size if the light is
-        // strong and off to one side, and an area source gives the ghosts a
-        // shape rather than a row of dots.
         "lens_flare" => vec![
             ("source_type", choice(0)),
             ("light_x", f(1420.0)),
             ("light_y", f(240.0)),
             ("intensity", f(3.5)),
-            ("source_width", f(120.0)),
-            ("source_height", f(120.0)),
         ],
         // The light on its own would leave the plate behind, so the plate
         // stays under it, and the line runs across the frame on a slant.
@@ -816,6 +811,7 @@ fn example_doc(
                         text: if labels { "{index}" } else { "Lumit" }.into(),
                         expression: None,
                         keys: None,
+                        number: None,
                         size: if labels { 44.0 } else { 300.0 },
                         fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                         path: None,
@@ -890,7 +886,7 @@ fn example_doc(
     layers.extend(chord);
 
     let comp_id = id("Example");
-    doc.items.push(ProjectItem::Composition(Composition {
+    let comp = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -916,8 +912,8 @@ fn example_doc(
         layers,
         markers: Vec::new(),
         extra: serde_json::Map::new(),
-    }));
-
+    };
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (doc, comp_id)
 }
 

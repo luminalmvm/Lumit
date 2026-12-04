@@ -493,6 +493,7 @@ pub enum DrawSource {
         /// A Precomp on Flow between two frames: the frame after. `draws`
         /// is then the frame before. `None` on every other.
         flow: Option<Box<NestedFlow>>,
+        scale: f32,
     },
     /// An adjustment layer's staging point (docs/06 §1.5): no pixels of its
     /// own — the draw's `fx` runs on the composite of every draw before it,
@@ -802,11 +803,11 @@ pub struct CompLayerDraw {
     /// The same pictures are the neighbour frames of any other temporal effect
     /// on these two kinds (Echo, a plugin that reads the frames either side),
     /// so the list covers the stack's whole window. The last field is the
-    /// flow offset the field measured against that picture is filed under,
-    /// and how it is wanted: only those are measured (Denoise with Follow
-    /// motion off is handed one of no motion instead), and an Echo pays for
-    /// the render and nothing else. It is the picture's own offset, or on the
-    /// frame before a cut the other side's, with the field turned round
+    /// key each field measured against that picture is filed under, and how
+    /// it is wanted: only those are measured (Denoise with Follow motion off
+    /// is handed one of no motion instead), and an Echo pays for the render
+    /// and nothing else. A key is the picture's own offset, or on the frame
+    /// before a cut the other side's turned round
     /// (`rebuild_offsets`).
     ///
     /// Empty on every layer whose motion the decode worker can measure and on
@@ -816,7 +817,7 @@ pub struct CompLayerDraw {
         i32,
         Vec<CompLayerDraw>,
         Option<lumit_core::model::CameraPose>,
-        Option<(i32, lumit_core::fx::temporal::FlowWant)>,
+        Vec<(i32, lumit_core::fx::temporal::FlowWant)>,
     )>,
     /// What a Particulate in the scene takes from the comp beyond its rows.
     /// `None` on every other layer.
@@ -880,8 +881,12 @@ impl CompLayerDraw {
         !matches!(self.source, DrawSource::Pixels { .. })
     }
 
-    pub(crate) fn picture_premultiplied(&self) -> bool {
-        self.premultiplied() || !self.fx.is_empty()
+    pub(crate) fn picture_premultiplied(&self, in_space: bool) -> bool {
+        self.premultiplied()
+            || !self.fx.is_empty()
+            || !self.lights.is_empty()
+            || self.material.casts_shadows != lumit_gpu::fx::lighting::LightingShadows::Off
+            || (self.three_d && in_space)
     }
 
     /// Whether this draw reads the comp's picture away from its own pixels,

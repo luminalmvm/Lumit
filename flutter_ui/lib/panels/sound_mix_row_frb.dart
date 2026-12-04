@@ -216,7 +216,6 @@ class SoundMixLane extends StatelessWidget {
       key: const ValueKey('tl-sound-mix-lane'),
       height: t.density.laneRow * soundMixRows,
       decoration: BoxDecoration(
-        color: t.surface1,
         border: Border(top: BorderSide(color: t.hairlineStrong)),
       ),
       child: GestureDetector(

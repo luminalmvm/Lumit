@@ -92,44 +92,30 @@ impl Keeper {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::Keeper;
+
+#[cfg(target_os = "macos")]
 struct Keeper(std::process::Child);
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 impl Keeper {
     fn begin() -> Option<Keeper> {
         use std::process::{Command, Stdio};
-        #[cfg(target_os = "macos")]
-        let mut command = {
-            // It also ends by itself should this process die first.
-            let mut command = Command::new("caffeinate");
-            command.args(["-i", "-w", &std::process::id().to_string()]);
-            command
-        };
-        #[cfg(target_os = "linux")]
-        let mut command = {
-            let mut command = Command::new("systemd-inhibit");
-            let why = format!("--why={WHY}");
-            command.args([
-                "--what=sleep:idle",
-                "--who=Lumit",
-                why.as_str(),
-                "--mode=block",
-                "cat",
-            ]);
-            command
-        };
-        command
-            .stdin(Stdio::piped())
+        // It also ends by itself should this process die first.
+        Command::new("caffeinate")
+            .args(["-i", "-w", &std::process::id().to_string()])
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        command.spawn().ok().map(Keeper)
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()
+            .map(Keeper)
     }
 
     fn end(mut self) {
-        // Closing its input ends `cat` on Linux. caffeinate takes no input.
-        drop(self.0.stdin.take());
-        #[cfg(target_os = "macos")]
         let _ = self.0.kill();
         let _ = self.0.wait();
     }

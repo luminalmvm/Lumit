@@ -163,6 +163,14 @@ fn open_codec_ctx(
 ) -> Result<AVCodecContext, MediaError> {
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
+    if let Some(kind) = device {
+        hw::attach(codec, par, &mut ctx, kind);
+    }
+    let threads = if ctx.hw_device_ctx.is_null() {
+        thread_cap(par.width, par.height)
+    } else {
+        1
+    };
     // Library-default libav is SINGLE-threaded (unlike the ffmpeg CLI), so this
     // asks for threads: 0 for one a core, fewer where a frame is big enough
     // that a picture in flight per thread costs more than the speed is worth.
@@ -170,10 +178,7 @@ fn open_codec_ctx(
     // same pattern rsmpeg's own setters use.
     #[allow(unsafe_code)]
     unsafe {
-        ctx.deref_mut().thread_count = thread_cap(par.width, par.height);
-    }
-    if let Some(kind) = device {
-        hw::attach(codec, par, &mut ctx, kind);
+        ctx.deref_mut().thread_count = threads;
     }
     ctx.open(None)?;
     Ok(ctx)
@@ -192,11 +197,11 @@ fn open_codec_ctx(
 /// gives 8K five threads.
 #[cfg(not(target_arch = "wasm32"))]
 fn thread_cap(width: i32, height: i32) -> i32 {
-    const BUDGET: i64 = 256 * 1024 * 1024;
+    let budget = hw::frames_in_flight();
     // NV12: the shape a hardware surface and an ordinary eight-bit software
     // frame both arrive in, twelve bits a pixel.
     let per_frame = i64::from(width.max(1)) * i64::from(height.max(1)) * 3 / 2;
-    let cap = BUDGET / per_frame.max(1);
+    let cap = budget / per_frame.max(1);
     // Sixteen is libav's own ceiling for automatic threading, so any cap at or
     // above it is already what asking for 0 gets.
     if cap >= 16 {
@@ -735,9 +740,10 @@ pub(crate) fn scaled_size(
         .map(|w| i32::try_from(w).unwrap_or(wide))
         .unwrap_or(wide)
         .clamp(2, wide.max(2));
-    // Preserve aspect; keep even dimensions (some swscale paths prefer it).
-    let dst_h = ((i64::from(src_h) * i64::from(dst_w) / i64::from(wide.max(1))) as i32).max(2) & !1;
-    (dst_w, dst_h)
+    // Even rows only when narrowed: at full width an odd picture keeps its last row.
+    let rows = (i64::from(src_h) * i64::from(dst_w) / i64::from(wide.max(1))) as i32;
+    let even = rows.max(2) & !1;
+    (dst_w, if dst_w == wide { rows } else { even })
 }
 
 /// [`scaled_size`]'s answer for a frame already in hand: one whose fields
@@ -888,6 +894,8 @@ mod tests {
     use super::*;
     use crate::index::build_frame_index;
     use crate::index::tests_support::{exr_fixture, fixture, EXR_FIXTURE_VALUE};
+
+    mod decode_threads;
 
     fn frame_hash(f: &DecodedFrame) -> String {
         blake3::hash(&f.rgba).to_hex().to_string()
@@ -1375,16 +1383,6 @@ mod tests {
             let f = seeker.frame_rgba(n, None).unwrap();
             assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
         }
-    }
-
-    #[test]
-    fn a_big_frame_asks_for_fewer_decode_threads() {
-        assert_eq!(thread_cap(1920, 1080), 0, "1080p keeps a thread a core");
-        assert_eq!(thread_cap(3840, 2160), 0, "4K keeps a thread a core");
-        assert_eq!(thread_cap(7680, 4320), 5, "8K gets five");
-        assert_eq!(thread_cap(15360, 8640), 1, "16K gets one");
-        assert_eq!(thread_cap(0, 0), 0);
-        assert_eq!(thread_cap(-1, -1), 0);
     }
 
     #[test]

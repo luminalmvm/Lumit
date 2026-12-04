@@ -208,6 +208,7 @@ pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
     let id = instance.id;
     let mut effects = layer.effects.clone();
     effects.push(instance);
+    fx::settle::settle(&layer.effects, &mut effects);
     // A points effect landing below a producer is wired to it in the same
     // undo step, as Lumit's own Add effect does, so the stack works.
     let mut graph = layer.graph.clone();
@@ -317,6 +318,7 @@ pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
         (None, None) => {}
     }
     let id = e.id;
+    fx::settle::settle(&layer.effects, &mut effects);
     commit(
         store,
         vec![fx::effects::particulate::rows::set_effects(
@@ -465,7 +467,7 @@ fn ae_side(interp: Interp, side: Option<&Side>) -> (&'static str, Value) {
             Interp::Linear => ("LINEAR", Value::Null),
         },
         Some(Side::Named(Named::Hold)) => ("HOLD", Value::Null),
-        Some(Side::Named(Named::Linear)) => ("LINEAR", Value::Null),
+        Some(Side::Named(Named::Linear) | Side::Dynamic(_)) => ("LINEAR", Value::Null),
         Some(Side::Named(_)) => ("BEZIER", Value::Null),
         Some(Side::Ease(e)) => ("BEZIER", json!([ease(e)])),
         Some(Side::Eases(list)) => ("BEZIER", list.iter().map(ease).collect()),

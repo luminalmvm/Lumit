@@ -19,12 +19,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    mpsc::{channel, Receiver, Sender},
     Arc, Mutex, OnceLock,
 };
 
 use crate::GpuContext;
 
+use super::baker::{BakeJob, Baker};
 use super::{work_texture, FxEngine};
 
 /// The CPU bake, as something another thread can own and run.
@@ -262,7 +262,7 @@ pub struct LensFlareFx {
     /// until the first deferred miss, and never built at all on an engine
     /// whose bakes must be exact — the exporter's (see
     /// [`FxEngine::set_deferred_flare_bakes`]).
-    baker: OnceLock<Option<Baker>>,
+    baker: OnceLock<Option<Baker<FlareBakeData>>>,
     /// Whether a miss may render the previous lens while the bake is made
     /// beside the frame. Off by default: an engine that has not been told
     /// otherwise bakes inside the frame exactly as it did before, so a path
@@ -297,72 +297,7 @@ pub struct LensFlareFx {
     /// wrong optics — and while a keyframed aperture keeps one queued, that
     /// was every frame of every comp, flare or no flare.
     pub(super) substitutions: AtomicU64,
-}
-
-struct Baker {
-    jobs: Sender<BakeJob>,
-    done: Mutex<Receiver<(u64, Option<FlareBakeData>)>>,
-}
-
-struct BakeJob {
-    key: u64,
-    bake: FlareBake,
-}
-
-impl Baker {
-    /// Start the bake thread, or answer `None` on a machine that will not give
-    /// us one — where every miss then bakes inside the frame, which is what it
-    /// did before this existed.
-    fn start() -> Option<Baker> {
-        let (jobs, queue) = channel::<BakeJob>();
-        let (finished, done) = channel::<(u64, Option<FlareBakeData>)>();
-        std::thread::Builder::new()
-            .name("lumit-flare-bake".into())
-            .spawn(move || Self::run(&queue, &finished))
-            .ok()
-            .map(|_| Baker {
-                jobs,
-                done: Mutex::new(done),
-            })
-    }
-
-    /// The bake loop. Ends when the sender is dropped — the engine going away.
-    ///
-    /// **Cancellation is by supersession, and it is exact** (docs/14 §6): a
-    /// bake is named by a hash of the parameters that produced it, so a job
-    /// whose key is not among those still queued behind it is a lens the user
-    /// has already moved past. Dragging the f-stop slider queues a key a tick,
-    /// and only the last of them is worth half a second of optics; the rest
-    /// are dropped before they start.
-    fn run(queue: &Receiver<BakeJob>, finished: &Sender<(u64, Option<FlareBakeData>)>) {
-        while let Ok(job) = queue.recv() {
-            // Everything else already waiting, so the newest is known before
-            // anything is baked.
-            let mut pending: Vec<BakeJob> = vec![job];
-            while let Ok(next) = queue.try_recv() {
-                pending.push(next);
-            }
-            // Only the last survives, and only if nothing else asked for it
-            // in the meantime — the ones before it are keys nobody is looking
-            // at any more.
-            let Some(wanted) = pending.pop() else {
-                continue;
-            };
-            for dropped in pending {
-                // Answered with nothing: the engine takes the key off its
-                // in-flight list, so a lens abandoned mid-drag does not leave
-                // the frame permanently unnameable. If it turns out to be
-                // wanted after all, the next frame that asks re-queues it.
-                if finished.send((dropped.key, None)).is_err() {
-                    return;
-                }
-            }
-            let data = (wanted.bake)();
-            if finished.send((wanted.key, Some(data))).is_err() {
-                return;
-            }
-        }
-    }
+    pub(super) kept: super::flare_keep::KeptFlares,
 }
 
 /// A bounded, oldest-first cache of bakes by parameter hash.
@@ -1059,6 +994,7 @@ impl LensFlareFx {
             landed: Mutex::new(Vec::new()),
             generation: AtomicU64::new(0),
             substitutions: AtomicU64::new(0),
+            kept: Default::default(),
         }
     }
 
@@ -1141,7 +1077,7 @@ impl LensFlareFx {
         }
         let queued = self
             .baker
-            .get_or_init(Baker::start)
+            .get_or_init(|| Baker::start("lumit-flare-bake"))
             .as_ref()
             .is_some_and(|baker| {
                 baker
@@ -1181,6 +1117,7 @@ impl LensFlareFx {
         if let Ok(mut last) = self.last_drawn.lock() {
             *last = None;
         }
+        self.kept.clear();
         self.generation.store(0, Ordering::Relaxed);
         self.substitutions.store(0, Ordering::Relaxed);
         self.deferred.store(false, Ordering::Relaxed);
@@ -1716,11 +1653,18 @@ impl FxEngine {
         // skipping the whole pipeline is the honest fast path).
         let ghost_count_max = op.max_ghosts.min(200);
         let wanted = op.intensity > 0.0 && op.mix > 0.0;
+        let substituted = lf.substitutions.load(Ordering::Relaxed);
         let baked = if wanted {
             lf.baked(ctx, op, bake)
         } else {
             None
         };
+        let traced = (baked.is_some()
+            && op.source != 1
+            && depth.is_none()
+            && lf.substitutions.load(Ordering::Relaxed) == substituted)
+            .then(|| super::flare_keep::traced_key(op, w, h, ghost_count_max));
+        let held = traced.and_then(|key| lf.kept.get(key));
         // A deferred bake that has nothing to fall back on yet leaves the
         // frame with no flare at all rather than a wrong one: `live` is
         // "there is something to draw", and everything below already reads it
@@ -1788,7 +1732,9 @@ impl FxEngine {
         // real flare where a zero-outside tap showed black. Geometry
         // is centred; the screen transform stays derived from the base.
         let (fpw, fph) = flare_pad_dims_of(fw, fh, op.anamorphic, op.scale);
-        let flare_tex = work_texture(ctx, fpw, fph, "fx-lens-flare-buffer");
+        let flare_tex = held
+            .clone()
+            .unwrap_or_else(|| work_texture(ctx, fpw, fph, "fx-lens-flare-buffer"));
         let _ = live;
 
         let mut encoder = ctx.encoder("fx-lens-flare-enc");
@@ -1931,7 +1877,7 @@ impl FxEngine {
         // resolve, so this is what covers the idle one — and the frame that
         // plans no batches at all, whose resolve writes the cleared
         // accumulator's zeros.
-        {
+        if held.is_none() {
             let view = flare_tex.create_view(&Default::default());
             let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fx-lens-flare-clear"),
@@ -1947,7 +1893,7 @@ impl FxEngine {
             });
         }
 
-        if let Some(baked) = &baked {
+        if let (None, Some(baked)) = (&held, &baked) {
             // Build the (ghost × wavelength) combo table for this frame; the
             // light dimension rides the dispatch z instead (its population is
             // only known GPU-side in Matte mode).
@@ -2432,6 +2378,9 @@ impl FxEngine {
             cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         }
         drop(encoder);
+        if let (Some(key), None) = (traced, &held) {
+            lf.kept.put(ctx, key, &flare_tex);
+        }
         out
     }
 

@@ -577,12 +577,13 @@ class ViewerGradeChips extends StatelessWidget {
             builder: (context, over) => Container(
               height: 20,
               constraints: const BoxConstraints(maxWidth: 180),
-              padding: EdgeInsets.only(left: 6, right: trailing == null ? 6 : 0),
-              decoration: BoxDecoration(
-                color: Color.lerp(t.surface1, t.surface2, over),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-                border: Border.all(color: lit ? t.accent : t.hairline),
-              ),
+              padding: EdgeInsets.only(left: 7, right: trailing == null ? 7 : 1),
+              decoration: t.m.raisedBox(
+                  context, {if (over > 0.5) WidgetState.hovered},
+                  radius: t.m.rSm),
+              foregroundDecoration: lit
+                  ? t.m.pickRing(selected: true, radius: t.m.rSm)
+                  : null,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(
                   child: Text(text,

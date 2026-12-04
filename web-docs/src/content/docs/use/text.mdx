@@ -52,6 +52,8 @@ first one's name. With no text layer selected it sets what the Type tool makes n
 several selected it shows the first layer's values, and a change is written to all of them
 as one undo step. `Ctrl+6` shows or hides the panel.
 
+<Shot file="text-panel.webp" caption="The Text panel for a layer named Title, with More open." />
+
 | Control | What it does |
 | --- | --- |
 | **Font** | The font family, from the fonts installed on this computer and the fonts in the [library](/use/library/), each listed in its own face. A library font is used in place of an installed one of the same name. **Inter (built in)** is the one Lumit carries. **Inter** lists its Regular, Bold and Black, which Lumit also carries. The list has a search box. |
@@ -120,9 +122,11 @@ wrongly. A character the font lacks draws as an empty box.
 The **Paragraph** panel sets how the lines sit against each other. `Ctrl+7` shows or hides
 it.
 
+<Shot file="text-paragraph-panel.webp" caption="The Paragraph panel for a left-aligned layer in a box 900 px wide." />
+
 | Control | What it does |
 | --- | --- |
-| **Align left**, **Align centre**, **Align right** | Which side the lines line up on. That side of the first line stays where it is, and with no box the text grows from it as you retype the words. |
+| **Align left**, **Align centre**, **Align right** | Which side the lines line up on. That side of the first line stays where it is, and with no box the text grows from it as you retype the words. Layers parented to the text layer stay where they are. |
 | **Justify** | Stretch every line but a paragraph's last across the box. Needs a box width. |
 | **Box width** | The width the words wrap to, in pixels. At 0 there is no box, and a line only ends where you break it. |
 | **Box height** | How tall the block is, in pixels. At 0 it reads **Auto** and the block grows with its lines. |
@@ -145,12 +149,17 @@ doesn't wrap. A right-to-left paragraph doesn't wrap. Vertical type is not built
 
 ## The Source rows
 
-The **Source** section of [Effect controls](/panels/effect-controls/) carries a text
-layer's own rows.
+The **Source** section of the [Properties](/panels/properties/) panel carries a text
+layer's own rows. [Effect controls](/panels/effect-controls/) shows it too while
+**Settings ▸ Timeline ▸ Transform in Effect controls** is on. In the
+[Timeline](/panels/timeline/), a **Source** heading above Transform holds the **Text** row,
+or **Value** on **Number**, with its stopwatch and keyframe arrows.
 
 | Row | What it does |
 | --- | --- |
-| **Text** | The words. Has a stopwatch and keyframe arrows once the words are [keyed](#keyed-words). |
+| **Content** | **Text** shows the words. **Number** shows [a number](#a-number) in their place. |
+| **Text** | The words. Has a stopwatch and keyframe arrows once the words are [keyed](#keyed-words). Shown on **Text**. |
+| **Value**, **Decimal places**, **Prefix**, **Suffix**, **Thousands separator** | The number and how it is printed. Shown on **Number**. |
 | **Expression** | An expression that gives the words. |
 | **Size**, **Fill** | The size and colour the Text panel sets. |
 | **Path** | The mask the words run along. |
@@ -162,7 +171,7 @@ With an expression on the **Expression** row, the layer shows what the expressio
 at each frame in place of its words: a number as a number, a string as itself. The words
 in **Text** are kept, and come back when the row is emptied. Centred or right-aligned text
 with no box keeps that side where the typed words put it. An expression wins over keyed
-words. An expression that fails shows the words in **Text**, and a mark on the row says why. The
+words and over a number. An expression that fails shows the words in **Text**, and a mark on the row says why. The
 expression is written in Rhai. See
 [Expressions](/use/expressions/)
 and the [expression reference](/reference/expressions/).
@@ -170,20 +179,22 @@ and the [expression reference](/reference/expressions/).
 ## Keyed words
 
 The words can change over time. Click the stopwatch on the **Text** row, in the **Source**
-section of Effect controls, to key them. A key holds the words typed at the playhead.
+section, to key them. A key holds the words typed at the playhead.
 
 With the stopwatch on, typing in the **Text** row or in the Viewer at another time adds a
 key there, and the other keys keep their words. The row shows the words at the playhead.
 The arrows beside the stopwatch go to the previous and next key, and the middle one adds
 or removes a key at the playhead. Turning the stopwatch off removes the keys and keeps the
-words shown at the playhead.
+words shown at the playhead, in the same place.
 
 A key made by typing is a **Hold** key: the words switch at the key and stay until the
 next one. Right-click a key and choose **Linear** or **Easy ease** to fade the words into
 the next key's words instead. The two words are set and drawn separately, each with the
 layer's box, **Shrink to fit**, path and [animators](#animators), and are mixed by their
 opacity across the span. The key's curve sets the timing of the fade. Each span has its own
-choice, so one layer can switch between two words and fade into a third.
+choice, so one layer can switch between two words and fade into a third. Centred or
+right-aligned text with no box keeps that side where the words typed before they were keyed
+put it, and both words of a fade line up on it.
 
 Everything that reads a layer's words reads the words shown at that moment. During a fade
 that is the word with more than half of the opacity. Convert to shapes, Measure and Text to
@@ -196,11 +207,51 @@ before they were keyed.
 An After Effects project brought in by script keeps its **Source Text** keys as Hold keys.
 
 :::note[Not built yet]
-Typewriter and character-by-character changes between keys are not built. The keys have no
-row in the Timeline or the graph editor.
+Typewriter and character-by-character changes between keys are not built. Keyed words have
+no curve in the graph editor.
 :::
 
 See [Changing the words over time](/tutorials/keyed-text/).
+
+## A number
+
+A text layer can show a number in place of its words. Set **Content** to **Number**, in the
+**Source** section. The number starts as the words shown at the playhead
+when they read as a number, and as 0 otherwise.
+
+| Row | What it does |
+| --- | --- |
+| **Value** | The number. Has a stopwatch, keyframe arrows and a lane. |
+| **Decimal places** | The digits after the point, 0 to 10. The value is rounded to them. |
+| **Prefix**, **Suffix** | Words printed before and after the number. |
+| **Thousands separator** | Puts a comma between every three digits of the whole part. |
+
+With keys on **Value** the layer counts: it shows the value at each frame, between the keys
+as well as on them. Right-click a key in the lane for **Hold**, **Linear** and **Easy
+ease**.
+
+A minus sign comes after the prefix. A value that rounds to 0 has no minus sign. Centred
+or right-aligned text with no box keeps that side where the typed words put it as the
+number changes width.
+
+The words in **Text** and their keys are kept, and come back when **Content** is set to
+**Text**. An expression wins over the number, and captions ignore it. A click on the layer
+with the Type tool selects it and opens no edit.
+
+Everything that reads a layer's words reads the number shown at that moment. Convert to
+shapes, Measure and Text to points use it, and so does an export to Lottie or SVG, which
+writes the number of each frame. A Lottie holds up to 120 different texts for one layer.
+Past that the first is held for the whole layer, and the check says so.
+
+A text layer showing a number has no row in a graphics template. A project saved with a
+number opens in an older Lumit with the words in **Text**.
+
+:::note[Not built yet]
+The separator is always a comma and the decimal mark a point. **Value** has no row in the
+Timeline or the graph editor. Nothing in an After Effects project comes in as a number.
+:::
+
+See [Counting a number up](/tutorials/counting-number/).
 
 ## Run it along a path
 
@@ -232,6 +283,8 @@ it reaches.
 - **Animation ▸ Animate text**, a text layer's right-click menu in the Timeline and the
   Text panel's right-click menu add the same to every selected text layer.
 
+<Shot file="text-animate-menu.webp" caption="Animation ▸ Animate text: the blank animator, the properties, then the animations." />
+
 Each animation is an animator with a second of keys from the playhead.
 
 | Animation | What the letters do |
@@ -242,6 +295,8 @@ Each animation is an animator with a second of keys from the playhead.
 | **Fall in by word** | Fade in while falling 60 pixels, a word at a time. |
 | **Scale in by letter** | Fade in while growing from nothing. |
 | **Tracking in** | Start spread apart and close up while fading in. It adds two animators. |
+
+<Shot file="text-animators-panel.webp" caption="Rise in by letter part way through, with its animator open in Effect controls." />
 
 On an animator's heading in Effect controls, **Remove** takes it off. **Reverse**, there
 once the animator has keys, plays its keys the other way round. **Add ▸ Property** lists
@@ -261,7 +316,7 @@ the properties the animator doesn't show and the font axes it doesn't move, and
 | **Correlation** | How much the letters wander together, in per cent: at 100 as one, at 0 each on its own. |
 | **Random seed** | Picks another wander. |
 | **Based on** | Whether the selector counts **Characters** or **Words**. |
-| **Shape** | **Square**, inside the range or not, or **Ramp**, rising evenly across the range and holding past its end. **Smooth** eases in and out, and **Bounce** overshoots a little, then settles. Following the words, the shape is how each word changes over its ease. On a Proximity selector it is how the offset falls away towards the radius, and a Square one becomes Smooth when the selector is made Proximity. A Wiggly selector doesn't read it. |
+| **Shape** | **Square**, inside the range or not, or **Ramp**, rising evenly across the range and holding past its end. **Ramp down** falls across the range instead. **Triangle**, **Round** and **Bell** rise to the middle of the range and fall again: evenly, along a half circle, or eased. **Smooth** is Ramp eased in and out, and **Bounce** overshoots a little, then settles. **Custom** follows a curve drawn across the range and holds the curve's ends outside it. Click the small curve beside the menu to draw it. Following the words, the shape is how each word changes over its ease. On a Proximity selector it is how the offset falls away towards the radius, and a Square one becomes Smooth when the selector is made Proximity. Both list Square, Ramp, Smooth and Bounce only. A Wiggly selector doesn't read it. |
 | **Position**, **Rotation**, **Scale**, **Opacity** | What a letter the selector reaches does. |
 | **Fill offset** | Three numbers, red, green and blue, added to the layer's fill colour. |
 | **Box colour**, **Box opacity** | A box behind each word the animator reaches, in the Text panel's background padding and corner radius. **Add ▸ Property ▸ Box** adds both. |
@@ -307,6 +362,8 @@ An animator has one selector. Random order is not built.
 outline a solid in the comp's 3D space. A row above nought turns the layer's **3D** switch on,
 has it cast shadows and, in a comp with no lights, adds an Ambient light and a Key light, in one
 undo step.
+
+<Shot file="text-depth.webp" caption="A title with an Extrusion depth of 140 and a Bevel depth of 10, turned in 3D." />
 
 - **Extrusion depth**: how far back the outline reaches, in pixels. The front stays on the
   layer's plane.

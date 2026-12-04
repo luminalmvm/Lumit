@@ -228,6 +228,7 @@ pub fn parse_capture(bytes: &[u8]) -> Result<Parsed, AepError> {
         .and_then(|chunk| version_of(chunk.body));
 
     let project = read_project(&root);
+    let effects = props::read_definitions(&root);
 
     let Some(folder) = root.iter().find(|chunk| chunk.is_list(b"Fold")) else {
         return Err(AepError::NoItemTree);
@@ -259,7 +260,7 @@ pub fn parse_capture(bytes: &[u8]) -> Result<Parsed, AepError> {
 
     let mut comps: Vec<Comp> = comp_chunks
         .into_iter()
-        .map(|(id, chunk)| read_comp(id, &chunk, &items, &by_id, &by_comp_id, &mut skipped))
+        .map(|(id, c)| read_comp(id, &c, &items, &by_id, &by_comp_id, &effects, &mut skipped))
         .collect();
     essential::resolve(&mut comps, &items);
 
@@ -779,6 +780,7 @@ fn file_name(path: &str) -> &str {
 struct Rasters<'a> {
     comp: (f64, f64),
     by_comp_id: &'a HashMap<i64, (f64, f64)>,
+    effects: &'a props::Definitions,
 }
 
 /// A composition's settings and its layer stack.
@@ -794,6 +796,7 @@ fn read_comp(
     items: &[Item],
     by_id: &HashMap<i64, usize>,
     by_comp_id: &HashMap<i64, (f64, f64)>,
+    effects: &props::Definitions,
     skipped: &mut Vec<Unreadable>,
 ) -> Comp {
     let inside: Vec<Chunk<'_>> = entry.children().ok().collect();
@@ -855,6 +858,7 @@ fn read_comp(
     let rasters = Rasters {
         comp: size,
         by_comp_id,
+        effects,
     };
 
     for (position, record) in records.iter().enumerate() {
@@ -877,21 +881,7 @@ fn read_comp(
         .iter()
         .find(|chunk| chunk.is_list(b"SecL"))
         .and_then(|secret| secret.children().ok().find(|chunk| chunk.is_list(b"tdgp")))
-        .map(|group| {
-            props::read_markers(
-                &group,
-                props::Ctx {
-                    params: None,
-                    timebase,
-                    comp: size,
-                    layer: size,
-                    has_source: false,
-                    start: 0.0,
-                    in_effect: false,
-                    layers: None,
-                },
-            )
-        })
+        .map(|group| props::read_markers(&group, props::Ctx::for_comp(timebase, size)))
         .unwrap_or_default();
 
     comp.essential = essential::read(&inside, &indices);
@@ -1108,6 +1098,7 @@ fn read_layer(
         .unwrap_or(comp_size);
     let ctx = props::Ctx {
         params: None,
+        effects: Some(rasters.effects),
         timebase,
         comp: comp_size,
         layer: source_size,

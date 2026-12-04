@@ -193,10 +193,11 @@ pub struct HistoryEntry {
 }
 
 /// What an observer is told after the store publishes a new snapshot: the op
-/// that actually moved the document. The Flutter bridge turns this into a
-/// scoped change so only the affected panels rebuild, rather than the whole UI.
+/// that moved the document, and the snapshot. The Flutter bridge turns this
+/// into a scoped change so only the affected panels rebuild, not the whole UI.
 pub struct DocumentChange {
     pub op: Op,
+    pub doc: Arc<Document>,
     /// Made on this machine: a commit, undo or redo here. False for an edit
     /// someone else made in a shared project, and for the host's answer to
     /// one made here, which was counted when it was made.
@@ -221,6 +222,7 @@ pub struct DocumentStore {
     /// changed?" for the cost of one atomic load — the frontend's read model
     /// freshens on this instead of re-reading the world per rebuild.
     revision: std::sync::atomic::AtomicU64,
+    staging: stage::Staging,
 }
 
 impl DocumentStore {
@@ -230,6 +232,7 @@ impl DocumentStore {
             journal: Mutex::new(Journal::default()),
             on_change: ArcSwapOption::empty(),
             revision: std::sync::atomic::AtomicU64::new(0),
+            staging: stage::Staging::default(),
         }
     }
 
@@ -286,7 +289,11 @@ impl DocumentStore {
         // commits from inside it) and crosses FFI, so it must never run under
         // any lock.
         if let Some(callback) = self.on_change.load_full() {
-            callback(DocumentChange { op, local });
+            callback(DocumentChange {
+                op,
+                doc: self.snapshot(),
+                local,
+            });
         }
     }
 
@@ -569,6 +576,9 @@ impl DocumentStore {
     }
 
     fn commit_as(&self, op: Op, was: Option<&Op>) -> Result<Arc<Document>, OpError> {
+        if self.staging.take(&op) {
+            return Ok(self.snapshot());
+        }
         let mut journal = self.journal.lock();
         let mut doc = Document::clone(&self.snapshot());
         let (op, inverse) = match was {
@@ -1052,6 +1062,7 @@ impl DocumentStore {
 
 mod history;
 mod journal;
+mod stage;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -1062,7 +1073,9 @@ mod tests {
     use crate::time::{CompTime, Duration, FrameRate, Rational};
     use uuid::Uuid;
 
+    mod change_observer;
     mod shared_project;
+    mod staged_edits;
 
     /// **The arrangement is carried, not edited**. Moving a panel is not
     /// work done to the project, so recording it must not put a step on the undo
@@ -1455,7 +1468,7 @@ mod tests {
                 },
                 Op::AddItem {
                     index: 1,
-                    item: Box::new(ProjectItem::Composition(comp)),
+                    item: Box::new(ProjectItem::Composition(comp.into())),
                 },
                 Op::AddLayer {
                     comp: comp_id,
@@ -1501,72 +1514,6 @@ mod tests {
         assert_eq!(json(&store.snapshot()), final_json, "redo-all == final");
     }
 
-    /// The observer sees every op that moved the document, in order, and an
-    /// undo reports the *inverse* — the op actually applied — not the op being
-    /// undone. It is also called with the journal lock released, so a callback
-    /// that commits (the Flutter bridge reaches back into the store) cannot
-    /// deadlock: this test would hang rather than fail if `notify` ran under it.
-    #[test]
-    fn the_change_observer_sees_each_op_and_can_re_enter_the_store() {
-        let store = Arc::new(Mutex::new(Vec::<Op>::new()));
-        let seen = store.clone();
-
-        let doc_store = DocumentStore::new(Document::new());
-        doc_store.set_callback(Arc::new(move |change| {
-            seen.lock().push(change.op);
-        }));
-
-        let (ops, _) = scripted_ops(&doc_store.snapshot());
-        let committed = ops.len();
-        for op in ops {
-            doc_store.commit(op).unwrap();
-        }
-        assert_eq!(store.lock().len(), committed, "one notify per commit");
-
-        doc_store.undo().unwrap();
-        assert_eq!(
-            store.lock().len(),
-            committed + 1,
-            "undo notifies as well as commit"
-        );
-    }
-
-    /// An observer that reads back into the store must not deadlock.
-    ///
-    /// `journal_ops` takes the very mutex `commit` holds, and `parking_lot`'s
-    /// `Mutex` is not reentrant, so this hangs forever if `notify` is called
-    /// before the guard is dropped. Reaching the assertions at all is the
-    /// result. `Arc::new_cyclic` is what lets the callback hold a `Weak` back to
-    /// the store it is attached to.
-    #[test]
-    fn a_re_entrant_observer_does_not_deadlock() {
-        let observed = Arc::new(Mutex::new(0usize));
-        let count = observed.clone();
-
-        let store = Arc::new_cyclic(|weak: &std::sync::Weak<DocumentStore>| {
-            let store = DocumentStore::new(Document::new());
-            let weak = weak.clone();
-            store.set_callback(Arc::new(move |_| {
-                if let Some(store) = weak.upgrade() {
-                    *count.lock() = store.journal_ops().len();
-                }
-            }));
-            store
-        });
-
-        let (ops, _) = scripted_ops(&store.snapshot());
-        let committed = ops.len();
-        for op in ops {
-            store.commit(op).unwrap();
-        }
-
-        assert_eq!(
-            *observed.lock(),
-            committed,
-            "the observer read the journal back from inside the callback"
-        );
-    }
-
     /// docs/14 §5: the undo history is compacted to [`MAX_UNDO_DEPTH`], and
     /// compaction never changes the document — it only limits how far back an
     /// undo can reach. Fails without the cap (the history would grow to every
@@ -1582,7 +1529,7 @@ mod tests {
         let comp_id = comp.id;
         let ops: Vec<Op> = std::iter::once(Op::AddItem {
             index: 0,
-            item: Box::new(ProjectItem::Composition(comp)),
+            item: Box::new(ProjectItem::Composition(comp.into())),
         })
         .chain((0..(MAX_UNDO_DEPTH + 50)).map(|i| Op::RenameItem {
             id: comp_id,
@@ -1738,7 +1685,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .unwrap();
         let mut ids = Vec::new();
@@ -2522,7 +2469,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .unwrap();
         let r1 = store.revision();
@@ -2654,7 +2601,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .expect("the comp goes in");
         store
@@ -2948,7 +2895,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .unwrap();
         let before = json(&store.snapshot());
@@ -3013,7 +2960,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .unwrap();
         let before = json(&store.snapshot());
@@ -3056,7 +3003,7 @@ mod tests {
         store
             .commit(Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .expect("the node graph goes in");
         (store, comp_id, seed)

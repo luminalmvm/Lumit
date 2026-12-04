@@ -30,7 +30,7 @@ import 'effect_param_row_frb.dart' show effectLabelOf;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart' show viewerRow;
 import 'viewer_panel_frb.dart'
-    show viewerChipPlate, viewerTagLeft, viewerTagMaxWidth, viewerTagTop;
+    show viewerTagLeft, viewerTagMaxWidth, viewerTagTop;
 
 /// The name of the point the chip would stop at, or `null` when there is no
 /// single one — nothing picked, a whole run picked, or a pick whose effect this
@@ -161,25 +161,18 @@ class ViewerPrefixChip extends StatelessWidget {
               swells: true,
               builder: (context, lit) {
                 final ink = on
-                    ? t.accent
-                    : Color.lerp(t.textMuted, t.textPrimary, lit)!;
+                    ? t.textPrimary
+                    : Color.lerp(t.textMuted, t.textSecondary, lit)!;
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => uiState.setAtSelectedEffect(!on),
                   // Its own menu, and the press stops here: under the chip is
                   // the picture, whose menu would pick the layer beneath.
                   onSecondaryTapUp: (d) => _menu(context, d.globalPosition, on),
-                  child: Container(
+                  child: GlassChip(
                     key: const ValueKey('viewer-at-effect'),
                     constraints:
                         const BoxConstraints(maxWidth: viewerTagMaxWidth),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: t.surface0.withValues(alpha: viewerChipPlate),
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
-                    ),
                     // Engaged, it takes the accent — the same way every other
                     // mark over this picture says it is in force. The Viewer
                     // must never quietly show an unfinished composition, and a

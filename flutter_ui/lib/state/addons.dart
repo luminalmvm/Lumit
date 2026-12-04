@@ -131,6 +131,8 @@ class Addon {
   /// that is when the user is deciding. Empty for most packs.
   final String notes;
 
+  final bool nonCommercial;
+
   final int sizeBytes;
 
   /// What a model pack does: `depth`, `matte`, `segmentation`, `synthesis`
@@ -156,6 +158,7 @@ class Addon {
     this.licence = '',
     this.licenceUrl = '',
     this.notes = '',
+    this.nonCommercial = false,
     this.sizeBytes = 0,
     this.task = '',
     this.broken = false,
@@ -180,6 +183,7 @@ class Addon {
       licence: _text(json['licence']),
       licenceUrl: _text(json['licence_url']),
       notes: _text(json['notes']),
+      nonCommercial: json['non_commercial'] == true,
       sizeBytes: json['size'] is num ? (json['size'] as num).toInt() : 0,
       task: model is Map ? _text(model['task']) : '',
       manifest: json,
@@ -270,6 +274,9 @@ class AddonService extends ChangeNotifier {
   double get fraction => _fraction;
 
   String? get working => _working;
+
+  String? get finished => _stage == AddonStage.done ? _finished : null;
+  String? _finished;
 
   /// The addons folder, for the row that reveals it. Read on [refresh] rather
   /// than on demand, because the page must not cross the bridge to draw itself.
@@ -584,6 +591,7 @@ class AddonService extends ChangeNotifier {
     }
     _discard(discard);
     _stage = AddonStage.done;
+    _finished = _working;
     // A press turned down while this one ran has had its say by now, and the
     // line under the Check row belongs to what just happened.
     _failure = null;

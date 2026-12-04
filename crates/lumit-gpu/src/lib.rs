@@ -681,8 +681,7 @@ impl GpuContext {
         }
     }
 
-    /// [`Self::from_parts`] over the same device as `other`, **on `other`'s
-    /// ledger**.
+    /// [`Self::from_parts`] over the same device as `other`, **on `other`'s ledger and gate**.
     ///
     /// # In plain terms
     ///
@@ -700,6 +699,7 @@ impl GpuContext {
     pub fn sharing(other: &Self) -> Self {
         Self {
             ledger: std::sync::Arc::clone(&other.ledger),
+            over_budget: std::sync::Arc::clone(&other.over_budget),
             ..Self::from_parts(other.device.clone(), other.queue.clone())
         }
     }
@@ -971,6 +971,10 @@ impl GpuContext {
     /// recursive walk can call this at the top of each level without thinking
     /// about which level it is on.
     pub fn begin_frame(&self) {
+        if self.frame_depth.get() == 0 {
+            self.note_frame_start();
+            self.ledger.begin_drawing();
+        }
         self.frame_depth.set(self.frame_depth.get() + 1);
     }
 
@@ -1043,6 +1047,7 @@ impl GpuContext {
     /// was free.
     pub fn try_begin_frame(&self, estimate: u64) -> Result<(), lumit_budget::BudgetError> {
         if self.frame_depth.get() == 0 {
+            self.note_frame_asked(estimate);
             let held = self.ledger.reserve(lumit_budget::Tier::Vram, estimate)?;
             // Folded in rather than put in place: a texture made between two
             // frames (a source upload, a LUT bake) charged into this same
@@ -1168,7 +1173,9 @@ impl GpuContext {
         self.frame_depth.set(depth);
         if depth == 0 {
             self.flush();
+            self.note_frame_end();
             self.release_frame_memory();
+            self.ledger.end_drawing();
             // The frame's last submission comes after every batch it paced.
             if let Ok(mut batches) = self.batches_in_flight.lock() {
                 batches.clear();
@@ -1268,7 +1275,7 @@ impl GpuContext {
             return;
         };
         let index = self.submit([enc.finish()]);
-        self.keep_within(&self.batches_in_flight, index, BATCHES_IN_FLIGHT);
+        self.pace(index);
     }
 
     /// An encoder to record into.
@@ -3150,6 +3157,7 @@ impl ColourEngine {
                 depth_or_array_layers: 1,
             },
         );
+        ctx.submit(std::iter::empty());
         true
     }
 
@@ -3341,33 +3349,7 @@ impl SharedGpu {
 }
 
 #[cfg(test)]
-mod counter_tests {
-    use super::*;
-
-    /// A lost device is heard about.
-    ///
-    /// The whole recovery path hangs off one flag, and the flag is raised by a
-    /// callback the driver owns — so the thing worth proving is that the wiring
-    /// carries real news, not that a boolean can be set. `simulate_device_loss`
-    /// destroys the device for real; if the callback were ever unhooked, or
-    /// wgpu stopped delivering it, this goes red and the worker's rebuild
-    /// silently stops happening.
-    #[test]
-    fn a_destroyed_device_reports_itself_lost() {
-        let Some(ctx) = crate::test_support::lease() else {
-            no_adapter();
-            return;
-        };
-        assert!(!ctx.device_lost(), "a fresh device is not lost");
-        // A handle taken *before* the loss must hear it too: the realiser and
-        // the decode pool hold these, and a stale handle that still claimed to
-        // be healthy is how half an engine carries on drawing into nothing.
-        let handle = ctx.clone_handle();
-        ctx.simulate_device_loss();
-        assert!(ctx.device_lost(), "a destroyed device is lost");
-        assert!(handle.device_lost(), "and so is every handle on it");
-    }
-}
+mod counter_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

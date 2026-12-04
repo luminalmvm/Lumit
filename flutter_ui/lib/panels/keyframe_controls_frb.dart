@@ -46,7 +46,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'fx_section.dart' show FxQuiet, fxStopwatchColumn;
+import 'fx_section.dart' show FxQuiet, FxRowHover, fxStopwatchColumn;
 import 'graph_maths.dart' show keyframeAmong, keysWithKeyOnCurve, rowKeysOf;
 
 /// The zone value [editPickedKeys] sets: the picked keys' indices, and
@@ -162,6 +162,24 @@ BridgeSideInterp _scaledSide(BridgeSideInterp side, double k) => switch (side) {
       _ => side,
     };
 
+Widget keyMark(LumitTheme t, {required bool on}) => Builder(builder: (context) {
+      final over =
+          context.dependOnInheritedWidgetOfExactType<FxRowHover>()?.over;
+      Widget mark(bool lit) => ToggleGlyph(LumitIcons.stopwatch,
+          on: on,
+          size: iconSize,
+          colour: on
+              ? t.animated
+              : lit
+                  ? t.textSecondary
+                  : t.textDisabled);
+      if (over == null) return mark(false);
+      return ValueListenableBuilder<bool>(
+        valueListenable: over,
+        builder: (context, lit, _) => mark(lit),
+      );
+    });
+
 /// A property's name as a **flat sheet** writes it (§3.2 of
 /// `docs/impl/timeline-interaction.md`): the group it came out of, muted, a
 /// middle dot, then the property's own name — `Transform · Opacity`.
@@ -224,6 +242,10 @@ class KeyedValueField extends StatefulWidget {
   /// does. Returns whether it planted one.
   final bool Function()? onStart;
 
+  final VoidCallback? onEnd;
+
+  final ValueChanged<double>? onStage;
+
   const KeyedValueField({
     super.key,
     required this.fieldKey,
@@ -231,6 +253,8 @@ class KeyedValueField extends StatefulWidget {
     required this.onCommit,
     this.onLive,
     this.onStart,
+    this.onEnd,
+    this.onStage,
     this.min = -1000000,
     this.max = 1000000,
     this.speed = 1,
@@ -256,6 +280,7 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
 
   void _commit(num value) {
     setState(() => _staged = null);
+    widget.onEnd?.call();
     try {
       _ordinary(() => widget.onCommit(value.toDouble()));
     } finally {
@@ -286,8 +311,11 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
           _ordinary(() => widget.onLive?.call(v.toDouble()));
         },
         onChangeEnd: _commit,
+        onStage: (v) =>
+            _ordinary(() => (widget.onStage ?? widget.onCommit)(v.toDouble())),
         onDragCancel: () {
           setState(() => _staged = null);
+          widget.onEnd?.call();
           _planted = false;
         },
       );
@@ -309,6 +337,8 @@ class PlayheadKeyedField extends StatelessWidget {
   final double? resetTo;
 
   final ValueChanged<BridgeScalar> onWrite;
+  final ValueChanged<double>? onLive;
+  final VoidCallback? onEnd;
 
   const PlayheadKeyedField({
     super.key,
@@ -318,6 +348,8 @@ class PlayheadKeyedField extends StatelessWidget {
     required this.min,
     required this.max,
     required this.onWrite,
+    this.onLive,
+    this.onEnd,
     this.decimals = 1,
     this.suffix,
     this.resetTo,
@@ -335,14 +367,12 @@ class PlayheadKeyedField extends StatelessWidget {
           decimals: decimals,
           suffix: suffix,
           resetTo: resetTo,
+          onLive: onLive,
+          onEnd: onEnd,
           onCommit: (v) => onWrite(scalarWithValueAt(scalar, v, comp, frame)),
         ),
       );
 }
-
-String stopwatchGlyph(LumitTheme t) => t.shape == ThemeShape.desk
-    ? LumitIcons.stopwatch
-    : LumitIcons.stopwatchRound;
 
 abstract interface class RowKeys {
   bool get animated;
@@ -534,11 +564,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
       message: _animated ? l10n.tipStopAnimating : l10n.tipAnimate,
       child: _button(
         keyName: 'kf-stopwatch-$rowKey',
-        // The one place the stopwatch has colour of its own: `animated` says
-        // the property is keyed (§3.1's closed job list), never the accent,
-        // which the redesign spends on the filled action and the playhead.
-        child: LumitIcon(stopwatchGlyph(t),
-            size: iconSize, colour: _animated ? t.animated : t.textMuted),
+        child: keyMark(t, on: _animated),
         onPressed: () {
           if (onExpression != null && HardwareKeyboard.instance.isAltPressed) {
             onExpression!();
@@ -565,8 +591,10 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
         message: onKey ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe,
         child: _button(
           keyName: 'kf-toggle-$rowKey',
-          child: LumitIcon(LumitIcons.addKey,
-              size: iconSize, colour: onKey ? t.animated : t.textMuted),
+          child: ToggleGlyph(LumitIcons.addKey,
+              on: onKey,
+              size: iconSize,
+              colour: onKey ? t.animated : t.textMuted),
           onPressed: () => _toggleKeyHere(playhead.value),
         ),
       ),
@@ -604,7 +632,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
 
     return SizedBox(
       width: fxStopwatchColumn,
-      child: _animated ? stopwatch : FxQuiet(rest: 0.3, child: stopwatch),
+      child: stopwatch,
     );
   }
 
@@ -855,9 +883,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
             message: _animated ? l10n.tipStopAnimating : l10n.tipAnimate,
             child: button(
               keyName: 'kf-stopwatch-$rowKey',
-              child: LumitIcon(stopwatchGlyph(t),
-                  size: iconSize,
-                  colour: _animated ? t.animated : t.textMuted),
+              child: keyMark(t, on: _animated),
               onPressed: () => _toggleAnimated(playhead.value),
             ),
           ),
@@ -877,8 +903,10 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
             message: onKey ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe,
             child: button(
               keyName: 'kf-toggle-$rowKey',
-              child: LumitIcon(LumitIcons.addKey,
-                  size: iconSize, colour: onKey ? t.animated : t.textMuted),
+              child: ToggleGlyph(LumitIcons.addKey,
+                  on: onKey,
+                  size: iconSize,
+                  colour: onKey ? t.animated : t.textMuted),
               onPressed: () => _toggleKeyHere(playhead.value),
             ),
           ),

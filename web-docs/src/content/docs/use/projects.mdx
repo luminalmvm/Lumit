@@ -57,6 +57,8 @@ Lumit refuses to open:
 A packed project carries its footage inside the `.lum` file. It opens on a machine that has
 none of the original files. The commands are under **File ▸ Packed project file**.
 
+<Shot file="projects-packed-menu.webp" caption="File ▸ Packed project file, on a project that is not packed."/>
+
 - **Pack project file** saves the project with every footage item's file inside it. Footage
   imported afterwards is not packed until the command is run again.
 - **Pack automatically** packs on every save.
@@ -66,7 +68,7 @@ none of the original files. The commands are under **File ▸ Packed project fil
 
 Packing and unpacking show a card with **Cancel**. A cancelled pack leaves the project file
 as it was, and a cancelled unpack leaves the footage packed. A footage item whose file
-cannot be found is left out of the pack, and the bottom strip says how many were. One that
+cannot be found is left out of the pack, and a notice says how many were. One that
 cannot be written out by an unpack stays packed.
 
 A packed footage item reads its original file while that file is on disk and unchanged.
@@ -95,16 +97,20 @@ step-by-step guide, see
 - **Join a project**: an invite link is pasted, and **Join** opens the host's project in
   place of the open one.
 
+<Shot file="projects-multiedit-share.webp" caption="Share this project, before sharing starts."/>
+
 **Your name** on both pages is what the others see. It is kept for next time, and left
 empty it reads *Someone*.
 
 A click on an invite link in a browser opens Lumit on **Join a project** with the link
 filled in.
 
+<Shot file="projects-multiedit-join.webp" caption="Join a project, with Advanced open."/>
+
 The host and its guests run the same version of Lumit. A nightly and a stable build cannot
 share a project. A shared project holds at most 16 people, the host included.
 
-While a project is shared, a **Shared** button sits on the bottom strip and opens the same
+While a project is shared, a **Shared** button sits on the top line and opens the same
 window. It lists everyone in the project. A click on the composition beside a person's
 name opens that composition. The host can **Remove** a guest, and **Stop sharing** ends it
 for everyone. A guest has **Leave**. A right-click on a person's row has **Open
@@ -151,6 +157,8 @@ key. The line under the link says who it works for.
   before sharing starts.
 - **Extra address**, while sharing: one more address of the host's computer to add to the
   link, such as its address on a VPN. It is an IP address or a name, without a port.
+
+<Shot file="projects-multiedit-advanced.webp" caption="Share this project, with Advanced open."/>
 
 ### Relays
 
@@ -330,7 +338,7 @@ strip says the same.
 computer was away are listed first. It shows the newest twelve entries until **Show all**
 is pressed.
 
-The bottom strip says what others edited while the computer was away, and when someone
+A notice says what others edited while the computer was away, and when someone
 else leaves a note. A press on either opens **Activity**.
 
 A note is written on the line at the top of **Activity**. It carries the open composition
@@ -422,6 +430,8 @@ A project that has never been saved is not recovered after a crash.
 **File ▸ Project settings…**, `Ctrl+Alt+Shift+K` by default, holds the settings that are
 saved in the project file. Changing one is an edit, and undo takes it back.
 
+<Shot file="projects-project-settings.webp" caption="Project settings, as a new project has them."/>
+
 | Setting | Does |
 | --- | --- |
 | **Colour depth** | How many bits a channel compositing works in: 8, 16 or 32 bpc. 16 by default. At 8 bpc nothing is brighter than white. |
@@ -439,6 +449,8 @@ project keeps the one set.
 the project to how it stood after that edit, and **Before the first step** takes back every
 one. The rows after the chosen one are dimmed, and a click on one redoes up to it. A new
 edit removes the dimmed rows.
+
+<Shot file="projects-history.webp" caption="History, with the newest step chosen."/>
 
 A right-click in the list has **Go to this step**, **Undo**, **Redo** and **Clear
 history…**. **Clear history…**, also **Edit ▸ Clear ▸ Undo history…**, drops every undo and

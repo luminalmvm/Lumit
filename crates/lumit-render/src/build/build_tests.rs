@@ -12,6 +12,7 @@ mod float_plate;
 mod follow;
 mod patch_prop;
 mod proximity;
+mod puppet_reference;
 
 // Regression: under auto res a footage layer decodes at a reduced size that
 // changes with viewport zoom. Its comp-space geometry must use the *native*
@@ -131,6 +132,7 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
                 text: "hi".into(),
                 expression: None,
                 keys: None,
+                number: None,
                 size: 24.0,
                 fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                 path: None,
@@ -199,7 +201,7 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
     };
     let nested_id = nested.id;
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(nested));
+    doc.items.push(ProjectItem::Composition(nested.into()));
 
     let mut pre_layer = text_layer();
     pre_layer.kind = LayerKind::Precomp { comp: nested_id };
@@ -534,8 +536,9 @@ fn a_paint_stroke_reaches_the_layers_pixels() {
             extra: serde_json::Map::new(),
         },
     ));
-    doc.items
-        .push(lumit_core::model::ProjectItem::Composition(painted.clone()));
+    doc.items.push(lumit_core::model::ProjectItem::Composition(
+        painted.clone().into(),
+    ));
 
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let mut visited = vec![painted.id];
@@ -667,8 +670,9 @@ fn a_puppet_pin_carries_the_layers_pixels() {
             extra: serde_json::Map::new(),
         },
     ));
-    doc.items
-        .push(lumit_core::model::ProjectItem::Composition(comp.clone()));
+    doc.items.push(lumit_core::model::ProjectItem::Composition(
+        comp.clone().into(),
+    ));
 
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let one_second = |t: f64| {

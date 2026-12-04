@@ -5,6 +5,8 @@ sidebar:
   order: 7
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A [multicam comp](/use/multicam/) holds every camera and recorder of one shoot in step. In
 the [Cut workspace](/use/cutting/) it is cut by picking angles as the shot plays.
 
@@ -16,7 +18,7 @@ comp…**. Leave **Sync by** on **Sound**.
 
 **3. Give each camera one angle.** Where a camera stopped and started, set **Angles** to
 **Each folder**, and the files in one folder on disk share an angle. Press **Make**. The
-status line shows the sync and names any file that did not line up.
+ring on the top line turns while it syncs, and a notice names any file that did not line up.
 
 **4. Open the edit.** Switch to the **Cut** workspace on the strip at the right of the
 toolbar, and open the composition the interview is cut into.
@@ -41,6 +43,8 @@ from **Angle ▸**. With several pieces selected, all of them change.
 **11. Fix a camera that is out of step.** Right-click a piece and choose **Open multicam
 comp**. Right-click that camera's track and pick the recorder from **Sync to angle ▸**.
 Every cut that shows the camera follows.
+
+<Shot file="multicam-interview-sync-menu.webp" caption="An angle track's menu, with Sync to angle open." eager/>
 
 ## Related
 

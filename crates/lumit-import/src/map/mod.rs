@@ -43,6 +43,7 @@ mod fx_energy;
 mod fx_grid;
 mod fx_jolt;
 mod fx_luma_fade;
+mod fx_minimax;
 mod fx_stabilise;
 mod fx_timewarp;
 mod layers;
@@ -283,20 +284,20 @@ pub fn map_capture(capture: &Capture) -> (Document, ImportReport) {
             ItemKind::Comp => {
                 let ae_id = item.id.unwrap_or_default();
                 match comps.get(&ae_id) {
-                    Some(comp) => ProjectItem::Composition(composition(
+                    Some(comp) => ProjectItem::Composition(std::sync::Arc::new(composition(
                         &mut report,
                         comp,
                         *uuid,
                         &name,
                         &items,
                         lighting,
-                    )),
+                    ))),
                     None => {
                         // The item list said there was a comp and the walk had
                         // nothing to say about it. Importing it empty keeps
                         // every precomp layer that names it resolvable.
                         report.row(ItemPath::item(&name), Outcome::Skipped, Reason::CompMissing);
-                        ProjectItem::Composition(empty_comp(*uuid, &name, ae_id))
+                        ProjectItem::Composition(empty_comp(*uuid, &name, ae_id).into())
                     }
                 }
             }

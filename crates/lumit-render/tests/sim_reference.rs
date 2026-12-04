@@ -288,7 +288,7 @@ fn the_card_walks_where_the_reference_walks() {
         extra: serde_json::Map::new(),
     };
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
     let Some(card) = lumit_render::sim::state_after(&doc, id, host_id, effect, FRAMES) else {
         return;

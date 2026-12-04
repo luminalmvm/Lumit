@@ -4,9 +4,9 @@ section below, and when the release note is written the lines move into it.
 
 ## Before you update
 
-- Sprite flare's light now runs to white where it is brighter than full, because **Burn** starts at 100. Set **Burn** to 0 to keep a flare as it was.
-- Depth of field pro no longer lets what is under the layer show through where its highlights are.
-- Flow now makes its in-between frames on a layer whose Retime has an expression, such as `loopOut`. It stayed off there.
-- An adjustment layer now uses its blend mode, where it was always drawn as Normal. A project with a mode other than Normal on an adjustment layer will look different.
-- An expression on an effect's colour that reads its layer or comp now draws the colour its swatch shows, where it used to run without them.
-- Video footage is up to 3 codes brighter in its darks, where it was read too dark before. Anything matched by eye to dark footage may look slightly different.
+- Inside a dissolve, a clip with Echo, Motion blur, Denoise, or Datamosh now has the effect on that clip alone, reading that clip's own frames. It was on both clips mixed.
+- Effects that read other frames on a Sequence layer showing a clip that plays a composition now see the next clip across a cut, a fading clip faded, and both clips inside a dissolve, where they saw nothing.
+- A clip that plays a composition now shows as a matte or as an effect's layer input, where it showed nothing.
+- Accumulation motion blur on a clip that uses Flow now flows its in-between moments, where it crossfaded them.
+- A dissolve into a float picture, such as an OpenEXR, keeps the other clip when the two are different sizes, where it dropped it.
+- Flow now makes its in-between frames on every slowed clip in a Sequence layer. It stayed off on most clips after the first on a row.

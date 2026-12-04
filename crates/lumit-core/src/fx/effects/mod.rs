@@ -87,6 +87,7 @@ pub mod median;
 pub mod merge;
 pub mod merge_points;
 pub mod mesh_warp;
+pub mod minimax;
 pub mod mirror;
 pub mod mood_lighting;
 pub mod mosaic;

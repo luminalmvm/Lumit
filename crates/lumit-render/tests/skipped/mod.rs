@@ -33,7 +33,6 @@ pub(super) fn unillustrable(match_name: &str) -> Option<&'static str> {
         // And the effect that applies a graph: it shows whatever graph it is
         // bound to, and this harness has no node graph composition to bind.
         "node_graph" => Some("applies a node graph, and there is none in this project"),
-        "lens_flare" => Some("adds nothing to a headless render (defect, not by design)"),
         // The three config-bound OCIO effects list the project's config, and
         // this harness has no config to point at. The file transform draws
         // the example cube, as the LUT does.

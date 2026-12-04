@@ -694,6 +694,10 @@
       }
     }
   },
+  "blenderNotFound": "No 3D app found",
+  "@blenderNotFound": {
+    "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
+  },
   "projectOpenElsewhere": "This project is already open in another Lumit window",
   "@projectOpenElsewhere": {
     "description": "Bottom-strip notice when a project was not opened because another running copy of Lumit has it open, and that window could not be brought forward. Not an error: the project is safe where it is."
@@ -1681,7 +1685,7 @@
   },
   "fxStrokes": "Strokes",
   "@fxStrokes": {
-    "description": "Effect controls - the Roto brush's Seed from option that reads the scribbles alone, which is the default."
+    "description": "Effect controls - an option meaning strokes: the Roto brush's Seed from choice that reads the painted scribbles alone, and Turbiniu's Draw as choice that draws lines along a path rather than marks."
   },
   "fxStrokeColour": "Stroke colour",
   "@fxStrokeColour": {
@@ -2107,6 +2111,54 @@
   "@easingBackInOut": {
     "description": "Easing preset tile: the move pulls back, overshoots, and settles (the web's easeInOutBack)."
   },
+  "easingBounceIn": "Bounce in",
+  "@easingBounceIn": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move bounces off its start before it sets off (the web's easeInBounce)."
+  },
+  "easingBounceOut": "Bounce out",
+  "@easingBounceOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move lands and bounces to rest at its end (the web's easeOutBounce)."
+  },
+  "easingBounceInOut": "Bounce in out",
+  "@easingBounceInOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move bounces at both its start and its end (the web's easeInOutBounce)."
+  },
+  "easingElasticIn": "Elastic in",
+  "@easingElasticIn": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move winds up like a spring before it sets off (the web's easeInElastic)."
+  },
+  "easingElasticOut": "Elastic out",
+  "@easingElasticOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move overshoots and springs to rest at its end (the web's easeOutElastic)."
+  },
+  "easingElasticInOut": "Elastic in out",
+  "@easingElasticInOut": {
+    "description": "Bounce, elastic or back shape on a keyframe's out side: the move springs at both its start and its end (the web's easeInOutElastic)."
+  },
+  "easingBounceMenu": "Bounce…",
+  "@easingBounceMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three bounce shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingElasticMenu": "Elastic…",
+  "@easingElasticMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three elastic shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingBackMenu": "Back…",
+  "@easingBackMenu": {
+    "description": "Submenu name in keyframe menus and the Out picker: the three back shapes a keyframe's out side can take. The ellipsis marks that it opens a list."
+  },
+  "easingAmplitude": "Amplitude",
+  "@easingAmplitude": {
+    "description": "Field for a bounce, elastic or back keyframe shape: how strongly it overshoots, in per cent of the usual strength."
+  },
+  "easingPeriod": "Period",
+  "@easingPeriod": {
+    "description": "Field for an elastic keyframe shape: how long one swing of the spring lasts, in per cent of the span between the two keys."
+  },
+  "easingBounceAndElastic": "Bounce and elastic",
+  "@easingBounceAndElastic": {
+    "description": "Tooltip on the Easing panel toggle that shows the bounce, elastic and back shapes a keyframe's out side can take."
+  },
   "easeLinear": "Linear",
   "@easeLinear": {
     "description": "Keyframe easing: a straight line between two keys."
@@ -2277,6 +2329,10 @@
   "fileTypeAeProject": "Project to import",
   "@fileTypeAeProject": {
     "description": "A file type in the system's Open dialogue for the After Effects import: an .aep project, or a zipped Lumit Bridge bundle."
+  },
+  "fileTypeBlender": "Scene to import",
+  "@fileTypeBlender": {
+    "description": "A file type in the system's Open dialogue for File > Import .blend cameras and lights: a .blend scene, or a .jsx script exported from Blender."
   },
   "fileTypeProject": "Lumit project",
   "@fileTypeProject": {
@@ -2540,6 +2596,10 @@
   "@roomNight": {
     "description": "Settings window, Appearance: the dark room for the Lantern shape's cards."
   },
+  "roomByTheme": "By theme",
+  "@roomByTheme": {
+    "description": "Settings window, Appearance, Room dropdown: the default option. The room follows the colour theme: night under a dark theme, day under a light one."
+  },
   "rotoAddTheEffect": "No Roto brush on this layer",
   "@rotoAddTheEffect": {
     "description": "Status-area line when the Refine edge tool is used on a layer that carries no Roto brush effect. (The Roto brush tool itself adds the effect with the first stroke.)"
@@ -2708,7 +2768,7 @@
   },
   "iconSetEngraved": "Engraved",
   "@iconSetEngraved": {
-    "description": "Icon set option: thin cut lines, 1.25 pixels, the Desk style's own."
+    "description": "Icon set option: thin cut lines, 1.25 pixels."
   },
   "iconSetBold": "Bold",
   "@iconSetBold": {
@@ -2745,7 +2805,7 @@
   },
   "styleNoBase": "there's no style called {name}",
   "@styleNoBase": {
-    "description": "Why a style file's @base line was skipped: it names a style that isn't Studio, Desk or Lantern.",
+    "description": "Why a style file's @base line was skipped: it names a style that isn't Studio or Lantern.",
     "placeholders": {"name": {"type": "String"}}
   },
   "styleNoColon": "{text} has no colon",
@@ -2841,25 +2901,21 @@
   "@stylePackageOverItself": {
     "description": "Status line, after Make a package: the place chosen for the package is the style's own file, which it would replace."
   },
-  "styleChoice": "Style's choice",
-  "@styleChoice": {
-    "description": "Settings window, Appearance: the option in the Viewer bars and Toolbar position dropdowns that leaves the arrangement to the chosen interface style."
-  },
   "settingsLabelCase": "Label case",
   "@settingsLabelCase": {
-    "description": "Settings window, Appearance: the name of the row choosing how panel titles, headings and other labels are cased. Its first option leaves it to the interface style."
+    "description": "Settings window, Appearance: the name of the row choosing how panel titles are cased. Every other label stays as written."
   },
   "labelCaseCaps": "All caps",
   "@labelCaseCaps": {
-    "description": "Label case option: every label in capital letters."
+    "description": "Label case option: panel titles in capital letters."
   },
   "labelCaseSentence": "First letter",
   "@labelCaseSentence": {
-    "description": "Label case option: only the first letter of a label is a capital."
+    "description": "Label case option: only the first letter of a panel title is a capital."
   },
   "labelCaseLower": "Lower case",
   "@labelCaseLower": {
-    "description": "Label case option: every label in small letters."
+    "description": "Label case option: panel titles in small letters."
   },
   "settingsRangeSliders": "Range sliders",
   "@settingsRangeSliders": {
@@ -2876,10 +2932,6 @@
   "settingsToolOptionsBeside": "Options beside the tool",
   "@settingsToolOptionsBeside": {
     "description": "Settings window and the toolbar's right-click menu: the switch that opens the armed tool's options right beside its button instead of after the tools."
-  },
-  "shapeDesk": "Desk",
-  "@shapeDesk": {
-    "description": "Settings window: the Desk choice for the Shape setting, flush panels on a four-pixel module."
   },
   "shapeLantern": "Lantern",
   "@shapeLantern": {
@@ -4297,9 +4349,13 @@
   "@fxDepth": {
     "description": "Effect controls - the name of the effect that reads how far away every pixel is, and its View option showing that reading. Also a control on Particulate: how far the emitter reaches through the layer's own plane, so particles are born at a spread of depths rather than all on it. And how far the cycle travels on Chorus, Phaser, Tremolo, Vibrato and Wah."
   },
-  "fxDepthAnythingV3Small": "Depth Anything V3 Small",
-  "@fxDepthAnythingV3Small": {
-    "description": "Effect controls - an option on the Depth effect's Model row. The name of a model pack, so it stays as it is in every language."
+  "fxDepthAnythingV3": "Depth Anything V3",
+  "@fxDepthAnythingV3": {
+    "description": "Effect controls - an option on the Depth effect's Model row. The name of a family of model packs, so it stays as it is in every language."
+  },
+  "fxDepthPro2": "Depth Pro 2",
+  "@fxDepthPro2": {
+    "description": "Effect controls - an option on the Depth effect's Model row. The name of a family of model packs, so it stays as it is in every language."
   },
   "fxDepthChannel": "Depth channel",
   "@fxDepthChannel": {
@@ -5475,7 +5531,7 @@
   },
   "fxRobustVideoMatting": "Robust Video Matting",
   "@fxRobustVideoMatting": {
-    "description": "Effect controls - an option on Remove background's Model row. The name of a model pack, so it stays as it is in every language."
+    "description": "Effect controls - an option on Remove background's Model row. The name of a family of model packs, so it stays as it is in every language."
   },
   "fxRollSpeed": "Roll speed",
   "@fxRollSpeed": {
@@ -6361,6 +6417,26 @@
   "@fxSpriteShape": {
     "description": "Effect controls — a menu on Particulate: stamp the Sprite layer, or a ready-made shape (Circle, Square, Triangle, Star, Cloudy)."
   },
+  "fxSpriteTime": "Sprite time",
+  "@fxSpriteTime": {
+    "description": "Effect controls — a menu on Particulate: which frame of the Sprite layer each particle shows."
+  },
+  "fxSpriteFrame": "Sprite frame",
+  "@fxSpriteFrame": {
+    "description": "Effect controls — a control on Particulate: the frame of the Sprite layer every particle holds when Sprite time is Freeze frame, counted from its first frame."
+  },
+  "fxCurrentTime": "Current time",
+  "@fxCurrentTime": {
+    "description": "Effect controls — a Sprite time option on Particulate: every particle shows the Sprite layer as it is at the playhead."
+  },
+  "fxRandomStill": "Random still",
+  "@fxRandomStill": {
+    "description": "Effect controls — a Sprite time option on Particulate: each particle holds a frame of the Sprite layer picked at random."
+  },
+  "fxRandomLoop": "Random loop",
+  "@fxRandomLoop": {
+    "description": "Effect controls — a Sprite time option on Particulate: each particle loops the Sprite layer from a point picked at random."
+  },
   "fxCloudy": "Cloudy",
   "@fxCloudy": {
     "description": "Effect controls — a Sprite shape option on Particulate: a soft, billowing puff. Also effect controls — a Fractal type option on Fractal noise."
@@ -7194,6 +7270,10 @@
   "keyEasyEaseOut": "Easy ease out",
   "@keyEasyEaseOut": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyReverseTheSelectedKeyframes": "Reverse the selected keyframes",
+  "@keyReverseTheSelectedKeyframes": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Plays the selected keyframes backwards in time over the same stretch."
   },
   "keyEffectControls": "Effect controls",
   "@keyEffectControls": {
@@ -8165,7 +8245,7 @@
   },
   "keyInterpOut": "Out",
   "@keyInterpOut": {
-    "description": "Row label in the Keyframe interpolation dialogue: the side the animation leaves by."
+    "description": "Row label in the Keyframe interpolation dialogue, and at the foot of the Easing panel beside a bounce, elastic or back shape: the side the animation leaves by."
   },
   "keymapAfterEffects": "After Effects",
   "@keymapAfterEffects": {
@@ -8747,9 +8827,13 @@
   "@menuExport": {
     "description": "Menu item."
   },
-  "menuExportRemote": "Export on another computer…",
+  "menuExportAs": "Export as",
+  "@menuExportAs": {
+    "description": "File menu submenu after Export, holding Lottie or SVG and On another computer."
+  },
+  "menuExportRemote": "On another computer…",
   "@menuExportRemote": {
-    "description": "File menu item, after Export: export the composition on another of the account's computers. Lumit Pro."
+    "description": "Row in the File menu's Export as submenu: export the composition on another of the account's computers. Lumit Pro."
   },
   "menuFile": "File",
   "@menuFile": {
@@ -11151,6 +11235,18 @@
   "@sourceText": {
     "description": "Field label: the words a text layer shows."
   },
+  "sourceTextContent": "Content",
+  "@sourceTextContent": {
+    "description": "Field label in the Source rows of a text layer: whether it shows typed words or a number."
+  },
+  "sourceTextDecimals": "Decimal places",
+  "@sourceTextDecimals": {
+    "description": "Field label in the Source rows of a text layer showing a number: how many digits follow the point."
+  },
+  "sourceTextNumber": "Number",
+  "@sourceTextNumber": {
+    "description": "Option in the text layer's Content picker: the layer shows a number that can be keyed to count up or down."
+  },
   "sourceTextPath": "Path",
   "@sourceTextPath": {
     "description": "Field label in the Source rows of a text layer: which mask on the layer the words run along."
@@ -11162,6 +11258,22 @@
   "sourceTextPathOffset": "Path offset",
   "@sourceTextPathOffset": {
     "description": "Field label in the Source rows of a text layer: how far along the mask the words start, in pixels."
+  },
+  "sourceTextPrefix": "Prefix",
+  "@sourceTextPrefix": {
+    "description": "Field label in the Source rows of a text layer showing a number: words shown before it."
+  },
+  "sourceTextSeparator": "Thousands separator",
+  "@sourceTextSeparator": {
+    "description": "Field label in the Source rows of a text layer showing a number: whether a comma goes between thousands."
+  },
+  "sourceTextSuffix": "Suffix",
+  "@sourceTextSuffix": {
+    "description": "Field label in the Source rows of a text layer showing a number: words shown after it."
+  },
+  "sourceTextValue": "Value",
+  "@sourceTextValue": {
+    "description": "Field label in the Source rows of a text layer showing a number: the number itself, which can be keyed."
   },
   "sourceZoom": "Zoom",
   "@sourceZoom": {
@@ -11565,6 +11677,26 @@
   "textAnimatorShapeBounce": "Bounce",
   "@textAnimatorShapeBounce": {
     "description": "Option in the Animators section's Shape picker: the movement overshoots a little, then settles."
+  },
+  "textAnimatorShapeRampDown": "Ramp down",
+  "@textAnimatorShapeRampDown": {
+    "description": "Option in the Animators section's Shape picker: the movement falls evenly from the whole way at the range's start to nothing at its end."
+  },
+  "textAnimatorShapeTriangle": "Triangle",
+  "@textAnimatorShapeTriangle": {
+    "description": "Option in the Animators section's Shape picker: the movement rises evenly to the middle of the range and falls evenly to its end."
+  },
+  "textAnimatorShapeRound": "Round",
+  "@textAnimatorShapeRound": {
+    "description": "Option in the Animators section's Shape picker: the movement rises to the middle of the range and falls again along a half circle."
+  },
+  "textAnimatorShapeBell": "Bell",
+  "@textAnimatorShapeBell": {
+    "description": "Option in the Animators section's Shape picker: the movement rises to the middle of the range and falls again, eased at both ends and at the top."
+  },
+  "textAnimatorShapeCustom": "Custom",
+  "@textAnimatorShapeCustom": {
+    "description": "Option in the Animators section's Shape picker: the movement follows a curve the user draws across the range."
   },
   "textAnimatorBoxColour": "Box colour",
   "@textAnimatorBoxColour": {
@@ -12865,6 +12997,18 @@
   "@shapeSmooth": {
     "description": "Shape operation, in the Add and Remove menus of a shape layer's art, and its Timeline row: how far along the path, in pixels, each point is averaged with its neighbours, which rounds off jags and corners."
   },
+  "shapeMorph": "Morph",
+  "@shapeMorph": {
+    "description": "Shape operation, in the Add menu of a shape layer's art: blends the shapes above it into one another, one shape at a time."
+  },
+  "shapeMorphMix": "Mix",
+  "@shapeMorphMix": {
+    "description": "Timeline row under a Morph entry of a shape layer: which shape is drawn. 0 is the first shape above the Morph, 1 the second, and 0.5 halfway between them."
+  },
+  "shapeMorphOffset": "Morph offset",
+  "@shapeMorphOffset": {
+    "description": "Timeline row under a Morph entry of a shape layer: how far round the next shape its points are slid, in degrees, which changes the way the shape turns as it morphs."
+  },
   "shapeDeform": "Deform",
   "@shapeDeform": {
     "description": "Shape operation, in the Add and Remove menus of a shape layer's art, and its Timeline row choosing Displace or Scale: moves the outline with a smooth noise field."
@@ -13734,7 +13878,7 @@
   },
   "viewerBarsSplit": "Split, top and bottom",
   "@viewerBarsSplit": {
-    "description": "Settings window, Appearance: one of the three arrangements of the Viewer's chrome, and the default. The magnification, quality and colour pickers sit in a strip above the picture; everything else in the bar below it."
+    "description": "Settings window, Appearance: one of the arrangements of the Viewer's chrome, and the default. The magnification, quality and colour pickers sit in a strip above the picture; everything else in the bar below it."
   },
   "viewerBarsTop": "One bar, at the top",
   "@viewerBarsTop": {
@@ -15513,13 +15657,29 @@
   "@fxWindow": {
     "description": "Effect controls — how long a stretch of sound the Audio level driver measures."
   },
-  "menuImportAe": "Import .aep project…",
+  "menuImportAe": ".aep project…",
   "@menuImportAe": {
-    "description": "Item in the File menu, under Import folder: opens a file chooser for an .aep project, which Lumit reads directly and opens as the project."
+    "description": "Row in the File menu's Import submenu: opens a file chooser for an .aep project, which Lumit reads directly and opens as the project."
+  },
+  "menuImportCaptions": "Captions…",
+  "@menuImportCaptions": {
+    "description": "Row in the File menu's Import submenu: make a caption layer from a subtitle file (.srt, .vtt and others)."
+  },
+  "menuImportBlender": "Import .blend cameras and lights…",
+  "@menuImportBlender": {
+    "description": "Item in the File menu, under Import .aep project: opens a file chooser for a Blender scene (.blend) or a .jsx script exported from Blender, and brings its cameras, lights and empties in as a new composition. .blend is a file extension and stays as it is."
   },
   "menuImportFootage": "Import footage…",
   "@menuImportFootage": {
     "description": "Item in the File menu's Import submenu — opens the file chooser for video, image and audio files. Also the command palette's name for the same command."
+  },
+  "menuImportFromFolder": "Folder…",
+  "@menuImportFromFolder": {
+    "description": "Row in the File menu's Import submenu. Opens a folder chooser, then imports the footage in that folder and every folder inside it, keeping the folders as folders in the project."
+  },
+  "menuImportMenu": "Import",
+  "@menuImportMenu": {
+    "description": "File menu submenu after Import footage, holding Folder, Captions and .aep project."
   },
   "menuImportFolder": "Import folder…",
   "@menuImportFolder": {
@@ -16426,7 +16586,7 @@
   },
   "settingsAccent": "Accent",
   "@settingsAccent": {
-    "description": "Settings window, Appearance: the name of the row of accent-colour swatches."
+    "description": "Settings window, Appearance: the name of the row of accent-colour swatches. Also the label over the accent swatches in the Portfolio window's Look tab."
   },
   "settingsAnchor": "Anchor",
   "@settingsAnchor": {
@@ -16662,7 +16822,7 @@
   },
   "settingsShape": "Style",
   "@settingsShape": {
-    "description": "Settings window, Appearance: the name of the row choosing the interface style, Studio, Desk or Lantern."
+    "description": "Settings window, Appearance: the name of the row choosing the interface style, Studio or Lantern."
   },
   "settingsStyle": "Style",
   "@settingsStyle": {
@@ -19177,6 +19337,10 @@
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
   },
+  "settingsLayerPickersAlways": "Always show layer pickers",
+  "@settingsLayerPickersAlways": {
+    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether the Blend, Matte and Parent pickers in the Timeline's layer rows are always drawn in their boxes. Off, a picker at its default is not drawn until the pointer is over its row, and one that is set shows as a plain word. Off by default."
+  },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
     "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the Cut timeline and the Audio timeline. On by default."
@@ -19187,7 +19351,7 @@
   },
   "settingsTimelineMinimap": "Minimap under the lanes",
   "@settingsTimelineMinimap": {
-    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether a thin strip under the Timeline's lanes draws every layer's bar in miniature, with the part in view as a window that drags to scroll. On by default in the Lantern style, off in the others."
+    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether a thin strip under the Timeline's lanes draws every layer's bar in miniature, with the part in view as a window that drags to scroll. Off by default."
   },
   "settingsGroupNodeGraphs": "Node graphs",
   "@settingsGroupNodeGraphs": {
@@ -21163,6 +21327,26 @@
       }
     }
   },
+  "activityTip": "Activity",
+  "@activityTip": {
+    "description": "Tooltip on the activity mark at the right of the top line: a ring while a job runs, and a list of running jobs and recent notices when pressed. One word."
+  },
+  "activityNone": "Nothing yet",
+  "@activityNone": {
+    "description": "The one line in the activity list when no job is running and nothing has been said this run."
+  },
+  "exportingNotice": "Exporting",
+  "@exportingNotice": {
+    "description": "Corner notice while an export runs, beside a ring and a Cancel button. It turns into the result when the export ends. One word."
+  },
+  "makingProxyNotice": "Making a proxy",
+  "@makingProxyNotice": {
+    "description": "Corner notice while a proxy is made, beside a ring and a Cancel button. It turns into the result when the proxy is made."
+  },
+  "menuMeasureRenderTimes": "Measure render times",
+  "@menuMeasureRenderTimes": {
+    "description": "View menu: a ticked row that turns measuring on or off. While it is on, the Timeline and Effect controls show what each layer and effect cost."
+  },
   "statusNightly": "Nightly",
   "@statusNightly": {
     "description": "A small label on the status line, shown only in a nightly build, saying that this is one. One word."
@@ -21704,6 +21888,14 @@
   "@viewerPictureCutMark": {
     "description": "Viewer, bottom right, a small mark in the warning colour: some of this frame was cut, or made smaller, because it was bigger than the Largest picture setting allows. Its tooltip is viewerPictureCut, and clicking it opens that setting."
   },
+  "viewerNearestFrameMark": "Nearest frame",
+  "@viewerNearestFrameMark": {
+    "description": "Viewer, top right, a small muted mark while a scrub shows the nearest frame already decoded in place of the one asked for. It goes as soon as the exact frame arrives."
+  },
+  "viewerPreparingEffectMark": "Preparing effect",
+  "@viewerPreparingEffectMark": {
+    "description": "Viewer, top right, a small muted mark while an effect is still being made ready on first use, so the picture shows the layer without it for now. It goes when the effect is drawn."
+  },
   "fxLumaMedium": "Luma medium",
   "@fxLumaMedium": {
     "description": "Effect controls, Denoise's Noise by size group: brightness noise a little coarser than the finest, as a per cent of Luma noise."
@@ -22210,6 +22402,19 @@
   "@settingsAddonsRemove": {
     "description": "Settings window, Addons: the button that deletes an installed addon from this machine."
   },
+  "settingsAddonsInstallAsk": "Install {name}?",
+  "@settingsAddonsInstallAsk": {
+    "description": "Settings window, Addons: the question asked before installing a model pack whose licence rules out commercial use. The name is the pack's own and is not translated.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsNonCommercial": "Non-commercial use only",
+  "@settingsAddonsNonCommercial": {
+    "description": "Settings window, Addons: the line under the question asked before installing a model pack whose licence rules out commercial use."
+  },
   "settingsAddonsNeedsRuntime": "Needs the runtime",
   "@settingsAddonsNeedsRuntime": {
     "description": "Settings window, Addons: what a model pack's button reads while the runtime it needs is not installed. The button cannot be pressed."
@@ -22233,6 +22438,10 @@
   "settingsAddonsInstallFromFile": "Install from file",
   "@settingsAddonsInstallFromFile": {
     "description": "Settings window, Addons: the name of the row that installs a pack from disk rather than from the catalogue."
+  },
+  "settingsResolveLink": "DaVinci Resolve link",
+  "@settingsResolveLink": {
+    "description": "Settings window, Addons: the switch that installs the plugin and Workspace > Scripts command that link DaVinci Resolve to Lumit. DaVinci Resolve is a product name."
   },
   "settingsAddonsFolder": "Where they are kept",
   "@settingsAddonsFolder": {
@@ -22501,15 +22710,6 @@
   "@planeFailedCancelled": {
     "description": "Status line on an effect that reads a shot with a trained model, when the analysis stopped before it had read anything to keep."
   },
-  "timelineTickReadout": "1 tick = {frames} f",
-  "@timelineTickReadout": {
-    "description": "Timeline: the zoom dial's reading in the lane bottom bar, how many frames one ruler tick spans.",
-    "placeholders": {
-      "frames": {
-        "type": "String"
-      }
-    }
-  },
   "panelText": "Text",
   "@panelText": {
     "description": "The name of the panel that sets a text layer's font, size, spacing and outline. A panel name, so a noun."
@@ -22517,6 +22717,10 @@
   "panelParagraph": "Paragraph",
   "@panelParagraph": {
     "description": "The name of the panel that sets how a text layer's lines are aligned and spaced. A panel name, so a noun."
+  },
+  "panelProperties": "Properties",
+  "@panelProperties": {
+    "description": "The name of the panel that shows the selected layer's own properties: its transform, its source, and a text layer's type and paragraph settings. A panel name, so a noun."
   },
   "textFont": "Font",
   "@textFont": {
@@ -23163,7 +23367,7 @@
   },
   "firstRunStyle": "Style",
   "@firstRunStyle": {
-    "description": "First-run screen: the name of the row that picks one of the three interface styles, Studio, Desk and Lantern."
+    "description": "First-run screen: the name of the row that picks one of the two interface styles, Studio and Lantern."
   },
   "firstRunContinue": "Continue",
   "@firstRunContinue": {
@@ -23172,10 +23376,6 @@
   "firstRunLumit": "Lumit",
   "@firstRunLumit": {
     "description": "First-run screen: Lumit's own shortcuts, the first of three choices beside After Effects and Vegas. The product name, so leave it as it is."
-  },
-  "firstRunRecommended": "Recommended",
-  "@firstRunRecommended": {
-    "description": "First-run screen: a quiet word after Lumit's own default in a row of choices, such as the Lumit shortcuts or the Studio style. It is the one to keep unless you want another. One word."
   },
   "firstRunWorkspaceEdit": "Animate layers and effects",
   "@firstRunWorkspaceEdit": {
@@ -23750,15 +23950,15 @@
   },
   "shareOpenRelay": "Anyone with this link can join.",
   "@shareOpenRelay": {
-    "description": "Quiet line under the invite link when the home router would not let people in but the relay is ready."
+    "description": "Quiet line under the invite link when the home router would not let people in but guests can still join, through Lumit's servers or a relay set under Advanced."
   },
   "shareOpenLocalOff": "Only people on your network can join.",
   "@shareOpenLocalOff": {
     "description": "Warning line under the invite link when the person unticked the Internet box before sharing and no relay is set."
   },
-  "shareRelayDown": "The relay isn't responding.",
+  "shareRelayDown": "People outside your network can't join right now.",
   "@shareRelayDown": {
-    "description": "Warning line under the invite link when a relay is set but cannot be reached and the home router would not let people in either."
+    "description": "Warning line under the invite link when the server passing edits, Lumit's or a relay set under Advanced, cannot be reached and the home router would not let people in either."
   },
   "sharePassword": "Password",
   "@sharePassword": {
@@ -25136,13 +25336,13 @@
   "@proHeadline": {
     "description": "Large heading in the Lumit Pro window."
   },
-  "proFeatureRelayTitle": "Share projects anywhere",
+  "proFeatureRelayTitle": "Share in one click",
   "@proFeatureRelayTitle": {
     "description": "First feature in the Lumit Pro window."
   },
-  "proFeatureRelayBody": "Guests join through Lumit's relay.",
+  "proFeatureRelayBody": "Guests join straight away, from anywhere, with no setup.",
   "@proFeatureRelayBody": {
-    "description": "What the first Lumit Pro feature does. A relay passes a shared project's edits between people who cannot reach each other."
+    "description": "What the first Lumit Pro feature does. Lumit's servers pass a shared project's edits between people, so guests can join from anywhere. Only the host needs Lumit Pro."
   },
   "proFeatureSyncTitle": "Settings and library on every device",
   "@proFeatureSyncTitle": {
@@ -25192,10 +25392,6 @@
   "proWaiting": "Complete your purchase in your browser.",
   "@proWaiting": {
     "description": "Line in the Lumit Pro window after the shop has been opened in the browser."
-  },
-  "proWaitingCancel": "Not now",
-  "@proWaitingCancel": {
-    "description": "Link in the Lumit Pro window that stops waiting for the shop."
   },
   "proThanksHeadline": "You now have Lumit Pro",
   "@proThanksHeadline": {
@@ -25399,7 +25595,7 @@
   },
   "backupTryAgain": "Try again",
   "@backupTryAgain": {
-    "description": "Button under a line saying the server could not be reached, in the Project history and Open from backup windows."
+    "description": "Button under a line saying the server could not be reached, in the Project history and Open from backup windows. Also in the Portfolio window, after a failed change or read."
   },
   "backupStatusBackedUp": "Backed up",
   "@backupStatusBackedUp": {
@@ -25550,10 +25746,6 @@
   "backupSettingsOn": "Back up projects when they are saved",
   "@backupSettingsOn": {
     "description": "Switch on the Account page of Settings."
-  },
-  "backupProHeadline": "Part of Lumit Pro",
-  "@backupProHeadline": {
-    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
   },
   "backupMenuSaveVersion": "Save a version…",
   "@backupMenuSaveVersion": {
@@ -26033,10 +26225,6 @@
   "@settingsSyncOn": {
     "description": "Checkbox on the Account page of Settings: keep this profile's settings on Lumit's server and in step across machines."
   },
-  "settingsSyncNeedsPro": "Sync is part of Lumit Pro.",
-  "@settingsSyncNeedsPro": {
-    "description": "Line in the Sync group of Settings for an account without Pro."
-  },
   "settingsSyncNow": "Sync now",
   "@settingsSyncNow": {
     "description": "Button in the Sync group of Settings."
@@ -26069,11 +26257,11 @@
   "@syncGroupLibrary": {
     "description": "One of the kinds of setting that can be synced, ticked on or off in Settings."
   },
-  "shareCloud": "Lumit relay",
+  "shareCloud": "One-click sharing",
   "@shareCloud": {
-    "description": "Row label on the Share this project page: whether guests can come in through the relay Lumit itself runs for people with Lumit Pro."
+    "description": "Row label on the Share this project page, for people with Lumit Pro: whether guests can join from anywhere, with Lumit's servers passing the edits between people."
   },
-  "shareCloudUse": "Use Lumit's relay",
+  "shareCloudUse": "Let guests join through Lumit",
   "@shareCloudUse": {
     "description": "Checkbox on the Share this project page, for an account with Lumit Pro."
   },
@@ -26108,11 +26296,7 @@
   },
   "reviewTitle": "Previews",
   "@reviewTitle": {
-    "description": "Title strip of the Previews window, and the tooltip of its button on the status line."
-  },
-  "reviewProHeadline": "Part of Lumit Pro",
-  "@reviewProHeadline": {
-    "description": "Heading in the Previews window for someone without Lumit Pro, over a button that opens the Lumit Pro window."
+    "description": "Title strip of the Previews window, and the tooltip of its button on the status line. Also the heading of the list of previews in the Portfolio window's Stats tab."
   },
   "reviewEmpty": "No previews yet.",
   "@reviewEmpty": {
@@ -26181,7 +26365,7 @@
   },
   "reviewPasswordSet": "Set",
   "@reviewPasswordSet": {
-    "description": "Previews window: button beside the password field that puts the typed password on the link. A verb."
+    "description": "Previews window: button beside the password field that puts the typed password on the link. A verb. Also the button of the Portfolio window's password and address popups."
   },
   "reviewExpires": "Expires",
   "@reviewExpires": {
@@ -26310,7 +26494,7 @@
   },
   "reviewLinkTitle": "Title",
   "@reviewLinkTitle": {
-    "description": "Share a preview: row label for what the link is called."
+    "description": "Share a preview: row label for what the link is called. Also the label of the title field in the Portfolio window's preview card."
   },
   "reviewCreate": "Create link",
   "@reviewCreate": {
@@ -26757,7 +26941,7 @@
   },
   "reviewCopyLink": "Copy link",
   "@reviewCopyLink": {
-    "description": "Previews window: row in a link's menu. It copies the link's address."
+    "description": "Previews window: row in a link's menu. It copies the link's address. Also the tooltip of the copy mark in the Portfolio window's title strip."
   },
   "reviewSendToFriend": "Send to a friend",
   "@reviewSendToFriend": {
@@ -26778,7 +26962,7 @@
   },
   "reviewOpenInBrowser": "Open in browser",
   "@reviewOpenInBrowser": {
-    "description": "Previews window: row in a link's menu. It opens the link in the web browser."
+    "description": "Previews window: row in a link's menu. It opens the link in the web browser. Also the tooltip of the open mark in the Portfolio window's title strip."
   },
   "reviewMail": "Email me",
   "@reviewMail": {
@@ -26791,10 +26975,6 @@
   "settingsReviewMail": "Email me about new comments",
   "@settingsReviewMail": {
     "description": "Settings, Account: switch that says whether the account is emailed when someone comments on one of its previews."
-  },
-  "reviewNeedsPro": "Previews are part of Lumit Pro.",
-  "@reviewNeedsPro": {
-    "description": "Settings, Account: under the switch for emails about new comments, for an account without Lumit Pro."
   },
   "proFeatureReviewTitle": "Previews",
   "@proFeatureReviewTitle": {
@@ -26923,6 +27103,27 @@
   "proFeatureOnlineBody": "Guests can edit while you are away.",
   "@proFeatureOnlineBody": {
     "description": "What the Lumit Pro feature Projects kept online does: people with the invite can open the shared project and edit it when the host's computer is off."
+  },
+  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits. Online files are removed after {days} days. Your portfolio goes offline but is kept.",
+  "@proExpired": {
+    "description": "Warning shown to an account whose Lumit Pro subscription has ended: at the top of the Backups, Project history and Previews windows, and in the Lumit Pro window. Beside it are the buttons Renew Pro and Open from backup. Lumit Pro is a product name: do not translate it. {days} is a number of days.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "proRenew": "Renew Pro…",
+  "@proRenew": {
+    "description": "Button beside the warning that Lumit Pro has ended, at the top of the Backups, Project history and Previews windows. It opens the Lumit Pro window, where Pro is bought again. Pro is short for Lumit Pro, a product name: do not translate it. The ellipsis says a window opens."
+  },
+  "proFeaturePhoneTitle": "Lumit on your phone",
+  "@proFeaturePhoneTitle": {
+    "description": "A feature in the Lumit Pro window: the Lumit app for iPhone and Android, paired with this computer."
+  },
+  "proFeaturePhoneBody": "Start and follow exports from your iPhone or Android.",
+  "@proFeaturePhoneBody": {
+    "description": "What the Lumit Pro feature Lumit on your phone does: a paired phone starts exports on this computer and shows how they are going."
   },
   "shareOnlineOriginal": "{name} (original)",
   "@shareOnlineOriginal": {
@@ -27360,7 +27561,7 @@
   },
   "settingsOnlineEnded": "Lumit Pro has ended",
   "@settingsOnlineEnded": {
-    "description": "Settings Account page, over the projects the account keeps online: label of a row shown when the account's Lumit Pro has ended. Beside it is the button Lumit Pro. Lumit Pro is a product name: do not translate it."
+    "description": "Settings Account page, over the projects the account keeps online: label of a row shown when the account's Lumit Pro has ended. Beside it is the button Lumit Pro. Lumit Pro is a product name: do not translate it. Also the first half of the strip in the Portfolio window when Lumit Pro has ended."
   },
   "shareLinkEdit": "Invite to edit",
   "@shareLinkEdit": {
@@ -31508,9 +31709,9 @@
   "@transcriptSpeakersTitle": {
     "description": "Title of the small window listing the transcript's speakers with a field to rename each."
   },
-  "menuExportVector": "Export as Lottie or SVG…",
+  "menuExportVector": "Lottie or SVG…",
   "@menuExportVector": {
-    "description": "File menu item: opens the Lottie and SVG window, which writes a composition as a Lottie, a dotLottie or an animated SVG."
+    "description": "Row in the File menu's Export as submenu: opens the Lottie and SVG window, which writes a composition as a Lottie, a dotLottie or an animated SVG."
   },
   "keyExportAsLottieOrSvg": "Export as Lottie or SVG",
   "@keyExportAsLottieOrSvg": {
@@ -35353,5 +35554,658 @@
   "fxPaletteShiftJitter": "Palette shift jitter",
   "@fxPaletteShiftJitter": {
     "description": "Effect controls: a control on Turbiniu, how much the strokes' shift along the palette differs at random."
+  },
+  "fxMinimax": "Minimax",
+  "@fxMinimax": {
+    "description": "Effect name in the Add effect menu: every pixel takes the brightest or darkest value near it, so bright or dark areas grow."
+  },
+  "fxKeepEdges": "Keep edges",
+  "@fxKeepEdges": {
+    "description": "Effect controls: a checkbox on Minimax. On, nothing past the picture's border is counted, so the border is not eaten into."
+  },
+  "fxMaximumThenMinimum": "Maximum then minimum",
+  "@fxMaximumThenMinimum": {
+    "description": "Effect controls: a choice of Minimax's Operation. The brightest value nearby is taken first, then the darkest of that."
+  },
+  "fxMinimumThenMaximum": "Minimum then maximum",
+  "@fxMinimumThenMaximum": {
+    "description": "Effect controls: a choice of Minimax's Operation. The darkest value nearby is taken first, then the brightest of that."
+  },
+  "fxColourAndAlpha": "Colour and alpha",
+  "@fxColourAndAlpha": {
+    "description": "Effect controls: a choice of Minimax's Channels. Red, green, blue and transparency are all changed."
+  },
+  "proReminder": "If you enjoy Lumit, try Pro for extra features and to support development.",
+  "@proReminder": {
+    "description": "Notice that comes back now and then for someone without Lumit Pro, until they close it. Its button, Get Lumit Pro, opens the Lumit Pro window."
+  },
+  "keyOpenThePortfolioWindow": "Open the Portfolio window",
+  "@keyOpenThePortfolioWindow": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "menuPortfolio": "Portfolio…",
+  "@menuPortfolio": {
+    "description": "File menu row, under Previews, that opens the Portfolio window: the account's public page of previews. Needs Lumit Pro."
+  },
+  "proFeaturePortfolioTitle": "A portfolio page",
+  "@proFeaturePortfolioTitle": {
+    "description": "A feature in the Lumit Pro window: a public page of the previews its maker chooses."
+  },
+  "proFeaturePortfolioBody": "Your best previews on a page of your own, with your name and a way to reach you.",
+  "@proFeaturePortfolioBody": {
+    "description": "What the portfolio feature in the Lumit Pro window does."
+  },
+  "portfolioTitle": "Portfolio",
+  "@portfolioTitle": {
+    "description": "Portfolio window: its title. Also the profile card's row and the Previews footer button that open it."
+  },
+  "portfolioTabPage": "Page",
+  "@portfolioTabPage": {
+    "description": "Portfolio window: the tab where previews are ticked, placed and the page's words are typed."
+  },
+  "portfolioTabLook": "Look",
+  "@portfolioTabLook": {
+    "description": "Portfolio window: the tab where the page's layout, background, type, accent and titles are chosen."
+  },
+  "portfolioTabStats": "Stats",
+  "@portfolioTabStats": {
+    "description": "Portfolio window: the tab with the page's views and plays."
+  },
+  "portfolioDesktop": "Desktop",
+  "@portfolioDesktop": {
+    "description": "Portfolio window: shows the page as a desktop browser draws it."
+  },
+  "portfolioPhone": "Phone",
+  "@portfolioPhone": {
+    "description": "Portfolio window: shows the page as a phone draws it."
+  },
+  "portfolioDays": "{n} days",
+  "@portfolioDays": {
+    "description": "Portfolio window: a range for the counts, and the range in the footer's line.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioNoAddress": "No address yet",
+  "@portfolioNoAddress": {
+    "description": "Portfolio window: the title strip before the page has a name of its own."
+  },
+  "portfolioCopyFailed": "Couldn't copy. Try again.",
+  "@portfolioCopyFailed": {
+    "description": "Portfolio window notice when the clipboard was busy and the address or link could not be copied."
+  },
+  "portfolioHeading": "Heading",
+  "@portfolioHeading": {
+    "description": "Portfolio window: the shelf's first row, which adds a heading to the page. Also the ghost of an empty heading on the page."
+  },
+  "portfolioFind": "Find a preview",
+  "@portfolioFind": {
+    "description": "Portfolio window: hint in the shelf's search field."
+  },
+  "portfolioNoPreviews": "No previews yet",
+  "@portfolioNoPreviews": {
+    "description": "Portfolio window: the shelf when the account has sent no previews."
+  },
+  "portfolioSendPreview": "Send as a preview…",
+  "@portfolioSendPreview": {
+    "description": "Portfolio window: opens the send form in Previews."
+  },
+  "portfolioHasPassword": "Has a password",
+  "@portfolioHasPassword": {
+    "description": "Portfolio window: a shelf row asks once before a preview with a password goes on the page."
+  },
+  "portfolioHasEnd": "Has an end date",
+  "@portfolioHasEnd": {
+    "description": "Portfolio window: a shelf row asks once before a preview that stops working goes on the page."
+  },
+  "portfolioShowAnyway": "Show anyway",
+  "@portfolioShowAnyway": {
+    "description": "Portfolio window: puts that preview on the page after all."
+  },
+  "portfolioShowOn": "Show on portfolio",
+  "@portfolioShowOn": {
+    "description": "A switch or ticked row, in the send form, the Previews row menu, the Link page and the Portfolio shelf menu: whether a preview is on the account's portfolio page."
+  },
+  "portfolioOpenInPreviews": "Open in Previews",
+  "@portfolioOpenInPreviews": {
+    "description": "Portfolio window: opens this preview in the Previews window."
+  },
+  "portfolioEmptyLine": "Tick a preview to put it here",
+  "@portfolioEmptyLine": {
+    "description": "Portfolio window: the line on an empty page."
+  },
+  "portfolioHeadlineGhost": "Headline",
+  "@portfolioHeadlineGhost": {
+    "description": "Portfolio window: stands in for the headline on the page until one is typed."
+  },
+  "portfolioLinkGhost": "+ Link",
+  "@portfolioLinkGhost": {
+    "description": "Portfolio window: on the page, adds a link to the maker's site or profile."
+  },
+  "portfolioAvailable": "Available for work",
+  "@portfolioAvailable": {
+    "description": "Portfolio window: the pill on the page. Pressing it turns it on or off."
+  },
+  "portfolioGetInTouch": "Get in touch",
+  "@portfolioGetInTouch": {
+    "description": "The page's main button, as visitors see it, drawn in the Portfolio window."
+  },
+  "portfolioMore": "More",
+  "@portfolioMore": {
+    "description": "The page: opens the rest of the About words."
+  },
+  "portfolioWatch": "Watch",
+  "@portfolioWatch": {
+    "description": "The page: plays the featured preview."
+  },
+  "portfolioMadeWith": "Made with Lumit",
+  "@portfolioMadeWith": {
+    "description": "The page's foot."
+  },
+  "portfolioReport": "Report",
+  "@portfolioReport": {
+    "description": "The page's foot: reports the page."
+  },
+  "portfolioPrivacy": "Privacy",
+  "@portfolioPrivacy": {
+    "description": "The page's foot."
+  },
+  "portfolioTerms": "Terms",
+  "@portfolioTerms": {
+    "description": "The page's foot."
+  },
+  "portfolioLinkEmail": "Email",
+  "@portfolioLinkEmail": {
+    "description": "The page: a mailto link's name."
+  },
+  "portfolioFeature": "Feature",
+  "@portfolioFeature": {
+    "description": "Portfolio window: makes this preview the large one at the top of the page."
+  },
+  "portfolioUnfeature": "Unfeature",
+  "@portfolioUnfeature": {
+    "description": "Portfolio window: puts the featured preview back among the others."
+  },
+  "portfolioRemove": "Remove",
+  "@portfolioRemove": {
+    "description": "Portfolio window: takes something off the page."
+  },
+  "portfolioRemoved": "Removed {what}",
+  "@portfolioRemoved": {
+    "description": "Portfolio window: notice after something was taken off the page, with Undo.",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioTakenDown": "Taken down",
+  "@portfolioTakenDown": {
+    "description": "Portfolio window: badge on a preview, or the page, taken off after a report."
+  },
+  "portfolioMenuOpen": "Open",
+  "@portfolioMenuOpen": {
+    "description": "Portfolio window: a tile's menu, opens its card."
+  },
+  "portfolioMenuEarlier": "Move earlier",
+  "@portfolioMenuEarlier": {
+    "description": "Portfolio window: a tile's or heading's menu."
+  },
+  "portfolioMenuLater": "Move later",
+  "@portfolioMenuLater": {
+    "description": "Portfolio window: a tile's or heading's menu."
+  },
+  "portfolioAbout": "About",
+  "@portfolioAbout": {
+    "description": "Portfolio window: a preview's card, a few lines about it. Also the ghost of an empty About on the page."
+  },
+  "portfolioCredits": "Credits",
+  "@portfolioCredits": {
+    "description": "Portfolio window: a preview's card, who made it, a line each."
+  },
+  "portfolioVersion": "Version",
+  "@portfolioVersion": {
+    "description": "Portfolio window: a preview's card, which version the page plays."
+  },
+  "portfolioNewest": "Newest",
+  "@portfolioNewest": {
+    "description": "Portfolio window: the page always plays the newest version."
+  },
+  "portfolioVersionN": "Version {n}",
+  "@portfolioVersionN": {
+    "description": "Portfolio window: a version the page plays.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioPlaysCount": "{n, plural, =1{1 play} other{{n} plays}}",
+  "@portfolioPlaysCount": {
+    "description": "Portfolio window: a preview's plays over the range shown. Also a day on the Stats chart and the footer of the Portfolio window.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioRemoveFromPage": "Remove from page",
+  "@portfolioRemoveFromPage": {
+    "description": "Portfolio window: a taken down preview's card."
+  },
+  "portfolioGone": "{title} was taken down: {reason}. Visitors can't see it.",
+  "@portfolioGone": {
+    "description": "Portfolio window: a taken down preview's card, why. {reason} is one of portfolioReasonCopyright, portfolioReasonIllegal or portfolioReasonRules.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioAppealButton": "Appeal…",
+  "@portfolioAppealButton": {
+    "description": "Portfolio window: asks for a takedown to be looked at again."
+  },
+  "portfolioCounterNotice": "Counter-notice…",
+  "@portfolioCounterNotice": {
+    "description": "Portfolio window: asks for a copyright takedown to be looked at again."
+  },
+  "portfolioAppealAgain": "Appeal again…",
+  "@portfolioAppealAgain": {
+    "description": "Portfolio window: after an appeal was declined."
+  },
+  "portfolioAppealSent": "Appeal sent",
+  "@portfolioAppealSent": {
+    "description": "Portfolio window: badge while an appeal waits."
+  },
+  "portfolioAppealTitle": "Appeal",
+  "@portfolioAppealTitle": {
+    "description": "The appeal dialogue's title."
+  },
+  "portfolioCounterTitle": "Counter-notice",
+  "@portfolioCounterTitle": {
+    "description": "The counter-notice dialogue's title, for a copyright takedown."
+  },
+  "portfolioAppealWhy": "Why it should go back",
+  "@portfolioAppealWhy": {
+    "description": "Appeal dialogue: the reason."
+  },
+  "portfolioAppealName": "Full name",
+  "@portfolioAppealName": {
+    "description": "Counter-notice dialogue."
+  },
+  "portfolioAppealPhone": "Phone",
+  "@portfolioAppealPhone": {
+    "description": "Counter-notice dialogue."
+  },
+  "portfolioAppealAddress": "Address",
+  "@portfolioAppealAddress": {
+    "description": "Counter-notice dialogue: a postal address."
+  },
+  "portfolioCounterStatement": "I state, under penalty of perjury, that it was taken down by mistake, and I accept the courts where I live.",
+  "@portfolioCounterStatement": {
+    "description": "Counter-notice dialogue: the statement the law asks for, ticked."
+  },
+  "portfolioCounterShared": "Your name, address and phone go to the person who reported it.",
+  "@portfolioCounterShared": {
+    "description": "Counter-notice dialogue: who sees the details."
+  },
+  "portfolioSend": "Send",
+  "@portfolioSend": {
+    "description": "Appeal dialogue: sends it."
+  },
+  "portfolioLayout": "Layout",
+  "@portfolioLayout": {
+    "description": "Portfolio window, Look: how the previews are laid out."
+  },
+  "portfolioLayoutRows": "Rows",
+  "@portfolioLayoutRows": {
+    "description": "Portfolio window, Look: rows that keep each preview's own shape."
+  },
+  "portfolioLayoutGrid": "Grid",
+  "@portfolioLayoutGrid": {
+    "description": "Portfolio window, Look: a grid of one shape."
+  },
+  "portfolioLayoutColumn": "Column",
+  "@portfolioLayoutColumn": {
+    "description": "Portfolio window, Look: one under another."
+  },
+  "portfolioBackground": "Background",
+  "@portfolioBackground": {
+    "description": "Portfolio window, Look."
+  },
+  "portfolioGroundAuto": "Auto",
+  "@portfolioGroundAuto": {
+    "description": "Portfolio window, Look: the page follows the visitor's system."
+  },
+  "portfolioType": "Type",
+  "@portfolioType": {
+    "description": "Portfolio window, Look: the face of the name and headings."
+  },
+  "portfolioTypeGrotesk": "Grotesk",
+  "@portfolioTypeGrotesk": {
+    "description": "Portfolio window, Look: a typeface style."
+  },
+  "portfolioTypeSerif": "Serif",
+  "@portfolioTypeSerif": {
+    "description": "Portfolio window, Look: a typeface style."
+  },
+  "portfolioTypeMono": "Mono",
+  "@portfolioTypeMono": {
+    "description": "Portfolio window, Look: a typeface style."
+  },
+  "portfolioTitles": "Titles",
+  "@portfolioTitles": {
+    "description": "Portfolio window, Look: whether tiles show their titles under them."
+  },
+  "portfolioViews": "Views",
+  "@portfolioViews": {
+    "description": "Portfolio window, Stats: page views."
+  },
+  "portfolioPlays": "Plays",
+  "@portfolioPlays": {
+    "description": "Portfolio window, Stats: previews played."
+  },
+  "portfolioWatchedEnd": "Watched to the end",
+  "@portfolioWatchedEnd": {
+    "description": "Portfolio window, Stats."
+  },
+  "portfolioBefore": "{count} the {days} days before",
+  "@portfolioBefore": {
+    "description": "Portfolio window, Stats: the same count for the period before, for scale.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioDayViews": "{n, plural, =1{1 view} other{{n} views}}",
+  "@portfolioDayViews": {
+    "description": "Portfolio window, Stats: a day on the chart. Also the footer of the Portfolio window.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioFrom": "From",
+  "@portfolioFrom": {
+    "description": "Portfolio window, Stats: sites visitors came from."
+  },
+  "portfolioWhere": "Where",
+  "@portfolioWhere": {
+    "description": "Portfolio window, Stats: countries visitors are in."
+  },
+  "portfolioDirect": "Direct",
+  "@portfolioDirect": {
+    "description": "Portfolio window, Stats: visitors who came from no other site."
+  },
+  "portfolioPublic": "Public",
+  "@portfolioPublic": {
+    "description": "Portfolio window: anyone with the address sees the page."
+  },
+  "portfolioPasswordMenu": "Password…",
+  "@portfolioPasswordMenu": {
+    "description": "Portfolio window: visitors need a password."
+  },
+  "portfolioHidden": "Hidden",
+  "@portfolioHidden": {
+    "description": "Portfolio window: only its maker sees the page."
+  },
+  "portfolioOffline": "Offline",
+  "@portfolioOffline": {
+    "description": "Portfolio window: the footer button once Lumit Pro has ended and the page is down."
+  },
+  "portfolioSearch": "Search engines",
+  "@portfolioSearch": {
+    "description": "Portfolio window: whether search engines may list the page."
+  },
+  "portfolioEmbeds": "Embedding",
+  "@portfolioEmbeds": {
+    "description": "Portfolio window: whether other sites may show the page's previews."
+  },
+  "portfolioPublish": "Publish",
+  "@portfolioPublish": {
+    "description": "Portfolio window: makes a hidden page public."
+  },
+  "portfolioPublished": "Published",
+  "@portfolioPublished": {
+    "description": "Portfolio window: notice once the page is public, with Copy link."
+  },
+  "portfolioPassword": "Password",
+  "@portfolioPassword": {
+    "description": "Portfolio window: the password popup's label. Also the face of the footer button when the page has a password."
+  },
+  "portfolioPasswordShow": "Show password",
+  "@portfolioPasswordShow": {
+    "description": "Portfolio window: tooltip on the eye mark."
+  },
+  "portfolioAddress": "Address",
+  "@portfolioAddress": {
+    "description": "Portfolio window: the address popup's label."
+  },
+  "portfolioOwnDomain": "Own domain",
+  "@portfolioOwnDomain": {
+    "description": "Portfolio window: the page at a domain the maker owns."
+  },
+  "portfolioConnect": "Connect",
+  "@portfolioConnect": {
+    "description": "Portfolio window: connects an own domain."
+  },
+  "portfolioCheckNow": "Check now",
+  "@portfolioCheckNow": {
+    "description": "Portfolio window: asks again whether the domain's record is in place."
+  },
+  "portfolioDomainWaiting": "Waiting for the record",
+  "@portfolioDomainWaiting": {
+    "description": "Portfolio window: an own domain waiting on its record."
+  },
+  "portfolioDomainStuck": "It couldn't be removed yet. It's tried again every hour.",
+  "@portfolioDomainStuck": {
+    "description": "Portfolio window: an own domain whose removal was refused, retried hourly."
+  },
+  "portfolioDomainLive": "Connected",
+  "@portfolioDomainLive": {
+    "description": "Portfolio window: an own domain that opens the page."
+  },
+  "portfolioLink": "Link",
+  "@portfolioLink": {
+    "description": "Portfolio window: the link popup's label."
+  },
+  "portfolioKeep": "Keep",
+  "@portfolioKeep": {
+    "description": "Portfolio window: keeps the link typed."
+  },
+  "portfolioPicture": "Picture",
+  "@portfolioPicture": {
+    "description": "Portfolio window: the crop dialogue's title, and the picture file type."
+  },
+  "portfolioPictureChoose": "Choose picture…",
+  "@portfolioPictureChoose": {
+    "description": "Portfolio window: the picture's menu."
+  },
+  "portfolioPictureRemove": "Remove picture",
+  "@portfolioPictureRemove": {
+    "description": "Portfolio window: the picture's menu."
+  },
+  "portfolioPictureRemoved": "Picture removed",
+  "@portfolioPictureRemoved": {
+    "description": "Portfolio window: notice after the page's picture was removed, with Undo."
+  },
+  "portfolioPictureUse": "Use",
+  "@portfolioPictureUse": {
+    "description": "Crop dialogue: uses the picture as cropped."
+  },
+  "portfolioCouldNotLoad": "Couldn't load your portfolio",
+  "@portfolioCouldNotLoad": {
+    "description": "Portfolio window: the page could not be read."
+  },
+  "portfolioStripOffline": "No connection",
+  "@portfolioStripOffline": {
+    "description": "Portfolio window: strip when the server can't be reached."
+  },
+  "portfolioStripOfflineMore": "Changes can't be saved",
+  "@portfolioStripOfflineMore": {
+    "description": "Portfolio window: muted words after No connection on the strip."
+  },
+  "portfolioStripClosed": "This account can't publish a portfolio",
+  "@portfolioStripClosed": {
+    "description": "Portfolio window: strip when the account is closed to portfolios. Also the notice when a change is refused for that reason."
+  },
+  "portfolioContactSupport": "Contact support",
+  "@portfolioContactSupport": {
+    "description": "Portfolio window: writes to support."
+  },
+  "portfolioStripEndedOn": "The page goes offline on {date}",
+  "@portfolioStripEndedOn": {
+    "description": "Portfolio window: muted words after Lumit Pro has ended on the strip. {date} is a day such as 16 Dec.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioStripEndedSoon": "The page goes offline soon",
+  "@portfolioStripEndedSoon": {
+    "description": "Portfolio window: muted words after Lumit Pro has ended on the strip, before the server says when."
+  },
+  "portfolioStripGone": "The page is offline",
+  "@portfolioStripGone": {
+    "description": "Portfolio window: strip after the grace."
+  },
+  "portfolioStripGoneMore": "Everything is kept",
+  "@portfolioStripGoneMore": {
+    "description": "Portfolio window: muted words after The page is offline on the strip."
+  },
+  "portfolioStripRemoved": "Taken down on {date}: {reason}",
+  "@portfolioStripRemoved": {
+    "description": "Portfolio window: strip when the whole page was taken down.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioStripDeclined": "Appeal declined",
+  "@portfolioStripDeclined": {
+    "description": "Portfolio window: muted words on the taken-down strip after an appeal was declined."
+  },
+  "portfolioReasonCopyright": "copying someone else's work",
+  "@portfolioReasonCopyright": {
+    "description": "Portfolio window: why something was taken down."
+  },
+  "portfolioReasonIllegal": "illegal",
+  "@portfolioReasonIllegal": {
+    "description": "Portfolio window: why something was taken down."
+  },
+  "portfolioReasonRules": "against the rules",
+  "@portfolioReasonRules": {
+    "description": "Portfolio window: why something was taken down."
+  },
+  "portfolioTakenDownNotice": "{title} was taken off your portfolio",
+  "@portfolioTakenDownNotice": {
+    "description": "Notice in Lumit's corner the day a preview is taken down, with See why.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "portfolioPageTakenDownNotice": "Your portfolio was taken down",
+  "@portfolioPageTakenDownNotice": {
+    "description": "Notice in Lumit's corner the day the page is taken down, with See why. Also the notice when a change is refused for that reason."
+  },
+  "portfolioSeeWhy": "See why",
+  "@portfolioSeeWhy": {
+    "description": "Opens the Portfolio window on what was taken down."
+  },
+  "portfolioOnIt": "On your portfolio",
+  "@portfolioOnIt": {
+    "description": "Notice after a preview went on the portfolio from Previews."
+  },
+  "portfolioSentOnIt": "Sent. On your portfolio.",
+  "@portfolioSentOnIt": {
+    "description": "Notice once a preview sent with Show on portfolio is on the page."
+  },
+  "portfolioErrorAddress": "The page needs an address first",
+  "@portfolioErrorAddress": {
+    "description": "Portfolio window: refused for want of an address."
+  },
+  "portfolioErrorAddressShape": "3 to 30 letters, numbers and hyphens",
+  "@portfolioErrorAddressShape": {
+    "description": "Portfolio window: an address that can't be used."
+  },
+  "portfolioErrorAddressHyphens": "No hyphen at either end or two together",
+  "@portfolioErrorAddressHyphens": {
+    "description": "Portfolio window: an address that can't be used."
+  },
+  "portfolioErrorAddressReserved": "That name is kept for Lumit",
+  "@portfolioErrorAddressReserved": {
+    "description": "Portfolio window: an address that can't be used."
+  },
+  "portfolioErrorAddressTaken": "Taken. Free:",
+  "@portfolioErrorAddressTaken": {
+    "description": "Portfolio window: before up to three free names."
+  },
+  "portfolioErrorAppealOpen": "An appeal is already waiting",
+  "@portfolioErrorAppealOpen": {
+    "description": "Portfolio window: refused."
+  },
+  "portfolioErrorBadDomain": "That isn't a domain",
+  "@portfolioErrorBadDomain": {
+    "description": "Portfolio window: refused own domain."
+  },
+  "portfolioErrorDomainTaken": "Another page already uses this domain",
+  "@portfolioErrorDomainTaken": {
+    "description": "Portfolio window: refused own domain."
+  },
+  "portfolioErrorDomainsOff": "Own domains aren't available",
+  "@portfolioErrorDomainsOff": {
+    "description": "Portfolio window: refused own domain."
+  },
+  "portfolioErrorStale": "The page changed somewhere else. It shows what is saved now.",
+  "@portfolioErrorStale": {
+    "description": "Portfolio window: a change was refused because the page had moved on."
+  },
+  "portfolioErrorFull": "The page holds {n} previews at most",
+  "@portfolioErrorFull": {
+    "description": "Portfolio window: at the limit.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioErrorOnPage": "It's already on the page",
+  "@portfolioErrorOnPage": {
+    "description": "Portfolio window: refused."
+  },
+  "portfolioErrorHeadings": "The page holds {n} headings at most",
+  "@portfolioErrorHeadings": {
+    "description": "Portfolio window: at the limit.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "portfolioErrorChange": "That change couldn't be saved",
+  "@portfolioErrorChange": {
+    "description": "Portfolio window: refused change."
+  },
+  "portfolioErrorPicture": "That picture can't be used",
+  "@portfolioErrorPicture": {
+    "description": "Portfolio window: refused picture."
   }
 }

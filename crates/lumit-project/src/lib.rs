@@ -1,6 +1,7 @@
 pub mod bring;
 mod dirs;
 pub mod fixtures;
+mod journal_queue;
 pub mod library_home;
 mod open_claim;
 pub mod pack;
@@ -1576,6 +1577,13 @@ impl JournalFile {
     }
 
     pub fn append(&self, op: &Op) -> Result<(), ProjectError> {
+        journal_queue::flush();
+        let mut line = serde_json::to_string(op)?;
+        line.push('\n');
+        self.write_lines(line.as_bytes())
+    }
+
+    fn write_lines(&self, lines: &[u8]) -> Result<(), ProjectError> {
         if let Some(parent) = self.path.parent() {
             lumit_ingress::files::create_dir_all(parent)?;
         }
@@ -1587,9 +1595,7 @@ impl JournalFile {
             let _ = lumit_ingress::files::remove_file(&self.path);
             let _ = lumit_ingress::files::remove_file(&closed);
         }
-        let mut line = serde_json::to_string(op)?;
-        line.push('\n');
-        lumit_ingress::files::append(&self.path, line.as_bytes())?;
+        lumit_ingress::files::append(&self.path, lines)?;
         Ok(())
     }
 
@@ -1597,6 +1603,7 @@ impl JournalFile {
     /// tolerated and dropped; a malformed line mid-file stops the replay there
     /// (later ops may depend on the lost one).
     pub fn read(&self) -> Result<Vec<Op>, ProjectError> {
+        journal_queue::flush();
         let file = match lumit_ingress::files::open(&self.path) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -1618,12 +1625,14 @@ impl JournalFile {
 
     #[must_use]
     pub fn size(&self) -> u64 {
+        journal_queue::flush();
         lumit_ingress::files::len(&self.path).unwrap_or(0)
     }
 
     /// Drop the first `bytes` of the journal, which a save has just written
     /// into the project file, and keep the edits made after them.
     pub fn forget(&self, bytes: u64) -> Result<(), ProjectError> {
+        journal_queue::flush();
         let mut all = match lumit_ingress::files::open(&self.path) {
             Ok(all) => all,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -1665,6 +1674,7 @@ impl JournalFile {
     }
 
     pub fn clear(&self) -> Result<(), ProjectError> {
+        journal_queue::flush();
         let _ = lumit_ingress::files::remove_file(&self.closed_marker());
         match lumit_ingress::files::remove_file(&self.path) {
             Ok(()) => {}
@@ -1690,6 +1700,7 @@ mod tests {
     use lumit_core::model::{FootageItem, MediaRef, ProjectItem};
     use lumit_core::ops::apply;
 
+    mod journal_file;
     mod refused;
 
     fn footage(name: &str) -> FootageItem {
@@ -1787,10 +1798,10 @@ mod tests {
         );
 
         let mut layer = footage("Hat/art.psd");
-        layer.source_layer = Some(3);
-        let back: lumit_core::model::FootageItem =
-            serde_json::from_str(&serde_json::to_string(&layer).unwrap()).unwrap();
-        assert_eq!(back.source_layer, Some(3));
+        layer.source_layer = serde_json::from_str(r#"{"source_layer":3,"source_layer_id":7}"#).ok();
+        let json = serde_json::to_string(&layer).unwrap();
+        let back: lumit_core::model::FootageItem = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.file_layer(), Some((3, Some(7))), "{json}");
     }
 
     #[cfg(windows)]
@@ -2644,7 +2655,7 @@ mod tests {
         let layer_id = layer.id;
         comp.layers.push(layer.clone());
         doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp));
+            .push(lumit_core::model::ProjectItem::Composition(comp.into()));
 
         let a = dir.path().join("a.lum");
         save(&doc, &a).unwrap();
@@ -2720,7 +2731,7 @@ mod tests {
         let mut wired = doc.clone();
         for item in &mut wired.items {
             if let lumit_core::model::ProjectItem::Composition(c) = item {
-                c.layers = vec![layer.clone()];
+                std::sync::Arc::make_mut(c).layers = vec![layer.clone()];
             }
         }
         let c = dir.path().join("c.lum");
@@ -2750,6 +2761,7 @@ mod tests {
         let mut mixed = back.clone();
         for item in &mut mixed.items {
             if let lumit_core::model::ProjectItem::Composition(c) = item {
+                let c = std::sync::Arc::make_mut(c);
                 c.master_keys = Some(lumit_core::anim::Animation::Static(-3.0));
                 c.master_automation = lumit_core::mixer::AutomationMode::Touch;
                 c.loudness_target = Some(lumit_core::mixer::LoudnessTarget {
@@ -2818,8 +2830,9 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let comp_id = comp.id;
-        doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp.clone()));
+        doc.items.push(lumit_core::model::ProjectItem::Composition(
+            comp.clone().into(),
+        ));
 
         let a = dir.path().join("a.lum");
         save(&doc, &a).unwrap();
@@ -2913,11 +2926,7 @@ mod tests {
         };
         comp.graph = Some(wanted.clone());
         let mut graphed = doc.clone();
-        for item in &mut graphed.items {
-            if let lumit_core::model::ProjectItem::Composition(c) = item {
-                *c = comp.clone();
-            }
-        }
+        *graphed.comp_mut(comp_id).expect("the comp") = comp.clone();
         let c = dir.path().join("c.lum");
         save(&graphed, &c).unwrap();
         let (back, _) = open(&c).unwrap();
@@ -3045,64 +3054,6 @@ mod tests {
         assert!(take(&project).is_ok_and(|claim| claim.is_some()));
     }
 
-    #[test]
-    fn journal_appends_reads_and_tolerates_torn_tail() {
-        let dir = tempfile::tempdir().unwrap();
-        let journal = JournalFile::at_path(dir.path().join("ops.jsonl"));
-        let mut doc = Document::new();
-        let doc0 = doc.clone();
-
-        let item = ProjectItem::Footage(footage("a.mp4"));
-        let ops = vec![
-            Op::AddItem {
-                index: 0,
-                item: Box::new(item.clone()),
-            },
-            Op::RenameItem {
-                id: item.id(),
-                name: "hero".into(),
-            },
-        ];
-        for op in &ops {
-            apply(&mut doc, op).unwrap();
-            journal.append(op).unwrap();
-        }
-        let mut f = OpenOptions::new()
-            .append(true)
-            .open(dir.path().join("ops.jsonl"))
-            .unwrap();
-        f.write_all(b"{\"RenameItem\":{\"id\":\"trunc").unwrap();
-
-        let mut replayed = doc0;
-        for op in journal.read().unwrap() {
-            apply(&mut replayed, &op).unwrap();
-        }
-        assert_eq!(
-            serde_json::to_string(&replayed).unwrap(),
-            serde_json::to_string(&doc).unwrap()
-        );
-        journal.clear().unwrap();
-        assert!(journal.read().unwrap().is_empty());
-    }
-
-    #[test]
-    fn clearing_a_journal_removes_the_folders_it_made() {
-        let dir = tempfile::tempdir().unwrap();
-        let doc_dir = dir.path().join("a-document");
-        let journal = JournalFile::at_path(doc_dir.join("journal").join("ops.jsonl"));
-        journal
-            .append(&Op::AddItem {
-                index: 0,
-                item: Box::new(ProjectItem::Footage(footage("a.mp4"))),
-            })
-            .unwrap();
-        assert!(doc_dir.join("journal").join("ops.jsonl").is_file());
-
-        journal.clear().unwrap();
-        assert!(!doc_dir.exists(), "the document's folder went with it");
-        assert!(dir.path().is_dir(), "and nothing above that was touched");
-    }
-
     /// **A layer's audio insert chain survives the file**
     /// (docs/impl/audio-plugins.md §4; the note's §7 plan 6).
     ///
@@ -3224,7 +3175,7 @@ mod tests {
         };
         comp.layers.push(layer.clone());
         doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp));
+            .push(lumit_core::model::ProjectItem::Composition(comp.into()));
 
         let path = dir.path().join("chain.lum");
         save(&doc, &path).unwrap();
@@ -3261,7 +3212,7 @@ mod tests {
         layer.effects = vec![clap("com.nobody.eq", 0.0, None)];
         let mut plain = doc.clone();
         if let Some(lumit_core::model::ProjectItem::Composition(c)) = plain.items.last_mut() {
-            c.layers = vec![layer];
+            std::sync::Arc::make_mut(c).layers = vec![layer];
         }
         let bare = dir.path().join("bare.lum");
         save(&plain, &bare).unwrap();

@@ -108,22 +108,10 @@ class Toolbar extends StatelessWidget {
     return Container(
       key: const ValueKey('tl-toolbar'),
       height: t.density.timelineChromeRow + t.density.navigatorBand,
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border(bottom: BorderSide(color: t.hairline)),
-      ),
-      padding: const EdgeInsets.only(left: 10, right: 8),
+      color: t.m.panel,
+      padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
       child: Row(
         children: [
-          // The clock face and the frame count, both zero-based: frame 0 is
-          // 00:00:00:00, so three seconds into a 24 fps comp reads f72.
-          //
-          // Both sit in slots wide enough for the longest thing they can say
-          // and both can be typed into: a readout that resized itself
-          // as it counted shoved the search field sideways through every
-          // second of playback, and a time you can read is a time you should
-          // be able to state. Anything outside the composition lands on its
-          // nearest end.
           ValueListenableBuilder<int>(
             valueListenable: playhead,
             builder: (context, frame, _) => Row(
@@ -158,13 +146,11 @@ class Toolbar extends StatelessWidget {
                     TimeReadout(
                       key: const ValueKey('tl-frame'),
                       frame: frame,
-                      format: (f) => 'F${f + start}',
-                      // The `f`, the digits of the last frame, and one spare so a
-                      // comp that grows past a power of ten does not start to
-                      // twitch before the next rebuild.
-                      widthChars: 2 +
+                      format: (f) => '${f + start}',
+                      widthChars:
                           '${lastFrame < 0 ? start : lastFrame + start}'.length,
-                      style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
+                      style:
+                          t.mono.copyWith(fontSize: 10, color: t.textPrimary),
                       parse: (text) => switch (_frameOfTyped(text)) {
                         final f? => f - start,
                         null => null,
@@ -173,11 +159,6 @@ class Toolbar extends StatelessWidget {
                       minFrame: 0,
                       maxFrame: lastFrame,
                       tooltip: l10n.tipFrameNumber,
-                      well: true,
-                      // Rests as `F48`, edits as `48` (capital by owner ruling). The `f` names the
-                      // clock rather than counting in it, so the field holds the
-                      // bare number and wears the letter again on commit — an
-                      // edit that began by stepping over a letter began wrong.
                       editFormat: (f) => '${f + start}',
                     )),
               ],
@@ -194,9 +175,8 @@ class Toolbar extends StatelessWidget {
           // Outside the listener, because a comp's length does not move as the
           // playhead does; outside the well, because the comp's length is not
           // editable and a recess round it would say it was.
-          const SizedBox(width: 4),
           Text(
-            '/${model.durationFrames}',
+            ' / ${model.durationFrames}',
             style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
           ),
           // The search well, stretched between the frame counter and the mode
@@ -231,9 +211,9 @@ class Toolbar extends StatelessWidget {
           // is in force where two small glyphs made the reader guess.
           // Lantern draws the pair on the header line instead.
           if (t.shape != ThemeShape.lantern)
-            Row(
+            Segment(
               key: const ValueKey('tl-mode-tabs'),
-              mainAxisSize: MainAxisSize.min,
+              tall: t.density.timelineChromeControl ?? 16,
               children: [
                 _modeTab(
                   context,
@@ -243,7 +223,6 @@ class Toolbar extends StatelessWidget {
                   active: mode == TimelineMode.layers,
                   onPressed: () => onMode(TimelineMode.layers),
                 ),
-                const SizedBox(width: 2),
                 _modeTab(
                   context,
                   // Keeps the key the old Graph toolbar button had, so the
@@ -275,36 +254,14 @@ class Toolbar extends StatelessWidget {
     required VoidCallback onPressed,
   }) {
     final t = ThemeScope.of(context).theme;
-    final desk = t.shape == ThemeShape.desk;
-    final button = HouseButton(
-      key: ValueKey<String>(keyName),
-      small: true,
-      frameless: desk || !active,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      onPressed: onPressed,
-      child: Text(t.kickerCase(label), style: active ? t.kickerOn : t.kicker),
-    );
     return LumitTooltip(
       message: tip,
       action: 'graph.toggle',
-      child: timelineChromeControl(
-        t,
-        !desk
-            ? button
-            : Stack(
-                children: [
-                  button,
-                  if (active)
-                    Positioned(
-                      key: const ValueKey('tl-mode-rule'),
-                      left: 6,
-                      right: 6,
-                      bottom: 0,
-                      height: 2,
-                      child: IgnorePointer(child: ColoredBox(color: t.accent)),
-                    ),
-                ],
-              ),
+      child: SegmentOption(
+        key: ValueKey<String>(keyName),
+        active: active,
+        onTap: onPressed,
+        child: Text(t.kickerCase(label), style: active ? t.kickerOn : t.kicker),
       ),
     );
   }
@@ -322,7 +279,7 @@ class Toolbar extends StatelessWidget {
 
 Widget _stripRule(LumitTheme t) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Container(width: 1, height: 10, color: t.hairlineStrong),
+      child: Container(width: 1, height: 10, color: t.m.lineStrong),
     );
 
 Widget _compToggleButton(
@@ -344,8 +301,8 @@ Widget _compToggleButton(
       // the whole of an 18px bottom bar, and 2px more spilled it.
       padding: const EdgeInsets.symmetric(horizontal: 4),
       onPressed: onPressed,
-      child:
-          lumitIcon(icon, size: iconSize, color: on ? t.accent : t.textMuted),
+      child: lumitToggle(icon,
+          on: on, size: iconSize, color: on ? t.textPrimary : t.textMuted),
     ),
   );
 }
@@ -583,9 +540,10 @@ FoldItem _keyCommand(
               key: ValueKey<String>(keyName),
               small: true,
               frameless: true,
+              active: on,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               onPressed: () => onPressed(buttonContext),
-              child: glyph.LumitIcon(mark,
+              child: ToggleGlyph(mark,
                   size: iconSize,
                   colour: on ? t.textPrimary : t.textMuted,
                   semanticLabel: word),
@@ -611,7 +569,11 @@ class KeyCommandStrip extends StatelessWidget {
     return Container(
       key: const ValueKey('tl-key-commands'),
       height: t.density.secondaryRow,
-      color: t.surface2,
+      color: t.m.panel,
+      foregroundDecoration: BoxDecoration(
+        border: Border(
+            top: BorderSide(color: t.m.timeline.seam, width: t.m.edge)),
+      ),
       padding: const EdgeInsets.only(left: 10),
       child: Align(
         alignment: Alignment.centerLeft,
@@ -696,7 +658,11 @@ List<FoldItem> graphKeyCommands(
           l10n.graphTangentFree,
           tip: l10n.tipTangentFree,
           onPressed: (_) => onTangentMode(TangentMode.free)),
-      _keyCommand(context, t, 'graph-break-handles', LumitIcons.unlink,
+      _keyCommand(
+          context,
+          t,
+          'graph-break-handles',
+          breakHandles ? LumitIcons.unlink : LumitIcons.link,
           l10n.graphBreakHandles,
           tip: breakHandles ? l10n.tipBreakHandlesOn : l10n.tipBreakHandlesOff,
           gap: 12,
@@ -768,7 +734,11 @@ class ColumnToggles extends StatelessWidget {
         Provider.of<LumitUiState>(context, listen: false).renderTimings;
     return Container(
       height: t.density.secondaryRow,
-      color: t.surface2,
+      color: t.m.panel,
+      foregroundDecoration: BoxDecoration(
+        border: Border(
+            top: BorderSide(color: t.m.timeline.seam, width: t.m.edge)),
+      ),
       padding: const EdgeInsets.only(right: 10),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -789,8 +759,9 @@ class ColumnToggles extends StatelessWidget {
                           t.kickerCase(columnGroupLabel(group)),
                           style: hidden.contains(group) ? t.kicker : t.kickerOn,
                         )
-                      : glyph.LumitIcon(
+                      : ToggleGlyph(
                           _columnGlyph(group),
+                          on: !hidden.contains(group),
                           size: iconSize,
                           colour: hidden.contains(group)
                               ? t.textMuted
@@ -814,8 +785,9 @@ class ColumnToggles extends StatelessWidget {
                   child: labels == ChromeLabels.words
                       ? Text(t.kickerCase(l10n.timeColumn),
                           style: timings.measuring ? t.kickerOn : t.kicker)
-                      : glyph.LumitIcon(
+                      : ToggleGlyph(
                           LumitIcons.renderTime,
+                          on: timings.measuring,
                           size: iconSize,
                           colour:
                               timings.measuring ? t.textPrimary : t.textMuted,
@@ -842,8 +814,9 @@ class ColumnToggles extends StatelessWidget {
                 child: labels == ChromeLabels.words
                     ? Text(t.kickerCase(l10n.filterAnimated),
                         style: animatedOnly ? t.kickerOn : t.kicker)
-                    : glyph.LumitIcon(
+                    : ToggleGlyph(
                         LumitIcons.animated,
+                        on: animatedOnly,
                         size: iconSize,
                         colour: animatedOnly ? t.textPrimary : t.textMuted,
                         semanticLabel: l10n.filterAnimated,
@@ -860,7 +833,7 @@ class ColumnToggles extends StatelessWidget {
             _compToggleButton(
               context,
               keyName: 'tl-hide-shy',
-              icon: LumitIcon.shy,
+              icon: LumitIcon.shyHidden,
               on: hideShy,
               tip: hideShy ? l10n.tipShyHidden : l10n.tipHideShy,
               onPressed: onToggleHideShy,

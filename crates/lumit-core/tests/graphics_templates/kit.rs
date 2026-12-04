@@ -101,6 +101,7 @@ pub fn kit() -> Kit {
         text: "Hello".into(),
         expression: None,
         keys: None,
+        number: None,
         size: 72.0,
         fill: LinearColour([1.0; 4]),
         path: None,
@@ -156,7 +157,7 @@ pub fn kit() -> Kit {
     let inner = comp("Lower third", 1920, 1080, 5, vec![title, bar, plate, logo]);
     let comps = (inner.id, logo_comp.id, badge.id);
     for c in [logo_comp, badge, inner] {
-        doc.items.push(ProjectItem::Composition(c));
+        doc.items.push(ProjectItem::Composition(c.into()));
     }
     Kit {
         doc,
@@ -268,7 +269,7 @@ pub fn show(
     let other = layer("Other", LayerKind::Null);
     let show = comp("Show", 1920, 1080, 10, vec![copy, cut, other]);
     let id = show.id;
-    kit.doc.items.push(ProjectItem::Composition(show));
+    kit.doc.items.push(ProjectItem::Composition(show.into()));
     id
 }
 

@@ -7,8 +7,9 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Each layer has transform properties. Twirl the layer open in the Timeline to reach them, or
-work in the Viewer with the tools and the selected layer's gizmo.
+Each layer has transform properties. Twirl the layer open in the Timeline to reach them,
+open the [Properties panel](/panels/properties/), or work in the Viewer with the tools and
+the selected layer's gizmo.
 
 <Shot file="transform.png" caption="A layer's transform properties in the Timeline." eager/>
 
@@ -31,6 +32,8 @@ A layer with the [3D switch](/use/camera/#3d-layers) on gains a z box on **Ancho
 Scale z stretches what is parented to the layer along its depth, and how far Anchor point z
 pushes the layer itself. Camera and Light layers have **Position**, **Orientation**,
 **Rotation x**, **Rotation y** and **Rotation**, and no anchor point, scale or opacity.
+
+<Shot file="transform-3d-rows.webp" caption="The Transform rows of a 3D layer." />
 
 Right-click a 3D layer's rotation rows for **Rotate X, then Y, then Z**: X, Y and Z
 Rotation turn in that order, as an imported layer's do, rather than Lumit's own Y, X, Z.
@@ -93,6 +96,8 @@ separates or combines it on every selected layer.
 **Layer ▸ Transform** acts on every selected layer. The layer's
 [row menu](/use/layers/#the-row-menu) carries the same submenu.
 
+<Shot file="transform-curved-path-row.webp" caption="Layer ▸ Transform, with Curved motion path ticked." />
+
 | Row | Does |
 | --- | --- |
 | **Reset** | Sets Scale and Opacity to 100, every rotation to 0, Position to the middle of the composition and Anchor point to the middle of the layer, and removes their keyframes. A camera or a light keeps its position and its options. |
@@ -119,6 +124,8 @@ a corner, an edge or the centre of the layer.
 
 Select a layer and the Viewer draws its wireframe and a transform gizmo. Drag the handles
 to move, scale, and rotate.
+
+<Shot file="transform-gizmo.webp" caption="A scaled and turned layer selected in the Viewer: its wireframe, the eight squares, the rotation bar and the anchor point." />
 
 | Part | Drag |
 | --- | --- |
@@ -154,6 +161,8 @@ A selected layer with a keyframed Position draws its **motion path** over the pi
 line, a dot for each frame, a box for each keyframe, and each keyframe's handles. A drag
 on the layer sets a keyframe at the playhead.
 
+<Shot file="transform-motion-path.webp" caption="The motion path of four Position keyframes." />
+
 - Drag a keyframe's box to move that keyframe.
 - Drag a handle to bend the path. `Alt` breaks a smooth keyframe's handles apart.
 - Right-click a keyframe's box for **Go to keyframe** and **Delete keyframe**.
@@ -164,6 +173,8 @@ bezier does. A path that ends where it starts goes round smoothly through that k
 The keyframes' eases still set the pace. The path stays straight with fewer than three
 keyframes, while any keyframe holds, and while an expression drives Position. The Viewer
 draws no handles on a curved path.
+
+<Shot file="transform-motion-path-curved.webp" caption="The same path with Curved motion path ticked." />
 
 Motion blur places the layer afresh at every moment the shutter is open, parents and
 expressions included: a layer on a curved path, a turning layer and a layer parented to a
@@ -176,6 +187,9 @@ as offsets from the parent. Parenting or unparenting a layer does not move it on
 current frame. A 3D layer, camera or light keeps its X, Y and Z Rotation; the turn goes on
 its Orientation.
 
+Every Position key moves with it. Where the parent is turned, each Position row gains a key
+at the other rows' key times.
+
 The Viewer draws a parented layer's outline, handles and motion path through the whole parent
 chain. Drags, nudges and **Align** move its Position in the parent's space.
 
@@ -184,6 +198,8 @@ Set the parent in the **Parent** column of the
 [row menu](/use/layers/#the-row-menu). The picker lists every other layer in the
 composition, and **None**. A choice that would make a loop is **refused**. A layer whose
 parent is deleted has no parent.
+
+<Shot file="transform-parent.webp" caption="The Parent column's picker, open on the second layer." />
 
 Use a **null layer** as the parent when you want a rig that never draws. One layer can
 parent many layers at once.

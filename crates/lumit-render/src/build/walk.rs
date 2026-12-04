@@ -24,6 +24,7 @@ pub(super) struct Walk<'a> {
     /// comp it was collapsed into, in that comp's frame, inside the collapsed
     /// layers' placement. `None` is this comp's own.
     pub(super) seen_through: Option<super::raster_scale::Seen>,
+    pub(super) magnified: f32,
 }
 
 impl Walk<'static> {
@@ -33,5 +34,6 @@ impl Walk<'static> {
         values: &[],
         rebuild: false,
         seen_through: None,
+        magnified: 1.0,
     };
 }

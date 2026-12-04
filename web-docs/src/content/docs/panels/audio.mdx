@@ -5,9 +5,13 @@ sidebar:
   order: 10
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 The **Audio** workspace puts the **Mixer** on the left, the **Audio** panel on the right and
 the **Audio timeline** across the bottom. All three show the active composition. Each is also
 under **Window ▸ Panels**, and `Ctrl+4` shows and hides the Audio panel.
+
+<Shot file="panels-audio-workspace.webp" caption="The Audio workspace: the Mixer, the Viewer and the Audio panel, over the Audio timeline." eager/>
 
 ## Audio panel
 
@@ -35,6 +39,8 @@ Played slowed down, nothing is measured.
 
 Under them, a graph draws the short-term loudness of the last 30 seconds of playing, with the
 [loudness target](/use/mixing/#loudness) as a line across it. **Reset loudness** clears it.
+
+<Shot file="panels-audio-levels.webp" caption="The Audio panel during playback: the output's bars, its loudness and the graph, over the selected layer." />
 
 Right-click the bars, or any meter in the Mixer:
 
@@ -92,8 +98,10 @@ uses.
 - **Clear generated**: removes the beat markers and keeps the ones placed by hand. Shown
   while there are any.
 
-The status line says how many markers were placed, and the tempo when there is one. A run
-with nothing sounding in the source is **refused**, and the status line says so.
+<Shot file="panels-audio-beats.webp" caption="Beats open after a run, with the tempo used in the BPM well." />
+
+A notice says how many markers were placed, and the tempo when there is one. A run
+with nothing sounding in the source is **refused**, and a notice says so.
 
 **Composition ▸ Detect beats** runs the same detection on the whole mix, at sensitivity 50,
 over the whole composition, with no minimum spacing and the estimated tempo. See
@@ -106,6 +114,8 @@ then the **buses** after a hairline, and the **Master** strip at the right. It i
 the Cut timeline in the **Cut** workspace. Pressing anywhere on a strip selects its layer, and
 `Ctrl` or `Shift` adds it to the selection. The mouse wheel scrolls the strips sideways.
 Routing, solo, Gain and automation are on [Mixing](/use/mixing/).
+
+<Shot file="panels-audio-mixer.webp" caption="The Mixer during playback: a strip for each of five layers, two buses and the Master strip." />
 
 With no layer that makes a sound the panel reads **No sound**, with **Insert audio layer** and
 **Insert bus** under it.
@@ -145,6 +155,8 @@ Each meter draws its average level, its peak behind it, and a hold line that res
 loudest peak. **Peak hold ▸** on a meter's right-click menu sets how long the line rests,
 as in the [Audio panel](#levels).
 
+<Shot file="panels-audio-meter-menu.webp" caption="A meter's right-click menu, with Peak hold open." />
+
 The first 32 strips are metered.
 
 ### The Master strip
@@ -164,7 +176,7 @@ integrated loudness alone under its dB well when it does not.
 
 | On | Commands |
 | --- | --- |
-| Strip | The [track's menu](#a-tracks-menu). It acts on every selected strip when the strip is one of them. |
+| Strip | The [track's menu](#a-tracks-menu), less the rows from **Volume envelope** to **Reset height**. It acts on every selected strip when the strip is one of them. |
 | Fader | **Reset volume**, **Set level…**, and **Add keyframe** or **Remove keyframe** at the playhead. |
 | Pan pot | **Reset pan**, **Set pan…**, **Full left**, **Full right**, and **Add keyframe** or **Remove keyframe**. |
 | Insert | **On**, **Remove**, **Move up**, **Move down**. |
@@ -172,6 +184,10 @@ integrated loudness alone under its dB well when it does not.
 | Meters | **Peak hold ▸**, **Reset peaks**, **Reset loudness**. |
 | Master | **Reset volume**, **Set level…**, **Loudness target ▸**, **Normalise mix…**, **Peak hold ▸**, **Reset peaks**, **Reset loudness**. |
 | Empty ground | **Insert audio layer**, **Insert bus**, **Unmute all**, **Clear solos**, **Reset all faders**, and **Automation ▸**, which sets the mode of every strip. |
+
+<Shot file="panels-audio-strip-menu.webp" caption="A strip's right-click menu." />
+
+<Shot file="panels-audio-fader-menu.webp" caption="A fader's right-click menu." />
 
 With the Mixer active, these keys act on the selected strips:
 
@@ -190,6 +206,8 @@ With the Mixer active, these keys act on the selected strips:
 The Audio timeline lists the layers of the composition that make a sound, as **tracks**,
 over the same time as the [Timeline](/panels/timeline/). It keeps its own zoom, scroll and
 twirls.
+
+<Shot file="panels-audio-timeline.webp" caption="A bus track, three tracks of clips with their fades and Volume lines, and the Master track at the foot." />
 
 The first edit made here gives the composition a
 [Sound mix](/panels/timeline/#sound-mix) row in the Timeline.
@@ -226,8 +244,10 @@ leaves the list.
 ### A track's menu
 
 Right-click a head for the commands below. They act on every selected track when the track
-is one of them. A sound track's header in the [Cut timeline](/use/cutting/#tracks) and a
-strip in the [Mixer](#mixer) have the same menu.
+is one of them. A sound track's header in the [Cut timeline](/use/cutting/#tracks) has the
+same menu, and a strip in the [Mixer](#mixer-menus) most of it.
+
+<Shot file="panels-audio-track-menu.webp" caption="A track head's right-click menu, with Volume envelope ticked." />
 
 | Command | What it does |
 | --- | --- |
@@ -267,6 +287,8 @@ navigator and the value at the playhead on the second. The line takes the gestur
 [envelope](/use/cutting/#envelopes), and a box dragged on the lane picks keys. A lane's
 Volume runs on the fader's scale. A send's lane has **Mute send** on its right-click, and is
 dimmed while the send is muted.
+
+<Shot file="panels-audio-line-menu.webp" caption="A Volume line's right-click menu." />
 
 While the composition plays, a lane's line and its field record on a track whose mode is not
 **Read**, and the stretch being written is drawn in the error colour. See
@@ -321,6 +343,8 @@ With the pointer on a clip, three controls show beside its name:
 | **Add effect** | Lists the [audio effects](/effects/#audio) and adds one to the clip. |
 | **Twirl** | Opens the clip's effects as rows under the track. |
 
+<Shot file="panels-audio-clip-header.webp" caption="A clip with the pointer on it: the three controls beside its name, its fade in, and a crossfade into the next clip." />
+
 A narrow clip draws no header.
 
 ### A clip's level
@@ -333,6 +357,8 @@ on it.
 ### A clip's menu
 
 Right-click a clip. The commands act on every selected clip when the clip is one of them.
+
+<Shot file="panels-audio-clip-menu.webp" caption="A sound clip's right-click menu." />
 
 | Command | What it does |
 | --- | --- |
@@ -385,6 +411,8 @@ a crossfade: the earlier clip fades out across it as the later one fades in.
 - **Remove fade in** or **Remove fade out** on that menu takes away a fade with no overlap.
 
 A fade is **Fast** until it is given another shape.
+
+<Shot file="panels-audio-fade-shapes.webp" caption="Transition ▸ Fade in on a clip's menu, with Slow ticked." />
 
 **Custom…** opens the fade editor, which draws the fade's curve, or both curves of a
 crossfade, with handles to drag. **Apply** writes the result. With **Keep level** ticked,

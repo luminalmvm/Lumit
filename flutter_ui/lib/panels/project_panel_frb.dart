@@ -1081,8 +1081,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         // Always a decoration, only its look changing: one that appears adds
         // a box above the list, which rebuilds it and scrolls it to the top.
         foregroundDecoration: BoxDecoration(
-          border: lit ? Border.all(color: t.accent, width: 1.5) : null,
-          color: lit ? t.accent.withValues(alpha: 0.1) : null,
+          border: lit ? Border.all(color: t.m.drop, width: 1.5) : null,
+          color: lit ? t.m.drop.withValues(alpha: 0.1) : null,
         ),
         child: LayoutBuilder(
           builder: (context, box) => _build(context, box.maxWidth, box.maxHeight),
@@ -1360,7 +1360,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     itemExtent: projectRowHeight,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
-                        _treeRow(rows[i], cols, shaded: i.isOdd),
+                        _treeRow(rows[i], cols),
                   ),
                   ),
                 ),
@@ -1392,7 +1392,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// what it draws and nothing at the bridge. The one thing it does not take
   /// from above is whether it is picked: that arrives through [_rowPicks], so
   /// a click redraws the rows whose shading moved and leaves the rest alone.
-  Widget _treeRow(_TreeRow row, ProjectColumns cols, {required bool shaded}) {
+  Widget _treeRow(_TreeRow row, ProjectColumns cols) {
     final item = row.item;
     final id = projectItemId(item);
     final missing = item is ItemReference_Footage && (_missing[id] ?? false);
@@ -1432,7 +1432,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         peopleStale: share.outOfStep,
         holders: share.holding('item:$id'),
         selected: selected,
-        shaded: shaded,
         renaming: _renamingId == id,
         loneSelection: lone,
         columns: cols,
@@ -1579,7 +1578,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       },
       onUpdateAll: switch (item) {
         ItemReference_Folder(:final field0)
-            when (_names[id] ?? _nameOf(item)) == l10n.templatesFolder =>
+            when field0.internalid ==
+                Provider.of<LumitState>(context, listen: false)
+                    .project
+                    ?.templatesFolderItem(name: l10n.templatesFolder) =>
           switch (_updatesIn(field0)) {
             final comps when comps.isNotEmpty => () => _updateTemplates(comps),
             _ => null,

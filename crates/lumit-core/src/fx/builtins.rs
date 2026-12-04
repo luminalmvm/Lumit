@@ -698,6 +698,7 @@ pub fn migrate_document(doc: &mut crate::model::Document) {
         let ProjectItem::Composition(comp) = item else {
             continue;
         };
+        let comp = std::sync::Arc::make_mut(comp);
         let size = (f64::from(comp.width), f64::from(comp.height));
         for layer in &mut comp.layers {
             let at = own.get(&layer.id).copied().unwrap_or(size);

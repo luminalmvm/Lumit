@@ -3,11 +3,13 @@ title: Depth of field pro
 description: "Depth of field traced through a real lens."
 ---
 
+import Compare from "../../../../components/Compare.astro";
+
 Depth of field pro is a [Blur & sharpen](/effects/#blur--sharpen) effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
-
+<Compare label="Depth of field pro" category="blur-sharpen" slug="depth-of-field-pro" />
 
 {/* END GENERATED */}
 
@@ -119,6 +121,10 @@ In the Effect Controls panel:
 - **Colour fringing** scales how much the glass splits colour.
 - **Glass dirt** smears and specks the front glass. It shows as streaks inside the
   out-of-focus highlights.
+
+In the Viewer, a change to **Lens**, **F-stop**, **Sensor**, **Colour fringing**, **Glass
+dirt**, **Blades** or **Roundness** is drawn with the lens as it was until the new one has
+been traced. An export traces it first.
 
 The **Iris** group shapes the aperture:
 

@@ -522,7 +522,9 @@ fn animated(comp: &Composition, target: &Target) -> bool {
             }),
         Target::Text { .. } => match &layer.kind {
             LayerKind::Text { document } => {
-                document.expression.is_some() || document.keys.is_some()
+                document.expression.is_some()
+                    || document.keys.is_some()
+                    || document.number.is_some()
             }
             _ => false,
         },

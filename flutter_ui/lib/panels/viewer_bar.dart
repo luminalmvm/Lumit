@@ -1,6 +1,4 @@
 
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -176,10 +174,7 @@ class ViewerBar extends StatelessWidget {
   Widget _body(BuildContext context, LumitTheme t) => LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
-          // Desk's round keys are wider than the bare marks, so its bar
-          // needs more room before it can spread.
-          final loose = width >=
-              _barMinimum + (t.shape == ThemeShape.desk ? 60 : 0);
+          final loose = width >= _barMinimum;
           final keepsReading = width >= _barKeepsReading;
           final keepsLoop = width >= _barKeepsLoop;
           final keepsLooking = width >= _barKeepsLooking;
@@ -294,15 +289,9 @@ class ViewerBar extends StatelessWidget {
             key: const ValueKey('viewer-grid'),
             icon: LumitIcon.checkerboard,
             colour: grid ? t.textMuted : t.textPrimary,
-            face: CustomPaint(
-              size: const Size.square(viewerBarIconSize),
-              painter: _BoardFacePainter(
-                  board: grid,
-                  colour: grid ? t.textMuted : t.textPrimary),
-            ),
+            on: grid,
             onPressed: onGrid,
             tip: l10n.tipTransparencyGrid,
-            keyed: false,
           ),
         ),
         viewerBarGapBox(viewerBarGap),
@@ -342,7 +331,6 @@ class ViewerBar extends StatelessWidget {
               colour: t.textMuted,
               onPressed: onSnapshotTake,
               tip: l10n.tipViewerSnapshotTake,
-              keyed: false,
             ),
             if (hasSnapshot) ...[
               viewerBarGapBox(viewerBarGap),
@@ -383,43 +371,6 @@ class _BarSeam extends StatelessWidget {
           color: ThemeScope.of(context).theme.hairline,
         ),
       );
-}
-
-/// What's behind the picture, as a mark: the board in a box while it's the
-/// checkerboard, and the box filled while it's the comp's own flat background.
-/// Painted, for the channel mark's reason: the set's glyph for this reads as a
-/// window at this size, and the mark has to say which of two states it's in.
-class _BoardFacePainter extends CustomPainter {
-  final bool board;
-  final Color colour;
-
-  const _BoardFacePainter({required this.board, required this.colour});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.width / 14;
-    final box = Rect.fromLTWH(1.5 * k, 1.5 * k, 11 * k, 11 * k);
-    final fill = Paint()..color = colour;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(box, Radius.circular(1.5 * k)),
-      Paint()
-        ..color = colour
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = k,
-    );
-    if (!board) {
-      canvas.drawRect(box.deflate(k), fill);
-      return;
-    }
-    final half = box.width / 2;
-    canvas
-      ..drawRect(Rect.fromLTWH(box.left, box.top, half, half), fill)
-      ..drawRect(Rect.fromLTWH(box.center.dx, box.center.dy, half, half), fill);
-  }
-
-  @override
-  bool shouldRepaint(_BoardFacePainter old) =>
-      old.board != board || old.colour != colour;
 }
 
 /// The exposure: the aperture and its number.
@@ -465,9 +416,9 @@ class _ExposureState extends State<_Exposure> {
             key: const ValueKey('viewer-exposure-reset'),
             icon: LumitIcon.aperture,
             colour: engaged ? t.textPrimary : t.textMuted,
+            on: engaged,
             onPressed: engaged ? () => widget.onStops(0) : () {},
             tip: engaged ? l10n.tipViewerExposureReset : l10n.tipViewerExposure,
-            keyed: false,
           ),
         ),
         if (engaged || _hover || widget.always) ...[
@@ -524,7 +475,7 @@ List<Widget> viewerTransportMarks(
   final play = viewerBarMark(
     key: const ValueKey('viewer-play'),
     icon: playing ? LumitIcon.pause : LumitIcon.play,
-    colour: playFilled ? t.surface0 : t.textPrimary,
+    colour: t.textPrimary,
     onPressed: onPlayPause,
     tip: playing ? l10n.tipTransportPause : l10n.tipTransportPlay,
     action: 'playback.toggle',
@@ -555,21 +506,13 @@ List<Widget> viewerTransportMarks(
       // inset, the same concentric rule as every other filled state.
       Container(
         key: const ValueKey('viewer-play-capsule'),
-        // Desk's play is a round key like its neighbours, only in the
-        // signal; the other shapes draw the capsule.
-        width: t.shape == ThemeShape.desk
-            ? viewerDeskKey
-            : viewerPlayCapsuleWidth,
-        height: t.shape == ThemeShape.desk ? viewerDeskKey : null,
+        width: viewerPlayCapsuleWidth,
         margin: EdgeInsets.all(t.tokens.pillInset),
         alignment: Alignment.center,
-        decoration: t.shape == ThemeShape.desk
-            ? BoxDecoration(shape: BoxShape.circle, color: t.accent)
-            : BoxDecoration(
-                color: t.accent,
-                borderRadius: BorderRadius.circular(
-                    math.max(0, t.tokens.actionRadius - t.tokens.pillInset)),
-              ),
+        decoration: BoxDecoration(
+          color: t.m.press,
+          borderRadius: BorderRadius.circular(t.m.rAction),
+        ),
         child: play,
       )
     else
@@ -602,10 +545,7 @@ List<Widget> viewerTransportMarks(
         key: const ValueKey('viewer-transport-pill'),
         height: viewerTransportPillHeight,
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: BoxDecoration(
-          color: t.surface3,
-          borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-        ),
+        decoration: t.m.currentMarkBox(),
         child: Row(mainAxisSize: MainAxisSize.min, children: buttons),
       )
     else
@@ -650,9 +590,8 @@ List<Widget> viewerTransportMarks(
   ];
 }
 
-/// The loop mode, one mark cycling through the three (docs/07 §9). The set
-/// has one loop glyph, so the colour tells the modes apart: lit for the
-/// work-area loop, muted for once, accent for ping-pong.
+/// The loop mode, one mark cycling through the three (docs/07 §9), each
+/// with a glyph of its own.
 ///
 /// On the deck, and beside the transport on the bar where there is no deck, so
 /// every arrangement has a way to change it.
@@ -667,12 +606,12 @@ Widget viewerLoopMark(
             Provider.of<LumitUiState>(context, listen: false), close),
         child: viewerBarMark(
           key: const ValueKey('viewer-loop'),
-          icon: LumitIcon.loop,
-          colour: switch (loop) {
-            LoopMode.workArea => t.textPrimary,
-            LoopMode.once => t.textMuted,
-            LoopMode.pingPong => t.accent,
+          icon: switch (loop) {
+            LoopMode.workArea => LumitIcon.loop,
+            LoopMode.once => LumitIcon.playOnce,
+            LoopMode.pingPong => LumitIcon.pingPong,
           },
+          colour: loop == LoopMode.once ? t.textMuted : t.textPrimary,
           onPressed: () => onLoop(
               LoopMode.values[(loop.index + 1) % LoopMode.values.length]),
           tip: switch (loop) {
@@ -828,6 +767,7 @@ class _ExposureFieldState extends State<_ExposureField> {
         signed: true,
         resetTo: 0,
         onChanged: (v) => _commit(_snap(v)),
+        stageLive: false,
         onChangeLive: (v) {
           final stops = _snap(v);
           setState(() => _live = stops);
@@ -1145,7 +1085,9 @@ class _ViewPicker extends StatelessWidget {
                   LumitIcon.cube3d,
                   size: viewerBarIconSize,
                   color:
-                      view == ViewerView.activeCamera ? t.textMuted : t.accent,
+                      view == ViewerView.activeCamera
+                          ? t.textMuted
+                          : t.textPrimary,
                 ),
               ),
             ),
@@ -1306,7 +1248,6 @@ class _SnapshotShowButton extends StatelessWidget {
         // The press is the Listener's. This only says the control is live.
         onPressed: () {},
         tip: l10n.tipViewerSnapshotShow,
-        keyed: false,
       ),
     );
   }

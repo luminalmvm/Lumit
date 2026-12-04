@@ -18,10 +18,13 @@ use std::sync::{Arc, Mutex, Weak};
 
 use uuid::Uuid;
 
-use super::{Fit, Picture, Setting};
+use super::{Fit, Picture, Setting, Target, Value};
+use crate::anim::{Animation, Keyframe, Property, SideInterp};
 use crate::expression::ExpressionContext;
+use crate::fx::effects::template::settings_at;
 use crate::model::{
-    Composition, Document, EffectInstance, Layer, LayerKind, LinearColour, MotionBlur, ProjectItem,
+    Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, LinearColour, MotionBlur,
+    ProjectItem,
 };
 use crate::sequence::Clip;
 use crate::time::{CompTime, Duration, Rational};
@@ -255,7 +258,7 @@ pub(crate) fn fitted(
     };
     let made_id = made.id;
     if doc.comp(made_id).is_none() {
-        doc.items.push(ProjectItem::Composition(made));
+        doc.items.push(ProjectItem::Composition(made.into()));
     }
     let Some(slot) = doc
         .comp_mut(comp)
@@ -268,4 +271,155 @@ pub(crate) fn fitted(
     // not this one's.
     slot.graph_inputs = None;
     true
+}
+
+const HEARD_STEP_S: f64 = 0.01;
+
+type Heard = (Weak<Document>, Uuid, Option<Uuid>, [u64; 2], Arc<Document>);
+type Moments = Vec<(f64, usize, f64)>;
+
+#[must_use]
+pub fn heard(
+    made: Arc<Document>,
+    doc: &Arc<Document>,
+    owner: &Composition,
+    layer: &Layer,
+    clip: Option<&Clip>,
+    span: (f64, f64),
+    template_at: impl Fn(f64) -> f64,
+) -> Arc<Document> {
+    let inst = match clip {
+        Some(clip) => clip.inputs.as_ref(),
+        None => layer.graph_inputs.as_ref(),
+    };
+    let Some(inst) = inst else {
+        return made;
+    };
+    let moves = inst.params.iter().any(|p| {
+        matches!(&p.value, EffectValue::Float(v) if !matches!(v.animation, Animation::Static(_)))
+    });
+    let nested = crate::fx::effects::template::comp_of(inst);
+    let template = nested.and_then(|id| doc.comp(id)?.template());
+    let (true, Some(nested), Some(template)) = (moves, nested, template) else {
+        return made;
+    };
+    let sounds = |target: &Target| {
+        matches!(
+            target,
+            Target::Volume { .. } | Target::Param { .. } | Target::Copy { .. }
+        )
+    };
+    if !template.controls.iter().any(|c| sounds(&c.target)) {
+        return made;
+    }
+
+    static MEMO: Mutex<Vec<Heard>> = Mutex::new(Vec::new());
+    let clip_id = clip.map(|c| c.id);
+    let bits = [span.0.to_bits(), span.1.to_bits()];
+    if let Ok(memo) = MEMO.lock() {
+        if let Some(kept) = memo.iter().find(|k| {
+            std::ptr::eq(k.0.as_ptr(), Arc::as_ptr(&made))
+                && (k.1, k.2, k.3) == (layer.id, clip_id, bits)
+        }) {
+            return kept.4.clone();
+        }
+    }
+
+    let starts = layer.start_offset.0.to_f64() + clip.map_or(0.0, |c| c.place_start.to_f64());
+    let steps = ((span.1 - span.0) / HEARD_STEP_S).ceil().max(0.0) as usize;
+    let mut rows: Vec<(Target, Moments)> = Vec::new();
+    for i in 0..=steps {
+        let c = (span.0 + i as f64 * HEARD_STEP_S).min(span.1);
+        let context = context_of(doc, owner, layer, starts + c);
+        let at = template_at(c);
+        for setting in settings_at(inst, &template, c, Some(&context), None) {
+            let (true, Value::Number(v)) = (sounds(&setting.target), setting.value) else {
+                continue;
+            };
+            let index = match rows.iter().position(|(t, _)| *t == setting.target) {
+                Some(index) => index,
+                None => {
+                    rows.push((setting.target, Vec::new()));
+                    rows.len() - 1
+                }
+            };
+            let Some((_, seen)) = rows.get_mut(index) else {
+                continue;
+            };
+            match seen.last_mut() {
+                Some(last) if last.1 == i => last.2 = v,
+                _ => seen.push((at, i, v)),
+            }
+        }
+    }
+    rows.retain(|(_, seen)| seen.windows(2).any(|w| w[0].2 != w[1].2));
+
+    let mut out = Arc::clone(&made);
+    for (target, mut seen) in rows {
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+        seen.dedup_by(|later, first| later.0 == first.0);
+        let Some(row_layer) = Arc::make_mut(&mut out)
+            .comp_mut(nested)
+            .and_then(|c| c.layers.iter_mut().find(|l| l.id == target.layer()))
+        else {
+            continue;
+        };
+        let offset = row_layer.start_offset.0.to_f64();
+        let keys = keys_of(seen.iter().map(|&(at, _, v)| (at - offset, v)));
+        if let Some(row) = row_mut(row_layer, &target) {
+            row.animation = Animation::Keyframed(keys);
+        }
+    }
+    if let Ok(mut memo) = MEMO.lock() {
+        memo.retain(|k| k.0.strong_count() > 0);
+        if memo.len() >= KEPT {
+            memo.remove(0);
+        }
+        memo.push((Arc::downgrade(&made), layer.id, clip_id, bits, out.clone()));
+    }
+    out
+}
+
+fn keys_of(points: impl Iterator<Item = (f64, f64)>) -> Vec<Keyframe> {
+    let mut kept: Vec<(f64, f64)> = Vec::new();
+    for (t, v) in points {
+        if let [.., (t0, v0), (t1, v1)] = kept[..] {
+            let on_the_line = v0 + (v - v0) * (t1 - t0) / (t - t0);
+            if (on_the_line - v1).abs() < 1e-9 {
+                kept.pop();
+            }
+        }
+        kept.push((t, v));
+    }
+    let mut keys: Vec<Keyframe> = Vec::with_capacity(kept.len());
+    for (t, value) in kept {
+        let Ok(time) = Rational::from_f64_on_grid(t, Rational::FLICK_DEN) else {
+            continue;
+        };
+        if keys.last().is_some_and(|k| k.time >= time) {
+            continue;
+        }
+        keys.push(Keyframe {
+            time,
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        });
+    }
+    keys
+}
+
+fn row_mut<'a>(layer: &'a mut Layer, target: &Target) -> Option<&'a mut Property> {
+    let (inst, row) = match target {
+        Target::Volume { .. } => return Some(&mut layer.volume_db),
+        Target::Param { effect, param, .. } => {
+            (layer.effects.iter_mut().find(|e| e.id == *effect)?, param)
+        }
+        Target::Copy { control, .. } => (layer.graph_inputs.as_mut()?, control),
+        _ => return None,
+    };
+    match &mut inst.params.iter_mut().find(|p| p.id == *row)?.value {
+        EffectValue::Float(property) => Some(property),
+        _ => None,
+    }
 }

@@ -84,7 +84,7 @@ impl GpuEffect for TimewarpFx {
         let b = picture(1);
         let mut engines = fx.take_kept::<Engines>().unwrap_or_else(|| {
             Box::new(Engines {
-                flow: lumit_flow::FlowEngine::with_context(ctx),
+                flow: lumit_flow::FlowEngine::with_context(ctx).stopping(crate::cancel::requested),
                 kernels: TimewarpKernels::new(ctx),
             })
         });

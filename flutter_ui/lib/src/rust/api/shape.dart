@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'layer.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -12,7 +13,7 @@ import 'package:uuid/uuid.dart';
 part 'shape.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `groups`, `modifiers`, `read_at`, `read_at`, `read_entries`, `write_entries`, `write`, `write`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// A colour part way along a shape's gradient: where it sits as a per cent of
 /// the ramp, and how opaque it is, 0..100. All three animate.
@@ -169,6 +170,30 @@ sealed class BridgeShapeModifierKind with _$BridgeShapeModifierKind {
   const factory BridgeShapeModifierKind.smooth(
     BridgeScalar field0,
   ) = BridgeShapeModifierKind_Smooth;
+  const factory BridgeShapeModifierKind.morph(
+    BridgeShapeMorph field0,
+  ) = BridgeShapeModifierKind_Morph;
+}
+
+class BridgeShapeMorph {
+  final BridgeScalar mix;
+  final BridgeScalar offset;
+
+  const BridgeShapeMorph({
+    required this.mix,
+    required this.offset,
+  });
+
+  @override
+  int get hashCode => mix.hashCode ^ offset.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeShapeMorph &&
+          runtimeType == other.runtimeType &&
+          mix == other.mix &&
+          offset == other.offset;
 }
 
 /// **A parametric shape**: `kind` 0 is a rectangle, 1 an ellipse, 2 a polygon

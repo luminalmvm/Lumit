@@ -71,6 +71,7 @@ import 'template_place.dart' show openTemplate;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeTextAnimator;
 import 'timeline_retime_row_frb.dart';
+import 'timeline_text_row_frb.dart';
 import 'timeline_layer_menu_frb.dart' show audioRows, showMenuEntriesAt;
 import 'viewer_shapes.dart' show shapePath;
 
@@ -110,13 +111,8 @@ class EmptyTimelineDrop extends StatelessWidget {
                 Provider.of<LumitUiState>(context, listen: false), path);
         }
       },
-      builder: (context, candidate, _) => Container(
-        foregroundDecoration: candidate.isEmpty
-            ? null
-            : BoxDecoration(
-                border: Border.all(
-                    color: ThemeScope.of(context).theme.accent, width: 2),
-              ),
+      builder: (context, candidate, _) => DropZone(
+        lit: candidate.isNotEmpty,
         child: PlaceholderPanel(
           icon: LumitIcon.comp,
           title: l10n.panelTimeline,
@@ -323,6 +319,7 @@ class FoldRow extends StatelessWidget {
     // Empty `onTap`, because the selecting is done on pointer-down above:
     // being in the arena at all is the whole job. The row's own controls sit
     // inside and win their taps ahead of it.
+    final rowInset = t.m.timeline.trayInset;
     final row_ = Listener(
       // **The whole row takes the press, not just the parts with a widget in
       // them**. A `Listener` defers to its children by default, and a
@@ -343,25 +340,22 @@ class FoldRow extends StatelessWidget {
               }
               onEditProperty(path);
             },
-      child: Container(
+      child: SizedBox(
         height: t.density.laneRow,
-        // The pitch outside, the drawn row inside: Lantern leaves a pixel of
-        // ground at each edge of the row and rounds it.
-        padding: EdgeInsets.symmetric(vertical: laneRowGap(t)),
         child: Container(
           // Selected is the full surface; a row that merely *contains* the
           // selection, the effect heading over a picked parameter, is the
           // same at half strength, exactly as a layer row marks itself.
           decoration: BoxDecoration(
             color: selected
-                ? rowSelectionFill(t)
+                ? t.m.fill
                 : contains
-                    ? rowSelectionFill(t).withValues(alpha: 0.45)
+                    ? t.m.wash
                     : theirs?.withValues(alpha: 0.16),
-            borderRadius: t.shape == ThemeShape.lantern
-                ? BorderRadius.circular(t.tokens.controlRadius)
-                : null,
+            borderRadius: BorderRadius.horizontal(
+                left: Radius.circular(t.m.timeline.rowRadius)),
           ),
+          margin: EdgeInsets.only(left: eye == null ? rowInset : 0),
           // Someone else's row keeps their bar under this person's own
           // selection too. Painted over the row, so it moves nothing in it.
           foregroundDecoration: theirs == null
@@ -376,7 +370,8 @@ class FoldRow extends StatelessWidget {
           // header's inset added the 2 on top; the effect headings' milliseconds
           // stood 6px right of the layer totals they add up to.
           padding: EdgeInsets.only(
-              left: eye == null ? indent : 0, right: outlineRowTrailing),
+              left: eye == null ? (indent - rowInset).clamp(0.0, double.infinity) : 0,
+              right: outlineRowTrailing),
           child: eye == null
               ? body
               // The eye in the layer's switch column, the row indented as
@@ -452,8 +447,8 @@ class FoldRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => writeShapeEntries(layer, onChanged, flip),
         child: Center(
-          child: glyph.LumitIcon(
-              shown ? LumitIcons.visible : LumitIcons.hidden,
+          child: ToggleGlyph(LumitIcons.visible,
+              on: shown,
               size: iconSize,
               colour: shown ? t.textPrimary : t.textMuted),
         ),
@@ -913,7 +908,7 @@ class FoldRow extends StatelessWidget {
                           horizontal: 5, vertical: 1),
                       decoration: BoxDecoration(
                         border: Border.all(color: t.hairlineStrong),
-                        borderRadius: BorderRadius.circular(2),
+                        borderRadius: BorderRadius.circular(t.tokens.rSm),
                       ),
                       child: Text(
                         switch (mode) {
@@ -1333,6 +1328,19 @@ class FoldRow extends StatelessWidget {
         ),
         ),
       ),
+      FoldTextRow(:final source) => TimelineTextRow(
+          comp: comp,
+          layer: layer,
+          source: source,
+          valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
+          onSeek: onSeek,
+          onChanged: () {
+            onEditProperty(path);
+            onChanged();
+          },
+          onLabelTap: () => onSelectProperty(path),
+        ),
       FoldRetimeRow(:final scalar) => RetimeRow(
           comp: comp,
           layer: layer,
@@ -1788,7 +1796,7 @@ class _FlowRow extends StatelessWidget {
                     child: Text(t.propertyCase(row.kind.label),
                         style: t.body.copyWith(
                             color: Color.lerp(
-                                t.body.color, t.textPrimary, lit)))),
+                                t.textMuted, t.textPrimary, lit)))),
               ]),
             ),
           ),
@@ -1948,7 +1956,7 @@ class _VolumeRowState extends State<_VolumeRow> {
                 child: Row(children: [
                   Flexible(
                       child: Text(widget.label ?? t.propertyCase(l10n.volume),
-                          style: t.body)),
+                          style: t.body.copyWith(color: t.textMuted))),
                   ControlMark(control),
                 ]),
               ),
@@ -2049,7 +2057,9 @@ class _GainRowState extends State<_GainRow> {
       children: [
         const SizedBox(width: fxKeyframeGutter + 6),
         const SizedBox(width: 4),
-        Expanded(child: Text(t.propertyCase(l10n.audioGain), style: t.body)),
+        Expanded(
+            child: Text(t.propertyCase(l10n.audioGain),
+                style: t.body.copyWith(color: t.textMuted))),
         SizedBox(
           width: widget.valueColumn.width,
           child: DragValueField(

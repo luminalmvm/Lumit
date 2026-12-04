@@ -1,4 +1,4 @@
-use lumit_core::anim::{Animation, Property};
+use lumit_core::anim::Property;
 use lumit_core::edits;
 use lumit_core::model::{
     Composition, Layer, LayerKind, LightDef, LinearColour, TextDocument, TransformGroup,
@@ -62,6 +62,7 @@ pub(super) fn fresh(comp: &Composition, kind: AddKind) -> Option<Layer> {
                     text: "Text".into(),
                     expression: None,
                     keys: None,
+                    number: None,
                     size: 72.0,
                     fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
                     path: None,
@@ -155,24 +156,26 @@ fn sets_anchor(fields: &Map<String, Value>) -> bool {
 /// A text layer written with new words, style or animators keeps its words
 /// where they were, as the app's own text edits do. The first animator grows
 /// the box the words are drawn in, so without this they would jump.
-fn kept_in_place(old: &Layer, mut layer: Layer) -> Layer {
+fn kept_in_place(comp: &Composition, old: &Layer, mut layer: Layer) -> (Layer, Vec<Op>) {
     let (LayerKind::Text { document: before }, LayerKind::Text { document: after }) =
         (&old.kind, &layer.kind)
     else {
-        return layer;
+        return (layer, Vec::new());
     };
-    let (dx, dy) = lumit_text::restyle::shift(before, after);
-    for (property, by) in [
-        (&mut layer.transform.anchor_x, dx),
-        (&mut layer.transform.anchor_y, dy),
-    ] {
-        match &mut property.animation {
-            Animation::Static(v) => *v += by,
-            Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += by),
-            Animation::Expression(_) => {}
+    let shift = lumit_text::restyle::shift(before, after);
+    let mut ops = Vec::new();
+    for (id, prop, p) in lumit_text::restyle::moves(comp, old.id, shift) {
+        match layer.transform.get_mut(prop).filter(|_| id == old.id) {
+            Some(slot) => *slot = p,
+            None => ops.push(Op::SetTransformProperty {
+                comp: comp.id,
+                layer: id,
+                prop,
+                animation: p.animation,
+            }),
         }
     }
-    layer
+    (layer, ops)
 }
 
 fn centred(mut layer: Layer, anchored: bool) -> Layer {
@@ -220,26 +223,25 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
     }
     let anchored = sets_anchor(&a.fields);
     let layer = patched(old, Value::Object(a.fields), "Fields")?;
-    let layer = if anchored {
-        layer
+    let (layer, children) = if anchored {
+        (layer, Vec::new())
     } else {
-        kept_in_place(old, layer)
+        kept_in_place(comp, old, layer)
     };
     let index = comp.layers.iter().position(|l| l.id == old.id).unwrap_or(0);
-    commit(
-        store,
-        vec![
-            Op::RemoveLayer {
-                comp: comp.id,
-                layer: old.id,
-            },
-            Op::AddLayer {
-                comp: comp.id,
-                index,
-                layer: Box::new(layer),
-            },
-        ],
-    )?;
+    let mut ops = vec![
+        Op::RemoveLayer {
+            comp: comp.id,
+            layer: old.id,
+        },
+        Op::AddLayer {
+            comp: comp.id,
+            index,
+            layer: Box::new(layer),
+        },
+    ];
+    ops.extend(children);
+    commit(store, ops)?;
     layer_now(store, comp.id, old.id)
 }
 

@@ -32,6 +32,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 import 'package:uuid/uuid.dart';
 
 import 'audio_routes_frb.dart' show writeSend;
@@ -334,6 +335,8 @@ enum ShapeValue {
   strokeGradientHighlight,
   strokeGradientHighlightAngle,
   smoothAmount,
+  morphMix,
+  morphOffset,
   twistAngle,
   twistRotation,
   twistAxis,
@@ -459,6 +462,7 @@ enum ShapeAdd {
   twist,
   deform,
   smooth,
+  morph,
   fill,
   stroke,
   taper,
@@ -500,6 +504,7 @@ String shapeAddLabel(ShapeAdd add) => switch (add) {
       ShapeAdd.twist => l10n.shapeTwist,
       ShapeAdd.deform => l10n.shapeDeform,
       ShapeAdd.smooth => l10n.shapeSmooth,
+      ShapeAdd.morph => l10n.shapeMorph,
       ShapeAdd.fill => l10n.shapeFill,
       ShapeAdd.stroke => l10n.shapeStroke,
       ShapeAdd.taper => l10n.shapeTaper,
@@ -508,6 +513,7 @@ String shapeAddLabel(ShapeAdd add) => switch (add) {
 
 ShapeAdd? shapeModifierOf(ShapeValue value) => switch (value) {
       ShapeValue.smoothAmount => ShapeAdd.smooth,
+      ShapeValue.morphMix || ShapeValue.morphOffset => ShapeAdd.morph,
       ShapeValue.twistAngle ||
       ShapeValue.twistRotation ||
       ShapeValue.twistAxis ||
@@ -711,6 +717,10 @@ List<ShapeValue> modifierValues(BridgeShapeModifier modifier) =>
           ShapeValue.deformDetail,
         ],
       BridgeShapeModifierKind_Smooth() => const [ShapeValue.smoothAmount],
+      BridgeShapeModifierKind_Morph() => const [
+          ShapeValue.morphMix,
+          ShapeValue.morphOffset,
+        ],
     };
 
 /// Which of a shape item's **choices** a [FoldShapePaintRow] carries. None
@@ -999,6 +1009,11 @@ final class FoldWaveformRow extends LayerFoldRow {
   const FoldWaveformRow({required int depth}) : super(depth);
 }
 
+final class FoldTextRow extends LayerFoldRow {
+  final BridgeTextSource source;
+  const FoldTextRow(this.source, {required int depth}) : super(depth);
+}
+
 /// The expression on [parent], on a line of its own under a row whose keys it
 /// is written over: the lane shows the text, and pressing it opens it.
 final class FoldExpressionRow extends LayerFoldRow {
@@ -1024,6 +1039,7 @@ List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
       FoldTransformRow(:final group, :final transform) => rowKeysOf(
           [for (final axis in group.axes) asKeyed(read(transform, axis.prop))]),
       FoldRetimeRow(:final scalar) => keysOfScalar(scalar) ?? const [],
+      FoldTextRow(:final source) => keysOfScalar(source.scalar) ?? const [],
       // The Volume's keys are lane diamonds like any other property's:
       // the rubber band draws them on the wave, and the
       // Volume row's own lane drags them.
@@ -1263,6 +1279,7 @@ BridgeScalar? foldRowScalar(LayerFoldRow row) => switch (row) {
       FoldTransformRow(:final group, :final transform) =>
         read(transform, group.axes.first.prop),
       FoldRetimeRow(:final scalar) => scalar,
+      FoldTextRow(:final source) => source.scalar,
       FoldVolumeRow(:final scalar) => scalar,
       FoldSendRow(:final send) => send.level,
       FoldPanRow(:final scalar) => scalar,
@@ -1362,7 +1379,11 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
       FoldShapeGroupRow() ||
       FoldShapePaintRow() =>
         true,
-      FoldWaveformRow() || FoldSettingRow() || FoldExpressionRow() => false,
+      FoldWaveformRow() ||
+      FoldSettingRow() ||
+      FoldExpressionRow() ||
+      FoldTextRow() =>
+        false,
     };
 
 /// Whether [scalar] reads other than [fresh], the value it is made with. A
@@ -1408,6 +1429,8 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
       ShapeValue.twistAxis ||
       ShapeValue.deformEvolution ||
       ShapeValue.deformSeed ||
+      ShapeValue.morphMix ||
+      ShapeValue.morphOffset ||
       ShapeValue.taperEase =>
         0,
       ShapeValue.taperStartLength || ShapeValue.taperEndLength => 50,
@@ -1507,6 +1530,10 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
           label: group.label
         ),
       FoldRetimeRow() => (group: null, label: l10n.retime),
+      FoldTextRow(:final source) => (
+          group: l10n.sourceSection,
+          label: source.counts ? l10n.sourceTextValue : l10n.sourceText
+        ),
       FoldFlowRow(:final kind) => (group: l10n.flowSection, label: kind.label),
       // The user's own name for the effect where one is set, exactly as the
       // fold-out's own heading reads it.
@@ -1740,6 +1767,8 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.strokeGradientHighlight => l10n.shapeStrokeHighlightLength,
       ShapeValue.strokeGradientHighlightAngle => l10n.shapeStrokeHighlightAngle,
       ShapeValue.smoothAmount => l10n.shapeModifierAmount,
+      ShapeValue.morphMix => l10n.shapeMorphMix,
+      ShapeValue.morphOffset => l10n.shapeMorphOffset,
       ShapeValue.twistAngle => l10n.shapeTwistAngle,
       ShapeValue.twistRotation => l10n.shapeTwistRotation,
       ShapeValue.twistAxis => l10n.shapeTwistAxis,
@@ -1885,6 +1914,8 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       // A modifier's number is on the modifier's own row; asked of the item
       // it reads as the still zero nobody draws, as a gone stop does.
       ShapeValue.smoothAmount ||
+      ShapeValue.morphMix ||
+      ShapeValue.morphOffset ||
       ShapeValue.twistAngle ||
       ShapeValue.twistRotation ||
       ShapeValue.twistAxis ||
@@ -2114,6 +2145,10 @@ BridgeScalar modifierScalarOf(BridgeShapeModifier modifier, ShapeValue value) =>
     switch ((modifier.kind, value)) {
       (BridgeShapeModifierKind_Smooth(:final field0), ShapeValue.smoothAmount) =>
         field0,
+      (BridgeShapeModifierKind_Morph(:final field0), ShapeValue.morphMix) =>
+        field0.mix,
+      (BridgeShapeModifierKind_Morph(:final field0), ShapeValue.morphOffset) =>
+        field0.offset,
       (BridgeShapeModifierKind_Offset(:final field0), ShapeValue.offsetPath) =>
         field0,
       (BridgeShapeModifierKind_Trim(:final field0), ShapeValue.trimStart) =>
@@ -2199,6 +2234,11 @@ BridgeShapeModifier modifierWith(BridgeShapeModifier modifier,
   final kind = switch (modifier.kind) {
     BridgeShapeModifierKind_Smooth(:final field0) =>
       BridgeShapeModifierKind.smooth(at(ShapeValue.smoothAmount, field0)),
+    BridgeShapeModifierKind_Morph(:final field0) =>
+      BridgeShapeModifierKind.morph(BridgeShapeMorph(
+        mix: at(ShapeValue.morphMix, field0.mix),
+        offset: at(ShapeValue.morphOffset, field0.offset),
+      )),
     BridgeShapeModifierKind_Offset(:final field0) =>
       BridgeShapeModifierKind.offset(at(ShapeValue.offsetPath, field0)),
     BridgeShapeModifierKind_Trim(:final field0) =>
@@ -2682,6 +2722,7 @@ String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldRetimeRow() => retimePath(layerId),
       FoldFlowRow(:final kind) => '${flowPath(layerId)}/${kind.name}',
       FoldWaveformRow() => waveformPath(layerId),
+      FoldTextRow() => '${textSourcePath(layerId)}/words',
       FoldExpressionRow(:final parent) =>
         '${foldRowPath(layerId, parent)}/expression',
       FoldSettingRow(:final setting) =>
@@ -3020,6 +3061,8 @@ String? styleIdOfPath(String path) {
   return parts[2];
 }
 
+String textSourcePath(String layerId) => '$layerId/text';
+
 String animatorsPath(String layerId) => '$layerId/animators';
 
 /// The path of one animator within it. Its **index**, because an animator has
@@ -3121,6 +3164,17 @@ List<LayerFoldRow> layerFoldRows({
         ));
       }
     }
+  }
+
+  if (info.textSource case final source? when !soloed) {
+    final textOpen = open.contains(textSourcePath(id));
+    rows.add(FoldGroupRow(
+      path: textSourcePath(id),
+      label: l10n.sourceSection,
+      open: textOpen,
+      depth: 1,
+    ));
+    if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
   rows.add(FoldGroupRow(

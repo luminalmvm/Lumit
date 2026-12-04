@@ -337,8 +337,35 @@ class ViewerStage extends StatelessWidget {
     // The exact comp time, asked for only once a keyed channel needs it: a
     // comp with nothing animated pays for no frame conversion at all.
     late final at = timeOfFrame(comp, uiState.playheadFrame.value);
+    final byId = {
+      for (final entry in model.heldLayers) entry.layer.internallayerId: entry
+    };
+    double? onCurve(LayerReference layer, BridgeTransformProp prop) {
+      final id = layer.internallayerId;
+      final entry = byId[id];
+      if (entry == null ||
+          !entry.info.transform.curvedPath ||
+          uiState.liveTransforms.value.containsKey(id)) {
+        return null;
+      }
+      final axis = switch (prop) {
+        BridgeTransformProp.positionX => 0,
+        BridgeTransformProp.positionY => 1,
+        BridgeTransformProp.positionZ => 2,
+        _ => null,
+      };
+      if (axis == null) return null;
+      final path = uiState.motionPaths.pathOf(layer, revision: revision);
+      if (path == null) return null;
+      final i = uiState.playheadFrame.value - path.firstFrame;
+      if (i < 0 || 2 * i + 1 >= path.samples.length) return null;
+      if (axis < 2) return path.samples[2 * i + axis];
+      return i < path.depths.length ? path.depths[i] : null;
+    }
+
     double read(BridgeScalar s, LayerReference layer,
             BridgeTransformProp prop) =>
+        onCurve(layer, prop) ??
         switch (s) {
           BridgeScalar_Static(:final field0) => field0,
           // An expression needs the layer and the row it runs on, or the box
@@ -348,9 +375,6 @@ class ViewerStage extends StatelessWidget {
           _ => sampledScalar(s, at),
         };
 
-    final byId = {
-      for (final entry in model.heldLayers) entry.layer.internallayerId: entry
-    };
     // How the picture sees the comp's 3D space. Asked of the engine only once
     // a 3D box is drawn or aimed at, and held until the frame, the document
     // or the view moves.
@@ -416,14 +440,23 @@ class ViewerStage extends StatelessWidget {
               entry.layer.internallayerId.toString(),
               uiState.playheadFrame.value)
           : null;
-      final map = raised == null
+      final live = uiState.liveText.value[entry.layer.internallayerId];
+      final id = entry.layer.internallayerId;
+      final stored = entry.info.kind == BridgeLayerKind.text && live == null
+          ? uiState.layerBounds.boundsOf(entry,
+              compSize: compSize,
+              revision: revision,
+              t: playheadSeconds,
+              frame: uiState.playheadFrame.value)
+          : null;
+      final moved = raised ??
+          (stored == null ? Offset.zero : uiState.layerBounds.textShiftOf(id));
+      final map = moved == Offset.zero
           ? placed
-          : placed.pivotedAt(placed.ax - raised.dx, placed.ay - raised.dy,
+          : placed.pivotedAt(placed.ax - moved.dx, placed.ay - moved.dy,
               position: Offset(placed.px, placed.py));
       final rotation =
           read(tf.rotation, entry.layer, BridgeTransformProp.rotation);
-      final live = uiState.liveText.value[entry.layer.internallayerId];
-      final id = entry.layer.internallayerId;
       final art = [
         for (final e in entry.info.shapeContents)
           switch (e.kind) {
@@ -452,6 +485,7 @@ class ViewerStage extends StatelessWidget {
             : (entry.info.shapeContents.items.any(shapeMoves)
                     ? shapeContentsBounds(art, t: playheadSeconds)
                     : null) ??
+                stored ??
                 uiState.layerBounds.boundsOf(entry,
                     compSize: compSize,
                     revision: revision,
@@ -1355,7 +1389,7 @@ class ViewerStage extends StatelessWidget {
                 onGuideMenu: (index, details) => showViewerGuideMenu(
                     context, uiState, menus, index, details),
                 labelStyle: t.mono,
-                band: t.surface2,
+                band: t.m.panel,
                 line: t.hairlineStrong,
                 label: t.textMuted,
                 // The one saturated mark the neutrality zone allows over the
@@ -1421,6 +1455,7 @@ class ViewerStage extends StatelessWidget {
             // their clicks.
             _missingSlate(),
             _cutSlate(),
+            _standInSlate(overlays.rulers ? viewerRulerBand : 0),
             // The selection's name, over the stage's own corner. Last
             // in the stack because it is chrome: it names what is selected
             // whatever is being drawn underneath, including a held snapshot.
@@ -1471,20 +1506,36 @@ class ViewerStage extends StatelessWidget {
                   onTap: () => unawaited(showSettingsWindowFrb(context,
                       initialPage: SettingsPage.previewAndCache,
                       row: l10n.settingsLargestPicture)),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: t.surface2,
-                      border: Border.all(color: t.warning),
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
-                    ),
+                  child: GlassChip(
+                    ring: t.warning,
                     child: Text(l10n.viewerPictureCutMark,
                         style: t.small.copyWith(color: t.warning)),
                   ),
                 ),
               ),
+            );
+          },
+        ),
+      );
+
+  Widget _standInSlate(double band) => Positioned(
+        right: 8,
+        top: 8 + band,
+        child: ValueListenableBuilder<({bool nearest, bool preparing})>(
+          valueListenable: uiState.standInOf(viewId),
+          builder: (context, standIn, _) {
+            if (!standIn.nearest && !standIn.preparing) {
+              return const SizedBox.shrink();
+            }
+            final t = ThemeScope.of(context).theme;
+            return GlassChip(
+              key: const ValueKey('viewer-stand-in'),
+              ring: t.textMuted,
+              child: Text(
+                  standIn.preparing
+                      ? l10n.viewerPreparingEffectMark
+                      : l10n.viewerNearestFrameMark,
+                  style: t.small.copyWith(color: t.textMuted)),
             );
           },
         ),
@@ -1891,13 +1942,9 @@ class _MissingBadgeState extends State<_MissingBadge> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     if (_missing == 0) return const SizedBox.shrink();
-    return Container(
+    return GlassChip(
       key: const ValueKey('viewer-missing'),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: t.surface2,
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1936,19 +1983,17 @@ class ViewerGpuMismatchNotice extends StatelessWidget {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
-                child: Container(
+                child: Padding(
                   key: const ValueKey('viewer-gpu-mismatch'),
-                  margin: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
+                  child: GlassChip(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: t.surface2,
-                    borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-                  ),
                   child: Text(
                     l10n.viewerGpuMismatch,
                     textAlign: TextAlign.center,
                     style: t.small.copyWith(color: t.warning),
+                  ),
                   ),
                 ),
               ),
@@ -2479,9 +2524,9 @@ class _PointersPainter extends CustomPainter {
       final plate = RRect.fromRectAndRadius(
         Rect.fromLTWH(at.dx + _dot + _gap, at.dy + _dot,
             name.width + _padX * 2, name.height + _padY * 2),
-        Radius.circular(theme.tokens.controlRadius),
+        Radius.circular(theme.m.rSm),
       );
-      canvas.drawRRect(plate, Paint()..color = theme.surface0);
+      canvas.drawRRect(plate, Paint()..color = theme.m.glass);
       canvas.drawRRect(
         plate,
         Paint()
@@ -2593,21 +2638,16 @@ class ViewerTag extends StatelessWidget {
           left: viewerTagLeft + band,
           top: viewerTagTop + band,
           child: IgnorePointer(
-            child: Container(
+            child: GlassChip(
               key: const ValueKey('viewer-tag'),
               constraints: const BoxConstraints(maxWidth: viewerTagMaxWidth),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: t.surface0.withValues(alpha: viewerChipPlate),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-              ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(
                   child: Text(
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: t.small.copyWith(color: t.animated),
+                    style: t.small.copyWith(color: t.textPrimary),
                   ),
                 ),
                 if (more > 0) ...[
@@ -2627,5 +2667,4 @@ class ViewerTag extends StatelessWidget {
   }
 }
 
-const double viewerChipPlate = 0.85;
 const double viewerTagMaxWidth = 220;

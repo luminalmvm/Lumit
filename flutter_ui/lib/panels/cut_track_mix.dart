@@ -144,7 +144,7 @@ class CutTrackMix extends StatelessWidget {
         min: 0,
         max: 100,
         reset: 100,
-        fill: t.accent,
+        fill: t.textPrimary,
         enabled: live(level),
         text: (v) => '${v.round()}${l10n.unitSymbolPercent}',
         onCommit: (v) => write(level, v, setLevel),
@@ -169,7 +169,7 @@ class CutTrackMix extends StatelessWidget {
         min: volumeBandFloorDb,
         max: volumeBandTopDb,
         reset: 0,
-        fill: t.accent,
+        fill: t.textPrimary,
         enabled: live(volume),
         text: (v) => v <= volumeBandFloorDb
             ? l10n.volumeNegInf
@@ -352,8 +352,8 @@ class _MixBarState extends State<_MixBar> {
             height: _barHeight,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: t.surface2.withValues(alpha: t.surface2.a * bar),
-              borderRadius: BorderRadius.circular(2),
+              color: t.m.sunk.withValues(alpha: t.m.sunk.a * bar),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
             child: Stack(fit: StackFit.expand, children: [
               // At rest the bar is a hairline with its value drawn along it,

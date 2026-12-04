@@ -44,10 +44,10 @@
 //!
 //! # Synchronisation
 //!
-//! Same as the other two paths: after the copy we `poll(Wait)` so the GPU has
-//! finished writing before Flutter is told the frame is ready. We render into the
-//! *same* surface each frame; a fence handshake is the robust follow-up if
-//! tearing ever shows.
+//! After the copy we `poll(Wait)` so the GPU has finished writing before Flutter
+//! is told the frame is ready. A `Managed` texture is then synchronised and waited
+//! on too, so the system-memory copy Flutter reads holds the whole new frame. We
+//! render into the *same* surface each frame.
 
 #![allow(unsafe_code)]
 // `objc`'s `sel!` expansion tests `feature = "cargo-clippy"`, a feature no crate
@@ -90,14 +90,15 @@ pub struct SharedIoSurface {
     pub texture: wgpu::Texture,
     /// The surface itself, retained by us (`IOSurfaceCreate` returns +1).
     surface: IOSurfaceRef,
+    managed: Option<(metal::Texture, metal::CommandQueue)>,
     id: u32,
     pub width: u32,
     pub height: u32,
 }
 
 // The surface pointer is an immutable Core Foundation object we only ever hand
-// to Metal and read an id from; keeping it beside a `Send`/`Sync` `wgpu::Texture`
-// makes the whole struct shareable across the render lock, exactly as the
+// to Metal and read an id from; keeping it beside `Send`/`Sync` wgpu and metal-rs
+// handles makes the whole struct shareable across the render lock, exactly as the
 // Windows and Linux siblings are.
 unsafe impl Send for SharedIoSurface {}
 unsafe impl Sync for SharedIoSurface {}
@@ -131,8 +132,8 @@ impl SharedIoSurface {
                     texture_from_surface(&raw_device, surface, width, height)
                 })
         };
-        let hal_texture = match made {
-            Ok(t) => t,
+        let (hal_texture, managed) = match made {
+            Ok(made) => made,
             Err(e) => {
                 unsafe { CFRelease(surface as CFTypeRef) };
                 return Err(e);
@@ -162,6 +163,7 @@ impl SharedIoSurface {
         Ok(Self {
             texture,
             surface,
+            managed,
             id: unsafe { IOSurfaceGetID(surface) },
             width,
             height,
@@ -198,10 +200,25 @@ impl SharedIoSurface {
             },
         );
         gpu.submit([encoder.finish()]);
-        // No fence yet: wait for the write to land so the reader never sees a
-        // torn frame (see the module note). Zero *CPU* pixel work still — the
-        // bytes never leave the card.
+        // Wait for the write to land, and on a `Managed` texture for its copy in
+        // system memory too, so the reader never sees a torn frame (see the
+        // module note).
         gpu.device.poll(wgpu::Maintain::Wait);
+        self.synchronise();
+    }
+
+    fn synchronise(&self) {
+        let Some((texture, queue)) = &self.managed else {
+            return;
+        };
+        objc::rc::autoreleasepool(|| {
+            let commands = queue.new_command_buffer();
+            let blit = commands.new_blit_command_encoder();
+            blit.synchronize_resource(texture);
+            blit.end_encoding();
+            commands.commit();
+            commands.wait_until_completed();
+        });
     }
 }
 
@@ -240,8 +257,8 @@ fn create_surface(width: u32, height: u32) -> Result<IOSurfaceRef, String> {
 }
 
 /// Ask Metal for a texture backed by `surface` and wrap it as a wgpu-hal Metal
-/// texture. The returned hal texture owns the `MTLTexture`, which retains the
-/// surface for as long as it lives.
+/// texture, plus a queue to synchronise it on when it is `Managed`. The hal
+/// texture owns the `MTLTexture`, which retains the surface while it lives.
 ///
 /// # Safety
 /// `device` must be a live `MTLDevice` and `surface` a live `IOSurfaceRef` whose
@@ -251,7 +268,13 @@ unsafe fn texture_from_surface(
     surface: IOSurfaceRef,
     width: u32,
     height: u32,
-) -> Result<wgpu::hal::metal::Texture, String> {
+) -> Result<
+    (
+        wgpu::hal::metal::Texture,
+        Option<(metal::Texture, metal::CommandQueue)>,
+    ),
+    String,
+> {
     let descriptor = metal::TextureDescriptor::new();
     descriptor.set_texture_type(metal::MTLTextureType::D2);
     descriptor.set_pixel_format(metal::MTLPixelFormat::BGRA8Unorm);
@@ -259,7 +282,8 @@ unsafe fn texture_from_surface(
     descriptor.set_height(u64::from(height));
     descriptor.set_mipmap_level_count(1);
     descriptor.set_usage(metal::MTLTextureUsage::ShaderRead | metal::MTLTextureUsage::RenderTarget);
-    descriptor.set_storage_mode(if device.has_unified_memory() {
+    let unified = device.has_unified_memory();
+    descriptor.set_storage_mode(if unified {
         metal::MTLStorageMode::Shared
     } else {
         metal::MTLStorageMode::Managed
@@ -276,8 +300,17 @@ unsafe fn texture_from_surface(
     }
     // `new…` hands back a +1 reference, which `Texture::from_ptr` adopts.
     let texture = metal::Texture::from_ptr(raw);
+    let managed = if unified {
+        None
+    } else {
+        let queue = device.new_command_queue();
+        if queue.as_ptr().is_null() {
+            return Err("iosurface texture: newCommandQueue returned nil".into());
+        }
+        Some((texture.clone(), queue))
+    };
 
-    Ok(wgpu::hal::metal::Device::texture_from_raw(
+    let hal_texture = wgpu::hal::metal::Device::texture_from_raw(
         texture,
         SHARED_FORMAT,
         metal::MTLTextureType::D2,
@@ -288,7 +321,8 @@ unsafe fn texture_from_surface(
             height,
             depth: 1,
         },
-    ))
+    );
+    Ok((hal_texture, managed))
 }
 
 #[cfg(test)]
@@ -315,15 +349,6 @@ mod tests {
             eprintln!("skipping: no Metal adapter");
             return;
         };
-        let unified = unsafe {
-            gpu.device.as_hal::<wgpu::hal::api::Metal, _, _>(|d| {
-                d.is_some_and(|d| d.raw_device().lock().has_unified_memory())
-            })
-        };
-        if !unified {
-            eprintln!("skipping: not a unified-memory Mac");
-            return;
-        }
         let shared = match SharedIoSurface::new(&gpu, 4, 2) {
             Ok(shared) => shared,
             Err(err) => {
@@ -354,6 +379,7 @@ mod tests {
         );
         gpu.submit([]);
         gpu.device.poll(wgpu::Maintain::Wait);
+        shared.synchronise();
 
         let mut seed = 0u32;
         assert_eq!(

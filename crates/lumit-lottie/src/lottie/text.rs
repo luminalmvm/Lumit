@@ -35,7 +35,7 @@ const MAX_TEXTS: usize = 120;
 fn texts(c: &Clock, document: &TextDocument) -> Vec<(String, f64)> {
     let times = c.times();
     let first = times.first().copied().unwrap_or(0.0);
-    if document.expression.is_none() && document.keys.is_none() {
+    if document.expression.is_none() && document.keys.is_none() && document.number.is_none() {
         return vec![(document.text.clone(), first)];
     }
     c.baked.set(c.baked.get() || document.expression.is_some());
@@ -67,7 +67,16 @@ pub fn shapes(
     }
     if runs.len() == 1 {
         let (words, start) = runs.swap_remove(0);
-        return letters(c, document, &words, start, report, place);
+        let mut it = letters(c, document, &words, start, report, place);
+        let moved = lumit_core::captions::show::typed_side(document, &words);
+        if moved == [0.0; 2] {
+            return it;
+        }
+        it.push(identity(
+            json!({"a": 0, "k": 100}),
+            c.fmt.nums(&moved, Class::Px),
+        ));
+        return vec![json!({"ty": "gr", "it": it})];
     }
     let times = c.times();
     let end = times.last().copied().unwrap_or(0.0);
@@ -91,18 +100,23 @@ pub fn shapes(
         if n + 1 < runs.len() {
             keys.push(hold(until, 0.0));
         }
-        it.push(identity(c.write(&Track { keys }, Class::Px, false, &[])));
+        let moved = lumit_core::captions::show::typed_side(document, words);
+        let at = c.fmt.nums(&moved, Class::Px);
+        it.push(identity(
+            c.write(&Track { keys }, Class::Px, false, &[]),
+            at,
+        ));
         out.push(json!({"ty": "gr", "it": it}));
     }
     out.reverse();
     out
 }
 
-fn identity(opacity: Value) -> Value {
+fn identity(opacity: Value, at: Value) -> Value {
     json!({
         "ty": "tr",
         "a": {"a": 0, "k": [0, 0]},
-        "p": {"a": 0, "k": [0, 0]},
+        "p": {"a": 0, "k": at},
         "s": {"a": 0, "k": [100, 100]},
         "r": {"a": 0, "k": 0},
         "o": opacity,
@@ -258,7 +272,7 @@ fn letters(
                     "o": c.write(&o, Class::Px, false, &[]),
                 }));
             }
-            _ => it.push(identity(json!({"a": 0, "k": 100}))),
+            _ => it.push(identity(json!({"a": 0, "k": 100}), json!([0, 0]))),
         }
         let mut g = Map::new();
         g.insert("ty".into(), Value::from("gr"));
@@ -418,7 +432,14 @@ pub fn document(
                     "a": {"a": 0, "k": 100},
                     "b": if sel.basis == SelectorBasis::Words { 3 } else { 1 },
                     "rn": 0,
-                    "sh": if sel.shape == SelectorShape::Ramp { 2 } else { 1 },
+                    "sh": match sel.shape {
+                        SelectorShape::Ramp => 2,
+                        SelectorShape::RampDown => 3,
+                        SelectorShape::Triangle => 4,
+                        SelectorShape::Round => 5,
+                        SelectorShape::Bell => 6,
+                        _ => 1,
+                    },
                     "r": 1,
                     "s": c.prop(&[&sel.start], Class::Px, tolerance::PERCENT),
                     "e": c.prop(&[&sel.end], Class::Px, tolerance::PERCENT),

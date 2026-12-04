@@ -481,12 +481,8 @@ class _FxConsoleState extends State<_FxConsole> {
 
   Widget _popover(LumitTheme t, List<FxConsoleEntry> matches, double room) =>
       Container(
-        decoration: BoxDecoration(
-          color: t.surface1,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-          border: Border.all(color: t.hairline, width: 1),
-          boxShadow: t.floatShadow,
-        ),
+        padding: const EdgeInsets.all(1),
+        decoration: t.m.overlayBox(context),
         child: Entrance.content(
           spec: ThemeScope.of(context).motion.content,
           rise: ThemeScope.of(context).motion.contentRise,
@@ -753,8 +749,7 @@ class _FxConsoleState extends State<_FxConsole> {
 
   Widget _entryRow(LumitTheme t, FxConsoleEntry entry, {required bool hot}) =>
       HoverFill(
-        // The keys' own highlight is a fill, so the pointer's is the faint one.
-        faint: true,
+        selected: hot,
         child: GestureDetector(
           key: ValueKey<String>('fx-console-item-${entry.label}'),
           behavior: HitTestBehavior.opaque,
@@ -766,7 +761,6 @@ class _FxConsoleState extends State<_FxConsole> {
           child: Container(
             height: _rowHeight,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            color: hot ? t.surface2 : null,
             child: Row(
               children: [
                 Expanded(

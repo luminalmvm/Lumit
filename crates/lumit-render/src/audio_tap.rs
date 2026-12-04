@@ -273,47 +273,16 @@ impl DocumentAudio<'_> {
         if window == 0 {
             return None;
         }
-        let jobs = self.jobs();
-        let decoded: Vec<(
-            Arc<lumit_media::audio::AudioBuffer>,
-            &crate::mix::jobs::AudioJob,
-        )> = jobs
+        let jobs: Vec<&crate::mix::jobs::AudioJob> = self
+            .jobs()
             .iter()
             .filter(|job| {
-                job.retime.is_none()
-                    && job.carriers.iter().all(|c| c.retime.is_none())
-                    && layer.is_none_or(|id| job.layer == id)
-                    && clip.is_none_or(|id| job.clip == Some(id))
-            })
-            .filter_map(|job| Some((decoded(&job.sound)?, job)))
-            .collect();
-        let placed: Vec<lumit_audio::mix::PlacedAudio<'_>> = decoded
-            .iter()
-            .filter_map(|(buffer, job)| {
-                let (start, src_start, len) = lumit_audio::mix::place_on_timeline(
-                    job.in_s,
-                    job.out_s,
-                    job.offset_s,
-                    buffer.frames(),
-                    TAP_RATE,
-                )?;
-                let from = start.max(first);
-                let to = (start + len as i64).min(last);
-                if to <= from {
-                    return None;
-                }
-                let skip = (from - start) as usize;
-                let len = (to - from) as usize;
-                let (gain, envelope) = crate::mix::bake::volume_bake(job, from, len, TAP_RATE);
-                let head = (src_start + skip) * 2;
-                Some(lumit_audio::mix::PlacedAudio {
-                    start_frame: from - first,
-                    samples: &buffer.samples[head..head + len * 2],
-                    gain,
-                    envelope,
-                })
+                layer.is_none_or(|id| job.layer == id) && clip.is_none_or(|id| job.clip == Some(id))
             })
             .collect();
+        let pieces =
+            crate::mix::window::pieces(&jobs, first, last, TAP_RATE, &|job| decoded(&job.sound));
+        let placed: Vec<_> = pieces.iter().map(|p| p.placed(first)).collect();
         if placed.is_empty() {
             return None;
         }
@@ -467,6 +436,16 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
         for fade in job.carriers.iter().filter_map(|c| c.fade.as_ref()) {
             h.update(format!("{fade:?}").as_bytes());
         }
+        let buses = job.carriers.iter().filter_map(|c| c.retime.as_ref());
+        for r in job
+            .retime
+            .as_deref()
+            .into_iter()
+            .chain(buses.map(|b| &b.retime))
+        {
+            let read = (&r.map, r.origin_s, r.held, r.pitch_follows_speed);
+            h.update(format!("{read:?}").as_bytes());
+        }
     }
     let mut first = [0u8; 8];
     first.copy_from_slice(&h.finalize().as_bytes()[..8]);
@@ -547,7 +526,7 @@ mod tests {
         let layers: Vec<Layer> = (0..rows).map(layer).collect();
         let layer_ids = layers.iter().map(|l| l.id).collect();
         let comp_id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -570,7 +549,8 @@ mod tests {
             markers: Vec::new(),
             motion_blur: Default::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (doc, comp_id, layer_ids)
     }
 
@@ -702,6 +682,105 @@ mod tests {
         let (missing, out) = read(Some(Uuid::now_v7()), None);
         assert_eq!(missing, None);
         assert!(out.is_empty());
+    }
+
+    fn line(from: f64, to: f64, seconds: i64) -> lumit_core::anim::Property {
+        use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+        use lumit_core::time::Rational;
+        let key = |time: i64, value: f64| Keyframe {
+            time: Rational::new(time, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        let mut line = Property::fixed(from);
+        line.animation = Animation::Keyframed(vec![key(0, from), key(seconds, to)]);
+        line
+    }
+
+    fn placing(doc: &mut Document, inner: Uuid) -> Uuid {
+        use lumit_core::time::{CompTime, Rational};
+        let mut outer = doc.comp(inner).expect("comp").clone();
+        outer.id = Uuid::now_v7();
+        outer.extra = Default::default();
+        outer.layers[0].id = Uuid::now_v7();
+        outer.layers[0].kind = LayerKind::Precomp { comp: inner };
+        outer.layers[0].audio_only = false;
+        outer.layers[0].out_point = CompTime(Rational::new(2, 1).unwrap());
+        let id = outer.id;
+        doc.items.push(ProjectItem::Composition(outer.into()));
+        id
+    }
+
+    #[test]
+    fn a_retimed_layer_and_a_retimed_comp_are_heard_through_their_maps() {
+        use lumit_core::time::{CompTime, Rational};
+        let dir = tempfile::tempdir().expect("temp dir");
+        let Some(path) = tone(dir.path()) else {
+            return;
+        };
+        let (doc, inner, _) = doc_with_audio_layers(&path, 1);
+        let heard = |doc: &Document, comp: Uuid| {
+            let doc = Arc::new(doc.clone());
+            let comp = doc.comp(comp).expect("comp");
+            let mut out = Vec::new();
+            DocumentAudio::new(&doc, comp, 1.5).strip(None, None, 0.05, &mut out);
+            (loudest(&out), mix_fingerprint(&doc, comp))
+        };
+
+        let mut layer = doc.clone();
+        let row = &mut layer.comp_mut(inner).expect("comp").layers[0];
+        row.out_point = CompTime(Rational::new(2, 1).unwrap());
+        row.retime = Some(line(0.0, 1.0, 2));
+        let (level, name) = heard(&layer, inner);
+        assert!(level > 0.03, "a one second tone at half speed: {level}");
+        layer.comp_mut(inner).expect("comp").layers[0].retime = Some(line(0.0, 0.5, 2));
+        assert_ne!(heard(&layer, inner).1, name, "the map renames the mix");
+
+        let mut nested = doc.clone();
+        let outer = placing(&mut nested, inner);
+        nested.comp_mut(outer).expect("comp").layers[0].retime = Some(line(0.0, 1.0, 2));
+        let (level, _) = heard(&nested, outer);
+        assert!(level > 0.03, "and through a retimed Precomp: {level}");
+    }
+
+    #[test]
+    fn a_keyed_control_on_a_template_copy_is_heard_moving() {
+        use lumit_core::fx::effects::template as values;
+        use lumit_core::model::EffectValue;
+        use lumit_core::template::{Control, ControlKind, Target, Template, Value};
+        let dir = tempfile::tempdir().expect("temp dir");
+        let Some(path) = tone(dir.path()) else {
+            return;
+        };
+        let (mut doc, inner, rows) = doc_with_audio_layers(&path, 1);
+        let control = Control::new(
+            "level".into(),
+            "Level".into(),
+            ControlKind::Number,
+            Target::Volume { layer: rows[0] },
+        );
+        let template = Template {
+            controls: vec![control.clone()],
+            ..Template::default()
+        };
+        doc.comp_mut(inner)
+            .expect("comp")
+            .set_template(Some(&template));
+        let mut inst = values::instance_for(inner, &template);
+        assert!(values::set_value(&mut inst, &control, &Value::Number(0.0)));
+        let row = inst.params.iter_mut().find(|p| p.id == "level");
+        row.expect("row").value = EffectValue::Float(line(0.0, -60.0, 1));
+        let outer = placing(&mut doc, inner);
+        doc.comp_mut(outer).expect("comp").layers[0].graph_inputs = Some(inst);
+
+        let doc = Arc::new(doc);
+        let comp = doc.comp(outer).expect("comp");
+        let jobs = crate::headless::AudioJobsBuilder::new().audio_jobs(&doc, comp);
+        for (at, want) in [(0.0, 0.0), (0.5, -30.0), (1.0, -60.0)] {
+            let got = jobs[0].volume.value_at(at);
+            assert!((got - want).abs() < 0.01, "{got} dB at {at} s, not {want}");
+        }
     }
 
     #[test]

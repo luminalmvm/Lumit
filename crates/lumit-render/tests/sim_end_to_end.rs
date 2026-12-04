@@ -138,7 +138,7 @@ fn project(rows: impl FnOnce(&mut EffectInstance)) -> (Arc<Document>, Uuid) {
         extra: serde_json::Map::new(),
     };
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 

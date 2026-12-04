@@ -19,7 +19,6 @@ import '../state/clipboard.dart' show ClipboardKind;
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
-import 'package:lumit_flutter/state/preview_throttle.dart';
 import 'control_rows.dart' show ControlMark, maskControlRow;
 import 'timeline_extras_frb.dart';
 import 'keyframe_controls_frb.dart';
@@ -271,9 +270,10 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
                     small: true,
                     frameless: true,
                     onPressed: () => _write(inverted: !mask.inverted),
-                    child: glyph.LumitIcon(LumitIcons.invert,
+                    child: ToggleGlyph(LumitIcons.invert,
+                        on: mask.inverted,
                         size: iconSize,
-                        colour: mask.inverted ? t.accent : t.textMuted),
+                        colour: mask.inverted ? t.textPrimary : t.textMuted),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -506,7 +506,6 @@ class MaskValueRow extends StatefulWidget {
 
 class _MaskValueRowState extends State<MaskValueRow> {
   double? _staged;
-  final PreviewThrottle _throttle = PreviewThrottle();
 
   bool get _isPath => widget.value == MaskValue.path;
 
@@ -527,34 +526,6 @@ class _MaskValueRowState extends State<MaskValueRow> {
   int get _decimals => widget.value == MaskValue.opacity ? 0 : 1;
 
   String get _suffix => widget.value == MaskValue.opacity ? '%' : ' px';
-
-  @override
-  void dispose() {
-    _throttle.cancel();
-    super.dispose();
-  }
-
-  void _preview(BridgeScalar v) {
-    final ui = Provider.of<LumitUiState>(context, listen: false);
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithMaskPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: widget.layer,
-          masks: [
-            for (final m in widget.layer.getMasks())
-              if (m.id == widget.mask.id)
-                maskWithScalar(m, widget.value, v, widget.vertex)
-              else
-                m,
-          ],
-        );
-      } catch (_) {
-        // A preview is a courtesy; the drag carries on without it.
-      }
-    });
-  }
 
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
@@ -613,7 +584,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
                       t.propertyCase(
                           maskValueLabel(widget.value, widget.vertex)),
                       style: t.body.copyWith(
-                          color: Color.lerp(t.body.color, t.textPrimary, lit)),
+                          color: Color.lerp(t.textMuted, t.textPrimary, lit)),
                       overflow: TextOverflow.ellipsis),
                 ),
                 ControlMark(control),
@@ -748,15 +719,12 @@ class _MaskValueRowState extends State<MaskValueRow> {
         decimals: _decimals,
         suffix: _suffix,
         onChanged: _commitStatic,
-        onChangeLive: (v) {
-          setState(() => _staged = v.toDouble());
-          _preview(BridgeScalar.static_(v.toDouble()));
-        },
+        onChangeLive: (v) => setState(() => _staged = v.toDouble()),
         onChangeEnd: _commitStatic,
-        onDragCancel: () {
-          setState(() => _staged = null);
-          _preview(scalar);
-        },
+        onStage: (v) => widget.layer.setMask(
+            mask: maskWithScalar(widget.mask, widget.value,
+                BridgeScalar.static_(v.toDouble()), widget.vertex)),
+        onDragCancel: () => setState(() => _staged = null),
       );
     }
     // Animated: the field shows what the curve reads at the playhead, and an
@@ -802,10 +770,6 @@ class ItemOpacityRow extends StatefulWidget {
   final double? opacity;
   final ValueColumn valueColumn;
 
-  /// Render the picture with [opacity] in place of the stored one; called
-  /// from inside the row's own throttle. Unused when [opacity] is null.
-  final void Function(double opacity)? onPreview;
-
   final void Function(double opacity)? onCommit;
 
   /// Write a new name, or null when this kind's name is not renamed here —
@@ -841,7 +805,6 @@ class ItemOpacityRow extends StatefulWidget {
     required this.id,
     this.opacity,
     required this.valueColumn,
-    this.onPreview,
     this.onCommit,
     this.onRename,
     required this.onDelete,
@@ -866,8 +829,6 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
   /// dragging. Without it the field committed on every tick, so one drag was
   /// a stack of ops and `Ctrl+Z` backed out a hair.
   double? _staged;
-
-  final PreviewThrottle _throttle = PreviewThrottle();
 
   @override
   String get renameCurrent => widget.name;
@@ -899,12 +860,8 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
   @override
   void dispose() {
     widget.renameRequest?.removeListener(_maybeRename);
-    _throttle.cancel();
     super.dispose();
   }
-
-  void _preview(double opacity) =>
-      _throttle.request(() => widget.onPreview?.call(opacity));
 
   void _commitOpacity(num v) {
     setState(() => _staged = null);
@@ -994,17 +951,10 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
                       max: 100,
                       suffix: '%',
                       onChanged: _commitOpacity,
-                      onChangeLive: (v) {
-                        setState(() => _staged = v.toDouble());
-                        _preview(v.toDouble());
-                      },
+                      onChangeLive: (v) =>
+                          setState(() => _staged = v.toDouble()),
                       onChangeEnd: _commitOpacity,
-                      onDragCancel: () {
-                        setState(() => _staged = null);
-                        // The picture is showing a value nobody committed; put
-                        // the document's own back on screen.
-                        _preview(opacity);
-                      },
+                      onDragCancel: () => setState(() => _staged = null),
                     ),
                   ),
               ],
@@ -1065,7 +1015,7 @@ class RowButton extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     return HoverMark(
       builder: (context, lit) {
-        final colour = Color.lerp(t.accent, t.accentHover, lit)!;
+        final colour = Color.lerp(t.textSecondary, t.textPrimary, lit)!;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (details) => onTap(details.globalPosition),

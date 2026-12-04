@@ -59,7 +59,7 @@ String reviewFacts(ReviewVersion version) =>
 Widget reviewTag(LumitTheme t, String word) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
         border: Border.all(color: t.hairlineStrong),
       ),
       child: Text(word,
@@ -90,7 +90,7 @@ Widget _timecode(LumitTheme t, String id, String timecode,
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
           decoration: BoxDecoration(
             color: t.surface2,
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             border: Border.all(color: t.hairline),
           ),
           child: Text(
@@ -129,7 +129,8 @@ typedef ReviewMenuItem = (String, String, VoidCallback?);
 /// A row's own menu, for a press at [at] on the screen inside [row]. It
 /// opens under the press and towards the middle of the row, so one asked for
 /// at the row's far end stays inside the window.
-void reviewRowMenu(BuildContext row, Offset at, List<ReviewMenuItem?> items) {
+void reviewRowMenu(BuildContext row, Offset at, List<ReviewMenuItem?> items,
+    {Map<String, bool> ticks = const {}}) {
   final box = row.findRenderObject()! as RenderBox;
   final press = box.globalToLocal(at);
   final room = box.size.width - _menuWidth;
@@ -162,7 +163,7 @@ void reviewRowMenu(BuildContext row, Offset at, List<ReviewMenuItem?> items) {
               close(null);
               run?.call();
             },
-            child: MenuLabel(words, enabled: run != null),
+            child: MenuLabel(words, enabled: run != null, ticked: ticks[id]),
           )
         else
           const MenuDivider(),
@@ -354,7 +355,7 @@ class ReviewPicture extends StatelessWidget {
         whole ? (window.width - 96, window.height - 96) : (160.0, 72.0);
     final scale = math.min(1.0, math.min(wide / w, tall / h));
     final empty = CustomPaint(painter: ProWashPainter(t.surface2, 0.2));
-    final radius = BorderRadius.circular(t.tokens.controlRadius);
+    final radius = BorderRadius.circular(t.tokens.rSm);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -401,6 +402,8 @@ class ReviewLinkRow extends StatelessWidget {
 
   final ValueChanged<Offset> onMenu;
 
+  final Widget? trailing, facts;
+
   const ReviewLinkRow({
     super.key,
     required this.link,
@@ -409,6 +412,8 @@ class ReviewLinkRow extends StatelessWidget {
     required this.moved,
     required this.onPick,
     required this.onMenu,
+    this.trailing,
+    this.facts,
   });
 
   @override
@@ -427,15 +432,15 @@ class ReviewLinkRow extends StatelessWidget {
           height: reviewLinkRowHeight,
           padding: EdgeInsetsDirectional.only(start: chosen ? 10 : 12, end: 12),
           decoration: BoxDecoration(
-            color: chosen ? t.surface2 : t.surface2.withValues(alpha: lit),
+            color: chosen ? t.m.fill : t.m.wash.withValues(alpha: t.m.wash.a * lit),
             border: chosen
-                ? Border(left: BorderSide(color: t.accent, width: 2))
+                ? Border(left: BorderSide(color: t.m.inkAt(0), width: 2))
                 : null,
           ),
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 child: SizedBox(
                     width: 64, height: 36, child: ReviewPoster(link, newest)),
               ),
@@ -460,15 +465,20 @@ class ReviewLinkRow extends StatelessWidget {
                             decoration: BoxDecoration(
                                 shape: BoxShape.circle, color: t.textPrimary),
                           ),
-                        const SizedBox(width: 8),
-                        Text(
-                            reviewWhen(link.lastSaid > 0
-                                ? link.lastSaid
-                                : link.updated),
-                            style: t.small),
+                        if (facts == null) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                              reviewWhen(link.lastSaid > 0
+                                  ? link.lastSaid
+                                  : link.updated),
+                              style: t.small),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 4),
+                    if (facts case final facts?)
+                      SizedBox(height: 16, child: facts)
+                    else
                     // The state it is in, on one line. In a language whose
                     // words are longer, what does not fit goes whole and
                     // the last of it first: it wraps onto a line that is
@@ -512,6 +522,10 @@ class ReviewLinkRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (trailing case final trailing?) ...[
+                const SizedBox(width: 10),
+                trailing,
+              ],
             ],
           ),
         ),
@@ -558,7 +572,7 @@ class ReviewStill extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   stops: const [0, 1],
-                  colors: [t.surface1.withValues(alpha: 0.6), t.surface1],
+                  colors: [t.m.overlay.withValues(alpha: 0.6), t.m.overlay],
                 ),
               ),
             ),
@@ -916,7 +930,7 @@ class _ReviewCommentRowState extends State<ReviewCommentRow> {
                   decoration: BoxDecoration(
                     color: style.color!.withValues(alpha: 0.14),
                     borderRadius:
-                        BorderRadius.circular(t.tokens.controlRadius),
+                        BorderRadius.circular(t.tokens.rSm),
                   ),
                   child: Text(name, style: t.body.merge(style)),
                 ),
@@ -957,11 +971,12 @@ class _ReviewCommentRowState extends State<ReviewCommentRow> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: shown ? t.surface2 : null,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(
-                  color: shown ? t.hairlineStrong : t.surface1),
+                  color: shown ? t.hairlineStrong : t.m.inkAt(0)),
             ),
-            child: glyph.LumitIcon(LumitIcons.paint,
+            child: ToggleGlyph(LumitIcons.paint,
+                on: shown,
                 size: 12,
                 colour: shown ? t.textPrimary : t.textMuted,
                 semanticLabel: l10n.reviewDrawing),

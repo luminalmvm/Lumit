@@ -83,7 +83,7 @@ fn main() {
                 .items
                 .iter()
                 .find_map(|it| match it {
-                    ProjectItem::Composition(c) if &c.name == hot_name => Some(c.clone()),
+                    ProjectItem::Composition(c) if &c.name == hot_name => Some((**c).clone()),
                     _ => None,
                 })
                 .expect("hot comp");
@@ -153,7 +153,7 @@ fn main() {
             time_variant("all stripped", &flat);
         }
         if let Some(clips) = doc.items.iter().find_map(|it| match it {
-            ProjectItem::Composition(c) if c.name == "Clips" => Some(c),
+            ProjectItem::Composition(c) if c.name == "Clips" => Some(&**c),
             _ => None,
         }) {
             let mut fresh = 0.0;

@@ -22,9 +22,15 @@ the [Audio panel](/panels/audio/#audio-panel) on the right, and the
   silences nothing.
 - A retimed layer or clip plays its sound at its speed. See
   [Sound](/use/retime/#sound) for **Keep pitch**.
+- An edit is heard at once, during playback and from the next press of play. A newly
+  retimed stretch, or a clip with changed effects, plays a close match until its exact sound
+  is made.
+- A drag of a fade, gain, volume, pan or audio effect value is heard as it moves. A drag
+  that moves, trims, slips or stretches, or changes Retime or speed, is heard once it is
+  dropped.
 - The **Mute** mark on the [Viewer's deck](/panels/viewer/#the-deck) silences the output
   and leaves the mix as it is.
-- During playback the [status line](/use/workspaces/#the-status-line) reads the output's
+- During playback the [top line](/use/workspaces/#the-top-line) reads the output's
   peak, in dB.
 
 The output device is set in [Settings ▸ Audio](/use/settings/#audio). A named device that
@@ -127,7 +133,7 @@ The commands appear when the file has more than one stream.
 | **Merge audio streams** | Puts the streams back on one row, mixed. |
 
 **Split audio streams** and **Merge audio streams** are also in **Layer ▸ Audio**, on any
-layer. Where there is nothing to split or merge, the status line says so.
+layer. Where there is nothing to split or merge, a notice says so.
 
 - A split Footage layer keeps its picture and its first stream. Each other stream becomes
   an Audio layer directly below, with the same span, Volume and effects.
@@ -178,11 +184,13 @@ Lumit can read a composition's audio and place a **beat marker** on each detecte
 - The **Beats** section of the [Audio panel](/panels/audio/#beats) sets what is listened
   to, how keenly, over what range and at what tempo.
 
-Detection runs in the background behind a progress card, and the status line says how many
+Detection runs in the background behind a progress card, and a notice says how many
 markers were placed and at what tempo. Where a tempo was found, the ruler numbers the bars,
 four beats to the bar.
 
-A composition with nothing sounding is **refused**, and the status line says so.
+<Shot file="use-audio-beat-markers.webp" caption="Beat markers along the Audio timeline's ruler, with the bars numbered." />
+
+A composition with nothing sounding is **refused**, and a notice says so.
 
 :::note[Not built yet]
 Placing markers by tapping during playback.
@@ -229,9 +237,9 @@ the sound back. It applies while playing, and not to export.
 
 ## Output
 
-When the output device goes away, the sound moves to another output and the status line says
-*Sound moved to another output*. Sound that is not ready in time plays as silence, and the
-status line says *Sound could not keep up*, once a playback.
+When the output device goes away, the sound moves to another output and a notice says
+*Sound moved to another output*. Sound that is not ready in time plays as silence, and a
+notice says *Sound could not keep up*, once a playback.
 
 ## Related
 

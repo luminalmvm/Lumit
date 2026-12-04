@@ -24,8 +24,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
-import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/custom_easings.dart';
@@ -33,9 +33,11 @@ import '../state/file_dialogs.dart'
     show pickEasingsSaveLocation, pickEasingsToOpen;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'dynamic_ease.dart';
 import 'easing_curve.dart';
 import 'easing_painters.dart';
 import 'graph_maths.dart' show minTangentReach;
+import 'key_ease_fields.dart' show DynamicSideWells;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
 /// A preset's shown name. Kept beside the editor rather than in
@@ -65,6 +67,28 @@ String easingPresetName(String id) => switch (id) {
       'backOut' => l10n.easingBackOut,
       _ => l10n.easingBackInOut,
     };
+
+String dynamicShapeName(BridgeDynamicKind kind, BridgeEaseDirection direction) =>
+    switch ((kind, direction)) {
+      (BridgeDynamicKind.bounce, BridgeEaseDirection.in_) => l10n.easingBounceIn,
+      (BridgeDynamicKind.bounce, BridgeEaseDirection.out) =>
+        l10n.easingBounceOut,
+      (BridgeDynamicKind.bounce, BridgeEaseDirection.inOut) =>
+        l10n.easingBounceInOut,
+      (BridgeDynamicKind.elastic, BridgeEaseDirection.in_) =>
+        l10n.easingElasticIn,
+      (BridgeDynamicKind.elastic, BridgeEaseDirection.out) =>
+        l10n.easingElasticOut,
+      (BridgeDynamicKind.elastic, BridgeEaseDirection.inOut) =>
+        l10n.easingElasticInOut,
+      (BridgeDynamicKind.back, BridgeEaseDirection.in_) => l10n.easingBackIn,
+      (BridgeDynamicKind.back, BridgeEaseDirection.out) => l10n.easingBackOut,
+      (BridgeDynamicKind.back, BridgeEaseDirection.inOut) =>
+        l10n.easingBackInOut,
+    };
+
+final _bounceOut = DynamicEasingCurve(
+    defaultDynamicSide(BridgeDynamicKind.bounce, BridgeEaseDirection.out));
 
 const _basics = ['easy', 'slowStart', 'slowFinish', 'heavy', 'snap'];
 
@@ -135,7 +159,7 @@ Future<void> showEasingPopup({
         return Container(
           decoration: BoxDecoration(
             color: t.surface2,
-            borderRadius: BorderRadius.circular(t.tokens.floatRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rLg),
             border: Border.all(color: t.hairlineStrong),
           ),
           child: SizedBox(
@@ -181,6 +205,13 @@ class _EasingEditorState extends State<EasingEditor>
   /// change: the panel keeps this State for its whole life.
   EasingCurve _curve = easingPresets.first.curve;
 
+  EasingCurve _other = _bounceOut;
+
+  bool get _dynamic => _curve is DynamicEasingCurve;
+
+  EasingCurve get _resetCurve =>
+      _dynamic ? _bounceOut : easingPresets.first.curve;
+
   /// Which handle the pointer has hold of, or is over: 1, 2 or null.
   int? _dragging;
   int? _hovering;
@@ -209,6 +240,9 @@ class _EasingEditorState extends State<EasingEditor>
   final ValueNotifier<String?> _hoveredTile = ValueNotifier(null);
 
   String? get _curveName {
+    if (_curve case DynamicEasingCurve(:final side)) {
+      return dynamicShapeName(side.kind, side.direction);
+    }
     for (final id in [
       ..._basics,
       for (final family in _families)
@@ -231,7 +265,10 @@ class _EasingEditorState extends State<EasingEditor>
   }
 
   void _show(EasingCurve curve) {
-    setState(() => _curve = curve);
+    setState(() {
+      if ((curve is DynamicEasingCurve) != _dynamic) _other = _curve;
+      _curve = curve;
+    });
     if (ThemeScope.of(context).animationLevel != AnimationLevel.none) {
       _play.forward(from: 0);
     }
@@ -269,6 +306,7 @@ class _EasingEditorState extends State<EasingEditor>
   }
 
   int? _handleAt(Offset local) {
+    if (_dynamic) return null;
     final d1 = (local - _pointOf(1)).distance;
     final d2 = (local - _pointOf(2)).distance;
     if (d1 > _grabRadius && d2 > _grabRadius) return null;
@@ -451,27 +489,32 @@ class _EasingEditorState extends State<EasingEditor>
             (l10n.easingApplyOut, EaseSides.outOf),
           ])
             MenuRow(
-              enabled: apply != null,
+              enabled:
+                  apply != null && (sides == EaseSides.both || !_dynamic),
               onPressed: () {
                 close();
                 apply?.call(_curve, sides);
               },
-              child: MenuLabel(label, enabled: apply != null),
+              child: MenuLabel(label,
+                  enabled: apply != null &&
+                      (sides == EaseSides.both || !_dynamic)),
             ),
           const MenuDivider(),
           MenuRow(
+            enabled: !_dynamic,
             onPressed: () {
               close();
               Clipboard.setData(ClipboardData(text: _css));
             },
-            child: MenuLabel(l10n.easingCopyCss),
+            child: MenuLabel(l10n.easingCopyCss, enabled: !_dynamic),
           ),
           MenuRow(
+            enabled: !_dynamic,
             onPressed: () {
               close();
               _paste();
             },
-            child: MenuLabel(l10n.menuPaste),
+            child: MenuLabel(l10n.menuPaste, enabled: !_dynamic),
           ),
           const MenuDivider(),
           MenuRow(
@@ -483,21 +526,21 @@ class _EasingEditorState extends State<EasingEditor>
             child: MenuLabel(l10n.easingReverse),
           ),
           MenuRow(
+            enabled: !_dynamic,
             onPressed: () {
               close();
               _startNaming('');
             },
-            child: MenuLabel(l10n.easingSaveEllipsis),
+            child: MenuLabel(l10n.easingSaveEllipsis, enabled: !_dynamic),
           ),
           MenuRow(
-            enabled: _curve != easingPresets.first.curve,
+            enabled: _curve != _resetCurve,
             onPressed: () {
               close();
-              _show(easingPresets.first.curve);
+              _show(_resetCurve);
               _applyIfLive();
             },
-            child: MenuLabel(l10n.reset,
-                enabled: _curve != easingPresets.first.curve),
+            child: MenuLabel(l10n.reset, enabled: _curve != _resetCurve),
           ),
         ],
         child: MouseRegion(
@@ -585,17 +628,26 @@ class _EasingEditorState extends State<EasingEditor>
           _iconButton(
             t,
             key: 'easing-live',
-            glyph: LumitIcons.link,
+            glyph: glyphFor(LumitIcons.link, on: _live),
             tip: l10n.easingLiveApply,
             active: _live,
             onPressed: () => setState(() => _live = !_live),
           ),
+          if (widget.onClose == null)
+            _iconButton(
+              t,
+              key: 'easing-dynamic',
+              glyph: glyphFor(LumitIcons.graph, on: _dynamic),
+              tip: l10n.easingBounceAndElastic,
+              active: _dynamic,
+              onPressed: () => _show(_other),
+            ),
           _iconButton(
             t,
             key: 'easing-save',
             glyph: LumitIcons.star,
             tip: l10n.easingSaveEllipsis,
-            onPressed: () => _startNaming(''),
+            onPressed: _dynamic ? null : () => _startNaming(''),
           ),
           Builder(
             builder: (button) => _iconButton(
@@ -638,7 +690,6 @@ class _EasingEditorState extends State<EasingEditor>
             HouseButton(
               key: const ValueKey('easing-apply'),
               small: true,
-              primary: true,
               onPressed:
                   apply == null ? null : () => apply(_curve, EaseSides.both),
               child: Text(l10n.apply,
@@ -715,12 +766,12 @@ class _EasingEditorState extends State<EasingEditor>
           active: active,
           padding: const EdgeInsets.all(3),
           onPressed: onPressed,
-          child: LumitIcon(
+          child: ToggleGlyph(
             glyph,
             colour: onPressed == null
                 ? t.textDisabled
                 : active
-                    ? t.accent
+                    ? t.textPrimary
                     : t.textSecondary,
           ),
         ),
@@ -730,6 +781,16 @@ class _EasingEditorState extends State<EasingEditor>
   /// reaches along the time, y how high it lifts. The two pairs stand apart,
   /// and they read in the order the handles do along the curve.
   Widget _numbers(LumitTheme t) {
+    if (_curve case DynamicEasingCurve(:final side)) {
+      return DynamicSideWells(
+        side: side,
+        keyPrefix: 'easing',
+        onChanged: (next) {
+          _show(DynamicEasingCurve(next));
+          _applyIfLive();
+        },
+      );
+    }
     Widget field(String key, String tip, double value, double min, double max,
             EasingCurve Function(double v) next) =>
         Expanded(
@@ -794,7 +855,7 @@ class _EasingEditorState extends State<EasingEditor>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (saved.isNotEmpty) ...[
+          if (saved.isNotEmpty && !_dynamic) ...[
             Row(
               children: [
                 tab('easing-tab-built-in', l10n.easingBuiltIn, !yours),
@@ -804,7 +865,11 @@ class _EasingEditorState extends State<EasingEditor>
             ),
             const SizedBox(height: _gap),
           ],
-          yours ? _saved(t, width, saved) : _builtIn(t, width),
+          _dynamic
+              ? _dynamicTiles(t, width)
+              : yours
+                  ? _saved(t, width, saved)
+                  : _builtIn(t, width),
         ],
       ),
     );
@@ -852,6 +917,36 @@ class _EasingEditorState extends State<EasingEditor>
     );
   }
 
+  Widget _dynamicTiles(LumitTheme t, double width) {
+    final thumb = ((width - 2 * 3) / 3 * 0.34).clamp(22.0, 38.0).toDouble();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var row = 0; row < dynamicShapes.length; row += 3)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Row(
+              children: [
+                for (final (kind, direction)
+                    in dynamicShapes.skip(row).take(3)) ...[
+                  if (direction != BridgeEaseDirection.in_)
+                    const SizedBox(width: 3),
+                  Expanded(
+                    child: _tile(
+                        t,
+                        'easing-dynamic-${kind.name}-${direction.name}',
+                        dynamicShapeName(kind, direction),
+                        DynamicEasingCurve(defaultDynamicSide(kind, direction)),
+                        height: thumb),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _saved(LumitTheme t, double width, List<SavedEasing> saved) {
     final cell = (width - 2 * 3) / 3;
     final thumb = (cell * 0.34).clamp(22.0, 38.0).toDouble();
@@ -872,16 +967,21 @@ class _EasingEditorState extends State<EasingEditor>
   List<Widget> _tileRows(
       String name, EasingCurve curve, String? saved, VoidCallback close) {
     final apply = widget.onApply;
-    Widget applyRow(String key, String label, EaseSides sides) => MenuRow(
-          key: ValueKey<String>('easing-menu-$key'),
-          enabled: apply != null,
-          onPressed: () {
-            close();
-            _show(curve);
-            apply?.call(curve, sides);
-          },
-          child: MenuLabel(label, enabled: apply != null),
-        );
+    final bezier = curve is! DynamicEasingCurve;
+    Widget applyRow(String key, String label, EaseSides sides) {
+      final on = apply != null && (bezier || sides == EaseSides.both);
+      return MenuRow(
+        key: ValueKey<String>('easing-menu-$key'),
+        enabled: on,
+        onPressed: () {
+          close();
+          _show(curve);
+          apply?.call(curve, sides);
+        },
+        child: MenuLabel(label, enabled: on),
+      );
+    }
+
     return [
       applyRow('apply', l10n.apply, EaseSides.both),
       applyRow('apply-in', l10n.easingApplyIn, EaseSides.into),
@@ -889,21 +989,23 @@ class _EasingEditorState extends State<EasingEditor>
       const MenuDivider(),
       MenuRow(
         key: const ValueKey('easing-menu-css'),
+        enabled: bezier,
         onPressed: () {
           close();
           Clipboard.setData(ClipboardData(text: _cssOf(curve)));
         },
-        child: MenuLabel(l10n.easingCopyCss),
+        child: MenuLabel(l10n.easingCopyCss, enabled: bezier),
       ),
       if (saved == null)
         MenuRow(
           key: const ValueKey('easing-menu-save'),
+          enabled: bezier,
           onPressed: () {
             close();
             _show(curve);
             _startNaming('');
           },
-          child: MenuLabel(l10n.easingSaveEllipsis),
+          child: MenuLabel(l10n.easingSaveEllipsis, enabled: bezier),
         )
       else ...[
         const MenuDivider(),
@@ -941,7 +1043,7 @@ class _EasingEditorState extends State<EasingEditor>
         final keys = HardwareKeyboard.instance;
         widget.onApply?.call(
             curve,
-            keys.isShiftPressed
+            keys.isShiftPressed && curve is! DynamicEasingCurve
                 ? EaseSides.into
                 : keys.isControlPressed
                     ? EaseSides.outOf
@@ -967,7 +1069,7 @@ class _EasingEditorState extends State<EasingEditor>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style:
-                    t.caption.copyWith(color: current ? t.accent : t.textMuted),
+                    t.caption.copyWith(color: current ? t.textPrimary : t.textMuted),
               ),
             ),
         ],

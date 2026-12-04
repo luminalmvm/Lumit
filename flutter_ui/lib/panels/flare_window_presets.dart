@@ -138,7 +138,7 @@ extension _Presets on _FlareWindowState {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               child: AspectRatio(
                 aspectRatio: 16 / 9,
                 child: FutureBuilder<ui.Image?>(
@@ -157,7 +157,7 @@ extension _Presets on _FlareWindowState {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.caption
-                    .copyWith(color: current ? t.accent : t.textSecondary),
+                    .copyWith(color: current ? t.textPrimary : t.textSecondary),
               ),
             ),
           ],

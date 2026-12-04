@@ -28,6 +28,8 @@ use std::sync::Arc;
 /// not depend on.
 pub const AUDIO_BLOCK_FRAMES: usize = 512;
 
+const LIVE_RUN_IN: usize = 4;
+
 /// One opened rack, with its state. Fed one [`AUDIO_BLOCK_FRAMES`] block at
 /// a time, in order.
 pub trait RackStream: Send {
@@ -42,6 +44,15 @@ pub trait RackStream: Send {
     /// The stream as itself, so the opener that made it can reach its own
     /// type in [`RackOpener::update`]. Written `self` in every stream.
     fn as_any_mut(&mut self) -> &mut dyn Any;
+    fn quick(&self) -> bool {
+        false
+    }
+    fn rewinds(&self) -> bool {
+        false
+    }
+    fn rewind(&mut self, frames: usize) {
+        let _ = frames;
+    }
 }
 
 pub trait RackOpener: Send + Sync {
@@ -119,6 +130,14 @@ impl RackRing {
     #[must_use]
     pub fn produced_to(&self) -> i64 {
         self.produced_to.load(Ordering::Acquire)
+    }
+
+    pub fn truncate(&self, frame: i64) -> bool {
+        if frame < self.valid_from() || frame >= self.produced_to() {
+            return false;
+        }
+        self.produced_to.store(frame, Ordering::Release);
+        true
     }
 
     pub fn restart(&self, frame: i64) {
@@ -316,6 +335,41 @@ impl RackPuller {
             .map_or(0, |p| u32::try_from(p.latency).unwrap_or(u32::MAX))
     }
 
+    #[must_use]
+    pub fn quick(&self, rack: usize) -> bool {
+        self.racks
+            .get(rack)
+            .and_then(|p| p.stream.as_ref())
+            .is_some_and(|s| s.quick())
+    }
+
+    #[must_use]
+    pub fn rewinds(&self, rack: usize) -> bool {
+        self.racks.get(rack).is_some_and(|p| {
+            p.latency == 0
+                && p.stream
+                    .as_ref()
+                    .is_some_and(|s| s.rewinds() && s.latency() == 0)
+        })
+    }
+
+    pub fn rewind(&mut self, rack: usize, to: i64) -> bool {
+        let Some(pull) = self.racks.get_mut(rack) else {
+            return false;
+        };
+        let (keep, dropped) = (to - pull.out_from, pull.produced() - to);
+        let Some(stream) = pull.stream.as_mut() else {
+            return false;
+        };
+        if keep < 0 || dropped <= 0 || pull.latency != 0 {
+            return false;
+        }
+        stream.rewind(dropped as usize);
+        pull.out.truncate(keep as usize * 2);
+        pull.dry.clear();
+        true
+    }
+
     /// Set rack `r` to make output from `start`, with its tail run in and its
     /// delay fed ahead: opened afresh when offline or when it is not open for
     /// its identity.
@@ -332,8 +386,12 @@ impl RackPuller {
             .stream
             .as_ref()
             .map_or((0, 0), |s| (s.latency() as usize, s.tail() as usize));
-        let preroll =
-            tail.min(self.rate as usize).div_ceil(AUDIO_BLOCK_FRAMES) * AUDIO_BLOCK_FRAMES;
+        let reach = if self.offline {
+            self.rate as usize
+        } else {
+            self.rate as usize / LIVE_RUN_IN
+        };
+        let preroll = tail.min(reach).div_ceil(AUDIO_BLOCK_FRAMES) * AUDIO_BLOCK_FRAMES;
         pull.latency = latency;
         pull.out.clear();
         pull.out_from = start - (preroll + latency) as i64;

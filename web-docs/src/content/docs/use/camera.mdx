@@ -20,6 +20,9 @@ affected by it.
 A new camera stands in front of the middle of the composition, at the distance of a 50 mm
 lens on 36 mm film. The picture is the same with it as without it.
 
+A camera made in Blender comes in with its movement, lens and depth of field. See
+[Cameras and lights from Blender](/use/importing/#cameras-and-lights-from-blender).
+
 With no camera layer, 3D layers are seen through a default 50 mm camera at the centre of
 the composition, with no depth of field, as in After Effects.
 
@@ -39,9 +42,9 @@ and backwards in the composition space. See [Transforming layers](/use/transform
 Camera and [Light](/use/layers/#light-layers) layers,
 [Model layers](/use/importing/#3d-models) and [3D shapes](/use/layers/#3d-shapes) are
 always 3D and have no switch. A Text or Shape layer's
-[Geometry options](/use/text/#give-it-depth) make its outline a solid. A 3D Text or Shape
-layer the camera magnifies is drawn at the size the camera shows it, measured over the part
-of it in frame, up to about 4096 × 4096 pixels.
+[Geometry options](/use/text/#give-it-depth) make its outline a solid. A 3D Text, Shape or
+Precomp layer the camera magnifies is drawn at the size the camera shows it, measured over
+the part of it in frame, up to about 4096 × 4096 pixels.
 
 Nearer 3D layers draw in front of farther ones, whatever their stack order, and 3D layers
 that pass through each other cut where they meet. A 2D layer or an adjustment layer between
@@ -66,10 +69,15 @@ carries:
 
 The last four sit under a **Camera options** heading. Every row can be keyframed.
 
+<Shot file="camera-rows.webp" caption="A one-node camera twirled open in the Timeline." />
+
 ## Camera settings
 
 **Layer ▸ 3D ▸ Camera settings** opens with a Camera layer selected, as does **Layer ▸
-Layer settings…** (`Ctrl+Shift+Y`). Nothing is written until **Apply**.
+Layer settings…** (`Ctrl+Shift+Y`). A change shows in the Viewer at once and is
+written on **Apply**. **Cancel** puts it back.
+
+<Shot file="camera-settings-dialog.webp" caption="Camera settings for a one-node 50 mm camera, with Depth of field ticked." />
 
 | Row | Does |
 | --- | --- |
@@ -98,6 +106,8 @@ A camera keeps its point of interest when it is switched to one-node.
 
 With **Depth of field** on in the camera's settings, each part of a 3D layer is blurred by
 how far it is from **Focus distance**. Layers without the 3D switch stay sharp.
+
+<Shot file="camera-depth-of-field.webp" caption="Three 3D layers through a camera with depth of field on, the one at the focus distance sharp." />
 
 A new camera has depth of field off, its focus on the plane at Zoom and an aperture of
 f/5.6.
@@ -157,6 +167,8 @@ The drawing, painting, Roto, Puppet and Zoom tools keep `Alt` for themselves.
 **View ▸ Switch 3D view**, or the **3D view** mark on the Viewer's bar, picks what the
 Viewer looks through. Each view keeps its own.
 
+<Shot file="camera-3d-view-menu.webp" caption="The 3D view menu on the Viewer's bar, with the active camera ticked." />
+
 | View | Shows |
 | --- | --- |
 | **Active camera** | What the composition's own camera sees. |
@@ -199,6 +211,8 @@ menu, opens a Viewer beside the one in use that looks at the same composition th
 **Free view** of its own and fills its pane. It frames every layer and camera the first
 time it shows a composition, and keeps its free view of each with the session.
 
+<Shot file="camera-3d-viewport.webp" caption="A 3D viewport beside the Viewer, on its free view of the same composition." />
+
 | Action | What it does |
 | --- | --- |
 | Right drag | Orbit round what is under the pointer, else the selection, else the scene. |
@@ -233,6 +247,8 @@ view looks from. Both are one undo step and key what is keyed.
 ## 3D handles
 
 A selected 3D layer, light or camera has three arrows at its anchor: x red, y green, z blue.
+
+<Shot file="camera-3d-handles.webp" caption="A selected 3D layer through the active camera: the x and y arrows, a plane square and the ring." />
 
 - **Drag an arrow** to move along that axis only.
 - **Drag a square** between two arrows to move in that plane.

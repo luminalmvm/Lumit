@@ -413,6 +413,45 @@ fn taking_and_losing_a_parent_leaves_the_layer_where_it_was() {
     {
         assert!((b - a).abs() < 1e-2, "{before:?} became {after:?}");
     }
+
+    let mut skew = layer(30.0, 10.0, None);
+    skew.transform.rotation = Property::fixed(90.0);
+    skew.transform.scale_x = Property::fixed(50.0);
+    let mut apart = keyed(0.0, 100.0);
+    apart.animation = lumit_core::anim::Animation::Keyframed(vec![key(1, 20.0), key(3, 60.0)]);
+    let still = Property::fixed(40.0);
+    for (x, y, three_d) in [
+        (keyed(0.0, 100.0), apart, false),
+        (eased(0.0, 300.0, 400.0), eased(50.0, 90.0, -70.0), false),
+        (keyed(0.0, 100.0), still, true),
+    ] {
+        let mut walker = layer(0.0, 0.0, None);
+        walker.switches.three_d = three_d;
+        walker.transform.position_x = x;
+        walker.transform.position_y = y;
+        let path = |c: &Composition, l: &Layer| {
+            [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0].map(|t| {
+                let own = own_placement(l, t, &ctx());
+                match parent_world_placement(c, l, t, ctx()) {
+                    Some(pre) => lumit_gpu::composite::concat_place(pre, own),
+                    None => own,
+                }
+            })
+        };
+        let before = path(&comp(vec![walker.clone()]), &walker);
+        for new_parent in [Some(skew.id), None] {
+            let c = comp(vec![walker.clone(), skew.clone()]);
+            for (prop, animation) in reparented(&c, &walker, new_parent, 0.0, ctx()) {
+                walker.transform.get_mut(prop).unwrap().animation = animation;
+            }
+            walker.parent = new_parent;
+            let after = path(&comp(vec![walker.clone(), skew.clone()]), &walker);
+            for (b, a) in before.iter().zip(&after) {
+                let gap = (b[3][0] - a[3][0]).abs() + (b[3][1] - a[3][1]).abs();
+                assert!(gap < 1e-2, "{three_d}: {before:?} became {after:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -495,7 +534,7 @@ fn to_comp_lands_where_the_compositor_draws_and_from_comp_takes_it_back() {
     ]);
     (c.width, c.height) = (1920, 1080);
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(c.clone()));
+    doc.items.push(ProjectItem::Composition(c.clone().into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(c.id),
@@ -647,7 +686,7 @@ fn to_comp_reads_what_after_effects_reads() {
     (c.width, c.height) = (1920, 1080);
     let pose = c.camera_pose(0.0).unwrap();
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(c.clone()));
+    doc.items.push(ProjectItem::Composition(c.clone().into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(c.id),

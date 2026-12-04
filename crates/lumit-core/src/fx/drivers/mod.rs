@@ -74,8 +74,9 @@ pub mod walk;
 pub mod wiggle;
 
 mod arena_pool;
+use arena_pool::ArenaPool;
 
-const EVAL_BUDGET: u32 = 4096;
+const EVAL_BUDGET: u32 = 1 << 16;
 
 /// How deep the walk may recurse, so a very long chain cannot overflow the
 /// stack before the budget notices.
@@ -628,17 +629,6 @@ pub fn temporal_window(graph: &LayerGraph, lt: f64, context: Arc<ExpressionConte
     widest
 }
 
-#[derive(Default)]
-struct ArenaPool {
-    arenas: Vec<ResolvedStack>,
-    #[cfg(test)]
-    allocations: usize,
-    #[cfg(test)]
-    reuses: usize,
-    #[cfg(test)]
-    high_water: usize,
-}
-
 struct Eval<'a> {
     graph: &'a LayerGraph,
     context: Arc<ExpressionContext>,
@@ -743,11 +733,7 @@ impl Eval<'_> {
         }
     }
 
-    fn output(&self, node: Uuid, port: &str, t: f64, depth: u32) -> Option<Value> {
-        if depth >= MAX_DEPTH || self.budget.get() == 0 {
-            return None;
-        }
-        self.budget.set(self.budget.get() - 1);
+    fn computed(&self, node: Uuid, port: &str, t: f64, depth: u32) -> Option<Value> {
         let inst = self.graph.node(node)?;
         // Bypass (the `B` badge, §1.4) is the ordinary `enabled` flag: a
         // bypassed driver carries nothing, and every socket it fed falls back
@@ -2178,7 +2164,7 @@ mod tests {
         };
         let comp_id = comp.id;
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         Arc::new(ExpressionContext {
             document: Arc::new(doc),
             comp: Some(comp_id),
@@ -2456,8 +2442,8 @@ mod tests {
             point: None,
             cloud: None,
         };
-        for _ in 0..64 {
-            assert!(ev.output(remap.id, "value", 0.0, 0).is_some());
+        for i in 0..64 {
+            assert!(ev.output(remap.id, "value", f64::from(i), 0).is_some());
         }
         let _: Option<()> = ev.with_arena(|_| None);
         let pool = ev.arenas.borrow();
@@ -2672,7 +2658,7 @@ mod tests {
         };
         let comp_id = comp.id;
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (
             Arc::new(ExpressionContext {
                 document: Arc::new(doc),
@@ -3015,19 +3001,17 @@ mod tests {
         (inner.width, inner.height) = (400, 200);
         inner.layers.clear();
         let inner_id = inner.id;
-        doc.items.push(ProjectItem::Composition(inner));
-        for item in &mut doc.items {
-            let ProjectItem::Composition(c) = item else {
-                continue;
-            };
-            for l in c.layers.iter_mut().filter(|l| Some(l.id) == context.layer) {
-                l.kind = LayerKind::Precomp { comp: inner_id };
-                let tr = &mut l.transform;
-                (tr.anchor_x, tr.anchor_y) = (Property::fixed(200.0), Property::fixed(100.0));
-                (tr.position_x, tr.position_y) = (Property::fixed(960.0), Property::fixed(540.0));
-                (tr.scale_x, tr.scale_y) = (Property::fixed(50.0), Property::fixed(50.0));
-                tr.rotation = Property::fixed(0.0);
-            }
+        doc.items.push(ProjectItem::Composition(inner.into()));
+        let c = doc
+            .comp_mut(context.comp.expect("a comp"))
+            .expect("the comp");
+        for l in c.layers.iter_mut().filter(|l| Some(l.id) == context.layer) {
+            l.kind = LayerKind::Precomp { comp: inner_id };
+            let tr = &mut l.transform;
+            (tr.anchor_x, tr.anchor_y) = (Property::fixed(200.0), Property::fixed(100.0));
+            (tr.position_x, tr.position_y) = (Property::fixed(960.0), Property::fixed(540.0));
+            (tr.scale_x, tr.scale_y) = (Property::fixed(50.0), Property::fixed(50.0));
+            tr.rotation = Property::fixed(0.0);
         }
         let context = Arc::new(ExpressionContext {
             document: Arc::new(doc),
@@ -3048,13 +3032,11 @@ mod tests {
         let footage = Uuid::now_v7();
         measure::note_footage_frame(footage, 640, 360);
         let mut doc = (*context.document).clone();
-        for item in &mut doc.items {
-            let ProjectItem::Composition(c) = item else {
-                continue;
-            };
-            for l in c.layers.iter_mut().filter(|l| Some(l.id) == context.layer) {
-                l.kind = LayerKind::Footage { item: footage };
-            }
+        let c = doc
+            .comp_mut(context.comp.expect("a comp"))
+            .expect("the comp");
+        for l in c.layers.iter_mut().filter(|l| Some(l.id) == context.layer) {
+            l.kind = LayerKind::Footage { item: footage };
         }
         let context = Arc::new(ExpressionContext {
             document: Arc::new(doc),
@@ -3068,18 +3050,16 @@ mod tests {
     #[test]
     fn beat_trigger_fires_on_markers_and_crossings() {
         use crate::markers::Marker;
-        use crate::model::ProjectItem;
         use crate::time::Rational;
 
         let context = staged(Vec::new(), LayerGraph::default());
         let mut doc = (*context.document).clone();
-        for item in &mut doc.items {
-            if let ProjectItem::Composition(c) = item {
-                for s in [1, 2] {
-                    let at = Rational::new(s, 1).expect("a whole second");
-                    c.markers.push(Marker::beat(Uuid::now_v7(), at, 1.0));
-                }
-            }
+        let c = doc
+            .comp_mut(context.comp.expect("a comp"))
+            .expect("the comp");
+        for s in [1, 2] {
+            let at = Rational::new(s, 1).expect("a whole second");
+            c.markers.push(Marker::beat(Uuid::now_v7(), at, 1.0));
         }
         let context = Arc::new(ExpressionContext {
             document: Arc::new(doc),

@@ -125,8 +125,11 @@ impl LayerReference {
     /// as a Transform's anchor and position. Reset puts them back there.
     #[frb(sync)]
     pub fn seeded_defaults(&self, name: String) -> Result<Vec<BridgeParamValue>, BridgeError> {
-        let (w, h) =
-            crate::api::denoise::seed_size(&*self.document()?, &self.composition()?, &self.item()?);
+        let (w, h) = crate::api::denoise::seed_size(
+            &*self.document()?,
+            &*self.composition()?,
+            &self.item()?,
+        );
         let plain = lumit_core::fx::builtins::instantiate(&name);
         let seeded =
             lumit_core::fx::builtins::instantiate_for_raster(&name, f64::from(w), f64::from(h));
@@ -338,33 +341,24 @@ impl LayerReference {
                 // the anchor moves with them and the words stay put, as
                 // `set_text` does. An axis the preset keys keeps its keys.
                 let shift = lumit_text::restyle::shift(before, &document);
+                let free = |prop, by| if keyed.contains(&prop) { 0.0 } else { by };
+                let shift = (
+                    free(lumit_core::model::TransformProp::AnchorX, shift.0),
+                    free(lumit_core::model::TransformProp::AnchorY, shift.1),
+                );
                 ops.push(Op::SetTextDocument {
                     comp: self.comp_id,
                     layer: self.layer_id,
                     document,
                     graph: None,
                 });
-                for (prop, mut property, by) in [
-                    (
-                        lumit_core::model::TransformProp::AnchorX,
-                        layer.transform.anchor_x.clone(),
-                        shift.0,
-                    ),
-                    (
-                        lumit_core::model::TransformProp::AnchorY,
-                        layer.transform.anchor_y.clone(),
-                        shift.1,
-                    ),
-                ] {
-                    if by.abs() > 0.0 && !keyed.contains(&prop) {
-                        crate::api::assets::shift_property(&mut property, by);
-                        ops.push(Op::SetTransformProperty {
-                            comp: self.comp_id,
-                            layer: self.layer_id,
-                            prop,
-                            animation: property.animation,
-                        });
-                    }
+                for (layer, prop, p) in lumit_text::restyle::moves(&comp, self.layer_id, shift) {
+                    ops.push(Op::SetTransformProperty {
+                        comp: self.comp_id,
+                        layer,
+                        prop,
+                        animation: p.animation,
+                    });
                 }
             }
         }

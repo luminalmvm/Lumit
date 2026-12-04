@@ -63,6 +63,7 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/keymap.dart';
 import '../state/settings.dart';
+import '../state/staged_edit.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
@@ -86,6 +87,7 @@ import 'audio_routes_frb.dart'
         soundHeadRows;
 import 'audio_streams_menu_frb.dart';
 import 'audio_timeline_clips_frb.dart' show audioClipGainY, clipGainTopDb;
+import 'audio_timeline_fades_frb.dart' show fadeCurveColour, fadeWedgeColour;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'clip_fade_popover.dart' show clipFadeShapeName;
 import 'clip_fades.dart';
@@ -101,9 +103,11 @@ import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
 import 'timeline_bar_frb.dart' show BarGrab;
+import 'timeline_clip.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_lane_bottom_bar_frb.dart';
 import 'timeline_metrics_frb.dart';
+import 'timeline_switch.dart';
 import 'timeline_navigator.dart';
 import 'timeline_outline_frb.dart' show GutterScrollbar;
 import 'timeline_outline_row_frb.dart' show RowRenameField;
@@ -409,6 +413,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escape.dispose();
+    _staged.cancel();
     _boundTools?.removeListener(_onToolChanged);
     _ui?.cutLinked.removeListener(_onToolChanged);
     _ui?.workspace.removeListener(_onToolChanged);
@@ -1411,10 +1416,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   /// A laid-out name, kept across paints. The cache empties when the style
   /// changes, which is a theme change.
-  TextPainter _nameOf(String name) => _names.putIfAbsent(
-        name,
+  TextPainter _nameOf(String name, [Color? ink]) => _names.putIfAbsent(
+        ink == null ? name : '$name\x00${ink.toARGB32()}',
         () => TextPainter(
-          text: TextSpan(text: name, style: _nameStyle),
+          text: TextSpan(text: name, style: _nameStyle?.copyWith(color: ink)),
           textDirection: TextDirection.ltr,
           maxLines: 1,
         )..layout(),
@@ -2163,6 +2168,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
   void _clearDrag() {
+    _staged.cancel();
     _press = null;
     _drag.value = null;
     _caught.value = null;
@@ -2243,14 +2249,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final end = clip.endFrame.toInt() + (head ? 0 : drag.shift);
       if (end <= start) return;
       try {
-        comp.renderFrameWithClipSpan(
-          frame: max(0, head ? start : end - 1),
-          scale: 1.0,
-          layer: _tracks[row].entry.layer,
-          clip: clip.id,
-          startFrame: start,
-          endFrame: end,
-        );
+        comp.renderStagedAt(frame: max(0, head ? start : end - 1));
         _edgeShown = true;
       } catch (_) {}
     });
@@ -2390,6 +2389,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _marquee.value = Rect.fromPoints(held.from, at);
     } else if (held.clip != null) {
       _showDrag(_press!);
+      _stageDrag(_press!);
     }
   }
 
@@ -2770,36 +2770,54 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// the links hold and the whole of it is one undo step. The engine decides
   /// what it will take, and says why when it will not.
   void _commit(CutDrag drag, {bool stretch = false}) {
+    final write = _cutWrite(drag, stretch: stretch);
+    final result = write == null ? null : _cut(write);
+    _staged.cancel();
+    if (result != null) _afterCut(result);
+  }
+
+  void _stageDrag(_Press held) => _staged.tick(
+      Provider.of<LumitState>(context, listen: false).project,
+      () => _cutWrite(_dragOf(held), stretch: held.stretch)?.call());
+
+  final StagedEdit _staged = StagedEdit();
+
+  BridgeCutResult Function()? _cutWrite(CutDrag drag, {bool stretch = false}) {
     final comp = _ui?.selectedComp;
-    if (comp == null) return;
-    if (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0) return;
+    if (comp == null) return null;
+    if (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0) return null;
     final pressed = _pressedClip(drag);
-    if (pressed == null) return;
+    if (pressed == null) return null;
     // A fade handle let go: the fade at that end is the length the handle
     // was dragged to, and none at all back at the corner.
     if (drag.fade case final into?) {
       final ui = _ui!;
       final fps = ui.model.fps;
       final frames = cutFadeFrames(pressed, fps, into: into, shift: drag.shift);
-      if (frames == cutFadeFrames(pressed, fps, into: into)) return;
-      _transition(ui, comp, pressed, endEdge: !into, frames: frames);
-      return;
+      if (frames == cutFadeFrames(pressed, fps, into: into)) return null;
+      return () => _named(
+          'Transition',
+          () => comp.cutTransition(
+                clip: pressed.id,
+                endEdge: !into,
+                frames: frames,
+                linked: _linked,
+              ));
     }
     final linked = _linked;
     // Shift on an edge: the clip plays faster or slower to fill its new
     // length.
     if (stretch && drag.grab != BarGrab.move) {
       final into = drag.grab == BarGrab.trimIn;
-      _afterCut(_cut(() => comp.cutStretch(
+      return () => comp.cutStretch(
             clip: pressed.id,
             startFrame: pressed.startFrame + (into ? drag.shift : 0),
             endFrame: pressed.endFrame + (into ? 0 : drag.shift),
             ripple: drag.tool == CutTool.ripple,
             linked: linked,
-          )));
-      return;
+          );
     }
-    final result = _cut(() => switch ((drag.tool, drag.grab)) {
+    return () => switch ((drag.tool, drag.grab)) {
           (CutTool.roll, _) => comp.cutRoll(
               clip: pressed.id,
               endEdge: drag.grab == BarGrab.trimOut,
@@ -2841,8 +2859,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               linked: linked,
               how: _how(sub: drag.sub, copy: _duplicating),
             ),
-        });
-    _afterCut(result);
+        };
   }
 
   /// The clip the press began on, which [_press] no longer holds once the
@@ -3711,7 +3728,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         top: top + 1,
         width: 2,
         height: max(2.0, height - 2),
-        child: IgnorePointer(child: ColoredBox(color: t.accent)),
+        child: IgnorePointer(child: ColoredBox(color: t.m.drop)),
       );
     }
     return Positioned(
@@ -3725,9 +3742,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           padding: const EdgeInsets.symmetric(horizontal: 6),
           alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
-            color: t.accent.withValues(alpha: 0.16),
-            border: Border.all(color: t.accent, width: 1.5),
-            borderRadius: BorderRadius.circular(clipRadius(t)),
+            color: t.m.drop.withValues(alpha: 0.16),
+            border: Border.all(color: t.m.drop, width: 1.5),
+            borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
           ),
           child: Text(landing.label,
               maxLines: 1,
@@ -3790,7 +3807,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _bindTools(ui);
     _refreshTracks(ui.model, comp,
         anyOrder: ui.workspace.interface.cutTracksAnyOrder);
-    _setNameStyle(t.small.copyWith(color: t.textSecondary));
+    _setNameStyle(t.small.copyWith(fontSize: 10, color: t.textSecondary));
     _trackHeight = t.density.laneRow * 2;
     // In a short panel the picture tracks give way too, so the first sound
     // track stays in sight.
@@ -3878,25 +3895,20 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   await _dropEffect(effect, details.offset);
               }
             },
-            builder: (context, candidate, _) => Container(
-              // Always a decoration, clear until something is over it:
+            builder: (context, candidate, _) => DropZone(
+              // Always there, clear until something is over it:
               // adding one only then rebuilt the lanes from nothing, which
               // lost their scroll and had two scroll views on one controller
               // for a frame.
               // Footage or a comp lands anywhere on the table, so the table
               // is ringed.
               // An effect lands on one clip, and the clip is.
-              foregroundDecoration: BoxDecoration(
-                  border: Border.all(
-                      color: _filesOver ||
-                              candidate.any((data) =>
-                                  data is FootageDragData ||
-                                  data is CompDragData ||
-                                  data is SolidDragData ||
-                                  data is TemplateDragData)
-                          ? t.accent
-                          : t.accent.withValues(alpha: 0),
-                      width: 2)),
+              lit: _filesOver ||
+                  candidate.any((data) =>
+                      data is FootageDragData ||
+                      data is CompDragData ||
+                      data is SolidDragData ||
+                      data is TemplateDragData),
               child: LayoutBuilder(
                 builder: (context, box) {
                   final outlineWidth = min(
@@ -3905,13 +3917,24 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     max(100.0, box.maxWidth - scrollGutterWidth - _laneFloor),
                   );
                   _outlineWidth = outlineWidth;
-                  final laneViewport =
-                      (box.maxWidth - outlineWidth - scrollGutterWidth)
-                          .clamp(1.0, 1e6);
+                  final laneViewport = (box.maxWidth -
+                          outlineWidth -
+                          scrollGutterWidth -
+                          t.m.timeline.trayInset)
+                      .clamp(1.0, 1e6);
                   _laneFrames = frames;
                   _zoomMotion.max = _maxZoom;
                   _pullZoomBackToCeiling();
                   _laneViewport = laneViewport;
+                  final navigator = TimelineNavigator(
+                    trailing: scrollGutterWidth,
+                    frames: frames,
+                    zoom: _zoomMotion,
+                    hScroll: _hLane,
+                    playhead: ui.playheadFrame,
+                    onWindow: _navigateTo,
+                    onWindowEnd: _zoomDragEnd,
+                  );
                   return ScrollConfiguration(
                     behavior: ScrollConfiguration.of(context).copyWith(
                         dragDevices: const {PointerDeviceKind.trackpad},
@@ -3925,38 +3948,21 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                         _outlineHalf(t, ui, comp,
                             heights: heights, width: outlineWidth),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              TimelineNavigator(
-                                trailing: scrollGutterWidth,
-                                frames: frames,
-                                zoom: _zoomMotion,
-                                hScroll: _hLane,
-                                playhead: ui.playheadFrame,
-                                onWindow: _navigateTo,
-                                onWindowEnd: _zoomDragEnd,
-                              ),
-                              Expanded(
-                                // Only this half rebuilds when the zoom
-                                // moves.
-                                child: ListenableBuilder(
-                                  listenable: _zoomMotion,
-                                  builder: (context, _) => _laneHalf(
-                                    t,
-                                    ui,
-                                    comp,
-                                    axis: TimelineAxis(
-                                        frames: frames,
-                                        width: laneViewport * _zoom),
-                                    heights: heights,
-                                    work: work,
-                                    frames: frames,
-                                    fps: fps,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          // Only this half rebuilds when the zoom moves.
+                          child: ListenableBuilder(
+                            listenable: _zoomMotion,
+                            builder: (context, _) => _laneHalf(
+                              t,
+                              ui,
+                              comp,
+                              top: navigator,
+                              axis: TimelineAxis(
+                                  frames: frames, width: laneViewport * _zoom),
+                              heights: heights,
+                              work: work,
+                              frames: frames,
+                              fps: fps,
+                            ),
                           ),
                         ),
                       ],
@@ -4080,11 +4086,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final clockFace = t.mono.copyWith(fontSize: 11, color: t.textPrimary);
     final cell = t.density.timelineChromeControl ?? t.density.timelineChromeRow;
     Widget button(_StripRow row, {bool seam = false}) {
-      final face = !row.on
-          ? t.textSecondary
-          : t.shape == ThemeShape.lantern
-              ? accentInk(t)
-              : t.textPrimary;
+      final face = row.on ? t.textPrimary : t.textSecondary;
       final pressable = LumitTooltip(
         message: row.label,
         action: row.action,
@@ -4097,7 +4099,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             active: row.on,
             padding: EdgeInsets.zero,
             onPressed: row.press,
-            child: Center(child: glyph.LumitIcon(row.mark, colour: face)),
+            child: Center(
+                child: ToggleGlyph(row.mark, on: row.on, colour: face)),
           ),
         ),
       );
@@ -4246,7 +4249,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               child: Align(
                 alignment: Alignment.centerRight,
                 child: Container(
-                    width: 2, color: t.accent.withValues(alpha: lit)),
+                    width: 2, color: t.m.drop.withValues(alpha: lit)),
               ),
             ),
           ),
@@ -4320,7 +4323,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                           child: CustomPaint(
                             painter: _SeamsPainter(
                               tops: _tops,
-                              colour: rowSeamColour(t),
+                              colour: t.m.timeline.seam,
                               scrolled: scrolled,
                             ),
                           ),
@@ -4340,7 +4343,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               right: 0,
                               top: y - scrolled - 1,
                               height: 2,
-                              child: ColoredBox(color: t.accent),
+                              child: ColoredBox(color: t.m.drop),
                             );
                           },
                         ),
@@ -4352,7 +4355,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             ],
           ),
         ),
-        SizedBox(height: t.density.secondaryRow),
+        SizedBox(height: t.density.secondaryRow + t.m.timeline.trayInset),
       ],
     );
   }
@@ -4429,11 +4432,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     required String offMark,
     required String tip,
     required double height,
+    required bool over,
   }) =>
       LumitTooltip(
         message: tip,
-        child: HoverMark(
-          builder: (context, lit) => GestureDetector(
+        child: GestureDetector(
           key: ValueKey<String>('ctl-$name-${track.id}'),
           behavior: HitTestBehavior.opaque,
           onTap: () {
@@ -4449,19 +4452,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             }
             _afterWrite();
           },
-          child: SizedBox(
-            width: switchCellWidth,
+          child: SwitchFace(
+            on: on,
             height: height,
-            child: Center(
-              // A switch as it usually stands recedes, so the one that isn't
-              // reads at a glance down the column.
-              child: glyph.LumitIcon(on ? mark : offMark,
-                  size: iconSize,
-                  colour: on == _usuallyOn(which)
-                      ? Color.lerp(t.textMuted, t.textSecondary, lit)!
-                      : t.textPrimary),
-            ),
-          ),
+            loud: _usuallyOn(which),
+            resting: !over,
+            mark: mark,
+            offMark: mark == offMark ? null : offMark,
           ),
         ),
       );
@@ -4518,7 +4515,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                       Curves.linear,
                   child: Align(
                     alignment: Alignment.bottomCenter,
-                    child: Container(height: 2, color: t.accent),
+                    child: Container(height: 2, color: t.m.drop),
                   ),
                 ),
               ),
@@ -4578,7 +4575,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             child: child,
           ),
         );
-    final row = Row(children: [
+    Widget row(bool over) => Row(children: [
           if (track.bus)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 4),
@@ -4627,6 +4624,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.audio,
                 offMark: LumitIcons.muted,
                 height: top,
+                over: over,
                 tip: s.audible ? l10n.switchAudible : l10n.switchMuted),
             // Solo, as a Vegas video track has, where the head is wide
             // enough to leave the name readable beside four switches.
@@ -4635,6 +4633,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   mark: LumitIcons.solo,
                   offMark: LumitIcons.solo,
                   height: top,
+                  over: over,
                   tip: s.solo ? l10n.switchSoloed : l10n.switchSolo),
           ],
           if (track.below) ...[
@@ -4643,6 +4642,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.audio,
                 offMark: LumitIcons.muted,
                 height: top,
+                over: over,
                 tip: s.audible ? l10n.switchAudible : l10n.switchMuted),
             // Not on a layer's own sound row: solo there would solo its
             // picture too.
@@ -4651,6 +4651,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   mark: LumitIcons.solo,
                   offMark: LumitIcons.solo,
                   height: top,
+                  over: over,
                   tip: s.solo ? l10n.switchSoloed : l10n.switchSolo),
           ] else
             _switch(t, comp, track, 'visible', s.visible,
@@ -4658,40 +4659,36 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.visible,
                 offMark: LumitIcons.hidden,
                 height: top,
+                over: over,
                 tip: s.visible ? l10n.switchVisible : l10n.switchHidden),
           _switch(t, comp, track, 'locked', s.locked, BridgeLayerSwitch.locked,
               mark: LumitIcons.lock,
               offMark: LumitIcons.unlocked,
               height: top,
+              over: over,
               tip: s.locked ? l10n.switchLocked : l10n.switchLock),
         ]);
     return SizedBox(
       height: height,
       child: ValueListenableBuilder<List<LayerReference>>(
         valueListenable: ui.selectedLayers,
-        builder: (context, picked, child) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: picked.any((l) =>
-                    l.internallayerId == track.entry.layer.internallayerId)
-                ? rowSelectionFill(t)
-                : null,
-          ),
-          child: child,
-        ),
-        child: Padding(
+        builder: (context, picked, _) => HoverFill(
+          selected: picked.any(
+              (l) => l.internallayerId == track.entry.layer.internallayerId),
+          inset: true,
+          builder: (over) => Padding(
           padding: const EdgeInsets.only(right: 4),
           child: Row(children: [
-            Container(
+            TrackEdge(
               key: ValueKey<String>('ctl-label-${track.id}'),
-              width: 4,
-              color: t.labelColour(info.label),
+              colour: t.labelColour(info.label),
             ),
-            const SizedBox(width: outlineGap),
+            const SizedBox(width: outlineGap + 1),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(height: top, child: row),
+                  SizedBox(height: top, child: row(over)),
                   if (mix != null)
                     Expanded(
                       child: grip(Align(
@@ -4705,6 +4702,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               ),
             ),
           ]),
+          ),
         ),
       ),
     );
@@ -4724,6 +4722,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     LumitTheme t,
     LumitUiState ui,
     CompositionReference comp, {
+    required Widget top,
     required TimelineAxis axis,
     required List<double> heights,
     required ({int start, int end, bool whole}) work,
@@ -4734,35 +4733,51 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    controller: _hLane,
-                    child: SizedBox(
-                      width: axis.width,
-                      child: _laneArea(t, ui, comp,
-                          axis: axis,
-                          heights: heights,
-                          work: work,
-                          frames: frames,
-                          fps: fps),
+            child: LaneTray(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  top,
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Stack(fit: StackFit.passthrough, children: [
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              controller: _hLane,
+                              child: SizedBox(
+                                width: axis.width,
+                                child: _laneArea(t, ui, comp,
+                                    axis: axis,
+                                    heights: heights,
+                                    work: work,
+                                    frames: frames,
+                                    fps: fps),
+                              ),
+                            ),
+                            LaneEdgeFades(
+                                scroll: _hLane,
+                                extent: axis.width,
+                                top: t.density.ruler),
+                          ]),
+                        ),
+                        SizedBox(
+                          width: scrollGutterWidth,
+                          child: Column(
+                            children: [
+                              SizedBox(height: t.density.ruler),
+                              Expanded(
+                                  child: GutterScrollbar(controller: _vLane)),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: scrollGutterWidth,
-                  child: Column(
-                    children: [
-                      Container(
-                          height: t.density.ruler, color: t.timelineOutOfRange),
-                      Expanded(child: GutterScrollbar(controller: _vLane)),
-                    ],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           LaneBottomBar(
@@ -4773,8 +4788,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             onZoomLive: (z) => _setZoom(z, fly: false),
             onZoomDragStart: _zoomDragStart,
             onZoomDragEnd: _zoomDragEnd,
-            perFrame: axis.perFrame,
-            fps: fps,
           ),
         ],
       );
@@ -4806,13 +4819,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         return hit != null && _badgeAt(track, index, hit.clip, at) != null;
       },
       onTapped: _speedTaps.tap,
-      onPreview: (clip, keys) => comp.renderFrameWithClipRetime(
-        frame: ui.playheadFrame.value,
-        scale: 1.0,
-        layer: track.entry.layer,
-        clip: clip.id,
-        retime: BridgeScalar.keyframed(keys),
-      ),
       onChanged: () => _afterCut(BridgeCutResult.done),
     );
   }
@@ -4828,20 +4834,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     required double fps,
   }) {
     final razor = _toolOf(ui) == CutTool.razor;
-    final colours = (
-      edge: t.surface0,
-      picked: t.shape == ThemeShape.desk ? t.accent : t.textPrimary,
-      cross: t.textSecondary,
-      lift: t.textPrimary,
-      // A fade's ramp in the curve colours the Audio timeline draws it in,
-      // and its handle in the Audio timeline's own.
-      rising: t.curve.first,
-      falling: t.curve.length > 1 ? t.curve[1] : t.curve.first,
-      handle: t.textSecondary,
-      handleFill: t.surface1,
-      drop: t.accent,
-      full: t.error,
-    );
+    final m = t.m;
+    final look = ClipLook(context, m);
+    final soundLook = ClipLook(context, m, strength: 0.7);
+    final chip = m.raisedBox(context, const {}, radius: m.rSm);
     final style = WaveformStyle(
       multiwave: _multiwave,
       scale: ui.workspace.interface.waveformScale,
@@ -4856,7 +4852,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       active: razor,
       snapX: (x) => axis.xOf(_razorFrameAt(x)),
       mark: t.textPrimary,
-      outline: t.surface0,
+      outline: t.m.sunk,
       child: Stack(
         children: [
           Column(
@@ -4925,12 +4921,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                 preview: _workPreview,
                                 committed: work,
                                 axis: axis,
-                                inside: Color.alphaBlend(
-                                    t.animated.withValues(
-                                        alpha: workAreaLaneFillAlpha),
-                                    t.surface1),
-                                outside: t.timelineOutOfRange,
-                                edge: workAreaEdgeColour(t),
+                                inside: t.m.timeline.ground,
+                                outside: t.m.timeline.outside,
+                                edge: t.m.line,
                               ),
                               if (_tracks.isEmpty)
                                 Positioned.fill(
@@ -4975,19 +4968,24 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         label: t.labelColour(
                                             _tracks[i].entry.info.label),
                                         labels: t.labels,
-                                        edge: colours.edge,
-                                        picked: colours.picked,
-                                        cross: colours.cross,
-                                        lift: colours.lift,
-                                        rising: colours.rising,
-                                        falling: colours.falling,
-                                        handle: colours.handle,
-                                        handleFill: colours.handleFill,
-                                        drop: colours.drop,
-                                        full: colours.full,
+                                        edge: m.sunk,
+                                        cross: fadeCurveColour(t),
+                                        lift: m.ink,
+                                        curve: fadeCurveColour(t),
+                                        wedge: fadeWedgeColour(t),
+                                        centre: m.line,
+                                        handle: m.ink,
+                                        handleFill: m.sunk,
+                                        plate: m.raised,
+                                        quiet: t.textDisabled,
+                                        drop: t.m.drop,
+                                        full: t.error,
                                       ),
+                                      look: look,
+                                      soundLook: soundLook,
+                                      chip: chip,
                                       style: style,
-                                      radius: clipRadius(t),
+                                      radius: t.m.timeline.barRadius,
                                       repaint: repaint,
                                     ),
                                   ),
@@ -4998,7 +4996,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                   child: CustomPaint(
                                     painter: _SeamsPainter(
                                       tops: _tops,
-                                      colour: rowSeamColour(t),
+                                      colour: t.m.timeline.seam,
                                     ),
                                   ),
                                 ),
@@ -5032,8 +5030,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         bottom: 0,
                                         width: 1,
                                         child: IgnorePointer(
-                                            child:
-                                                ColoredBox(color: t.accent)),
+                                            child: ColoredBox(
+                                                color: t.m.accentLine)),
                                       ),
                               ),
                               ValueListenableBuilder<
@@ -5182,7 +5180,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                           top: 0,
                           bottom: 0,
                           child: ColoredBox(
-                              color: t.accent.withValues(alpha: 0.14)),
+                              color: t.m.drop.withValues(alpha: 0.1)),
                         ),
                       ]),
               ),
