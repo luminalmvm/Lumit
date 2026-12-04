@@ -20,6 +20,8 @@
 // Those belong to the person rather than to the project, so they live beside
 // the settings file (`state/custom_easings.dart`).
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/services.dart';
@@ -232,8 +234,12 @@ class _EasingEditorState extends State<EasingEditor>
 
   late final AnimationController _play = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 1200),
   );
+
+  bool _over = false;
+
+  double get _time => math.min(1.0, _play.value / 0.75);
 
   _Geometry _geom = _Geometry.fit(_popupWidth, 200);
 
@@ -269,8 +275,21 @@ class _EasingEditorState extends State<EasingEditor>
       if ((curve is DynamicEasingCurve) != _dynamic) _other = _curve;
       _curve = curve;
     });
-    if (ThemeScope.of(context).animationLevel != AnimationLevel.none) {
-      _play.forward(from: 0);
+    _play.value = 0;
+    _preview();
+  }
+
+  void _preview() {
+    if (ThemeScope.of(context).animationLevel == AnimationLevel.none) return;
+    _over ? _play.repeat() : _play.forward();
+  }
+
+  void _point(bool over) {
+    _over = over;
+    if (over) {
+      _preview();
+    } else if (_play.isAnimating) {
+      _play.forward();
     }
   }
 
@@ -551,7 +570,9 @@ class _EasingEditorState extends State<EasingEditor>
             final over = _handleAt(e.localPosition);
             if (over != _hovering) setState(() => _hovering = over);
           },
+          onEnter: (_) => _point(true),
           onExit: (_) {
+            _point(false);
             if (_hovering != null) setState(() => _hovering = null);
           },
           child: GestureDetector(
@@ -575,7 +596,7 @@ class _EasingEditorState extends State<EasingEditor>
                     box: g.box,
                     theme: t,
                     lit: _dragging ?? _hovering,
-                    playhead: _play.isAnimating ? _play.value : null,
+                    playhead: _play.isAnimating ? _time : null,
                   ),
                 ),
               ),
@@ -584,7 +605,8 @@ class _EasingEditorState extends State<EasingEditor>
         ),
       ),
       MouseRegion(
-        onEnter: (_) => _play.forward(from: 0),
+        onEnter: (_) => _point(true),
+        onExit: (_) => _point(false),
         child: AnimatedBuilder(
           animation: _play,
           builder: (context, _) => CustomPaint(
@@ -594,7 +616,7 @@ class _EasingEditorState extends State<EasingEditor>
               curve: _curve,
               box: g.box,
               theme: t,
-              time: _play.isAnimating ? _play.value : 0,
+              time: _play.isAnimating ? _time : 0,
             ),
           ),
         ),
