@@ -19,7 +19,6 @@ class ProInviteBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The browser build has no accounts.
     if (kIsWeb) return const SizedBox.shrink();
     final account = context.read<LumitUiState>().account;
     return ListenableBuilder(
