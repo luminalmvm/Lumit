@@ -867,7 +867,7 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
         }
         final shape = shownShape(targets.first);
         Widget live() => _row(ui, targets,
-            paintOfShape(shape, widget.tools.paintOf(widget.group), comp,
+            paintOfShape(shape, widget.tools.paintOf(widget.group), targets.first.layer, comp,
                 ui.playheadFrame.value));
         final moves = [
           for (final colour in [shape.fill, shape.stroke])
