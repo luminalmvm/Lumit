@@ -1788,12 +1788,13 @@ impl EffectInstance {
         context: Arc<ExpressionContext>,
     ) -> Option<[f64; 4]> {
         match self.param(id)? {
-            EffectValue::Colour(ch) => Some([
-                ch[0].value_at_with_context(lt, context.clone()),
-                ch[1].value_at_with_context(lt, context.clone()),
-                ch[2].value_at_with_context(lt, context.clone()),
-                ch[3].value_at_with_context(lt, context.clone()),
-            ]),
+            EffectValue::Colour(ch) => {
+                let mut v = ch
+                    .each_ref()
+                    .map(|c| c.value_at_with_context(lt, context.clone()));
+                crate::oklab::mix_keys(ch, &mut v, lt, context.document.colour_mixing);
+                Some(v)
+            }
             _ => None,
         }
     }
@@ -2774,7 +2775,13 @@ impl Composition {
     /// than an effect carries spends its slots on the ones nearest the top.
     /// `read` reads their properties and their parents', and with `solves` a
     /// light on a solved camera follows the solve.
-    pub fn lights_at(&self, t: f64, read: &Read<'_>, solves: Solves<'_>) -> Vec<ResolvedLight> {
+    pub fn lights_at(
+        &self,
+        t: f64,
+        read: &Read<'_>,
+        solves: Solves<'_>,
+        mixing: u32,
+    ) -> Vec<ResolvedLight> {
         self.layers
             .iter()
             .filter_map(|l| {
@@ -2791,10 +2798,7 @@ impl Composition {
                 let lt = crate::time::layer_time(t, l.start_offset.0);
                 // Negative, as in After Effects, takes light away.
                 let gain = (light.intensity.value_at(lt) / 100.0) as f32;
-                let tint = light
-                    .colour
-                    .each_ref()
-                    .map(|c| (c.value_at(lt) as f32).max(0.0));
+                let tint = light.colour_at(lt, mixing).map(|c| (c as f32).max(0.0));
                 let eye = eye_in_comp(self, l, t, read, solves);
                 Some(ResolvedLight {
                     kind: light.kind,
@@ -2829,7 +2833,7 @@ impl Composition {
                         0.0
                     },
                     shadow_diffusion: light.shadow_diffusion.value_at(lt).max(0.0) as f32,
-                    haze: light.haze.at(lt),
+                    haze: light.haze.at(lt, mixing),
                 })
             })
             .collect()

@@ -25,6 +25,13 @@ impl LightDef {
     }
 
     #[must_use]
+    pub fn colour_at(&self, lt: f64, mixing: u32) -> [f64; 3] {
+        let mut v = self.colour.each_ref().map(|c| c.value_at(lt));
+        crate::oklab::mix_keys(&self.colour, &mut v, lt, mixing);
+        v
+    }
+
+    #[must_use]
     pub fn channel(&self, prop: TransformProp) -> Option<&Property> {
         Some(match prop {
             TransformProp::LightIntensity => &self.intensity,

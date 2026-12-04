@@ -4188,7 +4188,12 @@ fn comp_walk(
                     );
                     visited.pop();
                     let read = lumit_core::model::context_reader(&context, t_comp);
-                    let lights = comp.lights_at(t_comp, &read, crate::track::solves_for(doc));
+                    let lights = comp.lights_at(
+                        t_comp,
+                        &read,
+                        crate::track::solves_for(doc),
+                        doc.colour_mixing,
+                    );
                     for d in &mut spliced_in {
                         // Its 3D layers are in this comp's scene, so this comp
                         // lights them too.

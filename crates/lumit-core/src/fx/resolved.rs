@@ -668,7 +668,7 @@ pub(super) fn resolve_into_arena(
             // Stops ride in the bag as a curve's points do.
             ParamKind::Gradient { .. } => Value::Gradient(match e.param(p.id) {
                 Some(EffectValue::Gradient(stops)) => {
-                    colour_stops::ColourStops::sanitised(stops, lt)
+                    colour_stops::ColourStops::sanitised(stops, lt, context.document.colour_mixing)
                 }
                 _ => colour_stops::ColourStops::EMPTY,
             }),

@@ -47,7 +47,7 @@ pub(crate) fn add(
     }
     let context = lumit_core::model::comp_context(doc, comp, t);
     let read = lumit_core::model::context_reader(&context, t);
-    let every = comp.lights_at(t, &read, crate::track::solves_for(doc));
+    let every = comp.lights_at(t, &read, crate::track::solves_for(doc), doc.colour_mixing);
     use lumit_core::model::LightKind;
     let in_air =
         |l: &&lumit_core::model::ResolvedLight| l.haze.amount > 0.0 && l.kind != LightKind::Ambient;

@@ -1226,8 +1226,10 @@ fn feed_effect_stack(
                     feed_f64(h, at(y));
                 }
                 EffectValue::Colour(c) => {
-                    for ch in c {
-                        feed_f64(h, at(ch));
+                    let mut v = c.each_ref().map(at);
+                    lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing);
+                    for ch in v {
+                        feed_f64(h, ch);
                     }
                 }
                 EffectValue::Bool(b) => {
@@ -1464,11 +1466,14 @@ fn feed_effect_stack(
                 }
                 // The stops as the render reads them at this time.
                 EffectValue::Gradient(stops) => {
-                    lumit_core::fx::colour_stops::ColourStops::sanitised(stops, lt).feed_hash(
-                        &mut |b| {
-                            h.update(b);
-                        },
-                    );
+                    lumit_core::fx::colour_stops::ColourStops::sanitised(
+                        stops,
+                        lt,
+                        context.document.colour_mixing,
+                    )
+                    .feed_hash(&mut |b| {
+                        h.update(b);
+                    });
                 }
             }
         }

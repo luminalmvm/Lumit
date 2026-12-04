@@ -278,7 +278,13 @@ pub(crate) fn looks_of(
             _ => None,
         };
         let colour = |id: &str| match rows.param(id) {
-            Some(EffectValue::Colour(c)) => Some([read(&c[0]), read(&c[1]), read(&c[2])]),
+            Some(EffectValue::Colour(c)) => {
+                let mut v = c
+                    .each_ref()
+                    .map(|p| p.value_at_with_context(lt, Arc::clone(context)));
+                lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing);
+                Some([v[0] as f32, v[1] as f32, v[2] as f32])
+            }
             _ => None,
         };
         let share = |id: &str| float(id).map(|v| (v / 100.0).clamp(0.0, 1.0));
