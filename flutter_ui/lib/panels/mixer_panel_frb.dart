@@ -40,6 +40,7 @@ import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import 'audio_meters_feed.dart';
 import 'audio_routes_frb.dart';
+import 'graph_maths.dart' show keyframeAmong;
 import 'keyframe_controls_frb.dart';
 import 'mixer_keys.dart';
 import 'mixer_master.dart';
@@ -119,14 +120,8 @@ BridgeScalar scalarWithKeyToggled(
         : BridgeScalar.keyframed(rest);
   }
   if (keys.isNotEmpty) return scalarWithValueAt(scalar, value, comp, frame);
-  return BridgeScalar.keyframed([
-    BridgeKeyframe(
-      time: timeOfFrame(comp, frame),
-      value: value,
-      interpIn: const BridgeSideInterp.linear(),
-      interpOut: const BridgeSideInterp.linear(),
-    ),
-  ]);
+  return BridgeScalar.keyframed(
+      [keyframeAmong(const [], timeOfFrame(comp, frame), value)]);
 }
 
 List<Widget> mixValueRows({

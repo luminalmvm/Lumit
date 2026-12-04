@@ -106,6 +106,7 @@ void main() {
       transcriptLongerThanMs: 1500,
       transcriptShortenToMs: 400,
       transcriptLift: true,
+      newKeyframes: NewKeyframes.hold,
     );
     final back = InterfaceSettings.fromJson(all.toJson());
     expect(back.language, 'de');
@@ -174,9 +175,10 @@ void main() {
     expect(back.transcriptLongerThanMs, 1500);
     expect(back.transcriptShortenToMs, 400);
     expect(back.transcriptLift, isTrue);
+    expect(back.newKeyframes, NewKeyframes.hold);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 69);
+    expect(all.toJson().keys.length, 70);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
