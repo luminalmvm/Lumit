@@ -159,6 +159,8 @@ class EasingBoxPainter extends CustomPainter {
       old.playhead != playhead;
 }
 
+const int _spacingSteps = 20;
+
 class EasingPreviewPainter extends CustomPainter {
   final EasingCurve curve;
   final Rect box;
@@ -180,8 +182,12 @@ class EasingPreviewPainter extends CustomPainter {
       ..color = theme.hairline
       ..strokeWidth = 1;
     canvas.drawLine(Offset(at(0), y), Offset(at(1), y), line);
-    for (final end in [at(0), at(1)]) {
-      canvas.drawLine(Offset(end, y - 3), Offset(end, y + 3), line);
+    final tick = Paint()
+      ..color = theme.textMuted
+      ..strokeWidth = 1;
+    for (var i = 0; i <= _spacingSteps; i++) {
+      final x = at(curve.valueAt(i / _spacingSteps)).clamp(1.0, size.width - 1);
+      canvas.drawLine(Offset(x, y - 4), Offset(x, y + 4), tick);
     }
     if (time > 0 && time < 1) {
       canvas.drawCircle(
