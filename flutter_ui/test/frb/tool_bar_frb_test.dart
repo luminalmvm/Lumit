@@ -213,6 +213,7 @@ void main() {
           gradientHighlight: still,
           gradientHighlightAngle: still,
           gradientStops: const [],
+          gradientMixing: 0,
           combine: 0,
           hidden: false,
           fillHidden: false,

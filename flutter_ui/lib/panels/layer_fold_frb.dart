@@ -16,6 +16,7 @@
 // only the one you want — which is what the spec asks for and what keeps a busy
 // comp from becoming a wall of numbers.
 
+import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
 import 'dart:collection';
 
 import 'package:flutter/services.dart';
@@ -620,6 +621,7 @@ const BridgeStrokeGradient _flatOutline = BridgeStrokeGradient(
   highlight: BridgeScalar.static_(0),
   highlightAngle: BridgeScalar.static_(0),
   stops: [],
+  mixing: 0,
 );
 
 /// [item] with its outline's paint where its fill's is: the stroke colour as
@@ -642,6 +644,7 @@ BridgeShapeItem shapeOutlineAsFill(BridgeShapeItem item) {
     gradientHighlight: g.highlight,
     gradientHighlightAngle: g.highlightAngle,
     gradientStops: g.stops,
+    gradientMixing: g.mixing,
   );
 }
 
@@ -662,6 +665,7 @@ BridgeStrokeGradient _outlineOf(BridgeShapeItem view) => BridgeStrokeGradient(
       highlight: view.gradientHighlight,
       highlightAngle: view.gradientHighlightAngle,
       stops: view.gradientStops,
+      mixing: view.gradientMixing,
     );
 
 /// Which of a repeater's numbers describe the **step** it takes: everything
@@ -742,6 +746,10 @@ enum ShapePaint {
 
   gradientStops,
 
+  gradientMixing,
+
+  strokeGradientMixing,
+
   deformMode,
 
   taperScope,
@@ -762,6 +770,9 @@ String shapePaintLabel(ShapePaint which) => switch (which) {
       ShapePaint.gradientStops => l10n.shapeGradientStops,
       ShapePaint.strokeGradient => l10n.shapeStrokeGradient,
       ShapePaint.strokeGradientStops => l10n.shapeStrokeGradientStops,
+      ShapePaint.gradientMixing ||
+      ShapePaint.strokeGradientMixing =>
+        l10n.fxColourMixing,
       ShapePaint.deformMode => l10n.shapeDeform,
       ShapePaint.taperScope => l10n.shapeTaperScope,
     };
@@ -1990,6 +2001,7 @@ BridgeShapeItem shapeItemWith(
   BridgeScalar? gradientHighlight,
   BridgeScalar? gradientHighlightAngle,
   List<BridgeGradientStop>? gradientStops,
+  int? gradientMixing,
   int? combine,
   int stop = 0,
   BridgeShapeTaper? taper,
@@ -2089,6 +2101,7 @@ BridgeShapeItem shapeItemWith(
             ],
           _ => item.gradientStops,
         },
+    gradientMixing: gradientMixing ?? item.gradientMixing,
     combine: combine ?? item.combine,
     hidden: hidden ?? item.hidden,
     fillHidden: fillHidden ?? item.fillHidden,
@@ -3371,6 +3384,10 @@ List<LayerFoldRow> layerFoldRows({
                     depth: depth + 1));
                 rows.add(FoldShapePaintRow(item, ShapePaint.gradientStops,
                     depth: depth + 1));
+                if (showColourMixingRows || item.gradientMixing != 0) {
+                  rows.add(FoldShapePaintRow(item, ShapePaint.gradientMixing,
+                      depth: depth + 1));
+                }
               }
             }
             if (item.stroke != null) {
@@ -3385,6 +3402,11 @@ List<LayerFoldRow> layerFoldRows({
                 rows.add(FoldShapePaintRow(
                     item, ShapePaint.strokeGradientStops,
                     depth: depth + 1));
+                if (showColourMixingRows || item.strokeGradient!.mixing != 0) {
+                  rows.add(FoldShapePaintRow(
+                      item, ShapePaint.strokeGradientMixing,
+                      depth: depth + 1));
+                }
               }
               rows.add(FoldShapeValueRow(item, ShapeValue.strokeWidth,
                   depth: depth + 1));

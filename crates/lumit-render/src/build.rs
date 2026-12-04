@@ -1731,7 +1731,9 @@ fn comp_walk(
             // size. Unlike every other kind, that size moves when the art is
             // edited.
             LayerKind::Shape { contents } => in_span(layer)
-                .then(|| kept_raster::shape(comp, layer, contents, (lt, t_comp), &context, &seen))
+                .then(|| {
+                    kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
+                })
                 .flatten()
                 .map(|made| named(layer, lt, made)),
             LayerKind::Precomp { .. } => None,
