@@ -5,6 +5,7 @@ import 'package:lumit_flutter/panels/debug_panel.dart';
 import 'package:provider/provider.dart';
 
 import '../state/dock.dart';
+import '../widgets/controls.dart' show ValueTabScope;
 import 'align_panel.dart';
 import 'audio_panel_frb.dart';
 import 'audio_timeline_panel_frb.dart';
@@ -82,9 +83,10 @@ const Set<Panel> _leftToRight = {
 };
 
 Widget buildPanelBodyFrb(BuildContext context, PaneId pane) {
-  final body = _changing.contains(pane.panel)
-      ? LookHeld(child: _panelBody(pane))
-      : _panelBody(pane);
+  final body = ValueTabScope(
+      child: _changing.contains(pane.panel)
+          ? LookHeld(child: _panelBody(pane))
+          : _panelBody(pane));
   return _leftToRight.contains(pane.panel)
       ? Directionality(textDirection: TextDirection.ltr, child: body)
       : body;
