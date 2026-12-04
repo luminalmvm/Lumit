@@ -97,6 +97,27 @@ fn placed(nested: Uuid, ahead: i64) -> Layer {
 }
 
 #[test]
+fn a_nested_cut_starts_on_its_first_frame_after_a_fractional_offset() {
+    let nested = comp_with(30, Vec::new());
+    let frame = |n| nested.frame_rate.time_of_frame(n).unwrap().0;
+    let clip = Clip::new(
+        ClipSource::Comp(nested.id),
+        frame(0),
+        frame(99),
+        frame(331),
+        frame(99),
+    );
+    assert_eq!(
+        clip.nested_time(&nested, frame(334).to_f64()),
+        frame(3).to_f64()
+    );
+    let half = Rational::new(1, 60).unwrap();
+    let before = frame(334).checked_sub(half).unwrap();
+    let early = frame(3).checked_sub(half).unwrap();
+    assert_eq!(clip.nested_time(&nested, before.to_f64()), early.to_f64());
+}
+
+#[test]
 fn a_comp_shown_at_two_times_draws_each_from_its_own_frame() {
     let mut doc = Document::new();
     let (footage, probes) = clip(&mut doc);

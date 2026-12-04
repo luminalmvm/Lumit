@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 mod clip_opacity;
 mod freeze_auto;
+mod nested;
 mod speed;
 pub mod spoken;
 pub mod takes;
@@ -611,26 +612,7 @@ impl Clip {
     /// Precomp layer's. The one place a clip's composition is given a time,
     /// so the frame key, the decode plan and the draw agree on it.
     pub fn nested_time(&self, nested: &Composition, lt: f64) -> f64 {
-        let last = nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0);
-        if self.retime.is_none() {
-            // A template with an intro or an outro fits the clip's length:
-            // its ends keep their speed and the stretch between them takes
-            // what is left. Retime on the clip is the more exact
-            // instruction, and turns this off.
-            if let Some(timing) = nested.template_timing() {
-                let ends = self.inputs.as_ref().map_or(
-                    crate::template::time::Ends::BOTH,
-                    crate::fx::effects::template::ends,
-                );
-                let along = lt - self.place_start.to_f64();
-                let length = self.place_duration.to_f64();
-                return crate::template::time::copy_time(timing, ends, length, along)
-                    .min(last)
-                    .max(0.0);
-            }
-            return self.held_source_time(lt);
-        }
-        self.held_source_time(lt).min(last).max(0.0)
+        nested::source_time(self, nested, lt)
     }
 
     /// The exact source time shown at layer time `at`, through the clip's
