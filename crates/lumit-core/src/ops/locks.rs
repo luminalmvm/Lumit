@@ -70,6 +70,7 @@ pub(super) fn lock_guards(op: &Op) -> Option<(Uuid, Uuid)> {
         | Op::SetLayerAudioGain { comp, layer, .. }
         | Op::SetLayerAutomation { comp, layer, .. }
         | Op::SetLayerSoloSafe { comp, layer, .. }
+        | Op::SetLayerRipple { comp, layer, .. }
         | Op::SetLayerDuck { comp, layer, .. }
         | Op::SetRetimeProperty { comp, layer, .. }
         | Op::SetLayerInterpolation { comp, layer, .. } => Some((*comp, *layer)),

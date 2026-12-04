@@ -142,6 +142,8 @@ pub struct BridgeLayerSwitches {
     /// one — the frontend draws the cell from this and never from the kind.
     #[frb(default = false)]
     pub adjustment: bool,
+    #[frb(default = false)]
+    pub exclude_from_ripple: bool,
 }
 
 /// One vertex of a mask's path: where it sits in **layer space**, and
@@ -861,6 +863,7 @@ pub enum BridgeLayerSwitch {
     /// beneath it. Refused ([`BridgeError::NotConvertible`]) on the four kinds
     /// with no picture to set aside — Camera, Light, Null, Audio.
     Adjustment,
+    ExcludeFromRipple,
 }
 
 /// Where a layer sits on the comp timeline, in exact rational seconds.
@@ -962,6 +965,7 @@ pub(crate) fn bridge_switches(layer: &lumit_core::model::Layer) -> BridgeLayerSw
         collapse: s.collapse,
         shy: s.shy,
         guide: s.guide,
+        exclude_from_ripple: s.exclude_from_ripple,
         accepts_lights: s.accepts_lights,
         // Not in `Switches` — it is a field on the layer, and this is
         // the one answer for both the flag and the legacy Adjustment kind.
@@ -5363,70 +5367,12 @@ impl LayerReference {
     /// Set one switch. One op each, so each click is one undo step.
     #[frb(sync)]
     pub fn set_switch(&self, switch: BridgeLayerSwitch, on: bool) -> Result<(), BridgeError> {
-        let (comp, layer) = (self.comp_id, self.layer_id);
-        self.commit(match switch {
-            BridgeLayerSwitch::Visible => lumit_core::ops::Op::SetLayerVisible {
-                comp,
-                layer,
-                visible: on,
-            },
-            BridgeLayerSwitch::Audible => lumit_core::ops::Op::SetLayerAudible {
-                comp,
-                layer,
-                audible: on,
-            },
-            BridgeLayerSwitch::Locked => lumit_core::ops::Op::SetLayerLocked {
-                comp,
-                layer,
-                locked: on,
-            },
-            BridgeLayerSwitch::Solo => lumit_core::ops::Op::SetLayerSolo {
-                comp,
-                layer,
-                solo: on,
-            },
-            BridgeLayerSwitch::ThreeD => lumit_core::ops::Op::SetLayerThreeD {
-                comp,
-                layer,
-                three_d: on,
-            },
-            BridgeLayerSwitch::Fx => lumit_core::ops::Op::SetLayerFx {
-                comp,
-                layer,
-                fx: on,
-            },
-            BridgeLayerSwitch::MotionBlur => lumit_core::ops::Op::SetLayerMotionBlur {
-                comp,
-                layer,
-                motion_blur: on,
-            },
-            BridgeLayerSwitch::Collapse => lumit_core::ops::Op::SetLayerCollapse {
-                comp,
-                layer,
-                collapse: on,
-            },
-            BridgeLayerSwitch::Shy => lumit_core::ops::Op::SetLayerShy {
-                comp,
-                layer,
-                shy: on,
-            },
-            BridgeLayerSwitch::AcceptsLights => lumit_core::ops::Op::SetLayerAcceptsLights {
-                comp,
-                layer,
-                accepts_lights: on,
-            },
-            BridgeLayerSwitch::Guide => lumit_core::ops::Op::SetLayerGuide {
-                comp,
-                layer,
-                guide: on,
-            },
-            // The one switch whose write is not always a single op: turning it
-            // off on a layer born an adjustment has to give it a picture again.
-            // Delegated rather than copied, so the Timeline's plural
-            // switch handler and [`Self::set_adjustment`] cannot come to
-            // different answers.
-            BridgeLayerSwitch::Adjustment => return self.set_adjustment(on),
-        })
+        if switch == BridgeLayerSwitch::Adjustment {
+            return self.set_adjustment(on);
+        }
+        self.commit(crate::api::composition::switches::switch_op(
+            self.comp_id, self.layer_id, switch, on,
+        ))
     }
 
     /// The label-colour index: which chip the Timeline draws beside the layer

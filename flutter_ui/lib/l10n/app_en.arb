@@ -14541,6 +14541,10 @@
   "@cutPasteAttributes": {
     "description": "Cut timeline, right-click menu on a clip: give the picked clips the copied clip's effects, gain, opacity, blend mode, fades and speed, as Vegas's Paste Event Attributes."
   },
+  "cutIncludeInRipple": "Include in ripple",
+  "@cutIncludeInRipple": {
+    "description": "Layer menu switch. Ripple edits on other layers move this layer's clips when enabled."
+  },
   "cutMinimiseTracks": "Minimise all tracks",
   "@cutMinimiseTracks": {
     "description": "Cut and Audio timelines, right-click menu on a track's header: make every track as short as it goes, or, when they all already are, put them back to the usual height."

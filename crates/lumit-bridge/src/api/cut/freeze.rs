@@ -71,6 +71,7 @@ impl Edit<'_> {
             transition: None,
             ..frozen
         };
+        self.rows[r].exclude_from_ripple = false;
         self.razor(&[r], at, linked)?;
         self.ripple(at, hold)?;
         self.rows[r].clips.push(frozen);

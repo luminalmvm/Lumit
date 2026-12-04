@@ -125,6 +125,13 @@ class CutTrack {
   bool get layerWave => kind == CutTrackKind.layerSound ||
       (sound && clips.isEmpty && entry.info.source != null);
 
+  bool holdsRipple(CutDrag? drag) {
+    final switches = entry.info.switches;
+    return switches.locked ||
+        (switches.excludeFromRipple &&
+            (drag == null || !drag.clips.any(_clipsById.containsKey)));
+  }
+
   bool get below => sound || bus || kind == CutTrackKind.layerSound;
 
   /// Whether clips can land on the row. A plain bar is not a Sequence layer.

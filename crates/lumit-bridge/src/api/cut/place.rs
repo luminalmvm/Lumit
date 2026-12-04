@@ -222,7 +222,7 @@ impl Edit<'_> {
                 .flatten()
                 .map(|r| self.rows[*r].id)
                 .collect();
-            let open = |row: &&Row| row.audio_only && !row.locked && !taken.contains(&row.id);
+            let open = |row: &&Row| row.audio_only && row.ripples() && !taken.contains(&row.id);
             let paired = |row: &&Row| {
                 whole
                     && row
@@ -279,6 +279,9 @@ impl Edit<'_> {
         if insert {
             // A clip the point falls inside is cut there, so its later half
             // moves along with everything after it.
+            for r in &rows {
+                self.rows[*r].exclude_from_ripple = false;
+            }
             self.razor(&rows, at, linked)?;
             self.ripple(at, fills)?;
         }

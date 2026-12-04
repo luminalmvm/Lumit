@@ -5,7 +5,7 @@ use super::*;
 
 impl Edit<'_> {
     pub(super) fn insert_clipboard(
-        mut self,
+        self,
         held: Vec<Held>,
         at: Rational,
         target: Option<LayerReference>,
@@ -17,11 +17,6 @@ impl Edit<'_> {
         let (Some(length), Some((sound, lane))) = (length, lead) else {
             return Err(BridgeCutResult::Nothing.into());
         };
-        let open: Vec<usize> = (0..self.rows.len())
-            .filter(|r| !self.rows[*r].locked)
-            .collect();
-        self.razor(&open, at, false)?;
-        self.ripple(at, length)?;
         let of_kind: Vec<usize> = (0..self.rows.len())
             .filter(|r| self.rows[*r].audio_only == sound)
             .collect();
@@ -31,7 +26,7 @@ impl Edit<'_> {
                 .get(lane)
                 .map(|r| LayerReference::new(self.of.project_id(), self.comp.id, self.rows[*r].id))
         });
-        self.paste_held(held, at, target, end_frame)?;
+        self.paste_held(held, at, target, Some(length), end_frame)?;
         *end_frame = end;
         Ok(())
     }
@@ -44,7 +39,7 @@ impl Edit<'_> {
     ) -> Cut {
         let at = self.time(at_frame.max(0))?;
         let held = self.copied()?;
-        self.paste_held(held, at, target, end_frame)
+        self.paste_held(held, at, target, None, end_frame)
     }
 
     /// The clips last copied in this project. `Nothing` when there are none.
@@ -62,6 +57,7 @@ impl Edit<'_> {
         held: Vec<Held>,
         at: Rational,
         target: Option<LayerReference>,
+        insert: Option<Rational>,
         end_frame: &mut i64,
     ) -> Cut {
         let mut clips: Vec<Clip> = Vec::with_capacity(held.len());
@@ -199,6 +195,16 @@ impl Edit<'_> {
                 last = last.max(clip.place_end());
                 lifted.push((*row, clip));
             }
+        }
+        if let Some(length) = insert {
+            for (r, _) in &lifted {
+                self.rows[*r].exclude_from_ripple = false;
+            }
+            let open: Vec<_> = (0..self.rows.len())
+                .filter(|r| self.rows[*r].ripples())
+                .collect();
+            self.razor(&open, at, false)?;
+            self.ripple(at, length)?;
         }
         renew(lifted.iter_mut().map(|(_, clip)| clip));
         self.land(lifted, false)?;

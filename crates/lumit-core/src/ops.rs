@@ -16,6 +16,7 @@ mod guards;
 mod locks;
 mod mixer;
 mod reshape;
+mod switches;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OpError {
@@ -696,6 +697,11 @@ pub enum Op {
         layer: Uuid,
         mode: crate::mixer::AutomationMode,
     },
+    SetLayerRipple {
+        comp: Uuid,
+        layer: Uuid,
+        excluded: bool,
+    },
     SetLayerSoloSafe {
         comp: Uuid,
         layer: Uuid,
@@ -1060,6 +1066,7 @@ impl Op {
             Op::SetMasterVolume { .. } => "Move master fader",
             Op::SetLayerAudioGain { .. } => "Edit gain",
             Op::SetLayerAutomation { .. } => "Set automation mode",
+            Op::SetLayerRipple { .. } => "Ripple participation",
             Op::SetLayerSoloSafe { .. } => "Solo safe switch",
             Op::SetLayerDuck { .. } => "Edit lower behind",
             Op::SetMasterAutomation { .. } => "Edit master automation",
@@ -1760,48 +1767,10 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 visible: previous,
             })
         }
-        Op::SetLayerSolo { comp, layer, solo } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.solo, *solo);
-            Ok(Op::SetLayerSolo {
-                comp: *comp,
-                layer: *layer,
-                solo: previous,
-            })
-        }
-        Op::SetLayerGuide { comp, layer, guide } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.guide, *guide);
-            Ok(Op::SetLayerGuide {
-                comp: *comp,
-                layer: *layer,
-                guide: previous,
-            })
-        }
-        Op::SetLayerShy { comp, layer, shy } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.shy, *shy);
-            Ok(Op::SetLayerShy {
-                comp: *comp,
-                layer: *layer,
-                shy: previous,
-            })
-        }
+        Op::SetLayerSolo { .. }
+        | Op::SetLayerGuide { .. }
+        | Op::SetLayerShy { .. }
+        | Op::SetLayerRipple { .. } => switches::apply(doc, op),
         Op::SetLayerLocked {
             comp,
             layer,

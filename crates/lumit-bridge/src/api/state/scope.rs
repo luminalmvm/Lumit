@@ -175,6 +175,7 @@ pub(crate) fn op_scope(op: &lumit_core::ops::Op) -> (Option<Uuid>, Option<Uuid>,
         | Op::SetLayerAudioGain { comp, layer, .. }
         | Op::SetLayerAutomation { comp, layer, .. }
         | Op::SetLayerSoloSafe { comp, layer, .. }
+        | Op::SetLayerRipple { comp, layer, .. }
         | Op::SetLayerDuck { comp, layer, .. }
         | Op::SetLayerAudioStreams { comp, layer, .. }
         | Op::SetLayerInterpolation { comp, layer, .. }

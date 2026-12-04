@@ -22,8 +22,9 @@ impl Edit<'_> {
         &mut self,
         spans: &[(Rational, Rational)],
         points: &[Rational],
+        ripple: bool,
     ) -> Cut {
-        self.convert_for_clipboard(spans, points, true)
+        self.convert_for_clipboard(spans, points, true, ripple)
     }
 
     pub(in crate::api::cut) fn convert_for_clipboard(
@@ -31,6 +32,7 @@ impl Edit<'_> {
         spans: &[(Rational, Rational)],
         points: &[Rational],
         spoken_only: bool,
+        ripple: bool,
     ) -> Cut {
         let doc = self.of.document()?;
         let inside = |a: Rational, b: Rational| spans.iter().any(|(s, e)| a < *e && *s < b);
@@ -40,6 +42,7 @@ impl Edit<'_> {
                 continue;
             };
             if layer.switches.locked
+                || (ripple && layer.switches.exclude_from_ripple)
                 || (spoken_only && (layer.retime.is_some() || !layer.switches.audible))
             {
                 continue;
@@ -80,6 +83,7 @@ impl Edit<'_> {
                     id,
                     audio_only: converted.audio_only,
                     locked: false,
+                    exclude_from_ripple: converted.switches.exclude_from_ripple,
                     audible: converted.switches.audible,
                     offset,
                     clips,
@@ -105,7 +109,7 @@ impl Edit<'_> {
     /// where it has no fade. `Nothing` when a lift finds no clip.
     pub(super) fn take_spans(&mut self, spans: &[(Rational, Rational)], ripple: bool) -> Cut {
         let rows: Vec<usize> = (0..self.rows.len())
-            .filter(|r| !self.rows[*r].locked)
+            .filter(|r| !self.rows[*r].locked && (!ripple || self.rows[*r].ripples()))
             .collect();
         let mut edges: Vec<Rational> = Vec::new();
         let mut gone = 0;
@@ -148,11 +152,20 @@ impl Edit<'_> {
     /// its start, and the next span starts where it ends. A locked row is left
     /// as it is, as a ripple leaves it, so its pieces neither move nor land.
     /// `Nothing` when no row holds anything there.
-    pub(in crate::api::cut) fn held_spans(&self, spans: &[(Rational, Rational)]) -> Cut<Vec<Held>> {
+    pub(in crate::api::cut) fn held_spans(
+        &self,
+        spans: &[(Rational, Rational)],
+        ripple: bool,
+    ) -> Cut<Vec<Held>> {
         let mut held: Vec<Held> = Vec::new();
         let mut at = Rational::ZERO;
         for (start, end) in spans {
-            for (r, row) in self.rows.iter().enumerate().filter(|(_, row)| !row.locked) {
+            for (r, row) in self
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| !row.locked && (!ripple || row.ripples()))
+            {
                 let lane = self.rows[..r]
                     .iter()
                     .filter(|o| o.audio_only == row.audio_only)
@@ -207,8 +220,8 @@ impl Edit<'_> {
         if still || spans.is_empty() || spans.iter().any(|(a, b)| *a < to && to < *b) {
             return Err(BridgeCutResult::Nothing.into());
         }
-        self.convert_heard(&spans, &[to])?;
-        let held = self.held_spans(&spans)?;
+        self.convert_heard(&spans, &[to], true)?;
+        let held = self.held_spans(&spans, true)?;
         let mut at = to;
         if !copy {
             self.take_spans(&spans, true)?;
@@ -349,7 +362,7 @@ impl Edit<'_> {
                                 && n.place_start == b.place_start
                                 && n.source_in.checked_sub(mate.source_out).ok() == Some(taken)
                         });
-                    if !split || row.locked {
+                    if !split || !row.ripples() {
                         continue;
                     }
                 }
@@ -376,8 +389,11 @@ impl Edit<'_> {
                 .any(|o| covers(o, place, until))
         });
         if !room {
+            for (r, _) in &pieces {
+                self.rows[*r].exclude_from_ripple = false;
+            }
             let open: Vec<usize> = (0..self.rows.len())
-                .filter(|r| !self.rows[*r].locked)
+                .filter(|r| self.rows[*r].ripples())
                 .collect();
             self.razor(&open, place, false)?;
             self.ripple(place, length)?;

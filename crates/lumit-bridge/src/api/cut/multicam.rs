@@ -571,7 +571,7 @@ impl Edit<'_> {
                 .into_iter()
                 .flat_map(|r| self.rows[r].clips.iter().filter_map(|c| c.link))
                 .collect();
-            let open = |row: &&Row| row.audio_only && !row.locked;
+            let open = |row: &&Row| row.audio_only && row.ripples();
             let paired = |row: &&Row| {
                 row.clips
                     .iter()
@@ -604,6 +604,9 @@ impl Edit<'_> {
             return Err(BridgeCutResult::Locked.into());
         }
         if insert {
+            for r in &rows {
+                self.rows[*r].exclude_from_ripple = false;
+            }
             self.razor(&rows, at, true)?;
             self.ripple(at, length)?;
         }

@@ -16,6 +16,7 @@ mod media_ref;
 mod parent_placement;
 mod seed;
 mod speed;
+mod switches;
 
 /// Linear-light RGBA (docs/10-FILE-FORMAT.md §1.1).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1943,6 +1944,8 @@ pub struct Switches {
     /// Solo safe: the layer keeps sounding while another layer is soloed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub solo_safe: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude_from_ripple: bool,
 }
 
 impl Layer {
@@ -2101,24 +2104,6 @@ pub fn any_picture_solo(comp: &Composition) -> bool {
     comp.layers.iter().any(|l| l.switches.solo && !l.audio_only)
 }
 
-impl Default for Switches {
-    fn default() -> Self {
-        Self {
-            visible: true,
-            audible: true,
-            locked: false,
-            three_d: false,
-            collapse: false,
-            fx: true,
-            solo: false,
-            motion_blur: false,
-            shy: false,
-            guide: false,
-            accepts_lights: true,
-            solo_safe: false,
-        }
-    }
-}
 
 /// Which moment of `nested` a Precomp `layer` shows at layer-local time `lt`
 /// (docs/impl/node-graph-comp.md §5.6, docs/04-RETIMING.md §11).

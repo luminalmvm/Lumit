@@ -172,6 +172,7 @@ class CutTrackPainter extends CustomPainter {
         : size.width;
     final held = drag.value;
     final locked = track.entry.info.switches.locked;
+    final rippleHeld = track.holdsRipple(held);
     final overwrite = held != null &&
         !locked &&
         !held.overlap &&
@@ -201,7 +202,7 @@ class CutTrackPainter extends CustomPainter {
         : (index == target ? origin : null);
     final mark = hover.value;
     if (track.clips.isEmpty) {
-      _plainBar(canvas, size, held, locked);
+      _plainBar(canvas, size, held, rippleHeld);
     } else {
       final (lo, hi) = track.window(from, to);
       if (held == null && mark == null && dropOn.value == null &&
@@ -218,7 +219,7 @@ class CutTrackPainter extends CustomPainter {
         for (var i = lo; i < hi; i++)
           crossing && held.clips.contains(track.clips[i].id.toString())
               ? null
-              : cutDraggedSpan(track.clips[i], held, locked: locked),
+              : cutDraggedSpan(track.clips[i], held, locked: rippleHeld),
       ];
       // Where the right clip carries straight on from the left in the same
       // source, the join is a through edit, a cut with nothing changed

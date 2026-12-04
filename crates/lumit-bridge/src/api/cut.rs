@@ -39,6 +39,7 @@ pub(crate) mod multicam;
 mod paste;
 pub(crate) mod place;
 pub(crate) mod razor;
+mod ripple;
 mod relink;
 mod solids;
 mod streams;
@@ -273,6 +274,7 @@ struct Row {
     id: Uuid,
     audio_only: bool,
     locked: bool,
+    exclude_from_ripple: bool,
     audible: bool,
     /// The layer's own zero as it was read.
     offset: Rational,
@@ -298,6 +300,7 @@ impl Row {
             id: layer.id,
             audio_only: layer.audio_only,
             locked: layer.switches.locked,
+            exclude_from_ripple: layer.switches.exclude_from_ripple,
             audible: layer.switches.audible,
             offset,
             clips,
@@ -581,6 +584,7 @@ impl<'a> Edit<'a> {
             id: layer.id,
             audio_only,
             locked: false,
+            exclude_from_ripple: false,
             audible: true,
             offset: Rational::ZERO,
             clips: Vec::new(),
@@ -632,33 +636,6 @@ impl<'a> Edit<'a> {
         Ok(())
     }
 
-    /// The ripple rule. On every unlocked Sequence layer the clips starting
-    /// at or after `at` move by `delta`, and a clip that only straddles `at`
-    /// stays. Layers of every other kind that start at or after `at` are
-    /// carried the same way, keys and all. Refused whole if a moved clip
-    /// would land on one that stayed.
-    fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
-        for row in self.rows.iter_mut().filter(|r| !r.locked) {
-            row.clips =
-                sequence::shift_from(&row.clips, at, delta).ok_or(BridgeCutResult::Overlap)?;
-        }
-        for layer in &mut self.comp.layers {
-            let sequence = matches!(layer.kind, LayerKind::Sequence { .. });
-            if sequence || layer.switches.locked || layer.in_point.0 < at {
-                continue;
-            }
-            // The layer's own zero moves with its span, so its keyframes and
-            // its source stay where they were against its bar.
-            layer.in_point = CompTime(layer.in_point.0.checked_add(delta)?);
-            layer.out_point = CompTime(layer.out_point.0.checked_add(delta)?);
-            layer.start_offset = CompTime(layer.start_offset.0.checked_add(delta)?);
-            if !self.carried.contains(&layer.id) {
-                self.carried.push(layer.id);
-            }
-        }
-        Ok(())
-    }
-
     /// Cut every clip on `rows` that `at` falls inside, and with `linked` the
     /// clips linked or grouped with those on any other unlocked row. Answers
     /// how many. The later pieces of a group make a group of their own.
@@ -674,10 +651,14 @@ impl<'a> Edit<'a> {
         let cut = self.with_linked(&under.map(|c| c.id).collect::<Vec<_>>(), linked)?;
         let mut regrouped: Vec<(Uuid, Uuid)> = Vec::new();
         let mut count = 0;
-        for row in self.rows.iter_mut().filter(|row| !row.locked) {
+        for (r, row) in self.rows.iter_mut().enumerate() {
+            if row.locked || (!linked && !rows.contains(&r)) {
+                continue;
+            }
             let mut next = Vec::with_capacity(row.clips.len() + 1);
             for c in &row.clips {
                 if inside(c) && cut.contains(&c.id) {
+                    row.exclude_from_ripple = false;
                     let (left, mut right) = c.cut(at).ok_or(BridgeCutResult::Uncuttable)?;
                     right.group = right.group.map(|g| {
                         let found = regrouped.iter().find(|(old, _)| *old == g);
@@ -975,6 +956,7 @@ impl<'a> Edit<'a> {
             row.clips.retain(|c| {
                 let goes = gone.contains(&c.id);
                 if goes {
+                    row.exclude_from_ripple = false;
                     spans.push((c.place_start, c.place_end()));
                 }
                 !goes
@@ -1073,6 +1055,8 @@ impl<'a> Edit<'a> {
                 _ => r,
             };
             let heard = self.rows[r].audible;
+            self.rows[r].exclude_from_ripple = false;
+            self.rows[landing].exclude_from_ripple = false;
             if self.rows[landing].locked {
                 return Err(BridgeCutResult::Locked.into());
             }
@@ -1136,6 +1120,7 @@ impl<'a> Edit<'a> {
         let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
+            self.rows[r].exclude_from_ripple = false;
             let row = &self.rows[r];
             let old = &row.clips[c];
             let next = retrimmed(old, by_start, by_end, ripple).ok_or(BridgeCutResult::Limit)?;
@@ -1184,6 +1169,7 @@ impl<'a> Edit<'a> {
         let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
+            self.rows[r].exclude_from_ripple = false;
             let row = &self.rows[r];
             let old = &row.clips[c];
             let (start, end) = (
@@ -1303,6 +1289,7 @@ impl<'a> Edit<'a> {
         let starts = row.clips.iter().map(|c| c.place_start);
         let end = starts.filter(|s| *s > at).min();
         let end = end.ok_or(BridgeCutResult::Nothing)?;
+        self.rows[r].exclude_from_ripple = false;
         self.ripple(end, start.checked_sub(end)?)?;
         self.commit()
     }
@@ -1319,7 +1306,7 @@ impl<'a> Edit<'a> {
             return Err(BridgeCutResult::Nothing.into());
         }
         let rows: Vec<usize> = if layers.is_empty() {
-            let open = |r: &usize| !self.rows[*r].locked;
+            let open = |r: &usize| !self.rows[*r].locked && (!ripple || self.rows[*r].ripples());
             (0..self.rows.len()).filter(open).collect()
         } else {
             layers.iter().filter_map(|l| self.row_of(l.id())).collect()
@@ -1344,6 +1331,9 @@ impl<'a> Edit<'a> {
         ripple: bool,
     ) -> Cut<usize> {
         // Cut at both ends, and what still shares the span lies inside it.
+        for r in rows {
+            self.rows[*r].exclude_from_ripple = false;
+        }
         self.razor(rows, start, false)?;
         self.razor(rows, end, false)?;
         let mut gone = 0;
@@ -1850,10 +1840,10 @@ impl CompositionReference {
                 return Err(BridgeCutResult::Nothing.into());
             }
             let length = end.checked_sub(start)?;
-            edit.convert_for_clipboard(&[(start, end)], &[], false)?;
-            let held = edit.held_spans(&[(start, end)])?;
+            edit.convert_for_clipboard(&[(start, end)], &[], false, true)?;
+            let held = edit.held_spans(&[(start, end)], true)?;
             let rows = (0..edit.rows.len())
-                .filter(|&r| !edit.rows[r].locked)
+                .filter(|&r| edit.rows[r].ripples())
                 .collect::<Vec<_>>();
             edit.take_span(start, end, &rows, true)?;
             edit.commit()?;
@@ -1881,7 +1871,7 @@ impl CompositionReference {
                 (held.clone(), *length)
             };
             let at = edit.time(at_frame.max(0))?;
-            edit.convert_for_clipboard(&[], &[at], false)?;
+            edit.convert_for_clipboard(&[], &[at], false, true)?;
             edit.insert_clipboard(held, at, target, length, &mut end_frame)
         })?;
         Ok(BridgeCutPaste { result, end_frame })

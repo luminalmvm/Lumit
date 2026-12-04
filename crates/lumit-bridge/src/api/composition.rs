@@ -23,7 +23,7 @@ pub(crate) mod duplicate;
 mod graph_preview;
 mod groups;
 pub(crate) mod text;
-mod switches;
+pub(crate) mod switches;
 
 /// One timeline marker (docs/03 §11): a cue on the comp's timebase, and — when
 /// it spans — how long it runs for.

@@ -1987,6 +1987,7 @@ fn the_switches_are_independent_and_each_is_one_undo_step() {
         S::Collapse,
         S::Shy,
         S::AcceptsLights,
+        S::ExcludeFromRipple,
         S::Guide,
         // The switch whose write is a batch on a layer born an adjustment —
         // still one undo step, like the ten beside it.
@@ -2005,6 +2006,7 @@ fn the_switches_are_independent_and_each_is_one_undo_step() {
             S::Shy => start.shy,
             S::AcceptsLights => start.accepts_lights,
             S::Guide => start.guide,
+            S::ExcludeFromRipple => start.exclude_from_ripple,
             S::Adjustment => start.adjustment,
         };
         layer.set_switch(switch, !now).expect("toggled");

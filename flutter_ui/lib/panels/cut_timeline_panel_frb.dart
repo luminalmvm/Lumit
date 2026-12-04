@@ -1812,6 +1812,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         continue;
       }
       final (lo, hi) = track.window(from, to);
+      final rippleHeld = track.holdsRipple(_drag.value);
       for (var k = lo; k < hi; k++) {
         final clip = track.clips[k];
         if (!track.sound && clip.sourceIsSolid) continue;
@@ -1819,7 +1820,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         final sound = track.sound || _soundOnPicture.contains(id);
         final drag = _drag.value;
         final span = cutDraggedSpan(clip, drag,
-            locked: track.entry.info.switches.locked);
+            locked: rippleHeld);
         final (left, width) =
             cutPreviewBox(axis, clip, span, drag, sound: sound);
         if (width <= 2) continue;
@@ -3405,6 +3406,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           _row(close, 'ctl-head-visible', l10n.switchVisible,
               () => flip(BridgeLayerSwitch.visible, !s.visible),
               ticked: s.visible),
+        if (own && !track.bus)
+          _row(close, 'ctl-head-ripple', l10n.cutIncludeInRipple,
+              () => flip(BridgeLayerSwitch.excludeFromRipple, !s.excludeFromRipple),
+              ticked: !s.excludeFromRipple),
         _row(close, 'ctl-head-lock', l10n.switchLock,
             () => flip(BridgeLayerSwitch.locked, !s.locked),
             action: 'layer.lock.toggle', ticked: s.locked),

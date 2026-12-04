@@ -213,6 +213,9 @@ List<Widget> audioLayerRows({
   final lock = switchRow('lock', l10n.switchLock, switches.locked,
       () => flip(BridgeLayerSwitch.locked, !switches.locked),
       action: 'layer.lock.toggle');
+  final ripple = switchRow('ripple', l10n.cutIncludeInRipple,
+      !switches.excludeFromRipple,
+      () => flip(BridgeLayerSwitch.excludeFromRipple, !switches.excludeFromRipple));
   final detach = MenuRow(
     key: const ValueKey<String>('audio-menu-detach'),
     onPressed: () async {
@@ -233,7 +236,7 @@ List<Widget> audioLayerRows({
         action: 'edit.delete.selection', ticked: false, enabled: !locked),
   );
   if (pictureRow) {
-    return [rename, detach, lock, const MenuDivider(), delete];
+    return [rename, detach, ripple, lock, const MenuDivider(), delete];
   }
   return [
     rename,
@@ -247,6 +250,7 @@ List<Widget> audioLayerRows({
     }),
     switchRow('bypass', l10n.cutBypassEffects, !switches.fx,
         () => flip(BridgeLayerSwitch.fx, !switches.fx)),
+    if (!isBus) ripple,
     lock,
     const MenuDivider(),
     MenuRow(

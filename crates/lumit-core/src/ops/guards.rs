@@ -66,6 +66,7 @@ pub(super) fn comp_guards(op: &Op) -> Option<Uuid> {
         | Op::SetLayerAudioGain { comp, .. }
         | Op::SetLayerAutomation { comp, .. }
         | Op::SetLayerSoloSafe { comp, .. }
+        | Op::SetLayerRipple { comp, .. }
         | Op::SetLayerDuck { comp, .. }
         | Op::SetRetimeProperty { comp, .. }
         | Op::SetLayerInterpolation { comp, .. }
