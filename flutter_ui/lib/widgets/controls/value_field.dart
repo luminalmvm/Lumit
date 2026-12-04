@@ -298,6 +298,7 @@ class DragValueField extends StatefulWidget {
 class _DragValueFieldState extends State<DragValueField>
     implements TextSelectionGestureDetectorBuilderDelegate {
   bool _editing = false;
+  bool _typed = false;
 
   /// Whether the field has still to take the focus it opens with. Once only:
   /// the resting face is mounted again each time the editor shuts, and taking
@@ -402,8 +403,8 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   /// `Escape` in the open editor: shut it and keep the value the field had.
-  /// Every other way out commits — Enter, Tab, clicking away — so
-  /// without this a half-typed number had no way back.
+  /// Every other way out commits what was typed — Enter, Tab, clicking away —
+  /// so without this a half-typed number had no way back.
   ///
   /// Clearing `_editing` first matters: the focus listener below commits on
   /// focus loss, and closing the editor is what loses it.
@@ -455,21 +456,30 @@ class _DragValueFieldState extends State<DragValueField>
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(DragValueField old) {
+    super.didUpdateWidget(old);
+    if (_editing && !_typed && widget.value != old.value) _seed();
+  }
+
   /// Open the text editor with the whole value selected — a value box is
   /// retyped far more often than it is amended, and a selected value means
   /// the first keystroke replaces it.
   void _beginEdit() {
     setState(() {
       _editing = true;
+      _typed = false;
       _autofocus = false;
-      final text = widget.decimals == 0
-          ? widget.value.round().toString()
-          : widget.value.toDouble().toStringAsFixed(widget.decimals);
-      _controller.text = text;
-      _controller.selection =
-          TextSelection(baseOffset: 0, extentOffset: text.length);
+      _seed();
     });
     _focus.requestFocus();
+  }
+
+  void _seed() {
+    final text = _plain(widget.value);
+    _controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length));
   }
 
   /// The face both states are set in: the resting reading and the open
@@ -511,6 +521,10 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   void _commitText({bool submitted = false}) {
+    if (!submitted && !_typed) {
+      setState(() => _editing = false);
+      return;
+    }
     final raw = _controller.text.replaceAll(widget.suffix ?? '', '').trim();
     final parsed = parseNumberField(raw);
     if (parsed != null) {
@@ -704,6 +718,7 @@ class _DragValueFieldState extends State<DragValueField>
                       backgroundCursorColor: t.surface2,
                       selectionColor: t.accent.withValues(alpha: 0.5),
                       selectionControls: desktopTextSelectionHandleControls,
+                      onChanged: (_) => _typed = true,
                       onSubmitted: (_) => _commitText(submitted: true),
                     ),
                   ),
