@@ -145,6 +145,7 @@ pub struct BridgeStrokeGradient {
     pub highlight: BridgeScalar,
     pub highlight_angle: BridgeScalar,
     pub stops: Vec<BridgeGradientStop>,
+    pub mixing: u32,
 }
 
 /// **A parametric shape**: `kind` 0 is a rectangle, 1 an ellipse, 2 a polygon

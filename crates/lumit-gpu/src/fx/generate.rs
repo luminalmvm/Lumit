@@ -65,6 +65,7 @@ pub struct GradientOp {
     pub mid_alpha: [f32; 3],
     /// Mix the colours as display values (cpu::gradient::GradientParams::display).
     pub display: bool,
+    pub blend: u32,
 }
 
 #[repr(C)]
@@ -86,7 +87,7 @@ struct GradientParams {
     mid: [[f32; 4]; 3],
     /// x = where an angle ramp begins, radians; yzw = the focal point.
     shape_k: [f32; 4],
-    /// xyz = each colour in between's alpha; w = 1 to mix as display values.
+    /// xyz = each colour in between's alpha; w = 1 display, 2 OKLab, 3 OKLCh.
     mid_alpha: [f32; 4],
 }
 
@@ -113,6 +114,7 @@ impl From<&lumit_core::fx::cpu::gradient::GradientParams> for GradientOp {
             mid: p.mid,
             mid_alpha: p.mid_alpha,
             display: p.display,
+            blend: p.blend,
         }
     }
 }
@@ -276,7 +278,11 @@ impl FxEngine {
                     op.mid_alpha[0],
                     op.mid_alpha[1],
                     op.mid_alpha[2],
-                    f32::from(u8::from(op.display)),
+                    match op.blend {
+                        0 => 2.0,
+                        1 => 3.0,
+                        _ => f32::from(u8::from(op.display)),
+                    },
                 ],
             }),
         );

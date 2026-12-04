@@ -35,6 +35,7 @@ impl BridgeShapeItem {
                 highlight: BridgeScalar::read_at(&g.highlight, offset),
                 highlight_angle: BridgeScalar::read_at(&g.highlight_angle, offset),
                 stops: read_stops(&g.stops, offset),
+                mixing: g.mixing,
             }),
             opacity: BridgeScalar::read_at(&item.opacity, offset),
             dashes: item
@@ -57,6 +58,7 @@ impl BridgeShapeItem {
             gradient_highlight: BridgeScalar::read_at(&item.gradient_highlight, offset),
             gradient_highlight_angle: BridgeScalar::read_at(&item.gradient_highlight_angle, offset),
             gradient_stops: read_stops(&item.gradient_stops, offset),
+            gradient_mixing: item.gradient_mixing,
             combine: item.combine,
             path_keys: item
                 .path_keys
@@ -175,6 +177,7 @@ impl BridgeShapeItem {
                 360_000.0,
             )?,
             gradient_stops: write_stops(&self.gradient_stops, offset)?,
+            gradient_mixing: self.gradient_mixing.min(lumit_core::oklab::CHOSEN_RGB),
             stroke_gradient: match &self.stroke_gradient {
                 Some(g) => Some(g.write(offset)?),
                 None => None,
@@ -234,6 +237,18 @@ impl BridgeShapeItem {
         };
         if let (Some(g), Some(was)) = (&mut written.stroke_gradient, &previous.stroke_gradient) {
             g.extra = was.extra.clone();
+        }
+        if previous.gradient == 0 && written.gradient != 0 {
+            written.gradient_mixing = lumit_core::oklab::PROJECT;
+        }
+        let was_flat = previous
+            .stroke_gradient
+            .as_ref()
+            .is_none_or(|g| g.kind == 0);
+        if let (true, Some(g)) = (was_flat, &mut written.stroke_gradient) {
+            if g.kind != 0 {
+                g.mixing = lumit_core::oklab::PROJECT;
+            }
         }
         // A parametric shape keeps its numbers until one of its points is
         // dragged, which makes it a drawn path holding the dragged points.
@@ -331,6 +346,7 @@ impl BridgeStrokeGradient {
                 360_000.0,
             )?,
             stops: write_stops(&self.stops, offset)?,
+            mixing: self.mixing.min(lumit_core::oklab::CHOSEN_RGB),
             extra: serde_json::Map::new(),
         })
     }
@@ -421,6 +437,7 @@ mod tests {
         item.gradient_highlight = keyed(0.0, 60.0);
         item.gradient_highlight_angle = Property::fixed(-135.0);
         item.gradient_stops = stops.clone();
+        item.gradient_mixing = lumit_core::oklab::PROJECT;
         item.stroke = Some(colour::still(LinearColour([0.0, 1.0, 1.0, 1.0])));
         item.stroke_width = Property::fixed(12.0);
         let mut extra = serde_json::Map::new();
@@ -437,6 +454,7 @@ mod tests {
             highlight: Property::fixed(30.0),
             highlight_angle: Property::zero(),
             stops,
+            mixing: lumit_core::oklab::CHOSEN_RGB,
             extra,
         });
         let zero = Rational::new(0, 1).expect("zero");

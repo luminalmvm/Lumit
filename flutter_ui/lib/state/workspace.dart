@@ -623,6 +623,8 @@ class WindowPlacement {
   int get hashCode => Object.hash(offset, size);
 }
 
+bool showColourMixingRows = false;
+
 class Workspace extends ChangeNotifier {
   DockSplit dock = defaultLayout();
 
@@ -1040,6 +1042,8 @@ class Workspace extends ChangeNotifier {
   /// With it off the *channel* views take the standard R, G and B, and only
   /// Master takes the theme colour; with it on the whole graph is themed.
   bool themedEffectGraphs = false;
+
+  bool get showColourMixing => showColourMixingRows;
 
   /// The side of a Curves plot, in logical pixels — the graph-size option After
   /// Effects offers as small, medium and large (item 6.32). A preference rather
@@ -1930,6 +1934,11 @@ class Workspace extends ChangeNotifier {
     settingsChanged();
   }
 
+  void setShowColourMixing(bool on) {
+    showColourMixingRows = on;
+    settingsChanged();
+  }
+
   void setThemedEffectGraphs(bool on) {
     themedEffectGraphs = on;
     settingsChanged();
@@ -2529,6 +2538,7 @@ class Workspace extends ChangeNotifier {
             expressionLanguageId(defaultExpressionLanguage),
         'recent_colours': [...recentColours],
         'themed_effect_graphs': themedEffectGraphs,
+        'show_colour_mixing': showColourMixing,
         'curve_plot_size': curvePlotSize,
         'preset_save_effects': presetSaveEffects,
         'preset_save_keys': presetSaveKeys,
@@ -2809,6 +2819,7 @@ class Workspace extends ChangeNotifier {
               [r.toDouble(), g.toDouble(), b.toDouble()],
       ]);
     themedEffectGraphs = j['themed_effect_graphs'] == true;
+    showColourMixingRows = j['show_colour_mixing'] == true;
     // Absent means a file written before the size could be chosen: medium.
     curvePlotSize = (j['curve_plot_size'] as num?)?.toDouble() ?? 150;
     presetSaveEffects = j['preset_save_effects'] as bool? ?? true;

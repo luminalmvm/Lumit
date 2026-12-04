@@ -238,6 +238,7 @@ pub struct BridgeShapeItem {
     /// The colours the ramp passes through between its two ends, in the order
     /// they were made. Empty is the plain two-colour ramp.
     pub gradient_stops: Vec<crate::api::shape::BridgeGradientStop>,
+    pub gradient_mixing: u32,
     /// **A boolean combine**: how this item joins the item **before**
     /// it in the list — 0 draws it on its own, 1 unions, 2 subtracts this one
     /// from that one, 3 keeps only what both cover, 4 keeps only what one of

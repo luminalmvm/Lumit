@@ -91,6 +91,11 @@ pub const LABEL_ENABLED_WHEN: &[EnabledWhen] = &[
         on: "flash_colour",
         cond: EnabledCond::ChoiceIs(4),
     },
+    EnabledWhen {
+        param: "colour_mixing",
+        on: "flash_colour",
+        cond: EnabledCond::ChoiceIs(4),
+    },
 ];
 
 pub const FLASH_COLOUR: &[&str] = &[
@@ -349,6 +354,9 @@ pub struct LabelPoints {
     #[colour(label = "Gradient 4", default = [0.006, 0.11, 0.22, 1.0], max = 4.0)]
     pub gradient_4: [f32; 4],
 
+    #[choice(label = "Colour mixing", options = ["Project", "OKLab", "OKLCh", "RGB"], default = 0)]
+    pub colour_mixing: u32,
+
     /// How big a label is drawn, per cent of the Text layer's size. Wire a
     /// driver into it and each label takes its own size.
     #[slider(
@@ -556,7 +564,14 @@ impl LabelPoints {
         let k = (along.floor() as usize).min(n - 2);
         #[allow(clippy::cast_precision_loss)]
         let t = along - k as f32;
-        std::array::from_fn(|c| stops[k][c] + (stops[k + 1][c] - stops[k][c]) * t)
+        let (a, b) = (stops[k], stops[k + 1]);
+        let [r, g, bl] = crate::oklab::mix(
+            [a[0], a[1], a[2]],
+            [b[0], b[1], b[2]],
+            t,
+            crate::oklab::chosen(self.colour_mixing, crate::oklab::OKLAB),
+        );
+        [r, g, bl, a[3] + (b[3] - a[3]) * t]
     }
 
     /// The template: the Text row, or `layer_text` while that row is empty.
@@ -865,6 +880,7 @@ mod tests {
         g.gradient_1 = [1.0, 0.0, 0.0, 1.0];
         g.gradient_2 = [0.0, 1.0, 0.0, 1.0];
         g.gradient_3 = [0.0, 0.0, 1.0, 1.0];
+        g.colour_mixing = crate::oklab::CHOSEN_RGB;
         assert_eq!(g.gradient_at(0.0), g.gradient_1);
         assert_eq!(g.gradient_at(0.5), g.gradient_2);
         assert_eq!(g.gradient_at(1.0), g.gradient_3);

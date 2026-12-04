@@ -1382,7 +1382,8 @@ class ShapePaintRow extends StatelessWidget {
   /// Whether the row is the outline's ramp rather than the fill's.
   bool get _outline =>
       which == ShapePaint.strokeGradient ||
-      which == ShapePaint.strokeGradientStops;
+      which == ShapePaint.strokeGradientStops ||
+      which == ShapePaint.strokeGradientMixing;
 
   /// [i] as the ramp's code reads it: on the outline's rows, with the
   /// outline's paint where the fill's is.
@@ -1655,6 +1656,24 @@ class ShapePaintRow extends StatelessWidget {
               ShapePaint.gradientStops ||
               ShapePaint.strokeGradientStops =>
                 _rampChip(context, key),
+              ShapePaint.gradientMixing ||
+              ShapePaint.strokeGradientMixing =>
+                SizedBox(
+                  width: 96,
+                  child: BareDropdown<int>(
+                    key: ValueKey<String>(key),
+                    value: _view(item).gradientMixing.clamp(0, 3),
+                    options: const [0, 1, 2, 3],
+                    label: (k) => switch (k) {
+                      1 => l10n.fxOklab,
+                      2 => l10n.fxOklch,
+                      3 => l10n.fxRgb,
+                      _ => l10n.fxProject,
+                    },
+                    onChanged: (k) => _write((i) =>
+                        _onRamp(i, (v) => shapeItemWith(v, gradientMixing: k))),
+                  ),
+                ),
               ShapePaint.deformMode => SizedBox(
                   width: 96,
                   child: BareDropdown<int>(
