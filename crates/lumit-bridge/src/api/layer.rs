@@ -20,6 +20,7 @@ use crate::api::{
 use map_ends::{map_end_value, map_start_value};
 
 pub mod clip_peaks;
+mod duplicate;
 mod map_ends;
 mod puppet;
 
@@ -5613,39 +5614,6 @@ impl LayerReference {
         let (comp, layer) = (self.comp_id, self.layer_id);
         self.item()?;
         self.commit(lumit_core::ops::Op::RemoveLayer { comp, layer })
-    }
-
-    /// Copy this layer, inserting the copy directly above the original.
-    ///
-    /// The copy is a fresh layer with fresh effect ids, not a second reference
-    /// to the same one: two layers sharing an id would make every op that names
-    /// a layer ambiguous.
-    #[frb(sync)]
-    pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
-        let mut copy = self.item()?;
-        let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
-        copy.id = Uuid::now_v7();
-        copy.name = format!("{} copy", copy.name);
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut copy.grade_versions);
-        // It isn't pointed *at* as its original was, but keeps what that points at.
-        let new_id = copy.id;
-        lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
-
-        self.commit(lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(copy),
-        })?;
-        Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
 
     /// **Detach audio**: put this layer's sound on a row of its own.
