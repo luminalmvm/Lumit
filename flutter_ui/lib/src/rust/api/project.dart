@@ -526,6 +526,11 @@ class ProjectReference {
         that: this,
       );
 
+  int colourMixing() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceColourMixing(
+        that: this,
+      );
+
   /// What the project's colour config is, and every name it puts in a picker.
   ///
   /// **Not for a rebuild path.** It reads the config file to see whether it
@@ -1084,6 +1089,9 @@ class ProjectReference {
   /// is undoable, journalled and saved in the `.lum`.
   void setColourDepth({required int bits}) => BridgeLib.instance.api
       .crateApiProjectProjectReferenceSetColourDepth(that: this, bits: bits);
+
+  void setColourMixing({required int mode}) => BridgeLib.instance.api
+      .crateApiProjectProjectReferenceSetColourMixing(that: this, mode: mode);
 
   /// Choose the project's working space: Lumit's own linear Rec.709, or the
   /// loaded config's `scene_linear` role (docs/impl/ocio.md §2.1). An

@@ -225,6 +225,7 @@ pub fn stress_document(p: &StressParams) -> Document {
         auto_folders: AutoFolders::default(),
         anti_aliasing: Default::default(),
         colour_depth: Default::default(),
+        colour_mixing: lumit_core::oklab::RGB,
         graph_room: Default::default(),
         colour: Default::default(),
         // And it keeps no colours: an empty shelf writes no line, so

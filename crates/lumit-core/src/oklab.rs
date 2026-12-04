@@ -4,7 +4,24 @@ pub const OKLAB: u32 = 0;
 pub const OKLCH: u32 = 1;
 pub const RGB: u32 = 2;
 
-pub const BLENDS: [&str; 3] = ["OKLab", "OKLCh", "RGB"];
+pub const PROJECT: u32 = 0;
+pub const CHOSEN_RGB: u32 = 3;
+
+#[must_use]
+pub fn chosen(choice: u32, project: u32) -> u32 {
+    choice.checked_sub(1).unwrap_or(project).min(RGB)
+}
+
+#[must_use]
+pub fn rgb() -> u32 {
+    RGB
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+#[must_use]
+pub fn is_rgb(mode: &u32) -> bool {
+    *mode == RGB
+}
 
 #[must_use]
 pub fn from_linear([r, g, b]: [f32; 3]) -> [f32; 3] {
@@ -34,8 +51,11 @@ pub fn to_linear([l, a, b]: [f32; 3]) -> [f32; 3] {
 pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
     let lerp = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k);
     match blend {
+        RGB.. => lerp(from, to),
+        _ if k <= 0.0 => from,
+        _ if k >= 1.0 => to,
         OKLAB => to_linear(lerp(from_linear(from), from_linear(to))),
-        OKLCH => {
+        _ => {
             let polar = |c: [f32; 3]| [c[0], c[1].hypot(c[2]), c[2].atan2(c[1])];
             let (mut a, mut b) = (polar(from_linear(from)), polar(from_linear(to)));
             if a[1] < 1e-4 {
@@ -52,25 +72,62 @@ pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
             ];
             to_linear([l, c * h.cos(), c * h.sin()])
         }
-        _ => lerp(from, to),
+    }
+}
+
+pub(crate) fn keep_rgb(e: &mut crate::model::EffectInstance) {
+    let mixes = matches!(
+        e.effect.match_name.as_str(),
+        "gradient" | "style_gradient_overlay" | "particulate" | "label_points" | "vary_points"
+    );
+    if mixes && !e.params.iter().any(|p| p.id == "colour_mixing") {
+        e.params.push(crate::model::EffectParam::new(
+            "colour_mixing",
+            crate::model::EffectValue::Choice(CHOSEN_RGB),
+        ));
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::model::{Document, EffectValue};
 
     #[test]
-    fn red_lands_where_the_reference_puts_it_and_each_blend_keeps_its_ends() {
+    fn work_saved_before_keeps_rgb_and_new_work_follows_the_project() {
+        let fresh = crate::fx::builtins::instantiate("gradient").expect("gradient");
+        assert_eq!(
+            fresh.param("colour_mixing"),
+            Some(&EffectValue::Choice(PROJECT))
+        );
+        let mut saved = fresh;
+        saved.params.retain(|p| p.id != "colour_mixing");
+        crate::fx::builtins::backfill_builtin_params(std::slice::from_mut(&mut saved));
+        assert_eq!(
+            saved.param("colour_mixing"),
+            Some(&EffectValue::Choice(CHOSEN_RGB))
+        );
+        let mut old = serde_json::to_value(Document::new()).unwrap();
+        old.as_object_mut().unwrap().remove("colour_mixing");
+        assert_eq!(
+            serde_json::from_value::<Document>(old)
+                .unwrap()
+                .colour_mixing,
+            RGB
+        );
+        assert_eq!(Document::new().colour_mixing, OKLAB);
+    }
+
+    #[test]
+    fn red_lands_where_the_reference_puts_it_and_comes_back() {
         let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
         assert!(near(
             from_linear([1.0, 0.0, 0.0]),
             [0.627_98, 0.224_86, 0.125_85]
         ));
-        let (red, blue) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
-        for blend in [OKLAB, OKLCH, RGB] {
-            assert!(near(mix(red, blue, 0.0, blend), red));
-            assert!(near(mix(red, blue, 1.0, blend), blue));
+        for c in [[1.0, 0.0, 0.0], [0.2, 0.7, 0.05], [3.0, 1.5, 0.5]] {
+            assert!(near(to_linear(from_linear(c)), c));
         }
     }
 }

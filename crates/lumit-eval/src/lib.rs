@@ -346,6 +346,10 @@ fn feed_comp(
             .samples_for(comp.width, comp.height)
             .to_le_bytes(),
     );
+    if doc.colour_mixing != lumit_core::oklab::OKLAB {
+        h.update(b"mixing");
+        h.update(&doc.colour_mixing.to_le_bytes());
+    }
     // How far a graph box keeps its picture. Only when moved off the
     // default, so every frame name from before it existed still holds.
     if !doc.graph_room.is_default() {

@@ -322,6 +322,26 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
                   : null,
             ),
           ),
+          settingsRow(
+            t,
+            l10n.fxColourMixing,
+            '',
+            SizedBox(
+              width: 130,
+              child: BareDropdown<int>(
+                key: const ValueKey('project-colour-mixing'),
+                value: widget.project.colourMixing().clamp(0, 2),
+                options: const [0, 1, 2],
+                label: (i) => switch (i) {
+                  1 => l10n.fxOklch,
+                  2 => l10n.fxRgb,
+                  _ => l10n.fxOklab,
+                },
+                onChanged: (i) => setState(
+                    () => widget.project.setColourMixing(mode: i)),
+              ),
+            ),
+          ),
         ]),
       ];
 
