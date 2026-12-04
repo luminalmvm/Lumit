@@ -6,6 +6,7 @@
 // answer rather than two that have to agree. A track stands two lane rows tall
 // until its bottom edge is dragged, and grows by the rows its twirl opens.
 
+import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -381,16 +382,16 @@ class AudioTrackOutlineRow extends StatelessWidget {
               Expanded(
                 child: dimmedIf(
                   track.dimmed,
-                  // A press anywhere on the head picks the track, so the
-                  // Effect controls panel follows it. Inside the dimming,
-                  // which is what keeps a faded picture row out of the
-                  // selection, and on the way down rather than on the tap, so
-                  // a pick lands before any gesture the row's own controls
-                  // start.
                   Listener(
                     behavior: HitTestBehavior.opaque,
-                    onPointerDown: (e) => onSelect(e.buttons),
-                    child: _head(t, info, switches),
+                    onPointerDown: (e) {
+                      if (e.buttons == kSecondaryButton) onSelect(e.buttons);
+                    },
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onSelect(kPrimaryButton),
+                      child: _head(t, info, switches),
+                    ),
                   ),
                 ),
               ),

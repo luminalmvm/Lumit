@@ -254,6 +254,17 @@ void main() {
     await tester.pump();
     expect(p.ui.selectedLayer.value?.internallayerId.toString(), p.music,
         reason: 'the faded row took the press it should have ignored');
+
+    final music = p.comp.getLayers().firstWhere(
+        (layer) => layer.internallayerId.toString() == p.music);
+    music.convertToSequenced();
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 3);
+    final clip = music.getClips().single;
+    p.ui.selectTimelineClip(music, clip.id);
+    await tester.tap(find.byKey(ValueKey<String>('atl-audible-${p.music}')));
+    await tester.pump();
+    expect(p.ui.cutClip.value?.clip, clip.id);
   });
 
   /// A **short** comp with two converted tracks, one above the other.
