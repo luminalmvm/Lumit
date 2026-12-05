@@ -1435,8 +1435,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _centreDrag = null;
       _frozen = null;
     });
-    if (!commit || drag == null || drag.rawDx == 0) return;
     _preview.cancel();
+    if (!commit || drag == null || drag.rawDx == 0) return;
     final keys = drag.channel.keys;
     _handleLenPx
       ..remove(_handleLenKey(drag.channel, keys[drag.index], true))
@@ -1453,10 +1453,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _keyDrag = null;
       _frozen = null;
     });
-    if (!commit || drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return;
     // The commit is the last word on this gesture: a preview tick still held
     // would put the provisional picture back on top of it.
     _preview.cancel();
+    if (!commit || drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return;
     final (edits, newSelection) = _keyDragEdits(drag, range, height);
     if (edits.isEmpty) return;
     commitChannelEdits(edits);
@@ -1776,10 +1776,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _boxDrag = null;
       _frozen = null;
     });
-    if (!commit || box == null || box.travel == 0) return;
     // The commit is the last word on this gesture: a preview tick still held
     // would put the provisional picture back on top of it.
     _preview.cancel();
+    if (!commit || box == null || box.travel == 0) return;
     final (edits, newSelection) = _editsFor(_boxMove(box, range, height));
     if (edits.isEmpty) return;
     commitChannelEdits(edits);
