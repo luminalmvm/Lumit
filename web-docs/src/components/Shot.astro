@@ -55,13 +55,14 @@ const hit = shots[`/src/assets/shots/${file}`];
     display: block;
     width: 100%;
     height: auto;
-    border-radius: var(--lm-radius-card);
-    border: 1px solid var(--sl-color-hairline);
+    border-radius: var(--lm-radius-well);
+    box-shadow: var(--lm-ring);
   }
   .shot figcaption {
-    margin-top: 0.5rem;
-    font-size: 0.875rem;
-    color: var(--sl-color-gray-3);
+    margin-top: 0.625rem;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--lm-fg-3);
   }
   .shot__box {
     display: flex;
@@ -71,18 +72,17 @@ const hit = shots[`/src/assets/shots/${file}`];
     gap: 0.5rem;
     min-height: 9rem;
     padding: 1.5rem;
-    border: 1px dashed var(--sl-color-gray-4);
-    border-radius: var(--lm-radius-card);
-    background: var(--sl-color-bg-inline-code);
+    border: 1px dashed var(--lm-line-2);
+    border-radius: var(--lm-radius-well);
+    background: rgb(255 255 255 / 0.03);
   }
   .shot__label {
-    font-size: 0.75rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--sl-color-gray-4);
+    font-size: 14px;
+    color: var(--lm-fg-3);
   }
   .shot__file {
-    font-size: 0.8125rem;
-    color: var(--sl-color-gray-3);
+    font-family: var(--sl-font-mono);
+    font-size: 13px;
+    color: var(--lm-fg-3);
   }
 </style>

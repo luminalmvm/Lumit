@@ -1,0 +1,265 @@
+---
+import { Image } from "astro:assets";
+import type { StarlightRouteData } from "@astrojs/starlight/route-data";
+import workspace from "../../assets/shots/workspace.png";
+
+type Link = Extract<StarlightRouteData["sidebar"][number], { type: "link" }>;
+
+interface Props {
+  panels: Link[];
+}
+
+const { panels } = Astro.props;
+const labels: Record<string, string> = {
+  azure: "#4aa3e0",
+  amber: "#e0a33c",
+  violet: "#a06ce0",
+  mint: "#46c98e",
+  teal: "#3cc9c0",
+  coral: "#e0704a",
+};
+const colour = (c: string) => `--c:var(--label-${c}, ${labels[c]})`;
+const W = workspace.width;
+const H = workspace.height;
+
+type Region = {
+  id: string;
+  href: string;
+  name?: string;
+  box: [number, number, number, number];
+  c: string;
+  tag: "after" | "before" | "at";
+  at?: [number, number];
+  end?: boolean;
+};
+
+const map: Region[] = [
+  { id: "toolbar", href: "/panels/toolbar/", box: [2, 30, 636, 60], c: "azure", tag: "after" },
+  { id: "workspaces", href: "/use/workspaces/", name: "Workspaces", box: [1300, 31, 1704, 58], c: "amber", tag: "before" },
+  { id: "project", href: "/panels/project/", box: [0, 62, 375, 656], c: "mint", tag: "at", at: [14, 578] },
+  { id: "viewer", href: "/panels/viewer/", box: [380, 62, 1357, 656], c: "violet", tag: "at", at: [398, 98] },
+  { id: "effects", href: "/panels/effects-presets/", box: [1366, 62, 1704, 582], c: "coral", tag: "at", at: [1700, 393], end: true },
+  { id: "timeline", href: "/panels/timeline/", box: [0, 660, 1704, 941], c: "teal", tag: "at", at: [14, 866] },
+];
+
+const regions = map.map((region) => {
+  const [x0, y0, x1, y1] = region.box;
+  const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(3)}%`;
+  const [ax, ay] = region.at ?? [x0, y0];
+  const across = region.end ? `right:${pct(x1 - ax, x1 - x0)}` : `left:${pct(ax - x0, x1 - x0)}`;
+  return {
+    ...region,
+    name: region.name ?? panels.find((p) => p.href === region.href)?.label ?? region.id,
+    style: `left:${pct(x0, W)};top:${pct(y0, H)};width:${pct(x1 - x0, W)};height:${pct(y1 - y0, H)};${colour(region.c)}`,
+    chip: region.at ? `${across};top:${pct(ay - y0, y1 - y0)}` : undefined,
+  };
+});
+const regionFor = new Map(regions.map((r) => [r.href, r]));
+---
+
+<div class="screen">
+  <figure class="shot">
+    <Image
+      src={workspace}
+      alt="The Edit workspace: toolbar, Project, Viewer, Effects & presets and Timeline."
+      widths={[640, 960, 1280, W]}
+      sizes="(min-width: 72rem) calc(100vw - 30rem), calc(100vw - 2.5rem)"
+    />
+    {
+      regions.map((region) => (
+        <a class="region" href={region.href} aria-label={region.name} data-region={region.id} style={region.style}>
+          <span class:list={["chip", `chip-${region.tag}`]} style={region.chip} aria-hidden="true">
+            <i class="mark" />
+            {region.name}
+          </span>
+        </a>
+      ))
+    }
+  </figure>
+  <ul class="panels">
+    {
+      panels.map((panel) => {
+        const region = regionFor.get(panel.href);
+        return (
+          <li>
+            <a
+              href={panel.href}
+              data-lights={region?.id}
+              style={region ? colour(region.c) : undefined}
+            >
+              {panel.label}
+            </a>
+          </li>
+        );
+      })
+    }
+  </ul>
+</div>
+
+<style>
+  .screen {
+    display: grid;
+    gap: 2rem 3rem;
+    align-items: start;
+  }
+  .shot {
+    position: relative;
+    container-type: inline-size;
+    margin: 0;
+    border-radius: var(--lm-radius-well, 10px);
+    overflow: hidden;
+    box-shadow: var(--lm-ring, 0 0 0 1px rgb(255 255 255 / 0.07));
+    background: var(--lm-ink-2, #131517);
+  }
+  .shot img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .region {
+    position: absolute;
+    outline: 1.5px solid transparent;
+    outline-offset: -1.5px;
+    background: transparent;
+    transition:
+      outline-color 180ms var(--lm-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+      background-color 180ms var(--lm-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+      box-shadow 180ms var(--lm-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+  .region:hover,
+  .region:focus-visible,
+  .screen:has([data-lights="toolbar"]:is(:hover, :focus-visible)) [data-region="toolbar"],
+  .screen:has([data-lights="project"]:is(:hover, :focus-visible)) [data-region="project"],
+  .screen:has([data-lights="viewer"]:is(:hover, :focus-visible)) [data-region="viewer"],
+  .screen:has([data-lights="effects"]:is(:hover, :focus-visible)) [data-region="effects"],
+  .screen:has([data-lights="timeline"]:is(:hover, :focus-visible)) [data-region="timeline"] {
+    z-index: 1;
+    outline-color: var(--c);
+    background: color-mix(in srgb, var(--c) 9%, transparent);
+    box-shadow: 0 0 0 100vmax rgb(11 12 14 / 0.32);
+    --chip-fg: var(--lm-fg, #eef1f2);
+    --chip-ring: 0 0 0 1px color-mix(in srgb, var(--c) 70%, transparent);
+  }
+
+  .chip {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7em;
+    padding: 0.5em 0.7em;
+    border-radius: var(--lm-radius-ctl, 6px);
+    background: var(--lm-ink, #0b0c0e);
+    box-shadow: var(--chip-ring, var(--lm-ring, 0 0 0 1px rgb(255 255 255 / 0.07)));
+    color: var(--chip-fg, var(--lm-fg-2, #c2c8cb));
+    font-family: var(--sl-font-mono, "Paper Mono", ui-monospace, monospace);
+    font-size: max(8px, 1.04cqi);
+    line-height: 1;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    pointer-events: none;
+    transition:
+      color 180ms var(--lm-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+      box-shadow 180ms var(--lm-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+  .chip-after {
+    top: 50%;
+    left: calc(100% + 0.5rem);
+    translate: 0 -50%;
+  }
+  .chip-before {
+    top: 50%;
+    right: calc(100% + 0.5rem);
+    translate: 0 -50%;
+  }
+  .mark {
+    width: 0.6em;
+    height: 0.6em;
+    flex: none;
+    background: var(--c);
+    transform: rotate(45deg);
+  }
+
+  .panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(8rem, 100%), 1fr));
+    column-gap: 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .panels a {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2rem;
+    font-size: 15px;
+    line-height: 1.25;
+    color: var(--lm-fg-2, #c2c8cb);
+    text-decoration: none;
+    transition: color 180ms var(--lm-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+  .panels a[data-lights]::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    flex: none;
+    background: var(--c);
+    transform: rotate(45deg);
+    opacity: 0;
+    transition: opacity 180ms var(--lm-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+  .panels a:hover,
+  .panels a:focus-visible,
+  .screen:has([data-region="toolbar"]:is(:hover, :focus-visible)) [data-lights="toolbar"],
+  .screen:has([data-region="project"]:is(:hover, :focus-visible)) [data-lights="project"],
+  .screen:has([data-region="viewer"]:is(:hover, :focus-visible)) [data-lights="viewer"],
+  .screen:has([data-region="effects"]:is(:hover, :focus-visible)) [data-lights="effects"],
+  .screen:has([data-region="timeline"]:is(:hover, :focus-visible)) [data-lights="timeline"] {
+    color: var(--lm-fg, #eef1f2);
+  }
+  .panels a[data-lights]:hover::after,
+  .panels a[data-lights]:focus-visible::after,
+  .screen:has([data-region="toolbar"]:is(:hover, :focus-visible)) [data-lights="toolbar"]::after,
+  .screen:has([data-region="project"]:is(:hover, :focus-visible)) [data-lights="project"]::after,
+  .screen:has([data-region="viewer"]:is(:hover, :focus-visible)) [data-lights="viewer"]::after,
+  .screen:has([data-region="effects"]:is(:hover, :focus-visible)) [data-lights="effects"]::after,
+  .screen:has([data-region="timeline"]:is(:hover, :focus-visible)) [data-lights="timeline"]::after {
+    opacity: 1;
+  }
+  .panels a:focus-visible {
+    outline: 2px solid var(--lm-accent-2, #478a70);
+    outline-offset: 2px;
+  }
+
+  .region:is([data-region="toolbar"], [data-region="workspaces"]) {
+    z-index: 1;
+    min-height: 24px;
+    margin-top: min(0px, (1.76cqw - 24px) / 2);
+  }
+  @container (max-width: 40rem) {
+    .chip {
+      display: none;
+    }
+  }
+  @media (min-width: 72rem) {
+    .screen {
+      grid-template-columns: minmax(0, 1fr) 22rem;
+    }
+    .panels {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (pointer: coarse) {
+    .panels a {
+      min-height: 2.75rem;
+    }
+    .region:is([data-region="toolbar"], [data-region="workspaces"])::before {
+      content: "";
+      position: absolute;
+      inset: -0.625rem 0;
+    }
+  }
+</style>
