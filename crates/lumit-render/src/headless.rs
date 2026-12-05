@@ -1251,6 +1251,7 @@ impl HeadlessRenderer {
         // [`Self::flare_substitutions`], which counts the frames that
         // actually drew other optics than they name, and those alone are the
         // frames nobody banks.
+        self.colour.sync(doc);
         self.frame_key_presynced(doc, comp_id, frame, quality)
     }
 
