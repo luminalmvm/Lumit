@@ -100,34 +100,22 @@ pub fn payload(bundle: &Path) -> Option<PathBuf> {
         return Some(bundle.to_path_buf());
     }
     let contents = bundle.join("Contents");
-    for folder in architecture_folders() {
-        let dir = contents.join(folder);
-        if let Some(found) = first_file(&dir) {
-            return Some(found);
-        }
-    }
-    let mut folders: Vec<PathBuf> = std::fs::read_dir(&contents)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect();
-    folders.sort();
-    folders.iter().find_map(|dir| first_file(dir))
+    architecture_folders()
+        .iter()
+        .find_map(|folder| first_file(&contents.join(folder)))
 }
 
 fn architecture_folders() -> &'static [&'static str] {
-    #[cfg(target_os = "windows")]
-    {
-        &["x86_64-win", "arm64-win", "x86-win"]
-    }
-    #[cfg(target_os = "macos")]
-    {
+    if cfg!(target_os = "macos") {
         &["MacOS"]
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        &["x86_64-linux", "aarch64-linux"]
+    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+        &["arm64-win", "arm64x-win"]
+    } else if cfg!(target_os = "windows") {
+        &["x86_64-win"]
+    } else if cfg!(target_arch = "aarch64") {
+        &["aarch64-linux"]
+    } else {
+        &["x86_64-linux"]
     }
 }
 

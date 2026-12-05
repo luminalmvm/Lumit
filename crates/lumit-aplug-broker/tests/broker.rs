@@ -82,10 +82,14 @@ fn a_module_in(root: &Path) -> Option<PathBuf> {
 fn a_vst3_bundle_in(root: &Path) -> Option<PathBuf> {
     let source = built_cdylib()?;
     let bundle = root.join("lumit-test.vst3");
-    let architecture = if cfg!(target_os = "windows") {
-        "x86_64-win"
-    } else if cfg!(target_os = "macos") {
+    let architecture = if cfg!(target_os = "macos") {
         "MacOS"
+    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+        "arm64-win"
+    } else if cfg!(target_os = "windows") {
+        "x86_64-win"
+    } else if cfg!(target_arch = "aarch64") {
+        "aarch64-linux"
     } else {
         "x86_64-linux"
     };
