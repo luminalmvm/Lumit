@@ -1,4 +1,5 @@
 pub mod bring;
+mod by_name;
 mod dirs;
 pub mod fixtures;
 mod journal_queue;
@@ -1282,7 +1283,7 @@ pub fn resolve_all_media(
     // cost of this step, and a project that opened clean must not pay it.
     let mut missing = Vec::new();
     if !unresolved.is_empty() {
-        let beside = files_by_name(project_dir);
+        let beside = by_name::files_by_name(project_dir);
         for index in unresolved {
             let Some(ProjectItem::Footage(f)) = doc.items.get_mut(index) else {
                 continue;
@@ -1357,34 +1358,6 @@ fn first_numbered_file(dir: &Path) -> Option<PathBuf> {
         .collect();
     names.sort();
     names.first().map(|name| dir.join(name))
-}
-
-/// Every file under `root`, by file name, first one in walk order winning.
-///
-/// Symlinks are not followed, so the walk cannot cycle. Two files of the same
-/// name in different subfolders are a genuine ambiguity and the first found
-/// answers for both; the fingerprint search above it is what tells them apart
-/// once a project has been saved.
-fn files_by_name(root: &Path) -> std::collections::HashMap<String, PathBuf> {
-    let mut out = std::collections::HashMap::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_dir() {
-                stack.push(entry.path());
-            } else if kind.is_file() {
-                out.entry(entry.file_name().to_string_lossy().into_owned())
-                    .or_insert_with(|| entry.path());
-            }
-        }
-    }
-    out
 }
 
 /// The directory remapping implied by one file moving from `old` to `new`,
