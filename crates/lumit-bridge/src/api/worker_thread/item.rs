@@ -71,6 +71,9 @@ pub(super) fn render_item(
     if state.last_shown.as_ref().is_some_and(|s| s.0 == req.view) {
         state.last_shown = None;
     }
+    if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
+        state.sharpen = None;
+    }
     let comp = req.of.comp_id();
     watched(state, stream, req.frame, true, |state, stream| {
         publish_frame(
