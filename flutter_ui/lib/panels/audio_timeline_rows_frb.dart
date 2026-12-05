@@ -308,9 +308,8 @@ class AudioTrackOutlineRow extends StatelessWidget {
     bool on,
     BridgeLayerSwitch which, {
     required bool over,
-    String? mark,
+    required String mark,
     String? offMark,
-    LumitIcon? icon,
     required String tip,
   }) =>
       LumitTooltip(
@@ -336,7 +335,6 @@ class AudioTrackOutlineRow extends StatelessWidget {
             resting: !over,
             mark: mark,
             offMark: offMark,
-            icon: icon,
           ),
         ),
       );
@@ -423,7 +421,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
             tip: switches.solo ? l10n.switchSoloed : l10n.switchSolo),
         _switch(t, 'fx', switches.fx, BridgeLayerSwitch.fx,
             over: over,
-            icon: LumitIcon.fx,
+            mark: LumitIcons.effectsSwitch,
             tip: switches.fx
                 ? l10n.switchEffectsOn
                 : l10n.switchEffectsBypassed),

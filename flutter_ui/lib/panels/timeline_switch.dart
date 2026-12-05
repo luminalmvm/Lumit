@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../state/timeline_columns.dart' show switchCellWidth;
 import '../widgets/controls.dart';
@@ -16,10 +15,8 @@ class SwitchFace extends StatelessWidget {
     this.loud = false,
     this.resting = false,
     this.dim = false,
-    this.mark,
+    required this.mark,
     this.offMark,
-    this.icon,
-    this.offIcon,
   });
 
   final bool on;
@@ -27,10 +24,8 @@ class SwitchFace extends StatelessWidget {
   final bool loud;
   final bool resting;
   final bool dim;
-  final String? mark;
+  final String mark;
   final String? offMark;
-  final LumitIcon? icon;
-  final LumitIcon? offIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -42,13 +37,9 @@ class SwitchFace extends StatelessWidget {
             : loud || !resting
                 ? t.textDisabled
                 : t.textDisabled.withValues(alpha: 0);
-    final base = mark ?? (icon == null ? null : glyphOf(icon!));
-    final off = offMark ?? (offIcon == null ? null : glyphOf(offIcon!));
-    final drawn = base == null
-        ? null
-        : on || off == null || off == base
-            ? glyphFor(base, on: on)
-            : off;
+    final off = offMark;
+    final drawn =
+        on || off == null || off == mark ? glyphFor(mark, on: on) : off;
     return HoverMark(
       builder: (context, lit) {
         final lifted = on ? ink : Color.lerp(ink, t.textSecondary, lit)!;
@@ -67,10 +58,8 @@ class SwitchFace extends StatelessWidget {
                 drawn: drawn,
                 size: switchGlyphSize,
                 colour: lifted,
-                child: drawn != null
-                    ? glyph.LumitIcon(drawn,
-                        size: switchGlyphSize, colour: lifted)
-                    : lumitIcon(icon!, size: switchGlyphSize, color: lifted),
+                child: glyph.LumitIcon(drawn,
+                    size: switchGlyphSize, colour: lifted),
               ),
             ),
           ),
