@@ -115,7 +115,7 @@
   "crates/lumit-bridge/src/api/extensions.rs": 136,
   "crates/lumit-bridge/src/api/flare.rs": 73,
   "crates/lumit-bridge/src/api/folder.rs": 9,
-  "crates/lumit-bridge/src/api/footage.rs": 343,
+  "crates/lumit-bridge/src/api/footage.rs": 341,
   "crates/lumit-bridge/src/api/grade_cdl.rs": 21,
   "crates/lumit-bridge/src/api/grade_groups.rs": 24,
   "crates/lumit-bridge/src/api/grade_lut.rs": 22,
