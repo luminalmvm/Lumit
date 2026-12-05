@@ -235,9 +235,10 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
             overflow: TextOverflow.ellipsis),
       );
     }
-    final time = timeOfFrame(comp, ui.playheadFrame.value);
+    final frame = ui.playheadFrame.value;
+    final time = timeOfFrame(comp, frame);
     final layer = on.entry.layer;
-    final asked = '${on.id}\n${_language.name}\n${_code.text}';
+    final asked = '${on.id}\n${_language.name}\n$frame\n${_code.text}';
     if (asked != _faultOf) {
       _faultOf = asked;
       _fault = expressionFault(

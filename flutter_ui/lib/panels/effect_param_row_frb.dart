@@ -4674,7 +4674,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
     super.dispose();
   }
 
-  void _redraw() => setState(() {});
+  void _redraw() => setState(() => _fault = _faultNow());
 
   // Held per time and document, so a rebuild at the same frame asks nothing.
   double get _value => sampledExpression(
