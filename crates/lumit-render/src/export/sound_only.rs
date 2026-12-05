@@ -105,14 +105,14 @@ pub(super) fn write_stems(
     out_path: &Path,
     spec: &ExportSpec,
     cancel: &AtomicBool,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     if !spec.stems || !carries_sound(spec) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let comp = doc.comp(comp_id).ok_or("composition missing")?;
     let span = Span::of(comp, spec);
     let Some((plan, info)) = desk(spec, doc, comp, jobs, cancel) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let format = stem_format(spec.format);
     let mut written: Vec<PathBuf> = Vec::new();
@@ -158,8 +158,9 @@ pub(super) fn write_stems(
     }
     if cancel.load(Ordering::Relaxed) {
         tidy(&written);
+        written.clear();
     }
-    Ok(())
+    Ok(written)
 }
 
 /// What a stem is written as: the export's own sound format, PCM in a `.wav`

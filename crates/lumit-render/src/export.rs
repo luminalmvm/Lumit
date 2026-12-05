@@ -1549,6 +1549,8 @@ pub fn start(
         let stop = || flag.load(Ordering::Relaxed);
         let result = captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
             .map(|written| sidecars = written)
+            .and_then(|()| sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag))
+            .map(|stems| sidecars.extend(stems))
             .and_then(|()| {
                 run(
                     &doc,
@@ -1561,8 +1563,7 @@ pub fn start(
                     &opened,
                     &mut beside,
                 )
-            })
-            .and_then(|()| sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag));
+            });
         // No half files, but only a file this export began. One that failed
         // before it opened anything has written nothing, and an image
         // sequence never writes to the name it was given, so whatever is
