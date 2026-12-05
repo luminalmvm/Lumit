@@ -114,8 +114,11 @@ pub(crate) fn map_layer(
     let local_out = conv.offset_from(out_point.0);
     conv.span = (local_in, local_out);
 
-    let kind = layer_kind(conv, &path, ae, items, props);
+    let mut kind = layer_kind(conv, &path, ae, items, props);
     let mut masks = masks(conv, &path, props);
+    if let LayerKind::Text { document } = &mut kind {
+        super::text::on_path(conv, &path, props, &masks, document);
+    }
     // Masks before effects, because an effect parameter can name one.
     conv.masks = super::fx_colour::mask_refs(&masks);
     // Which layer an effect parameter means by "this one" (docs/11 §5's Set
