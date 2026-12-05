@@ -290,7 +290,7 @@
   "crates/lumit-bridge/src/remote/end.rs": 18,
   "crates/lumit-bridge/src/remote/files.rs": 53,
   "crates/lumit-bridge/src/remote/job.rs": 27,
-  "crates/lumit-bridge/src/remote/needs.rs": 10,
+  "crates/lumit-bridge/src/remote/needs.rs": 8,
   "crates/lumit-bridge/src/remote/room.rs": 22,
   "crates/lumit-bridge/src/remote/sender.rs": 43,
   "crates/lumit-bridge/src/remote/tests.rs": 16,
