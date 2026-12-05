@@ -1,0 +1,894 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+import { anchor, sections, subjects } from "../nav.mjs";
+
+const places = subjects.map((subject) => ({
+  label: subject.label,
+  href: `/use/#${anchor(subject.label)}`,
+}));
+const labels = JSON.stringify(sections.map(({ id, label }) => ({ id, label })));
+---
+
+<site-search data-sections={labels}>
+  <button
+    type="button"
+    data-open-modal
+    aria-label="Search"
+    aria-haspopup="dialog"
+    aria-keyshortcuts="Control+K"
+  >
+    <Icon name="magnifier" />
+    <span aria-hidden="true">Search</span>
+    <kbd aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></kbd>
+  </button>
+
+  <dialog class="sd" aria-label="Search">
+    <div class="top">
+      <div class="field">
+        <Icon name="magnifier" />
+        <input
+          type="search"
+          placeholder="Search the docs"
+          aria-label="Search the docs"
+          role="combobox"
+          aria-controls="sd-list"
+          aria-expanded="false"
+          aria-autocomplete="list"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          enterkeyhint="search"
+        />
+        <kbd class="esc">Esc</kbd>
+      </div>
+      <button type="button" class="close" aria-label="Close search">
+        <Icon name="close" />
+      </button>
+    </div>
+    <div class="chips" role="group" aria-label="Sections" hidden></div>
+    <p class="status quiet" role="status" aria-live="polite"></p>
+    <div class="body">
+      <div id="sd-list" class="list" role="listbox" aria-label="Search the docs">
+        <div class="subjects" role="group" aria-labelledby="sd-h-subjects">
+          <div class="gh" id="sd-h-subjects">Subjects</div>
+          <div class="grid" role="none">
+            {
+              places.map((place, i) => (
+                <a class="opt subj" role="option" id={`sd-s-${i}`} href={place.href}>
+                  {place.label}
+                </a>
+              ))
+            }
+          </div>
+        </div>
+        <div class="hits" role="none" hidden></div>
+      </div>
+    </div>
+  </dialog>
+</site-search>
+
+<script is:inline>
+  (() => {
+    if (!/Mac|iPhone|iPod|iPad/.test(navigator.platform)) return;
+    const button = document.querySelector("site-search button[data-open-modal]");
+    const keys = button?.querySelector("kbd");
+    if (!button || !keys) return;
+    keys.textContent = "⌘K";
+    button.setAttribute("aria-keyshortcuts", "Meta+K");
+  })();
+</script>
+
+<script>
+  type Sub = { title?: string; url: string; locations?: number[] };
+  type Data = { url: string; excerpt: string; meta: Record<string, string>; sub_results?: Sub[] };
+  type Hit = { id: string; score: number; data: () => Promise<Data> };
+  type Found = { results: Hit[]; filters?: Record<string, Record<string, number>> };
+  type Pagefind = {
+    options: (o: object) => Promise<void>;
+    init: () => Promise<void>;
+    filters: () => Promise<unknown>;
+    search: (term: string, o?: object) => Promise<Found | null>;
+  };
+  type Group = { id: string; label: string; hits: Hit[]; shown: number };
+  type State = { term: string; groups: Group[]; total: number };
+
+  const FIRST = 4;
+  const PAGE = 20;
+
+  const el = (tag: string, attrs: Record<string, string | undefined> = {}, ...kids: (Node | string | null)[]) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) if (value !== undefined) node.setAttribute(key, value);
+    for (const kid of kids) if (kid !== null) node.append(kid);
+    return node;
+  };
+
+  const marked = (html: string) => {
+    const out = document.createDocumentFragment();
+    let lit = false;
+    const said = html.replace(/\s*Section titled “(?:[^”<]|<\/?mark>)*(?:”|$)/g, "");
+    for (const part of said.split(/(<mark>|<\/mark>)/)) {
+      if (part === "<mark>") lit = true;
+      else if (part === "</mark>") lit = false;
+      else if (part) {
+        const text = part.replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+        out.append(lit ? el("mark", {}, text) : text);
+      }
+    }
+    return out;
+  };
+
+  const isField = (target: EventTarget | null) =>
+    target instanceof HTMLElement &&
+    (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
+  class SiteSearch extends HTMLElement {
+    connectedCallback() {
+      if (this.dataset.ready) return;
+      this.dataset.ready = "1";
+
+      const trigger = this.querySelector<HTMLButtonElement>("button[data-open-modal]")!;
+      const dialog = this.querySelector<HTMLDialogElement>("dialog")!;
+      const input = dialog.querySelector<HTMLInputElement>("input")!;
+      const close = dialog.querySelector<HTMLButtonElement>(".close")!;
+      const chips = dialog.querySelector<HTMLElement>(".chips")!;
+      const status = dialog.querySelector<HTMLElement>(".status")!;
+      const body = dialog.querySelector<HTMLElement>(".body")!;
+      const list = dialog.querySelector<HTMLElement>(".list")!;
+      const subjects = list.querySelector<HTMLElement>(".subjects")!;
+      const hits = list.querySelector<HTMLElement>(".hits")!;
+      const sections: { id: string; label: string }[] = JSON.parse(this.dataset.sections || "[]");
+
+      let index: Promise<Pagefind | null> | undefined;
+      let opener: Element | null = null;
+      let timer = 0;
+      let seq = 0;
+      let viewSeq = 0;
+      let state: State | null = null;
+      let chipsFor: State | null = null;
+      let pressed = "";
+      let active = -1;
+      let failed = false;
+      let downOnBackdrop = false;
+      let nextId = 0;
+      const datas = new Map<string, Promise<Data>>();
+
+      const load = () =>
+        (index ??= import(/* @vite-ignore */ new URL(`${import.meta.env.BASE_URL}pagefind/pagefind.js`, location.href).href)
+          .then(async (pagefind: Pagefind) => {
+            await pagefind.options({ excerptLength: 18 });
+            await pagefind.init();
+            await pagefind.filters();
+            return pagefind;
+          })
+          .catch(() => null));
+
+      const dataOf = (hit: Hit) => {
+        let data = datas.get(hit.id);
+        if (!data) {
+          data = hit.data();
+          datas.set(hit.id, data);
+        }
+        return data;
+      };
+
+      const options = () =>
+        [...list.querySelectorAll<HTMLAnchorElement>("[role=option]")].filter(
+          (option) => !option.closest("[hidden]"),
+        );
+
+      const setActive = (i: number, scroll = true) => {
+        list.querySelector("[aria-selected]")?.removeAttribute("aria-selected");
+        const option = options()[i];
+        active = option ? i : -1;
+        if (!option) {
+          input.removeAttribute("aria-activedescendant");
+          return;
+        }
+        option.setAttribute("aria-selected", "true");
+        input.setAttribute("aria-activedescendant", option.id);
+        if (scroll) option.scrollIntoView({ block: "nearest" });
+      };
+
+      const say = (text: string, visible: boolean) => {
+        status.textContent = text;
+        status.classList.toggle("quiet", !visible);
+      };
+
+      const settle = () => {
+        setActive(-1);
+        body.scrollTop = 0;
+        input.setAttribute("aria-expanded", String(options().length > 0));
+      };
+
+      const showSubjects = () => {
+        viewSeq++;
+        state = null;
+        chipsFor = null;
+        chips.hidden = true;
+        hits.hidden = true;
+        hits.replaceChildren();
+        subjects.hidden = false;
+        say(failed ? "Search runs on the built site." : "", failed);
+        settle();
+      };
+
+      const showNothing = (term: string) => {
+        viewSeq++;
+        chips.hidden = true;
+        subjects.hidden = true;
+        hits.hidden = false;
+        hits.replaceChildren();
+        say(`No results for “${term}”`, true);
+        settle();
+      };
+
+      const count = (n: number) => `${n} result${n === 1 ? "" : "s"}`;
+
+      const hitNode = (data: Data) => {
+        const wrap = el("div", { class: "hit", role: "none" });
+        const group = data.meta.group;
+        wrap.append(
+          el(
+            "a",
+            { class: "opt main", role: "option", id: `sd-o-${nextId++}`, href: data.url },
+            el(
+              "span",
+              { class: "head" },
+              el("span", { class: "t" }, data.meta.title || data.url),
+              group ? el("span", { class: "g" }, group) : null,
+            ),
+            data.excerpt ? el("span", { class: "x" }, marked(data.excerpt)) : null,
+          ),
+        );
+        const subs = (data.sub_results ?? []).filter(
+          (sub) => sub.title && sub.url !== data.url && sub.url.includes("#") && sub.title !== data.meta.title,
+        );
+        const best = [...subs]
+          .sort((a, b) => (b.locations?.length ?? 0) - (a.locations?.length ?? 0))
+          .slice(0, 2);
+        for (const sub of subs.filter((s) => best.includes(s))) {
+          wrap.append(el("a", { class: "opt sub", role: "option", id: `sd-o-${nextId++}`, href: sub.url }, sub.title!));
+        }
+        return wrap;
+      };
+
+      const renderChips = (current: State) => {
+        if (chipsFor === current) {
+          for (const chip of chips.querySelectorAll<HTMLElement>(".chip")) {
+            chip.setAttribute("aria-pressed", String(chip.dataset.key === pressed));
+          }
+          return;
+        }
+        chipsFor = current;
+        const chip = (key: string, label: string, n: number) =>
+          el(
+            "button",
+            { type: "button", class: "chip", "data-key": key, "aria-pressed": String(key === pressed) },
+            label,
+            el("span", { class: "n" }, String(n)),
+          );
+        chips.replaceChildren(
+          chip("", "All", current.total),
+          ...current.groups.map((group) => chip(group.label, group.label, group.hits.length)),
+        );
+      };
+
+      const show = async (current: State) => {
+        const mine = ++viewSeq;
+        let nodes: Node[];
+        let n = current.total;
+        if (!pressed) {
+          const ordered = [...current.groups].sort((a, b) => b.hits[0].score - a.hits[0].score);
+          const loaded = await Promise.all(ordered.map((group) => Promise.all(group.hits.slice(0, FIRST).map(dataOf))));
+          nodes = ordered.map((group, i) => {
+            const head = `sd-h-${group.id}`;
+            return el(
+              "div",
+              { class: "grp", role: "group", "aria-labelledby": head },
+              el("div", { class: "gh", id: head }, group.label),
+              ...loaded[i].map(hitNode),
+              group.hits.length > FIRST
+                ? el("button", { type: "button", class: "more", "data-show": group.label }, `Show all ${group.hits.length}`)
+                : null,
+            );
+          });
+        } else {
+          const group = current.groups.find((g) => g.label === pressed)!;
+          n = group.hits.length;
+          const loaded = await Promise.all(group.hits.slice(0, group.shown).map(dataOf));
+          nodes = [
+            el(
+              "div",
+              { class: "grp alone", role: "group", "aria-label": group.label },
+              ...loaded.map(hitNode),
+              group.hits.length > group.shown
+                ? el("button", { type: "button", class: "more", "data-more": group.label }, "Show more")
+                : null,
+            ),
+          ];
+        }
+        if (mine !== viewSeq) return false;
+        renderChips(current);
+        chips.hidden = false;
+        subjects.hidden = true;
+        hits.hidden = false;
+        hits.replaceChildren(...nodes);
+        say(count(n), false);
+        settle();
+        return true;
+      };
+
+      const run = async () => {
+        const term = input.value.trim();
+        const mine = ++seq;
+        if (!term) {
+          showSubjects();
+          return;
+        }
+        const pagefind = await load();
+        if (mine !== seq) return;
+        if (!pagefind) {
+          failed = true;
+          showSubjects();
+          return;
+        }
+        const all = await pagefind.search(term);
+        if (mine !== seq || !all) return;
+        const counts = all.filters?.section;
+        const present = counts ? sections.filter((section) => (counts[section.label] ?? 0) > 0) : sections;
+        const found = await Promise.all(
+          present.map((section) => pagefind.search(term, { filters: { section: section.label } })),
+        );
+        if (mine !== seq) return;
+        const groups = present
+          .map((section, i) => ({ ...section, hits: found[i]?.results ?? [], shown: PAGE }))
+          .filter((group) => group.hits.length > 0);
+        if (groups.length === 0) {
+          state = null;
+          showNothing(term);
+          return;
+        }
+        const next = { term, groups, total: groups.reduce((sum, group) => sum + group.hits.length, 0) };
+        if (pressed && !groups.some((group) => group.label === pressed)) pressed = "";
+        state = next;
+        await show(next);
+      };
+
+      const press = async (key: string, focusChip: boolean) => {
+        if (!state) return;
+        pressed = key;
+        const current = state;
+        renderChips(current);
+        const chip = chips.querySelector<HTMLElement>(`.chip[aria-pressed="true"]`);
+        chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        if ((await show(current)) && focusChip) chip?.focus();
+      };
+
+      const more = async (button: HTMLButtonElement) => {
+        const group = state?.groups.find((g) => g.label === button.dataset.more);
+        if (!group) return;
+        const from = group.shown;
+        const mine = viewSeq;
+        const loaded = await Promise.all(group.hits.slice(from, from + PAGE).map(dataOf));
+        if (mine !== viewSeq) return;
+        group.shown = from + PAGE;
+        const added = loaded.map(hitNode);
+        button.before(...added);
+        const first = added[0]?.querySelector<HTMLElement>("[role=option]");
+        if (group.hits.length <= group.shown) {
+          const hadFocus = document.activeElement === button;
+          button.remove();
+          if (hadFocus) first?.focus();
+        }
+        if (first) setActive(options().indexOf(first as HTMLAnchorElement));
+      };
+
+      const open = () => {
+        if (dialog.open) return;
+        opener = document.activeElement;
+        dialog.showModal();
+        input.focus();
+        input.select();
+        input.setAttribute("aria-expanded", String(options().length > 0));
+        load().then((pagefind) => {
+          if (pagefind || failed) return;
+          failed = true;
+          if (!input.value.trim()) showSubjects();
+        });
+      };
+
+      trigger.addEventListener("click", open);
+      close.addEventListener("click", () => dialog.close());
+      document.addEventListener("lumit:open-search", (event) => {
+        event.preventDefault();
+        open();
+      });
+
+      window.addEventListener("keydown", (event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
+          event.preventDefault();
+          if (dialog.open) dialog.close();
+          else open();
+          return;
+        }
+        if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !dialog.open && !isField(event.target)) {
+          event.preventDefault();
+          open();
+        }
+      });
+
+      dialog.addEventListener("close", () => {
+        setActive(-1);
+        const back = opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : trigger;
+        back.focus({ preventScroll: true });
+      });
+
+      dialog.addEventListener("pointerdown", (event) => {
+        downOnBackdrop = event.target === dialog;
+      });
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog && downOnBackdrop) {
+          dialog.close();
+          return;
+        }
+        const link = (event.target as Element).closest("a");
+        if (link && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          dialog.close();
+        }
+      });
+
+      dialog.addEventListener("keydown", (event) => {
+        if (event.isComposing) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          dialog.close();
+          return;
+        }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          const all = options();
+          if (all.length === 0) return;
+          event.preventDefault();
+          setActive(event.key === "ArrowDown" ? Math.min(active + 1, all.length - 1) : Math.max(active - 1, 0));
+          if (document.activeElement !== input) input.focus({ preventScroll: true });
+          return;
+        }
+        if (event.key === "Enter" && event.target === input) {
+          const all = options();
+          const option = all[active] ?? all[0];
+          if (!option) return;
+          event.preventDefault();
+          if (event.ctrlKey || event.metaKey) window.open(option.href, "_blank", "noopener");
+          else option.click();
+          return;
+        }
+        if (
+          event.target !== input &&
+          event.key.length === 1 &&
+          event.key !== " " &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
+          input.focus({ preventScroll: true });
+        }
+      });
+
+      input.addEventListener("input", () => {
+        clearTimeout(timer);
+        if (!input.value.trim()) run();
+        else timer = window.setTimeout(run, 120);
+      });
+
+      list.addEventListener("pointermove", (event) => {
+        const option = (event.target as Element).closest<HTMLAnchorElement>("[role=option]");
+        if (!option) return;
+        const i = options().indexOf(option);
+        if (i !== active) setActive(i, false);
+      });
+
+      chips.addEventListener("click", (event) => {
+        const chip = (event.target as Element).closest<HTMLElement>(".chip");
+        if (chip && chip.dataset.key !== pressed) press(chip.dataset.key ?? "", false);
+      });
+
+      hits.addEventListener("click", (event) => {
+        const button = (event.target as Element).closest<HTMLButtonElement>("button");
+        if (!button) return;
+        if (button.dataset.show) press(button.dataset.show, true);
+        else if (button.dataset.more) more(button);
+      });
+    }
+  }
+
+  customElements.define("site-search", SiteSearch);
+</script>
+
+<style>
+  site-search {
+    display: contents;
+  }
+
+  :global(:root:has(dialog.sd[open])) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+
+  .sd {
+    --pad: 0.75rem;
+    --edge: 1.5rem;
+    flex-direction: column;
+    width: min(42rem, calc(100vw - 2rem));
+    max-width: none;
+    height: auto;
+    max-height: 76vh;
+    inset-block-end: auto;
+    margin: 12vh auto auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--lm-radius-card);
+    background: var(--lm-ink-2);
+    color: var(--lm-fg-2);
+    box-shadow: var(--lm-ring), var(--lm-lift);
+    overflow: hidden;
+    font-family: var(--sl-font);
+  }
+  .sd[open] {
+    display: flex;
+    animation: sd-rise 160ms var(--lm-ease-out);
+  }
+  .sd::backdrop {
+    background: rgb(0 0 0 / 0.6);
+    animation: sd-fade 160ms var(--lm-ease-out);
+  }
+  @keyframes sd-rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  @keyframes sd-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sd[open] {
+      animation-name: sd-fade;
+    }
+  }
+
+  .top {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    padding: var(--pad);
+  }
+  .field {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+    height: 3rem;
+    padding-inline: 0.875rem 0.625rem;
+    border: 1px solid var(--lm-line);
+    border-radius: var(--lm-radius-well);
+    background: var(--lm-ink);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .field:focus-within {
+    border-color: var(--lm-accent-2);
+    box-shadow: 0 0 0 1px var(--lm-accent-2);
+  }
+  .field > svg {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    color: var(--lm-fg-3);
+  }
+  .field input,
+  .field input:focus-visible {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--lm-fg);
+    font: inherit;
+    font-size: 16px;
+    outline: none;
+    appearance: none;
+  }
+  .field input::placeholder {
+    color: var(--lm-fg-3);
+    opacity: 1;
+  }
+  .field input::-webkit-search-cancel-button,
+  .field input::-webkit-search-decoration {
+    display: none;
+    appearance: none;
+  }
+  .esc {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 1.375rem;
+    padding-inline: 0.5rem;
+    border: 1px solid var(--lm-line);
+    border-radius: var(--lm-radius-pill);
+    background: transparent;
+    font-family: var(--sl-font-mono);
+    font-size: 11px;
+    color: var(--lm-fg-3);
+  }
+  .close {
+    display: none;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 1px solid var(--lm-line-2);
+    border-radius: var(--lm-radius-ctl);
+    background: transparent;
+    color: var(--lm-fg);
+    cursor: pointer;
+    transition: background-color 0.15s, scale 0.15s;
+  }
+  .close:active {
+    scale: 0.97;
+  }
+  .close > svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .chips {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    padding: 0 var(--pad) 0.5rem;
+  }
+  .chips[hidden] {
+    display: none;
+  }
+  .chips :global(.chip) {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.4375rem;
+    height: 2rem;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--lm-line);
+    border-radius: var(--lm-radius-ctl);
+    background: transparent;
+    color: var(--lm-fg-2);
+    font: inherit;
+    font-size: 14px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s, background-color 0.15s, scale 0.15s;
+  }
+  .chips :global(.chip .n) {
+    font-family: var(--sl-font-mono);
+    font-size: 11px;
+    color: var(--lm-fg-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .chips :global(.chip:hover) {
+    border-color: var(--lm-line-2);
+    color: var(--lm-fg);
+  }
+  .chips :global(.chip[aria-pressed="true"]) {
+    border-color: color-mix(in srgb, var(--lm-accent-2) 70%, transparent);
+    background: color-mix(in srgb, var(--lm-accent) 22%, transparent);
+    color: var(--lm-fg);
+  }
+  .chips :global(.chip[aria-pressed="true"] .n) {
+    color: var(--lm-fg-2);
+  }
+  .chips :global(.chip:active) {
+    scale: 0.97;
+  }
+
+  .status {
+    flex: none;
+    margin: 0.25rem 0 0.75rem;
+    padding-inline: var(--edge);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--lm-fg-3);
+  }
+  .status.quiet,
+  .status:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 var(--edge) var(--pad);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--lm-line-2) transparent;
+  }
+  .list [hidden] {
+    display: none;
+  }
+  .gh,
+  .list :global(.gh) {
+    padding: 0.625rem 0 0.375rem;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--lm-fg-3);
+  }
+  .list :global(.grp + .grp) {
+    margin-top: 0.5rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--lm-line);
+  }
+  .list :global(.grp.alone) {
+    padding-top: 0.25rem;
+  }
+  .opt,
+  .list :global(.opt) {
+    position: relative;
+    display: block;
+    margin-inline: calc(var(--pad) - var(--edge));
+    padding: 0.625rem calc(var(--edge) - var(--pad));
+    border-radius: var(--lm-radius-well);
+    color: var(--lm-fg-2);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .list :global(.opt[aria-selected="true"]) {
+    background: rgb(255 255 255 / 0.06);
+  }
+  .list :global(.opt:focus-visible) {
+    outline-offset: 0;
+  }
+  .list :global(.head) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.625rem;
+  }
+  .list :global(.t) {
+    font-size: 16px;
+    line-height: 1.4;
+    color: var(--lm-fg);
+  }
+  .list :global(.g) {
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--lm-fg-3);
+  }
+  .list :global(.x) {
+    display: -webkit-box;
+    margin-top: 0.125rem;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--lm-fg-3);
+  }
+  .list :global(.x mark) {
+    background: none;
+    color: var(--lm-fg);
+    font-weight: 500;
+  }
+  .list :global(.opt.sub) {
+    margin-inline-start: 0.25rem;
+    padding-block: 0.375rem;
+    padding-inline-start: 1.25rem;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .list :global(.opt.sub)::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 50%;
+    left: 0.375rem;
+    width: 0.4375rem;
+    border-bottom: 1px solid var(--lm-line-2);
+    border-left: 1px solid var(--lm-line-2);
+    border-bottom-left-radius: 4px;
+  }
+  .list :global(.more) {
+    display: inline-flex;
+    align-items: center;
+    height: 2rem;
+    margin: 0.125rem 0 0.25rem calc(var(--pad) - var(--edge));
+    padding-inline: calc(var(--edge) - var(--pad));
+    border: 0;
+    border-radius: var(--lm-radius-ctl);
+    background: transparent;
+    color: var(--lm-fg-2);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: color 0.15s, background-color 0.15s, scale 0.15s;
+  }
+  .list :global(.more:hover) {
+    background: rgb(255 255 255 / 0.06);
+    color: var(--lm-fg);
+  }
+  .list :global(.more:active) {
+    scale: 0.97;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: calc(2 * (var(--edge) - var(--pad)));
+    padding-bottom: 0.25rem;
+  }
+  .list .subj {
+    padding-block: 0.5rem;
+    font-size: 15px;
+    line-height: 1.4;
+  }
+
+  @media (pointer: coarse) {
+    .chips :global(.chip),
+    .list :global(.more) {
+      height: 2.75rem;
+    }
+    .opt,
+    .list :global(.opt) {
+      min-height: 2.75rem;
+    }
+    .list .subj,
+    .list :global(.opt.sub) {
+      display: flex;
+      align-items: center;
+    }
+  }
+
+  @media (max-width: 49.99rem) {
+    .sd {
+      --edge: 1.25rem;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      max-height: none;
+      margin: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .esc {
+      display: none;
+    }
+    .close {
+      display: flex;
+    }
+    .chips {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--pad), #000 calc(100% - var(--pad)), transparent);
+      mask-image: linear-gradient(to right, transparent, #000 var(--pad), #000 calc(100% - var(--pad)), transparent);
+    }
+    .chips::-webkit-scrollbar {
+      display: none;
+    }
+  }
+</style>
