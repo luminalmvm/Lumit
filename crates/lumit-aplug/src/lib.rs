@@ -81,6 +81,8 @@ pub mod quirks;
 pub mod schema;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vst3;
+#[cfg(not(target_arch = "wasm32"))]
+mod vst3_units;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
