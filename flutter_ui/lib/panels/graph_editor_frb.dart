@@ -536,6 +536,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   @override
   void initState() {
     super.initState();
+    _ui = Provider.of<LumitUiState>(context, listen: false);
     rowValueDrag.addListener(_rowDragChanged);
     hiddenCurves.addListener(_rowDragChanged);
     _probeRates();
@@ -633,6 +634,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   // while one is under way, which the others in a shared project are told.
   // One that someone else is changing is not dragged.
   bool _publishedLive = false;
+  late final LumitUiState _ui;
 
   @override
   void setState(VoidCallback fn) {
@@ -669,8 +671,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     _preview.cancel();
     _escape.dispose();
     if (_publishedLive) {
-      final live = Provider.of<LumitUiState>(context, listen: false)
-          .liveTransforms;
+      final live = _ui.liveTransforms;
       WidgetsBinding.instance
           .addPostFrameCallback((_) => live.value = const {});
     }
