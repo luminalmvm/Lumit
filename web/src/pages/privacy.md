@@ -3,7 +3,7 @@ layout: ../layouts/Prose.astro
 title: Privacy
 kicker: The small print
 description: What information Lumit stores.
-updated: 4 December 2026
+updated: 5 December 2026
 ---
 
 This page covers the items that interact with our system: anonymous telemetry, a Lumit
@@ -75,14 +75,14 @@ unless you turn those off.
   for review.
 - What passes through our servers when you share a project with multi-edit. It is encrypted
   before it leaves your computer, and our servers are never given that key.
-- Your card. We use Paddle, or Apple in the iPhone app, for payments, we never see your
+- Your card. We use Polar, or Apple in the iPhone app, for payments, we never see your
   details.
 
 ## Our providers
 
 - **Cloudflare** run the servers.
-- **Paddle** for sales. We give them your email when you buy, and they hold your info
-  under [their own privacy policy](https://www.paddle.com/legal/privacy).
+- **Polar** for sales. We give them your email and account number when you buy, and they hold
+  your info under [their own privacy policy](https://polar.sh/legal/privacy-policy).
 - **Apple** take payments in the iPhone app and deliver its notifications, under
   [their own privacy policy](https://www.apple.com/legal/privacy/). If you sign in with
   Apple, they tell us your email, which may be a private address that forwards to
@@ -102,8 +102,8 @@ handled outside the UK and the EU. That is covered by
 We store an account until you delete it. **Settings ▸ Account ▸ Delete account** in Lumit
 removes all your data: the account, your phones and their tokens, what your computers were
 exporting, synced settings, previews and those saved to the account, backups, and projects
-kept online, and cancels a subscription bought from Paddle. One bought in the iPhone app is
-cancelled in your iPhone's settings. Paddle and Apple keep their own record of a payment.
+kept online, and cancels a subscription bought from Polar. One bought in the iPhone app is
+cancelled in your iPhone's settings. Polar and Apple keep their own record of a payment.
 
 - A sign-in that isn't used for 60 days expires on its own.
 - An account whose email was never confirmed is removed after 2 days.
