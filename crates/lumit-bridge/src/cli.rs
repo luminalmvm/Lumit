@@ -807,5 +807,9 @@ fn finish_exports(host: &Headless, stop: &AtomicBool, keep: bool) -> Result<(), 
     if keep && stop.load(Ordering::Relaxed) {
         return Err("Stopped.".into());
     }
+    let failures = host.export_failures();
+    if keep && !failures.is_empty() {
+        return Err(format!("The export failed: {}", failures.join("; ")));
+    }
     Ok(())
 }
