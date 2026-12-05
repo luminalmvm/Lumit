@@ -3228,7 +3228,7 @@ fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerResponseStream) 
     // A renderer replaced is not a renderer reset: the way the user was
     // looking at the picture is session state, not something the device owned.
     apply_viewer_look(&mut renderer, &state.applied_look.1);
-    state.renderer = renderer;
+    lumit_budget::Ledger::stop_drawing(std::mem::replace(&mut state.renderer, renderer).ledger());
     // A card that faulted can be away for a while as its driver resets it,
     // and a rebuild in that window lands on the CPU rasteriser, which draws a
     // heavy comp a frame every few seconds. It is a stopgap, not a new home.
