@@ -427,10 +427,16 @@ class _ReviewWindowState extends State<_ReviewWindow> {
 
   /// Scroll the comments as little as brings the one called [id] into view,
   /// once it has been laid out as it now is.
-  void _reveal(String id) {
+  void _reveal(String id, [int tries = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final row = _rowKeys[id]?.currentContext;
-      if (row == null || !mounted) return;
+      if (row == null) {
+        if (tries < 40 && _towards(id, leap: tries == 0)) {
+          _reveal(id, tries + 1);
+        }
+        return;
+      }
       // Its foot and then its head, so the whole of it shows when it fits.
       for (final policy in const [
         ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -439,6 +445,23 @@ class _ReviewWindowState extends State<_ReviewWindow> {
         unawaited(Scrollable.ensureVisible(row, alignmentPolicy: policy));
       }
     });
+  }
+
+  bool _towards(String id, {required bool leap}) {
+    final review = _reviews.link(_chosen);
+    if (_page != _Page.comments || review == null) return false;
+    if (!_detailScroll.hasClients) return false;
+    final listed = _listed(_versionOf(review));
+    final to = listed.indexWhere((item) => _first(item).id == id);
+    final built = listed.indexWhere(
+        (item) => _rowKeys[_first(item).id]?.currentContext != null);
+    if (to < 0) return false;
+    final at = _detailScroll.position;
+    final next = built < 0 || (leap && (to - built).abs() > 20)
+        ? at.maxScrollExtent * to / math.max(1, listed.length - 1)
+        : at.pixels + (to < built ? -1 : 1) * at.viewportDimension;
+    at.jumpTo(next.clamp(0.0, at.maxScrollExtent));
+    return true;
   }
 
   void _revealLink(int index) {
@@ -1037,56 +1060,53 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                           key: const ValueKey('review-no-comments'),
                           style: t.small)),
                 )
-              : ReviewScroll(
-                  controller: _detailScroll,
-                  ground: t.m.overlay,
-                  child: turn(Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _page == _Page.comments
-                          ? _commentsPage(t, review, version)
-                          : [
-                              ReviewLinkPage(
-                                key: ValueKey<String>(
-                                    'review-page-${review.id}'),
-                                reviews: _reviews,
-                                review: review,
-                                run: _do,
-                                onRefused: (why) =>
-                                    setState(() => _error = why),
-                                onDeleteVersion: (gone) =>
-                                    unawaited(_deleteVersion(review, gone)),
-                                onDeleteLink: () =>
-                                    unawaited(_deleteLink(review)),
-                                onCopy: _copy,
-                                onRemoveClean: () =>
-                                    unawaited(_removeClean(review)),
-                                onPortfolio: _portfolioOffered &&
-                                        widget.ui.account.pro
-                                    ? (on) => unawaited(
-                                        _showOnPortfolio(review, on))
-                                    : null,
-                                onPortfolioNow:
-                                    widget.ui.portfolio.has(review.id),
-                              ),
-                            ],
+              : _page == _Page.comments
+                  ? turn(_commentsPage(t, review, version))
+                  : ReviewScroll(
+                      controller: _detailScroll,
+                      ground: t.m.overlay,
+                      child: turn(Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ReviewLinkPage(
+                              key: ValueKey<String>('review-page-${review.id}'),
+                              reviews: _reviews,
+                              review: review,
+                              run: _do,
+                              onRefused: (why) => setState(() => _error = why),
+                              onDeleteVersion: (gone) =>
+                                  unawaited(_deleteVersion(review, gone)),
+                              onDeleteLink: () =>
+                                  unawaited(_deleteLink(review)),
+                              onCopy: _copy,
+                              onRemoveClean: () =>
+                                  unawaited(_removeClean(review)),
+                              onPortfolio: _portfolioOffered &&
+                                      widget.ui.account.pro
+                                  ? (on) => unawaited(
+                                      _showOnPortfolio(review, on))
+                                  : null,
+                              onPortfolioNow:
+                                  widget.ui.portfolio.has(review.id),
+                            ),
+                          ],
+                        ),
+                      )),
                     ),
-                  )),
-                ),
         ),
       ],
     );
   }
 
-  List<Widget> _commentsPage(
-      LumitTheme t, Review review, ReviewVersion version) {
+  Widget _commentsPage(LumitTheme t, Review review, ReviewVersion version) {
     final all = [
       for (final c in _reviews.comments)
         if (c.version == version.n) c,
     ];
     final listed = _listed(version);
-    return [
+    final head = [
       if (version.approvals.isNotEmpty) ...[
         if (listed.isNotEmpty) Container(height: 1, color: t.hairline),
         ReviewApprovedRow(
@@ -1108,30 +1128,49 @@ class _ReviewWindowState extends State<_ReviewWindow> {
             style: t.small,
           ),
         ),
-      for (final (index, item) in listed.indexed)
-        if (item is ReviewComment)
-          ..._thread(t, review, version, item, all, first: index == 0)
-        else if (item is List<ReviewComment>) ...[
-          if (index > 0 || version.approvals.isNotEmpty)
-            Container(height: 1, color: t.hairline),
-          KeyedSubtree(
-            key: _rowKeys.putIfAbsent(item.first.id, GlobalKey.new),
-            child: ReviewLikeRow(
-              key: ValueKey<String>('review-like-${item.first.id}'),
-              likes: item,
-              arrived: item.any((c) => _reviews.arrived.contains(c.id)),
-              chosen: _at == item.first.id,
-              timecode: timecodeOfRate(version.startFrame + item.first.frame,
-                  version.fpsNum, version.fpsDen),
-              onChoose: () => _onComment(item.first.id),
-              onJump: _comp == null ? null : () => _jump(version, item.first),
-              onDelete: item.length > 1
-                  ? null
-                  : () => unawaited(_deleteComment(review, item.first)),
-            ),
-          ),
-        ],
     ];
+    return ReviewScroll.builder(
+      controller: _detailScroll,
+      ground: t.m.overlay,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      itemCount: head.length + listed.length,
+      itemBuilder: (context, i) {
+        if (i < head.length) return head[i];
+        final index = i - head.length;
+        final item = listed[index];
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (item is ReviewComment)
+              ..._thread(t, review, version, item, all, first: index == 0)
+            else if (item is List<ReviewComment>) ...[
+              if (index > 0 || version.approvals.isNotEmpty)
+                Container(height: 1, color: t.hairline),
+              KeyedSubtree(
+                key: _rowKeys.putIfAbsent(item.first.id, GlobalKey.new),
+                child: ReviewLikeRow(
+                  key: ValueKey<String>('review-like-${item.first.id}'),
+                  likes: item,
+                  arrived: item.any((c) => _reviews.arrived.contains(c.id)),
+                  chosen: _at == item.first.id,
+                  timecode: timecodeOfRate(
+                      version.startFrame + item.first.frame,
+                      version.fpsNum,
+                      version.fpsDen),
+                  onChoose: () => _onComment(item.first.id),
+                  onJump:
+                      _comp == null ? null : () => _jump(version, item.first),
+                  onDelete: item.length > 1
+                      ? null
+                      : () => unawaited(_deleteComment(review, item.first)),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
   }
 
   /// Which comments are listed, with how many there are of each, and the
