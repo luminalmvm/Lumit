@@ -409,6 +409,10 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
         self.budget
     }
 
+    pub fn takes_without_evicting(&self, bytes: usize) -> bool {
+        self.used.saturating_add(bytes) <= self.budget && self.ledger_takes(bytes)
+    }
+
     /// Every held key, in no particular order — for mirrors of the cache's
     /// contents (the Timeline's cache bar) that must never hold this cache's
     /// owner across a paint.
