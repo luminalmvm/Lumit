@@ -130,7 +130,7 @@ impl super::Realiser<'_> {
             _ => (lumit_media::decode::PixelFormat::Srgb8, None),
         };
         let upload = |rgba: &[u8], nw, nh| self.upload_source(rgba, nw, nh, format, &colour_space);
-        match self.flow.map(|f| f.try_borrow_mut()) {
+        let picture = match self.flow.map(|f| f.try_borrow_mut()) {
             Some(Ok(mut kept)) => kept
                 .neighbours
                 .pictures(
@@ -144,6 +144,10 @@ impl super::Realiser<'_> {
                 .pop()
                 .map(|(_, t)| t),
             _ => Some(upload(&n.1, n.2, n.3)),
+        };
+        match l.premultiplied() {
+            true => picture,
+            false => picture.map(|t| self.fx.premultiply(&self.ctx, &t)),
         }
     }
 
