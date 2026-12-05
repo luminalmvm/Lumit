@@ -162,18 +162,20 @@ fn is_backdrop(e: &lumit_core::model::EffectInstance) -> bool {
 
 const SHAPE_RASTER_PIXELS: f64 = 4096.0 * 4096.0;
 
-/// Whether the frames being built draw each layer as the outline of its own
-/// rectangle (a wireframe drag, After Effects CS6's Wireframe fast preview).
-/// Set by the one thread that renders, around a drag frame only, and back off
-/// before anything else is drawn; such a frame is never cached.
-static OUTLINES_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Whether the frames being built draw each layer as the outline of its own
+    /// rectangle (a wireframe drag, After Effects CS6's Wireframe fast preview).
+    /// Set by the one thread that renders, around a drag frame only, and back off
+    /// before anything else is drawn; such a frame is never cached.
+    static OUTLINES_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 pub fn set_outlines_only(on: bool) {
-    OUTLINES_ONLY.store(on, std::sync::atomic::Ordering::Relaxed);
+    OUTLINES_ONLY.with(|o| o.set(on));
 }
 
 pub(crate) fn outlines_only() -> bool {
-    OUTLINES_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+    OUTLINES_ONLY.with(std::cell::Cell::get)
 }
 
 /// A picture the size and kind of `rgba` (`w` × `h`, eight-bit or float
