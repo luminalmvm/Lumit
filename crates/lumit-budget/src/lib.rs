@@ -418,6 +418,12 @@ impl Ledger {
         }
     }
 
+    pub fn end_export(&self) {
+        if self.exports.swap(false, Ordering::AcqRel) {
+            process::export(false);
+        }
+    }
+
     #[must_use]
     pub fn exports(&self) -> bool {
         self.exports.load(Ordering::Acquire)

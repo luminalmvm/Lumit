@@ -55,7 +55,6 @@ pub(super) fn renderer(
         renderer.set_memory_budgets(vram, ram);
         renderer.ledger().join_process();
     }
-    renderer.ledger().mark_export();
     // A layer whose model engine will not paint stops the run here rather than
     // being drawn with the built-in engine and written to the file under the
     // model's name. The pre-flight turns away everything the document alone can
@@ -73,6 +72,7 @@ pub(super) fn renderer(
     // of one transform in the delivery path, which is the exact structure the
     // preview-equals-export promise forbids.
     renderer.set_colour_output(spec.colour_space.ocio_name().map(str::to_owned));
+    renderer.ledger().mark_export();
     Ok(renderer)
 }
 
