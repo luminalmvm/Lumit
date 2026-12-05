@@ -117,19 +117,36 @@ pub trait Host {
         ))
     }
 
-    /// Bring the Lottie at `path` (a `.json` or a `.lottie`) in as comps, as
-    /// one step: its precomps go in a folder named after the file, and its
-    /// pictures are written beside it. Answers the main comp and what didn't
-    /// come across, a line each.
+    /// Bring the Lottie at `path` (a `.json` or a `.lottie`) in as comps, or
+    /// the SVG (an `.svg`) as a comp of Shape layers, as one step: its
+    /// precomps go in a folder named after the file, and its pictures are
+    /// written beside it. Answers the main comp and what didn't come across,
+    /// a line each.
     fn import_lottie(&self, path: &Path) -> Result<(Uuid, Vec<String>), ScriptError> {
+        self.import_vector(path, lumit_lottie::import::svg::SvgLayers::Parts)
+    }
+
+    /// [`Host::import_lottie`], an SVG making a layer of what `layers` says.
+    fn import_vector(
+        &self,
+        path: &Path,
+        layers: lumit_lottie::import::svg::SvgLayers,
+    ) -> Result<(Uuid, Vec<String>), ScriptError> {
         let bytes = lumit_ingress::read_capped(path, lumit_lottie::import::LIMITS.bytes)
             .map_err(|e| match e {
                 lumit_ingress::IngressError::Io { .. } => format!("{e}."),
                 e => lumit_lottie::LottieError::from(e).to_string(),
             })
             .map_err(ScriptError::Failed)?;
-        let imported = lumit_lottie::import::import(&bytes, path)
-            .map_err(|e| ScriptError::Failed(e.to_string()))?;
+        let svg = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+        let imported = if svg {
+            lumit_lottie::import::svg::import_as(&bytes, path, layers)
+        } else {
+            lumit_lottie::import::import(&bytes, path)
+        }
+        .map_err(|e| ScriptError::Failed(e.to_string()))?;
         for (file, data) in &imported.files {
             if lumit_ingress::files::read(file).is_ok_and(|old| old == *data) {
                 continue;
