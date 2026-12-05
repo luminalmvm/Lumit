@@ -3,7 +3,7 @@ layout: ../layouts/Prose.astro
 title: Terms
 kicker: The small print
 description: Terms for a Lumit account and Lumit Pro.
-updated: October 2026
+updated: December 2026
 ---
 
 Lumit, the editor, is free software under the [GPLv3](https://github.com/luminalmvm/Lumit/blob/main/LICENSE). 
@@ -23,8 +23,8 @@ Lumit and Lumit Pro are largely maintained and made by Mack Reed, which is who "
 
 Pro is a subscription allowing access to additional online features.
 
-- It is sold by Paddle, who are the merchant of record. Their
-  [buyer terms](https://www.paddle.com/legal/checkout-buyer-terms) apply to the payment.
+- It is sold by Polar, who are the merchant of record. Their
+  [buyer terms](https://polar.sh/legal/checkout-buyer-terms) apply to the payment.
 - It renews monthly or yearly until you cancel.
 - Cancel at any time from **Manage subscription** in Lumit. Pro continues until the next
   renewal date.
