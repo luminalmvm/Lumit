@@ -5,13 +5,16 @@
 //! that keeps each path it is asked to paint instead of painting it. Clipping
 //! masks, placed pictures and live text are left out.
 
+use hayro::hayro_interpret::encode::EncodedShadingType;
 use hayro::hayro_interpret::font::GlyphRun;
+use hayro::hayro_interpret::gradient::SvgGradientKind;
+use hayro::hayro_interpret::pattern::Pattern;
 use hayro::hayro_interpret::util::TransformExt;
 use hayro::hayro_interpret::{
     interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, FillRule, Image,
     ImageDrawProps, InterpreterCache, InterpreterSettings, Paint, SoftMask,
 };
-use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect};
+use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 
 use super::{bad, picked};
 use crate::MediaError;
@@ -30,6 +33,17 @@ pub struct AiPath {
     pub stroke_width: f64,
     #[serde(default)]
     pub even_odd: bool,
+    #[serde(default)]
+    pub gradient: Option<AiGradient>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AiGradient {
+    pub radial: bool,
+    pub start: [f64; 2],
+    pub end: [f64; 2],
+    pub highlight: f64,
+    pub stops: Vec<(f64, [u8; 4])>,
 }
 
 /// One run of a path, in the artboard's pixels from its top left. Each point
@@ -82,9 +96,16 @@ impl<'a> Device<'a> for Kept {
             return;
         }
         let placed = props.transform * path.clone();
-        let colour = match &props.paint {
-            Paint::Color(colour) => colour.to_rgba().to_rgba8(),
-            Paint::Pattern(_) => [128, 128, 128, 255],
+        let gradient = match (&props.paint, mode) {
+            (Paint::Pattern(pattern), DrawMode::Fill(_) | DrawMode::FillAndStroke(..)) => {
+                gradient(pattern, &placed)
+            }
+            _ => None,
+        };
+        let colour = match (&props.paint, &gradient) {
+            (Paint::Color(colour), _) => colour.to_rgba().to_rgba8(),
+            (_, Some(gradient)) => gradient.stops.first().map_or([128; 4], |s| s.1),
+            (Paint::Pattern(_), None) => [128, 128, 128, 255],
         };
         let width = |w: f32| f64::from(w) * props.transform.determinant().abs().sqrt();
         // A path both filled and outlined arrives twice, the fill first, so
@@ -115,6 +136,7 @@ impl<'a> Device<'a> for Kept {
             stroke,
             stroke_width,
             even_odd,
+            gradient,
         });
         self.last = Some(placed);
     }
@@ -124,6 +146,73 @@ impl<'a> Device<'a> for Kept {
     fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
+}
+
+fn gradient(pattern: &Pattern<'_>, placed: &BezPath) -> Option<AiGradient> {
+    let Pattern::Shading(shading) = pattern else {
+        return None;
+    };
+    let encoded = shading.encode();
+    let EncodedShadingType::RadialAxial(ramp) = &encoded.shading_type else {
+        return None;
+    };
+    let svg = ramp.as_svg_gradient(&encoded, placed.bounding_box(), 1.0 / 255.0)?;
+    let to = svg.transform;
+    let (radial, start, end, highlight, inner) = match svg.kind {
+        SvgGradientKind::Linear { start, end } => (false, to * start, to * end, 0.0, 0.0),
+        SvgGradientKind::Radial {
+            start_center,
+            start_radius,
+            end_center,
+            end_radius,
+        } => {
+            let radius = f64::from(end_radius) * to.determinant().abs().sqrt();
+            let (focal, centre) = (to * start_center, to * end_center);
+            let off = focal - centre;
+            let length = off.hypot();
+            let towards = if length > 1e-9 {
+                off / length
+            } else {
+                Vec2::new(1.0, 0.0)
+            };
+            let ratio = start_radius / end_radius;
+            let inner = if ratio.is_nan() {
+                0.0
+            } else {
+                ratio.clamp(0.0, 1.0)
+            };
+            let highlight = (length / radius.max(1e-9)).min(0.99);
+            (true, centre, centre + towards * radius, highlight, inner)
+        }
+    };
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut stops: Vec<(f64, [u8; 4])> = svg
+        .stops
+        .iter()
+        .filter(|s| s.offset.is_finite())
+        .map(|s| {
+            let at = inner + s.offset * (1.0 - inner);
+            (f64::from(at.clamp(0.0, 1.0)), s.color.map(byte))
+        })
+        .collect();
+    let most = 18 - usize::from(inner > 0.0);
+    if stops.len() > most {
+        let last = stops.len() - 1;
+        stops = (0..most).map(|i| stops[i * last / (most - 1)]).collect();
+    }
+    if let Some(&(_, c)) = stops.first().filter(|s| s.0 > 0.0) {
+        stops.insert(0, (0.0, c));
+    }
+    let finite = [start.x, start.y, end.x, end.y]
+        .iter()
+        .all(|v| v.is_finite());
+    (finite && !stops.is_empty()).then_some(AiGradient {
+        radial,
+        start: [start.x, start.y],
+        end: [end.x, end.y],
+        highlight,
+        stops,
+    })
 }
 
 /// `path`'s runs as points with handles. A filled run is closed whether or
