@@ -91,8 +91,8 @@ named after the file.
 - A top-level group becomes a layer group. A group inside a group, or one with its own
   opacity or blend mode, becomes a composition of its own and a Precomp layer.
 - A layer mask and a clipping mask are applied to the layer's picture.
-- A vector mask becomes masks on the layer, unless Photoshop has already drawn it into the
-  layer's picture.
+- A vector mask becomes masks on the layer, with its feather and density, unless Photoshop
+  has already drawn it into the layer's picture and it has neither.
 - A layer with no picture is left out, and a notice says how many were.
 - A solid colour fill layer becomes a Solid layer.
 - Drop shadow, inner shadow, outer glow, inner glow, colour overlay and stroke become
@@ -108,9 +108,9 @@ named after the file.
 :::note[Not built yet]
 The other adjustment layers, a Vibrance below zero, a Curves drawn freehand or with more
 than sixteen points, a Photo Filter whose colour isn't stored as Lab, gradient and pattern
-fills, and the other layer styles are not imported. A group's own mask and styles are
-dropped. PSB, 32 bit, CMYK, Lab and indexed documents are not split into layers.
-Affinity files are not read.
+fills, and the other layer styles are not imported. The density of a vector mask with more
+than one path is dropped. A group's own mask and styles are dropped. PSB, 32 bit, CMYK, Lab
+and indexed documents are not split into layers. Affinity files are not read.
 :::
 
 ## Illustrator documents

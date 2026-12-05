@@ -13,6 +13,48 @@ pub(super) struct Mask {
     pub(super) disabled: bool,
     /// Photoshop drew this from the layer's vector mask.
     pub(super) rendered: bool,
+    pub(super) soft: (u8, f64),
+}
+
+impl Mask {
+    pub(super) fn read<R: Read + Seek>(r: &mut Reader<R>, end: u64) -> Result<Self, MediaError> {
+        let rect = r.rect()?;
+        let default = r.u8()?;
+        let flags = r.u8()?;
+        Ok(Self {
+            rect,
+            default,
+            disabled: flags & 0x02 != 0,
+            rendered: flags & 0x08 != 0,
+            soft: soft(r, flags, end).unwrap_or((255, 0.0)),
+        })
+    }
+}
+
+fn soft<R: Read + Seek>(r: &mut Reader<R>, flags: u8, end: u64) -> Result<(u8, f64), MediaError> {
+    if flags & 0x10 == 0 {
+        return Ok((255, 0.0));
+    }
+    if r.pos()? + 18 <= end {
+        r.skip(18)?;
+    }
+    let params = r.u8()?;
+    if params & 0x01 != 0 {
+        r.u8()?;
+    }
+    if params & 0x02 != 0 {
+        r.skip(8)?;
+    }
+    let density = if params & 0x04 != 0 { r.u8()? } else { 255 };
+    let feather = if params & 0x08 != 0 {
+        f64::from_be_bytes(r.array()?)
+    } else {
+        0.0
+    };
+    if r.pos()? > end || !(0.0..=1000.0).contains(&feather) {
+        return Ok((255, 0.0));
+    }
+    Ok((density, feather))
 }
 
 /// A layer's vector mask: an outline that shows the layer inside it.
@@ -20,6 +62,15 @@ pub(super) struct Mask {
 pub struct VectorMask {
     pub inverted: bool,
     pub paths: Vec<VectorPath>,
+    pub density: u8,
+    pub feather: f64,
+}
+
+impl VectorMask {
+    #[must_use]
+    pub fn is_soft(&self) -> bool {
+        self.density < 255 || self.feather > 0.0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +97,7 @@ const MAX_KNOTS: u64 = 1 << 16;
 pub(super) fn vector_outline<R: Read + Seek>(
     r: &mut Reader<R>,
     end: u64,
+    soft: Option<(u8, f64)>,
 ) -> Result<(VectorMask, bool), MediaError> {
     // A version, then the switches.
     r.u32()?;
@@ -90,9 +142,12 @@ pub(super) fn vector_outline<R: Read + Seek>(
         }
     }
     paths.retain(|path| !path.knots.is_empty());
+    let (density, feather) = soft.unwrap_or((255, 0.0));
     let mask = VectorMask {
         inverted: flags & 0x01 != 0,
         paths,
+        density,
+        feather,
     };
     Ok((mask, flags & 0x04 != 0))
 }

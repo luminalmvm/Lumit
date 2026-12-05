@@ -110,6 +110,12 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
         return Vec::new();
     };
     let place = |(x, y): (f64, f64)| (x * f64::from(psd.width), y * f64::from(psd.height));
+    let dense = vector.density < 255 && vector.paths.len() == 1;
+    let opacity = if dense {
+        f64::from(vector.density) / 2.55
+    } else {
+        100.0
+    };
     let subpaths = vector.paths.iter().enumerate();
     subpaths
         .map(|(index, subpath)| {
@@ -132,6 +138,10 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
             };
             // An inverted mask is the same list with every step turned over.
             let (mode, inverted) = match mode {
+                _ if dense => (
+                    MaskMode::Subtract,
+                    (mode != MaskMode::Subtract) != vector.inverted,
+                ),
                 _ if !vector.inverted => (mode, false),
                 MaskMode::Add => (MaskMode::Intersect, true),
                 MaskMode::Intersect => (MaskMode::Add, true),
@@ -147,9 +157,9 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
                 },
                 path_keys: Vec::new(),
                 inverted,
-                opacity: Property::fixed(100.0),
+                opacity: Property::fixed(opacity),
                 mode,
-                feather: Property::zero(),
+                feather: Property::fixed(vector.feather * 2.0),
                 vertex_feather: Vec::new(),
                 expansion: Property::zero(),
                 extra: serde_json::Map::new(),
@@ -670,6 +680,7 @@ fn psd_ops(
                 );
                 dress(&mut layer, record);
                 layer.effects = effects;
+                layer.masks = masks(psd, record);
                 // One that gives Photoshop's picture arrives as it was, with
                 // its opacity already in its effects. Any other arrives
                 // switched off, since the same numbers give a different

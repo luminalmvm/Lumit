@@ -152,7 +152,7 @@ impl PsdLayer {
     #[must_use]
     pub fn vector_mask(&self) -> Option<&VectorMask> {
         let outline = self.outline.as_ref();
-        outline.filter(|_| !self.mask.is_some_and(|m| m.rendered))
+        outline.filter(|_| !self.mask.is_some_and(|m| m.rendered && !m.disabled))
     }
 
     /// A number or a switch from the record's fill or layer styles, by
@@ -629,15 +629,7 @@ fn layer_record<R: Read + Seek>(
     let mask_len = r.u32()?;
     let mask_end = r.block(u64::from(mask_len))?;
     let mut mask = if mask_len >= 18 {
-        let rect = r.rect()?;
-        let default = r.u8()?;
-        let flags = r.u8()?;
-        Some(Mask {
-            rect,
-            default,
-            disabled: flags & 0x02 != 0,
-            rendered: flags & 0x08 != 0,
-        })
+        Some(Mask::read(r, mask_end)?)
     } else {
         None
     };
@@ -703,11 +695,12 @@ fn layer_record<R: Read + Seek>(
             b"vmsk" | b"vsms" => {
                 vector_mask = true;
                 // A mask that will not read is left off, never the document.
-                if let Ok((shape, disabled)) = vector_outline(r, end) {
+                if let Ok((shape, disabled)) = vector_outline(r, end, mask.map(|m| m.soft)) {
                     let knots: usize = shape.paths.iter().map(|path| path.knots.len()).sum();
                     budget.take_bytes((knots * std::mem::size_of::<[(f64, f64); 3]>()) as u64)?;
                     // A drawn copy of a mask that is switched off is off too.
-                    if let Some(mask) = mask.as_mut().filter(|m| disabled && m.rendered) {
+                    let drawn = |m: &&mut Mask| (disabled || shape.is_soft()) && m.rendered;
+                    if let Some(mask) = mask.as_mut().filter(drawn) {
                         mask.disabled = true;
                     }
                     outline = (!disabled).then_some(shape);
