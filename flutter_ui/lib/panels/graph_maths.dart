@@ -1034,14 +1034,17 @@ const double maxInfluence = 10.0;
 (double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels) =>
     _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed);
 
-(double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels) =>
-    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration);
+(double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels,
+        [(double, double)? window]) =>
+    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration, window);
 
 (double, double) _fitRate(
   List<List<BridgeKeyframe>> channels,
   double Function(List<BridgeKeyframe>, int, {required bool isOut}) atKey,
-  double Function(List<BridgeKeyframe>, double) along,
-) {
+  double Function(List<BridgeKeyframe>, double) along, [
+  (double, double)? window,
+]) {
+  final (w0, w1) = window ?? (double.negativeInfinity, double.infinity);
   var lo = 0.0, hi = 0.0;
   void grow(double v) {
     if (v < lo) lo = v;
@@ -1050,12 +1053,15 @@ const double maxInfluence = 10.0;
 
   for (final keys in channels) {
     for (var i = 0; i < keys.length; i++) {
+      final t = rationalSeconds(keys[i].time);
+      if (t < w0 || t > w1) continue;
       grow(atKey(keys, i, isOut: true));
       grow(atKey(keys, i, isOut: false));
     }
     if (keys.length >= 2) {
-      final t0 = rationalSeconds(keys.first.time);
-      final t1 = rationalSeconds(keys.last.time);
+      final t0 = math.max(rationalSeconds(keys.first.time), w0);
+      final t1 = math.min(rationalSeconds(keys.last.time), w1);
+      if (t1 < t0) continue;
       for (var s = 0; s <= 64; s++) {
         grow(along(keys, t0 + (t1 - t0) * s / 64));
       }

@@ -946,7 +946,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       );
     }
     if (widget.lens == GraphLens.acceleration) {
-      return fitAccelerationRange(_channelKeys);
+      return fitAccelerationRange(_channelKeys, window ?? _visibleSeconds);
     }
     if (!_anyEnvelope) return fitSpeedRange(keys);
     // An envelope brings its own floor and ceiling (100% down to −25%), which
