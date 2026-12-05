@@ -417,6 +417,18 @@ pub trait NestedKeyer {
 pub struct NestedKeys<'a> {
     pub probes: &'a dyn SourceProbes,
     pub quality: Quality,
+    pub colour: u64,
+}
+
+impl<'a> NestedKeys<'a> {
+    #[must_use]
+    pub fn new(probes: &'a dyn SourceProbes, quality: Quality, colour: u64) -> Self {
+        Self {
+            probes,
+            quality,
+            colour,
+        }
+    }
 }
 
 impl NestedKeyer for NestedKeys<'_> {
@@ -430,7 +442,11 @@ impl NestedKeyer for NestedKeys<'_> {
             return None;
         }
         // Named the way this thread shows models, as the frame around it is.
-        frame_key_at(doc, nested, lt, self.quality, self.probes).map(crate::model::named_as_shown)
+        let key = frame_key_at(doc, nested, lt, self.quality, self.probes)?;
+        Some(crate::model::named_as_shown(match self.colour {
+            0 => key,
+            colour => folded(b"colour/", key, &colour.to_le_bytes()),
+        }))
     }
 
     fn nested_key_with(

@@ -1340,10 +1340,7 @@ impl HeadlessRenderer {
             doc,
             probes: &self.probes,
         };
-        let keys = crate::cache::NestedKeys {
-            probes: &probes,
-            quality,
-        };
+        let keys = crate::cache::NestedKeys::new(&probes, quality, self.colour.frame_identity());
         let jobs = {
             let held = |read: &Arc<Document>,
                         nested: &Composition,

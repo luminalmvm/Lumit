@@ -448,7 +448,7 @@ impl Realiser<'_> {
                 // The per-effect cache, for a source the builder
                 // could name; one it could not runs as before.
                 l.fx_input_key
-                    .map(|key| (self.fx_cache, self.fx_store_key(key))),
+                    .map(|key| (self.fx_cache, self.fx_store_key(key, &l.source))),
             )
         };
         // How much its effects grew the picture, which the depth of field
@@ -460,11 +460,21 @@ impl Realiser<'_> {
         (tex, grow, model_depth)
     }
 
-    fn fx_store_key(&self, key: u128) -> u128 {
+    fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
         let working = self.ctx.working();
-        if working == lumit_gpu::WORKING_FORMAT {
+        let key = if working == lumit_gpu::WORKING_FORMAT {
+            key
+        } else {
+            crate::cache::folded(b"working/", key, format!("{working:?}").as_bytes())
+        };
+        let Some(config) = self.colour_config else {
             return key;
-        }
-        crate::cache::folded(b"working/", key, format!("{working:?}").as_bytes())
+        };
+        let space = match source {
+            DrawSource::Pixels { colour_space, .. } => colour_space.as_deref(),
+            _ => None,
+        };
+        let colour = format!("{}/{space:?}", config.hash);
+        crate::cache::folded(b"colour/", key, colour.as_bytes())
     }
 }
