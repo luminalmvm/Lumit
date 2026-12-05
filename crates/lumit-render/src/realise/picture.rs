@@ -284,8 +284,14 @@ impl Realiser<'_> {
                     width,
                     height,
                     background,
+                    scale,
                     ..
-                } => self.rebuilt_neighbour(l, offset, (*width, *height), *background),
+                } => self.magnified(*scale).rebuilt_neighbour(
+                    l,
+                    offset,
+                    (*width, *height),
+                    *background,
+                ),
                 _ => self.decoded_neighbour(l, offset),
             };
             let (neighbours, flow) = match &l.source {
