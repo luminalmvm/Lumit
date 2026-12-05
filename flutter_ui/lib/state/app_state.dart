@@ -1168,7 +1168,8 @@ class LumitState extends ChangeNotifier {
         // Closed again already.
       }
       if (crashed) {
-        unawaited(offerRecovery?.call(path));
+        unawaited(WidgetsBinding.instance.endOfFrame
+            .then((_) => offerRecovery?.call(path)));
         return;
       }
     }
