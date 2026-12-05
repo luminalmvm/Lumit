@@ -16,6 +16,7 @@ use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 mod combine;
 pub mod layer_input;
 mod nested;
+mod op_clock;
 mod repeats;
 
 type Tex = wgpu::Texture;
@@ -1729,9 +1730,7 @@ pub(crate) fn op_keys(
         .map(|resolved| {
             let schema = resolved.def.schema();
             broken |= crate::realise::scene::is_scene_op(&resolved);
-            resolved.feed_hash(&mut |b| {
-                h.update(b);
-            });
+            op_clock::feed(&resolved, &mut h);
             for _ in 0..schema.mask_path_count() {
                 if let Some(p) = mask_paths.get(path_i) {
                     h.update(&[u8::from(p.closed)]);
