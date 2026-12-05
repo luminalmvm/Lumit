@@ -1,0 +1,98 @@
+---
+import { Image } from "astro:assets";
+// The film the home page opens on: Stella, by andrea68, filling the window.
+// The picture is the film's first frame and stands there until the film is
+// playing, or for good when the visitor asked for less motion.
+//
+// Every page has it, so it can be carried from page to page and come back to
+// the home page still running (scripts/film.ts). On the other pages it is
+// put away, and its picture is never fetched there.
+import stellaShot from "../assets/projects/stella.png";
+import stellaClip from "../assets/projects/stella.mp4";
+
+interface Props {
+  /** The copy kept on the other pages. */
+  away?: boolean;
+}
+const { away = false } = Astro.props;
+---
+
+<div class="film" aria-hidden="true" transition:persist="film">
+  <Image
+    src={stellaShot}
+    alt=""
+    widths={[1280, 1920, 2560]}
+    sizes="100vw"
+    loading={away ? "lazy" : "eager"}
+    fetchpriority={away ? undefined : "high"}
+    quality={80}
+  />
+  {/* Not fetched until the script decides the clip is the one shown. */}
+  <video data-film src={stellaClip} muted loop playsinline preload="none" tabindex="-1"></video>
+  {!away && <noscript><video class="playing" src={stellaClip} muted loop playsinline autoplay tabindex="-1"></video></noscript>}
+  <canvas data-live></canvas>
+  <div class="veil"></div>
+</div>
+
+<style>
+  .film,
+  .film > *,
+  .film noscript video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .film {
+    z-index: -1;
+    /* The film is drawn a little bigger than the window and settles as the
+       page is scrolled, which is all the parallax it needs. */
+    transform: scale(var(--s, 1.06)) translateY(var(--y, 0));
+    transform-origin: 50% 40%;
+    will-change: transform;
+  }
+  .film :global(img),
+  .film video,
+  .film canvas {
+    object-fit: cover;
+    /* Turned over, so the star is at the right and the dark lies behind the words. */
+    transform: scaleX(-1);
+  }
+  /* The picture and the clip hold only the band, so they come as close as
+     they can to the live film's framing (scripts/stella/index.ts): a little
+     closer, and held to the foot, which puts the star in the lower right
+     third. On a tall window the star's side is kept in view. */
+  .film :global(img),
+  .film video {
+    object-position: 28% 100%;
+    transform: scale(-1.12, 1.12);
+    transform-origin: 52% 100%;
+  }
+  .film video,
+  .film canvas {
+    opacity: 0;
+    transition: opacity 0.8s;
+  }
+  .film video.playing,
+  .film canvas.playing {
+    opacity: 1;
+  }
+  /* Dark enough under the words to read them on the brightest frame, and
+     down to the page's own ground at the foot so the next section starts clean. */
+  .veil {
+    background:
+      linear-gradient(to right, rgb(8 9 11 / 0.72), rgb(8 9 11 / 0.35) 45%, transparent 75%),
+      linear-gradient(to bottom, rgb(8 9 11 / 0.5), transparent 20%, transparent 62%, rgb(11 12 14 / 0.7) 86%, var(--color-ink) 100%);
+  }
+
+  /* On a narrow window the words cover the picture, so it is held down all over. */
+  @media (max-width: 900px) {
+    .veil {
+      background: linear-gradient(to bottom, rgb(8 9 11 / 0.5), rgb(8 9 11 / 0.55) 35%, rgb(8 9 11 / 0.72) 70%, var(--color-ink) 100%);
+    }
+  }
+</style>
+
+<script>
+  import "../scripts/film";
+</script>

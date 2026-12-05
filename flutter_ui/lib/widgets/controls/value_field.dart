@@ -106,6 +106,12 @@ class ScrubLadder extends StatelessWidget {
   }
 }
 
+class ValueEditorFocusNode extends FocusNode {
+  final VoidCallback leave;
+
+  ValueEditorFocusNode({required this.leave, super.onKeyEvent});
+}
+
 /// A value well's height in a panel: **20** (docs/15 §12A.6). Fixed
 /// rather than grown from the number inside it, because the mockups' heights
 /// are canonical and a well that measured its own font drifted with the face.
@@ -166,6 +172,22 @@ class ValueMenuScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(ValueMenuScope old) => false;
+}
+
+class ValueTabScope extends InheritedWidget {
+  const ValueTabScope({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(ValueTabScope old) => false;
+}
+
+class _WellFocusNode extends ControlFocusNode {
+  _WellFocusNode() : super(debugLabel: 'value');
+}
+
+class _WellOrder extends ReadingOrderTraversalPolicy {
+  List<FocusNode> sorted(List<FocusNode> nodes, FocusNode from) =>
+      sortDescendants(nodes, from).toList();
 }
 
 /// The **value well** (docs/15-DESIGN.md §2.1/§3.1): drag horizontally
@@ -296,6 +318,7 @@ class DragValueField extends StatefulWidget {
 class _DragValueFieldState extends State<DragValueField>
     implements TextSelectionGestureDetectorBuilderDelegate {
   bool _editing = false;
+  bool _typed = false;
 
   /// Whether the field has still to take the focus it opens with. Once only:
   /// the resting face is mounted again each time the editor shuts, and taking
@@ -330,7 +353,8 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   late TextEditingController _controller;
-  late final FocusNode _focus = FocusNode(onKeyEvent: _onEditorKey);
+  late final FocusNode _focus =
+      ValueEditorFocusNode(leave: _leave, onKeyEvent: _onEditorKey);
 
   /// The floating [ScrubLadder], up only while a drag runs (polish 27).
   ///
@@ -405,8 +429,8 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   /// `Escape` in the open editor: shut it and keep the value the field had.
-  /// Every other way out commits — Enter, Tab, clicking away — so
-  /// without this a half-typed number had no way back.
+  /// Every other way out commits what was typed — Enter, Tab, clicking away —
+  /// so without this a half-typed number had no way back.
   ///
   /// Clearing `_editing` first matters: the focus listener below commits on
   /// focus loss, and closing the editor is what loses it.
@@ -417,10 +441,41 @@ class _DragValueFieldState extends State<DragValueField>
       setState(() => _editing = false);
       return KeyEventResult.handled;
     }
+    if (event is! KeyUpEvent &&
+        event.logicalKey == LogicalKeyboardKey.tab &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        _editing) {
+      final back = HardwareKeyboard.instance.isShiftPressed;
+      if (_neighbour(back) case final next?) {
+        FocusTraversalPolicy.defaultTraversalRequestFocusCallback(next,
+            alignmentPolicy: back
+                ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+                : ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+        return KeyEventResult.handled;
+      }
+    }
     return KeyEventResult.ignored;
   }
 
-  final ControlFocusNode _idleFocus = ControlFocusNode(debugLabel: 'value');
+  FocusNode? _neighbour(bool back) {
+    final panel =
+        context.getElementForInheritedWidgetOfExactType<ValueTabScope>();
+    final scope = _focus.nearestScope;
+    if (panel == null || scope == null) return null;
+    final order = _WellOrder().sorted([
+      _focus,
+      for (final node in scope.traversalDescendants)
+        if (node is _WellFocusNode &&
+            node.context
+                    ?.getElementForInheritedWidgetOfExactType<ValueTabScope>() ==
+                panel)
+          node,
+    ], _focus);
+    if (order.length < 2) return null;
+    return order[(order.indexOf(_focus) + (back ? -1 : 1)) % order.length];
+  }
+
+  final _WellFocusNode _idleFocus = _WellFocusNode();
 
   final GlobalKey<EditableTextState> textFieldKey = GlobalKey();
 
@@ -459,21 +514,31 @@ class _DragValueFieldState extends State<DragValueField>
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(DragValueField old) {
+    super.didUpdateWidget(old);
+    if (_editing && !_typed && widget.value != old.value) _seed();
+  }
+
   /// Open the text editor with the whole value selected — a value box is
   /// retyped far more often than it is amended, and a selected value means
   /// the first keystroke replaces it.
   void _beginEdit() {
     setState(() {
       _editing = true;
+      _typed = false;
+      _focused = false;
       _autofocus = false;
-      final text = widget.decimals == 0
-          ? widget.value.round().toString()
-          : widget.value.toDouble().toStringAsFixed(widget.decimals);
-      _controller.text = text;
-      _controller.selection =
-          TextSelection(baseOffset: 0, extentOffset: text.length);
+      _seed();
     });
     _focus.requestFocus();
+  }
+
+  void _seed() {
+    final text = _plain(widget.value);
+    _controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length));
   }
 
   /// The face both states are set in: the resting reading and the open
@@ -515,6 +580,10 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   void _commitText({bool submitted = false}) {
+    if (!submitted && !_typed) {
+      setState(() => _editing = false);
+      return;
+    }
     final raw = _controller.text.replaceAll(widget.suffix ?? '', '').trim();
     final parsed = parseNumberField(raw);
     if (parsed != null) {
@@ -532,6 +601,11 @@ class _DragValueFieldState extends State<DragValueField>
       }
     }
     setState(() => _editing = false);
+  }
+
+  void _leave() {
+    _commitText();
+    _focus.unfocus();
   }
 
   /// What was typed could not be read: the edge takes the error colour for a
@@ -724,6 +798,7 @@ class _DragValueFieldState extends State<DragValueField>
                       backgroundCursorColor: t.surface2,
                       selectionColor: t.accent.withValues(alpha: 0.5),
                       selectionControls: desktopTextSelectionHandleControls,
+                      onChanged: (_) => _typed = true,
                       onSubmitted: (_) => _commitText(submitted: true),
                     ),
                   ),

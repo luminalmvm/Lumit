@@ -109,7 +109,8 @@ A text layer is a layer, so it also takes [effects](/use/effects/),
 [transform](/use/transform/) like any other. Scaled up, by its own transform, a parent's or
 a [collapsed](/use/layers/#collapse-transformations) precomp's, it is drawn at that size
 and stays sharp. A 3D text layer the camera magnifies is drawn at the size the camera shows
-it. Past about 4096 × 4096 pixels it is drawn at that size and scaled.
+it. Past about 4096 × 4096 pixels it is drawn at that size and scaled, as is one wider or
+taller than the graphics card's largest texture.
 
 :::note[Limitation]
 A text layer has one style. Mixed styling within a single layer is planned.

@@ -71,6 +71,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-cut-tracks-any-order': i.cutTracksAnyOrder,
     'settings-paste-at-original-time': i.pasteLayersAtOriginalTime,
     'settings-playhead-stays': i.playheadStaysOnStop,
+    'settings-new-keyframes': i.newKeyframes,
     'settings-new-expressions-language': w.defaultExpressionLanguage,
     'settings-transform-in-fx': i.transformInEffectControls,
     'settings-fx-key-strip': w.fxKeyStrip,

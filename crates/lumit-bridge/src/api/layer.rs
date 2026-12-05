@@ -825,8 +825,8 @@ impl BridgeMask {
                         lumit_core::mask::PathKeyframe {
                             time: at,
                             path,
-                            interp_in: lumit_core::anim::SideInterp::Linear,
-                            interp_out: lumit_core::anim::SideInterp::Linear,
+                            interp_in: crate::api::new_keys::side(),
+                            interp_out: crate::api::new_keys::side(),
                         },
                     );
                 }
@@ -3273,8 +3273,8 @@ impl LayerReference {
             let key = lumit_core::mask::PathKeyframe {
                 time,
                 path,
-                interp_in: lumit_core::anim::SideInterp::Linear,
-                interp_out: lumit_core::anim::SideInterp::Linear,
+                interp_in: crate::api::new_keys::side(),
+                interp_out: crate::api::new_keys::side(),
             };
             let at = mask
                 .path_keys
@@ -3802,8 +3802,8 @@ impl LayerReference {
             let key = |time, value| lumit_core::anim::Keyframe {
                 time,
                 value,
-                interp_in: lumit_core::anim::SideInterp::Linear,
-                interp_out: lumit_core::anim::SideInterp::Linear,
+                interp_in: crate::api::new_keys::side(),
+                interp_out: crate::api::new_keys::side(),
             };
             let reference = block.reference_time;
             for (axis, at_rest, held) in [(&mut pin.x, rest[0], x), (&mut pin.y, rest[1], y)] {
@@ -4028,8 +4028,8 @@ impl LayerReference {
                     lumit_core::mask::PathKeyframe {
                         time,
                         path,
-                        interp_in: lumit_core::anim::SideInterp::Linear,
-                        interp_out: lumit_core::anim::SideInterp::Linear,
+                        interp_in: crate::api::new_keys::side(),
+                        interp_out: crate::api::new_keys::side(),
                     },
                 );
             }
@@ -5594,7 +5594,7 @@ impl LayerReference {
             .ok_or(BridgeError::InvalidLayer)?;
 
         copy.id = Uuid::now_v7();
-        copy.name = format!("{} copy", copy.name);
+        lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
         for effect in &mut copy.effects {
             effect.id = Uuid::now_v7();
         }

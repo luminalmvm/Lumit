@@ -186,9 +186,9 @@ pub(super) fn frames(
             ))
         };
         // A frame the card could not draw comes back black or half drawn, so
-        // each is watched, and one that faulted is drawn again once the card
-        // has finished with everything before it, on a new device if it was
-        // lost. One that still can't be drawn fails the export: a file is
+        // each is watched, and one it had no room for is drawn again once the
+        // card has finished with everything before it, on a new device if it
+        // was lost. One that still can't be drawn fails the export: a file is
         // never written with a frame missing from it.
         let guarded = |renderer: &mut crate::headless::HeadlessRenderer,
                        src: usize|
@@ -203,11 +203,7 @@ pub(super) fn frames(
                 .flatten();
             match renderer.faults() {
                 Some(Fault::Starved(why)) => Ok(Err(over.map_or(why, |o| o.to_string()))),
-                // Reported, and the frame kept as drawn, as it always was.
-                Some(Fault::Refused(why)) => {
-                    let _ = writeln!(std::io::stderr(), "export: frame {src}: {why}");
-                    frame.map(Ok)
-                }
+                Some(Fault::Refused(why)) => Err(format!("frame {src} could not be drawn: {why}")),
                 None => frame.map(Ok),
             }
         };

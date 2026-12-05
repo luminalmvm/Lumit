@@ -242,6 +242,7 @@ void main() {
           'settings-video-as-sequence',
           'settings-paste-at-original-time',
           'settings-playhead-stays',
+          'settings-new-keyframes',
           'settings-transform-in-fx',
           'settings-easing-in-popup',
           'settings-right-click-node-search',

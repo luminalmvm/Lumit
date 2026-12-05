@@ -185,7 +185,7 @@ void main() {
       final pasted = p.uiState.selectedLayer.value!;
       expect(pasted.internallayerId, isNot(source.internallayerId),
           reason: 'and selected it, as every editor does');
-      expect(pasted.getName(), 'Hero', reason: 'the name travels');
+      expect(pasted.getName(), 'Hero 2', reason: 'numbered, not shared');
       expect(pasted.getEffects().length, 1, reason: 'and so does the stack');
       final settings = comp.getSettings();
       final atFrame30 = 30 * settings.fpsDen / settings.fpsNum;

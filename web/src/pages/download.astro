@@ -101,7 +101,7 @@ const [latest] = await releasesNewestFirst();
         {latest && <a class="go sm:ml-auto" href={`/releases/${latest.id}`}>Release notes</a>}
       </p>
 
-      <div class="grid gap-5 lg:grid-cols-3">
+      <div class="grid gap-5 lg:grid-cols-3 min-[100rem]:grid-cols-4">
         {
           platforms.map((p) => (
             <article class="plat lit" data-plat={p.key}>
@@ -122,16 +122,15 @@ const [latest] = await releasesNewestFirst();
               {p.note && <p class="mt-6 border-t border-line pt-5 text-[14px] leading-[1.5] text-fg-3">{p.note}</p>}
               {p.code && <code class="cmd">{p.code}</code>}
               {p.alt && (
-                <a class="mt-auto pt-4 text-[13.5px] text-fg-2 underline underline-offset-2 hover:text-fg" href={RELEASES + "/latest"} data-link={p.alt.key} hidden={p.alt.hidden}>
+                <a class="-mb-2 mt-auto pt-4 pb-2 text-[13.5px] text-fg-2 underline underline-offset-2 hover:text-fg" href={RELEASES + "/latest"} data-link={p.alt.key} hidden={p.alt.hidden}>
                   {p.alt.cta}
                 </a>
               )}
             </article>
           ))
         }
-      </div>
 
-      <article class="phone card lit">
+      <article class="phone card lit lg:col-span-3 min-[100rem]:col-span-1">
         <div>
           <span class="ext">Phone</span>
           <h2 class="mt-6 text-[28px] leading-none tracking-[-0.03em]">iPhone and Android</h2>
@@ -140,10 +139,10 @@ const [latest] = await releasesNewestFirst();
             read the comments on your previews. Pair it in Settings, under Account and Devices.
           </p>
         </div>
-        <div class="flex flex-col items-start gap-2.5 lg:items-end">
+        <div class="acts flex flex-col items-start gap-2.5 lg:items-end">
           <div class="flex flex-wrap items-center gap-3">
             <a href={APP_STORE}><img src="/media/app-store-badge.svg" alt="Download on the App Store" width="120" height="40" /></a>
-            <a class="btn" href={ANDROID}>
+            <a class="btn btn-badge" href={ANDROID}>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <path d="M8 2v9M4 7l4 4 4-4M2 13h12"></path>
               </svg>
@@ -153,6 +152,7 @@ const [latest] = await releasesNewestFirst();
           <span class="text-[13px] text-fg-4">On Android, let your browser install it when asked.</span>
         </div>
       </article>
+      </div>
 
       <p class="text-[13.5px] text-fg-3">
         All builds can be found on the
@@ -161,7 +161,7 @@ const [latest] = await releasesNewestFirst();
         >, where you can also find checksums, release notes, and older builds.
       </p>
 
-      <p class="text-[13.5px] text-fg-3">
+      <p class="-mt-9 text-[13.5px] text-fg-3">
         Want features early? Get a
         <a href={RELEASES + "?q=nightly"} class="text-fg-2 underline underline-offset-2 hover:text-fg">
           nightly build</a
@@ -216,6 +216,22 @@ const [latest] = await releasesNewestFirst();
   @media (min-width: 1024px) {
     .phone {
       grid-template-columns: minmax(0, 1fr) auto;
+    }
+  }
+  /* Wide: the phone is a fourth card beside the computers. */
+  @media (min-width: 1600px) {
+    .phone {
+      grid-template-columns: minmax(0, 1fr);
+      align-content: space-between;
+    }
+    .phone .ext {
+      display: inline-block;
+    }
+    .phone h2 {
+      margin-top: 36px;
+    }
+    .phone .acts {
+      align-items: flex-start;
     }
   }
   /* The release on one line: which, when, and where its notes are. */
@@ -302,61 +318,66 @@ const [latest] = await releasesNewestFirst();
 </style>
 
 <script>
-  // Point the three buttons at the newest release's assets. Each href already falls
-  // back to /releases/latest, so a failed or rate-limited fetch simply leaves those.
-  const MATCH: Record<string, RegExp> = {
-    win: /windows.*\.exe$/i,
-    lin: /linux.*\.flatpak$/i,
-    img: /linux.*\.appimage$/i,
-    mac: /macos-arm64\.dmg$/i,
-    intel: /macos-x86_64\.dmg$/i,
-  };
+  import { eachPage } from "../scripts/page";
 
-  type Asset = { name: string; size: number; browser_download_url: string };
-  type Release = { tag_name: string; published_at: string; assets: Asset[] };
+  eachPage(() => {
+    if (location.pathname !== "/download") return;
+    // Point the three buttons at the newest release's assets. Each href already falls
+    // back to /releases/latest, so a failed or rate-limited fetch simply leaves those.
+    const MATCH: Record<string, RegExp> = {
+      win: /windows.*\.exe$/i,
+      lin: /linux.*\.flatpak$/i,
+      img: /linux.*\.appimage$/i,
+      mac: /macos-arm64\.dmg$/i,
+      intel: /macos-x86_64\.dmg$/i,
+    };
 
-  const set = (sel: string, text: string) => {
-    const el = document.querySelector(sel);
-    if (el) el.textContent = text;
-  };
+    type Asset = { name: string; size: number; browser_download_url: string };
+    type Release = { tag_name: string; published_at: string; assets: Asset[] };
 
-  // Mark the card for the system this is. Not on a phone or tablet, which name
-  // a desktop system in passing (see the hero's own check in index.astro), and
-  // not waiting on GitHub, which may not answer.
-  const ua = navigator.userAgent;
-  const handheld =
-    /Android|iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1);
-  const mine = handheld ? null : /Win/.test(ua) ? "win" : /Mac/.test(ua) ? "mac" : /Linux|X11/.test(ua) ? "lin" : null;
-  if (mine) document.querySelector(`[data-plat="${mine}"]`)?.classList.add("is-mine");
+    const set = (sel: string, text: string) => {
+      const el = document.querySelector(sel);
+      if (el) el.textContent = text;
+    };
 
-  fetch("https://api.github.com/repos/luminalmvm/Lumit/releases/latest")
-    .then((r) => {
-      if (!r.ok) throw new Error(String(r.status));
-      return r.json() as Promise<Release>;
-    })
-    .then((rel) => {
-      set("[data-tag]", rel.tag_name);
-      set(
-        "[data-date]",
-        new Date(rel.published_at).toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        }),
-      );
+    // Mark the card for the system this is. Not on a phone or tablet, which name
+    // a desktop system in passing (see the hero's own check in index.astro), and
+    // not waiting on GitHub, which may not answer.
+    const ua = navigator.userAgent;
+    const handheld =
+      /Android|iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1);
+    const mine = handheld ? null : /Win/.test(ua) ? "win" : /Mac/.test(ua) ? "mac" : /Linux|X11/.test(ua) ? "lin" : null;
+    if (mine) document.querySelector(`[data-plat="${mine}"]`)?.classList.add("is-mine");
 
-      for (const [key, re] of Object.entries(MATCH)) {
-        const asset = rel.assets.find((a) => re.test(a.name));
-        if (!asset) continue;
-        // A phone can't run an installer, so its buttons keep the releases page.
-        const link = document.querySelector<HTMLAnchorElement>(`[data-link="${key}"]`);
-        // The Intel link starts hidden, as older releases have nothing for it.
-        if (link) link.hidden = false;
-        if (link && !handheld) link.href = asset.browser_download_url;
-        set(`[data-size="${key}"]`, `${Math.round(asset.size / 1048576)} MB`);
-      }
-    })
-    .catch(() => {
-      /* the releases-page fallback in each href stands */
-    });
+    fetch("https://api.github.com/repos/luminalmvm/Lumit/releases/latest")
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json() as Promise<Release>;
+      })
+      .then((rel) => {
+        set("[data-tag]", rel.tag_name);
+        set(
+          "[data-date]",
+          new Date(rel.published_at).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          }),
+        );
+
+        for (const [key, re] of Object.entries(MATCH)) {
+          const asset = rel.assets.find((a) => re.test(a.name));
+          if (!asset) continue;
+          // A phone can't run an installer, so its buttons keep the releases page.
+          const link = document.querySelector<HTMLAnchorElement>(`[data-link="${key}"]`);
+          // The Intel link starts hidden, as older releases have nothing for it.
+          if (link) link.hidden = false;
+          if (link && !handheld) link.href = asset.browser_download_url;
+          set(`[data-size="${key}"]`, `${Math.round(asset.size / 1048576)} MB`);
+        }
+      })
+      .catch(() => {
+        /* the releases-page fallback in each href stands */
+      });
+  });
 </script>

@@ -1419,7 +1419,7 @@
   "crates/lumit-render/src/export/tests/default_tags.rs": 6,
   "crates/lumit-render/src/export/tests/viewer_projection.rs": 5,
   "crates/lumit-render/src/export/web.rs": 22,
-  "crates/lumit-render/src/export/write.rs": 81,
+  "crates/lumit-render/src/export/write.rs": 80,
   "crates/lumit-render/src/export_defaults.rs": 62,
   "crates/lumit-render/src/export_presets.rs": 43,
   "crates/lumit-render/src/extrude.rs": 62,

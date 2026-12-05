@@ -11,8 +11,10 @@ interface Props {
   last?: boolean;
   /** The newest release on the index, which says so beside its version. */
   latest?: boolean;
+  /** How many columns the notes may take on a wide window. One holds them to a line of reading. */
+  cols?: number;
 }
-const { id, versionNumber, date, single = false, last = false, latest = false } = Astro.props;
+const { id, versionNumber, date, single = false, last = false, latest = false, cols = 1 } = Astro.props;
 
 // The version pill and date. On the single-release page they are static text;
 // on the index they are the link into the release's own page.
@@ -48,7 +50,9 @@ const railProps = single ? {} : { href: `/releases/${id}` };
     class:list={[
       "notes release-prose min-w-0 py-6 md:py-14",
       !single && !last && "max-md:border-b max-md:border-line",
+      cols > 1 && "cols",
     ]}
+    data-cols={cols > 1 ? cols : undefined}
   >
     <i class:list={["key mark", !latest && !single && "key-hollow"]} aria-hidden="true"></i>
     <slot />
@@ -58,6 +62,10 @@ const railProps = single ? {} : { href: `/releases/${id}` };
 <style>
   .mark {
     display: none;
+  }
+  /* One column, and its lines run the width the window gives them. */
+  .notes {
+    max-width: none;
   }
   @media (min-width: 768px) {
     .notes {
@@ -78,6 +86,61 @@ const railProps = single ? {} : { href: `/releases/${id}` };
     .mark:not(.key-hollow) {
       background-color: var(--k);
       box-shadow: 0 0 0 4px color-mix(in srgb, var(--k) 18%, transparent);
+    }
+  }
+  /* A long note on a wide window is set in columns, as many as its length
+     earns and the window has room for. The opening lines and each part's
+     heading run across all of them, so a part is a short row of columns and
+     none runs far past the screen. */
+  @media (min-width: 1280px) {
+    .cols {
+      --n: 2;
+      --gap: 56px;
+      flex: 1;
+      max-width: calc(var(--n) * 34em + (var(--n) - 1) * var(--gap) + 49px);
+      column-count: var(--n);
+      column-gap: var(--gap);
+    }
+    .cols > :global(h2),
+    .cols > :global(p:not(h2 ~ p)) {
+      column-span: all;
+      max-width: 70ch;
+    }
+    .cols > :global(h2) {
+      max-width: none;
+    }
+    .cols > .mark + :global(p) {
+      margin-top: 0;
+      color: var(--color-fg);
+      font-size: 18px;
+    }
+    .cols > :global(h2) {
+      margin-bottom: 20px;
+      padding-top: 28px;
+      border-top: 1px solid var(--color-line);
+    }
+    /* A heading stays with what it heads, and no point is cut in two. */
+    .cols > :global(h3) {
+      break-after: avoid;
+    }
+    .cols > :global(h2 + *) {
+      margin-top: 0;
+    }
+    .cols :global(li),
+    .cols :global(img),
+    .cols :global(video),
+    .cols :global(pre) {
+      break-inside: avoid;
+    }
+  }
+  @media (min-width: 1800px) {
+    .cols:is([data-cols="3"], [data-cols="4"]) {
+      --n: 3;
+    }
+  }
+  @media (min-width: 2300px) {
+    .cols[data-cols="4"] {
+      --n: 4;
     }
   }
 </style>

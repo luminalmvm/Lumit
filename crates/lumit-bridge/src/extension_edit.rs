@@ -174,6 +174,10 @@ impl Host for EditHost<'_> {
         self.app.store()
     }
 
+    fn new_key_side(&self) -> lumit_core::anim::SideInterp {
+        crate::api::new_keys::side()
+    }
+
     // Where the project is kept is not the extension's to know.
     fn path(&self) -> Option<PathBuf> {
         None

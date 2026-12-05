@@ -696,12 +696,13 @@ class VolumeBandState extends State<VolumeBand> {
     final time = timeOfSubframe(frame, widget.fpsNum, widget.fpsDen);
     final at = rationalSeconds(time);
     final span = keys.indexWhere((k) => rationalSeconds(k.time) > at) - 1;
+    final chosen = newKeySide();
     const linear = BridgeSideInterp.linear();
     final planted = BridgeKeyframe(
       time: time,
       value: keys.isEmpty ? _staticValue : evaluateKeys(keys, at),
-      interpIn: span >= 0 ? keys[span + 1].interpIn : linear,
-      interpOut: span >= 0 ? keys[span].interpOut : linear,
+      interpIn: chosen ?? (span >= 0 ? keys[span + 1].interpIn : linear),
+      interpOut: chosen ?? (span >= 0 ? keys[span].interpOut : linear),
     );
     final grown = [...keys, planted]
       ..sort((a, b) => rationalSeconds(a.time).compareTo(

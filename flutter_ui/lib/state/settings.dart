@@ -36,6 +36,8 @@ enum LoopMode {
   pingPong,
 }
 
+enum NewKeyframes { neighbours, linear, bezier, hold }
+
 /// The Viewer's working preferences (Settings → Performance). The shared
 /// texture is the only frame transport, so there is no toggle for it.
 class PerformanceSettings {
@@ -457,6 +459,8 @@ class InterfaceSettings {
   /// from the default rather than a choice between two equals.
   bool playheadStaysOnStop;
 
+  NewKeyframes newKeyframes;
+
   /// Whether a pasted layer keeps the time it was copied at, rather than
   /// starting at the playhead.
   ///
@@ -672,6 +676,7 @@ class InterfaceSettings {
     this.cutSoundWithPicture = false,
     this.cutTracksAnyOrder = false,
     this.playheadStaysOnStop = false,
+    this.newKeyframes = NewKeyframes.neighbours,
     this.pasteLayersAtOriginalTime = false,
     this.multiwaveWaveforms = true,
     this.reduceTransparency = false,
@@ -748,6 +753,7 @@ class InterfaceSettings {
         'cut_sound_with_picture': cutSoundWithPicture,
         'cut_tracks_any_order': cutTracksAnyOrder,
         'playhead_stays_on_stop': playheadStaysOnStop,
+        'new_keyframes': newKeyframes.name,
         'paste_layers_at_original_time': pasteLayersAtOriginalTime,
         'multiwave_waveforms': multiwaveWaveforms,
         'reduce_transparency': reduceTransparency,
@@ -860,6 +866,9 @@ class InterfaceSettings {
         // before this field existed adopts it rather than being pinned to the
         // old behaviour by its own silence.
         playheadStaysOnStop: j['playhead_stays_on_stop'] as bool? ?? false,
+        newKeyframes: NewKeyframes.values.firstWhere(
+            (n) => n.name == j['new_keyframes'],
+            orElse: () => NewKeyframes.neighbours),
         // Absent means off: a paste lands at the playhead, which is what a
         // settings file written before this field existed already did.
         pasteLayersAtOriginalTime:

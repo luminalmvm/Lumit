@@ -1,0 +1,255 @@
+---
+import { Image, getImage } from "astro:assets";
+import { MONTHLY, YEARLY } from "../../scripts/pro";
+import historyShot from "../../assets/shots/pro-history.png";
+import previewShot from "../../assets/shots/pro-preview.png";
+import previewPhoneShot from "../../assets/shots/pro-preview-phone.png";
+import syncShot from "../../assets/shots/pro-sync.png";
+import phoneShot from "../../assets/shots/story-iphone.jpg";
+// Each picture's clip is the same box, recorded from Lumit, and the picture
+// is the clip's first frame (scripts/clips.ts plays them).
+import historyClip from "../../assets/clips/pro-history.mp4";
+import previewClip from "../../assets/clips/pro-preview.mp4";
+import previewPhoneClip from "../../assets/clips/pro-preview-phone.mp4";
+import syncClip from "../../assets/clips/pro-sync.mp4";
+
+const fullSize = async (src: ImageMetadata) => ({
+  url: (await getImage({ src, width: src.width, quality: 90 })).src,
+  w: src.width,
+  h: src.height,
+});
+
+// Pro on the home page: what it adds besides sharing, a card each, with what
+// it costs and the way to its own page. Multi-edit has its own section
+// further up, so here it is one line.
+const adds = [
+  {
+    src: historyShot,
+    clip: historyClip,
+    full: await fullSize(historyShot),
+    alt: "Lumit's Project history window: every save of a project down the left, and the picture of the one chosen",
+    tag: "Backups",
+    h: "Go back to any save.",
+    p: "Every save is backed up online. Open the project's history and go back to any point.",
+    c: "violet",
+  },
+  {
+    src: previewShot,
+    clip: previewClip,
+    full: await fullSize(previewShot),
+    alt: "A preview's page in a browser: the video, a drawing on its picture, and comments beside it with their times",
+    inset: { src: previewPhoneShot, clip: previewPhoneClip, alt: "The same preview on a phone, with the comments under the video" },
+    tag: "Previews",
+    h: "Send a preview, get comments.",
+    p: "Share previews, if you enable comments, they are tied to the timestamp, and show up inside Lumit as markers.",
+    c: "amber",
+  },
+  {
+    src: syncShot,
+    clip: syncClip,
+    full: await fullSize(syncShot),
+    alt: "The Account page of Lumit's settings: a Pro account, and a switch for each group of settings kept in sync",
+    tag: "Sync",
+    h: "Your settings on every device.",
+    p: "Shortcuts, themes, workspaces, and presets follow you.",
+    c: "azure",
+  },
+  {
+    src: phoneShot,
+    full: await fullSize(phoneShot),
+    alt: "Lumit for iPhone: the Exports tab following an export on Studio PC, and a preview with its comments",
+    tag: "Lumit for iPhone and Android",
+    h: "Exports from your phone.",
+    p: "Start an export on your computer from your phone, and follow it until it's done.",
+    app: "https://apps.apple.com/app/lumit/id6824000097",
+    c: "mint",
+  },
+];
+---
+
+<section class="band relative isolate overflow-hidden py-20 sm:py-28" aria-labelledby="proband-h">
+  <div class="wrap layout">
+    <div class="words" data-reveal>
+      <div class="sec-rule w-full"><p class="kicker pl-3">Lumit Pro</p><span class="sec-no">05 / 08</span></div>
+      <div class="pitch">
+        <div class="flex min-w-0 flex-col gap-4">
+          <h2 id="proband-h" class="sec-title">
+            The editor is free. Pro makes life easier.
+          </h2>
+          <p class="lede">
+            Backups of every save, share projects in one click, previews people can comment on, settings synced across all devices, and a phone companion to continue the work remotely.
+          </p>
+        </div>
+        <div class="buy">
+          <p class="price"><b>${YEARLY}</b> a year, or <b>${MONTHLY}</b> a month</p>
+          <a class="btn btn-pro" href="/pro">See Lumit Pro</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="adds">
+      {
+        adds.map((a, i) => (
+          <figure class="add lit shot m-0 flex flex-col rounded-card border border-line bg-ink-2" style={`--i:${i};--c:var(--label-${a.c})`} data-reveal>
+            <button type="button" class="zoom frame relative border-b border-line bg-ink" data-zoom={a.full.url} data-w={a.full.w} data-h={a.full.h} aria-label="Enlarge this screenshot">
+              <Image
+                src={a.src}
+                alt={a.alt}
+                widths={[480, 720, 1000]}
+                sizes="(min-width: 1800px) 24vw, (min-width: 1280px) 30vw, (min-width: 640px) 46vw, 92vw"
+                loading="lazy"
+                quality={90}
+              />
+              {a.clip && <video class="clip" data-clip src={a.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />}
+              {a.inset && (
+                <span class="inset">
+                  <Image src={a.inset.src} alt={a.inset.alt} widths={[160, 320]} sizes="120px" loading="lazy" quality={90} />
+                  <video class="clip" data-clip src={a.inset.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
+                </span>
+              )}
+            </button>
+            <figcaption class="flex flex-1 flex-col gap-3 p-6">
+              <span class="tag"><i class="dot" />{a.tag}</span>
+              <span class="text-[20px] leading-[1.15] tracking-[-0.02em] text-fg">{a.h}</span>
+              <span class="text-[15px] leading-[1.45] text-fg-3">{a.p}</span>
+              {a.app && (
+                <span class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-2">
+                  <a href={a.app}><img src="/media/app-store-badge.svg" alt="Download on the App Store" width="120" height="40" /></a>
+                  <a class="btn btn-badge" href="https://cloud.lumitlab.com/android/lumit.apk">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <path d="M8 2v9M4 7l4 4 4-4M2 13h12"></path>
+                    </svg>
+                    Download .apk
+                  </a>
+                </span>
+              )}
+            </figcaption>
+          </figure>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+
+  /* A phone: the words, then a card under a card. */
+  .layout {
+    display: grid;
+    gap: 48px;
+  }
+  .pitch {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    margin-top: 28px;
+  }
+  .buy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 24px;
+  }
+  .price {
+    margin: 0;
+    color: var(--color-fg-3);
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .price b {
+    color: var(--color-fg);
+    font-weight: 400;
+  }
+  .adds {
+    display: grid;
+    gap: 20px;
+  }
+  /* Every picture is cut to one shape, so a row of cards is one height. */
+  .frame {
+    aspect-ratio: 3 / 2;
+    overflow: hidden;
+  }
+  .frame > :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 0;
+  }
+  /* The same preview on a phone, standing in the corner of the browser's. */
+  .inset {
+    position: absolute;
+    right: 5%;
+    bottom: 0;
+    width: 21%;
+    aspect-ratio: 780 / 1300;
+    overflow: hidden;
+    border: 1px solid var(--color-line-2);
+    border-bottom: 0;
+    border-radius: 10px 10px 0 0;
+    background: var(--color-ink);
+    box-shadow: var(--lift);
+  }
+  .inset > :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 0;
+  }
+  .inset > .clip {
+    object-position: 50% 0;
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c);
+  }
+
+  /* A tablet: two cards to a row. */
+  @media (min-width: 640px) {
+    .adds {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  /* A laptop: the words stand at the left and stay in the window while the
+     four cards pass on the right. */
+  @media (min-width: 1280px) {
+    .layout {
+      grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
+      align-items: start;
+      gap: 56px;
+    }
+    .words {
+      position: sticky;
+      top: 104px;
+    }
+  }
+  /* A wide screen: the words and the price across the top, and the four
+     cards side by side under them. */
+  @media (min-width: 1800px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 48px;
+    }
+    .words {
+      position: static;
+    }
+    .pitch {
+      flex-direction: row;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 40px;
+    }
+    .buy {
+      flex: none;
+      /* Here the button ends the row on the page's edge, so its round end
+         moves out to it (.optical-end in global.css). */
+      margin-right: calc(22px * -0.215);
+    }
+    .adds {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+</style>

@@ -118,9 +118,12 @@ Every row carries its name and its control. An animatable row carries a **stopwa
 which starts keyframing it. See [Keyframes](/use/keyframes/). A parameter's reset arrow
 shows while its value differs from its default, and never on a keyed one.
 
+In every panel, `Tab` in an open value box takes what was typed and opens the next value
+box, and `Shift+Tab` the one before. From the panel's last box it goes round to the first.
+
 | Control | What it does |
 | --- | --- |
-| **Number** | A value box. Drag sideways to change it, or click to type a number or a sum. While dragging, `Shift` moves ten times as fast, `Ctrl` a tenth and `Alt` a hundredth. Text it cannot work out flashes the edge of the box and changes nothing. At rest the box rounds what it shows to three digits and keeps every whole digit: 1025.53 reads 1026 and 73.456 reads 73.5. A value under 1 keeps all its decimals. Dragging, typing and **Copy value** use the full number. |
+| **Number** | A value box. Drag sideways to change it, or click to type a number or a sum. While dragging, `Shift` moves ten times as fast, `Ctrl` a tenth and `Alt` a hundredth. Text it cannot work out flashes the edge of the box and changes nothing. At rest the box rounds what it shows to three digits and keeps every whole digit: 1025.53 reads 1026 and 73.456 reads 73.5. A value under 1 keeps all its decimals. Dragging, typing and **Copy value** use the full number. `I` or `O` while typing keeps the value, leaves the box and goes to the layer's in or out point. |
 | **Slider** | A number with a track beside it. **Range sliders** in [Settings ▸ Appearance](/use/settings/#appearance) shows or hides the track. |
 | **Angle** | A number and a dial. The dial winds past a full turn, and `Shift` snaps it to the parameter's step. |
 | **Colour** | A swatch that opens the [colour picker](#the-colour-picker), and a [dropper](#the-dropper) that samples from the Viewer. Two paired colours, such as Start colour and End colour, sit one under the other with a swap button between them. It swaps the two, keyframes and expressions included, and is not drawn while either row is driven by a wire. |
