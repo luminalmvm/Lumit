@@ -1,0 +1,221 @@
+---
+import EditLink from "virtual:starlight/components/EditLink";
+import LastUpdated from "virtual:starlight/components/LastUpdated";
+import { logos } from "virtual:starlight/user-images";
+
+const { prev, next } = Astro.locals.starlightRoute.pagination;
+const wordmark = logos.dark;
+
+const groups = [
+  {
+    name: "Lumit",
+    links: [
+      { href: "https://lumitlab.com/download", label: "Download" },
+      { href: "https://lumitlab.com/pro", label: "Lumit Pro" },
+      { href: "https://lumitlab.com/releases", label: "Releases" },
+    ],
+  },
+  {
+    name: "Learn",
+    links: [
+      { href: "/start/install/", label: "Start here" },
+      { href: "/tutorials/", label: "Tutorials" },
+      { href: "/effects/", label: "Effects" },
+    ],
+  },
+  {
+    name: "Take part",
+    links: [
+      { href: "https://github.com/luminalmvm/Lumit", label: "GitHub" },
+      { href: "https://discord.gg/dc3p3XC7mM", label: "Discord" },
+      { href: "https://lumitlab.com/translate", label: "Translate" },
+      { href: "https://lumitlab.com/sponsor", label: "Sponsor" },
+    ],
+  },
+];
+---
+
+<footer class="foot">
+  <div class="meta">
+    <EditLink />
+    <LastUpdated />
+  </div>
+  {
+    (prev || next) && (
+      <div class="turn print:hidden">
+        {prev && (
+          <a href={prev.href} rel="prev" class="lit">
+            <span class="dir">Previous</span>
+            <span class="title">{prev.label}</span>
+          </a>
+        )}
+        {next && (
+          <a href={next.href} rel="next" class="lit">
+            <span class="dir">Next</span>
+            <span class="title">{next.label}</span>
+          </a>
+        )}
+      </div>
+    )
+  }
+  <div class="site print:hidden">
+    <a href="https://lumitlab.com" class="mark">
+      {wordmark && <img src={wordmark.src} alt="Lumit" width={wordmark.width} height={wordmark.height} />}
+    </a>
+    <nav class="groups" aria-label="Site">
+      {
+        groups.map((group) => (
+          <div class="group">
+            <p class="kicker">{group.name}</p>
+            <ul>
+              {group.links.map((link) => (
+                <li>
+                  <a href={link.href}>{link.label}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </nav>
+  </div>
+</footer>
+
+<style>
+  .foot {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.75rem 3rem;
+    margin-top: 3rem;
+    font-size: 14px;
+    color: var(--lm-fg-3);
+  }
+  .meta:empty {
+    display: none;
+  }
+  .meta :global(a) {
+    color: var(--lm-fg-3);
+    transition: color 0.15s;
+  }
+  .meta :global(a:hover) {
+    color: var(--lm-fg);
+  }
+
+  .turn {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+    gap: 1rem;
+  }
+  .turn a {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 1.125rem 1.25rem 1.25rem;
+    border-radius: var(--lm-radius-card);
+    background: var(--lm-ink-2);
+    box-shadow: var(--lm-ring);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    transition: scale 0.15s;
+  }
+  .turn a:active {
+    scale: 0.97;
+  }
+  .turn [rel="next"] {
+    grid-column: -2;
+    align-items: flex-end;
+    text-align: end;
+  }
+  .dir {
+    position: relative;
+    z-index: 1;
+    font-size: 13px;
+    line-height: 1;
+    color: var(--lm-fg-3);
+  }
+  .title {
+    position: relative;
+    z-index: 1;
+    font-size: 18px;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--lm-fg);
+  }
+
+  .site {
+    display: grid;
+    gap: 2.5rem 2.5rem;
+    margin-top: 4rem;
+    padding-block: 3rem 1.5rem;
+    border-top: 1px solid var(--lm-line);
+  }
+  .mark {
+    display: flex;
+    align-items: center;
+    align-self: start;
+    width: max-content;
+    height: 2.75rem;
+    margin-block: -0.6875rem;
+    margin-inline-start: -15px;
+  }
+  .mark img {
+    display: block;
+    width: auto;
+    height: 22px;
+  }
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, auto));
+    justify-content: start;
+    gap: 2.5rem 3.5rem;
+  }
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .group ul {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .group a {
+    font-size: 15px;
+    line-height: 1.3;
+    color: var(--lm-fg-2);
+    text-decoration: none;
+    transition: color 0.15s;
+  }
+  .group a:hover {
+    color: var(--lm-fg);
+  }
+  @media (pointer: coarse) {
+    .group ul {
+      gap: 0;
+    }
+    .group a {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+    }
+  }
+  @media (min-width: 40rem) {
+    .groups {
+      grid-template-columns: repeat(3, auto);
+    }
+  }
+  @media (min-width: 64rem) {
+    .site {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+  }
+</style>

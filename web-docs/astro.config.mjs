@@ -31,7 +31,7 @@ export default defineConfig({
     starlight({
       title: "Lumit docs",
       description: "Documentation for Lumit, the native motion-graphics and compositing editor.",
-      // The wordmark the main site's bar carries. theme.css sets "Docs" beside it.
+      // The wordmark the main site's bar carries, drawn by src/components/Header.astro.
       logo: { src: "./src/assets/lumit-wordmark.svg", alt: "Lumit docs", replacesTitle: true },
       favicon: "/lumit-mark.svg",
       // The marketing site's two faces, shipped the same way it ships them
@@ -48,14 +48,34 @@ export default defineConfig({
       // as the site is, or a phone in light mode gets light code colours.
       expressiveCode: {
         themes: ["starlight-dark"],
-        styleOverrides: { borderRadius: "4px", borderColor: "var(--sl-color-hairline)" },
+        styleOverrides: {
+          borderRadius: "14px",
+          borderColor: "var(--lm-line)",
+          codeBackground: "var(--lm-ink-2)",
+          frames: {
+            editorBackground: "var(--lm-ink-2)",
+            editorTabBarBackground: "var(--lm-ink-3)",
+            editorActiveTabBackground: "var(--lm-ink-2)",
+            editorTabBarBorderBottomColor: "var(--lm-line)",
+            terminalBackground: "var(--lm-ink-2)",
+            terminalTitlebarBackground: "var(--lm-ink-3)",
+            terminalTitlebarBorderBottomColor: "var(--lm-line)",
+            frameBoxShadowCssValue: "none",
+          },
+        },
       },
-      // The before-and-after wipe on every effect page. Each figure carries a
-      // range input across the picture; this clips the picture and moves the
-      // handle to its value. A tap jumps there too, which iOS doesn't do.
-      // Small enough to inline, and the figures degrade to an honest
-      // half-and-half split if it never runs.
       head: [
+        // Pieces marked `data-reveal` arrive as they are scrolled to, so they
+        // start hidden, but only where motion is allowed and script runs.
+        {
+          tag: "script",
+          content: `if(!matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("anim")`,
+        },
+        // The before-and-after wipe on every effect page. Each figure carries a
+        // range input across the picture; this clips the picture and moves the
+        // handle to its value. A tap jumps there too, which iOS doesn't do.
+        // Small enough to inline, and the figures degrade to an honest
+        // half-and-half split if it never runs.
         {
           tag: "script",
           content: `addEventListener("DOMContentLoaded",function(){
@@ -77,11 +97,13 @@ set()})})`,
         LastUpdated: "./src/components/LastUpdated.astro",
         // Emptied: one ramp, dark, so there is nothing for a theme picker to pick.
         ThemeSelect: "./src/components/ThemeSelect.astro",
-        // The bar's links, as words rather than icons.
+        // The bar's places, at the foot of the menu on a phone.
         SocialIcons: "./src/components/SocialIcons.astro",
-        // All three topics' lists, so a tab can swap them without leaving the
-        // page. Takes the place of the topics plugin's own override.
+        // Every section's list, so the menu on a phone can swap them without
+        // leaving the page. Takes the place of the topics plugin's own override.
         Sidebar: "./src/components/Sidebar.astro",
+        Header: "./src/components/Header.astro",
+        Footer: "./src/components/Footer.astro",
       },
       editLink: {
         baseUrl: "https://github.com/luminalmvm/Lumit/edit/main/web-docs/",
