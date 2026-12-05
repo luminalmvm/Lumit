@@ -2,7 +2,7 @@ use std::io::{Read, Seek};
 
 use lumit_ingress::{Budget, Limits};
 
-use super::{Reader, Rect, LIMITS};
+use super::{PsdLayer, Reader, Rect, Section, LIMITS};
 use crate::MediaError;
 
 #[derive(Debug, Clone, Copy)]
@@ -64,6 +64,16 @@ pub struct VectorMask {
     pub paths: Vec<VectorPath>,
     pub density: u8,
     pub feather: f64,
+}
+
+impl PsdLayer {
+    pub(super) fn floods(&self) -> bool {
+        (self.adjustment || self.section == Section::Group) && self.rect.is_empty()
+    }
+
+    pub(super) fn bakes_clip(&self) -> bool {
+        self.clipped && self.section == Section::Layer
+    }
 }
 
 impl VectorMask {

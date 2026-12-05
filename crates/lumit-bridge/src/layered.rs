@@ -32,7 +32,8 @@ use lumit_core::group::LayerGroup;
 use lumit_core::mask::{BezierPath, Mask, MaskMode, Vertex};
 use lumit_core::model::{
     BlendMode, Composition, Document, EffectInstance, EffectValue, Folder, FootageItem, Layer,
-    LayerKind, LinearColour, MatteChannel, MatteRef, MediaRef, MotionBlur, ProjectItem, SolidDef,
+    LayerInputSource, LayerKind, LinearColour, MatteChannel, MatteRef, MediaRef, MotionBlur,
+    ProjectItem, SolidDef,
 };
 use lumit_core::ops::Op;
 use lumit_core::time::{Duration, FrameRate, Rational};
@@ -587,9 +588,30 @@ struct Scope<'a> {
     groups: Vec<LayerGroup>,
     /// The layer group being filled, and whether Photoshop had it switched on.
     fold: Option<(LayerGroup, bool)>,
+    index: usize,
+    clip: Option<usize>,
+    styles: Vec<EffectInstance>,
+    masks: Vec<Mask>,
+    matte: Option<(ProjectItem, Layer)>,
+    waiting: Vec<(Uuid, usize)>,
 }
 
-impl Scope<'_> {
+impl<'a> Scope<'a> {
+    fn new(header: Option<&'a PsdLayer>) -> Self {
+        Self {
+            header,
+            layers: Vec::new(),
+            groups: Vec::new(),
+            fold: None,
+            index: 0,
+            clip: None,
+            styles: Vec::new(),
+            masks: Vec::new(),
+            matte: None,
+            waiting: Vec::new(),
+        }
+    }
+
     fn place(&mut self, mut layer: Layer) {
         if let Some((group, visible)) = &mut self.fold {
             group.members.push(layer.id);
@@ -597,6 +619,58 @@ impl Scope<'_> {
         }
         self.layers.push(layer);
     }
+
+    fn place_at(&mut self, layer: Layer, index: usize, clip: Option<usize>) {
+        if let Some(base) = clip.filter(|_| layer.matte.is_none()) {
+            self.waiting.push((layer.id, base));
+        }
+        let matte = alpha_matte(layer.id, LayerInputSource::Masks);
+        for (clipped, _) in self.waiting.iter().filter(|(_, base)| *base == index) {
+            if let Some(above) = self.layers.iter_mut().find(|l| l.id == *clipped) {
+                above.matte = Some(matte);
+            }
+        }
+        self.place(layer);
+    }
+}
+
+fn alpha_matte(layer: Uuid, source: LayerInputSource) -> MatteRef {
+    MatteRef {
+        layer,
+        channel: MatteChannel::Alpha,
+        inverted: false,
+        source,
+    }
+}
+
+fn clips(psd: &PsdDocument) -> Vec<Option<usize>> {
+    let mut clips = vec![None; psd.layers.len()];
+    let mut levels = vec![(None, false)];
+    for (index, record) in psd.layers.iter().enumerate() {
+        match record.section {
+            Section::GroupEnd => {
+                levels.push((None, false));
+                continue;
+            }
+            Section::Group if levels.len() > 1 => {
+                levels.pop();
+            }
+            _ => {}
+        }
+        let Some((base, plain)) = levels.last_mut() else {
+            continue;
+        };
+        let layer = record.section == Section::Layer;
+        if !record.clipped {
+            (*base, *plain) = (Some(index), layer);
+        } else if !(layer && *plain) {
+            if let Some(clip) = clips.get_mut(index) {
+                *clip = *base;
+            }
+            *plain = false;
+        }
+    }
+    clips
 }
 
 /// How many groups may sit inside each other and each still become a
@@ -622,19 +696,34 @@ fn psd_ops(
         crate::edits::centred_transform(width, height, comp_size.0, comp_size.1)
     };
 
+    let hidden = |index: usize, record: &PsdLayer| {
+        let id = Uuid::now_v7();
+        let mut matte = crate::edits::base_layer(
+            record.name.clone(),
+            LayerKind::Footage { item: id },
+            out,
+            centred(psd.width, psd.height),
+        );
+        matte.switches.visible = false;
+        (footage(id, index, record), matte)
+    };
+
+    let clips = clips(psd);
+    let mut bases = vec![false; clips.len()];
+    for base in clips.iter().flatten() {
+        if let Some(base) = bases.get_mut(*base) {
+            *base = true;
+        }
+    }
     let mut items = Vec::new();
-    let mut scopes = vec![Scope {
-        header: None,
-        layers: Vec::new(),
-        groups: Vec::new(),
-        fold: None,
-    }];
+    let mut scopes = vec![Scope::new(None)];
     let mut left_out = 0u32;
     let mut flat = 0u32;
 
     // The file lists its layers bottom first, and a comp lists them top first.
     for (index, record) in psd.layers.iter().enumerate().rev() {
         let depth = scopes.len();
+        let clip = clips.get(index).copied().flatten();
         let Some(scope) = scopes.last_mut() else {
             break;
         };
@@ -645,7 +734,12 @@ fn psd_ops(
                 if scope.fold.is_none()
                     && record.blend == *b"pass"
                     && record.opacity == 255
-                    && record.fill_opacity == 255 =>
+                    && record.fill_opacity == 255
+                    && !record.clipped
+                    && bases.get(index) == Some(&false)
+                    && !record.has_mask()
+                    && record.vector_mask().is_none()
+                    && styles::styles(psd, record).is_empty() =>
             {
                 let group = LayerGroup {
                     id: Uuid::now_v7(),
@@ -657,12 +751,15 @@ fn psd_ops(
                 scope.fold = Some((group, record.visible));
             }
             Section::Group if depth > MAX_GROUP_DEPTH => flat += 1,
-            Section::Group => scopes.push(Scope {
-                header: Some(record),
-                layers: Vec::new(),
-                groups: Vec::new(),
-                fold: None,
-            }),
+            Section::Group => {
+                let mut inner = Scope::new(Some(record));
+                inner.index = index;
+                inner.clip = clip;
+                inner.styles = styles::styles(psd, record);
+                inner.masks = masks(psd, record);
+                inner.matte = record.has_mask().then(|| hidden(index, record));
+                scopes.push(inner);
+            }
             Section::GroupEnd if flat > 0 => flat -= 1,
             Section::GroupEnd => {
                 close(&mut scopes, &mut items, comp_size, rate, out);
@@ -690,29 +787,17 @@ fn psd_ops(
                 } else {
                     layer.switches.visible = false;
                 }
-                if !record.clipped && !record.has_mask() {
-                    scope.place(layer);
+                if !record.has_mask() && (!record.clipped || clip.is_some()) {
+                    scope.place_at(layer, index, clip);
                     continue;
                 }
                 // A mask or a clip says where the adjustment acts. The record
                 // reads as that picture, on a hidden layer the adjustment
                 // takes as its matte.
-                let id = Uuid::now_v7();
-                items.push(footage(id, index, record));
-                let mut matte = crate::edits::base_layer(
-                    record.name.clone(),
-                    LayerKind::Footage { item: id },
-                    out,
-                    centred(psd.width, psd.height),
-                );
-                matte.switches.visible = false;
-                layer.matte = Some(MatteRef {
-                    layer: matte.id,
-                    channel: MatteChannel::Alpha,
-                    inverted: false,
-                    source: Default::default(),
-                });
-                scope.place(layer);
+                let (item, matte) = hidden(index, record);
+                items.push(item);
+                layer.matte = Some(alpha_matte(matte.id, Default::default()));
+                scope.place_at(layer, index, None);
                 scope.place(matte);
             }
             Section::Layer => {
@@ -746,7 +831,7 @@ fn psd_ops(
                 layer.styles = styles::styles(psd, record);
                 layer.masks = masks(psd, record);
                 dress(&mut layer, record);
-                scope.place(layer);
+                scope.place_at(layer, index, clip);
             }
         }
     }
@@ -828,11 +913,24 @@ fn close(
         out,
         crate::edits::centred_transform(f64::from(size.0), f64::from(size.1), size.0, size.1),
     );
+    layer.styles = scope.styles;
+    layer.masks = scope.masks;
     dress(&mut layer, header);
-    // A collapsed Precomp layer lets its layers blend with what is under it,
-    // which is what a group with no blend mode of its own does.
-    layer.switches.collapse = header.blend == *b"pass";
+    // A collapsed Precomp layer lets its layers blend with what is under it, as
+    // a group with no blend mode does, but its styles and matte would be lost.
+    layer.switches.collapse = header.blend == *b"pass"
+        && layer.styles.is_empty()
+        && scope.matte.is_none()
+        && scope.clip.is_none();
     items.push(ProjectItem::Composition(inner.into()));
-    around.place(layer);
+    let matte = scope.matte.map(|(item, matte)| {
+        items.push(item);
+        layer.matte = Some(alpha_matte(matte.id, Default::default()));
+        matte
+    });
+    around.place_at(layer, scope.index, scope.clip);
+    if let Some(matte) = matte {
+        around.place(matte);
+    }
     true
 }

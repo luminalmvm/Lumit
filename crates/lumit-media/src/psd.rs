@@ -244,7 +244,7 @@ fn read_layer_from<R: Read + Seek>(
     let mut rgba = layer_rgba(&doc, r, &mut budget, index)?;
 
     let sample = doc.sample();
-    if doc.layers.get(index).is_some_and(|l| l.clipped) {
+    if doc.layers.get(index).is_some_and(PsdLayer::bakes_clip) {
         if let Some(base) = clip_base(&doc, index) {
             let base = layer_rgba(&doc, r, &mut budget, base)?;
             let pairs = rgba
@@ -899,7 +899,7 @@ fn layer_rgba<R: Read + Seek>(
     // An adjustment layer has no picture, but where it acts is one: white
     // across the document, cut by its mask and by what it is clipped to.
     let flood = match layer.fill() {
-        None if layer.adjustment && layer.rect.is_empty() => Some([255.0; 3]),
+        None if layer.floods() => Some([255.0; 3]),
         fill => fill,
     };
     if !layer.has_pixels() && flood.is_none() {
