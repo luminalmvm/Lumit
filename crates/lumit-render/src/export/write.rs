@@ -207,6 +207,7 @@ pub(super) fn frames(
                 None => frame.map(Ok),
             }
         };
+        let reopened = std::cell::Cell::new(false);
         let redo = |renderer: &mut crate::headless::HeadlessRenderer,
                     src: usize,
                     mut why: String|
@@ -218,6 +219,7 @@ pub(super) fn frames(
                 );
                 if renderer.device_lost() {
                     *renderer = open()?;
+                    reopened.set(true);
                 } else {
                     renderer.clear_frame_textures();
                     renderer.drop_attachments();
@@ -396,6 +398,20 @@ pub(super) fn frames(
                 // Refused only when the writer has stopped, and it says why below.
                 if frames.send(packed).is_err() {
                     break 'frames;
+                }
+            }
+            if let (true, Some((wsrc, Rendered::Coming(_)))) = (reopened.take(), &waiting) {
+                let wsrc = *wsrc;
+                waiting = None;
+                match redo(&mut *renderer, wsrc, "the graphics device was lost".into()) {
+                    Ok(packed) => {
+                        reopened.set(false);
+                        waiting = Some((wsrc, Rendered::Bytes(packed)));
+                    }
+                    Err(e) => {
+                        rendered = Err(e);
+                        break;
+                    }
                 }
             }
         }
