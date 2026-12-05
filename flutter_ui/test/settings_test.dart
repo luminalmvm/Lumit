@@ -181,7 +181,7 @@ void main() {
     expect(back.newKeyframes, NewKeyframes.hold);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 70);
+    expect(all.toJson().keys.length, 71);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
