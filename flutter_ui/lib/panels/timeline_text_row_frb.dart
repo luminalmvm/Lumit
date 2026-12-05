@@ -132,6 +132,7 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
       controller: _text!,
       focusNode: _focus,
       width: width,
+      submitOnLostFocus: true,
       onSubmitted: _words,
     );
   }
