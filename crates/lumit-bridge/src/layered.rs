@@ -845,7 +845,10 @@ fn psd_ops(
 }
 
 fn dress(layer: &mut Layer, record: &PsdLayer) {
-    let fill = if layer.styles.is_empty() {
+    let undrawn = |s: &EffectInstance| {
+        lumit_core::fx::styles::UNRENDERED.contains(&s.effect.match_name.as_str())
+    };
+    let fill = if layer.styles.iter().all(undrawn) {
         f64::from(record.fill_opacity) / 255.0
     } else {
         1.0

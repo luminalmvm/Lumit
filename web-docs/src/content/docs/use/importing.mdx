@@ -97,8 +97,8 @@ named after the file.
   has already drawn it into the layer's picture and it has neither.
 - A layer with no picture is left out, and a notice says how many were.
 - A solid colour fill layer becomes a Solid layer.
-- Drop shadow, inner shadow, outer glow, inner glow, colour overlay and stroke become
-  layer styles.
+- Drop shadow, inner shadow, outer glow, inner glow, satin, bevel and emboss, colour
+  overlay, gradient overlay and stroke become layer styles.
 - An Invert, Posterize, Threshold, Brightness/Contrast, Exposure, Hue/Saturation, Levels,
   Curves, Black and White, Vibrance, Colour Balance or Photo Filter adjustment layer
   becomes an Adjustment layer carrying the nearest effect. It arrives switched off, since
@@ -110,9 +110,10 @@ named after the file.
 :::note[Not built yet]
 The other adjustment layers, a Vibrance below zero, a Curves drawn freehand or with more
 than sixteen points, a Photo Filter whose colour isn't stored as Lab, gradient and pattern
-fills, and the other layer styles are not imported. The density of a vector mask with more
-than one path is dropped. PSB, 32 bit, CMYK, Lab and indexed documents are not split into
-layers. Affinity files are not read.
+fills, and the other layer styles are not imported. A gradient overlay keeps only its first
+and last colours, and comes in as Linear unless it is Radial. The density of a vector mask
+with more than one path is dropped. PSB, 32 bit, CMYK, Lab and indexed documents are not
+split into layers. Affinity files are not read.
 :::
 
 ## Illustrator documents
