@@ -33,11 +33,14 @@
 // the element carries `wmPose(t)` (draw the lockup at t, 0 the icon and 1 the
 // word) and `wmTiming(x)` (the reference's own pacing over a stretch of wall
 // time). The hero's timeline is what drives it (HeroTimeline.astro).
-interface Props { class?: string; controlled?: boolean }
-const { class: klass, controlled = false } = Astro.props;
+// `still` shows the finished lockup with no launch at all, the same as under
+// reduced motion. The home page uses it, so the lockup stands exactly where
+// the words under it begin.
+interface Props { class?: string; controlled?: boolean; still?: boolean }
+const { class: klass, controlled = false, still = false } = Astro.props;
 ---
 
-<svg class:list={["wm", klass]} viewBox="-14 -92 297 106" role="img" aria-label="Lumit" fill="none" data-controlled={controlled ? "" : undefined}>
+<svg class:list={["wm", klass]} viewBox="-14 -92 297 106" role="img" aria-label="Lumit" fill="none" data-controlled={controlled ? "" : undefined} data-still={still ? "" : undefined}>
   <defs>
     <linearGradient id="wm-a" gradientUnits="userSpaceOnUse"
         x1="0" y1="-70.31" x2="47.18" y2="0">
@@ -82,14 +85,14 @@ const { class: klass, controlled = false } = Astro.props;
            opacity="0.805" />
 </svg>
 
-<script is:inline>
+<script is:inline data-astro-rerun>
   (function () {
     var C = {"TR":[[0.0,69.7,-34.99,45.0,28.12,61.94,60.24],[0.0217,69.7,-34.99,45.0,28.12,61.94,60.24],[0.0435,69.43,-35.21,45.0,27.99,60.71,60.24],[0.0652,69.42,-35.24,45.0,27.17,59.8,59.62],[0.087,68.63,-35.36,45.0,26.48,58.58,59.47],[0.1087,67.84,-35.36,45.0,25.17,58.25,58.32],[0.1304,66.78,-35.36,45.0,23.15,55.36,58.32],[0.1522,63.19,-35.13,45.0,23.01,54.39,57.69],[0.1739,50.86,-35.24,44.55,20.48,53.3,53.01],[0.1957,46.02,-35.15,44.42,18.83,52.75,52.22],[0.2174,38.38,-35.15,44.42,17.78,52.19,51.43],[0.2391,27.25,-35.06,44.28,16.75,51.64,50.64],[0.2609,12.54,-35.06,44.28,15.86,51.08,49.85],[0.2826,-5.22,-35.16,44.45,15.32,50.53,49.07],[0.3043,-24.18,-35.16,44.45,14.87,49.97,48.28],[0.3261,-41.2,-35.18,44.53,14.54,49.42,47.49],[0.3478,-53.87,-35.18,44.61,14.21,48.86,46.7],[0.3696,-62.81,-35.72,45.46,13.87,48.31,45.91],[0.3913,-68.4,-36.5,46.73,13.86,47.75,45.12],[0.413,-71.9,-37.66,48.74,13.64,47.2,44.33],[0.4348,-74.19,-39.81,52.36,13.58,46.64,43.55],[0.4565,-75.83,-42.3,56.48,13.58,46.58,42.84],[0.4783,-75.96,-43.01,58.3,13.58,46.71,41.35],[0.5,-76.49,-44.2,59.96,13.58,46.44,41.35],[0.5217,-76.58,-44.71,60.73,13.58,46.64,41.7],[0.5435,-76.58,-44.71,60.85,13.58,46.64,41.7],[0.5652,-76.46,-44.61,60.85,13.58,46.8,41.47],[0.587,-76.26,-44.36,60.66,13.58,47.16,41.47],[0.6087,-76.13,-44.04,60.37,13.58,47.56,41.66],[0.6304,-75.83,-43.75,60.18,13.58,48.04,41.88],[0.6522,-75.45,-42.94,59.47,13.58,48.29,41.89],[0.6739,-74.17,-42.25,58.81,13.58,48.95,41.88],[0.6957,-72.78,-41.29,57.96,13.58,49.28,41.89],[0.7174,-71.32,-40.2,57.0,13.58,50.0,41.78],[0.7391,-69.76,-39.22,55.85,13.58,50.93,41.78],[0.7609,-68.07,-38.31,54.52,13.58,51.94,41.78],[0.7826,-67.17,-37.84,54.36,13.58,52.77,44.25],[0.8043,-65.36,-36.77,52.99,13.58,53.79,44.45],[0.8261,-63.21,-34.95,51.32,13.58,55.49,44.99],[0.8478,-60.83,-32.58,49.32,13.55,57.75,45.97],[0.8696,-58.07,-29.35,46.76,13.55,59.67,46.82],[0.8913,-54.14,-25.19,43.94,13.55,62.6,47.05],[0.913,-48.4,-20.22,41.05,13.55,65.19,47.25],[0.9348,-39.48,-15.81,37.53,13.55,65.19,47.25],[0.9565,-24.93,-13.82,33.71,13.58,64.76,47.2],[0.9783,-15.69,-8.86,24.04,13.58,65.83,46.71],[1.0,7.35,0.0,0.0,13.55,70.31,47.18]],"DIA":[[0.0,25.51],[0.0217,25.51],[0.0435,25.63],[0.0652,25.88],[0.087,26.24],[0.1087,26.61],[0.1304,27.1],[0.1522,27.59],[0.1739,28.21],[0.1957,28.7],[0.2174,29.19],[0.2391,29.55],[0.2609,29.92],[0.2826,30.29],[0.3043,30.54],[0.3261,30.78],[0.3478,31.03],[0.3696,31.15],[0.3913,31.27],[0.413,31.52],[0.4348,31.52],[0.4565,31.64],[0.4783,31.76],[0.5,31.76],[0.5217,31.76],[0.5435,31.88],[0.5652,31.88],[0.587,31.88],[0.6087,31.76],[0.6304,31.64],[0.6522,31.27],[0.6739,30.66],[0.6957,29.92],[0.7174,28.82],[0.7391,27.59],[0.7609,25.75],[0.7826,23.55],[0.8043,20.48],[0.8261,16.19],[0.8478,9.69],[0.8696,0.0],[0.8913,0.0],[0.913,0.0],[0.9348,0.0],[0.9565,0.0],[0.9783,0.0],[1.0,0.0]],"GLO":[[0.0,0.138],[0.0217,0.142],[0.0435,0.151],[0.0652,0.177],[0.087,0.229],[0.1087,0.301],[0.1304,0.395],[0.1522,0.513],[0.1739,0.657],[0.1957,0.801],[0.2174,0.881],[0.2391,0.899],[0.2609,0.914],[0.2826,0.929],[0.3043,0.94],[0.3261,0.951],[0.3478,0.961],[0.3696,0.969],[0.3913,0.976],[0.413,0.981],[0.4348,0.987],[0.4565,0.989],[0.4783,0.993],[0.5,0.996],[0.5217,0.997],[0.5435,0.999],[0.5652,1.0],[0.587,1.0],[0.6087,0.997],[0.6304,0.988],[0.6522,0.973],[0.6739,0.948],[0.6957,0.914],[0.7174,0.866],[0.7391,0.802],[0.7609,0.713],[0.7826,0.586],[0.8043,0.393],[0.8261,0.052],[0.8478,0.005],[0.8696,0.004],[0.8913,0.004],[0.913,0.004],[0.9348,0.004],[0.9565,0.004],[0.9783,0.011],[1.0,0.039]],"CX":134.26,"CY":-35.16,"DUR":1000,"APEX":478,"T1":778,"DELAY":100,"DMAX":31.88,"DREST":25.51,"GBASE":0.6802,"TAIL":870,"TA":0.68,"TN":3};
     var svg = document.currentScript.previousElementSibling;
     if (!svg || !svg.classList.contains("wm") || svg.dataset.wmDone) return;
     svg.dataset.wmDone = "1";
     var controlled = svg.hasAttribute("data-controlled");
-    if (!controlled && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var still = svg.hasAttribute("data-still") || (!controlled && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
     var ga = svg.querySelector('[data-key="a"]'), gb = svg.querySelector('[data-key="b"]');
     var pa = ga && ga.firstElementChild, pb = gb && gb.firstElementChild;
@@ -130,6 +133,7 @@ const { class: klass, controlled = false } = Astro.props;
       var tf = "translate(" + s[0].toFixed(2) + " " + s[1].toFixed(2) + ") rotate(" + s[2].toFixed(2) + ")";
       var k = Math.min(1, Math.max(0, (t - 30/46)/(14/46)));
       var d = letterPath(s[3], s[4], s[5], k);
+      ga.setAttribute("transform", tf); pa.setAttribute("d", d);
       ga.setAttribute("transform", tf); pa.setAttribute("d", d);
       gb.setAttribute("transform", tf); pb.setAttribute("d", d);
 
@@ -196,6 +200,9 @@ const { class: klass, controlled = false } = Astro.props;
       return;
     }
 
+    // No launch: the finished lockup, drawn as the launch ends, with no glow.
+    if (still) { apply(1); return; }
+
     apply(0);
     var t0 = null;
     function frame(now) {
@@ -204,7 +211,11 @@ const { class: klass, controlled = false } = Astro.props;
       apply(t);
       if (t < 1) requestAnimationFrame(frame);
     }
-    setTimeout(function () { requestAnimationFrame(frame); }, C.DELAY);
+    function go() { setTimeout(function () { requestAnimationFrame(frame); }, C.DELAY); }
+    // On a page that holds back until its film is ready, the wordmark starts
+    // when the page is shown.
+    if (document.documentElement.classList.contains("gate")) addEventListener("stage:ready", go, { once: true });
+    else go();
   })();
 </script>
 

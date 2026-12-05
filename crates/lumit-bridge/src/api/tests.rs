@@ -1814,7 +1814,7 @@ fn a_copied_layer_pastes_whole_and_lands_at_the_playhead() {
         pasted.layer_id, source.layer_id,
         "a paste is a new layer, not a second name for the old one"
     );
-    assert_eq!(pasted.get_name().expect("name"), "Hero", "the name travels");
+    assert_eq!(pasted.get_name().expect("name"), "Hero 2");
 
     let span = pasted.get_span().expect("span");
     assert_eq!(

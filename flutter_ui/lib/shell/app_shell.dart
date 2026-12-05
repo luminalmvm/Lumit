@@ -759,6 +759,25 @@ class _LumitAppViewState extends State<LumitAppView> {
     return look != null && look.startsWith('viewer.3d.look.') ? look : null;
   }
 
+  bool _leftValueBox(LumitUiState ui, KeyEvent event) {
+    final focus = FocusManager.instance.primaryFocus;
+    final keys = HardwareKeyboard.instance;
+    if (focus is! ValueEditorFocusNode ||
+        event is! KeyDownEvent ||
+        keys.isControlPressed ||
+        keys.isMetaPressed ||
+        keys.isAltPressed ||
+        RegExp(r'^[0-9.+\-*/() ]?$').hasMatch(event.character ?? '')) {
+      return false;
+    }
+    final action = ui.keymap.actionFor(_contextOf(ui, ui.activePanel), event);
+    if (action != 'playback.layer.in' && action != 'playback.layer.out') {
+      return false;
+    }
+    focus.leave();
+    return true;
+  }
+
   /// The keyboard shortcuts, restored from the shell the port replaced.
   ///
   /// Only the ones whose engine calls exist on this bridge; the rest are on the
@@ -785,7 +804,8 @@ class _LumitAppViewState extends State<LumitAppView> {
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused != null &&
         (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null)) {
+            focused.findAncestorWidgetOfExactType<EditableText>() != null) &&
+        !_leftValueBox(ui, event)) {
       return KeyEventResult.ignored;
     }
     // A focused house control (a dialog's OK button, a tabbed-to checkbox)

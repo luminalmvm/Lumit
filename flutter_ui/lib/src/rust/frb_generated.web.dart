@@ -60,6 +60,7 @@ import 'api/model_rows.dart';
 import 'api/multicam.dart';
 import 'api/multicam/grid.dart';
 import 'api/multicam/make.dart';
+import 'api/new_keys.dart';
 import 'api/orient.dart';
 import 'api/planes.dart';
 import 'api/presets.dart';
@@ -604,6 +605,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeSharedFrameInfoLinux
       dco_decode_box_autoadd_bridge_shared_frame_info_linux(dynamic raw);
+
+  @protected
+  BridgeSideInterp dco_decode_box_autoadd_bridge_side_interp(dynamic raw);
 
   @protected
   BridgeSittingComp dco_decode_box_autoadd_bridge_sitting_comp(dynamic raw);
@@ -3806,6 +3810,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSharedFrameInfoLinux
       sse_decode_box_autoadd_bridge_shared_frame_info_linux(
           SseDeserializer deserializer);
+
+  @protected
+  BridgeSideInterp sse_decode_box_autoadd_bridge_side_interp(
+      SseDeserializer deserializer);
 
   @protected
   BridgeSittingComp sse_decode_box_autoadd_bridge_sitting_comp(
@@ -7473,6 +7481,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_shared_frame_info_linux(
       BridgeSharedFrameInfoLinux self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_side_interp(
+      BridgeSideInterp self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_sitting_comp(

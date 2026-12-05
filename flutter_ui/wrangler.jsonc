@@ -1,11 +1,15 @@
 {
   // web.lumitlab.com - Lumit in the browser, a static Worker like the sites in
-  // web/ and web-docs/. scripts/build-web.ps1 writes ./build/web, this uploads
+  // web/ and web-docs/, with a little code for the engine (worker/). scripts/build-web.ps1 writes ./build/web, this uploads
   // it. The headers it needs are in web/_headers.
   "name": "lumit-web",
   "compatibility_date": "2026-11-01",
+  "main": "./worker/index.js",
+  "build": { "command": "node worker/compress.mjs" },
   "assets": {
     "directory": "./build/web",
+    "binding": "ASSETS",
+    "run_worker_first": ["/pkg/lumit_bridge_bg.wasm"],
     "not_found_handling": "single-page-application"
   },
   "routes": [{ "pattern": "web.lumitlab.com", "custom_domain": true }]

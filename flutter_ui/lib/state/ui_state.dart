@@ -23,6 +23,7 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
 import 'package:lumit_flutter/panels/fx_section.dart' show FxSelection;
 import 'package:lumit_flutter/panels/grade_actions.dart'
     show compShots, pickShots;
+import 'package:lumit_flutter/panels/graph_maths.dart' show easyEase, newKeySide;
 import 'package:lumit_flutter/panels/key_ease_fields.dart' show KeyEaseClaim;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart'
     show RevealFilter, asOneUndoStep, effectPath;
@@ -48,7 +49,8 @@ import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
-import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
+import 'package:lumit_flutter/src/rust/api/effect.dart'
+    show BridgeRational, BridgeSideInterp;
 import 'package:lumit_flutter/src/rust/api/footage.dart'
     show BridgeFootageTrim, BridgeMediaInfo, FootageReference;
 import 'package:lumit_flutter/src/rust/api/multicam.dart'
@@ -59,6 +61,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show setTouchReturnMs;
 import 'package:lumit_flutter/src/rust/api/model.dart'
     show BridgeModelDisplay, BridgeModelLook;
+import 'package:lumit_flutter/src/rust/api/new_keys.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/system.dart'
@@ -3120,6 +3123,18 @@ class LumitUiState extends ChangeNotifier {
   /// is what says which comps still exist.
   final LumitState _app;
 
+  NewKeyframes? _sentNewKeys;
+
+  void _applyNewKeys() {
+    final chosen = workspace.interface.newKeyframes;
+    if (chosen == _sentNewKeys) return;
+    _sentNewKeys = chosen;
+    try {
+      setNewKeySide(side: newKeySide() ?? const BridgeSideInterp.linear());
+    } catch (_) {
+    }
+  }
+
   void _applyShareFootage() {
     try {
       bridge_share.shareSetLimits(
@@ -3148,6 +3163,14 @@ class LumitUiState extends ChangeNotifier {
     this.workspace.addListener(_recolourGrounds);
     this.workspace.onShareFootage = _applyShareFootage;
     _applyShareFootage();
+    newKeySide = () => switch (this.workspace.interface.newKeyframes) {
+          NewKeyframes.neighbours => null,
+          NewKeyframes.linear => const BridgeSideInterp.linear(),
+          NewKeyframes.bezier => easyEase,
+          NewKeyframes.hold => const BridgeSideInterp.hold(),
+        };
+    this.workspace.addListener(_applyNewKeys);
+    _applyNewKeys();
     try {
       chooseBlender(path: this.workspace.blenderPath);
     } catch (_) {
