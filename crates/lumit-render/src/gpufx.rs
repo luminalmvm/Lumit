@@ -445,6 +445,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &crate::gpufx_luma_fade::LumaFadeFx,
     &crate::gpufx_move::MoveFx,
     &crate::gpufx_light_leak::LightLeakFx,
+    &crate::gpufx_shatter_burst::ShatterBurstFx,
     &crate::gpufx_light_rays::LightRaysFx,
     &crate::gpufx_flicker::FlickerFx,
     &crate::gpufx_holographic_foil::HolographicFoilFx,
@@ -1521,6 +1522,7 @@ fn gradient_op(
         mid: p.mid,
         mid_alpha: p.mid_alpha,
         display: p.display,
+        blend: p.blend,
     }
 }
 
@@ -6717,6 +6719,7 @@ mod tests {
                     stop(70.0, [1.0; 4], 30.0),
                 ],
                 0.0,
+                lumit_core::oklab::RGB,
             );
             let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
             let packed = packed.framed(w as f32, h as f32);
@@ -7567,6 +7570,7 @@ mod tests {
         inst.wind_y = -2.0;
         inst.turbulence_amount = 4.0;
         inst.streak_length = 0.08;
+        inst.colour_mixing = lumit_core::oklab::CHOSEN_RGB;
         let dt = 1.0 / 24.0;
         let t = 24.0 * dt;
         let rate = f64::from(inst.emit_rate);

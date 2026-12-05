@@ -130,6 +130,7 @@ pub mod shadow_highlight;
 pub mod shake;
 pub mod sharpen;
 pub mod sharpen_simple;
+pub mod shatter_burst;
 pub mod slices;
 pub mod slider_control;
 pub mod smoke;

@@ -45,6 +45,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-chrome-labels': i.chromeLabels,
     'settings-themed-scopes': w.themedScopes,
     'settings-themed-effect-graphs': w.themedEffectGraphs,
+    'settings-show-colour-mixing': false,
     'settings-align-first': i.alignToFirstPicked,
     'settings-themed-surround': w.themedViewerSurround,
     'settings-viewer-bars': i.viewerBars,

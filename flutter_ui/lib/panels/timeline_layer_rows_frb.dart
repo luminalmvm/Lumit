@@ -1334,18 +1334,21 @@ class FoldRow extends StatelessWidget {
         ),
         ),
       ),
-      FoldTextRow(:final source) => TimelineTextRow(
-          comp: comp,
-          layer: layer,
-          source: source,
-          valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
-          onSeek: onSeek,
-          onChanged: () {
-            onEditProperty(path);
-            onChanged();
-          },
-          onLabelTap: () => onSelectProperty(path),
+      FoldTextRow(:final source) => ValueListenableBuilder<int>(
+          valueListenable: context.read<LumitUiState>().playheadFrame,
+          builder: (_, frame, __) => TimelineTextRow(
+            comp: comp,
+            layer: layer,
+            source: source,
+            valueColumn: valueColumn,
+            playheadFrame: frame,
+            onSeek: onSeek,
+            onChanged: () {
+              onEditProperty(path);
+              onChanged();
+            },
+            onLabelTap: () => onSelectProperty(path),
+          ),
         ),
       FoldRetimeRow(:final scalar) => RetimeRow(
           comp: comp,

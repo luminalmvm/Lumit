@@ -171,6 +171,8 @@ pub struct ShapeItem {
     /// two-colour ramp, and is absent from the file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gradient_stops: Vec<GradientStop>,
+    #[serde(default = "rgb", skip_serializing_if = "is_rgb")]
+    pub gradient_mixing: u32,
     /// **A gradient outline**: the stroke's colour ramping to others across
     /// the art or along the line. `None` is the flat
     /// [`stroke`](Self::stroke) colour, and is absent from the file.
@@ -274,6 +276,14 @@ pub struct GradientStop {
 /// needs, and it keeps a wild number out of the document.
 pub const MAX_GRADIENT_STOPS: usize = 16;
 
+pub(super) fn rgb() -> u32 {
+    crate::oklab::CHOSEN_RGB
+}
+
+pub(super) fn is_rgb(choice: &u32) -> bool {
+    *choice == crate::oklab::CHOSEN_RGB
+}
+
 /// True for the zeroth reading of a choice — a flat fill, an item combined with
 /// nothing — and so nothing written to the file.
 pub(super) fn is_flat(kind: &u32) -> bool {
@@ -309,6 +319,7 @@ impl ShapeItem {
             gradient_highlight: Property::zero(),
             gradient_highlight_angle: Property::zero(),
             gradient_stops: Vec::new(),
+            gradient_mixing: crate::oklab::CHOSEN_RGB,
             stroke_gradient: None,
             path_keys: Vec::new(),
             combine: 0,
@@ -319,6 +330,34 @@ impl ShapeItem {
             stroke_hidden: false,
             extra: serde_json::Map::new(),
         }
+    }
+
+    fn has_keyed_colour(&self) -> bool {
+        let ramp = self
+            .stroke_gradient
+            .iter()
+            .flat_map(|g| g.colour.iter().chain(g.stops.iter().map(|s| &s.colour)));
+        self.fill
+            .iter()
+            .chain(&self.stroke)
+            .chain(&self.gradient_colour)
+            .chain(self.gradient_stops.iter().map(|s| &s.colour))
+            .chain(ramp)
+            .any(colour::is_animated)
+    }
+
+    fn colours_mut(&mut self) -> impl Iterator<Item = &mut [Property; 4]> {
+        let ramps = self.stroke_gradient.iter_mut().flat_map(|g| {
+            g.colour
+                .iter_mut()
+                .chain(g.stops.iter_mut().map(|s| &mut s.colour))
+        });
+        self.fill
+            .iter_mut()
+            .chain(&mut self.stroke)
+            .chain(&mut self.gradient_colour)
+            .chain(self.gradient_stops.iter_mut().map(|s| &mut s.colour))
+            .chain(ramps)
     }
 
     pub fn fill_shown(&self) -> Option<&[Property; 4]> {
@@ -534,12 +573,25 @@ pub fn contents_at<'a>(
     let paths_move = modifier::items(contents)
         .iter()
         .any(|item| item.path_is_animated());
-    let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move {
+    let mixing = context.document.colour_mixing;
+    let colours_move = mixing < crate::oklab::RGB
+        && modifier::items(contents)
+            .into_iter()
+            .any(|item| item.has_keyed_colour());
+    let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move || colours_move {
         let mut entries = contents.to_vec();
         modifier::items_mut(&mut entries, &mut |item| {
             if item.path_is_animated() {
                 item.path = item.path_at(t).into_owned();
                 item.path_keys.clear();
+            }
+            for c in item.colours_mut() {
+                let mut v = c.each_ref().map(|p| p.value_at(t));
+                if crate::oklab::mix_keys(c, &mut v, t, mixing) {
+                    for (channel, v) in c.iter_mut().zip(v).take(3) {
+                        *channel = Property::fixed(v);
+                    }
+                }
             }
         });
         entries.into()
@@ -576,7 +628,8 @@ pub fn outline_at(contents: &[ShapeEntry], t: f64) -> crate::mask::MaskPolyline 
         return out;
     };
     let to_box = Affine::translation(-x0, -y0);
-    let items = modifier::lowered(contents);
+    let contents = morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
     for run in runs(&items) {
         let Some(art) = Art::at(&items, run, t) else {
             continue;
@@ -621,22 +674,25 @@ pub fn rasterise_contents(
     max_y: f64,
     t: f64,
 ) -> Vec<u8> {
-    rasterise_contents_in(contents, w, h, min_x, min_y, max_x, max_y, t, false)
+    rasterise_contents_in(
+        contents,
+        w,
+        h,
+        (min_x, min_y, max_x, max_y),
+        t,
+        (false, crate::oklab::OKLAB),
+    )
 }
 
 /// [`rasterise_contents`], with gradients mixing their colours as display
 /// values when `display` is set, for a layer in a comp that blends in display.
-#[allow(clippy::too_many_arguments)]
 pub fn rasterise_contents_in(
     contents: &[ShapeEntry],
     w: u32,
     h: u32,
-    min_x: f64,
-    min_y: f64,
-    max_x: f64,
-    max_y: f64,
+    (min_x, min_y, max_x, max_y): (f64, f64, f64, f64),
     t: f64,
-    display: bool,
+    (display, project): (bool, u32),
 ) -> Vec<u8> {
     let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
     if w == 0 || h == 0 {
@@ -645,7 +701,8 @@ pub fn rasterise_contents_in(
     let sx = f64::from(w) / (max_x - min_x).max(1e-9);
     let sy = f64::from(h) / (max_y - min_y).max(1e-9);
 
-    let items = modifier::lowered(contents);
+    let contents = morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
     for run in runs(&items) {
         // A combined run is drawn once, with the paint and the modifiers of the
         // **first** item in it; the ones after it lend their path and
@@ -710,7 +767,7 @@ pub fn rasterise_contents_in(
                     &joined
                 };
                 let coverage = crate::mask::rasterise_paths(filled, w, h, sx, sy, true);
-                match item.ramp_at(t, &to_box, (sx, sy), display) {
+                match item.ramp_at(t, &to_box, (sx, sy), (display, project)) {
                     None => {
                         let colour = crate::pixels::solid_rgba(fill);
                         let alpha = f32::from(colour[3]) / 255.0;
@@ -740,7 +797,7 @@ pub fn rasterise_contents_in(
             if let (Some(stroke), true) =
                 (item.stroke_shown().map(|c| colour::at(c, t)), width > 0.0)
             {
-                let outline_ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), display);
+                let outline_ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), (display, project));
                 // A gradient outline marks where it covers in white, and the
                 // ramp colours what it marked.
                 let stroke = match outline_ramp {
@@ -830,6 +887,7 @@ pub mod modifier;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod modifier_tests;
+pub mod morph;
 pub mod primitive;
 mod raster;
 pub mod solid;

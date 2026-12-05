@@ -1731,7 +1731,9 @@ fn comp_walk(
             // size. Unlike every other kind, that size moves when the art is
             // edited.
             LayerKind::Shape { contents } => in_span(layer)
-                .then(|| kept_raster::shape(comp, layer, contents, (lt, t_comp), &context, &seen))
+                .then(|| {
+                    kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
+                })
                 .flatten()
                 .map(|made| named(layer, lt, made)),
             LayerKind::Precomp { .. } => None,
@@ -4186,7 +4188,12 @@ fn comp_walk(
                     );
                     visited.pop();
                     let read = lumit_core::model::context_reader(&context, t_comp);
-                    let lights = comp.lights_at(t_comp, &read, crate::track::solves_for(doc));
+                    let lights = comp.lights_at(
+                        t_comp,
+                        &read,
+                        crate::track::solves_for(doc),
+                        doc.colour_mixing,
+                    );
                     for d in &mut spliced_in {
                         // Its 3D layers are in this comp's scene, so this comp
                         // lights them too.

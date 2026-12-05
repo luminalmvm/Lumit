@@ -279,10 +279,10 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             // 540 is the middle of a 1080p comp and the top-left quarter of a
             // 4K one, and a fresh radial blur must spin about the middle of
             // whatever frame it landed on.
-            ("radial_blur" | "sprite_flare", "centre_x")
+            ("radial_blur" | "sprite_flare" | "shatter_burst", "centre_x")
             | ("jolt", "origin_x")
             | ("light_rays", "source_x") => w * 0.5,
-            ("radial_blur" | "sprite_flare", "centre_y")
+            ("radial_blur" | "sprite_flare" | "shatter_burst", "centre_y")
             | ("jolt", "origin_y")
             | ("light_rays", "source_y") => h * 0.5,
             // Denoise's sample starts in the middle until Learn moves it.
@@ -440,6 +440,7 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
         migrate_dof_pro_depth(e);
         crate::fx::effects::wave_warp::migrate_v1(e);
         crate::fx::effects::gradient::migrate_v1(e);
+        crate::oklab::keep_rgb(e);
         if e.effect.match_name == "turbiniu" {
             e.effect.version = e.effect.version.max(s.version);
         }

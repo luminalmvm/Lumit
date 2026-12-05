@@ -37,6 +37,7 @@ pub mod model_part;
 pub mod motion_path;
 pub mod multicam;
 pub mod occlusion;
+pub mod oklab;
 pub mod ops;
 pub mod orient;
 pub mod paint;

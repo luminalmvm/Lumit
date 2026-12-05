@@ -133,7 +133,7 @@ fn shape_name(
     (w, h): (u32, u32),
     bounds: [f64; 4],
     at: Option<f64>,
-    display: bool,
+    (display, project): (bool, u32),
 ) -> Option<u128> {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"shape/1/");
@@ -143,6 +143,9 @@ fn shape_name(
     }
     if display {
         hasher.update(b"display/");
+    }
+    if project != lumit_core::oklab::RGB {
+        hasher.update(&project.to_le_bytes());
     }
     hasher.update(&w.to_le_bytes());
     hasher.update(&h.to_le_bytes());
@@ -391,6 +394,7 @@ fn kept_of((r, natural): (lumit_text::RasterText, (u32, u32)), grow: [u32; 4]) -
 }
 
 pub(super) fn shape(
+    doc: &lumit_core::model::Document,
     comp: &Composition,
     layer: &Layer,
     contents: &[ShapeEntry],
@@ -425,12 +429,21 @@ pub(super) fn shape(
     let w = (natural_w * k).round().max(1.0) as u32;
     let h = (natural_h * k).round().max(1.0) as u32;
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
-    let make =
-        || lumit_core::shape::rasterise_contents_in(&contents, w, h, x0, y0, x1, y1, lt, display);
+    let project = doc.colour_mixing;
+    let make = || {
+        lumit_core::shape::rasterise_contents_in(
+            &contents,
+            w,
+            h,
+            (x0, y0, x1, y1),
+            lt,
+            (display, project),
+        )
+    };
     // Art that came back unfrozen draws differently at each time, so its
     // name carries the time.
     let at = (matches!(contents, Cow::Borrowed(_)) && still_moves(&contents)).then_some(lt);
-    let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, display);
+    let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, (display, project));
     let rgba = match name {
         Some(name) => {
             let r = kept(name, || KeptRaster {

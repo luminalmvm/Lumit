@@ -604,6 +604,9 @@ pub(super) fn resolve_into_arena(
             ),
             ParamKind::Bool { default } => Value::Bool(e.bool_of(p.id).unwrap_or(default)),
             ParamKind::Choice { default, .. } => Value::Choice(match e.param(p.id) {
+                Some(EffectValue::Choice(crate::oklab::PROJECT)) if p.id == "colour_mixing" => {
+                    context.document.colour_mixing.min(crate::oklab::RGB) + 1
+                }
                 Some(EffectValue::Choice(c)) => *c,
                 _ => default,
             }),
@@ -665,7 +668,7 @@ pub(super) fn resolve_into_arena(
             // Stops ride in the bag as a curve's points do.
             ParamKind::Gradient { .. } => Value::Gradient(match e.param(p.id) {
                 Some(EffectValue::Gradient(stops)) => {
-                    colour_stops::ColourStops::sanitised(stops, lt)
+                    colour_stops::ColourStops::sanitised(stops, lt, context.document.colour_mixing)
                 }
                 _ => colour_stops::ColourStops::EMPTY,
             }),

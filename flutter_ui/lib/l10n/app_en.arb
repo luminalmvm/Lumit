@@ -11690,6 +11690,26 @@
   "@textAnimatorShapeBounce": {
     "description": "Option in the Animators section's Shape picker: the movement overshoots a little, then settles."
   },
+  "textAnimatorShapeRampDown": "Ramp down",
+  "@textAnimatorShapeRampDown": {
+    "description": "Option in the Animators section's Shape picker: the movement falls evenly from the whole way at the range's start to nothing at its end."
+  },
+  "textAnimatorShapeTriangle": "Triangle",
+  "@textAnimatorShapeTriangle": {
+    "description": "Option in the Animators section's Shape picker: the movement rises evenly to the middle of the range and falls evenly to its end."
+  },
+  "textAnimatorShapeRound": "Round",
+  "@textAnimatorShapeRound": {
+    "description": "Option in the Animators section's Shape picker: the movement rises to the middle of the range and falls again along a half circle."
+  },
+  "textAnimatorShapeBell": "Bell",
+  "@textAnimatorShapeBell": {
+    "description": "Option in the Animators section's Shape picker: the movement rises to the middle of the range and falls again, eased at both ends and at the top."
+  },
+  "textAnimatorShapeCustom": "Custom",
+  "@textAnimatorShapeCustom": {
+    "description": "Option in the Animators section's Shape picker: the movement follows a curve the user draws across the range."
+  },
   "textAnimatorBoxColour": "Box colour",
   "@textAnimatorBoxColour": {
     "description": "Row label in the Animators section: three numbers for the colour of a box drawn behind the letters the animator reaches."
@@ -12988,6 +13008,18 @@
   "shapeSmooth": "Smooth",
   "@shapeSmooth": {
     "description": "Shape operation, in the Add and Remove menus of a shape layer's art, and its Timeline row: how far along the path, in pixels, each point is averaged with its neighbours, which rounds off jags and corners."
+  },
+  "shapeMorph": "Morph",
+  "@shapeMorph": {
+    "description": "Shape operation, in the Add menu of a shape layer's art: blends the shapes above it into one another, one shape at a time."
+  },
+  "shapeMorphMix": "Mix",
+  "@shapeMorphMix": {
+    "description": "Timeline row under a Morph entry of a shape layer: which shape is drawn. 0 is the first shape above the Morph, 1 the second, and 0.5 halfway between them."
+  },
+  "shapeMorphOffset": "Morph offset",
+  "@shapeMorphOffset": {
+    "description": "Timeline row under a Morph entry of a shape layer: how far round the next shape its points are slid, in degrees, which changes the way the shape turns as it morphs."
   },
   "shapeDeform": "Deform",
   "@shapeDeform": {
@@ -23911,15 +23943,15 @@
   },
   "shareOpenRelay": "Anyone with this link can join.",
   "@shareOpenRelay": {
-    "description": "Quiet line under the invite link when the home router would not let people in but the relay is ready."
+    "description": "Quiet line under the invite link when the home router would not let people in but guests can still join, through Lumit's servers or a relay set under Advanced."
   },
   "shareOpenLocalOff": "Only people on your network can join.",
   "@shareOpenLocalOff": {
     "description": "Warning line under the invite link when the person unticked the Internet box before sharing and no relay is set."
   },
-  "shareRelayDown": "The relay isn't responding.",
+  "shareRelayDown": "People outside your network can't join right now.",
   "@shareRelayDown": {
-    "description": "Warning line under the invite link when a relay is set but cannot be reached and the home router would not let people in either."
+    "description": "Warning line under the invite link when the server passing edits, Lumit's or a relay set under Advanced, cannot be reached and the home router would not let people in either."
   },
   "sharePassword": "Password",
   "@sharePassword": {
@@ -25297,13 +25329,13 @@
   "@proHeadline": {
     "description": "Large heading in the Lumit Pro window."
   },
-  "proFeatureRelayTitle": "Share projects anywhere",
+  "proFeatureRelayTitle": "Share in one click",
   "@proFeatureRelayTitle": {
     "description": "First feature in the Lumit Pro window."
   },
-  "proFeatureRelayBody": "Guests join through Lumit's relay.",
+  "proFeatureRelayBody": "Guests join straight away, from anywhere, with no setup.",
   "@proFeatureRelayBody": {
-    "description": "What the first Lumit Pro feature does. A relay passes a shared project's edits between people who cannot reach each other."
+    "description": "What the first Lumit Pro feature does. Lumit's servers pass a shared project's edits between people, so guests can join from anywhere. Only the host needs Lumit Pro."
   },
   "proFeatureSyncTitle": "Settings and library on every device",
   "@proFeatureSyncTitle": {
@@ -26230,11 +26262,11 @@
   "@syncGroupLibrary": {
     "description": "One of the kinds of setting that can be synced, ticked on or off in Settings."
   },
-  "shareCloud": "Lumit relay",
+  "shareCloud": "One-click sharing",
   "@shareCloud": {
-    "description": "Row label on the Share this project page: whether guests can come in through the relay Lumit itself runs for people with Lumit Pro."
+    "description": "Row label on the Share this project page, for people with Lumit Pro: whether guests can join from anywhere, with Lumit's servers passing the edits between people."
   },
-  "shareCloudUse": "Use Lumit's relay",
+  "shareCloudUse": "Let guests join through Lumit",
   "@shareCloudUse": {
     "description": "Checkbox on the Share this project page, for an account with Lumit Pro."
   },
@@ -29364,6 +29396,30 @@
   "@fxWholeFrame": {
     "description": "Effect controls: an option of Paint on Conical gradient."
   },
+  "fxColourMixing": "Colour mixing",
+  "@fxColourMixing": {
+    "description": "Project settings, Effect controls and shape gradients: the colour space a gradient mixes its colours in, OKLab, OKLCh or RGB, or Project to follow the project's setting."
+  },
+  "fxProject": "Project",
+  "@fxProject": {
+    "description": "An option of Colour mixing on an effect or a shape gradient: mix the way the project's own Colour mixing setting says."
+  },
+  "settingsShowColourMixing": "Show every Colour mixing row",
+  "@settingsShowColourMixing": {
+    "description": "Settings, a switch: show the Colour mixing row on every gradient, including the ones that follow the project's setting, which are otherwise hidden."
+  },
+  "histSetColourMixing": "Set colour mixing",
+  "@histSetColourMixing": {
+    "description": "A row of the Edit > History window: the name of one edit that was made, the project's Colour mixing changed. Sent by the engine as English and looked up here."
+  },
+  "fxOklab": "OKLab",
+  "@fxOklab": {
+    "description": "An option of Colour mixing: mix the colours in the OKLab colour space, so the steps look even. A proper name, usually kept as it is."
+  },
+  "fxOklch": "OKLCh",
+  "@fxOklch": {
+    "description": "An option of Colour mixing: mix the colours in OKLCh, OKLab's lightness, chroma and hue, so the hue turns round the colour wheel. A proper name, usually kept as it is."
+  },
   "fxPosition1": "Position 1",
   "@fxPosition1": {
     "description": "Effect controls: a control on Conical gradient."
@@ -32387,7 +32443,7 @@
   },
   "fxRgb": "RGB",
   "@fxRgb": {
-    "description": "Effect controls: a group of rows on Correction, and an option of its Qualifier: key on red, green and blue. Usually left as the letters."
+    "description": "Effect controls: a group of rows on Correction, and an option of its Qualifier: key on red, green and blue, and an option of Colour mixing on gradients: mix red, green and blue as they are. Usually left as the letters."
   },
   "fxRedHigh": "Red high",
   "@fxRedHigh": {
@@ -34691,6 +34747,86 @@
   "fxSoftPastelSatin": "Soft pastel satin",
   "@fxSoftPastelSatin": {
     "description": "Effect presets: a Holographic foil look, pale wide bands on soft satin metal."
+  },
+  "fxShatterBurst": "Shatter burst",
+  "@fxShatterBurst": {
+    "description": "Effect name: shards of glass flying out of a centre toward the viewer."
+  },
+  "fxAmberHit": "Amber hit",
+  "@fxAmberHit": {
+    "description": "Effect presets: a Shatter burst look, hot amber glass that bursts once from the playhead."
+  },
+  "fxBreakApart": "Break apart",
+  "@fxBreakApart": {
+    "description": "Effect presets: a Shatter burst look, the whole layer breaks into pieces that fly apart from the playhead."
+  },
+  "fxLayerTexture": "Layer texture",
+  "@fxLayerTexture": {
+    "description": "Effect controls: a switch on Shatter burst, the shards are pieces of the layer's own picture."
+  },
+  "fxDisperse": "Disperse",
+  "@fxDisperse": {
+    "description": "Effect controls: a control on Shatter burst, how far the shards have flown; key it from 0 to 100."
+  },
+  "fxSpeedSpread": "Speed spread",
+  "@fxSpeedSpread": {
+    "description": "Effect controls: a control on Shatter burst, how much faster the nearest layer of shards flies than the farthest."
+  },
+  "fxShards": "Shards",
+  "@fxShards": {
+    "description": "Effect controls: a heading on Shatter burst over the shards' size, number and shape."
+  },
+  "fxShardSize": "Shard size",
+  "@fxShardSize": {
+    "description": "Effect controls: a control on Shatter burst, how big a shard is before it flies."
+  },
+  "fxTumble": "Tumble",
+  "@fxTumble": {
+    "description": "Effect controls: a control on Shatter burst, how fast the shards turn over, in turns a second."
+  },
+  "fxBodyOpacity": "Body opacity",
+  "@fxBodyOpacity": {
+    "description": "Effect controls: a control on Shatter burst, how opaque the glass of a shard is."
+  },
+  "fxShine": "Shine",
+  "@fxShine": {
+    "description": "Effect controls: a control on Shatter burst, how bright the flash and the rim of each shard are."
+  },
+  "fxFadeFrom": "Fade from",
+  "@fxFadeFrom": {
+    "description": "Effect controls: a control on Shatter burst, where in Disperse the shards start to fade out."
+  },
+  "fxHollow": "Hollow",
+  "@fxHollow": {
+    "description": "Effect controls: a control on Shatter burst, how much of the middle of the ball of shards is empty, so the burst opens up in the middle."
+  },
+  "fxHighlightWidth": "Highlight width",
+  "@fxHighlightWidth": {
+    "description": "Effect controls: a control on Shatter burst, how wide the band of light sweeping across each shard is."
+  },
+  "fxBevelInset": "Bevel inset",
+  "@fxBevelInset": {
+    "description": "Effect controls: a control on Shatter burst, how far inside a shard's edge its bevel line of light runs, in pixels."
+  },
+  "fxClarity": "Clarity",
+  "@fxClarity": {
+    "description": "Effect controls: a control on Shatter burst, how much clearer the middle of each shard is than its edges, as thin glass."
+  },
+  "fxTumbleVariation": "Tumble variation",
+  "@fxTumbleVariation": {
+    "description": "Effect controls: a control on Shatter burst, how much the shards' turning speeds differ; 0 turns them all alike."
+  },
+  "fxTiltRange": "Tilt range",
+  "@fxTiltRange": {
+    "description": "Effect controls: a control on Shatter burst, how far a shard tips, in degrees; 180 turns it right over, less rocks it within the angle."
+  },
+  "fxFacets": "Facets",
+  "@fxFacets": {
+    "description": "Effect controls: a control on Shatter burst, how far each shard's face is cut into planes meeting at a ridge, as cut glass."
+  },
+  "fxHeat": "Heat",
+  "@fxHeat": {
+    "description": "Effect controls: a control on Shatter burst, how hot the light on the glass runs: brighter goes through the edge colour to white rather than toward a pale tint."
   },
   "fxBurn": "Burn",
   "@fxBurn": {

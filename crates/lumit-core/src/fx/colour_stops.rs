@@ -45,7 +45,7 @@ impl ColourStops {
     /// out, then sorted by place. A stop's alpha is its colour's alpha times
     /// its opacity.
     #[must_use]
-    pub fn sanitised(stops: &[GradientStop], t: f64) -> Self {
+    pub fn sanitised(stops: &[GradientStop], t: f64, mixing: u32) -> Self {
         let mut read: Vec<(f64, &GradientStop)> = stops
             .iter()
             .take(MAX_GRADIENT_STOPS)
@@ -55,7 +55,7 @@ impl ColourStops {
         read.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut out = Self::EMPTY;
         for (i, (at, stop)) in read.into_iter().enumerate() {
-            let c = crate::shape::colour::at(&stop.colour, t).0;
+            let c = crate::shape::colour::mixed_at(&stop.colour, t, mixing).0;
             let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
             out.rgb[i] = [finite(c[0]), finite(c[1]), finite(c[2])];
             let alpha = f64::from(c[3]) * stop.opacity.value_at(t) / 100.0;
@@ -103,8 +103,8 @@ impl ColourStops {
     /// are no stops. The ends are opaque, and it mixes in working space with a
     /// shape's gradient's rule: two stops at one place make a hard edge.
     #[must_use]
-    pub fn tables(&self, from: [f32; 4], to: [f32; 4]) -> Vec<[f32; CURVE_TABLE]> {
-        if self.is_empty() {
+    pub fn tables(&self, from: [f32; 4], to: [f32; 4], blend: u32) -> Vec<[f32; CURVE_TABLE]> {
+        if self.is_empty() && (blend == crate::oklab::RGB || from[..3] == to[..3]) {
             return Vec::new();
         }
         let mut points = Vec::with_capacity(self.len() + 2);
@@ -126,8 +126,9 @@ impl ColourStops {
             } else {
                 1.0
             };
-            for (k, table) in out.iter_mut().enumerate() {
-                table[i] = a[k] + (b[k] - a[k]) * v;
+            let [r, g, bl] = crate::oklab::mix([a[0], a[1], a[2]], [b[0], b[1], b[2]], v, blend);
+            for (table, c) in out.iter_mut().zip([r, g, bl, a[3] + (b[3] - a[3]) * v]) {
+                table[i] = c;
             }
         }
         out
@@ -158,7 +159,7 @@ mod tests {
     /// out, and a stop's alpha is its colour's times its opacity.
     #[test]
     fn stops_are_read_in_order_with_their_alpha() {
-        assert!(ColourStops::sanitised(&[], 0.0).is_empty());
+        assert!(ColourStops::sanitised(&[], 0.0, crate::oklab::RGB).is_empty());
         assert_eq!(ColourStops::default(), ColourStops::EMPTY);
         let read = ColourStops::sanitised(
             &[
@@ -167,6 +168,7 @@ mod tests {
                 stop(20.0, [1.0, f32::NAN, 0.0, 0.5], 50.0),
             ],
             0.0,
+            crate::oklab::RGB,
         );
         assert_eq!(read.len(), 2);
         let got: Vec<_> = read.stops().collect();
@@ -181,7 +183,11 @@ mod tests {
             bytes
         };
         assert_ne!(hash(&read), hash(&ColourStops::EMPTY));
-        let one = ColourStops::sanitised(&[stop(20.0, [1.0, 0.0, 0.0, 1.0], 100.0)], 0.0);
+        let one = ColourStops::sanitised(
+            &[stop(20.0, [1.0, 0.0, 0.0, 1.0], 100.0)],
+            0.0,
+            crate::oklab::RGB,
+        );
         assert_ne!(hash(&read), hash(&one));
     }
 
@@ -191,9 +197,15 @@ mod tests {
     fn the_ramp_runs_through_its_stops() {
         let from = [1.0, 0.0, 0.0, 0.2];
         let to = [0.0, 0.0, 1.0, 0.2];
-        assert!(ColourStops::EMPTY.tables(from, to).is_empty());
-        let mid = ColourStops::sanitised(&[stop(50.0, [0.0, 1.0, 0.0, 1.0], 100.0)], 0.0);
-        let t = mid.tables(from, to);
+        assert!(ColourStops::EMPTY
+            .tables(from, to, crate::oklab::RGB)
+            .is_empty());
+        let mid = ColourStops::sanitised(
+            &[stop(50.0, [0.0, 1.0, 0.0, 1.0], 100.0)],
+            0.0,
+            crate::oklab::RGB,
+        );
+        let t = mid.tables(from, to, crate::oklab::RGB);
         assert_eq!(t.len(), 4);
         let last = CURVE_TABLE - 1;
         assert_eq!([t[0][0], t[1][0], t[2][0], t[3][0]], [1.0, 0.0, 0.0, 1.0]);
@@ -210,8 +222,9 @@ mod tests {
                 stop(50.0, [1.0, 1.0, 0.0, 1.0], 100.0),
             ],
             0.0,
+            crate::oklab::RGB,
         );
-        let h = hard.tables(from, to);
+        let h = hard.tables(from, to, crate::oklab::RGB);
         assert!(h[0][half - 4] < 0.1 && h[0][half + 4] > 0.9, "a hard edge");
     }
 }

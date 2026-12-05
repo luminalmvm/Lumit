@@ -55,7 +55,8 @@ pub(crate) fn add(
     *draws = rest;
     let context = lumit_core::model::comp_context(doc, comp, t);
     let read = lumit_core::model::context_reader(&context, t);
-    let Some(e) = comp.environment_at(t, &read, crate::track::solves_for(doc)) else {
+    let Some(e) = comp.environment_at(t, &read, crate::track::solves_for(doc), doc.colour_mixing)
+    else {
         return;
     };
     // One out of its span was never drawn, and so lights nothing.

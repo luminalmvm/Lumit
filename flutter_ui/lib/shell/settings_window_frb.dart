@@ -2376,6 +2376,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.retimeInSeconds = on;
             changed();
           }),
+          _flag(t, 'settings-show-colour-mixing', l10n.settingsShowColourMixing,
+              value: ui.workspace.showColourMixing,
+              set: ui.workspace.setShowColourMixing),
           _flag(t, 'settings-video-as-sequence',
               l10n.settingsVideoArrivesAsASequence,
               value: settings.videoAsSequenceLayer, set: (on) {

@@ -2247,6 +2247,7 @@ class BridgeShapeItem {
   /// The colours the ramp passes through between its two ends, in the order
   /// they were made. Empty is the plain two-colour ramp.
   final List<BridgeGradientStop> gradientStops;
+  final int gradientMixing;
 
   /// **A boolean combine**: how this item joins the item **before**
   /// it in the list — 0 draws it on its own, 1 unions, 2 subtracts this one
@@ -2302,6 +2303,7 @@ class BridgeShapeItem {
     required this.gradientHighlight,
     required this.gradientHighlightAngle,
     required this.gradientStops,
+    required this.gradientMixing,
     required this.combine,
     required this.hidden,
     required this.fillHidden,
@@ -2335,6 +2337,7 @@ class BridgeShapeItem {
       gradientHighlight.hashCode ^
       gradientHighlightAngle.hashCode ^
       gradientStops.hashCode ^
+      gradientMixing.hashCode ^
       combine.hashCode ^
       hidden.hashCode ^
       fillHidden.hashCode ^
@@ -2370,6 +2373,7 @@ class BridgeShapeItem {
           gradientHighlight == other.gradientHighlight &&
           gradientHighlightAngle == other.gradientHighlightAngle &&
           gradientStops == other.gradientStops &&
+          gradientMixing == other.gradientMixing &&
           combine == other.combine &&
           hidden == other.hidden &&
           fillHidden == other.fillHidden &&
