@@ -159,6 +159,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   // one layer go in the one write.
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
+  final masks = <String, (LayerReference, BridgeMask)>{};
   (replace ? edits : withLinkedPartners(edits)).forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
@@ -183,7 +184,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.animatorValue case final value?) {
       // One number of one animator, written through the whole document —
       // which is the op, so two curves on one animator are two writes
-      // and two undo steps, exactly as two on one mask are.
+      // and two undo steps.
       writeTextAnimatorScalar(
         layer: channel.entry.layer,
         index: channel.animator,
@@ -211,13 +212,17 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
         keys: keysOf(next),
       );
     } else if (channel.mask case final mask?) {
-      channel.entry.layer.setMask(
-        mask:
-            maskWithScalar(mask, channel.maskValue!, next, channel.maskVertex),
-        at: null,
+      final key = '$layerId/${mask.id}';
+      masks[key] = (
+        channel.entry.layer,
+        maskWithScalar(masks[key]?.$2 ?? mask, channel.maskValue!, next,
+            channel.maskVertex),
       );
     }
   });
+  for (final (layer, mask) in masks.values) {
+    layer.setMask(mask: mask, at: null);
+  }
   for (final (layer, props, values) in transforms.values) {
     layer.setTransforms(props: props, values: values);
   }
