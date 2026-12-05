@@ -66,8 +66,11 @@ pub(super) fn render_item(
     };
     state.set_view_id(req.view);
     look_at(state, req.view);
-    // Not `last_shown`: the fill, the cache bar and the drags follow the
-    // active composition view, and this item's scratch comp is none of those.
+    // The fill, the cache bar and the drags follow the active composition
+    // view, and a view showing this item's scratch comp is no longer one.
+    if state.last_shown.as_ref().is_some_and(|s| s.0 == req.view) {
+        state.last_shown = None;
+    }
     let comp = req.of.comp_id();
     watched(state, stream, req.frame, true, |state, stream| {
         publish_frame(
