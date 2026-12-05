@@ -105,7 +105,10 @@ const labels = JSON.stringify(sections.map(({ id, label }) => ({ id, label })));
   const marked = (html: string) => {
     const out = document.createDocumentFragment();
     let lit = false;
-    const said = html.replace(/\s*Section titled “(?:[^”<]|<\/?mark>)*(?:”|$)/g, "");
+    const said = html.replace(
+      /(?:\s*(?:<mark>)?Section(?:<\/mark>)? |^)(?:<mark>)?titled(?:<\/mark>)?(?: (?:<mark>)?“(?:[^”<]|<\/?mark>)*(?:”(?:<\/mark>)?|$)|\s*$)/g,
+      "",
+    );
     for (const part of said.split(/(<mark>|<\/mark>)/)) {
       if (part === "<mark>") lit = true;
       else if (part === "</mark>") lit = false;
