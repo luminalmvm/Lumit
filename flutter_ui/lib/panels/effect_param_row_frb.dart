@@ -1966,7 +1966,10 @@ class EffectParamRowFrb extends StatelessWidget {
           sampleLayerName: entry.info.name,
           onPreview: (sample) => _setLive(focus(sample)),
           onPick: (sample) => _set(focus(sample)),
-          onRevert: before == null ? null : () => _setLive(before),
+          onRevert: () {
+            if (before != null) _setLive(before);
+            EffectStackEditor.abandon();
+          },
         )),
       );
     }
@@ -2262,7 +2265,10 @@ class EffectParamRowFrb extends StatelessWidget {
                     _setLive(valueOf(PickedColour(sample.r, sample.g, sample.b))),
                 onPick: (sample) =>
                     _set(valueOf(PickedColour(sample.r, sample.g, sample.b))),
-                onRevert: () => _setLive(BridgeEffectValue.colour(colour)),
+                onRevert: () {
+                  _setLive(BridgeEffectValue.colour(colour));
+                  EffectStackEditor.abandon();
+                },
               )),
             ),
           ),
@@ -3100,12 +3106,13 @@ class EffectPointRowFrb extends StatelessWidget {
                 },
                 onPick: (sample) =>
                     writeBoth(at(sx, ofX(sample)), at(sy, ofY(sample))),
-                onRevert: (sx == null || sy == null)
-                    ? null
-                    : () {
-                        onLive(id, xParam.id, BridgeEffectValue.float(sx));
-                        onLive(id, yParam.id, BridgeEffectValue.float(sy));
-                      },
+                onRevert: () {
+                  if (sx != null && sy != null) {
+                    onLive(id, xParam.id, BridgeEffectValue.float(sx));
+                    onLive(id, yParam.id, BridgeEffectValue.float(sy));
+                  }
+                  EffectStackEditor.abandon();
+                },
               ));
             },
           ),
@@ -4033,6 +4040,10 @@ class EffectStackEditor {
   /// work behind it.
   final StagedEdit _tick = StagedEdit();
 
+  static EffectStackEditor? _lastLive;
+
+  static void abandon() => _lastLive?.clear();
+
   BridgeEffectValue? stagedValue(UuidValue effect, String param) =>
       _staged[(effect, param)];
 
@@ -4113,6 +4124,7 @@ class EffectStackEditor {
     required int frame,
     required double scale,
   }) {
+    _lastLive = this;
     _staged[(effect, param)] = value;
     staging.value = Map.of(_staged);
     // The stack is read *inside* the closure: a held tick must send the newest
@@ -4352,6 +4364,7 @@ class _PartsFieldState extends State<_PartsField> {
       onRevert: () {
         _previewed = null;
         widget.onLive(before);
+        EffectStackEditor.abandon();
       },
     ));
   }
