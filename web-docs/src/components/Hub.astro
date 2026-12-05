@@ -1,0 +1,391 @@
+---
+import { getCollection } from "astro:content";
+import type { StarlightRouteData } from "@astrojs/starlight/route-data";
+import { anchor, sections, subjects } from "../nav.mjs";
+
+interface Props {
+  section: "tutorials" | "guides" | "reference";
+}
+
+type Entries = StarlightRouteData["sidebar"];
+type Group = Extract<Entries[number], { type: "group" }>;
+type Link = Extract<Entries[number], { type: "link" }>;
+
+const { section } = Astro.props;
+
+const pages = new Map(
+  (await getCollection("docs")).map((page) => [`/${page.id}/`, page.data]),
+);
+const linksIn = (entries: Entries): Link[] =>
+  entries.flatMap((e) => (e.type === "link" ? [e] : linksIn(e.entries)));
+const entriesOf = (id: string): Entries => {
+  const i = sections.findIndex((s) => s.id === id);
+  const topic = Astro.locals.fullSidebar[i];
+  return topic?.type === "group" ? topic.entries : [];
+};
+
+const home = sections.find((s) => s.id === section)!;
+const entries = entriesOf(section).filter((e) => !(e.type === "link" && e.href === home.link));
+const row = (link: Link) => ({
+  href: link.href,
+  title: pages.get(link.href)?.title ?? link.label,
+  description: pages.get(link.href)?.description,
+});
+const loose = entries.filter((e): e is Link => e.type === "link").map(row);
+
+const other =
+  section === "guides"
+    ? { id: "tutorials", one: "tutorial", many: "tutorials" }
+    : section === "tutorials"
+      ? { id: "guides", one: "guide", many: "guides" }
+      : undefined;
+const otherHome = other && sections.find((s) => s.id === other.id)!;
+const otherCounts = new Map(
+  other
+    ? entriesOf(other.id)
+        .filter((e): e is Group => e.type === "group")
+        .map((g) => [g.label, linksIn(g.entries).length])
+    : [],
+);
+const subjectLabels = new Set(subjects.map((s) => s.label));
+
+const groups = entries
+  .filter((e): e is Group => e.type === "group")
+  .map((group) => {
+    const n = subjectLabels.has(group.label) ? (otherCounts.get(group.label) ?? 0) : 0;
+    return {
+      label: group.label,
+      id: anchor(group.label),
+      rows: linksIn(group.entries).map(row),
+      cross:
+        other && otherHome && n > 0
+          ? {
+              href: `${otherHome.link}#${anchor(group.label)}`,
+              text: `${n} ${n === 1 ? other.one : other.many}`,
+            }
+          : undefined,
+    };
+  });
+
+const reveal = (i: number) => `--i:${Math.min(i, 4)}`;
+---
+
+<div class="hub not-content">
+  {
+    groups.length > 0 && (
+      <nav class="jumps" aria-label="On this page" data-reveal style={reveal(0)}>
+        <ul>
+          {groups.map((group) => (
+            <li>
+              <a class="pill" href={`#${group.id}`}>
+                {group.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    )
+  }
+
+  {
+    loose.length > 0 && (
+      <ul class="rows" data-reveal style={reveal(1)}>
+        {loose.map((page) => (
+          <li>
+            <a class="row" href={page.href}>
+              <span class="title">{page.title}</span>
+              {page.description && <span class="desc">{page.description}</span>}
+            </a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  {
+    groups.map((group, i) => (
+      <section aria-labelledby={group.id} data-reveal style={reveal(i + (loose.length > 0 ? 2 : 1))}>
+        <div class="head">
+          <h2 id={group.id}>{group.label}</h2>
+          {group.cross && (
+            <a class="go" href={group.cross.href}>
+              {group.cross.text}
+            </a>
+          )}
+        </div>
+        <ul class="rows">
+          {group.rows.map((page) => (
+            <li>
+              <a class="row" href={page.href}>
+                <span class="title">{page.title}</span>
+                {page.description && <span class="desc">{page.description}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))
+  }
+</div>
+
+<style>
+  @property --fade-l {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+  @property --fade-r {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  :global(:root:has(.hub)) {
+    --sl-content-width: 62rem;
+  }
+  .hub {
+    display: flex;
+    flex-direction: column;
+    gap: 3.5rem;
+    margin-top: 0.5rem;
+    container-type: inline-size;
+  }
+  .hub ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .hub li {
+    margin: 0;
+  }
+  a {
+    text-decoration: none;
+  }
+  a:focus-visible {
+    outline: 2px solid var(--lm-accent-2, #478a70);
+    outline-offset: 2px;
+  }
+
+  .jumps {
+    margin-bottom: -1rem;
+  }
+  .jumps ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    position: relative;
+    padding: 5px 12px;
+    border: 1px solid var(--lm-line, #26292c);
+    border-radius: var(--lm-radius-pill, 999px);
+    background: var(--lm-ink-2, #131517);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--lm-fg-2, #c2c8cb);
+    transition:
+      color 0.15s,
+      border-color 0.15s,
+      scale 0.15s var(--lm-ease-out, ease-out);
+  }
+  .pill:hover {
+    border-color: var(--lm-line-2, #3c4145);
+    color: var(--lm-fg, #eef1f2);
+  }
+  .pill:active {
+    scale: 0.97;
+  }
+  @media (pointer: coarse) {
+    .jumps ul {
+      row-gap: 1rem;
+    }
+    .pill::before {
+      content: "";
+      position: absolute;
+      inset: -8px -2px;
+    }
+  }
+  @media (max-width: 50rem) {
+    .jumps {
+      margin-inline: calc(var(--sl-content-pad-x, 1rem) * -1);
+    }
+    .jumps ul {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+      padding: 0.5rem var(--sl-content-pad-x, 1rem);
+      margin-block: -0.5rem;
+      scroll-padding-inline: var(--sl-content-pad-x, 1rem);
+      -webkit-mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--fade-l),
+        #000 calc(100% - var(--fade-r)),
+        transparent
+      );
+      mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--fade-l),
+        #000 calc(100% - var(--fade-r)),
+        transparent
+      );
+    }
+    .jumps ul::-webkit-scrollbar {
+      display: none;
+    }
+    .jumps li {
+      flex: none;
+    }
+    @supports (animation-timeline: scroll()) {
+      .jumps ul {
+        animation: hub-fade-ends linear both;
+        animation-timeline: scroll(self inline);
+      }
+    }
+    @supports not (animation-timeline: scroll()) {
+      .jumps ul {
+        --fade-r: 2rem;
+      }
+    }
+  }
+  @keyframes hub-fade-ends {
+    0% {
+      --fade-l: 0px;
+      --fade-r: 2.5rem;
+    }
+    10%,
+    90% {
+      --fade-l: 2.5rem;
+      --fade-r: 2.5rem;
+    }
+    100% {
+      --fade-l: 2.5rem;
+      --fade-r: 0px;
+    }
+  }
+
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+  }
+  h2 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 400;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    color: var(--lm-fg, #eef1f2);
+    scroll-margin-top: calc(var(--sl-nav-height, 4rem) + 2rem);
+  }
+  .go {
+    position: relative;
+  }
+  @media (pointer: coarse) {
+    .go::before {
+      content: "";
+      position: absolute;
+      inset: -12px 0;
+    }
+  }
+
+  .rows li {
+    border-top: 1px solid var(--lm-line, #26292c);
+  }
+  .row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 17rem minmax(0, 1fr) 1rem;
+    align-items: baseline;
+    gap: 0.25rem 1.5rem;
+    padding: 0.875rem 0;
+    isolation: isolate;
+  }
+  .row::before {
+    content: "";
+    position: absolute;
+    inset: 2px -0.75rem;
+    z-index: -1;
+    border-radius: var(--lm-radius-well, 10px);
+    background: rgb(255 255 255 / 0.04);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .row::after {
+    content: "\2192";
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    font-family: var(--sl-font-mono);
+    font-size: 0.8125rem;
+    color: var(--lm-fg-3, #8b9296);
+    opacity: 0;
+    transition:
+      opacity 0.15s,
+      transform 0.2s var(--lm-ease-out, ease-out);
+  }
+  .row:hover::before,
+  .row:focus-visible::before,
+  .row:hover::after,
+  .row:focus-visible::after {
+    opacity: 1;
+  }
+  .row:focus-visible {
+    outline: none;
+  }
+  .row:focus-visible::before {
+    outline: 2px solid var(--lm-accent-2, #478a70);
+    outline-offset: 2px;
+  }
+  .title {
+    grid-column: 1;
+    font-size: 1rem;
+    line-height: 1.35;
+    color: var(--lm-fg, #eef1f2);
+  }
+  .desc {
+    grid-column: 2;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    color: var(--lm-fg-3, #8b9296);
+    text-wrap: pretty;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .row:hover::after {
+      transform: translateX(3px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .row::after,
+    .pill {
+      transition-property: opacity, color, border-color;
+    }
+    .row:hover::after {
+      transform: none;
+    }
+  }
+  @container (max-width: 36rem) {
+    .row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .title,
+    .desc {
+      grid-column: 1;
+    }
+    .row::after {
+      content: none;
+    }
+  }
+</style>
