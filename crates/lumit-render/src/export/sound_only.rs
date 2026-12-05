@@ -134,7 +134,13 @@ pub(super) fn write_stems(
             .iter()
             .find(|l| l.id == node.layer)
             .map_or("Bus", |l| l.name.as_str());
-        let path = stem_path(out_path, name, format.extension());
+        let mut path = stem_path(out_path, name, format.extension());
+        let mut n = 1;
+        while written.iter().any(|w| same_name(w, &path)) {
+            n += 1;
+            let numbered = format!("{} {n}", name.trim());
+            path = stem_path(out_path, &numbered, format.extension());
+        }
         written.push(path.clone());
         let result = write_sound(
             &path,
@@ -183,4 +189,8 @@ fn stem_path(out_path: &Path, bus: &str, ext: &str) -> PathBuf {
         })
         .collect();
     out_path.with_file_name(format!("{stem} - {}.{ext}", bus.trim()))
+}
+
+fn same_name(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
