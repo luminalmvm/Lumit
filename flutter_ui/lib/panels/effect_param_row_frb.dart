@@ -1475,14 +1475,25 @@ class EffectParamRowFrb extends StatelessWidget {
           return RampChip(
             key: ValueKey<String>('fx-gradient-$id-${param.id}'),
             ramp: ramp,
-            onOpen: (where) => showGradientStopsPopover(
-              context: context,
-              position: where,
-              ramp: ramp,
-              fixedEnds: true,
-              onPreview: (r) => _setLive(stops(r)),
-              onCommit: (r) => _set(stops(r)),
-            ),
+            onOpen: (where) {
+              GradientRamp? pending;
+              showGradientStopsPopover(
+                context: context,
+                position: where,
+                ramp: ramp,
+                fixedEnds: true,
+                onPreview: (r) {
+                  pending = r;
+                  _setLive(stops(r));
+                },
+                onCommit: (r) {
+                  pending = null;
+                  _set(stops(r));
+                },
+              ).whenComplete(() {
+                if (pending case final p?) _set(stops(p));
+              });
+            },
           );
         }
         return Text('—', style: t.small);
