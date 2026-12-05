@@ -176,6 +176,7 @@ fn main() -> i32 {
     #[cfg(feature = "media")]
     lumit_media::encode::quiet_ffmpeg_log();
     let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    lumit_text::fonts::use_library(lumit_project::library_home::fonts_dir().as_deref());
     for folder in take_fonts(&mut args) {
         if lumit_text::fonts::register_dir(&folder).is_empty() {
             note!("No fonts found in {}", folder.display());
