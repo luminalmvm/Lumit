@@ -1553,23 +1553,28 @@ pub fn start(
         // cannot be written stops the export before the picture starts, not
         // after it, when failing would take the finished file with it.
         let stop = || flag.load(Ordering::Relaxed);
-        let result = captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
-            .map(|written| sidecars = written)
-            .and_then(|()| sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag))
-            .map(|stems| sidecars.extend(stems))
-            .and_then(|()| {
-                run(
-                    &doc,
-                    comp_id,
-                    &audio,
-                    &out_path,
-                    &spec,
-                    &tx,
-                    &flag,
-                    &opened,
-                    &mut beside,
-                )
-            });
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
+                .map(|written| sidecars = written)
+                .and_then(|()| {
+                    sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag)
+                })
+                .map(|stems| sidecars.extend(stems))
+                .and_then(|()| {
+                    run(
+                        &doc,
+                        comp_id,
+                        &audio,
+                        &out_path,
+                        &spec,
+                        &tx,
+                        &flag,
+                        &opened,
+                        &mut beside,
+                    )
+                })
+        }))
+        .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         // No half files, but only a file this export began. One that failed
         // before it opened anything has written nothing, and an image
         // sequence never writes to the name it was given, so whatever is
