@@ -139,7 +139,7 @@ class CloudAccount {
   /// `apple`.
   final List<String> providers;
 
-  /// Where the subscription was bought: `paddle`, `apple` (the iPhone app),
+  /// Where the subscription was bought: `polar`, `apple` (the iPhone app),
   /// or null when there is none.
   final String? store;
 
@@ -191,7 +191,7 @@ class CloudAccount {
         'review_mail': reviewMail,
       };
 
-  /// Bought in the iPhone app, so changed or ended there and not at Paddle.
+  /// Bought in the iPhone app, so changed or ended there and not at Polar.
   bool get onIphone => store == 'apple';
 }
 
