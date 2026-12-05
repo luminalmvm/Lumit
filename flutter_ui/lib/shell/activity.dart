@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
-import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart'
@@ -20,7 +18,6 @@ import '../panels/audio_meters_feed.dart' show amplitudeDb;
 import '../state/remote_exports_frb.dart' show remoteEnded, remoteSizeOf;
 import '../state/reviews.dart' show isReviewExport;
 import '../state/settings.dart' show ScriptEvent;
-import '../state/tools.dart' show ToolModifier, ToolsState;
 import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
@@ -669,7 +666,6 @@ class NoticeCorner extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        ModifierHint(tools: context.read<LumitUiState>().tools),
         ValueListenableBuilder<List<LumitNotice>>(
           valueListenable: app.noticeStack,
           builder: (context, notices, _) => NoticeStack(
@@ -679,89 +675,6 @@ class NoticeCorner extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class ModifierHint extends StatefulWidget {
-  final ToolsState tools;
-  const ModifierHint({super.key, required this.tools});
-
-  @override
-  State<ModifierHint> createState() => _ModifierHintState();
-}
-
-class _ModifierHintState extends State<ModifierHint> {
-  ToolModifier? _held;
-
-  @override
-  void initState() {
-    super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
-  }
-
-  @override
-  void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
-    super.dispose();
-  }
-
-  bool _onKey(KeyEvent event) {
-    final keys = HardwareKeyboard.instance;
-    final mac = defaultTargetPlatform == TargetPlatform.macOS;
-    final focused = FocusManager.instance.primaryFocus?.context;
-    final typing = focused != null &&
-        (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null);
-    final held = typing
-        ? null
-        : keys.isShiftPressed
-            ? ToolModifier.shift
-            : keys.isAltPressed
-                ? ToolModifier.alt
-                : (mac ? keys.isMetaPressed : keys.isControlPressed)
-                    ? ToolModifier.mod
-                    : null;
-    if (held != _held && mounted) setState(() => _held = held);
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    return ListenableBuilder(
-      listenable: widget.tools,
-      builder: (context, _) {
-        final held = _held;
-        final line = held == null ? null : widget.tools.tool.hintFor(held);
-        if (held == null || line == null) return const SizedBox.shrink();
-        return IgnorePointer(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Entrance.fade(
-              key: ValueKey<ToolModifier>(held),
-              spec: scope.motion.tooltip,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: t.m.tipBox(context),
-                child: Text.rich(
-                  TextSpan(children: [
-                    TextSpan(
-                        text: held.label,
-                        style: TextStyle(color: t.textMuted)),
-                    TextSpan(text: '  $line'),
-                  ]),
-                  key: const ValueKey('status-hint'),
-                  style: t.small.copyWith(color: t.textPrimary),
-                  maxLines: 1,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }
