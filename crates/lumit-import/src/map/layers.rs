@@ -585,7 +585,13 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
         anchor_z: scalar(conv, path, props, "ADBE Anchor Point", 2, 0.0),
         scale_z: scalar(conv, path, props, "ADBE Scale", 2, 100.0),
         opacity: scalar(conv, path, props, "ADBE Opacity", 0, 100.0),
-        axis_modes: lumit_core::model::AxisModes::default(),
+        axis_modes: lumit_core::model::AxisModes {
+            position: match child(props, "ADBE Position").and_then(|p| p.separated.as_ref()) {
+                Some(_) => lumit_core::model::AxisMode::Separated,
+                None => lumit_core::model::AxisMode::Combined,
+            },
+            ..lumit_core::model::AxisModes::default()
+        },
         material: Box::default(),
         after_effects_order: false,
         extra: serde_json::Map::new(),
