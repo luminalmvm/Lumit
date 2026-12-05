@@ -1368,6 +1368,12 @@ impl ExportSpec {
     /// including the same name a moment after the config moved.
     pub fn check_with_colour(&self, colour: &crate::colour::ColourState) -> Result<(), String> {
         if let Some(name) = self.colour_space.ocio_name() {
+            if self.depth.is_float() {
+                return Err(format!(
+                    "{} is written scene-linear and cannot be written in \"{name}\"",
+                    self.format.extension()
+                ));
+            }
             let usable = colour
                 .loaded()
                 .filter(|l| l.usable())
