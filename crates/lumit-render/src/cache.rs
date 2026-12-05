@@ -357,7 +357,20 @@ pub fn frame_key_at(
         },
         &stamper,
     )
-    .map(|k| k.0)
+    .map(|k| match doc.colour_depth {
+        lumit_core::model::ColourDepth::Sixteen => k.0,
+        depth => folded(b"depth/", k.0, &depth.bits().to_le_bytes()),
+    })
+}
+
+pub(crate) fn folded(tag: &[u8], key: u128, extra: &[u8]) -> u128 {
+    let mut h = blake3::Hasher::new();
+    h.update(tag);
+    h.update(&key.to_le_bytes());
+    h.update(extra);
+    let mut k = [0u8; 16];
+    k.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    u128::from_le_bytes(k)
 }
 
 /// Names a nested comp's frame for the draw builder and the decode planner
@@ -661,6 +674,21 @@ mod tests {
         )
         .unwrap();
         assert_ne!(full, half);
+    }
+
+    #[test]
+    fn each_colour_depth_names_separately() {
+        let (doc, comp, item) = footage_comp();
+        let (q, probes) = (Quality::default(), probed(item));
+        let names = [8, 16, 32].map(|bits| {
+            let mut doc = (*doc).clone();
+            doc.colour_depth = lumit_core::model::ColourDepth::from_bits(bits);
+            frame_key(&std::sync::Arc::new(doc), &comp, 0, q, &probes).unwrap()
+        });
+        assert_eq!(names[1], frame_key(&doc, &comp, 0, q, &probes).unwrap());
+        assert_ne!(names[0], names[1]);
+        assert_ne!(names[2], names[1]);
+        assert_ne!(names[0], names[2]);
     }
 
     #[test]

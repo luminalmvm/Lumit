@@ -447,7 +447,8 @@ impl Realiser<'_> {
                 fx_ms.as_mut(),
                 // The per-effect cache, for a source the builder
                 // could name; one it could not runs as before.
-                l.fx_input_key.map(|key| (self.fx_cache, key)),
+                l.fx_input_key
+                    .map(|key| (self.fx_cache, self.fx_store_key(key))),
             )
         };
         // How much its effects grew the picture, which the depth of field
@@ -457,5 +458,13 @@ impl Realiser<'_> {
             tex.height() as f32 / source_h as f32,
         );
         (tex, grow, model_depth)
+    }
+
+    fn fx_store_key(&self, key: u128) -> u128 {
+        let working = self.ctx.working();
+        if working == lumit_gpu::WORKING_FORMAT {
+            return key;
+        }
+        crate::cache::folded(b"working/", key, format!("{working:?}").as_bytes())
     }
 }
