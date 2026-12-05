@@ -71,7 +71,6 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
-export 'timeline_extras_frb.dart' show rulerLabelStepSeconds, rulerLabelOf;
 
 import 'timeline_metrics_frb.dart';
 import 'timeline_layer_rows_frb.dart';
