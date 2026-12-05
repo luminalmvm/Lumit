@@ -1,0 +1,404 @@
+---
+import { logos } from "virtual:starlight/user-images";
+import Search from "virtual:starlight/components/Search";
+import GitHub from "../assets/icons/github.svg";
+import Discord from "../assets/icons/discord.svg";
+import { sections } from "../nav.mjs";
+
+const topics = Astro.locals.starlightSidebarTopics?.topics ?? [];
+const home = Astro.url.pathname === "/";
+const tabs = sections.map((section) => ({
+  ...section,
+  current: !home && Boolean(topics.find((topic) => topic.label === section.label)?.isCurrent),
+}));
+const wordmark = logos.dark;
+---
+
+<div class="bar">
+  <div class="blur-stack" aria-hidden="true">
+    <div></div>
+    <div></div>
+    <div></div>
+    <div></div>
+  </div>
+  <div class="brand">
+    <a href="https://lumitlab.com" class="mark">
+      {wordmark && <img src={wordmark.src} alt="Lumit" width={wordmark.width} height={wordmark.height} />}
+    </a>
+    <a href="/" class="docs" aria-label="Docs home">Docs</a>
+  </div>
+  <nav class="tabs" aria-label="Sections">
+    {
+      tabs.map((tab) => (
+        <a href={tab.link} class="tab" aria-current={tab.current ? "page" : undefined}>
+          {tab.label}
+        </a>
+      ))
+    }
+  </nav>
+  <div class="end">
+    <div class="search print:hidden">
+      <Search />
+    </div>
+    <a href="https://github.com/luminalmvm/Lumit" class="item">
+      <GitHub aria-hidden="true" />
+      <span>Source Code</span>
+    </a>
+    <a href="https://discord.gg/dc3p3XC7mM" class="item">
+      <Discord aria-hidden="true" />
+      <span>Discord</span>
+    </a>
+    <a href="https://lumitlab.com/download" class="dl-pill">Download</a>
+  </div>
+  <div class="playhead" aria-hidden="true"><i></i></div>
+</div>
+
+<script>
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("shown");
+        seen.unobserve(entry.target);
+      }
+    },
+    { rootMargin: "0px 0px -8% 0px" },
+  );
+  document.querySelectorAll("[data-reveal]").forEach((el) => seen.observe(el));
+</script>
+
+<style>
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    height: 100%;
+    font-size: 15px;
+  }
+  .brand,
+  .tabs,
+  .end {
+    position: relative;
+  }
+  .brand {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .mark,
+  .docs,
+  .tab,
+  .item {
+    border-radius: var(--lm-radius-ctl);
+  }
+  .mark {
+    display: flex;
+    align-items: center;
+    height: 2.75rem;
+    margin-inline-start: -12px;
+  }
+  .mark img {
+    display: block;
+    width: auto;
+    height: 18px;
+  }
+  .docs {
+    display: flex;
+    align-items: center;
+    height: 2.75rem;
+    font-size: 14px;
+    color: var(--lm-fg-3);
+    text-decoration: none;
+    transition: color 0.15s;
+  }
+  .docs:hover {
+    color: var(--lm-fg);
+  }
+
+  .tabs {
+    display: none;
+    align-items: center;
+    min-width: 0;
+    margin-inline-start: clamp(0.5rem, 3vw - 1rem, 2.5rem);
+  }
+  .tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 2.75rem;
+    padding-inline: clamp(0.375rem, 0.9vw, 0.75rem);
+    color: var(--lm-fg-2);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.15s;
+  }
+  .tab:hover,
+  .tab[aria-current] {
+    color: var(--lm-fg);
+  }
+  .tab[aria-current]::after {
+    content: "";
+    position: absolute;
+    inset-inline: clamp(0.375rem, 0.9vw, 0.75rem);
+    bottom: 3px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--lm-accent-2);
+  }
+
+  .end {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: clamp(0.5rem, 1.2vw, 1.25rem);
+    margin-inline-start: auto;
+  }
+  .item,
+  .dl-pill {
+    display: none;
+  }
+
+  .search :global(site-search button[data-open-modal]) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 1px solid var(--lm-line-2);
+    border-radius: var(--lm-radius-ctl);
+    background: transparent;
+    color: var(--lm-fg);
+    font: inherit;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s, background-color 0.15s, scale 0.15s;
+  }
+  .search :global(site-search button[data-open-modal]:active) {
+    scale: 0.97;
+  }
+  .search :global(site-search button[data-open-modal] > svg) {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  .search :global(site-search button[data-open-modal] > :is(span, kbd)) {
+    display: none;
+  }
+
+  @media (min-width: 50rem) {
+    .tabs {
+      display: flex;
+    }
+    .dl-pill {
+      display: inline-flex;
+    }
+    .search :global(site-search button[data-open-modal]) {
+      gap: 0.5rem;
+      width: 2.25rem;
+      height: 2.25rem;
+      border-color: var(--lm-line);
+      border-radius: var(--lm-radius-pill);
+      background: rgb(255 255 255 / 0.03);
+      color: var(--lm-fg-2);
+      font-size: 14px;
+    }
+    .search :global(site-search button[data-open-modal]:hover) {
+      border-color: var(--lm-line-2);
+      color: var(--lm-fg);
+    }
+    .search :global(site-search button[data-open-modal] > svg) {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+  @media (min-width: 60rem) {
+    .search :global(site-search button[data-open-modal]) {
+      justify-content: flex-start;
+      width: clamp(9.5rem, 14vw, 14rem);
+      padding-inline: 0.875rem 0.4375rem;
+    }
+    .search :global(site-search button[data-open-modal] > span) {
+      display: block;
+    }
+    .search :global(site-search button[data-open-modal] > kbd) {
+      display: flex;
+      align-items: center;
+      gap: 0.25em;
+      height: 1.375rem;
+      margin-inline-start: auto;
+      padding-inline: 0.5rem;
+      border: 1px solid var(--lm-line);
+      border-radius: var(--lm-radius-pill);
+      background: transparent;
+      font-family: var(--sl-font-mono);
+      font-size: 11px;
+      color: var(--lm-fg-3);
+    }
+    .search :global(site-search button[data-open-modal] kbd kbd) {
+      font-family: inherit;
+    }
+  }
+  @media (min-width: 1100px) {
+    .item {
+      display: inline-flex;
+    }
+  }
+
+  .item {
+    align-items: center;
+    gap: 8px;
+    height: 2.75rem;
+    padding-inline: 4px;
+    color: var(--lm-fg);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .item > :global(*) {
+    flex: none;
+    opacity: 0.86;
+    transition: opacity 0.2s, transform 0.25s var(--lm-ease-out);
+  }
+  @media (hover: hover) {
+    .item:hover > :global(*) {
+      opacity: 1;
+    }
+  }
+  @media (max-width: 1279.98px) {
+    .item span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    @media (hover: hover) {
+      .item:hover > :global(svg) {
+        transform: translateY(-1px);
+      }
+    }
+    .item > :global(svg) {
+      overflow: visible;
+    }
+    .item :global(svg *) {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-tilt) {
+      animation: i-tilt 0.65s ease-in-out;
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-nod) {
+      animation: i-nod 0.6s ease-in-out;
+    }
+    .item:is(:hover, :focus-visible, :active) :global(.i-lid) {
+      animation: i-lid 0.6s ease-in-out;
+    }
+  }
+  @keyframes i-tilt {
+    25% { transform: rotate(-14deg); }
+    55% { transform: rotate(8deg); }
+    80% { transform: rotate(-3deg); }
+  }
+  @keyframes i-nod {
+    40% { transform: rotate(-9deg); }
+  }
+  @keyframes i-lid {
+    25%, 45% { opacity: 1; }
+    65% { opacity: 0; }
+  }
+
+  .playhead {
+    position: absolute;
+    inset: 0 0 auto 0;
+    display: none;
+    height: 2px;
+    pointer-events: none;
+  }
+  .playhead::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, transparent, var(--lm-accent-2));
+    transform-origin: left;
+  }
+  .playhead i {
+    position: absolute;
+    inset: 0;
+  }
+  .playhead i::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -5px;
+    border: 5px solid transparent;
+    border-top: 7px solid var(--lm-accent-2);
+  }
+  @supports (animation-timeline: scroll()) {
+    .playhead {
+      display: block;
+    }
+    .playhead::before {
+      animation: playhead-fill linear both;
+      animation-timeline: scroll(root block);
+    }
+    .playhead i {
+      animation: playhead-move linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+  @keyframes playhead-fill {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+  @keyframes playhead-move {
+    from { transform: translateX(0); }
+    to { transform: translateX(100%); }
+  }
+
+  .blur-stack {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .blur-stack > div {
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--lm-ink) 30%, transparent);
+  }
+  .blur-stack > div:nth-child(1) {
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+    -webkit-mask-image: linear-gradient(to top, transparent 0%, #000 45%);
+    mask-image: linear-gradient(to top, transparent 0%, #000 45%);
+  }
+  .blur-stack > div:nth-child(2) {
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    -webkit-mask-image: linear-gradient(to top, transparent 25%, #000 65%);
+    mask-image: linear-gradient(to top, transparent 25%, #000 65%);
+  }
+  .blur-stack > div:nth-child(3) {
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
+    -webkit-mask-image: linear-gradient(to top, transparent 50%, #000 85%);
+    mask-image: linear-gradient(to top, transparent 50%, #000 85%);
+  }
+  .blur-stack > div:nth-child(4) {
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    -webkit-mask-image: linear-gradient(to top, transparent 72%, #000 100%);
+    mask-image: linear-gradient(to top, transparent 72%, #000 100%);
+  }
+  @media (pointer: coarse) {
+    .blur-stack > div:not(:last-child) {
+      display: none;
+    }
+    .blur-stack > div:last-child {
+      -webkit-mask-image: linear-gradient(to top, transparent 0%, #000 45%);
+      mask-image: linear-gradient(to top, transparent 0%, #000 45%);
+    }
+  }
+</style>

@@ -1,59 +1,251 @@
 ---
-// The sidebar, with every topic's list on the page at once (src/fullSidebar.ts).
-// A tab swaps the list under it and leaves the page alone, so only a link in a
-// list goes anywhere. Without script a tab is still a link to its topic.
+// The sidebar, with every section's list on the page at once (src/fullSidebar.ts).
+// On a wide window the bar carries the sections and only the current list shows.
+// In the menu on a phone the sections sit above the list, and picking one swaps
+// the list under it and leaves the page alone. Without script each is a link to
+// its section.
 import SidebarPersister from "@astrojs/starlight/components/SidebarPersister.astro";
 import SidebarSublist from "@astrojs/starlight/components/SidebarSublist.astro";
-import Topics from "starlight-sidebar-topics/components/Sidebar.astro";
+import type { StarlightRouteData } from "@astrojs/starlight/route-data";
 import MobileMenuFooter from "virtual:starlight/components/MobileMenuFooter";
+
+type Entries = StarlightRouteData["sidebar"];
 
 const { topics } = Astro.locals.starlightSidebarTopics;
 const lists = Astro.locals.fullSidebar.filter((entry) => entry.type === "group");
 
-// The Guides list keeps its two top groups open and closes the groups inside
-// them. Done here, not with `collapsed` in astro.config.mjs, because the home
-// page reads that flag to lay a group out as tiles. A group that holds the
-// current page still opens itself.
-type Entries = typeof lists;
-const closeInner = (entries: Entries): Entries =>
-  entries.map((top) =>
-    top.type === "group"
+const pages = (entries: Entries): number =>
+  entries.reduce((n, entry) => n + (entry.type === "link" ? 1 : pages(entry.entries)), 0);
+const counted = (entries: Entries): Entries =>
+  entries.map((entry) =>
+    entry.type === "group"
       ? {
-          ...top,
-          entries: top.entries.map((e) => (e.type === "group" ? { ...e, collapsed: true } : e)),
+          ...entry,
+          badge: { text: String(pages(entry.entries)), variant: "default", class: "lm-count" },
+          entries: counted(entry.entries),
         }
-      : top,
+      : entry,
   );
 ---
 
-<Topics />
-<SidebarPersister>
+<ul class="sections" aria-label="Sections">
   {
-    lists.map((list, i) => (
-      <div data-topic-list hidden={!topics[i]?.isCurrent}>
-        <SidebarSublist sublist={topics[i]?.label === "Guides" ? closeInner(list.entries) : list.entries} />
-      </div>
+    topics.map((topic) => (
+      <li>
+        <a href={topic.link} data-section aria-current={topic.isCurrent ? "true" : undefined}>
+          {topic.label}
+        </a>
+      </li>
     ))
   }
-</SidebarPersister>
+</ul>
+<div class="lists">
+  <SidebarPersister>
+    {
+      lists.map((list, i) => (
+        <div data-topic-list hidden={!topics[i]?.isCurrent}>
+          <SidebarSublist sublist={counted(list.entries)} />
+        </div>
+      ))
+    }
+  </SidebarPersister>
+</div>
 
-<div class="md:sl-hidden">
+<div class="foot">
   <MobileMenuFooter />
 </div>
 
 <script>
-  const tabs = [...document.querySelectorAll(".starlight-sidebar-topics a")];
+  const sections = [...document.querySelectorAll<HTMLAnchorElement>("a[data-section]")];
   const lists = [...document.querySelectorAll<HTMLElement>("[data-topic-list]")];
-  tabs.forEach((tab, i) =>
-    tab.addEventListener("click", (event) => {
-      // Asking for a new tab or window still gets the topic's own page.
-      if (!(event instanceof MouseEvent) || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  sections.forEach((section, i) =>
+    section.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      tabs.forEach((other, j) => {
-        other.classList.toggle("starlight-sidebar-topics-current", i === j);
-        other.toggleAttribute("aria-current", i === j);
+      sections.forEach((other, j) => {
+        if (i === j) other.setAttribute("aria-current", "true");
+        else other.removeAttribute("aria-current");
       });
       lists.forEach((list, j) => (list.hidden = i !== j));
     }),
   );
 </script>
+
+<style>
+  .sections {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.25rem 0 0.5rem;
+    padding: 0;
+    list-style: none;
+  }
+  .sections a {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 2.25rem;
+    padding-inline: 0.875rem;
+    border: 1px solid var(--lm-line-2);
+    border-radius: var(--lm-radius-pill);
+    font-size: 14px;
+    color: var(--lm-fg-2);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.15s, background-color 0.15s, border-color 0.15s, scale 0.15s;
+  }
+  .sections a::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+  .sections a:active {
+    scale: 0.97;
+  }
+  .sections a[aria-current] {
+    border-color: var(--lm-fg);
+    background: var(--lm-fg);
+    color: var(--lm-ink);
+  }
+  @media (min-width: 50rem) {
+    .sections,
+    .foot {
+      display: none;
+    }
+  }
+  .foot {
+    margin-top: auto;
+  }
+  .foot :global(.mobile-preferences) {
+    padding-block: 0.75rem 1.25rem;
+    border-top-color: var(--lm-line);
+  }
+  .foot :global(.social-icons) {
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    padding-block: 0.25rem;
+  }
+
+  .lists {
+    --pad: 0.625rem;
+  }
+  .lists :global(ul) {
+    --sl-sidebar-item-padding-inline: var(--pad);
+  }
+  .lists :global(.top-level > li + li) {
+    margin-top: 0.25rem;
+  }
+  .lists :global(.top-level > li > a),
+  .lists :global(.top-level > li > details > summary) {
+    margin-inline: calc(-1 * var(--pad));
+  }
+  .lists :global(a),
+  .lists :global(a.large) {
+    padding: 0.3125rem var(--pad);
+    border-radius: var(--lm-radius-ctl);
+    font-size: 15px;
+    font-weight: 400;
+    line-height: 1.4;
+    color: var(--lm-fg-2);
+    transition: color 0.15s, background-color 0.15s;
+  }
+  .lists :global(a:hover) {
+    color: var(--lm-fg);
+  }
+  .lists :global(a[aria-current="page"]),
+  .lists :global(a[aria-current="page"]:hover),
+  .lists :global(a[aria-current="page"]:focus) {
+    background: rgb(255 255 255 / 0.06);
+    font-weight: 500;
+    color: var(--lm-fg);
+  }
+
+  .lists :global(summary) {
+    gap: 0.5rem;
+    padding: 0.375rem var(--pad);
+    border-radius: var(--lm-radius-ctl);
+    line-height: 1.4;
+  }
+  .lists :global(summary .group-label) {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .lists :global(summary .large) {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--lm-fg-3);
+    transition: color 0.15s;
+  }
+  .lists :global(summary:hover .large),
+  .lists :global(details[open] > summary .large),
+  .lists :global(details:has(a[aria-current="page"]) > summary .large) {
+    color: var(--lm-fg);
+  }
+  .lists :global(.sl-badge.lm-count) {
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: var(--sl-font-mono);
+    font-size: 12px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--lm-fg-3);
+  }
+  .lists :global(summary .caret) {
+    width: 1rem;
+    height: 1rem;
+    color: var(--lm-fg-3);
+    transition: transform 200ms var(--lm-ease-out);
+  }
+  .lists :global(details[open] > ul) {
+    margin-block: 0.125rem 0.75rem;
+  }
+
+  .lists :global(ul ul li) {
+    margin-inline-start: 3px;
+    padding-inline-start: 4px;
+    border-inline-start: 1px solid var(--lm-line);
+  }
+  .lists :global(ul ul li + li) {
+    margin-top: 0;
+  }
+
+  @media (pointer: coarse) {
+    .lists :global(:is(a, summary)) {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+    }
+    .lists :global(.top-level > li + li) {
+      margin-top: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (interpolate-size: allow-keywords) {
+      .lists :global(details) {
+        interpolate-size: allow-keywords;
+      }
+      .lists :global(details::details-content) {
+        height: 0;
+        overflow: clip;
+        transition:
+          height 200ms var(--lm-ease-out),
+          content-visibility 200ms allow-discrete;
+      }
+      .lists :global(details[open]::details-content) {
+        height: auto;
+      }
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lists :global(summary .caret) {
+      transition: none;
+    }
+  }
+</style>
