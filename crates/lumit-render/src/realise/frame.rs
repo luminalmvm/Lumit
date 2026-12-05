@@ -171,6 +171,11 @@ impl Realiser<'_> {
             .max(shutter)
             .max(posterised)
     }
+
+    pub(super) fn handle_after_flush(&self) -> lumit_gpu::GpuContext {
+        self.ctx.flush();
+        self.ctx.clone_handle()
+    }
 }
 
 fn blurs(l: &CompLayerDraw) -> bool {

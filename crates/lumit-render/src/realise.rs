@@ -716,7 +716,7 @@ impl Realiser<'_> {
 
     fn magnified(&self, k: f32) -> Realiser<'_> {
         Realiser {
-            ctx: self.ctx.clone_handle(),
+            ctx: self.handle_after_flush(),
             render_scale: self.render_scale * k,
             ..*self
         }
@@ -725,7 +725,7 @@ impl Realiser<'_> {
     fn within_limit(&self, width: u32, height: u32) -> Option<Realiser<'_>> {
         let most = crate::build::raster_scale::most(width, height) as f32;
         (self.render_scale > most).then(|| Realiser {
-            ctx: self.ctx.clone_handle(),
+            ctx: self.handle_after_flush(),
             render_scale: most,
             ..*self
         })
