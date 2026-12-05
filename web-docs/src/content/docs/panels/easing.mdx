@@ -16,6 +16,10 @@ Timeline's [Graph mode](/panels/graph-editor/).
 The box draws the travel between two keyframes, from the first at the bottom left to the
 second at the top right. The diagonal is a straight move.
 
+The filled shape behind the curve is the speed of the move. A straight move's speed sits
+halfway up the box, and a shape that goes faster than twice that is scaled down to fit. It
+dips below the bottom of the box where the value runs backwards.
+
 <Shot file="easing-panel.webp" caption="The Easing panel holding Easy ease: the box, the strip, the four numbers, the buttons and the shapes." eager/>
 
 - Drag either handle to bend the curve. `Shift` snaps the handle to twentieths of the box,
@@ -23,9 +27,13 @@ second at the top right. The diagonal is a straight move.
 - A handle stays inside the box sideways. It can go half a box above the top or below the
   bottom, which makes the move overshoot.
 
-The strip under the box plays the shape. Pointing at it plays it again.
+The strip under the box marks the move at twenty equal steps of time. Ticks bunched
+together are a slow stretch, and ticks wide apart a fast one.
 
-The four numbers under it are the two handles' places in the box, to type or drag: how far
+The shape plays once after it changes, and loops while the pointer is over the box or the
+strip. With **Motion** at **None** it does not play.
+
+The four numbers under the strip are the two handles' places in the box, to type or drag: how far
 across and how far up for the handle leaving the first keyframe, then the same for the
 handle arriving at the second.
 
