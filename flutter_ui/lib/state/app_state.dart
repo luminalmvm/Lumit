@@ -270,6 +270,8 @@ class LumitState extends ChangeNotifier {
   /// at a path. Null until there is a window to ask in.
   Future<void> Function(String path)? offerRecovery;
 
+  bool recoveryPending = false;
+
   /// How the shell runs the script chosen for [ScriptEvent], told the file
   /// the event was about. Null until there is a window to run it in.
   void Function(ScriptEvent event, String path)? runEventScript;
@@ -1080,11 +1082,11 @@ class LumitState extends ChangeNotifier {
     if (path == null) return;
     // One at a time: the change sink below is a single pending field, and two
     // opens in flight would have the second take the first's.
-    if (opening.value) return;
+    if (opening.value || recoveryPending) return;
     if (ask && unsavedNeedsAsking && !await askBeforeLeaving()) return;
     // Asked again, because another open can have started while the question
     // was up.
-    if (opening.value) return;
+    if (opening.value || recoveryPending) return;
     opening.value = true;
     openIsImport = false;
     final clock = Stopwatch()..start();
@@ -1168,8 +1170,10 @@ class LumitState extends ChangeNotifier {
         // Closed again already.
       }
       if (crashed) {
+        recoveryPending = true;
         unawaited(WidgetsBinding.instance.endOfFrame
-            .then((_) => offerRecovery?.call(path)));
+            .then((_) => offerRecovery?.call(path))
+            .whenComplete(() => recoveryPending = false));
         return;
       }
     }
