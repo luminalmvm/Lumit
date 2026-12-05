@@ -1360,13 +1360,13 @@ impl Realiser<'_> {
             if !haze && !glass && !matches!(l.source, DrawSource::Adjust) {
                 continue;
             }
-            let below_key = (!haze && !glass)
+            let mut below_key = (!haze && !glass)
                 .then(|| {
                     let at = (width, height);
                     self.segment_key(acc_key, camera, at, background, &layers[start..i])
                 })
                 .flatten();
-            let below = self.kept_segment(below_key, || {
+            let below = self.kept_segment(&mut below_key, || {
                 self.realise_segment(
                     camera,
                     width,
