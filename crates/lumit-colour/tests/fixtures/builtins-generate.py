@@ -30,6 +30,8 @@ STYLES = [
     "APPLE_LOG_to_ACES2065-1",
     "CANON_CLOG2-CGAMUT_to_ACES2065-1",
     "CANON_CLOG3-CGAMUT_to_ACES2065-1",
+    "ADX10_to_ACES2065-1",
+    "ADX16_to_ACES2065-1",
 ]
 
 probes = [
