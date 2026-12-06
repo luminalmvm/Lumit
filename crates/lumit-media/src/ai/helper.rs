@@ -105,19 +105,21 @@ pub(super) fn open(path: &Path) -> Result<AiDocument, MediaError> {
 pub(super) fn read_layer(
     path: &Path,
     index: Option<u32>,
+    run: Option<u32>,
     target_width: Option<u32>,
     deadline: Duration,
 ) -> Result<DecodedFrame, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_layer_here(path, index, target_width));
+        return without_helper(|| read_layer_here(path, index, run, target_width));
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let (index, target_width) = (number(index), number(target_width));
+    let (index, run, target_width) = (number(index), number(run), number(target_width));
     let args = [
         OsStr::new("ai-read"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&target_width),
+        OsStr::new(&run),
     ];
     ask(&exe, &args, deadline, read_frame)
 }
@@ -133,7 +135,7 @@ pub(super) fn read_paths(path: &Path, index: Option<u32>) -> Result<Vec<AiPath>,
 
 /// All the helper does: read what `args` ask for and write the answer to
 /// `out`. The arguments are `ai-open <path>`, `ai-paths <path>` with a layer
-/// index after it, or `ai-read <path>` with a layer index and a target width
+/// index after it, or `ai-read <path>` with a layer index, a target width and a run
 /// after it, each a number or `-` for none.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
@@ -143,7 +145,7 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
         (Some("ai-paths"), Some(path)) => list(out, &read_paths_here(Path::new(path), number(2))?)?,
         (Some("ai-read"), Some(path)) => {
-            let frame = read_layer_here(Path::new(path), number(2), number(3))?;
+            let frame = read_layer_here(Path::new(path), number(2), number(4), number(3))?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;

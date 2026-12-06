@@ -19,8 +19,10 @@
 //! or blend mode.
 //!
 //! An Illustrator document comes in the same way, with a Footage layer for
-//! each of its top-level layers. A layer's own opacity and blend mode are
-//! already in its picture, so every layer arrives plain.
+//! each of its top-level layers. Illustrator gives blend modes to objects,
+//! not layers, so a layer whose objects are all in one mode takes that mode,
+//! and a layer of objects in several modes comes in as a layer for each run
+//! of one mode. Opacity is already in the pictures.
 //!
 //! Pure, like `edits`: it returns ops and commits nothing.
 
@@ -564,21 +566,66 @@ fn ai_ops(
 ) -> Vec<Op> {
     let mut items = Vec::new();
     let mut layers = Vec::new();
+    let (width, height) = (f64::from(ai.width), f64::from(ai.height));
     // The file lists its layers bottom first, and a comp lists them top first.
     for (index, record) in ai.layers.iter().enumerate().rev() {
-        let id = Uuid::now_v7();
-        items.push(layer_item(path, id, index, &record.name, None));
-        let (width, height) = (f64::from(ai.width), f64::from(ai.height));
-        let mut layer = crate::edits::base_layer(
-            record.name.clone(),
-            LayerKind::Footage { item: id },
-            out,
-            crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
-        );
-        layer.switches.visible = record.visible;
-        layers.push(layer);
+        // A layer of objects in more than one blend mode comes in as a layer
+        // for each run of one mode, numbered from the bottom, so each blends
+        // with what is under it as it does in Illustrator.
+        let runs = record.blends.len();
+        let pieces: Vec<(Option<u32>, String, BlendMode)> = if runs < 2 {
+            let blend = record.blends.first().map_or(BlendMode::Normal, |b| ai_blend(b));
+            vec![(None, record.name.clone(), blend)]
+        } else {
+            record
+                .blends
+                .iter()
+                .enumerate()
+                .rev()
+                .map(|(run, blend)| {
+                    let name = format!("{} {}", record.name, run + 1);
+                    (u32::try_from(run).ok(), name, ai_blend(blend))
+                })
+                .collect()
+        };
+        for (run, name, blend) in pieces {
+            let id = Uuid::now_v7();
+            items.push(layer_item(path, id, index, &name, run));
+            let mut layer = crate::edits::base_layer(
+                name,
+                LayerKind::Footage { item: id },
+                out,
+                crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
+            );
+            layer.switches.visible = record.visible;
+            layer.blend = blend;
+            layers.push(layer);
+        }
     }
     filed(path, items, layers, Vec::new(), comp, first_index)
+}
+
+/// Lumit's blend mode for the one a PDF names. A mode Lumit doesn't have comes
+/// in as Normal.
+fn ai_blend(name: &str) -> BlendMode {
+    match name {
+        "Multiply" => BlendMode::Multiply,
+        "Screen" => BlendMode::Screen,
+        "Overlay" => BlendMode::Overlay,
+        "Darken" => BlendMode::Darken,
+        "Lighten" => BlendMode::Lighten,
+        "ColorDodge" => BlendMode::ColourDodge,
+        "ColorBurn" => BlendMode::ColourBurn,
+        "HardLight" => BlendMode::HardLight,
+        "SoftLight" => BlendMode::SoftLight,
+        "Difference" => BlendMode::Difference,
+        "Exclusion" => BlendMode::Exclusion,
+        "Hue" => BlendMode::Hue,
+        "Saturation" => BlendMode::Saturation,
+        "Color" => BlendMode::Colour,
+        "Luminosity" => BlendMode::Luminosity,
+        _ => BlendMode::Normal,
+    }
 }
 
 struct Scope<'a> {
