@@ -158,7 +158,7 @@ pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
         match_name: leak(&match_name(plugin)),
         label: leak(&plugin.label),
         version: major_of(&plugin.version),
-        category: FxCategory::Utility,
+        category: FxCategory::Audio,
         traits: EffectTraits {
             cost: CostClass::Heavy,
             roi: Roi::FullFrame,

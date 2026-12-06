@@ -66,14 +66,7 @@ impl Host {
 /// path rather than its open state, so the command line can ask too.
 #[cfg(feature = "media")]
 fn source_of(project: Option<&Path>, f: &lumit_core::model::FootageItem) -> Source {
-    let path = if f.media.absolute_path.is_empty() {
-        project
-            .and_then(Path::parent)
-            .map(|dir| dir.join(&f.media.relative_path))
-            .and_then(|p| p.canonicalize().ok())
-    } else {
-        Some(PathBuf::from(&f.media.absolute_path))
-    };
+    let path = crate::api::footage::FootageReference::resolve_in(project, f);
     let media = path.map(|path| lumit_media::sequence::MediaSource {
         path,
         sequence_fps: f.sequence_fps(),
