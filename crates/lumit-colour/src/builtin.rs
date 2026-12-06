@@ -29,9 +29,10 @@ use crate::bake::VendoredArtefact;
 use crate::error::{ColourError, Result};
 use crate::matrix;
 use crate::op::{Chain, Direction, GammaLogParams, LogParams, Negatives, Op, RangeParams};
+use crate::sample::Curve;
 use std::path::{Path, PathBuf};
 
-pub const IMPLEMENTED: [&str; 29] = [
+pub const IMPLEMENTED: [&str; 31] = [
     "IDENTITY",
     "pass_thru",
     "ACEScc_to_ACES2065-1",
@@ -61,6 +62,8 @@ pub const IMPLEMENTED: [&str; 29] = [
     "APPLE_LOG_to_ACES2065-1",
     "CANON_CLOG2-CGAMUT_to_ACES2065-1",
     "CANON_CLOG3-CGAMUT_to_ACES2065-1",
+    "ADX10_to_ACES2065-1",
+    "ADX16_to_ACES2065-1",
 ];
 
 pub const VENDORED: [&str; 8] = [
@@ -223,6 +226,74 @@ fn apple_log_to_linear() -> Vec<Op> {
             dir: Direction::Inverse,
         },
     ]
+}
+
+fn adx(scale: f64) -> Result<Chain> {
+    const KNOTS: [[f64; 2]; 11] = [
+        [-0.19, -6.0],
+        [0.01, -2.721_718_645],
+        [0.028, -2.521_718_645],
+        [0.054, -2.321_718_645],
+        [0.095, -2.121_718_645],
+        [0.145, -1.921_718_645],
+        [0.22, -1.721_718_645],
+        [0.3, -1.521_718_645],
+        [0.4, -1.321_718_645],
+        [0.5, -1.121_718_645],
+        [0.6, -0.926_545_676_714_876],
+    ];
+    const DOMAIN: [f32; 2] = [-0.44, 3.76];
+    const POINTS: usize = 4201;
+    let slope = 100.0 / 55.0;
+    let grey = (7120.0 - 1520.0) / 8000.0 * slope - 0.18_f64.log10();
+    let density = |x: f64| {
+        let y = match KNOTS.windows(2).rfind(|w| w[0][0] <= x) {
+            _ if x >= 0.6 => slope * x - grey,
+            Some(&[[x0, y0], [x1, y1]]) => y0 + (x - x0) * (y1 - y0) / (x1 - x0),
+            _ => {
+                let ([x0, y0], [x1, y1]) = (KNOTS[0], KNOTS[1]);
+                y0 + (x - x0) * (y1 - y0) / (x1 - x0)
+            }
+        };
+        y as f32
+    };
+    let lowest = KNOTS[0][0]
+        + (-10.0 - KNOTS[0][1]) * (KNOTS[1][0] - KNOTS[0][0]) / (KNOTS[1][1] - KNOTS[0][1]);
+    let lowest = (lowest * 4096.0).floor() / 4096.0;
+    let highest = (65504.0_f64.log10() + grey) / slope;
+    let (lowest, highest) = (Some(lowest as f32), Some(highest as f32));
+    let step = f64::from(DOMAIN[1] - DOMAIN[0]) / (POINTS - 1) as f64;
+    let data = (0..POINTS)
+        .map(|i| [density(f64::from(DOMAIN[0]) + step * i as f64); 3])
+        .collect();
+    Ok(Chain::new(vec![
+        Op::Matrix([
+            scale, 0.0, 0.0, -0.19, 0.0, scale, 0.0, -0.19, 0.0, 0.0, scale, -0.19,
+        ]),
+        Op::Matrix([
+            0.75573, 0.22197, 0.0223, 0.0, 0.05901, 0.96928, -0.02829, 0.0, 0.16134, 0.07406,
+            0.7646, 0.0,
+        ]),
+        Op::Range(RangeParams {
+            min_in: lowest,
+            max_in: highest,
+            min_out: lowest,
+            max_out: highest,
+            no_clamp: false,
+        }),
+        Op::Lut1d {
+            curve: Curve::new("ADX film density", DOMAIN, data)?,
+            dir: Direction::Forward,
+        },
+        Op::Log {
+            params: LogParams::plain(10.0),
+            dir: Direction::Inverse,
+        },
+        Op::Matrix([
+            0.72286, 0.1263, 0.15084, 0.0, 0.11923, 0.76418, 0.11659, 0.0, 0.01427, 0.08213,
+            0.90359, 0.0,
+        ]),
+    ]))
 }
 
 /// Where the vendored artefacts live at runtime, in the order a build looks:
@@ -469,6 +540,8 @@ pub fn resolve(style: &str, dir: Direction) -> Result<Chain> {
         }
         "CANON_CLOG2-CGAMUT_to_ACES2065-1" => canon(0.092_864_125, clog2_params())?,
         "CANON_CLOG3-CGAMUT_to_ACES2065-1" => canon(0.125_122_19, clog3_params())?,
+        "ADX10_to_ACES2065-1" => adx(1023.0 / 500.0)?,
+        "ADX16_to_ACES2065-1" => adx(65535.0 / 8000.0)?,
         "ACEScg_to_ACES2065-1" => Chain::new(vec![Op::Matrix(matrix::rgb_to_rgb(
             &matrix::AP1,
             &matrix::AP0,

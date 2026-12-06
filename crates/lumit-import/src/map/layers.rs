@@ -114,8 +114,11 @@ pub(crate) fn map_layer(
     let local_out = conv.offset_from(out_point.0);
     conv.span = (local_in, local_out);
 
-    let kind = layer_kind(conv, &path, ae, items, props);
+    let mut kind = layer_kind(conv, &path, ae, items, props);
     let mut masks = masks(conv, &path, props);
+    if let LayerKind::Text { document } = &mut kind {
+        super::text::on_path(conv, &path, props, &masks, document);
+    }
     // Masks before effects, because an effect parameter can name one.
     conv.masks = super::fx_colour::mask_refs(&masks);
     // Which layer an effect parameter means by "this one" (docs/11 §5's Set
@@ -585,7 +588,13 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
         anchor_z: scalar(conv, path, props, "ADBE Anchor Point", 2, 0.0),
         scale_z: scalar(conv, path, props, "ADBE Scale", 2, 100.0),
         opacity: scalar(conv, path, props, "ADBE Opacity", 0, 100.0),
-        axis_modes: lumit_core::model::AxisModes::default(),
+        axis_modes: lumit_core::model::AxisModes {
+            position: match child(props, "ADBE Position").and_then(|p| p.separated.as_ref()) {
+                Some(_) => lumit_core::model::AxisMode::Separated,
+                None => lumit_core::model::AxisMode::Combined,
+            },
+            ..lumit_core::model::AxisModes::default()
+        },
         material: Box::default(),
         after_effects_order: false,
         extra: serde_json::Map::new(),

@@ -29,7 +29,9 @@ use lumit_ingress::{checked_raster_bytes, checked_usize, Budget, Limits};
 
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
+use outline::{vector_outline, Mask, VectorMask};
 mod ids;
+pub mod outline;
 
 /// What one read may spend. A picture's worth of bytes, and room for more
 /// records than an image has, since a heavy document runs to thousands of
@@ -80,34 +82,6 @@ struct Channel {
     /// Where this channel's data starts in the file, compression word first.
     offset: u64,
     len: u64,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Mask {
-    rect: Rect,
-    /// What the mask is outside its own rectangle: 0 or 255.
-    default: u8,
-    disabled: bool,
-    /// Photoshop drew this from the layer's vector mask.
-    rendered: bool,
-}
-
-/// A layer's vector mask: an outline that shows the layer inside it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct VectorMask {
-    pub inverted: bool,
-    pub paths: Vec<VectorPath>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct VectorPath {
-    /// How it joins the subpaths before it, by Photoshop's own number: 0 is
-    /// exclude, 1 is add, 2 is subtract and 3 is intersect.
-    pub operation: i16,
-    /// Each knot as the handle before it, the point and the handle after it.
-    /// A point is `(x, y)` as fractions of the document's width and height,
-    /// and may lie outside the document.
-    pub knots: Vec<[(f64, f64); 3]>,
 }
 
 /// One value out of a Photoshop descriptor. A switch is a number, 0 or 1.
@@ -178,7 +152,7 @@ impl PsdLayer {
     #[must_use]
     pub fn vector_mask(&self) -> Option<&VectorMask> {
         let outline = self.outline.as_ref();
-        outline.filter(|_| !self.mask.is_some_and(|m| m.rendered))
+        outline.filter(|_| !self.mask.is_some_and(|m| m.rendered && !m.disabled))
     }
 
     /// A number or a switch from the record's fill or layer styles, by
@@ -270,7 +244,7 @@ fn read_layer_from<R: Read + Seek>(
     let mut rgba = layer_rgba(&doc, r, &mut budget, index)?;
 
     let sample = doc.sample();
-    if doc.layers.get(index).is_some_and(|l| l.clipped) {
+    if doc.layers.get(index).is_some_and(PsdLayer::bakes_clip) {
         if let Some(base) = clip_base(&doc, index) {
             let base = layer_rgba(&doc, r, &mut budget, base)?;
             let pairs = rgba
@@ -655,15 +629,7 @@ fn layer_record<R: Read + Seek>(
     let mask_len = r.u32()?;
     let mask_end = r.block(u64::from(mask_len))?;
     let mut mask = if mask_len >= 18 {
-        let rect = r.rect()?;
-        let default = r.u8()?;
-        let flags = r.u8()?;
-        Some(Mask {
-            rect,
-            default,
-            disabled: flags & 0x02 != 0,
-            rendered: flags & 0x08 != 0,
-        })
+        Some(Mask::read(r, mask_end)?)
     } else {
         None
     };
@@ -729,11 +695,12 @@ fn layer_record<R: Read + Seek>(
             b"vmsk" | b"vsms" => {
                 vector_mask = true;
                 // A mask that will not read is left off, never the document.
-                if let Ok((shape, disabled)) = vector_outline(r, end) {
+                if let Ok((shape, disabled)) = vector_outline(r, end, mask.map(|m| m.soft)) {
                     let knots: usize = shape.paths.iter().map(|path| path.knots.len()).sum();
                     budget.take_bytes((knots * std::mem::size_of::<[(f64, f64); 3]>()) as u64)?;
                     // A drawn copy of a mask that is switched off is off too.
-                    if let Some(mask) = mask.as_mut().filter(|m| disabled && m.rendered) {
+                    let drawn = |m: &&mut Mask| (disabled || shape.is_soft()) && m.rendered;
+                    if let Some(mask) = mask.as_mut().filter(drawn) {
                         mask.disabled = true;
                     }
                     outline = (!disabled).then_some(shape);
@@ -809,70 +776,6 @@ fn layer_record<R: Read + Seek>(
         adjustment,
         notes,
     })
-}
-
-/// How many knots and subpaths one vector mask may hold. A traced drawing
-/// runs to a few thousand.
-const MAX_KNOTS: u64 = 1 << 16;
-
-/// The outline in a `vmsk` block ending at `end`, and whether the mask is
-/// switched off.
-///
-/// The block is a list of 26 byte records: what each one is, then what it
-/// holds. How many there are is how many fit in the block, and a subpath is
-/// the knots that follow its own record, however many it says to expect.
-fn vector_outline<R: Read + Seek>(
-    r: &mut Reader<R>,
-    end: u64,
-) -> Result<(VectorMask, bool), MediaError> {
-    // A version, then the switches.
-    r.u32()?;
-    let flags = r.u32()?;
-    let mut budget = Budget::new(Limits {
-        items: MAX_KNOTS,
-        ..LIMITS
-    });
-    let mut paths: Vec<VectorPath> = Vec::new();
-    while r.pos()? + 26 <= end {
-        let selector = r.u16()?;
-        let body = r.array::<24>()?;
-        match selector {
-            // A subpath starts, closed or open. Photoshop fills an open one
-            // as if it were closed.
-            0 | 3 => {
-                budget.take_items(1)?;
-                paths.push(VectorPath {
-                    operation: i16::from_be_bytes([body[2], body[3]]),
-                    knots: Vec::new(),
-                });
-            }
-            // A knot: three points, each down then across, as 8.24 fixed
-            // point fractions of the document.
-            1 | 2 | 4 | 5 => {
-                let Some(path) = paths.last_mut() else {
-                    continue;
-                };
-                budget.take_items(1)?;
-                let mut words = body.chunks_exact(4).map(|word| {
-                    let fixed = i32::from_be_bytes([word[0], word[1], word[2], word[3]]);
-                    f64::from(fixed) / f64::from(1 << 24)
-                });
-                let mut point = || {
-                    let (y, x) = (words.next().unwrap_or(0.0), words.next().unwrap_or(0.0));
-                    (x, y)
-                };
-                path.knots.push([point(), point(), point()]);
-            }
-            // The fill rule, the clipboard's place and the first fill.
-            _ => {}
-        }
-    }
-    paths.retain(|path| !path.knots.is_empty());
-    let mask = VectorMask {
-        inverted: flags & 0x01 != 0,
-        paths,
-    };
-    Ok((mask, flags & 0x04 != 0))
 }
 
 /// Roughly what one kept descriptor value costs in memory.
@@ -996,7 +899,7 @@ fn layer_rgba<R: Read + Seek>(
     // An adjustment layer has no picture, but where it acts is one: white
     // across the document, cut by its mask and by what it is clipped to.
     let flood = match layer.fill() {
-        None if layer.adjustment && layer.rect.is_empty() => Some([255.0; 3]),
+        None if layer.floods() => Some([255.0; 3]),
         fill => fill,
     };
     if !layer.has_pixels() && flood.is_none() {

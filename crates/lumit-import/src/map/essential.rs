@@ -62,6 +62,7 @@ enum How {
         row: ShapeRow,
     },
     Mask,
+    Volume,
     Text,
     Media,
 }
@@ -575,6 +576,11 @@ fn control(
             made.slider = travel;
             Some((made, How::Effect { at, rows }))
         }
+        ["ADBE Audio Group", "ADBE Audio Levels"] => {
+            let mut made = make(ControlKind::Number, Target::Volume { layer: layer.id });
+            made.slider = travel.or(Some((-48.0, 12.0)));
+            Some((made, How::Volume))
+        }
         ["ADBE Root Vectors Group", ..] => {
             let LayerKind::Shape { contents } = &layer.kind else {
                 return None;
@@ -777,7 +783,7 @@ fn set_one(
                 .collect();
             keep(values, control, rows)
         }
-        How::Mask => keep(
+        How::Mask | How::Volume => keep(
             values,
             control,
             vec![from_node(&mut conv, &here, leaf, 0, 0.0)],

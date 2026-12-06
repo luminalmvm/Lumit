@@ -339,6 +339,14 @@ const GLOW_CONTROLS: &[lumit_core::fx::schema::ParamSchema] = &[
         unit: lumit_core::fx::params::Unit::FrameWidth,
         ..control("width", "Width", 0.1)
     },
+    lumit_core::fx::schema::ParamSchema {
+        unit: lumit_core::fx::params::Unit::Px,
+        ..control("pivot_x", "Pivot X", 0.0)
+    },
+    lumit_core::fx::schema::ParamSchema {
+        unit: lumit_core::fx::params::Unit::Px,
+        ..control("pivot_y", "Pivot Y", 0.0)
+    },
 ];
 
 const DISSOLVE_CONTROLS: &[lumit_core::fx::schema::ParamSchema] =
@@ -376,6 +384,12 @@ fn a_third_party_effect_maps_direct_to_the_ofx_plugin_the_user_has_installed() {
                 "colour",
                 serde_json::json!([1.0, 0.0, 0.0, 1.0]),
             ),
+            vendor_leaf(
+                "S_Glow-0010",
+                "Pivot",
+                "point",
+                serde_json::json!([960.0, 240.0]),
+            ),
         ],
     ));
 
@@ -403,13 +417,22 @@ fn a_third_party_effect_maps_direct_to_the_ofx_plugin_the_user_has_installed() {
         Some(EffectValue::Float(LumProperty::fixed(0.1))),
         "192 pixels of a 1920 wide layer is a tenth of its width"
     );
+    assert_eq!(
+        ran.inst
+            .params
+            .iter()
+            .find(|p| p.id == "pivot_y")
+            .map(|p| p.value.clone()),
+        Some(EffectValue::Float(LumProperty::fixed(840.0))),
+        "a point lands on the plug-in's pair of rows, measured up from the bottom"
+    );
     assert!(
         ran.report.rows.iter().any(|r| matches!(
             &r.reason,
             Reason::EffectAsPlugin { match_name, carried, controls, .. }
-                if match_name == "S_Glow" && *carried == 2 && *controls == 3
+                if match_name == "S_Glow" && *carried == 3 && *controls == 4
         )),
-        "the report says which plug-in, and two of its three controls carried"
+        "the report says which plug-in, and three of its four controls carried"
     );
     assert!(
         ran.report.rows.iter().any(|r| matches!(
