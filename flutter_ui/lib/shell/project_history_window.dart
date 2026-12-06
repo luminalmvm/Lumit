@@ -1068,7 +1068,9 @@ class _HistoryState extends State<_History> {
     final before = backupComparedWith(version, versions);
     if (before == null) return;
     var lines = const <(int, String)>[];
-    if (before.hash != version.hash) {
+    if (version.changes case final changes?) {
+      lines = backupChangeLines(changes);
+    } else if (before.hash != version.hash) {
       final [was, now] =
           await Future.wait([_shapeOf(before), _shapeOf(version)]);
       if (was == null || now == null) return;

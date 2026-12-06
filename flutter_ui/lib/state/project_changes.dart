@@ -176,6 +176,69 @@ class ProjectChanges {
   /// own order.
   final List<String> addedIn = [], removedIn = [], changedIn = [];
 
+  Map<String, Object> toJson() {
+    List<String> firstNames(List<String> names) => [
+          for (final name in names.take(3))
+            String.fromCharCodes(name.runes.take(120)),
+        ];
+    return {
+      for (final (key, n) in [
+        ('comps_added', compsAdded),
+        ('comps_removed', compsRemoved),
+        ('comps_renamed', compsRenamed),
+        ('layers_added', layersAdded),
+        ('layers_removed', layersRemoved),
+        ('layers_changed', layersChanged),
+        ('effects_added', effectsAdded),
+        ('effects_removed', effectsRemoved),
+        ('footage_added', footageAdded),
+        ('footage_removed', footageRemoved),
+      ])
+        if (n > 0) key: n,
+      for (final (key, names) in [
+        ('added_in', addedIn),
+        ('removed_in', removedIn),
+        ('changed_in', changedIn),
+      ]) ...{
+        if (names.isNotEmpty) key: firstNames(names),
+        if (names.length > 3) '${key}_more': names.length - 3,
+      },
+    };
+  }
+
+  static ProjectChanges? fromJson(Object? said) {
+    if (said is! Map) return null;
+    int count(String key) {
+      final n = said[key];
+      return n is int ? n.clamp(0, 99999) : 0;
+    }
+
+    List<String> names(String key) {
+      final named = said[key];
+      return [
+        if (named is List)
+          for (final name in named.take(3))
+            if (name is String) name,
+        ...List.filled(count('${key}_more'), ''),
+      ];
+    }
+
+    return ProjectChanges()
+      ..compsAdded = count('comps_added')
+      ..compsRemoved = count('comps_removed')
+      ..compsRenamed = count('comps_renamed')
+      ..layersAdded = count('layers_added')
+      ..layersRemoved = count('layers_removed')
+      ..layersChanged = count('layers_changed')
+      ..effectsAdded = count('effects_added')
+      ..effectsRemoved = count('effects_removed')
+      ..footageAdded = count('footage_added')
+      ..footageRemoved = count('footage_removed')
+      ..addedIn.addAll(names('added_in'))
+      ..removedIn.addAll(names('removed_in'))
+      ..changedIn.addAll(names('changed_in'));
+  }
+
   bool get none =>
       compsAdded + compsRemoved + compsRenamed == 0 &&
       layersAdded + layersRemoved + layersChanged == 0 &&
