@@ -170,7 +170,7 @@
   "crates/lumit-bridge/src/api/shape.rs": 93,
   "crates/lumit-bridge/src/api/share.rs": 754,
   "crates/lumit-bridge/src/api/shell.rs": 166,
-  "crates/lumit-bridge/src/api/solid.rs": 6,
+  "crates/lumit-bridge/src/api/solid.rs": 3,
   "crates/lumit-bridge/src/api/stabilise.rs": 118,
   "crates/lumit-bridge/src/api/state.rs": 442,
   "crates/lumit-bridge/src/api/state/change_callback.rs": 30,

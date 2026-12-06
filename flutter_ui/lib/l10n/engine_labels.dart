@@ -3227,6 +3227,18 @@ Map<String, String> get _built => {
       "Sound mix": l10n.timelineSoundMix,
       "Set beat grid": l10n.histSetBeatGrid,
       "Several changes": l10n.histSeveralChanges,
+      "White solid": l10n.solidNameWhite,
+      "Grey solid": l10n.solidNameGrey,
+      "Black solid": l10n.solidNameBlack,
+      "Red solid": l10n.solidNameRed,
+      "Orange solid": l10n.solidNameOrange,
+      "Yellow solid": l10n.solidNameYellow,
+      "Green solid": l10n.solidNameGreen,
+      "Cyan solid": l10n.solidNameCyan,
+      "Blue solid": l10n.solidNameBlue,
+      "Purple solid": l10n.solidNamePurple,
+      "Pink solid": l10n.solidNamePink,
+      "Brown solid": l10n.solidNameBrown,
     };
 
 // --- The import report's reasons (docs/11 §9) -----------------------------

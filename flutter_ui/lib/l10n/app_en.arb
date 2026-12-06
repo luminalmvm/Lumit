@@ -8927,6 +8927,54 @@
   "@newSolidTitle": {
     "description": "Title of the window that asks for a new solid's name, size and colour."
   },
+  "solidNameWhite": "White solid",
+  "@solidNameWhite": {
+    "description": "Name a new solid takes when its colour is nearest white. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameGrey": "Grey solid",
+  "@solidNameGrey": {
+    "description": "Name a new solid takes when its colour is nearest grey. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameBlack": "Black solid",
+  "@solidNameBlack": {
+    "description": "Name a new solid takes when its colour is nearest black. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameRed": "Red solid",
+  "@solidNameRed": {
+    "description": "Name a new solid takes when its colour is nearest red. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameOrange": "Orange solid",
+  "@solidNameOrange": {
+    "description": "Name a new solid takes when its colour is nearest orange. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameYellow": "Yellow solid",
+  "@solidNameYellow": {
+    "description": "Name a new solid takes when its colour is nearest yellow. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameGreen": "Green solid",
+  "@solidNameGreen": {
+    "description": "Name a new solid takes when its colour is nearest green. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameCyan": "Cyan solid",
+  "@solidNameCyan": {
+    "description": "Name a new solid takes when its colour is nearest cyan. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameBlue": "Blue solid",
+  "@solidNameBlue": {
+    "description": "Name a new solid takes when its colour is nearest blue. A number follows when a layer in the composition already has the name."
+  },
+  "solidNamePurple": "Purple solid",
+  "@solidNamePurple": {
+    "description": "Name a new solid takes when its colour is nearest purple. A number follows when a layer in the composition already has the name."
+  },
+  "solidNamePink": "Pink solid",
+  "@solidNamePink": {
+    "description": "Name a new solid takes when its colour is nearest pink. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameBrown": "Brown solid",
+  "@solidNameBrown": {
+    "description": "Name a new solid takes when its colour is nearest brown. A number follows when a layer in the composition already has the name."
+  },
   "menuLayerSettings": "Layer settings…",
   "@menuLayerSettings": {
     "description": "Menu item."

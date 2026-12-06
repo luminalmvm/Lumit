@@ -2102,6 +2102,10 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameAtTime(
           that: this, time: time);
 
+  String freeLayerName({required String name}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceFreeLayerName(
+          that: this, name: name);
+
   /// The comp's confirmed beat grid, or `None` while no detection
   /// with a tempo has run — what the beat band numbers bars from.
   BridgeBeatGrid? getBeatGrid() =>
