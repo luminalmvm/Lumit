@@ -396,6 +396,15 @@ class RemoteExports extends ChangeNotifier {
           } catch (_) {
             error = 'failed';
           }
+        case 'preview':
+          try {
+            error = job.stage == BridgeRemoteStage.done
+                ? phones.preview(job.comp, job.compName, job.rangeStartFrame,
+                    job.rangeEndFrame)
+                : 'failed';
+          } catch (_) {
+            error = 'failed';
+          }
         default:
           error = 'failed';
       }

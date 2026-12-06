@@ -7,6 +7,7 @@ import '../api.dart';
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+import 'package:uuid/uuid.dart';
 part 'remote.freezed.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
@@ -322,7 +323,10 @@ class BridgeRemoteJob {
   /// The other computer's id, and its name as the room last gave it.
   final String other;
   final String otherName;
+  final UuidValue comp;
   final String compName;
+  final int rangeStartFrame;
+  final int rangeEndFrame;
 
   /// The delivery preset, empty for a custom export.
   final String preset;
@@ -371,7 +375,10 @@ class BridgeRemoteJob {
     required this.sent,
     required this.other,
     required this.otherName,
+    required this.comp,
     required this.compName,
+    required this.rangeStartFrame,
+    required this.rangeEndFrame,
     required this.preset,
     required this.codec,
     required this.file,
@@ -396,7 +403,10 @@ class BridgeRemoteJob {
       sent.hashCode ^
       other.hashCode ^
       otherName.hashCode ^
+      comp.hashCode ^
       compName.hashCode ^
+      rangeStartFrame.hashCode ^
+      rangeEndFrame.hashCode ^
       preset.hashCode ^
       codec.hashCode ^
       file.hashCode ^
@@ -423,7 +433,10 @@ class BridgeRemoteJob {
           sent == other.sent &&
           other == other.other &&
           otherName == other.otherName &&
+          comp == other.comp &&
           compName == other.compName &&
+          rangeStartFrame == other.rangeStartFrame &&
+          rangeEndFrame == other.rangeEndFrame &&
           preset == other.preset &&
           codec == other.codec &&
           file == other.file &&

@@ -27,6 +27,7 @@ import 'package:lumit_flutter/shell/status_line_frb.dart'
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import 'account.dart';
 import 'app_state.dart';
@@ -333,7 +334,11 @@ class PhoneLine extends ChangeNotifier {
     }
     final item = exportQueueList().where((i) => i.id == j['item']).firstOrNull;
     if (item == null) return 'not_found';
-    if (what == 'preview') return _preview(item);
+    if (what == 'preview') {
+      if (item.state is! BridgeExportQueueState_Done) return 'failed';
+      return preview(item.comp, item.compName, item.rangeStartFrame,
+          item.rangeEndFrame);
+    }
     if (what == 'cancel') {
       exportQueueCancel(id: item.id);
       app.postNotice(l10n.phoneCancelledExport(item.compName));
@@ -411,33 +416,32 @@ class PhoneLine extends ChangeNotifier {
 
   /// Send a finished export as a preview, the way [_queue] does: exported
   /// again at preview size, since the file itself may be any format and size.
-  /// The composition is found by the id the queue kept, and a range left to
-  /// the default is the work area.
-  String? _preview(BridgeExportQueueItem item) {
-    if (item.state is! BridgeExportQueueState_Done) return 'failed';
+  /// The composition is found by the id the queue or the job kept, and a
+  /// range left to the default is the work area.
+  String? preview(UuidValue id, String name, int startFrame, int endFrame) {
     final project = app.project;
     final comp = project == null
         ? null
         : app
             .comps()
-            .where((c) => c.$1.internalid.toString() == item.comp.toString())
+            .where((c) => c.$1.internalid.toString() == id.toString())
             .firstOrNull
             ?.$1;
     if (comp == null) return 'no_project';
     // One send at a time, and the one under way would quietly take this one's place.
     final under = reviews.sending;
     if (under != null && under.stage != SendStage.done && under.stage != SendStage.failed) return 'busy';
-    final area = item.rangeStartFrame < 0 ? workAreaFrames(comp) : null;
-    final start = area?.start ?? item.rangeStartFrame;
-    final end = area?.end ?? item.rangeEndFrame;
+    final area = startFrame < 0 ? workAreaFrames(comp) : null;
+    final start = area?.start ?? startFrame;
+    final end = area?.end ?? endFrame;
     unawaited(reviews.send(comp,
         into: reviews.linkOf(comp),
-        title: item.compName,
+        title: name,
         edge: 1080,
         start: start,
         end: end,
         project: project!.path() ?? ''));
-    app.postNotice(l10n.phoneSentPreview(item.compName));
+    app.postNotice(l10n.phoneSentPreview(name));
     return null;
   }
 
