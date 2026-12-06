@@ -734,7 +734,7 @@
   "crates/lumit-core/src/mesh_shape.rs": 11,
   "crates/lumit-core/src/mesh_shape/build.rs": 35,
   "crates/lumit-core/src/mixer.rs": 15,
-  "crates/lumit-core/src/model.rs": 1699,
+  "crates/lumit-core/src/model.rs": 1696,
   "crates/lumit-core/src/model/blend_mode.rs": 9,
   "crates/lumit-core/src/model/blending.rs": 8,
   "crates/lumit-core/src/model/light.rs": 3,

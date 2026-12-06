@@ -3324,7 +3324,7 @@ class _BeatTickPainter extends CustomPainter {
 }
 
 /// Where the beat band's bar numbers land: each labelled bar and the
-/// frame it starts on, from the confirmed grid — four beats to the bar, the
+/// frame it starts on, from the confirmed grid, its own beats to the bar, the
 /// labelling step doubling (1, 2, 4, 8 bars…) until neighbouring numbers
 /// clear each other at the current zoom.
 ///
@@ -3337,10 +3337,14 @@ List<({int bar, double frame})> beatBarLabels({
   required double untilFrame,
   double minLabelPx = 34,
 }) {
-  if (grid.bpm <= 0 || fps <= 0 || perFrame <= 0 || untilFrame <= 0) {
+  if (grid.bpm <= 0 ||
+      grid.beatsPerBar <= 0 ||
+      fps <= 0 ||
+      perFrame <= 0 ||
+      untilFrame <= 0) {
     return const [];
   }
-  final secondsPerBar = 240.0 / grid.bpm;
+  final secondsPerBar = 60.0 * grid.beatsPerBar / grid.bpm;
   final barPx = secondsPerBar * fps * perFrame;
   if (barPx <= 0) return const [];
   var step = 1;

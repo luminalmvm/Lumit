@@ -37484,11 +37484,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeBeatGrid dco_decode_bridge_beat_grid(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return BridgeBeatGrid(
       bpm: dco_decode_f_64(arr[0]),
       phaseSeconds: dco_decode_f_64(arr[1]),
+      beatsPerBar: dco_decode_u_32(arr[2]),
     );
   }
 
@@ -37496,8 +37497,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeBeatOptions dco_decode_bridge_beat_options(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return BridgeBeatOptions(
       sourceLayer: dco_decode_String(arr[0]),
       sensitivityPercent: dco_decode_u_32(arr[1]),
@@ -37505,6 +37506,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       minSpacingMs: dco_decode_u_32(arr[3]),
       bpmOverride: dco_decode_f_64(arr[4]),
       phaseMs: dco_decode_f_64(arr[5]),
+      beatsPerBar: dco_decode_u_32(arr[6]),
     );
   }
 
@@ -48368,7 +48370,11 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_bpm = sse_decode_f_64(deserializer);
     var var_phaseSeconds = sse_decode_f_64(deserializer);
-    return BridgeBeatGrid(bpm: var_bpm, phaseSeconds: var_phaseSeconds);
+    var var_beatsPerBar = sse_decode_u_32(deserializer);
+    return BridgeBeatGrid(
+        bpm: var_bpm,
+        phaseSeconds: var_phaseSeconds,
+        beatsPerBar: var_beatsPerBar);
   }
 
   @protected
@@ -48381,13 +48387,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_minSpacingMs = sse_decode_u_32(deserializer);
     var var_bpmOverride = sse_decode_f_64(deserializer);
     var var_phaseMs = sse_decode_f_64(deserializer);
+    var var_beatsPerBar = sse_decode_u_32(deserializer);
     return BridgeBeatOptions(
         sourceLayer: var_sourceLayer,
         sensitivityPercent: var_sensitivityPercent,
         workAreaOnly: var_workAreaOnly,
         minSpacingMs: var_minSpacingMs,
         bpmOverride: var_bpmOverride,
-        phaseMs: var_phaseMs);
+        phaseMs: var_phaseMs,
+        beatsPerBar: var_beatsPerBar);
   }
 
   @protected
@@ -61419,6 +61427,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_f_64(self.bpm, serializer);
     sse_encode_f_64(self.phaseSeconds, serializer);
+    sse_encode_u_32(self.beatsPerBar, serializer);
   }
 
   @protected
@@ -61431,6 +61440,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_u_32(self.minSpacingMs, serializer);
     sse_encode_f_64(self.bpmOverride, serializer);
     sse_encode_f_64(self.phaseMs, serializer);
+    sse_encode_u_32(self.beatsPerBar, serializer);
   }
 
   @protected

@@ -18660,6 +18660,10 @@
   "@beatsBpmAuto": {
     "description": "Audio panel, Beats: shown beside the BPM well while no tempo is typed or tapped, so the next Generate works the tempo out from the sound."
   },
+  "beatsPerBar": "Beats per bar",
+  "@beatsPerBar": {
+    "description": "Audio panel, Beats section: label of the well setting how many beats make one bar of the beat grid, 4 by default. The Timeline ruler numbers bars by it."
+  },
   "beatsPhaseEarlier": "Nudge beats 10 ms earlier",
   "@beatsPhaseEarlier": {
     "description": "Tooltip on the left phase chip beside the BPM well: the whole set of generated beat markers lands ten milliseconds earlier on the next generate."

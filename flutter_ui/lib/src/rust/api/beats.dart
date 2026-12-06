@@ -11,21 +11,24 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// The comp's confirmed beat grid (docs/09 §5): what the last
 /// detection ran its grid at, for the Timeline's beat band to number bars
-/// from. Bars are the grid read four beats at a time.
+/// from. Bars are the grid read `beats_per_bar` beats at a time.
 class BridgeBeatGrid {
   /// Beats per minute; always positive on a grid that exists.
   final double bpm;
 
   /// Where beat zero falls, in comp seconds.
   final double phaseSeconds;
+  final int beatsPerBar;
 
   const BridgeBeatGrid({
     required this.bpm,
     required this.phaseSeconds,
+    required this.beatsPerBar,
   });
 
   @override
-  int get hashCode => bpm.hashCode ^ phaseSeconds.hashCode;
+  int get hashCode =>
+      bpm.hashCode ^ phaseSeconds.hashCode ^ beatsPerBar.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -33,7 +36,8 @@ class BridgeBeatGrid {
       other is BridgeBeatGrid &&
           runtimeType == other.runtimeType &&
           bpm == other.bpm &&
-          phaseSeconds == other.phaseSeconds;
+          phaseSeconds == other.phaseSeconds &&
+          beatsPerBar == other.beatsPerBar;
 }
 
 /// The Audio panel's Beats section, as one crossing (docs/09 §5, the approved
@@ -66,6 +70,7 @@ class BridgeBeatOptions {
   /// Nudge every generated marker by this many milliseconds — the panel's
   /// phase chips, for a grid that is right but early or late.
   final double phaseMs;
+  final int beatsPerBar;
 
   const BridgeBeatOptions({
     required this.sourceLayer,
@@ -74,6 +79,7 @@ class BridgeBeatOptions {
     required this.minSpacingMs,
     required this.bpmOverride,
     required this.phaseMs,
+    required this.beatsPerBar,
   });
 
   /// One-click detection: the comp's mix, standard sensitivity, the whole
@@ -88,7 +94,8 @@ class BridgeBeatOptions {
       workAreaOnly.hashCode ^
       minSpacingMs.hashCode ^
       bpmOverride.hashCode ^
-      phaseMs.hashCode;
+      phaseMs.hashCode ^
+      beatsPerBar.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -100,7 +107,8 @@ class BridgeBeatOptions {
           workAreaOnly == other.workAreaOnly &&
           minSpacingMs == other.minSpacingMs &&
           bpmOverride == other.bpmOverride &&
-          phaseMs == other.phaseMs;
+          phaseMs == other.phaseMs &&
+          beatsPerBar == other.beatsPerBar;
 }
 
 /// What a detection run found: how many markers landed, and the tempo the

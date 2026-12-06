@@ -5307,7 +5307,7 @@ fn a_layer_named_as_the_beat_source_is_heard_through_a_solo() {
         // The clicks are half a second apart, so the grid is named rather than
         // estimated off three seconds of file.
         bpm_override: 120.0,
-        phase_ms: 0.0,
+        ..BridgeBeatOptions::standard()
     };
 
     // A soloed picture leaves the music playing, as in After Effects.
