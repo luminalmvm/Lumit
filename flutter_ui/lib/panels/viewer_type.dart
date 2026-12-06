@@ -487,6 +487,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
+    widget.state.heldTyping.remove(_finish);
     _clearLive();
     _tick.cancel();
     _clickRun?.cancel();
@@ -950,6 +951,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         selection: TextSelection.collapsed(offset: caret),
       );
     });
+    widget.state.heldTyping.add(_finish);
     _takeKeyboard();
     _publishLive(layer);
   }
@@ -1022,6 +1024,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   void _finish() {
     final layer = _editing;
     if (layer == null) return;
+    widget.state.heldTyping.remove(_finish);
     final text = _controller.text;
     // Read before the edit is closed, since it is the open edit's document.
     final document = _typedDocument(text);

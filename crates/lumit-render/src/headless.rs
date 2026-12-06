@@ -1251,6 +1251,7 @@ impl HeadlessRenderer {
         // [`Self::flare_substitutions`], which counts the frames that
         // actually drew other optics than they name, and those alone are the
         // frames nobody banks.
+        self.colour.sync(doc);
         self.frame_key_presynced(doc, comp_id, frame, quality)
     }
 
@@ -1340,10 +1341,7 @@ impl HeadlessRenderer {
             doc,
             probes: &self.probes,
         };
-        let keys = crate::cache::NestedKeys {
-            probes: &probes,
-            quality,
-        };
+        let keys = crate::cache::NestedKeys::new(&probes, quality, self.colour.frame_identity());
         let jobs = {
             let held = |read: &Arc<Document>,
                         nested: &Composition,

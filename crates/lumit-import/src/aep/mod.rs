@@ -1099,7 +1099,7 @@ fn read_layer(
     let ctx = props::Ctx {
         params: None,
         effects: Some(rasters.effects),
-        timebase,
+        timebase: timebase / Some(stretch).filter(|s| *s != 0.0).unwrap_or(1.0),
         comp: comp_size,
         layer: source_size,
         has_source: source.is_some(),

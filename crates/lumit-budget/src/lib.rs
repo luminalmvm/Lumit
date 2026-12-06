@@ -412,9 +412,21 @@ impl Ledger {
         }
     }
 
+    pub fn stop_drawing(&self) {
+        for _ in 0..self.drawing.swap(0, Ordering::AcqRel) {
+            process::draw(false);
+        }
+    }
+
     pub fn mark_export(&self) {
         if !self.exports.swap(true, Ordering::AcqRel) {
             process::export(true);
+        }
+    }
+
+    pub fn end_export(&self) {
+        if self.exports.swap(false, Ordering::AcqRel) {
+            process::export(false);
         }
     }
 

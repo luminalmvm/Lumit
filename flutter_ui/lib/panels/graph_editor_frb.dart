@@ -536,6 +536,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   @override
   void initState() {
     super.initState();
+    _ui = Provider.of<LumitUiState>(context, listen: false);
     rowValueDrag.addListener(_rowDragChanged);
     hiddenCurves.addListener(_rowDragChanged);
     _probeRates();
@@ -633,6 +634,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   // while one is under way, which the others in a shared project are told.
   // One that someone else is changing is not dragged.
   bool _publishedLive = false;
+  late final LumitUiState _ui;
 
   @override
   void setState(VoidCallback fn) {
@@ -669,8 +671,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     _preview.cancel();
     _escape.dispose();
     if (_publishedLive) {
-      final live = Provider.of<LumitUiState>(context, listen: false)
-          .liveTransforms;
+      final live = _ui.liveTransforms;
       WidgetsBinding.instance
           .addPostFrameCallback((_) => live.value = const {});
     }
@@ -1435,8 +1436,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _centreDrag = null;
       _frozen = null;
     });
-    if (!commit || drag == null || drag.rawDx == 0) return;
     _preview.cancel();
+    if (!commit || drag == null || drag.rawDx == 0) return;
     final keys = drag.channel.keys;
     _handleLenPx
       ..remove(_handleLenKey(drag.channel, keys[drag.index], true))
@@ -1453,10 +1454,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _keyDrag = null;
       _frozen = null;
     });
-    if (!commit || drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return;
     // The commit is the last word on this gesture: a preview tick still held
     // would put the provisional picture back on top of it.
     _preview.cancel();
+    if (!commit || drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return;
     final (edits, newSelection) = _keyDragEdits(drag, range, height);
     if (edits.isEmpty) return;
     commitChannelEdits(edits);
@@ -1776,10 +1777,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _boxDrag = null;
       _frozen = null;
     });
-    if (!commit || box == null || box.travel == 0) return;
     // The commit is the last word on this gesture: a preview tick still held
     // would put the provisional picture back on top of it.
     _preview.cancel();
+    if (!commit || box == null || box.travel == 0) return;
     final (edits, newSelection) = _editsFor(_boxMove(box, range, height));
     if (edits.isEmpty) return;
     commitChannelEdits(edits);

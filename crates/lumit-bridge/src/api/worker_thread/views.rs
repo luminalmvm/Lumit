@@ -212,6 +212,9 @@ pub(super) fn close_view(state: &mut WorkerState, view: u32) {
     {
         state.last_shown = None;
     }
+    if state.sharpen.as_ref().is_some_and(|s| s.view() == view) {
+        state.sharpen = None;
+    }
     state.looks.remove(&view);
     state.beside_shown.retain(|shown| shown.0 != view);
     state.camera_views.remove(&view);

@@ -712,6 +712,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     _filter.dispose();
     _unbindDriven();
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _effects.clear();
     super.dispose();
   }
 

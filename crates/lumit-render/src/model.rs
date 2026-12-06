@@ -80,6 +80,8 @@ static MISSING: Mutex<Option<HashMap<Key, Vec<String>>>> = Mutex::new(None);
 /// while the file saved over is read again.
 static LAST: Mutex<Option<HashMap<PathBuf, std::sync::Weak<ModelScene>>>> = Mutex::new(None);
 
+static HELD: Mutex<Option<HashMap<Key, Arc<ModelScene>>>> = Mutex::new(None);
+
 static READING: Mutex<Option<HashSet<Key>>> = Mutex::new(None);
 static READS: AtomicU64 = AtomicU64::new(0);
 static LEFT_OUT: AtomicU64 = AtomicU64::new(0);
@@ -352,7 +354,11 @@ fn kept(key: &Key) -> Option<Option<Arc<ModelScene>>> {
     let scene = {
         let mut slot = KEPT.lock().ok()?;
         let kept = slot.get_or_insert_with(|| lumit_cache::ByteLru::new(KEPT_BYTES));
-        kept.get(key)?.0.clone()
+        kept.get(key).map(|k| k.0.clone())
+    };
+    let scene = match scene {
+        Some(scene) => scene,
+        None => Some(HELD.lock().ok()?.as_ref()?.get(key)?.clone()),
     };
     Some(scene.or_else(|| last_read(key)))
 }
@@ -562,7 +568,14 @@ fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {
         last.get_or_insert_with(HashMap::new)
             .insert(key.0.clone(), Arc::downgrade(s));
     }
-    kept.insert(key, Kept(scene.clone()));
+    let taken = kept.insert(key.clone(), Kept(scene.clone()));
+    if let Ok(mut held) = HELD.lock() {
+        let held = held.get_or_insert_with(HashMap::new);
+        held.retain(|k, _| k.0 != key.0);
+        if let (Some(s), false) = (&scene, taken) {
+            held.insert(key, Arc::clone(s));
+        }
+    }
     scene
 }
 

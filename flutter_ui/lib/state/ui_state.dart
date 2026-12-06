@@ -3279,7 +3279,7 @@ class LumitUiState extends ChangeNotifier {
         // A quit is a clean way out, so the next open doesn't read what is
         // left in the journal as a crash.
         try {
-          _app.project?.noteCleanExit();
+          if (!_app.recoveryPending) _app.project?.noteCleanExit();
         } catch (_) {
         }
         // The endpoint's file goes with it, so nothing names a Lumit that

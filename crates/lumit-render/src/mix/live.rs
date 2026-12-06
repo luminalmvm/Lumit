@@ -77,10 +77,10 @@ pub(super) type Baked = Option<(Arc<Source>, u32)>;
 #[derive(PartialEq)]
 struct BakeKey {
     item: Uuid,
-    /// Which of the item's audio streams went through the racks: two rows
-    /// split from one recording share an item, a span and a rack, and
-    /// differ in this alone.
-    streams: Vec<u32>,
+    /// Which file and streams went through the racks: two rows split from
+    /// one recording share an item, a span and a rack, and differ in this
+    /// alone.
+    sound: lumit_media::audio::SoundSource,
     rate: u32,
     start_frame: i64,
     src_start: usize,
@@ -209,7 +209,7 @@ pub(super) fn place_clips(
         let baked: Baked = if racked {
             let key = BakeKey {
                 item: job.item,
-                streams: job.sound.streams().to_vec(),
+                sound: job.sound.clone(),
                 rate,
                 start_frame,
                 src_start,

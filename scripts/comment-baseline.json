@@ -1365,7 +1365,7 @@
   "crates/lumit-project/src/bring.rs": 53,
   "crates/lumit-project/src/dirs.rs": 8,
   "crates/lumit-project/src/fixtures.rs": 23,
-  "crates/lumit-project/src/lib.rs": 560,
+  "crates/lumit-project/src/lib.rs": 554,
   "crates/lumit-project/src/library_home.rs": 16,
   "crates/lumit-project/src/open_claim.rs": 15,
   "crates/lumit-project/src/pack.rs": 190,

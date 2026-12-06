@@ -424,6 +424,7 @@ class _KeyLaneState extends State<KeyLane> {
       _caught = null;
     });
     if (wasClick) {
+      _tick.cancel();
       if (!_pickedAtStart) widget.onSelectKey(index, _additive);
       return;
     }

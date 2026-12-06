@@ -95,7 +95,8 @@ enum ProFeature {
 }
 
 bool proGated(LumitUiState ui, ProFeature feature) =>
-    !ui.account.pro && !(feature.keeps && ui.profiles.proLapsed);
+    !ui.account.pro &&
+    !(feature.keeps && (ui.profiles.proLapsed || ui.account.signedIn));
 
 Rect? boxRect(RenderObject? box) => box is RenderBox && box.hasSize
     ? Rect.fromPoints(box.localToGlobal(Offset.zero),
