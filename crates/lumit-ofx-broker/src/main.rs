@@ -21,6 +21,7 @@
 //! Nothing here is clever, and nothing here recovers. Recovery is Lumit's job,
 //! and it does it by starting this program again.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 
@@ -38,6 +39,7 @@ use lumit_ofx::ipc::proto::{
 };
 use lumit_ofx::ipc::shm::Ring;
 use lumit_ofx::render::{render_with_prefetch, HostCancelScope, RenderError, RenderRequest};
+use lumit_ofx::suites::message::{Question, Reply};
 
 /// The protocol version this broker announces. Normally
 /// [`PROTOCOL_VERSION`]; an environment variable overrides it so that a test
@@ -111,10 +113,10 @@ fn run(bundle_path: &std::ffi::OsStr, pipe_name: &str) -> Result<(), String> {
     let mut bundle = Bundle::open(bundle_path).map_err(|error| error.to_string())?;
     bundle.load();
 
+    PIPE.set(Some(Pipe { sender, receiver }));
+    lumit_ofx::suites::message::ask_with(ask);
     let mut session = Session {
         bundle,
-        receiver,
-        sender,
         ring: None,
         described: Vec::new(),
         instances: BTreeMap::new(),
@@ -127,6 +129,41 @@ fn say(sender: &mut SendHalf, message: &BrokerMessage) -> Result<(), String> {
     pipe::send(sender, message).map_err(|error| error.to_string())
 }
 
+struct Pipe {
+    sender: SendHalf,
+    receiver: RecvHalf,
+}
+
+thread_local! {
+    static PIPE: RefCell<Option<Pipe>> = const { RefCell::new(None) };
+}
+
+fn send(message: &BrokerMessage) -> Result<(), String> {
+    PIPE.with_borrow_mut(|link| match link {
+        Some(link) => say(&mut link.sender, message),
+        None => Err("the pipe is closed".into()),
+    })
+}
+
+fn hear() -> Option<HostMessage> {
+    PIPE.with_borrow_mut(|link| pipe::recv(&mut link.as_mut()?.receiver).ok())
+}
+
+fn ask(question: &Question<'_>) -> Option<Reply> {
+    PIPE.try_with(|link| {
+        let mut link = link.try_borrow_mut().ok()?;
+        let link = link.as_mut()?;
+        let text = question.text.to_owned();
+        say(&mut link.sender, &BrokerMessage::Ask { text }).ok()?;
+        match pipe::recv(&mut link.receiver).ok()? {
+            HostMessage::Answer { reply } => Some(reply),
+            _ => None,
+        }
+    })
+    .ok()
+    .flatten()
+}
+
 struct Live {
     plugin: usize,
     instance: Instance,
@@ -135,8 +172,6 @@ struct Live {
 
 struct Session {
     bundle: Bundle,
-    receiver: RecvHalf,
-    sender: SendHalf,
     ring: Option<Ring>,
     /// The plugins that described themselves, and where each sits in the
     /// bundle. The index into this list is what the host names.
@@ -148,11 +183,10 @@ struct Session {
 impl Session {
     fn serve(&mut self) -> Result<(), String> {
         loop {
-            let message: HostMessage = match pipe::recv(&mut self.receiver) {
-                Ok(message) => message,
+            let Some(message) = hear() else {
                 // The host closing the pipe is the ordinary way this program
                 // ends. It is not a failure and it is not reported as one.
-                Err(_) => return Ok(()),
+                return Ok(());
             };
             match message {
                 HostMessage::Shutdown => return Ok(()),
@@ -275,7 +309,9 @@ impl Session {
             }
             // A shipment nobody asked for is dropped: the only place one is
             // expected is inside a render, where it is read there and then.
-            HostMessage::Frames { .. } | HostMessage::Shutdown => Ok(()),
+            HostMessage::Frames { .. } | HostMessage::Answer { .. } | HostMessage::Shutdown => {
+                Ok(())
+            }
         }
     }
 
@@ -373,10 +409,6 @@ impl Session {
         if self.ring.as_ref().is_some_and(Ring::cancel_raised) {
             return self.reply(&BrokerMessage::Cancelled);
         }
-        // The instance, the plugin and the two pipe halves are all borrowed out
-        // of `self` at once and they are different fields, which is what lets
-        // the prefetch closure below write to the pipe in the middle of a
-        // render without borrowing the whole session.
         let Some(live) = self.instances.get(&instance) else {
             return self.failed("render", "no such instance");
         };
@@ -384,8 +416,6 @@ impl Session {
             return self.failed("render", "no such plugin in this bundle");
         };
         let ring = self.ring.as_ref();
-        let sender = &mut self.sender;
-        let receiver = &mut self.receiver;
 
         // The host's own epoch arrives as the ring's cancel word, which the
         // plugin's `abort` and the driver's checks read for this render.
@@ -394,7 +424,7 @@ impl Session {
         let _cancel = ring.and_then(Ring::cancel_word).map(HostCancelScope::new);
         let cancelled = || ring.is_some_and(Ring::cancel_raised);
 
-        let mut prefetch = |wanted: &[FrameWanted]| fetch(sender, receiver, ring, wanted);
+        let mut prefetch = |wanted: &[FrameWanted]| fetch(ring, wanted);
 
         let failures = self.gpu_failures.get(&live.plugin).copied().unwrap_or(0);
         request.gpu = live.gpu.filter(|_| failures < GPU_FAILURES_ALLOWED);
@@ -455,15 +485,12 @@ impl Session {
             std::mem::take(&mut state.messages)
         };
         for note in said {
-            say(
-                &mut self.sender,
-                &BrokerMessage::Note {
-                    kind: note.message_type,
-                    text: note.text,
-                },
-            )?;
+            send(&BrokerMessage::Note {
+                kind: note.message_type,
+                text: note.text,
+            })?;
         }
-        say(&mut self.sender, message)
+        send(message)
     }
 
     fn failed(&mut self, action: &str, message: &str) -> Result<(), String> {
@@ -475,22 +502,16 @@ impl Session {
 }
 
 fn fetch(
-    sender: &mut SendHalf,
-    receiver: &mut RecvHalf,
     ring: Option<&Ring>,
     wanted: &[FrameWanted],
 ) -> Result<BTreeMap<(String, i64), Frame16>, RenderError> {
     let message = BrokerMessage::NeedFrames {
         frames: wanted.to_vec(),
     };
-    if pipe::send(sender, &message).is_err() {
+    if send(&message).is_err() {
         return Ok(BTreeMap::new());
     }
-    let reply: HostMessage = match pipe::recv(receiver) {
-        Ok(reply) => reply,
-        Err(_) => return Ok(BTreeMap::new()),
-    };
-    let HostMessage::Frames { frames } = reply else {
+    let Some(HostMessage::Frames { frames }) = hear() else {
         return Ok(BTreeMap::new());
     };
     let mut out = BTreeMap::new();

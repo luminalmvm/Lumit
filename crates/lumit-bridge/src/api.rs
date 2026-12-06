@@ -67,6 +67,7 @@ pub mod notes;
 pub mod orient;
 pub mod place;
 pub mod planes;
+pub mod plugin_questions;
 pub mod presets;
 pub mod project;
 pub mod project_item;

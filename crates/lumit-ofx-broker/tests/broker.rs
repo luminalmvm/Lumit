@@ -335,6 +335,39 @@ fn a_plugin_that_will_not_stop_talking_does_not_fill_the_host() {
 }
 
 #[test]
+fn a_plugin_question_waits_for_the_host_answer() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some((mut broker, plugin)) = a_broker(root.path(), &[("LUMIT_TESTPLUG_ASK", "1")]) else {
+        skipped("a_plugin_question_waits_for_the_host_answer");
+        return;
+    };
+    lumit_ofx::suites::message::ask_with(|question| {
+        (question.text == "Go on?" && !question.plugin.is_empty())
+            .then_some(lumit_ofx::suites::message::Reply::Yes)
+    });
+    let instance = broker
+        .create_instance(plugin, Context::Filter, ParamSnapshot::new())
+        .expect("an instance");
+
+    let rendered = broker
+        .render(
+            instance,
+            &RenderRequest::filter(1.0, a_flat_frame(0.5)),
+            &|_, _| None,
+        )
+        .expect("a frame back");
+
+    assert!(!rendered.errored, "{:?}", rendered.error);
+    assert!(
+        broker.notes().iter().any(|(_, text)| text == "answered 12"),
+        "{:?}",
+        broker.notes()
+    );
+}
+
+#[test]
 fn a_press_comes_back_with_what_the_plugin_wrote() {
     let root = tempfile::tempdir().expect("a temp dir");
     let Some((mut broker, _)) = a_broker(root.path(), &[]) else {

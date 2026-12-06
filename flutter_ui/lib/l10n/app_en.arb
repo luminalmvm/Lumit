@@ -19804,6 +19804,14 @@
   "@badgePluginMissing": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an OFX plugin effect in the project that this machine has no plugin for. The effect is kept exactly as it was saved and is not lost."
   },
+  "pluginQuestionYes": "Yes",
+  "@pluginQuestionYes": {
+    "description": "Answer in the small window an OFX plugin opens when it asks the user a yes-or-no question. The window's title is the plugin's name and its text is the plugin's own question."
+  },
+  "pluginQuestionNo": "No",
+  "@pluginQuestionNo": {
+    "description": "The other answer in the small window an OFX plugin opens when it asks the user a yes-or-no question. Closing the window instead leaves the plugin to choose."
+  },
   "badgeUnknownEffect": "This build does not know this effect",
   "@badgeUnknownEffect": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an effect saved by another or newer version of Lumit. The effect is kept exactly as it was saved and is not lost."

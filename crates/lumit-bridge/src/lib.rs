@@ -115,6 +115,8 @@ mod packing;
 mod peaks;
 mod playback;
 mod plugin_answers;
+#[cfg(not(target_arch = "wasm32"))]
+mod plugin_questions;
 mod presence;
 mod preview_size;
 mod probe;

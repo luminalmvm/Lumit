@@ -1316,7 +1316,7 @@
   "crates/lumit-ml/src/tensor.rs": 52,
   "crates/lumit-ml/src/voice/mod.rs": 51,
   "crates/lumit-ml/src/voice/signal.rs": 75,
-  "crates/lumit-ofx-broker/src/main.rs": 80,
+  "crates/lumit-ofx-broker/src/main.rs": 76,
   "crates/lumit-ofx-broker/tests/broker.rs": 37,
   "crates/lumit-ofx-broker/tests/sort.rs": 1,
   "crates/lumit-ofx-testplug/src/gpu.rs": 13,
