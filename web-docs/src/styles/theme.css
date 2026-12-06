@@ -776,6 +776,12 @@ mobile-starlight-toc .dropdown a[aria-current="true"]::after {
   }
 }
 
+/* Starlight caps the prose at 45rem. Let it fill the pane between the rails.
+   The variable stays put because the header grid is laid out from it. */
+:root:not(:has(.docs-home)) .sl-container {
+  max-width: none;
+}
+
 /* An effect page's example picture. Rendered by the engine, encoded by
    scripts/gen-effect-shots.mjs, laid out by src/components/Compare.astro. */
 figure.example {
