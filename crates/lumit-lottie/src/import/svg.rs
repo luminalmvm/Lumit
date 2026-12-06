@@ -45,7 +45,7 @@ use lumit_core::model::{
     BlendMode, Composition, Folder, FootageItem, Layer, LayerKind, LinearColour, MediaRef,
     MotionBlur, ProjectItem, TransformGroup,
 };
-use lumit_core::shape::geometry::Affine;
+use lumit_core::shape::geometry::{flatten_path, Affine};
 use lumit_core::shape::gradient::StrokeGradient;
 use lumit_core::shape::modifier::{ShapeEntry, ShapeGroup};
 use lumit_core::shape::{colour, GradientStop, ShapeItem, MAX_GRADIENT_STOPS};
@@ -124,6 +124,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         pictures: 0,
         layers_per: layers,
         apart: None,
+        part: String::new(),
     };
 
     for text in &cx.labels.texts.clone() {
@@ -315,6 +316,9 @@ struct Sx {
     layers_per: SvgLayers,
     /// While a part is read a path to a layer: each path's items and name.
     apart: Option<Vec<(String, Vec<ShapeEntry>)>>,
+    /// The name of the part whose paths are being taken apart, for the paths
+    /// that have none of their own.
+    part: String,
 }
 
 impl Sx {
@@ -382,6 +386,7 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
             let mut contents = Vec::new();
             if cx.layers_per == SvgLayers::Paths {
                 cx.apart = Some(Vec::new());
+                cx.part.clone_from(&name);
             }
             walk(cx, &place, g, 1.0, None, &mut contents, &mut pictures)?;
             let apart = cx.apart.take();
@@ -508,7 +513,8 @@ fn walk(
             usvg::Node::Path(p) if cx.apart.is_some() => {
                 // A layer of its own for each shape it makes, under its name.
                 let shapes = path_shapes(cx, place, p, fade, clip)?;
-                let name = cx.name(p.id(), format!("Path {}", n + 1));
+                let made = cx.apart.as_ref().map_or(0, Vec::len);
+                let name = cx.name(p.id(), format!("{} {}", cx.part, made + 1));
                 let count = shapes.len();
                 for (k, shape) in shapes.into_iter().enumerate() {
                     let label = shape_label(&name, k, count);
@@ -731,7 +737,7 @@ fn path_shapes(
     }
     let stroke_first = p.paint_order() == usvg::PaintOrder::StrokeAndFill;
 
-    let groups = clusters(&pieces);
+    let groups = clusters(&pieces, fill.as_ref().is_some_and(|(_, eo)| *eo));
     let count = groups.len();
     let mut shapes = Vec::with_capacity(count);
     for (n, group) in groups.into_iter().enumerate() {
@@ -811,10 +817,25 @@ fn shape(
     }
 }
 
-/// The pieces in groups whose boxes overlap, each group in the order the
-/// file gives its pieces, the groups in the order of their first piece.
-fn clusters(pieces: &[BezierPath]) -> Vec<Vec<usize>> {
+/// The pieces in groups that draw together: a piece inside another (a hole,
+/// an island in it) joins it, and under the even-odd rule so does a piece
+/// that only crosses another, as the two cut each other. Each group is in the
+/// order the file gives its pieces, the groups in the order of their first.
+fn clusters(pieces: &[BezierPath], even_odd: bool) -> Vec<Vec<usize>> {
     let boxes: Vec<[f64; 4]> = pieces.iter().map(control_box).collect();
+    let outlines: Vec<Vec<(f64, f64)>> = pieces.iter().map(flatten_path).collect();
+    // Whether piece `a` sits inside piece `b`.
+    let inside = |a: usize, b: usize| -> bool {
+        let (Some(p), Some(q), Some(ring)) = (boxes.get(a), boxes.get(b), outlines.get(b)) else {
+            return false;
+        };
+        let boxed = q[0] <= p[0] && p[2] <= q[2] && q[1] <= p[1] && p[3] <= q[3];
+        boxed
+            && pieces
+                .get(a)
+                .and_then(|p| p.vertices.first())
+                .is_some_and(|v| within(v.pos, ring))
+    };
     let mut root: Vec<usize> = (0..pieces.len()).collect();
     fn find(root: &mut [usize], mut i: usize) -> usize {
         while let Some(&up) = root.get(i) {
@@ -830,7 +851,8 @@ fn clusters(pieces: &[BezierPath]) -> Vec<Vec<usize>> {
             let (Some(p), Some(q)) = (boxes.get(a), boxes.get(b)) else {
                 continue;
             };
-            if p[0] <= q[2] && q[0] <= p[2] && p[1] <= q[3] && q[1] <= p[3] {
+            let crossing = p[0] <= q[2] && q[0] <= p[2] && p[1] <= q[3] && q[1] <= p[3];
+            if (even_odd && crossing) || inside(a, b) || inside(b, a) {
                 let (ra, rb) = (find(&mut root, a), find(&mut root, b));
                 if let Some(r) = root.get_mut(ra.max(rb)) {
                     *r = ra.min(rb);
@@ -1355,3 +1377,21 @@ fn blend(mode: usvg::BlendMode) -> BlendMode {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether `point` is inside the closed outline `ring`, by the even-odd rule.
+fn within(point: (f64, f64), ring: &[(f64, f64)]) -> bool {
+    let (x, y) = point;
+    let mut inside = false;
+    let mut last = match ring.last() {
+        Some(&p) => p,
+        None => return false,
+    };
+    for &(px, py) in ring {
+        let (qx, qy) = last;
+        if (py > y) != (qy > y) && x < (qx - px) * (y - py) / (qy - py) + px {
+            inside = !inside;
+        }
+        last = (px, py);
+    }
+    inside
+}

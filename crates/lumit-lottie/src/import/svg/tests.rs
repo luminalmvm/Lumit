@@ -204,12 +204,44 @@ fn pieces_apart_are_shapes_of_their_own_and_holes_stay() {
         }
         other => panic!("one group of three shapes: {other:?}"),
     }
-    let paths = super::import_as(svg.as_bytes(), Path::new("art.svg"), super::SvgLayers::Paths)
-        .expect("an SVG");
-    let names: Vec<&str> = comp(&paths).layers.iter().map(|l| l.name.as_str()).collect();
+    let paths = super::import_as(
+        svg.as_bytes(),
+        Path::new("art.svg"),
+        super::SvgLayers::Paths,
+    )
+    .expect("an SVG");
+    let names: Vec<&str> = comp(&paths)
+        .layers
+        .iter()
+        .map(|l| l.name.as_str())
+        .collect();
     assert_eq!(names, ["waves 3", "waves 2", "waves 1"]);
     let middle = &comp(&paths).layers[1];
     let art = items(contents(middle));
     assert_eq!(art.len(), 2);
     assert_eq!(art[1].combine, 4);
+}
+
+#[test]
+fn curved_pieces_whose_boxes_overlap_still_come_apart() {
+    // Three nested arcs, as a logo's sound waves: each one's box holds the
+    // next, but no arc is inside another's outline.
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <g id="logo">
+                <path d="M10 60C30 10 70 10 90 60L80 64C64 26 36 26 20 64Z M20 70C36 36 64 36 80 70L72 74C60 48 40 48 28 74Z M30 80C42 60 58 60 70 80L62 84C54 72 46 72 38 84Z"/>
+            </g>
+            <rect id="frame" width="5" height="5"/>
+        </svg>"##;
+    let paths = super::import_as(
+        svg.as_bytes(),
+        Path::new("art.svg"),
+        super::SvgLayers::Paths,
+    )
+    .expect("an SVG");
+    let names: Vec<&str> = comp(&paths)
+        .layers
+        .iter()
+        .map(|l| l.name.as_str())
+        .collect();
+    assert_eq!(names, ["frame", "logo 1 3", "logo 1 2", "logo 1 1"]);
 }
