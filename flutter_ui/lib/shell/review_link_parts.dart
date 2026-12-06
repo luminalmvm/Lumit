@@ -213,14 +213,28 @@ Widget _chosenMark(LumitTheme t, bool chosen, Widget row) => !chosen
 class ReviewScroll extends StatefulWidget {
   final ScrollController controller;
   final Color ground;
-  final Widget child;
+  final Widget? child;
+  final int itemCount;
+  final IndexedWidgetBuilder? itemBuilder;
+  final EdgeInsetsGeometry? padding;
 
   const ReviewScroll({
     super.key,
     required this.controller,
     required this.ground,
-    required this.child,
-  });
+    required Widget this.child,
+  })  : itemCount = 0,
+        itemBuilder = null,
+        padding = null;
+
+  const ReviewScroll.builder({
+    super.key,
+    required this.controller,
+    required this.ground,
+    required this.itemCount,
+    required IndexedWidgetBuilder this.itemBuilder,
+    this.padding,
+  }) : child = null;
 
   @override
   State<ReviewScroll> createState() => _ReviewScrollState();
@@ -291,8 +305,15 @@ class _ReviewScrollState extends State<ReviewScroll> {
           context,
           ThemeScope.of(context).theme,
           widget.controller,
-          child: SingleChildScrollView(
-              controller: widget.controller, child: widget.child),
+          child: switch (widget.itemBuilder) {
+            final build? => ListView.builder(
+                controller: widget.controller,
+                padding: widget.padding,
+                itemCount: widget.itemCount,
+                itemBuilder: build),
+            null => SingleChildScrollView(
+                controller: widget.controller, child: widget.child),
+          },
         ),
         if (_above) _fade(top: true),
         if (_below) _fade(top: false),

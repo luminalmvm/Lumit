@@ -43,6 +43,7 @@ struct Job {
     project: Uuid,
     item: Uuid,
     waiting: VecDeque<Waiting>,
+    failed: Vec<String>,
 }
 
 struct Waiting {
@@ -62,6 +63,7 @@ fn slot() -> &'static Mutex<Job> {
             project: Uuid::nil(),
             item: Uuid::nil(),
             waiting: VecDeque::new(),
+            failed: Vec::new(),
         })
     })
 }
@@ -153,7 +155,9 @@ fn drain(job: &mut Job) -> Option<(Uuid, Uuid, PathBuf)> {
                 finished = true;
             }
             ProxyEvent::Failed(error) => {
-                job.state = State::Failed { error };
+                if !job.failed.contains(&error) {
+                    job.failed.push(error);
+                }
                 finished = true;
             }
         }
@@ -169,6 +173,15 @@ fn drain(job: &mut Job) -> Option<(Uuid, Uuid, PathBuf)> {
             job.project = next.project;
             job.item = next.item;
             break;
+        }
+        if job.handle.is_none() && !job.failed.is_empty() {
+            let mut failed = std::mem::take(&mut job.failed);
+            if failed.len() > 1 {
+                failed.retain(|error| error != "cancelled");
+            }
+            job.state = State::Failed {
+                error: failed.join("; "),
+            };
         }
     }
     landed

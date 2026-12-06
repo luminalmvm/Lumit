@@ -1377,9 +1377,9 @@ fn line_up_frame(
 /// time round. Work that is ahead of the picture waits a turn instead.
 #[frb(ignore)]
 fn card_backed_up(renderer: &lumit_render::headless::HeadlessRenderer) -> bool {
-    let (used, budget, entries) = renderer.frame_texture_stats();
+    let (used, _, entries) = renderer.frame_texture_stats();
     let one = used.checked_div(entries).unwrap_or(0);
-    used + one > budget && renderer.demotions_saturated()
+    !renderer.frame_texture_fits(one) && renderer.demotions_saturated()
 }
 
 /// Whether any tier holds the frame named `key`: the card, memory or disk.
@@ -1950,8 +1950,7 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 if !in_memory {
                     room -= 1;
                 }
-                let (used, budget, _) = state.renderer.frame_texture_stats();
-                let fits = used + frame_bytes <= budget;
+                let fits = state.renderer.frame_texture_fits(frame_bytes);
                 // A full card climbs nothing, from memory or from disk: a
                 // promotion would push another frame down, and the next turn
                 // would promote that one, round and round through the disk
@@ -3229,7 +3228,7 @@ fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerResponseStream) 
     // A renderer replaced is not a renderer reset: the way the user was
     // looking at the picture is session state, not something the device owned.
     apply_viewer_look(&mut renderer, &state.applied_look.1);
-    state.renderer = renderer;
+    lumit_budget::Ledger::stop_drawing(std::mem::replace(&mut state.renderer, renderer).ledger());
     // A card that faulted can be away for a while as its driver resets it,
     // and a rebuild in that window lands on the CPU rasteriser, which draws a
     // heavy comp a frame every few seconds. It is a stopgap, not a new home.

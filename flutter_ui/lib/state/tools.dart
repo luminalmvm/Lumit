@@ -6,7 +6,6 @@ import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeBrushShape;
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
-import 'keymap.dart' show chordLabel;
 import 'text_documents.dart';
 
 /// A cluster of tools that share one toolbar button, in the order the button's
@@ -162,49 +161,6 @@ enum ToolMode {
         ToolMode.cameraDolly => l10n.toolCameraDolly,
       };
 
-  /// What [held] does to this tool, for the status line while the key is
-  /// down, or null for a tool the key does nothing to. Every claim here is
-  /// one the tool's own handler keeps today: change the handler and this
-  /// line changes with it.
-  String? hintFor(ToolModifier held) => switch ((this, held)) {
-        (ToolMode.select, ToolModifier.shift) => l10n.statusShiftSelect,
-        (ToolMode.select, ToolModifier.alt) => l10n.statusAltSelect,
-        (ToolMode.select, ToolModifier.mod) => l10n.statusModSelect,
-        (ToolMode.zoom, ToolModifier.alt) => l10n.statusAltZoom,
-        (ToolMode.rotate, ToolModifier.shift) => l10n.statusShiftRotate,
-        (ToolMode.anchor, ToolModifier.shift) => l10n.statusShiftAnchor,
-        (ToolMode.anchor, ToolModifier.mod) => l10n.statusModAnchor,
-        (ToolMode.razor, ToolModifier.shift) => l10n.statusShiftRazor,
-        (
-          ToolMode.shapeRectangle ||
-              ToolMode.shapeRoundedRectangle ||
-              ToolMode.shapeEllipse ||
-              ToolMode.shapePolygon ||
-              ToolMode.shapeStar,
-          ToolModifier.alt
-        ) =>
-          l10n.statusAltShape,
-        (
-          ToolMode.shapeRectangle ||
-              ToolMode.shapeRoundedRectangle ||
-              ToolMode.shapeEllipse ||
-              ToolMode.shapePolygon ||
-              ToolMode.shapeStar,
-          ToolModifier.shift
-        ) =>
-          l10n.statusShiftShape,
-        (ToolMode.pen, ToolModifier.alt) => l10n.statusAltPen,
-        (ToolMode.cloneStamp, ToolModifier.alt) => l10n.statusAltCloneStamp,
-        (ToolMode.rotoBrush, ToolModifier.alt) => l10n.statusAltRotoBrush,
-        (ToolMode.puppetBend, ToolModifier.alt) => l10n.statusAltPuppetBend,
-        (ToolMode.cameraUnified, ToolModifier.shift) =>
-          l10n.statusShiftCameraUnified,
-        (ToolMode.cameraOrbit, ToolModifier.shift) =>
-          l10n.statusShiftCameraOrbit,
-        (ToolMode.cameraPan, ToolModifier.shift) => l10n.statusShiftCameraPan,
-        _ => null,
-      };
-
   final LumitIcon icon;
 
   final bool ready;
@@ -237,20 +193,6 @@ const Map<String, ToolGroup> toolActions = {
   'tool.puppet': ToolGroup.puppet,
   'tool.camera': ToolGroup.camera,
 };
-
-enum ToolModifier {
-  shift,
-  alt,
-
-  /// The platform's main modifier: Ctrl here, the command key on a Mac.
-  mod;
-
-  String get label => chordLabel(switch (this) {
-        ToolModifier.shift => 'Shift+',
-        ToolModifier.alt => 'Alt+',
-        ToolModifier.mod => 'Mod+',
-      }).replaceAll('+', '');
-}
 
 enum GizmoAxes { local, world, view }
 

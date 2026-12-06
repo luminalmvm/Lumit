@@ -1368,6 +1368,12 @@ impl ExportSpec {
     /// including the same name a moment after the config moved.
     pub fn check_with_colour(&self, colour: &crate::colour::ColourState) -> Result<(), String> {
         if let Some(name) = self.colour_space.ocio_name() {
+            if self.depth.is_float() {
+                return Err(format!(
+                    "{} is written scene-linear and cannot be written in \"{name}\"",
+                    self.format.extension()
+                ));
+            }
             let usable = colour
                 .loaded()
                 .filter(|l| l.usable())
@@ -1547,22 +1553,28 @@ pub fn start(
         // cannot be written stops the export before the picture starts, not
         // after it, when failing would take the finished file with it.
         let stop = || flag.load(Ordering::Relaxed);
-        let result = captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
-            .map(|written| sidecars = written)
-            .and_then(|()| {
-                run(
-                    &doc,
-                    comp_id,
-                    &audio,
-                    &out_path,
-                    &spec,
-                    &tx,
-                    &flag,
-                    &opened,
-                    &mut beside,
-                )
-            })
-            .and_then(|()| sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
+                .map(|written| sidecars = written)
+                .and_then(|()| {
+                    sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag)
+                })
+                .map(|stems| sidecars.extend(stems))
+                .and_then(|()| {
+                    run(
+                        &doc,
+                        comp_id,
+                        &audio,
+                        &out_path,
+                        &spec,
+                        &tx,
+                        &flag,
+                        &opened,
+                        &mut beside,
+                    )
+                })
+        }))
+        .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         // No half files, but only a file this export began. One that failed
         // before it opened anything has written nothing, and an image
         // sequence never writes to the name it was given, so whatever is
@@ -1712,6 +1724,7 @@ fn run(
             cancel,
         );
     }
+    renderer.ledger().end_export();
     // The one way out of a run that did not finish: the stills removed, every
     // file closed, then the files beside the chosen one removed. The chosen
     // file and its caption files are the caller's to remove.
@@ -2114,41 +2127,6 @@ mod tests {
             !lumit_media::encode::sequence_frame_path(&path, 11).exists(),
             "ten frames were asked for, ten written"
         );
-    }
-
-    #[test]
-    fn a_spec_the_format_cannot_honour_is_refused() {
-        use lumit_media::encode::ImageFormat;
-        let base = spec(ExportFormat::Video(VideoCodec::H264), 320, 240);
-        base.check().expect("the plain case runs");
-
-        let deep = ExportSpec {
-            depth: BitDepth::Sixteen,
-            ..base.clone()
-        };
-        assert!(deep.check().is_err(), "mp4 cannot carry 16-bit");
-
-        let transparent = ExportSpec {
-            channels: Channels::RgbAlpha,
-            ..base.clone()
-        };
-        assert!(transparent.check().is_err(), "mp4 cannot carry alpha");
-
-        let stills = ExportSpec {
-            format: ExportFormat::Images(ImageFormat::Png),
-            depth: BitDepth::Sixteen,
-            channels: Channels::RgbAlpha,
-            ..base.clone()
-        };
-        stills.check().expect("a PNG carries both");
-
-        let ocio = ExportSpec {
-            colour_space: ColourSpace::Ocio("ACES - ACEScg".into()),
-            ..base
-        };
-        assert!(ocio.check().is_err());
-        assert!(ColourSpace::SrgbRec709.is_available());
-        assert!(!ColourSpace::Ocio("anything".into()).is_available());
     }
 
     /// The derived Rec.709 RGB→XYZ matrix against the one BT.709 prints. The
@@ -3136,5 +3114,6 @@ mod tests {
 
     mod crop;
     mod default_tags;
+    mod spec_check;
     mod viewer_projection;
 }

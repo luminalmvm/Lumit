@@ -78,6 +78,7 @@ use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::instance::HostError;
 use crate::module::{ModuleEntry, ModuleError};
 use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
+use crate::vst3_units::Units;
 
 /// The class category a plugin that makes sound declares. VST3 spells the
 /// category as prose in a fixed-width field; a module also holds controller
@@ -100,34 +101,22 @@ pub fn payload(bundle: &Path) -> Option<PathBuf> {
         return Some(bundle.to_path_buf());
     }
     let contents = bundle.join("Contents");
-    for folder in architecture_folders() {
-        let dir = contents.join(folder);
-        if let Some(found) = first_file(&dir) {
-            return Some(found);
-        }
-    }
-    let mut folders: Vec<PathBuf> = std::fs::read_dir(&contents)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect();
-    folders.sort();
-    folders.iter().find_map(|dir| first_file(dir))
+    architecture_folders()
+        .iter()
+        .find_map(|folder| first_file(&contents.join(folder)))
 }
 
 fn architecture_folders() -> &'static [&'static str] {
-    #[cfg(target_os = "windows")]
-    {
-        &["x86_64-win", "arm64-win", "x86-win"]
-    }
-    #[cfg(target_os = "macos")]
-    {
+    if cfg!(target_os = "macos") {
         &["MacOS"]
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        &["x86_64-linux", "aarch64-linux"]
+    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+        &["arm64-win", "arm64x-win"]
+    } else if cfg!(target_os = "windows") {
+        &["x86_64-win"]
+    } else if cfg!(target_arch = "aarch64") {
+        &["aarch64-linux"]
+    } else {
+        &["x86_64-linux"]
     }
 }
 
@@ -553,6 +542,7 @@ impl Vst3Instance {
         // SAFETY: the controller's own function, on a live controller.
         let count = unsafe { controller.getParameterCount() };
         let mut params = Vec::with_capacity(count.max(0) as usize);
+        let units = Units::of(controller);
         for index in 0..count {
             let mut info = blank_parameter_info();
             // SAFETY: `index` is below the count just reported, and `info` is a
@@ -571,7 +561,7 @@ impl Vst3Instance {
             params.push(ParamDescription {
                 id: info.id,
                 name: wide_text(&info.title),
-                module: String::new(),
+                module: units.path(info.unitId),
                 min,
                 max,
                 default,
@@ -1389,7 +1379,7 @@ fn text_of(field: &[i8]) -> String {
 }
 
 /// A VST3 `String128` — UTF-16, nul-terminated — as one of ours.
-fn wide_text(field: &[TChar]) -> String {
+pub(crate) fn wide_text(field: &[TChar]) -> String {
     let units: Vec<u16> = field
         .iter()
         .take_while(|unit| **unit != 0)

@@ -30,6 +30,7 @@ thread_local! {
     static LAST: RefCell<Option<Last>> = const { RefCell::new(None) };
     static SHOWN: RefCell<Option<(u64, Instant)>> = const { RefCell::new(None) };
     static COST: RefCell<Vec<(Uuid, f64)>> = const { RefCell::new(Vec::new()) };
+    static FILL_ASKED: RefCell<Option<(Uuid, u64, Instant)>> = const { RefCell::new(None) };
 }
 
 #[frb(ignore)]
@@ -103,6 +104,21 @@ pub(super) fn ready_to_fill(
 ) -> bool {
     let wants = wanted(state, document, comp, frame, quality);
     if missing(state, &wants).is_empty() {
+        FILL_ASKED.with(|asked| *asked.borrow_mut() = None);
+        return true;
+    }
+    let since = FILL_ASKED.with(|asked| {
+        let mut asked = asked.borrow_mut();
+        let now = Instant::now();
+        match *asked {
+            Some((c, f, at)) if c == comp && f == frame => now.saturating_duration_since(at),
+            _ => {
+                *asked = Some((comp, frame, now));
+                Duration::ZERO
+            }
+        }
+    });
+    if since >= LONGEST {
         return true;
     }
     let steps: Vec<(Uuid, i64)> = wants.iter().map(|w| (w.item, 1)).collect();

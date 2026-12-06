@@ -906,9 +906,10 @@ fn convert_result(result: Result<Dynamic, Box<rhai::EvalAltResult>>, slot: Slot)
             .try_cast::<rhai::Array>()
             .and_then(|items| items.into_iter().nth(usize::from(slot.axis)))
             .and_then(as_f64)
+            .filter(|n| n.is_finite())
             .unwrap_or(-1.0);
     }
-    as_f64(val).unwrap_or(-1.0)
+    as_f64(val).filter(|n| n.is_finite()).unwrap_or(-1.0)
 }
 
 /// A Rhai value read as a number, if it is one. Rhai keeps whole numbers and

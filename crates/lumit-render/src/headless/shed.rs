@@ -33,6 +33,11 @@ impl HeadlessRenderer {
         gone as u64
     }
 
+    #[must_use]
+    pub fn frame_texture_fits(&self, bytes: usize) -> bool {
+        self.frame_textures.takes_without_evicting(bytes)
+    }
+
     pub fn given_way(&self) -> u64 {
         self.gpu.given_way()
     }

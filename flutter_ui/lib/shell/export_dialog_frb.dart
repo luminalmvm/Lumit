@@ -2017,7 +2017,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   List<String> get _colourOptions => [
         if (_caps.colourSpaces.isEmpty) _colourSpace,
         ..._caps.colourSpaces,
-        if (_caps.colourSpaces.isNotEmpty)
+        if (_caps.colourSpaces.isNotEmpty && _format.key != 'exr')
           for (final space in widget.colour.spaces)
             if (!_caps.colourSpaces.contains(space)) space,
       ];
@@ -2720,6 +2720,7 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   void _setFormat(_Format format) => _edit(() {
         _format = format;
+        if (format.key == 'exr' && _colourFromConfig) _colourSpace = '';
         // A chosen path keeps its stem but not its extension — `shot.mp4` as a
         // PNG sequence would write `shot.mp4.00001`-shaped nonsense.
         final path = _path;

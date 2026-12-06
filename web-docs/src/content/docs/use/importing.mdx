@@ -89,14 +89,16 @@ named after the file.
 
 - Name, opacity, visibility and blend mode are kept.
 - A top-level group becomes a layer group. A group inside a group, or one with its own
-  opacity or blend mode, becomes a composition of its own and a Precomp layer.
-- A layer mask and a clipping mask are applied to the layer's picture.
-- A vector mask becomes masks on the layer, unless Photoshop has already drawn it into the
-  layer's picture.
+  opacity, blend mode, mask, layer styles or clipping mask, becomes a composition of its own
+  and a Precomp layer, which keeps the group's mask and layer styles.
+- A layer mask and a clipping mask are applied to the layer's picture. In a clipping mask
+  with a group in it, each clipped layer takes the base as its matte instead.
+- A vector mask becomes masks on the layer, with its feather and density, unless Photoshop
+  has already drawn it into the layer's picture and it has neither.
 - A layer with no picture is left out, and a notice says how many were.
 - A solid colour fill layer becomes a Solid layer.
-- Drop shadow, inner shadow, outer glow, inner glow, colour overlay and stroke become
-  layer styles.
+- Drop shadow, inner shadow, outer glow, inner glow, satin, bevel and emboss, colour
+  overlay, gradient overlay and stroke become layer styles.
 - An Invert, Posterize, Threshold, Brightness/Contrast, Exposure, Hue/Saturation, Levels,
   Curves, Black and White, Vibrance, Colour Balance or Photo Filter adjustment layer
   becomes an Adjustment layer carrying the nearest effect. It arrives switched off, since
@@ -108,9 +110,10 @@ named after the file.
 :::note[Not built yet]
 The other adjustment layers, a Vibrance below zero, a Curves drawn freehand or with more
 than sixteen points, a Photo Filter whose colour isn't stored as Lab, gradient and pattern
-fills, and the other layer styles are not imported. A group's own mask and styles are
-dropped. PSB, 32 bit, CMYK, Lab and indexed documents are not split into layers.
-Affinity files are not read.
+fills, and the other layer styles are not imported. A gradient overlay keeps only its first
+and last colours, and comes in as Linear unless it is Radial. The density of a vector mask
+with more than one path is dropped. PSB, 32 bit, CMYK, Lab and indexed documents are not
+split into layers. Affinity files are not read.
 :::
 
 ## Illustrator documents
@@ -129,8 +132,9 @@ footage item.
 
 **Layer ▸ Create ▸ Shapes from vector layer** makes a [shape layer](/use/shapes/) of a
 layer's paths, one group per path, and switches the layer off. **Split into shape layers**
-makes one shape layer per path. Gradients come across as flat grey, and clipping masks,
-placed pictures and text are left out.
+makes one shape layer per path. Linear and radial gradient fills come across as gradients,
+and other gradients and patterns as flat grey. Clipping masks, placed pictures and text are
+left out.
 
 Lumit reads the PDF copy of the artwork that Illustrator saves with **Create PDF
 Compatible File** switched on. A file saved with it off imports as the page of text
@@ -476,7 +480,8 @@ at the foot copies the whole report as text.
 | A keyed fill or stroke colour, opacity or width, or a keyed group opacity | Kept as it starts. |
 | A gradient's colours | White to black. |
 | A Text or Shape layer's extrusion depth and bevel | Geometry options. |
-| Text animators, text on a path, tsume, a justified last line, source text that changes | Not imported. The text is. |
+| Text animators, tsume, a justified last line, source text that changes | Not imported. The text is. |
+| Text on a path | Runs along the same mask from its First Margin. Reverse Path, Force Alignment and a centred or right-aligned line are not applied, and a second line carries on along the path. |
 | Audio layer | A Footage layer carrying its sound. Separate left and right levels become the left one. |
 | A layer kind Lumit has not got, or a layer whose source is gone | A Null layer, in the same place. |
 | Time stretch | The equivalent [Retime](/use/retime/). |

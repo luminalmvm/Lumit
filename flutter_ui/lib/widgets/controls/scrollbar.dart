@@ -160,17 +160,41 @@ class _SmoothWheelState extends State<SmoothWheel> {
       position.jumpTo(from);
       final glide = ++_glides;
       _target = target;
-      position
-          .animateTo(target, duration: spec.duration, curve: spec.curve)
-          .whenComplete(() {
+      _run(position, target, spec).whenComplete(() {
         if (glide == _glides) _target = null;
       });
     });
   }
 
+  Future<void> _run(ScrollPosition position, double to, MotionSpec spec) {
+    if (position is! ScrollPositionWithSingleContext) {
+      return position.animateTo(to, duration: spec.duration, curve: spec.curve);
+    }
+    final glide = _Glide(position,
+        from: position.pixels,
+        to: to,
+        duration: spec.duration,
+        curve: spec.curve,
+        vsync: position.context.vsync);
+    position.beginActivity(glide);
+    return glide.done;
+  }
+
   @override
   Widget build(BuildContext context) =>
       Listener(onPointerSignal: _wheel, child: widget.child);
+}
+
+class _Glide extends DrivenScrollActivity {
+  _Glide(super.delegate,
+      {required super.from,
+      required super.to,
+      required super.duration,
+      required super.curve,
+      required super.vsync});
+
+  @override
+  bool get shouldIgnorePointer => false;
 }
 
 class HouseScrollBehavior extends MaterialScrollBehavior {

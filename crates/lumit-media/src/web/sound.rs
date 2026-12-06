@@ -29,15 +29,15 @@ fn at_rate(from: u32, samples: Arc<[f32]>, rate: u32) -> Arc<[f32]> {
     out.into()
 }
 
-fn sound_at(path: &Path, rate: u32) -> Result<Arc<[f32]>, MediaError> {
-    let (from, samples) = super::sound(path).ok_or(MediaError::NoStreams)?;
+fn sound_at(path: &Path, stream: u32, rate: u32) -> Result<Arc<[f32]>, MediaError> {
+    let (from, samples) = super::sound(path, stream).ok_or(MediaError::NoStreams)?;
     Ok(at_rate(from, samples, rate))
 }
 
 pub(crate) fn decode_all(path: &Path, target_rate: u32) -> Result<AudioBuffer, MediaError> {
     Ok(AudioBuffer {
         rate: target_rate,
-        samples: sound_at(path, target_rate)?.to_vec(),
+        samples: sound_at(path, 0, target_rate)?.to_vec(),
     })
 }
 
@@ -60,11 +60,8 @@ impl AudioReader {
     }
 
     pub fn open_stream(path: &Path, stream: u32, target_rate: u32) -> Result<Self, MediaError> {
-        if stream != 0 {
-            return Err(MediaError::NoStreams);
-        }
         Ok(Self(Sound {
-            samples: sound_at(path, target_rate)?,
+            samples: sound_at(path, stream, target_rate)?,
             next: 0,
         }))
     }

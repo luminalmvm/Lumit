@@ -3426,9 +3426,8 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetSettings(
           that: this, settings: settings);
 
-  /// Set or clear the mix mark, as one undoable step. The Audio timeline
-  /// writes it on the first edit made in the panel, and skips a comp that
-  /// is already marked, so looking at a mix writes nothing.
+  /// Set or clear the mix mark as part of the step before it. The Audio
+  /// timeline writes it after its first edit and skips a comp already marked.
   void setSoundMix({required bool mixed}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetSoundMix(
           that: this, mixed: mixed);

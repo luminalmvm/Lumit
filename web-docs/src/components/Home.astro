@@ -1,319 +1,569 @@
 ---
-// The manual's front page: a search field, then every page in it. The list is
-// laid out from the sidebar itself (src/fullSidebar.ts), so a page added to
-// astro.config.mjs turns up here without being written down twice.
-//
-// A group takes one of three shapes. Four pages or fewer are cards, each with
-// its description. More than that are tiles. A group of groups is a row of
-// columns, unless the inner groups are closed in the sidebar, as the effect
-// categories are, and then each is a tile with a count.
 import { getCollection } from "astro:content";
 import type { StarlightRouteData } from "@astrojs/starlight/route-data";
+import { anchor, sections, subjects } from "../nav.mjs";
+import ScreenMap from "./home/ScreenMap.astro";
 
 type Entries = StarlightRouteData["sidebar"];
 type Group = Extract<Entries[number], { type: "group" }>;
 type Link = Extract<Entries[number], { type: "link" }>;
-
-const { topics } = Astro.locals.starlightSidebarTopics;
-const blurbs = new Map(
-  (await getCollection("docs")).map((page) => [`/${page.id}/`, page.data.description]),
-);
 
 const groupsOf = (entries: Entries) => entries.filter((e): e is Group => e.type === "group");
 const linksOf = (entries: Entries) => entries.filter((e): e is Link => e.type === "link");
 const count = (entries: Entries): number =>
   entries.reduce((n, e) => n + (e.type === "link" ? 1 : count(e.entries)), 0);
 const two = (n: number) => String(n).padStart(2, "0");
-// The id Markdown gives a heading, for the plain labels a sidebar group has.
-const anchor = (label: string) =>
-  label.toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s/g, "-");
 
-// A card or tile wears a layer's label colour, taken in turn.
-const labels = ["azure", "amber", "violet", "mint", "teal", "indigo", "magenta", "coral"];
-const colour = (i: number) => `--c:var(--label-${labels[i % labels.length]})`;
+const docs = await getCollection("docs");
+const byId = new Map(docs.map((page) => [page.id, page.data]));
+const byHref = new Map(docs.map((page) => [`/${page.id}/`, page.data]));
 
-// ponytail: a page put straight under a topic, outside any group, is not
-// listed. Every page is in a group today.
-const sections = groupsOf(Astro.locals.fullSidebar).map((topic, t) => ({
-  label: topics[t]?.label,
-  groups: groupsOf(topic.entries).map((group) => {
-    const links = linksOf(group.entries);
-    const inner = groupsOf(group.entries);
-    const cards = inner.length === 0 && links.length <= 4;
-    // A closed group has no page of its own. The group's first page is its
-    // index, which has a heading for each of them.
-    const index = links[0]?.href;
-    return {
-      label: group.label,
-      cards: cards ? links : [],
-      columns: inner.filter((g) => !g.collapsed),
-      tiles: [
-        ...(cards ? [] : links.map((l) => ({ label: l.label, href: l.href, note: "" }))),
-        ...inner
-          .filter((g) => g.collapsed)
-          .map((g) => ({
-            label: g.label,
-            href: index ? `${index}#${anchor(g.label)}` : linksOf(g.entries)[0]?.href,
-            note: String(count(g.entries)),
-          })),
-      ],
-    };
-  }),
+const tops = groupsOf(Astro.locals.fullSidebar);
+const section = (id: string) => tops[sections.findIndex((s) => s.id === id)]?.entries ?? [];
+const groupIn = (entries: Entries, label: string) =>
+  groupsOf(entries).find((g) => g.label === label)?.entries ?? [];
+
+const start = linksOf(section("start")).map((link) => ({
+  href: link.href,
+  title: byHref.get(link.href)?.title ?? link.label,
+  description: byHref.get(link.href)?.description,
 }));
+
+const bySubject = subjects.map((subject) => {
+  const tutorials = subject.tutorials.filter((name) => byId.has(`tutorials/${name}`)).length;
+  return {
+    label: subject.label,
+    id: anchor(subject.label),
+    inside: subject.guides
+      .map((name) => byId.get(`use/${name}`)?.title)
+      .filter(Boolean)
+      .join(" · "),
+    tutorials,
+  };
+});
+
+const effects = groupsOf(section("effects")).map((group) => ({
+  label: group.label,
+  href: `/effects/#${anchor(group.label)}`,
+  count: count(group.entries),
+}));
+
+const referenceEntries = section("reference");
+const referencePages = linksOf(referenceEntries).filter((link) => link.href !== "/reference/");
+const enginePages = linksOf(groupIn(referenceEntries, "How Lumit works"));
+const panels = linksOf(groupIn(referenceEntries, "Panels"));
+const make = linksOf(section("make"));
 ---
 
 <div class="docs-home not-content">
-  <div class="home-top">
-    <p class="lede"><slot /></p>
-    {/* Opens the search the bar has, which is an icon on a phone. */}
-    <button class="home-search" type="button" data-home-search>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-        <circle cx="7" cy="7" r="4.5"></circle>
-        <path d="M10.5 10.5 14 14"></path>
-      </svg>
-      Search the docs
-    </button>
+  <div class="head">
+    <div class="sec-rule" aria-hidden="true"></div>
+    <div class="find" data-reveal style="--i:0">
+      <h1 id="_top">Lumit docs</h1>
+      <button class="search" type="button" data-home-search aria-keyshortcuts="Control+K">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.5"></circle>
+          <path d="M10.5 10.5 14 14"></path>
+        </svg>
+        <span class="search-words">Search the docs</span>
+        <kbd data-home-keys>Ctrl K</kbd>
+      </button>
+      <nav class="jump" aria-label="Sections">
+        {sections.map((s) => <a class="pill" href={s.link}>{s.label}</a>)}
+      </nav>
+    </div>
   </div>
 
-  {
-    sections.map((section, s) => (
-      <section>
-        <div class="sec-rule">
-          <p class="kicker">{section.label}</p>
-          <span class="sec-no">
-            {two(s + 1)} / {two(sections.length)}
-          </span>
-        </div>
-        {section.groups.map((group) => (
-          <div class="home-group">
-            <h2>{group.label}</h2>
-            {group.cards.length > 0 && (
-              <div class="home-cards">
-                {group.cards.map((link, i) => (
-                  <a class="home-card lit" href={link.href} style={colour(i)}>
-                    <span class="home-tag">
-                      <i class="home-key" />
-                      {two(i + 1)}
-                    </span>
-                    <strong>{link.label}</strong>
-                    {blurbs.get(link.href)}
-                  </a>
-                ))}
-              </div>
+  <section class="block" aria-labelledby="start-here" data-reveal style="--i:1">
+    <div class="sec-rule"><h2 id="start-here">Start here</h2></div>
+    <ol class="steps">
+      {
+        start.map((page, i) => (
+          <li>
+            <a class="step" href={page.href}>
+              <span class="step-no">{two(i + 1)}</span>
+              <span class="step-words">
+                <span class="step-title">{page.title}</span>
+                {page.description && <span class="step-text">{page.description}</span>}
+              </span>
+              <svg class="arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <path d="M3 8h10M9 4l4 4-4 4"></path>
+              </svg>
+            </a>
+          </li>
+        ))
+      }
+    </ol>
+  </section>
+
+  <section class="block" aria-labelledby="by-subject" data-reveal style="--i:2">
+    <div class="sec-rule"><h2 id="by-subject">By subject</h2></div>
+    <ul class="subjects">
+      {
+        bySubject.map((subject) => (
+          <li class="subject">
+            <a class="subject-name" href={`/use/#${subject.id}`}>
+              {subject.label}
+            </a>
+            {subject.inside && <span class="subject-inside">{subject.inside}</span>}
+            {subject.tutorials > 0 && (
+              <a class="go subject-go" href={`/tutorials/#${subject.id}`}>
+                {subject.tutorials === 1 ? "1 tutorial" : `${subject.tutorials} tutorials`}
+              </a>
             )}
-            {group.tiles.length > 0 && (
-              <div class="home-tiles">
-                {group.tiles.map((tile, i) => (
-                  <a class="home-tile lit" href={tile.href} style={colour(i)}>
-                    {tile.label}
-                    {tile.note && <small>{tile.note}</small>}
-                  </a>
-                ))}
-              </div>
-            )}
-            {group.columns.length > 0 && (
-              <div class="home-cols">
-                {group.columns.map((column) => (
-                  <div class="home-col">
-                    <p class="kicker">{column.label}</p>
-                    {linksOf(column.entries).map((link) => (
-                      <a href={link.href}>{link.label}</a>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section class="block" aria-labelledby="on-screen" data-reveal>
+    <div class="sec-rule"><h2 id="on-screen">On screen</h2></div>
+    <ScreenMap panels={panels} />
+  </section>
+
+  <section class="block" aria-labelledby="effects-head" data-reveal>
+    <div class="sec-rule">
+      <h2 id="effects-head">Effects</h2>
+    </div>
+    <ul class="effects">
+      {
+        effects.map((group) => (
+          <li>
+            <a class="effect" href={group.href}>
+              {group.label}
+              <span class="effect-count">{group.count}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    <a class="go all-effects" href="/effects/">All effects</a>
+  </section>
+
+  <div class="pair">
+    <section class="block" aria-labelledby="reference-head" data-reveal>
+      <div class="sec-rule"><h2 id="reference-head">Reference</h2></div>
+      <ul class="links">
+        {referencePages.map((link) => (
+          <li><a href={link.href}>{link.label}</a></li>
         ))}
-      </section>
-    ))
-  }
+        {enginePages.map((link, i) => (
+          <li class:list={{ split: i === 0 && referencePages.length > 0 }}><a href={link.href}>{link.label}</a></li>
+        ))}
+      </ul>
+    </section>
+    <section class="block" aria-labelledby="make-head" data-reveal>
+      <div class="sec-rule"><h2 id="make-head">Make</h2></div>
+      <ul class="links">
+        {make.map((link) => (
+          <li><a href={link.href}>{link.label}</a></li>
+        ))}
+      </ul>
+    </section>
+  </div>
 </div>
 
 <script>
-  document.querySelector("[data-home-search]")?.addEventListener("click", (event) => {
-    // Starlight closes its search on any click outside it that reaches the
-    // window, and this one would.
+  const button = document.querySelector<HTMLButtonElement>("[data-home-search]");
+  const keys = document.querySelector("[data-home-keys]");
+  if (keys && /Mac|iPhone|iPad/.test(navigator.platform)) keys.textContent = "⌘K";
+  button?.addEventListener("click", (event) => {
     event.stopPropagation();
-    document.querySelector<HTMLButtonElement>("site-search button[data-open-modal]")?.click();
+    const open = new CustomEvent("lumit:open-search", { cancelable: true });
+    const unhandled = document.dispatchEvent(open);
+    if (unhandled) {
+      document.querySelector<HTMLButtonElement>("site-search button[data-open-modal]")?.click();
+    }
   });
 </script>
 
 <style>
-  /* The page has no "On this page" rail, so the list takes the room. */
   :global(:root:has(.docs-home)) {
-    --sl-content-width: 62rem;
+    --sl-content-width: 100%;
+    --sl-content-pad-x: var(--lm-gutter, clamp(1.25rem, 2.6vw, 2.5rem));
+    --sl-content-margin-inline: 0;
   }
-  .docs-home,
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: 2.25rem;
+  :global(:root:has(.docs-home) main > .content-panel:not(:has(.docs-home))) {
+    display: none;
   }
+  :global(:root:has(.docs-home) main > .content-panel:has(.docs-home)) {
+    border-top: 0;
+    padding-top: clamp(2.5rem, 6vw, 4.5rem);
+  }
+
   .docs-home {
-    gap: 4rem;
-  }
-  .home-top,
-  .home-group {
+    --gap: clamp(3.5rem, 7vw, 5.5rem);
+    --ease: var(--lm-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
     display: flex;
     flex-direction: column;
-    gap: 1.125rem;
+    gap: var(--gap);
+    color: var(--lm-fg-2, #c2c8cb);
   }
-  .home-top {
+  .docs-home ul,
+  .docs-home ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .docs-home a {
+    text-decoration: none;
+  }
+  .docs-home a:focus-visible,
+  .search:focus-visible {
+    outline: 2px solid var(--lm-accent-2, #478a70);
+    outline-offset: 2px;
+  }
+
+  .sec-rule {
+    padding-inline-start: 0;
+  }
+  .find h1#_top {
+    margin: 0;
+    font-size: clamp(30px, 3.9vw, 46px);
+    font-weight: 400;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    color: var(--lm-fg, #eef1f2);
+  }
+  h2 {
+    margin: 0;
+    font-size: clamp(22px, 1.6vw, 24px);
+    font-weight: 400;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    color: var(--lm-fg, #eef1f2);
+    text-wrap: balance;
+  }
+  .block {
+    display: flex;
+    flex-direction: column;
     gap: 1.75rem;
+    min-width: 0;
   }
-  .lede {
-    font-size: 1.0625rem;
+
+  .head {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
   }
-  .home-search {
+  .find {
+    display: grid;
+    gap: 1.75rem;
+    min-width: 0;
+  }
+  .search {
     display: flex;
     align-items: center;
     gap: 0.75rem;
     width: 100%;
-    max-width: 38.75rem;
-    height: 3rem;
-    padding: 0 1rem;
-    border: 1px solid var(--sl-color-hairline-light);
-    border-radius: var(--lm-radius-ctl);
+    height: 52px;
+    padding: 0 0.875rem 0 1.125rem;
+    border: 1px solid var(--lm-line-2, #3c4145);
+    border-radius: var(--lm-radius-pill, 999px);
     background: rgb(255 255 255 / 0.03);
-    color: var(--sl-color-gray-3);
+    color: var(--lm-fg-3, #8b9296);
     font: inherit;
+    font-size: 16px;
+    text-align: start;
     cursor: pointer;
     transition:
-      border-color 0.15s,
-      color 0.15s,
-      transform 0.1s ease-out;
+      border-color 0.18s var(--ease),
+      background-color 0.18s var(--ease),
+      color 0.18s var(--ease),
+      transform 0.15s var(--ease);
   }
-  .home-search:hover {
-    border-color: var(--sl-color-gray-3);
-    color: var(--sl-color-white);
+  .search:hover {
+    border-color: var(--lm-fg-3, #8b9296);
+    background: rgb(255 255 255 / 0.05);
+    color: var(--lm-fg, #eef1f2);
   }
-  h2 {
-    font-size: 1.375rem;
-    font-weight: 400;
-    line-height: 1.15;
-    letter-spacing: -0.03em;
-    color: var(--sl-color-white);
-  }
-  a {
-    text-decoration: none;
-  }
-
-  .home-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr));
-    gap: 0.75rem;
-  }
-  .home-card,
-  .home-tile {
-    border: 1px solid var(--sl-color-hairline);
-    border-radius: var(--lm-radius-card);
-    background: var(--lm-surface-1);
-    transition:
-      border-color 0.15s,
-      transform 0.1s ease-out;
-  }
-  .home-card:hover,
-  .home-tile:hover {
-    border-color: var(--sl-color-hairline-light);
-  }
-  .home-search:active,
-  .home-card:active,
-  .home-tile:active {
+  .search:active {
     transform: scale(0.97);
   }
-  .home-card {
+  .search-words {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .search kbd {
+    padding: 0.3125rem 0.5rem;
+    border-radius: var(--lm-radius-pill, 999px);
+    background: rgb(255 255 255 / 0.05);
+    box-shadow: var(--lm-ring, 0 0 0 1px rgb(255 255 255 / 0.07));
+    color: var(--lm-fg-3, #8b9296);
+    font-family: var(--sl-font-mono, "Paper Mono", ui-monospace, monospace);
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: -0.5rem;
+  }
+  .jump .pill {
+    min-height: 2.75rem;
+    padding-inline: 1rem;
+    font-size: 15px;
+    transition:
+      border-color 0.18s var(--ease),
+      color 0.18s var(--ease),
+      transform 0.15s var(--ease);
+  }
+  .jump .pill:hover {
+    border-color: var(--lm-line-2, #3c4145);
+    color: var(--lm-fg, #eef1f2);
+  }
+  .jump .pill:active {
+    transform: scale(0.97);
+  }
+
+  .steps {
+    display: grid;
+    border-bottom: 1px solid var(--lm-line, #26292c);
+  }
+  .steps li {
+    display: flex;
+    border-top: 1px solid var(--lm-line, #26292c);
+  }
+  .step {
+    position: relative;
+    flex: 1;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    grid-template-areas: "no words arrow";
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 1rem 0;
+    color: var(--lm-fg, #eef1f2);
+  }
+  .step::before,
+  .subject-name::after,
+  .links a::before {
+    content: "";
+    position: absolute;
+    inset: 0 -0.75rem;
+    border-radius: var(--lm-radius-ctl, 6px);
+    background: rgb(255 255 255 / 0.04);
+    opacity: 0;
+    transition: opacity 0.18s var(--ease);
+    pointer-events: none;
+  }
+  .step:hover::before,
+  .subject-name:hover::after,
+  .links a:hover::before {
+    opacity: 1;
+  }
+  .step-no {
+    grid-area: no;
+    color: var(--lm-fg-3, #8b9296);
+    font-family: var(--sl-font-mono, "Paper Mono", ui-monospace, monospace);
+    font-size: 13px;
+    font-feature-settings: "zero";
+  }
+  .step-words {
+    grid-area: words;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding: 1.125rem 1.25rem 1.375rem;
-    font-size: 0.875rem;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+  .step-title {
+    font-size: 18px;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  .step-text {
+    font-size: 15px;
     line-height: 1.45;
-    color: var(--sl-color-gray-3);
+    color: var(--lm-fg-3, #8b9296);
+    text-wrap: pretty;
   }
-  .home-card strong {
-    font-size: 1.125rem;
-    font-weight: 400;
+  .arrow {
+    grid-area: arrow;
+    align-self: center;
+    color: var(--lm-fg-3, #8b9296);
+    transition:
+      color 0.18s var(--ease),
+      transform 0.2s var(--ease);
+  }
+  .step:hover .arrow,
+  .step:focus-visible .arrow {
+    color: var(--lm-fg, #eef1f2);
+  }
+
+  .subjects {
+    display: grid;
+    column-gap: 3rem;
+    border-bottom: 1px solid var(--lm-line, #26292c);
+  }
+  .subject {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    align-content: start;
+    column-gap: 1.5rem;
+    row-gap: 0.3rem;
+    padding: 1rem 0;
+    border-top: 1px solid var(--lm-line, #26292c);
+  }
+  .subject-name {
+    grid-column: 1;
+    font-size: 18px;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--lm-fg, #eef1f2);
+  }
+  .subject-name::after {
+    inset: -1px -0.75rem 0;
+    pointer-events: auto;
+  }
+  .subject-inside {
+    grid-column: 1;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--lm-fg-3, #8b9296);
+    text-wrap: pretty;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .subject-go {
+    position: relative;
+    z-index: 1;
+    grid-column: 2;
+    grid-row: 1;
+    white-space: nowrap;
+  }
+
+  .effects {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .effect {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    border: 1px solid var(--lm-line, #26292c);
+    border-radius: var(--lm-radius-pill, 999px);
+    background: var(--lm-ink-2, #131517);
+    color: var(--lm-fg-2, #c2c8cb);
+    font-size: 15px;
     line-height: 1.2;
-    letter-spacing: -0.02em;
-    color: var(--sl-color-white);
+    transition:
+      border-color 0.18s var(--ease),
+      color 0.18s var(--ease),
+      transform 0.15s var(--ease);
   }
-  .home-tag {
+  .effect:hover {
+    border-color: var(--lm-line-2, #3c4145);
+    color: var(--lm-fg, #eef1f2);
+  }
+  .effect:active {
+    transform: scale(0.97);
+  }
+  .effect-count {
+    color: var(--lm-fg-3, #8b9296);
+    font-family: var(--sl-font-mono, "Paper Mono", ui-monospace, monospace);
+    font-size: 12px;
+    font-feature-settings: "zero";
+  }
+  .all-effects {
+    align-self: flex-start;
+  }
+
+  .pair {
+    display: grid;
+    gap: var(--gap) 3rem;
+  }
+  .links {
+    column-gap: 3rem;
+  }
+  .links li {
+    break-inside: avoid;
+  }
+  .links .split {
+    margin-top: 0.75rem;
+  }
+  .links a {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.75rem;
-    font-family: var(--sl-font-mono);
-    font-size: 0.625rem;
-    line-height: 1;
-    letter-spacing: 0.1em;
-    color: var(--sl-color-gray-3);
+    min-height: 2.25rem;
+    font-size: 15px;
+    line-height: 1.3;
+    color: var(--lm-fg-2, #c2c8cb);
+    transition: color 0.18s var(--ease);
   }
-  /* A keyframe, in the card's colour. */
-  .home-key {
-    width: 7px;
-    height: 7px;
-    background: var(--c);
-    transform: rotate(45deg);
+  .links a::before {
+    inset: 0 -0.625rem;
+  }
+  .links a:hover {
+    color: var(--lm-fg, #eef1f2);
   }
 
-  .home-tiles {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
-    gap: 0.5rem;
-  }
-  .home-tile {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.625rem 0.875rem;
-    font-size: 0.9375rem;
-    line-height: 1.3;
-    color: var(--sl-color-white);
-  }
-  .home-tile small {
-    font-family: var(--sl-font-mono);
-    font-size: 0.6875rem;
-    color: var(--sl-color-gray-4);
-  }
-
-  .home-cols {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
-    gap: 2rem 1.5rem;
-  }
-  .home-col {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-    padding-top: 0.875rem;
-    border-top: 1px solid var(--sl-color-hairline);
-  }
-  .home-col .kicker {
-    margin-bottom: 0.375rem;
-    color: var(--sl-color-gray-4);
-  }
-  .home-col a {
-    font-size: 0.9375rem;
-    line-height: 1.3;
-    color: var(--sl-color-gray-2);
-    transition: color 0.15s;
-  }
-  .home-col a:hover {
-    color: var(--sl-color-white);
-  }
-  /* A finger needs a taller row than a mouse does. */
-  @media (pointer: coarse) {
-    .home-col {
-      gap: 0;
+  @media (min-width: 50rem) {
+    .jump {
+      display: none;
     }
-    .home-col a {
-      display: flex;
+    .subjects {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .links {
+      columns: 2;
+    }
+  }
+  @media (min-width: 60rem) {
+    .find {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 34rem);
       align-items: center;
-      align-self: stretch;
+      column-gap: 3rem;
+    }
+    .steps {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      column-gap: 3rem;
+      border-bottom: 0;
+    }
+    .step {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "no arrow"
+        "words words";
+      align-content: start;
+      row-gap: 0.875rem;
+      padding: 1.125rem 0 1.25rem;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .step:hover .arrow {
+      transform: translateX(3px);
+    }
+  }
+  @media (pointer: coarse) {
+    .links a,
+    .effect {
       min-height: 2.75rem;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .search:active,
+    .effect:active,
+    .jump .pill:active {
+      transform: none;
     }
   }
 </style>

@@ -1,6 +1,8 @@
 use super::{DocumentStore, HistoryEntry};
+use crate::model::Document;
 use crate::ops::{Op, OpError};
 use std::borrow::Cow;
+use std::sync::Arc;
 
 impl DocumentStore {
     /// The retained undo ops, oldest first (at most [`super::MAX_UNDO_DEPTH`] after
@@ -97,6 +99,26 @@ impl DocumentStore {
         let journal = self.journal.lock();
         let first = journal.group.as_ref()?.first().map(|e| e.name.clone());
         journal.group_name.clone().or(first)
+    }
+
+    pub fn commit_into_last(&self, op: Op) -> Result<Arc<Document>, OpError> {
+        let joined = {
+            let mut journal = self.journal.lock();
+            let latest = journal.undo.last().is_some_and(|e| e.at == self.revision());
+            let open = journal.group.is_some() || !latest;
+            let last = if open { None } else { journal.undo.pop() };
+            let joined = last.is_some();
+            if let Some(last) = last {
+                journal.depth += 1;
+                journal.group = Some(vec![last]);
+            }
+            joined
+        };
+        let committed = self.commit(op);
+        if joined {
+            self.end_undo_group();
+        }
+        committed
     }
 
     pub fn can_undo(&self) -> bool {

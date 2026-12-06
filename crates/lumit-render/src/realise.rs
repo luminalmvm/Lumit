@@ -716,7 +716,7 @@ impl Realiser<'_> {
 
     fn magnified(&self, k: f32) -> Realiser<'_> {
         Realiser {
-            ctx: self.ctx.clone_handle(),
+            ctx: self.handle_after_flush(),
             render_scale: self.render_scale * k,
             ..*self
         }
@@ -725,7 +725,7 @@ impl Realiser<'_> {
     fn within_limit(&self, width: u32, height: u32) -> Option<Realiser<'_>> {
         let most = crate::build::raster_scale::most(width, height) as f32;
         (self.render_scale > most).then(|| Realiser {
-            ctx: self.ctx.clone_handle(),
+            ctx: self.handle_after_flush(),
             render_scale: most,
             ..*self
         })
@@ -768,7 +768,7 @@ impl Realiser<'_> {
                 return held;
             }
         }
-        let substitutions = self.fx.flare_substitutions();
+        let marks = self.nested_marks();
         let made = self.realise(camera, width, height, background, layers);
         // Handed to the card now rather than with the rest of the frame: a
         // frame of heavy Precomps recorded as one batch is one job seconds long,
@@ -777,7 +777,7 @@ impl Realiser<'_> {
         // the card is kept close behind so what it finishes with is freed.
         self.ctx.flush_paced();
         // A frame asked to stop may have drawn this short.
-        if !crate::cancel::requested() && self.fx.flare_substitutions() == substitutions {
+        if !crate::cancel::requested() && self.nested_marks() == marks {
             self.fx_cache.borrow_mut().put_nested(key, made.clone());
         }
         made
@@ -1360,13 +1360,13 @@ impl Realiser<'_> {
             if !haze && !glass && !matches!(l.source, DrawSource::Adjust) {
                 continue;
             }
-            let below_key = (!haze && !glass)
+            let mut below_key = (!haze && !glass)
                 .then(|| {
                     let at = (width, height);
                     self.segment_key(acc_key, camera, at, background, &layers[start..i])
                 })
                 .flatten();
-            let below = self.kept_segment(below_key, || {
+            let below = self.kept_segment(&mut below_key, || {
                 self.realise_segment(
                     camera,
                     width,

@@ -51,10 +51,14 @@ pub(crate) fn a_bundle_in(root: &Path) -> Option<PathBuf> {
 }
 
 fn architecture() -> &'static str {
-    if cfg!(target_os = "windows") {
-        "x86_64-win"
-    } else if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
         "MacOS"
+    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+        "arm64-win"
+    } else if cfg!(target_os = "windows") {
+        "x86_64-win"
+    } else if cfg!(target_arch = "aarch64") {
+        "aarch64-linux"
     } else {
         "x86_64-linux"
     }

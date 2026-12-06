@@ -536,6 +536,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   @override
   void initState() {
     super.initState();
+    _ui = Provider.of<LumitUiState>(context, listen: false);
     rowValueDrag.addListener(_rowDragChanged);
     hiddenCurves.addListener(_rowDragChanged);
     _probeRates();
@@ -591,8 +592,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   /// The speed at which each Retime channel's footage shows every one of its
-  /// frames once, by layer id, where the footage runs faster than the comp. A
-  /// null entry is a layer already asked about.
+  /// frames once, by footage item, where the footage runs faster than the comp.
+  /// A null entry is footage already asked about.
   final Map<String, double?> _everyFrame = {};
   (int?, double)? _ratesFor;
 
@@ -607,11 +608,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     }
     for (final channel in _channels) {
       if (!channel.retime) continue;
-      final id = channel.entry.layer.internallayerId.toString();
-      if (_everyFrame.containsKey(id)) continue;
-      _everyFrame[id] = null;
       final source = channel.entry.info.source;
       if (source is! ItemReference_Footage) continue;
+      final id = source.field0.internalid.toString();
+      if (_everyFrame.containsKey(id)) continue;
+      _everyFrame[id] = null;
       source.field0.mediaInfo().then((info) {
         if (!mounted || info == null || info.fpsNum <= 0 || info.fpsDen <= 0) {
           return;
@@ -624,15 +625,19 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   /// Where [channel]'s every-frame guide stands, in per cent, or null when it
   /// draws none: not an envelope, or footage no faster than the comp.
-  double? _guideOf(GraphChannel channel) => isEnvelope(channel)
-      ? _everyFrame[channel.entry.layer.internallayerId.toString()]
-      : null;
+  double? _guideOf(GraphChannel channel) =>
+      switch ((isEnvelope(channel), channel.entry.info.source)) {
+        (true, ItemReference_Footage(:final field0)) =>
+          _everyFrame[field0.internalid.toString()],
+        _ => null,
+      };
 
   // Every drag in the graph begins and ends with a `setState` here, so
   // this hears them all. The properties on show are in this person's hand
   // while one is under way, which the others in a shared project are told.
   // One that someone else is changing is not dragged.
   bool _publishedLive = false;
+  late final LumitUiState _ui;
 
   @override
   void setState(VoidCallback fn) {
@@ -669,8 +674,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     _preview.cancel();
     _escape.dispose();
     if (_publishedLive) {
-      final live = Provider.of<LumitUiState>(context, listen: false)
-          .liveTransforms;
+      final live = _ui.liveTransforms;
       WidgetsBinding.instance
           .addPostFrameCallback((_) => live.value = const {});
     }
@@ -942,7 +946,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       );
     }
     if (widget.lens == GraphLens.acceleration) {
-      return fitAccelerationRange(_channelKeys);
+      return fitAccelerationRange(_channelKeys, window ?? _visibleSeconds);
     }
     if (!_anyEnvelope) return fitSpeedRange(keys);
     // An envelope brings its own floor and ceiling (100% down to −25%), which
@@ -1435,8 +1439,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _centreDrag = null;
       _frozen = null;
     });
-    if (!commit || drag == null || drag.rawDx == 0) return;
     _preview.cancel();
+    if (!commit || drag == null || drag.rawDx == 0) return;
     final keys = drag.channel.keys;
     _handleLenPx
       ..remove(_handleLenKey(drag.channel, keys[drag.index], true))
@@ -1453,10 +1457,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _keyDrag = null;
       _frozen = null;
     });
-    if (!commit || drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return;
     // The commit is the last word on this gesture: a preview tick still held
     // would put the provisional picture back on top of it.
     _preview.cancel();
+    if (!commit || drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return;
     final (edits, newSelection) = _keyDragEdits(drag, range, height);
     if (edits.isEmpty) return;
     commitChannelEdits(edits);
@@ -1776,10 +1780,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _boxDrag = null;
       _frozen = null;
     });
-    if (!commit || box == null || box.travel == 0) return;
     // The commit is the last word on this gesture: a preview tick still held
     // would put the provisional picture back on top of it.
     _preview.cancel();
+    if (!commit || box == null || box.travel == 0) return;
     final (edits, newSelection) = _editsFor(_boxMove(box, range, height));
     if (edits.isEmpty) return;
     commitChannelEdits(edits);

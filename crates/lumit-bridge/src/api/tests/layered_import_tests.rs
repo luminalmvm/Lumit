@@ -344,6 +344,47 @@ fn a_photoshop_document_imports_as_a_comp_of_its_layers_in_one_undo_step() {
     assert_eq!(row(4, 0, "preserve_luminosity"), [1.0]);
 }
 
+#[cfg(feature = "media")]
+#[test]
+fn a_layer_clipped_to_a_group_takes_the_group_as_its_matte() {
+    use lumit_core::model::LayerKind;
+    use lumit_media::psd::fixture::{document, Layer};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("card.psd");
+    let mut text = Layer::solid("Text", [0, 0, 8, 8], [255, 255, 255, 255]);
+    text.clipped = true;
+    let layers = [
+        Layer::solid("Background", [0, 0, 16, 16], [255, 0, 0, 255]),
+        Layer::group("</Layer group>", false),
+        Layer::solid("Shape", [4, 4, 12, 12], [0, 0, 255, 255]),
+        Layer::group("Card", true),
+        text,
+    ];
+    std::fs::write(&path, document(16, 16, 8, &layers)).expect("the fixture writes");
+
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    project
+        .import_layers(path.to_string_lossy().into_owned())
+        .expect("the document imports");
+    let state = project.state().expect("state");
+    let doc = state.read().expect("read").store.snapshot();
+    let comp = doc
+        .items
+        .iter()
+        .find_map(|i| match i {
+            ProjectItem::Composition(c) if c.name == "card" => Some(c),
+            _ => None,
+        })
+        .expect("a comp named for the file");
+    let [text, card, _] = comp.layers.as_slice() else {
+        panic!("three layers");
+    };
+    assert!(matches!(card.kind, LayerKind::Precomp { .. }));
+    assert!(comp.groups.is_empty());
+    assert_eq!(text.matte.map(|m| m.layer), Some(card.id));
+}
+
 // An Illustrator document comes in the same way: a comp the artboard's size
 // with a layer for each top-level layer, top first, and a hidden layer hidden.
 // One with a single layer is footage, and is still read by its own reader.

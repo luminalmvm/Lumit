@@ -423,6 +423,18 @@ Future<void> showColourPicker({
   bool linear = false,
 }) async {
   shelf ??= SwatchShelf.open();
+  PickedColour? unsettled;
+  final settle = onCommit;
+  if (onPreview case final preview?) {
+    onPreview = (p) {
+      unsettled = p;
+      preview(p);
+    };
+    onCommit = (p) {
+      unsettled = null;
+      settle(p);
+    };
+  }
   // A scene-linear colour is chosen as the Viewer shows it: the picker works
   // on the screen's values, and only what it hands back is carried to linear.
   // So a hex typed, or a colour taken with the eyedropper, is the colour seen.
@@ -472,6 +484,7 @@ Future<void> showColourPicker({
       ),
     ),
   );
+  if (unsettled case final p?) settle(p);
 }
 
 /// A colour chip that opens the picker above.

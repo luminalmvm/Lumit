@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
+import { topics } from "./src/nav.mjs";
 
 // The effect categories come from the engine's own catalogue, so the sidebar can
 // say "Blur & sharpen" where the folder on disk says "blur-sharpen". Read once,
@@ -30,7 +31,7 @@ export default defineConfig({
     starlight({
       title: "Lumit docs",
       description: "Documentation for Lumit, the native motion-graphics and compositing editor.",
-      // The wordmark the main site's bar carries. theme.css sets "Docs" beside it.
+      // The wordmark the main site's bar carries, drawn by src/components/Header.astro.
       logo: { src: "./src/assets/lumit-wordmark.svg", alt: "Lumit docs", replacesTitle: true },
       favicon: "/lumit-mark.svg",
       // The marketing site's two faces, shipped the same way it ships them
@@ -47,14 +48,34 @@ export default defineConfig({
       // as the site is, or a phone in light mode gets light code colours.
       expressiveCode: {
         themes: ["starlight-dark"],
-        styleOverrides: { borderRadius: "4px", borderColor: "var(--sl-color-hairline)" },
+        styleOverrides: {
+          borderRadius: "14px",
+          borderColor: "var(--lm-line)",
+          codeBackground: "var(--lm-ink-2)",
+          frames: {
+            editorBackground: "var(--lm-ink-2)",
+            editorTabBarBackground: "var(--lm-ink-3)",
+            editorActiveTabBackground: "var(--lm-ink-2)",
+            editorTabBarBorderBottomColor: "var(--lm-line)",
+            terminalBackground: "var(--lm-ink-2)",
+            terminalTitlebarBackground: "var(--lm-ink-3)",
+            terminalTitlebarBorderBottomColor: "var(--lm-line)",
+            frameBoxShadowCssValue: "none",
+          },
+        },
       },
-      // The before-and-after wipe on every effect page. Each figure carries a
-      // range input across the picture; this clips the picture and moves the
-      // handle to its value. A tap jumps there too, which iOS doesn't do.
-      // Small enough to inline, and the figures degrade to an honest
-      // half-and-half split if it never runs.
       head: [
+        // Pieces marked `data-reveal` arrive as they are scrolled to, so they
+        // start hidden, but only where motion is allowed and script runs.
+        {
+          tag: "script",
+          content: `if(!matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("anim")`,
+        },
+        // The before-and-after wipe on every effect page. Each figure carries a
+        // range input across the picture; this clips the picture and moves the
+        // handle to its value. A tap jumps there too, which iOS doesn't do.
+        // Small enough to inline, and the figures degrade to an honest
+        // half-and-half split if it never runs.
         {
           tag: "script",
           content: `addEventListener("DOMContentLoaded",function(){
@@ -76,18 +97,21 @@ set()})})`,
         LastUpdated: "./src/components/LastUpdated.astro",
         // Emptied: one ramp, dark, so there is nothing for a theme picker to pick.
         ThemeSelect: "./src/components/ThemeSelect.astro",
-        // The bar's links, as words rather than icons.
+        // The bar's places, at the foot of the menu on a phone.
         SocialIcons: "./src/components/SocialIcons.astro",
-        // All three topics' lists, so a tab can swap them without leaving the
-        // page. Takes the place of the topics plugin's own override.
+        // Every section's list, so the menu on a phone can swap them without
+        // leaving the page. Takes the place of the topics plugin's own override.
         Sidebar: "./src/components/Sidebar.astro",
+        Header: "./src/components/Header.astro",
+        Footer: "./src/components/Footer.astro",
+        Search: "./src/components/Search.astro",
       },
       editLink: {
         baseUrl: "https://github.com/luminalmvm/Lumit/edit/main/web-docs/",
       },
-      // The sidebar is split into three tabs across the top of the page, each
-      // with its own list underneath. There is no `sidebar` option here on
-      // purpose - the plugin below owns it, and Starlight refuses both at once.
+      // The manual is six sections, each with its own list (src/nav.mjs). There
+      // is no `sidebar` option here on purpose - the plugin below owns it, and
+      // Starlight refuses both at once.
       plugins: [
         // Has to come before the topics plugin, so its middleware runs first
         // and still sees the whole sidebar (src/fullSidebar.ts).
@@ -99,158 +123,7 @@ set()})})`,
             },
           },
         },
-        starlightSidebarTopics(
-          [
-            // Read in order, once: install it, learn the shape of a
-            // composition, then the task-shaped walkthroughs underneath.
-            {
-              id: "tutorials",
-              label: "Tutorials",
-              link: "/start/install/",
-              icon: "open-book",
-              items: [
-                { label: "Start here", autogenerate: { directory: "start" } },
-                { label: "Going further", autogenerate: { directory: "tutorials" } },
-              ],
-            },
-            // The working manual. Five groups roughly in the order a shot is
-            // made, then one page per panel of the application.
-            {
-              label: "Guides",
-              link: "/use/projects/",
-              icon: "pencil",
-              items: [
-                {
-                  label: "Using Lumit",
-                  items: [
-                    {
-                      label: "Projects and media",
-                      items: [
-                        "use/projects",
-                        "use/backup",
-                        "use/importing",
-                        "use/proxies",
-                        "use/image-sequences",
-                        "use/colour-management",
-                        "use/compositions",
-                        "use/export",
-                        "use/lottie-and-svg",
-                        "use/remote-export",
-                        "use/review-links",
-                        "use/portfolio",
-                        "use/resolve-link",
-                      ],
-                    },
-                    {
-                      label: "Layers",
-                      items: [
-                        "use/layers",
-                        "use/layer-groups",
-                        "use/transform",
-                        "use/blend-modes",
-                        "use/masks",
-                        "use/mattes",
-                        "use/layer-styles",
-                        "use/sequence-layers",
-                        "use/cutting",
-                        "use/editing-by-transcript",
-                        "use/multicam",
-                        "use/text",
-                        "use/captions",
-                        "use/shapes",
-                        "use/paint",
-                        "use/puppet",
-                        "use/roto-brush",
-                        "use/camera",
-                        "use/tracking",
-                        "use/stabilising",
-                      ],
-                    },
-                    {
-                      label: "Animation",
-                      items: [
-                        "use/keyframes",
-                        "use/graph-editor",
-                        "use/retime",
-                        "use/expressions",
-                        "use/markers",
-                        "use/audio",
-                        "use/mixing",
-                      ],
-                    },
-                    {
-                      label: "Effects",
-                      items: [
-                        "use/effects",
-                        "use/grading",
-                        "use/nodes",
-                        "use/node-graphs",
-                        "use/shaders",
-                        "use/fx-console",
-                        "use/presets",
-                        "use/graphics-templates",
-                        "use/plugins",
-                        "use/audio-plugins",
-                        "use/extensions",
-                        "use/addons",
-                      ],
-                    },
-                    {
-                      label: "The application",
-                      items: [
-                        "use/preview",
-                        "use/settings",
-                        "use/control-surfaces",
-                        "use/workspaces",
-                        "use/profiles",
-                        "use/library",
-                        "use/scripts",
-                        "use/command-line",
-                      ],
-                    },
-                  ],
-                },
-                { label: "The panels", autogenerate: { directory: "panels" } },
-              ],
-            },
-            // Look-up material: the effect catalogue, generated one page per
-            // effect by scripts/gen-effect-pages.mjs, and the background reading.
-            {
-              label: "Reference",
-              link: "/effects/",
-              icon: "information",
-              items: [
-                {
-                  label: "Effects",
-                  items: [{ slug: "effects" }, ...effectCategories],
-                },
-                { label: "How Lumit works", autogenerate: { directory: "engine" } },
-                { label: "Reference", autogenerate: { directory: "reference" } },
-              ],
-            },
-            // Making things for Lumit: extensions, themes, icons, effects, scripts and packages.
-            {
-              id: "make",
-              label: "Make",
-              link: "/make/",
-              icon: "puzzle",
-              items: [
-                "make",
-                "make/extensions",
-                "make/themes",
-                "make/icons",
-                "make/lfx-effects",
-                "make/ofx-plugins",
-                "make/scripts",
-                "make/mcp",
-                "make/share",
-              ],
-            },
-          ],
-          // The site root is a landing page; it sits under the Tutorials topic
-          // so it carries the same sidebar and topic tabs as every other page.
-          { topics: { tutorials: ["/"] } },
-        ),
+        starlightSidebarTopics(topics(effectCategories), { topics: { start: ["/"] } }),
       ],
     }),
   ],

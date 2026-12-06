@@ -122,6 +122,7 @@ mod proxy;
 mod realtime;
 mod remote;
 mod render;
+mod saving;
 mod scratch;
 mod script;
 mod shape_item;

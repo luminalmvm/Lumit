@@ -345,6 +345,25 @@ pub(crate) fn not_saved(e: BridgeError) -> ScriptError {
     }
 }
 
+pub(crate) fn name_taken(
+    doc: &Document,
+    comp: Uuid,
+    name: &str,
+    group: &str,
+) -> Result<(), ScriptError> {
+    let ours = doc
+        .comp(comp)
+        .and_then(|c| c.template())
+        .and_then(|t| t.library);
+    match crate::api::template::library::template_at(name.trim().to_owned(), group.to_owned()) {
+        Some(there) if Some(there) != ours => Err(ScriptError::BadArgs(format!(
+            "The library already has a graphics template called {}.",
+            name.trim()
+        ))),
+        _ => Ok(()),
+    }
+}
+
 pub(crate) fn not_brought(path: &Path) -> ScriptError {
     ScriptError::Failed(format!(
         "{} could not be opened as a graphics template.",
@@ -649,6 +668,7 @@ impl Host for AppHost<'_> {
         group: &str,
         pack_fonts: bool,
     ) -> Result<PathBuf, ScriptError> {
+        name_taken(&self.store().snapshot(), comp, name, group)?;
         CompositionReference::new(self.project.id, comp)
             .save_template(name.into(), group.into(), pack_fonts)
             .map(PathBuf::from)

@@ -181,9 +181,10 @@ pub(crate) fn vector_source(
 /// the artboard's pixels.
 #[cfg(feature = "media")]
 pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<ShapeEntry> {
+    use lumit_core::anim::Property;
     use lumit_core::mask::{BezierPath, Vertex};
     use lumit_core::pixels::srgb_decode;
-    use lumit_core::shape::{colour, ShapeItem};
+    use lumit_core::shape::{colour, gradient, GradientStop, ShapeItem};
     let linear = |c: [u8; 4]| {
         lumit_core::model::LinearColour([
             srgb_decode(c[0]),
@@ -224,6 +225,32 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
             };
             let mut item = ShapeItem::filled(format!("Path {}", i + 1), shape, linear([0; 4]));
             item.fill = path.fill.map(|c| colour::still(linear(c)));
+            if let (Some(_), Some(ramp)) = (path.fill, &path.gradient) {
+                let ends = (ramp.stops.first(), ramp.stops.last());
+                if let (Some(first), Some(last)) = ends {
+                    item.gradient = if ramp.radial {
+                        gradient::RADIAL
+                    } else {
+                        gradient::LINEAR
+                    };
+                    item.fill = Some(colour::still(linear(first.1)));
+                    item.gradient_colour = Some(colour::still(linear(last.1)));
+                    item.gradient_start_x = Property::fixed(ramp.start[0]);
+                    item.gradient_start_y = Property::fixed(ramp.start[1]);
+                    item.gradient_end_x = Property::fixed(ramp.end[0]);
+                    item.gradient_end_y = Property::fixed(ramp.end[1]);
+                    item.gradient_highlight = Property::fixed(ramp.highlight * 100.0);
+                    let between = &ramp.stops[1..ramp.stops.len().saturating_sub(1).max(1)];
+                    item.gradient_stops = between
+                        .iter()
+                        .map(|&(at, c)| GradientStop {
+                            position: Property::fixed(at * 100.0),
+                            colour: colour::still(linear(c)),
+                            opacity: Property::fixed(100.0),
+                        })
+                        .collect();
+                }
+            }
             if let Some(c) = path.stroke {
                 item.stroke = Some(colour::still(linear(c)));
                 item.stroke_width = lumit_core::anim::Property::fixed(path.stroke_width);

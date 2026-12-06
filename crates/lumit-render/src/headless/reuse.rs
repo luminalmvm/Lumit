@@ -11,6 +11,7 @@ impl HeadlessRenderer {
     }
 
     pub fn file_repeated_effect_outputs(&mut self, on: bool) {
+        let on = on && cfg!(not(target_arch = "wasm32"));
         if let Some(parts) = self.parts.as_ref() {
             parts.fx_cache.borrow_mut().file_repeats(on);
         }

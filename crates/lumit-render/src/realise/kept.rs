@@ -29,6 +29,14 @@ fn named_inputs(list: &[LayerInputDraw]) -> Option<Vec<LayerInput>> {
 }
 
 impl Realiser<'_> {
+    pub(super) fn nested_marks(&self) -> (u64, u64, u64) {
+        (
+            self.fx.flare_substitutions(),
+            self.ctx.frames_yielded(),
+            self.ctx.frames_over_budget(),
+        )
+    }
+
     pub(super) fn keeps_composites(&self) -> bool {
         !cfg!(target_arch = "wasm32")
             && self.colour_inputs.is_none()
@@ -207,10 +215,10 @@ impl Realiser<'_> {
 
     pub(super) fn kept_segment(
         &self,
-        key: Option<u128>,
+        slot: &mut Option<u128>,
         make: impl FnOnce() -> wgpu::Texture,
     ) -> wgpu::Texture {
-        let Some(key) = key else {
+        let Some(key) = *slot else {
             return make();
         };
         let measured = self
@@ -222,10 +230,11 @@ impl Realiser<'_> {
         {
             return held;
         }
-        let substitutions = self.fx.flare_substitutions();
+        let marks = self.nested_marks();
         let made = make();
-        if !crate::cancel::requested()
-            && self.fx.flare_substitutions() == substitutions
+        if self.nested_marks() != marks {
+            *slot = None;
+        } else if !crate::cancel::requested()
             && self.fx_cache.borrow_mut().keep_picture(key, made.clone())
         {
             self.ctx

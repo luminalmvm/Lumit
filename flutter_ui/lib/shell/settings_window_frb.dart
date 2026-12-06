@@ -24,6 +24,7 @@
 
 import 'dart:async';
 import 'dart:io' hide Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kDebugMode, kIsWeb;
@@ -369,6 +370,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     BridgeProjectCacheLocation? own,
   })? _perf;
   Timer? _perfTimer;
+  int? _diskCeiling;
 
   /// What the machine can play through, asked for when the Audio page comes
   /// forward and again after a change. Asking the sound system is a slow
@@ -386,21 +388,29 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// committed on Enter or on clicking away rather than on every keystroke.
   final TextEditingController _filenameTemplate = TextEditingController();
 
-  void _pollPerf() => _perf = (
-        ram: cacheStats(),
-        vram: vramCacheStats(),
-        disk: diskCacheStats(),
-        tier: playbackTier(),
-        // Only read when it is going to be drawn: the report is a debug-build
-        // instrument, and a release build should not be making the call at all.
-        memory: kDebugMode ? memoryReport() : null,
-        // Unlike the memory report above, this is not a debug instrument: a
-        // ladder nobody can see stepping is a bug in itself (docs/13 §4,
-        // "silent degradation is a bug"). It ships.
-        governor: governorReport(),
-        // Unmounted is [settingsRowNames], which wants the names and no more.
-        own: mounted ? _project(context)?.cacheLocation() : null,
-      );
+  void _pollPerf() {
+    _perf = (
+      ram: cacheStats(),
+      vram: vramCacheStats(),
+      disk: diskCacheStats(),
+      tier: playbackTier(),
+      // Only read when it is going to be drawn: the report is a debug-build
+      // instrument, and a release build should not be making the call at all.
+      memory: kDebugMode ? memoryReport() : null,
+      // Unlike the memory report above, this is not a debug instrument: a
+      // ladder nobody can see stepping is a bug in itself (docs/13 §4,
+      // "silent degradation is a bug"). It ships.
+      governor: governorReport(),
+      // Unmounted is [settingsRowNames], which wants the names and no more.
+      own: mounted ? _project(context)?.cacheLocation() : null,
+    );
+    if (!mounted) return;
+    diskCacheCeiling().then((ceiling) {
+      if (mounted && ceiling != _diskCeiling) {
+        setState(() => _diskCeiling = ceiling);
+      }
+    });
+  }
 
   /// Front [page]. Preview and cache polls on entry and keeps a slow tick while
   /// it is up, so its readouts stay live without a bridge call in `build()`.
@@ -4286,7 +4296,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           t,
           key: 'settings-disk-budget',
           bytes: disk.budgetBytes.toInt(),
-          ceilingMib: _diskCeilingMib,
+          ceilingMib: math.max(
+              ((_diskCeiling ?? 500 << 30) >> 20).toDouble(),
+              _minBudgetMib),
           onSet: (bytes) => _perfEdit(() {
             setDiskCacheBudget(bytes: bytes);
             ui.workspace.setDiskBudgetBytes(bytes.toInt());
@@ -4453,8 +4465,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       }
     });
   }
-
-  static const double _diskCeilingMib = 500 * 1024;
 
   /// A cache budget: type a number of megabytes, or drag it, up to what the
   /// machine actually has.

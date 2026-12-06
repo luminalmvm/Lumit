@@ -651,7 +651,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, exact: bool) -> bool 
     // then speaks to an engine that is being closed, and recording the comp as
     // loaded would leave the transport thinking it can hear something it
     // cannot. Drop the work; the next prepare opens the new device.
-    if st.device_gen != generation {
+    if st.device_gen != generation || (exact && st.loaded_comp != Some(comp)) {
         return false;
     }
     st.loaded_rough = rough;

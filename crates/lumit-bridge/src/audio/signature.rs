@@ -143,8 +143,16 @@ fn hash_animation(
             for k in keys {
                 k.time.to_f64().to_bits().hash(h);
                 k.value.to_bits().hash(h);
+                format!("{:?}{:?}", k.interp_in, k.interp_out).hash(h);
             }
         }
-        lumit_core::anim::Animation::Expression(expr) => expr.hash(h),
+        lumit_core::anim::Animation::Expression(expr) => {
+            expr.hash(h);
+            UNSEEN
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                .hash(h);
+        }
     }
 }
+
+static UNSEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

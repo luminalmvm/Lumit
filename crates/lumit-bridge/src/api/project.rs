@@ -1116,7 +1116,7 @@ impl ProjectReference {
         on_progress: Option<&PackProgressStream>,
     ) -> Result<BridgePackResult, BridgeError> {
         let project = self.state()?;
-
+        let _saving = crate::saving::hold(self.id);
         // **The destination, the revision and an `Arc` clone of the document
         // under the guard, then let it go.** Serialising a whole project and
         // fsyncing it is seconds of work on a large one, and a guard held

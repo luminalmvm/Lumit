@@ -114,6 +114,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 }
             }
             p.indices = (0..p.positions.len() as u32).collect();
+            weld(&mut p);
             p.material = mesh
                 .materials
                 .get(part.index as usize)
@@ -653,6 +654,58 @@ fn influences(skin: &ufbx::SkinDeformer, v: usize) -> ([u16; 4], [f32; 4]) {
         weights[k] = w.weight as f32;
     }
     (joints, weights)
+}
+
+fn weld(p: &mut Primitive) {
+    fn bits<const N: usize>(key: &mut Vec<u32>, value: Option<&[f32; N]>) {
+        key.extend(value.into_iter().flatten().map(|v| v.to_bits()));
+    }
+    let mut first = std::collections::HashMap::new();
+    let mut keep = Vec::new();
+    let mut indices = Vec::with_capacity(p.indices.len());
+    for v in 0..p.positions.len() {
+        let mut key = Vec::new();
+        bits(&mut key, p.positions.get(v));
+        bits(&mut key, p.normals.get(v));
+        bits(&mut key, p.uv0.get(v));
+        bits(&mut key, p.uv1.get(v));
+        bits(&mut key, p.colours.get(v));
+        bits(&mut key, p.weights.get(v));
+        key.extend(p.joints.get(v).into_iter().flatten().map(|&j| u32::from(j)));
+        for target in &p.morph_targets {
+            bits(&mut key, target.positions.get(v));
+            bits(&mut key, target.normals.get(v));
+        }
+        let Ok(next) = u32::try_from(keep.len()) else {
+            return;
+        };
+        let at = *first.entry(key).or_insert_with(|| {
+            keep.push(v);
+            next
+        });
+        indices.push(at);
+    }
+    p.indices = indices;
+    pick(&mut p.positions, &keep);
+    pick(&mut p.normals, &keep);
+    pick(&mut p.uv0, &keep);
+    pick(&mut p.uv1, &keep);
+    pick(&mut p.colours, &keep);
+    pick(&mut p.joints, &keep);
+    pick(&mut p.weights, &keep);
+    for target in &mut p.morph_targets {
+        pick(&mut target.positions, &keep);
+        pick(&mut target.normals, &keep);
+    }
+}
+
+fn pick<T: Copy>(values: &mut Vec<T>, keep: &[usize]) {
+    if !values.is_empty() {
+        *values = keep
+            .iter()
+            .filter_map(|&v| values.get(v).copied())
+            .collect();
+    }
 }
 
 fn v3(v: ufbx::Vec3) -> [f32; 3] {
