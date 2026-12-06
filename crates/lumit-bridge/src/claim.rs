@@ -115,6 +115,9 @@ pub(crate) fn bring_forward(holder: u32) -> bool {
 
     type Id = *mut c_void;
     type Find = unsafe extern "C" fn(Id, Id, i32) -> Id;
+    type Text = unsafe extern "C" fn(Id, Id, *const c_char) -> Id;
+    type Shared = unsafe extern "C" fn(Id, Id) -> Id;
+    type Post = unsafe extern "C" fn(Id, Id, Id, Id, Id, i8);
     type Activate = unsafe extern "C" fn(Id, Id, usize) -> i8;
 
     // AppKit is named so that the class is there to be found in a program
@@ -130,26 +133,53 @@ pub(crate) fn bring_forward(holder: u32) -> bool {
     }
     const ALL_WINDOWS: usize = 1;
 
+    let Ok(pid) = std::ffi::CString::new(holder.to_string()) else {
+        return false;
+    };
     let Ok(holder) = i32::try_from(holder) else {
         return false;
     };
-    // SAFETY: the names are NUL-terminated literals. `objc_msgSend` is called
+    // SAFETY: the names are NUL-terminated strings. `objc_msgSend` is called
     // through the signature of the method each selector names, which is how
-    // the runtime means it to be called: a class method taking a `pid_t` and
-    // returning an object, then an instance method taking an `NSUInteger` and
-    // returning a `BOOL`. A message to nil does nothing and answers nil, and
-    // `app` is checked all the same. The object found is autoreleased, and
-    // the pool it goes into is opened and drained here, on this thread.
+    // the runtime means it to be called: `pid_t`, `const char *`, `NSUInteger`
+    // and `BOOL` as Rust's matching types, objects as pointers. A message to
+    // nil does nothing and answers nil, and `app` is checked all the same.
+    // The objects made are autoreleased, and the pool they go into is opened
+    // and drained here, on this thread.
     unsafe {
         let pool = objc_autoreleasePoolPush();
         let send = objc_msgSend as unsafe extern "C" fn();
         let find = std::mem::transmute::<unsafe extern "C" fn(), Find>(send);
+        let text = std::mem::transmute::<unsafe extern "C" fn(), Text>(send);
+        let shared = std::mem::transmute::<unsafe extern "C" fn(), Shared>(send);
+        let post = std::mem::transmute::<unsafe extern "C" fn(), Post>(send);
         let activate = std::mem::transmute::<unsafe extern "C" fn(), Activate>(send);
         let app = find(
             objc_getClass(c"NSRunningApplication".as_ptr()),
             sel_registerName(c"runningApplicationWithProcessIdentifier:".as_ptr()),
             holder,
         );
+        if !app.is_null() {
+            let string = objc_getClass(c"NSString".as_ptr());
+            let utf8 = sel_registerName(c"stringWithUTF8String:".as_ptr());
+            post(
+                shared(
+                    objc_getClass(c"NSDistributedNotificationCenter".as_ptr()),
+                    sel_registerName(c"defaultCenter".as_ptr()),
+                ),
+                sel_registerName(
+                    c"postNotificationName:object:userInfo:deliverImmediately:".as_ptr(),
+                ),
+                text(
+                    string,
+                    utf8,
+                    c"io.github.luminalmvm.lumitFlutter.reveal".as_ptr(),
+                ),
+                text(string, utf8, pid.as_ptr()),
+                std::ptr::null_mut(),
+                1,
+            );
+        }
         let forward = !app.is_null()
             && activate(
                 app,
