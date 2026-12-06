@@ -44942,6 +44942,28 @@ impl SseDecode for crate::api::layer::BridgePuppetPinKind {
     }
 }
 
+impl SseDecode for crate::api::layer::puppet::BridgePuppetPinOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                let mut var_id = <uuid::Uuid>::sse_decode(deserializer);
+                return crate::api::layer::puppet::BridgePuppetPinOutcome::Placed { id: var_id };
+            }
+            1 => {
+                return crate::api::layer::puppet::BridgePuppetPinOutcome::NoMesh;
+            }
+            2 => {
+                return crate::api::layer::puppet::BridgePuppetPinOutcome::OutsideMesh;
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
 impl SseDecode for crate::api::assets::BridgeRangeSelector {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -45110,7 +45132,10 @@ impl SseDecode for crate::api::remote::BridgeRemoteJob {
         let mut var_sent = <bool>::sse_decode(deserializer);
         let mut var_other = <String>::sse_decode(deserializer);
         let mut var_otherName = <String>::sse_decode(deserializer);
+        let mut var_comp = <uuid::Uuid>::sse_decode(deserializer);
         let mut var_compName = <String>::sse_decode(deserializer);
+        let mut var_rangeStartFrame = <i64>::sse_decode(deserializer);
+        let mut var_rangeEndFrame = <i64>::sse_decode(deserializer);
         let mut var_preset = <String>::sse_decode(deserializer);
         let mut var_codec = <String>::sse_decode(deserializer);
         let mut var_file = <String>::sse_decode(deserializer);
@@ -45132,7 +45157,10 @@ impl SseDecode for crate::api::remote::BridgeRemoteJob {
             sent: var_sent,
             other: var_other,
             other_name: var_otherName,
+            comp: var_comp,
             comp_name: var_compName,
+            range_start_frame: var_rangeStartFrame,
+            range_end_frame: var_rangeEndFrame,
             preset: var_preset,
             codec: var_codec,
             file: var_file,
@@ -62701,6 +62729,36 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::BridgePuppetPinKind>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::layer::puppet::BridgePuppetPinOutcome {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            crate::api::layer::puppet::BridgePuppetPinOutcome::Placed { id } => {
+                [0.into_dart(), id.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::layer::puppet::BridgePuppetPinOutcome::NoMesh => {
+                [1.into_dart()].into_dart()
+            }
+            crate::api::layer::puppet::BridgePuppetPinOutcome::OutsideMesh => {
+                [2.into_dart()].into_dart()
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::layer::puppet::BridgePuppetPinOutcome
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::puppet::BridgePuppetPinOutcome>
+    for crate::api::layer::puppet::BridgePuppetPinOutcome
+{
+    fn into_into_dart(self) -> crate::api::layer::puppet::BridgePuppetPinOutcome {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeRangeSelector {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -62884,7 +62942,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::remote::BridgeRemoteJob {
             self.sent.into_into_dart().into_dart(),
             self.other.into_into_dart().into_dart(),
             self.other_name.into_into_dart().into_dart(),
+            self.comp.into_into_dart().into_dart(),
             self.comp_name.into_into_dart().into_dart(),
+            self.range_start_frame.into_into_dart().into_dart(),
+            self.range_end_frame.into_into_dart().into_dart(),
             self.preset.into_into_dart().into_dart(),
             self.codec.into_into_dart().into_dart(),
             self.file.into_into_dart().into_dart(),
@@ -72641,6 +72702,27 @@ impl SseEncode for crate::api::layer::BridgePuppetPinKind {
     }
 }
 
+impl SseEncode for crate::api::layer::puppet::BridgePuppetPinOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::layer::puppet::BridgePuppetPinOutcome::Placed { id } => {
+                <i32>::sse_encode(0, serializer);
+                <uuid::Uuid>::sse_encode(id, serializer);
+            }
+            crate::api::layer::puppet::BridgePuppetPinOutcome::NoMesh => {
+                <i32>::sse_encode(1, serializer);
+            }
+            crate::api::layer::puppet::BridgePuppetPinOutcome::OutsideMesh => {
+                <i32>::sse_encode(2, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
 impl SseEncode for crate::api::assets::BridgeRangeSelector {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -72755,7 +72837,10 @@ impl SseEncode for crate::api::remote::BridgeRemoteJob {
         <bool>::sse_encode(self.sent, serializer);
         <String>::sse_encode(self.other, serializer);
         <String>::sse_encode(self.other_name, serializer);
+        <uuid::Uuid>::sse_encode(self.comp, serializer);
         <String>::sse_encode(self.comp_name, serializer);
+        <i64>::sse_encode(self.range_start_frame, serializer);
+        <i64>::sse_encode(self.range_end_frame, serializer);
         <String>::sse_encode(self.preset, serializer);
         <String>::sse_encode(self.codec, serializer);
         <String>::sse_encode(self.file, serializer);

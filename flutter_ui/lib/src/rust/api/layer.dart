@@ -20,6 +20,7 @@ import 'grade_versions.dart';
 import 'graph.dart';
 import 'graph_looks.dart';
 import 'layer/clip_peaks.dart';
+import 'layer/puppet.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
@@ -3049,7 +3050,7 @@ class LayerReference {
   /// made and no pin floats.
   ///
   /// Returns the new pin's id, so the caller can select the row it just made.
-  UuidValue addPuppetPinAt(
+  BridgePuppetPinOutcome addPuppetPinAt(
           {required int frame,
           required BridgePuppetPinKind kind,
           required String name,

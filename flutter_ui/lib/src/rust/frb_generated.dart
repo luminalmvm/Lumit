@@ -48,6 +48,7 @@ import 'api/interpret.dart';
 import 'api/keymap.dart';
 import 'api/layer.dart';
 import 'api/layer/clip_peaks.dart';
+import 'api/layer/puppet.dart';
 import 'api/lens.dart';
 import 'api/library.dart';
 import 'api/mixer.dart';
@@ -2310,7 +2311,7 @@ abstract class BridgeLibApi extends BaseApi {
   void crateApiLayerLayerReferenceAddPuppetPin(
       {required LayerReference that, required BridgePuppetPin pin});
 
-  UuidValue crateApiLayerLayerReferenceAddPuppetPinAt(
+  BridgePuppetPinOutcome crateApiLayerLayerReferenceAddPuppetPinAt(
       {required LayerReference that,
       required int frame,
       required BridgePuppetPinKind kind,
@@ -20077,7 +20078,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  UuidValue crateApiLayerLayerReferenceAddPuppetPinAt(
+  BridgePuppetPinOutcome crateApiLayerLayerReferenceAddPuppetPinAt(
       {required LayerReference that,
       required int frame,
       required BridgePuppetPinKind kind,
@@ -20096,7 +20097,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 534)!;
       },
       codec: SseCodec(
-        decodeSuccessData: sse_decode_Uuid,
+        decodeSuccessData: sse_decode_bridge_puppet_pin_outcome,
         decodeErrorData:
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
@@ -41487,6 +41488,23 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgePuppetPinOutcome dco_decode_bridge_puppet_pin_outcome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return BridgePuppetPinOutcome_Placed(
+          id: dco_decode_Uuid(raw[1]),
+        );
+      case 1:
+        return BridgePuppetPinOutcome_NoMesh();
+      case 2:
+        return BridgePuppetPinOutcome_OutsideMesh();
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
   BridgeRangeSelector dco_decode_bridge_range_selector(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -41608,30 +41626,33 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeRemoteJob dco_decode_bridge_remote_job(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 21)
-      throw Exception('unexpected arr length: expect 21 but see ${arr.length}');
+    if (arr.length != 24)
+      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
     return BridgeRemoteJob(
       job: dco_decode_String(arr[0]),
       sent: dco_decode_bool(arr[1]),
       other: dco_decode_String(arr[2]),
       otherName: dco_decode_String(arr[3]),
-      compName: dco_decode_String(arr[4]),
-      preset: dco_decode_String(arr[5]),
-      codec: dco_decode_String(arr[6]),
-      file: dco_decode_String(arr[7]),
-      path: dco_decode_String(arr[8]),
-      there: dco_decode_String(arr[9]),
-      lands: dco_decode_bridge_remote_lands(arr[10]),
-      stage: dco_decode_bridge_remote_stage(arr[11]),
-      bytes: dco_decode_CastedPrimitive_u_64(arr[12]),
-      size: dco_decode_CastedPrimitive_u_64(arr[13]),
-      rate: dco_decode_CastedPrimitive_u_64(arr[14]),
-      frame: dco_decode_CastedPrimitive_u_64(arr[15]),
-      total: dco_decode_CastedPrimitive_u_64(arr[16]),
-      error: dco_decode_String(arr[17]),
-      created: dco_decode_CastedPrimitive_i_64(arr[18]),
-      ended: dco_decode_CastedPrimitive_i_64(arr[19]),
-      item: dco_decode_u_32(arr[20]),
+      comp: dco_decode_Uuid(arr[4]),
+      compName: dco_decode_String(arr[5]),
+      rangeStartFrame: dco_decode_CastedPrimitive_i_64(arr[6]),
+      rangeEndFrame: dco_decode_CastedPrimitive_i_64(arr[7]),
+      preset: dco_decode_String(arr[8]),
+      codec: dco_decode_String(arr[9]),
+      file: dco_decode_String(arr[10]),
+      path: dco_decode_String(arr[11]),
+      there: dco_decode_String(arr[12]),
+      lands: dco_decode_bridge_remote_lands(arr[13]),
+      stage: dco_decode_bridge_remote_stage(arr[14]),
+      bytes: dco_decode_CastedPrimitive_u_64(arr[15]),
+      size: dco_decode_CastedPrimitive_u_64(arr[16]),
+      rate: dco_decode_CastedPrimitive_u_64(arr[17]),
+      frame: dco_decode_CastedPrimitive_u_64(arr[18]),
+      total: dco_decode_CastedPrimitive_u_64(arr[19]),
+      error: dco_decode_String(arr[20]),
+      created: dco_decode_CastedPrimitive_i_64(arr[21]),
+      ended: dco_decode_CastedPrimitive_i_64(arr[22]),
+      item: dco_decode_u_32(arr[23]),
     );
   }
 
@@ -52571,6 +52592,25 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgePuppetPinOutcome sse_decode_bridge_puppet_pin_outcome(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_id = sse_decode_Uuid(deserializer);
+        return BridgePuppetPinOutcome_Placed(id: var_id);
+      case 1:
+        return BridgePuppetPinOutcome_NoMesh();
+      case 2:
+        return BridgePuppetPinOutcome_OutsideMesh();
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
   BridgeRangeSelector sse_decode_bridge_range_selector(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -52712,7 +52752,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_sent = sse_decode_bool(deserializer);
     var var_other = sse_decode_String(deserializer);
     var var_otherName = sse_decode_String(deserializer);
+    var var_comp = sse_decode_Uuid(deserializer);
     var var_compName = sse_decode_String(deserializer);
+    var var_rangeStartFrame = sse_decode_CastedPrimitive_i_64(deserializer);
+    var var_rangeEndFrame = sse_decode_CastedPrimitive_i_64(deserializer);
     var var_preset = sse_decode_String(deserializer);
     var var_codec = sse_decode_String(deserializer);
     var var_file = sse_decode_String(deserializer);
@@ -52734,7 +52777,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sent: var_sent,
         other: var_other,
         otherName: var_otherName,
+        comp: var_comp,
         compName: var_compName,
+        rangeStartFrame: var_rangeStartFrame,
+        rangeEndFrame: var_rangeEndFrame,
         preset: var_preset,
         codec: var_codec,
         file: var_file,
@@ -64452,6 +64498,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_bridge_puppet_pin_outcome(
+      BridgePuppetPinOutcome self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case BridgePuppetPinOutcome_Placed(id: final id):
+        sse_encode_i_32(0, serializer);
+        sse_encode_Uuid(id, serializer);
+      case BridgePuppetPinOutcome_NoMesh():
+        sse_encode_i_32(1, serializer);
+      case BridgePuppetPinOutcome_OutsideMesh():
+        sse_encode_i_32(2, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_bridge_range_selector(
       BridgeRangeSelector self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -64558,7 +64619,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.sent, serializer);
     sse_encode_String(self.other, serializer);
     sse_encode_String(self.otherName, serializer);
+    sse_encode_Uuid(self.comp, serializer);
     sse_encode_String(self.compName, serializer);
+    sse_encode_CastedPrimitive_i_64(self.rangeStartFrame, serializer);
+    sse_encode_CastedPrimitive_i_64(self.rangeEndFrame, serializer);
     sse_encode_String(self.preset, serializer);
     sse_encode_String(self.codec, serializer);
     sse_encode_String(self.file, serializer);

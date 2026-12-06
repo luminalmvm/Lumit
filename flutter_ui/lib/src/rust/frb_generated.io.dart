@@ -48,6 +48,7 @@ import 'api/interpret.dart';
 import 'api/keymap.dart';
 import 'api/layer.dart';
 import 'api/layer/clip_peaks.dart';
+import 'api/layer/puppet.dart';
 import 'api/lens.dart';
 import 'api/library.dart';
 import 'api/mixer.dart';
@@ -1653,6 +1654,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePuppetPinKind dco_decode_bridge_puppet_pin_kind(dynamic raw);
+
+  @protected
+  BridgePuppetPinOutcome dco_decode_bridge_puppet_pin_outcome(dynamic raw);
 
   @protected
   BridgeRangeSelector dco_decode_bridge_range_selector(dynamic raw);
@@ -5023,6 +5027,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePuppetPinKind sse_decode_bridge_puppet_pin_kind(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePuppetPinOutcome sse_decode_bridge_puppet_pin_outcome(
       SseDeserializer deserializer);
 
   @protected
@@ -8828,6 +8836,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_puppet_pin_kind(
       BridgePuppetPinKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_puppet_pin_outcome(
+      BridgePuppetPinOutcome self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_range_selector(

@@ -21,7 +21,7 @@ use map_ends::{map_end_value, map_start_value};
 
 pub mod clip_peaks;
 mod map_ends;
-mod puppet;
+pub mod puppet;
 
 /// The layer-styles seam's own tests. Its own file beside the module
 /// rather than a corner of `api/tests.rs`, because what it exercises is one
@@ -3763,27 +3763,12 @@ impl LayerReference {
         name: String,
         x: f64,
         y: f64,
-    ) -> Result<Uuid, BridgeError> {
+    ) -> Result<puppet::BridgePuppetPinOutcome, BridgeError> {
         let layer = self.item()?;
-        let ghost = lumit_render::puppet::ghost(self.layer_id).ok_or(BridgeError::PuppetNoMesh)?;
-        let (tri, bary) =
-            lumit_core::puppet::locate_in(&ghost.deformed, &ghost.mesh.triangles, [x, y])
-                .ok_or(BridgeError::PuppetOutsideMesh)?;
-        let corners = ghost
-            .mesh
-            .triangles
-            .get(tri)
-            .ok_or(BridgeError::PuppetOutsideMesh)?;
-        let mut rest = [0.0f64; 2];
-        for (w, i) in bary.iter().zip(corners.iter()) {
-            let v = ghost
-                .mesh
-                .vertices
-                .get(*i as usize)
-                .ok_or(BridgeError::PuppetOutsideMesh)?;
-            rest[0] += w * v[0];
-            rest[1] += w * v[1];
-        }
+        let rest = match puppet::rest_of(self.layer_id, x, y) {
+            Ok(rest) => rest,
+            Err(refused) => return Ok(refused),
+        };
 
         let at = self
             .composition()?
@@ -3821,7 +3806,7 @@ impl LayerReference {
             .map(|p| p.id)
             .ok_or(BridgeError::NoSuchPin)?;
         self.commit_puppet(Some(block))?;
-        Ok(id)
+        Ok(puppet::BridgePuppetPinOutcome::Placed { id })
     }
 
     #[frb(ignore)]

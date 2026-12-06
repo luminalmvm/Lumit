@@ -3437,13 +3437,13 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
 /// makes the block and the pin together.
 #[test]
 fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
-    use crate::api::layer::BridgePuppetPinKind;
+    use crate::api::layer::{puppet::BridgePuppetPinOutcome, BridgePuppetPinKind};
     let (project, layer) = project_with_layer();
 
     // No mesh under the click: refused, and no block invented.
     assert!(matches!(
         layer.add_puppet_pin_at(0, BridgePuppetPinKind::Position, "Pin 1".into(), 5.0, 5.0),
-        Err(BridgeError::PuppetNoMesh)
+        Ok(BridgePuppetPinOutcome::NoMesh)
     ));
     assert!(layer.get_puppet().expect("puppet").is_none());
 
@@ -3479,22 +3479,22 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
             900.0,
             900.0
         ),
-        Err(BridgeError::PuppetOutsideMesh)
+        Ok(BridgePuppetPinOutcome::OutsideMesh)
     ));
     assert!(layer.get_puppet().expect("puppet").is_none());
 
     // Inside it: the block and the pin land together, and the pin is stored
     // where that spot sits at **rest** — eight pixels left of where it was
     // clicked, which is exactly the deformation.
-    let id = layer
-        .add_puppet_pin_at(
-            0,
-            BridgePuppetPinKind::Starch,
-            "Shoulder".into(),
-            28.0,
-            20.0,
-        )
-        .expect("pinned");
+    let Ok(BridgePuppetPinOutcome::Placed { id }) = layer.add_puppet_pin_at(
+        0,
+        BridgePuppetPinKind::Starch,
+        "Shoulder".into(),
+        28.0,
+        20.0,
+    ) else {
+        panic!("not pinned");
+    };
     let read = layer.get_puppet().expect("puppet").expect("a block");
     assert_eq!(read.pins.len(), 1);
     assert_eq!(read.pins[0].id, id);

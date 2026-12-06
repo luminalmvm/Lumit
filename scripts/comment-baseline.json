@@ -67,7 +67,7 @@
   "crates/lumit-bench/src/sim_step.rs": 5,
   "crates/lumit-bench/src/smoke_step.rs": 5,
   "crates/lumit-bench/tests/reference_comp_renders.rs": 30,
-  "crates/lumit-bridge/src/api.rs": 113,
+  "crates/lumit-bridge/src/api.rs": 110,
   "crates/lumit-bridge/src/api/addons.rs": 73,
   "crates/lumit-bridge/src/api/assets.rs": 232,
   "crates/lumit-bridge/src/api/assets/animators.rs": 9,

@@ -181,7 +181,10 @@ impl Job {
             sent: self.sent,
             other: self.other.clone(),
             other_name: self.other_name.clone(),
+            comp: self.comp,
             comp_name: self.comp_name.clone(),
+            range_start_frame: self.range().map_or(-1, |(start, _)| start),
+            range_end_frame: self.range().map_or(-1, |(_, end)| end),
             preset: self.preset.clone(),
             codec: self.codec.clone(),
             file: self.file.clone(),
@@ -211,6 +214,11 @@ impl Job {
             ended: self.ended,
             item: self.item,
         }
+    }
+
+    fn range(&self) -> Option<(i64, i64)> {
+        let range = self.spec.get("range")?.as_array()?;
+        Some((range.first()?.as_i64()?, range.get(1)?.as_i64()?))
     }
 
     pub(super) fn shown(&self) -> Stage {

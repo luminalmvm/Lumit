@@ -237,11 +237,6 @@ pub enum BridgeError {
     /// A pin edit on a layer with no puppet block. The first pin is what makes
     /// the block, and only the click that places it knows the reference time.
     NoPuppet,
-    /// A pin was aimed at a layer with no mesh under it: nothing at or above
-    /// 10 % alpha to cut one from (docs/impl/puppet.md §6).
-    PuppetNoMesh,
-    /// A pin was aimed outside the mesh. Never a floating pin (§6).
-    PuppetOutsideMesh,
     /// A paint stroke with no points in it.
     EmptyStroke,
     /// No stroke of that id on this layer.
@@ -392,10 +387,6 @@ impl fmt::Display for BridgeError {
             BridgeError::NoSuchMask => write!(f, "No such mask on this layer"),
             BridgeError::NoSuchPin => write!(f, "No such puppet pin on this layer"),
             BridgeError::NoPuppet => write!(f, "That layer has no puppet yet"),
-            BridgeError::PuppetNoMesh => {
-                write!(f, "Nothing opaque on this layer to build a mesh from")
-            }
-            BridgeError::PuppetOutsideMesh => write!(f, "That point is outside the puppet's mesh"),
             BridgeError::EmptyStroke => write!(f, "A paint stroke needs at least one point"),
             BridgeError::NoSuchStroke => write!(f, "No such paint stroke on this layer"),
             BridgeError::NotShape => write!(f, "That layer is not a shape layer"),
