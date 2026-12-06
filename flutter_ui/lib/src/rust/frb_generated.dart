@@ -48,6 +48,7 @@ import 'api/interpret.dart';
 import 'api/keymap.dart';
 import 'api/layer.dart';
 import 'api/layer/clip_peaks.dart';
+import 'api/layer/puppet.dart';
 import 'api/lens.dart';
 import 'api/library.dart';
 import 'api/mixer.dart';
@@ -2310,7 +2311,7 @@ abstract class BridgeLibApi extends BaseApi {
   void crateApiLayerLayerReferenceAddPuppetPin(
       {required LayerReference that, required BridgePuppetPin pin});
 
-  UuidValue crateApiLayerLayerReferenceAddPuppetPinAt(
+  BridgePuppetPinOutcome crateApiLayerLayerReferenceAddPuppetPinAt(
       {required LayerReference that,
       required int frame,
       required BridgePuppetPinKind kind,
@@ -20077,7 +20078,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  UuidValue crateApiLayerLayerReferenceAddPuppetPinAt(
+  BridgePuppetPinOutcome crateApiLayerLayerReferenceAddPuppetPinAt(
       {required LayerReference that,
       required int frame,
       required BridgePuppetPinKind kind,
@@ -20096,7 +20097,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 534)!;
       },
       codec: SseCodec(
-        decodeSuccessData: sse_decode_Uuid,
+        decodeSuccessData: sse_decode_bridge_puppet_pin_outcome,
         decodeErrorData:
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
@@ -41487,6 +41488,23 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgePuppetPinOutcome dco_decode_bridge_puppet_pin_outcome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return BridgePuppetPinOutcome_Placed(
+          id: dco_decode_Uuid(raw[1]),
+        );
+      case 1:
+        return BridgePuppetPinOutcome_NoMesh();
+      case 2:
+        return BridgePuppetPinOutcome_OutsideMesh();
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
   BridgeRangeSelector dco_decode_bridge_range_selector(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -52568,6 +52586,25 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return BridgePuppetPinKind.values[inner];
+  }
+
+  @protected
+  BridgePuppetPinOutcome sse_decode_bridge_puppet_pin_outcome(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_id = sse_decode_Uuid(deserializer);
+        return BridgePuppetPinOutcome_Placed(id: var_id);
+      case 1:
+        return BridgePuppetPinOutcome_NoMesh();
+      case 2:
+        return BridgePuppetPinOutcome_OutsideMesh();
+      default:
+        throw UnimplementedError('');
+    }
   }
 
   @protected
@@ -64449,6 +64486,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgePuppetPinKind self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_puppet_pin_outcome(
+      BridgePuppetPinOutcome self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case BridgePuppetPinOutcome_Placed(id: final id):
+        sse_encode_i_32(0, serializer);
+        sse_encode_Uuid(id, serializer);
+      case BridgePuppetPinOutcome_NoMesh():
+        sse_encode_i_32(1, serializer);
+      case BridgePuppetPinOutcome_OutsideMesh():
+        sse_encode_i_32(2, serializer);
+    }
   }
 
   @protected

@@ -44942,6 +44942,28 @@ impl SseDecode for crate::api::layer::BridgePuppetPinKind {
     }
 }
 
+impl SseDecode for crate::api::layer::puppet::BridgePuppetPinOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                let mut var_id = <uuid::Uuid>::sse_decode(deserializer);
+                return crate::api::layer::puppet::BridgePuppetPinOutcome::Placed { id: var_id };
+            }
+            1 => {
+                return crate::api::layer::puppet::BridgePuppetPinOutcome::NoMesh;
+            }
+            2 => {
+                return crate::api::layer::puppet::BridgePuppetPinOutcome::OutsideMesh;
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
 impl SseDecode for crate::api::assets::BridgeRangeSelector {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -62701,6 +62723,36 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::BridgePuppetPinKind>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::layer::puppet::BridgePuppetPinOutcome {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            crate::api::layer::puppet::BridgePuppetPinOutcome::Placed { id } => {
+                [0.into_dart(), id.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::layer::puppet::BridgePuppetPinOutcome::NoMesh => {
+                [1.into_dart()].into_dart()
+            }
+            crate::api::layer::puppet::BridgePuppetPinOutcome::OutsideMesh => {
+                [2.into_dart()].into_dart()
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::layer::puppet::BridgePuppetPinOutcome
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::puppet::BridgePuppetPinOutcome>
+    for crate::api::layer::puppet::BridgePuppetPinOutcome
+{
+    fn into_into_dart(self) -> crate::api::layer::puppet::BridgePuppetPinOutcome {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeRangeSelector {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -72638,6 +72690,27 @@ impl SseEncode for crate::api::layer::BridgePuppetPinKind {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::layer::puppet::BridgePuppetPinOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::layer::puppet::BridgePuppetPinOutcome::Placed { id } => {
+                <i32>::sse_encode(0, serializer);
+                <uuid::Uuid>::sse_encode(id, serializer);
+            }
+            crate::api::layer::puppet::BridgePuppetPinOutcome::NoMesh => {
+                <i32>::sse_encode(1, serializer);
+            }
+            crate::api::layer::puppet::BridgePuppetPinOutcome::OutsideMesh => {
+                <i32>::sse_encode(2, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
     }
 }
 

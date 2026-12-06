@@ -36,6 +36,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -410,19 +411,21 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final kind = puppetKindFor(widget.tool);
     final number = (box.puppet?.pins.length ?? 0) + 1;
     try {
-      box.layer.addPuppetPinAt(
+      switch (box.layer.addPuppetPinAt(
         frame: widget.uiState.playheadFrame.value,
         kind: kind,
         name: '${puppetKindLabel(kind)} $number',
         x: at.dx,
         y: at.dy,
-      );
-      widget.onChanged();
-    } catch (_) {
-      widget.state.postNotice(
-        _ghosts.ghost == null ? l10n.puppetNoMesh : l10n.puppetOutsideMesh,
-      );
-    }
+      )) {
+        case BridgePuppetPinOutcome_Placed():
+          widget.onChanged();
+        case BridgePuppetPinOutcome_NoMesh():
+          widget.state.postNotice(l10n.puppetNoMesh);
+        case BridgePuppetPinOutcome_OutsideMesh():
+          widget.state.postNotice(l10n.puppetOutsideMesh);
+      }
+    } catch (_) {}
   }
 
   void _onSecondaryTapUp(TapUpDetails details) {
