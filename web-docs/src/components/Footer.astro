@@ -5,6 +5,7 @@ import { logos } from "virtual:starlight/user-images";
 
 const { prev, next } = Astro.locals.starlightRoute.pagination;
 const wordmark = logos.dark;
+const home = Astro.url.pathname === "/";
 
 const groups = [
   {
@@ -59,9 +60,25 @@ const groups = [
     )
   }
   <div class="site print:hidden">
-    <a href="https://lumitlab.com" class="mark">
-      {wordmark && <img src={wordmark.src} alt="Lumit" width={wordmark.width} height={wordmark.height} />}
-    </a>
+    <div class="about">
+      <a href="https://lumitlab.com" class="mark">
+        {wordmark && <img src={wordmark.src} alt="Lumit" width={wordmark.width} height={wordmark.height} />}
+      </a>
+      {
+        home && (
+          <section class="contribute">
+            <h2>Contribute</h2>
+            <p>
+              If there's a feature you'd like, feel welcome to make it yourself and contribute. Issues and pull
+              requests welcome.
+            </p>
+            <a class="go" href="https://github.com/luminalmvm/Lumit">
+              On GitHub
+            </a>
+          </section>
+        )
+      }
+    </div>
     <nav class="groups" aria-label="Site">
       {
         groups.map((group) => (
@@ -154,6 +171,33 @@ const groups = [
     margin-top: 4rem;
     padding-block: 3rem 1.5rem;
     border-top: 1px solid var(--lm-line);
+  }
+  .about {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+  }
+  .contribute {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.25rem;
+  }
+  .contribute h2 {
+    margin: 0;
+    font-size: clamp(22px, 1.6vw, 24px);
+    font-weight: 400;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    color: var(--lm-fg);
+  }
+  .contribute p {
+    max-width: 38.75rem;
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--lm-fg-2);
+    text-wrap: pretty;
   }
   .mark {
     display: flex;
