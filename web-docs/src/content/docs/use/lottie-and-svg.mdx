@@ -119,11 +119,12 @@ An SVG picked in **File ▸ Import footage** (`Ctrl+I`), or dropped on the windo
 composition of Shape layers in one undo step, at the drawing's own size. It is filed in the
 Project panel and not opened. The shapes stay vectors, so they are sharp at any scale.
 
-Lumit asks what becomes a layer, once for all the SVGs imported together:
+Lumit asks what becomes a layer, once for all the SVGs imported together. **Layer per group**
+is the one Enter picks.
 
-- **Each part**: each top-level part of the drawing is a layer (a layer of Illustrator or
+- **Layer per group**: each top-level part of the drawing is a layer (a layer of Illustrator or
   Inkscape, a group, or a lone path), its groups kept inside it.
-- **Each path**: each path is a layer, wherever it sits, with its part's opacity, blend
+- **Layer per path**: each path is a layer, wherever it sits, with its part's opacity, blend
   mode and clip.
 
 Either way:
@@ -132,7 +133,7 @@ Either way:
   single group round the whole drawing is opened, so its parts still arrive as layers.
 - A path is a Shape item with its fill and its outline, and a path with holes is a combine.
   A path made of pieces apart from each other, such as three waves drawn as one path, is a
-  shape for each piece, named after the path with a number; with **Each path** each piece
+  shape for each piece, named after the path with a number; with **Layer per path** each piece
   is a layer.
 - Linear and radial gradients keep their stops, and a radial gradient's off-centre focus is
   its highlight. A gradient on an outline is a gradient outline. Dashes are kept.

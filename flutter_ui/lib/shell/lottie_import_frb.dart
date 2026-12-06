@@ -69,36 +69,23 @@ Future<List<String>> importLottieFrb(
   return rest;
 }
 
-/// The last answer, offered first the next time.
-bool _lastPerPath = false;
-
-/// Each part or each path a layer, or null when the question was closed.
+/// A layer per group or per path (true), or null when the question was closed.
 Future<bool?> _askSvgLayers(BuildContext context) async {
-  final last = _lastPerPath;
-  final picked = await showLumitModal<bool>(
+  return showLumitModal<bool>(
     context: context,
     builder: (close) => QuestionWindow(
       title: l10n.svgImportTitle,
-      summary: l10n.svgImportQuestion,
+      body: l10n.svgImportQuestion,
+      width: 460,
       keyPrefix: 'svg-import',
       onClose: () => close(null),
       actions: [
         questionPlain('svg-import-cancel', l10n.cancel, () => close(null)),
-        if (last)
-          questionPlain(
-              'svg-import-parts', l10n.svgImportParts, () => close(false))
-        else
-          questionFilled(
-              'svg-import-parts', l10n.svgImportParts, () => close(false)),
-        if (last)
-          questionFilled(
-              'svg-import-paths', l10n.svgImportPaths, () => close(true))
-        else
-          questionPlain(
-              'svg-import-paths', l10n.svgImportPaths, () => close(true)),
+        questionPlain(
+            'svg-import-paths', l10n.svgImportPaths, () => close(true)),
+        questionFilled(
+            'svg-import-parts', l10n.svgImportParts, () => close(false)),
       ],
     ),
   );
-  if (picked != null) _lastPerPath = picked;
-  return picked;
 }

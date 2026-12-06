@@ -2294,15 +2294,15 @@
   "@svgImportTitle": {
     "description": "Title of the question asked when an SVG file is imported."
   },
-  "svgImportQuestion": "Make a layer for each part of the drawing, or for each path in it?",
+  "svgImportQuestion": "Layer per group: each group or layer of the drawing becomes a shape layer, its paths kept inside it.\nLayer per path: every path becomes a shape layer of its own, and a path made of separate pieces becomes a layer for each piece.",
   "@svgImportQuestion": {
-    "description": "The question asked when an SVG file is imported: what becomes a shape layer."
+    "description": "The question asked when an SVG file is imported: what each of its two answers makes."
   },
-  "svgImportParts": "Each part",
+  "svgImportParts": "Layer per group",
   "@svgImportParts": {
     "description": "Button: one shape layer for each top-level part (group or layer) of the SVG drawing."
   },
-  "svgImportPaths": "Each path",
+  "svgImportPaths": "Layer per path",
   "@svgImportPaths": {
     "description": "Button: one shape layer for each path of the SVG drawing."
   },
