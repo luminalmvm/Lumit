@@ -1,6 +1,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
 
 void main() {
   // Three layers: the middle one twirled open with two fold rows, so the

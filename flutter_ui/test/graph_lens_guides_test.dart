@@ -58,10 +58,17 @@ void accelerationTests() {
           interpIn: isOut ? k.interpIn : side,
           interpOut: isOut ? side : k.interpOut);
 
-  for (final isOut in [true, false]) {
+  for (final (isOut, far) in [
+    (true, 1 / 3),
+    (false, 1 / 3),
+    (true, 2.5),
+    (false, 2.5)
+  ]) {
+    final wide =
+        BridgeSideInterp.bezier(BridgeBezierSide(speed: 0, influence: far));
     for (final target in [3.0, 40.0, 500.0, -3.0, -200.0]) {
-      test('${isOut ? 'out' : 'in'} side, $target /s²', () {
-        final keys = [key(0, 0, ease), key(1, 100, ease), key(2, 0, ease)];
+      test('${isOut ? 'out' : 'in'} side, $target /s², far reach $far', () {
+        final keys = [key(0, 0, wide), key(1, 100, ease), key(2, 0, wide)];
         final side =
             sideForAcceleration(keys, 1, isOut: isOut, target: target);
         expect(side, isNotNull);

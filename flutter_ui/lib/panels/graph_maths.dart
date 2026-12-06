@@ -426,12 +426,45 @@ double? influenceForAcceleration(List<BridgeKeyframe> keys, int index,
       sideParams(a.interpOut, chord, _autoOf(keys, span, isOut: true));
   final (s2, r2) =
       sideParams(b.interpIn, chord, _autoOf(keys, span + 1, isOut: false));
-  final (b1, b2) = spanInfluences(r1, r2);
-  final k = isOut ? chord - s1 - b2 * (s2 - s1) : s2 - chord + b1 * (s1 - s2);
-  if (k.abs() < 1e-12) return null;
-  final squared = 2 * k / (3 * target * dt);
+  double at(double n) => isOut
+      ? _keyAcceleration(chord, dt, s1, n, s2, r2, isOut: true)
+      : _keyAcceleration(chord, dt, s1, r1, s2, n, isOut: false);
+  final full = at(1);
+  if ((full * dt).abs() < 1e-12) return null;
+  if ((isOut ? r2 : r1) > 1) return _influenceReaching(at, target);
+  final squared = full / target;
   if (!(squared > 0)) return 1.0;
   return math.sqrt(squared).clamp(1e-3, 1.0).toDouble();
+}
+
+double _keyAcceleration(
+    double chord, double dt, double s1, double r1, double s2, double r2,
+    {required bool isOut}) {
+  final (b1, b2) = spanInfluences(r1, r2);
+  final k = isOut ? chord - s1 - b2 * (s2 - s1) : s2 - chord + b1 * (s1 - s2);
+  final b = isOut ? b1 : b2;
+  return 2 * k / (3 * b * b * dt);
+}
+
+double _influenceReaching(double Function(double) at, double target) {
+  double miss(double n) => at(n) - target;
+  double n(int i) => math.pow(1e-3, 1 - i / 64).toDouble();
+  var best = 1.0;
+  for (var i = 64; i > 0; i--) {
+    var (lo, hi) = (n(i - 1), n(i));
+    if (miss(lo).abs() < miss(best).abs()) best = lo;
+    if (miss(lo).sign == miss(hi).sign) continue;
+    for (var j = 0; j < 48; j++) {
+      final mid = (lo + hi) / 2;
+      if (miss(mid).sign == miss(lo).sign) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return (lo + hi) / 2;
+  }
+  return best;
 }
 
 /// One side of `keys[index]` shaped so the curve has the acceleration
@@ -467,21 +500,21 @@ BridgeSideInterp? sideForAcceleration(List<BridgeKeyframe> keys, int index,
               (isOut ? r1 : r2))
           .clamp(minTangentReach, 1.0)
           .toDouble();
-  final (b1, b2) = spanInfluences(r1, r2);
+  final (b1, b2) =
+      isOut ? spanInfluences(influence, r2) : spanInfluences(r1, influence);
   BridgeSideInterp side(double s, double b) => BridgeSideInterp.bezier(
       BridgeBezierSide(speed: s, influence: b.clamp(1e-3, 1.0).toDouble()));
   // At the key: acceleration = 2k / (3 · b² · Δt), k as in
   // [influenceForAcceleration]. Met with the speed kept?
-  double reached(double s, double bSide) {
-    final k = isOut ? chord - s - b2 * (s2 - s) : s - chord + b1 * (s1 - s);
-    return 2 * k / (3 * bSide * bSide * dt);
-  }
+  final reached = isOut
+      ? _keyAcceleration(chord, dt, speed, influence, s2, r2, isOut: true)
+      : _keyAcceleration(chord, dt, s1, r1, speed, influence, isOut: false);
 
-  if ((reached(speed, influence) - target).abs() <=
-      1e-6 * (target.abs() + 1)) {
+  if ((reached - target).abs() <= 1e-6 * (target.abs() + 1)) {
     return side(speed, influence);
   }
-  final k = 3 * target * influence * influence * dt / 2;
+  final near = isOut ? b1 : b2;
+  final k = 3 * target * near * near * dt / 2;
   if (isOut) {
     // k = chord − s − b2·(s2 − s) = chord − b2·s2 − s·(1 − b2)
     if ((1 - b2).abs() < 1e-9) return null;
@@ -1034,14 +1067,17 @@ const double maxInfluence = 10.0;
 (double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels) =>
     _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed);
 
-(double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels) =>
-    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration);
+(double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels,
+        [(double, double)? window]) =>
+    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration, window);
 
 (double, double) _fitRate(
   List<List<BridgeKeyframe>> channels,
   double Function(List<BridgeKeyframe>, int, {required bool isOut}) atKey,
-  double Function(List<BridgeKeyframe>, double) along,
-) {
+  double Function(List<BridgeKeyframe>, double) along, [
+  (double, double)? window,
+]) {
+  final (w0, w1) = window ?? (double.negativeInfinity, double.infinity);
   var lo = 0.0, hi = 0.0;
   void grow(double v) {
     if (v < lo) lo = v;
@@ -1050,12 +1086,15 @@ const double maxInfluence = 10.0;
 
   for (final keys in channels) {
     for (var i = 0; i < keys.length; i++) {
+      final t = rationalSeconds(keys[i].time);
+      if (t < w0 || t > w1) continue;
       grow(atKey(keys, i, isOut: true));
       grow(atKey(keys, i, isOut: false));
     }
     if (keys.length >= 2) {
-      final t0 = rationalSeconds(keys.first.time);
-      final t1 = rationalSeconds(keys.last.time);
+      final t0 = math.max(rationalSeconds(keys.first.time), w0);
+      final t1 = math.min(rationalSeconds(keys.last.time), w1);
+      if (t1 < t0) continue;
       for (var s = 0; s <= 64; s++) {
         grow(along(keys, t0 + (t1 - t0) * s / 64));
       }

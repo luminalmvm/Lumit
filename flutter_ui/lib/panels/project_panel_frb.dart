@@ -697,6 +697,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   int? _scrubAt;
 
   String? _soundId;
+  Timer? _soundEnd;
 
   /// The selected footage, in the order the panel lists it. Anything selected
   /// that is not footage — a folder, a comp — is simply not part of a drag.
@@ -1808,20 +1809,33 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   void _toggleSound(ItemReference_Footage item) {
     final id = projectItemId(item);
     if (_soundId == id) {
-      audioStop();
-      setState(() => _soundId = null);
+      setState(_stopSound);
       return;
     }
     final arrival =
         Provider.of<LumitUiState>(context, listen: false).streamsArrival;
     setState(() => _soundId =
         item.field0.previewAudio(arrival: arrival) ? id : null);
+    if (_soundId == id) _watchSoundEnd(id);
+  }
+
+  void _watchSoundEnd(String id) {
+    var heard = false;
+    _soundEnd?.cancel();
+    _soundEnd = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+      final playing = audioClock().playing;
+      heard |= playing;
+      if (playing || (!heard && timer.tick < 80)) return;
+      timer.cancel();
+      if (mounted && _soundId == id) setState(() => _soundId = null);
+    });
   }
 
   /// Stop a preview that is running, whatever moved on — another selection,
   /// an edit, or the panel going away. A sound left playing over a file
   /// nothing is pointing at any more is a fault, not a feature.
   void _stopSound() {
+    _soundEnd?.cancel();
     if (_soundId == null) return;
     audioStop();
     _soundId = null;

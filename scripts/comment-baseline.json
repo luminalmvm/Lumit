@@ -81,7 +81,7 @@
   "crates/lumit-bridge/src/api/clip_group.rs": 4,
   "crates/lumit-bridge/src/api/colour.rs": 128,
   "crates/lumit-bridge/src/api/comp_graph.rs": 163,
-  "crates/lumit-bridge/src/api/composition.rs": 1074,
+  "crates/lumit-bridge/src/api/composition.rs": 1073,
   "crates/lumit-bridge/src/api/composition/group_tests.rs": 47,
   "crates/lumit-bridge/src/api/composition/groups.rs": 8,
   "crates/lumit-bridge/src/api/composition/switches.rs": 12,

@@ -62,17 +62,6 @@ application at; the page scales it down, so oversized shots only cost bytes.
 | `lottie-and-svg.png` | [/use/lottie-and-svg/](/use/lottie-and-svg/) | The Lottie and SVG window, with a line of its check open to its layers. |
 | `portfolio.png` | [/use/portfolio/](/use/portfolio/) | The Portfolio window on **Page**, with the pointer on a preview. The one here shows a local test address, and wants a retake on the real host. |
 
-## Waiting on the feature
-
-One shot was asked for before the thing it shows existed, so it is off the list
-until it does:
-
-- `interpretation.png` - footage interpretation is not built. There is nowhere to
-  override a file's frame rate, alpha, or colour space.
-
-Proxies, which were on this list beside it, are built: `project-panel.png` shows a
-row wearing the `proxy` badge.
-
 ## Waiting on the machine
 
 `effects-presets-ofx.png` is the one shot a sweep cannot take by itself. It shows

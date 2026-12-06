@@ -801,15 +801,15 @@ impl CompositionReference {
         Ok(self.composition()?.sound_mix)
     }
 
-    /// Set or clear the mix mark, as one undoable step. The Audio timeline
-    /// writes it on the first edit made in the panel, and skips a comp that
-    /// is already marked, so looking at a mix writes nothing.
+    /// Set or clear the mix mark as part of the step before it. The Audio
+    /// timeline writes it after its first edit and skips a comp already marked.
     #[frb(sync)]
     pub fn set_sound_mix(&self, mixed: bool) -> Result<(), BridgeError> {
-        self.commit(lumit_core::ops::Op::SetSoundMix {
-            comp: self.id,
-            on: mixed,
-        })
+        let (proj, comp, on) = (self.project()?, self.id, mixed);
+        let mark = lumit_core::ops::Op::SetSoundMix { comp, on };
+        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
+        let joined = proj.store.commit_into_last(mark);
+        joined.map(drop).map_err(BridgeError::OpError)
     }
 
     /// **Convert the mix to a precomp**: pack every Audio layer of this comp

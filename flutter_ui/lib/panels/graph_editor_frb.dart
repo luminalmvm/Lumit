@@ -592,8 +592,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   /// The speed at which each Retime channel's footage shows every one of its
-  /// frames once, by layer id, where the footage runs faster than the comp. A
-  /// null entry is a layer already asked about.
+  /// frames once, by footage item, where the footage runs faster than the comp.
+  /// A null entry is footage already asked about.
   final Map<String, double?> _everyFrame = {};
   (int?, double)? _ratesFor;
 
@@ -608,11 +608,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     }
     for (final channel in _channels) {
       if (!channel.retime) continue;
-      final id = channel.entry.layer.internallayerId.toString();
-      if (_everyFrame.containsKey(id)) continue;
-      _everyFrame[id] = null;
       final source = channel.entry.info.source;
       if (source is! ItemReference_Footage) continue;
+      final id = source.field0.internalid.toString();
+      if (_everyFrame.containsKey(id)) continue;
+      _everyFrame[id] = null;
       source.field0.mediaInfo().then((info) {
         if (!mounted || info == null || info.fpsNum <= 0 || info.fpsDen <= 0) {
           return;
@@ -625,9 +625,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   /// Where [channel]'s every-frame guide stands, in per cent, or null when it
   /// draws none: not an envelope, or footage no faster than the comp.
-  double? _guideOf(GraphChannel channel) => isEnvelope(channel)
-      ? _everyFrame[channel.entry.layer.internallayerId.toString()]
-      : null;
+  double? _guideOf(GraphChannel channel) =>
+      switch ((isEnvelope(channel), channel.entry.info.source)) {
+        (true, ItemReference_Footage(:final field0)) =>
+          _everyFrame[field0.internalid.toString()],
+        _ => null,
+      };
 
   // Every drag in the graph begins and ends with a `setState` here, so
   // this hears them all. The properties on show are in this person's hand
@@ -943,7 +946,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       );
     }
     if (widget.lens == GraphLens.acceleration) {
-      return fitAccelerationRange(_channelKeys);
+      return fitAccelerationRange(_channelKeys, window ?? _visibleSeconds);
     }
     if (!_anyEnvelope) return fitSpeedRange(keys);
     // An envelope brings its own floor and ceiling (100% down to −25%), which
