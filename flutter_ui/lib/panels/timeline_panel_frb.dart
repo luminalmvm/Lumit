@@ -2359,9 +2359,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // flight is sixty times a second for nothing.
     _cacheRevision = Listenable.merge([_ui!.frameArrived, _ui!.cacheChanged]);
     _ui!.playheadFrame.addListener(_edgeFollow);
-    // The workspace strip landed on an arrangement: the Audio board
-    // draws the Timeline with every sounding layer's waveform lane open, and
-    // the dock split alone cannot say so.
+    // The workspace strip landed on an arrangement.
     _ui!.workspace.presetApplied.addListener(_onPresetApplied);
     _ui!.model.addListener(_followRetime);
     _ui!.selectedLayers.addListener(_followRetime);
@@ -2418,12 +2416,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     });
   }
 
-  /// A shipped preset was applied. Audio's board (docs/09 §1) draws the
-  /// Timeline with the sound of every layer open — wave, rubber band, lane
-  /// chip — so the preset twirls the Audio group and the Waveform lane open on
-  /// every layer that carries sound, exactly as `LL` does one layer at a time.
-  /// Additive only: nothing a hand has opened is shut, and the lanes stay
-  /// session state a twirl can put away again.
+  /// A shipped preset or workspace was applied.
   void _onPresetApplied() {
     final ui = _ui;
     if (ui == null || !mounted) return;
@@ -2436,26 +2429,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _setMode(mode);
       setState(() => _graphLens = lens);
       _publishEasingClaim();
-    }
-    if (ui.workspace.activePreset != WorkspacePreset.audio) return;
-    for (final entry in ui.model.layers) {
-      final id = entry.layer.internallayerId.toString();
-      // Asked rather than read off [_hasAudio]: a probe still in flight holds
-      // the claimed `false` there, and the engine answers a repeat ask from
-      // its own cache.
-      entry.layer.hasAudio().then((has) {
-        if (!mounted || !has) return;
-        if (ui.workspace.activePreset != WorkspacePreset.audio) return;
-        setState(() {
-          _hasAudio[id] = true;
-          // A layer with sound has a Volume scalar to fetch, and the document
-          // has not moved: forget the revision so the next build reads it.
-          _boundsRevision = null;
-          _setOpen(id, true);
-          _open.add(audioPath(id));
-          _open.add(waveformPath(id));
-        });
-      });
     }
   }
 
