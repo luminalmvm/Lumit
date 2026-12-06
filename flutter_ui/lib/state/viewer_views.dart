@@ -151,6 +151,7 @@ class ViewerSurface {
   /// custom view, and only the corner axes through the comp's own camera.
   bool? ground;
   bool? axes;
+  bool motionPaths = true;
 
   /// Which way this view looks at each comp it shows, keyed by comp id, and
   /// the pose each of those views is drawn through, keyed by comp and view.
@@ -245,6 +246,7 @@ class ViewerSurface {
           'view_slots': [for (final v in viewSlots) v.name],
         if (ground != null) 'ground': ground,
         if (axes != null) 'axes': axes,
+        if (!motionPaths) 'motion_paths': false,
         if (resolution != PreviewResolution.half) 'resolution': resolution.name,
         if (cameraPoses.keys.any((k) => k.endsWith('/${ViewerView.free.name}')))
           'free': {
@@ -326,6 +328,7 @@ class ViewerSurface {
         (j['wireframe_only'] == true ? BridgeModelDisplay.wireframe : null);
     surface.cameraDisplay = displays[j['camera_display']];
     surface.faces = j['faces'] == true;
+    surface.motionPaths = j['motion_paths'] != false;
     final ortho = j['ortho'];
     if (ortho is Map) {
       for (final e in ortho.entries) {

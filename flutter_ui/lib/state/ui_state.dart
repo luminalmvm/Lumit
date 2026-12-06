@@ -5482,6 +5482,16 @@ class LumitUiState extends ChangeNotifier {
     if (views.isViewport(view) && comp != null) _cameraMoved(view, comp);
   }
 
+  bool motionPathsShown(int viewId) => _surfaceOf(viewId)?.motionPaths ?? true;
+
+  void setMotionPathsShown(int viewId, bool on) {
+    final view = _surfaceOf(viewId);
+    if (view == null || view.motionPaths == on) return;
+    view.motionPaths = on;
+    notifyListeners();
+    rememberSession();
+  }
+
   void setViewerView(ViewerView look, {required int viewId}) {
     final view = _surfaceOf(viewId);
     final comp = view == null ? null : compFor(view);

@@ -17185,6 +17185,10 @@
   "@viewerOverlayLayerControls": {
     "description": "Entry in the Viewer bar's view menu, with a tick beside it when they are on: the boxes, handles and hover highlight drawn over the selected layer."
   },
+  "viewerOverlayMotionPaths": "Motion paths",
+  "@viewerOverlayMotionPaths": {
+    "description": "Entry in the Viewer bar's view menu, with a tick beside it when they are on: the path a selected layer's keyed position follows, with its keys and handles. Saved per view."
+  },
   "viewerOverlayRegion": "Region of interest",
   "@viewerOverlayRegion": {
     "description": "Entry in the Viewer bar's view menu: picking it arms the next drag on the picture to sweep out a rectangle, and only that rectangle is rendered for preview."

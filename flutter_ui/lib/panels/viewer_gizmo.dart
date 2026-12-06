@@ -2146,6 +2146,8 @@ class ViewerGizmoLayer extends StatefulWidget {
   /// the question the picture has to answer.
   final bool showAnchors;
 
+  final bool showMotionPaths;
+
   /// Where the picture is drawn, and how big the comp is — the two halves of
   /// putting a guide, which is kept in comp pixels, on screen. Only
   /// snapping reads them.
@@ -2173,6 +2175,7 @@ class ViewerGizmoLayer extends StatefulWidget {
     required this.picture,
     required this.compSize,
     this.showAnchors = false,
+    this.showMotionPaths = true,
     this.viewId,
     required this.menus,
     this.cameras = const [],
@@ -2556,7 +2559,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       key: const ValueKey('viewer-gizmo'),
       painter: _GizmoPainter(
         selected: widget.showControls ? boxed : const [],
-        motionPaths: widget.showControls ? boxed : const [],
+        motionPaths: widget.showMotionPaths ? boxed : const [],
         keyInHand: _drag == _GizmoDrag.motionKey &&
                 _acting != null &&
                 _motionKey != null &&
@@ -3014,16 +3017,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // The press moved a 3D viewport's view, so it was no click.
     if (ui.viewerNavigated) return;
     final at = details.localPosition;
-    if (widget.showControls) {
-      if (_pathMenu(details)) return;
+    if (widget.showControls && _pathMenu(details)) return;
+    if (widget.showMotionPaths) {
       if (motionKeyAt(_selected, at) case final key?) {
         _motionKeyMenu(key.box, key.index, details.globalPosition);
         return;
       }
-      if (_pick3d(at) != null) {
-        _axesMenu(details.globalPosition);
-        return;
-      }
+    }
+    if (widget.showControls && _pick3d(at) != null) {
+      _axesMenu(details.globalPosition);
+      return;
     }
     final under = [
       for (final box in widget.boxes)
@@ -3883,7 +3886,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // handles: a press within its own tight reach drags it, whatever layer's
     // body sits under it. A handle loses to a key squarely under the press,
     // as on a path, and a smooth key's other handle turns with it.
-    if (aimedAt == null && widget.showControls) {
+    if (aimedAt == null && widget.showMotionPaths) {
       final handle = motionHandleAt(selected, at);
       final key = motionKeyAt(selected, at);
       if (handle != null &&
