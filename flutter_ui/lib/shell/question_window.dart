@@ -16,6 +16,9 @@ class QuestionWindow extends StatelessWidget {
   final String keyPrefix;
   final VoidCallback onClose;
   final List<Widget> actions;
+
+  /// An answer at the footer's near end, apart from the others.
+  final Widget? leading;
   final double width;
 
   final Widget? content;
@@ -32,6 +35,7 @@ class QuestionWindow extends StatelessWidget {
     required this.keyPrefix,
     required this.onClose,
     required this.actions,
+    this.leading,
     this.width = 380,
     this.content,
     this.stacked = false,
@@ -56,6 +60,7 @@ class QuestionWindow extends StatelessWidget {
         dialogFooter(t,
             keyPrefix: keyPrefix,
             summary: summary,
+            leading: leading,
             stacked: stacked,
             actions: actions),
       ],

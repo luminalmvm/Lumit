@@ -2294,7 +2294,7 @@
   "@svgImportTitle": {
     "description": "Title of the question asked when an SVG file is imported."
   },
-  "svgImportQuestion": "Layer per group: each group or layer of the drawing becomes a shape layer, its paths kept inside it.\nLayer per path: every path becomes a shape layer of its own, and a path made of separate pieces becomes a layer for each piece.",
+  "svgImportQuestion": "Layer per group: each group or layer of the drawing becomes a shape layer, its paths kept inside it.\n\nLayer per path: every path becomes a shape layer of its own, and a path made of separate pieces becomes a layer for each piece.",
   "@svgImportQuestion": {
     "description": "The question asked when an SVG file is imported: what each of its two answers makes."
   },

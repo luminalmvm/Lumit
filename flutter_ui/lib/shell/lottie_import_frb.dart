@@ -79,11 +79,12 @@ Future<bool?> _askSvgLayers(BuildContext context) async {
       width: 460,
       keyPrefix: 'svg-import',
       onClose: () => close(null),
+      leading:
+          questionPlain('svg-import-cancel', l10n.cancel, () => close(null)),
       actions: [
-        questionPlain('svg-import-cancel', l10n.cancel, () => close(null)),
         questionPlain(
             'svg-import-paths', l10n.svgImportPaths, () => close(true)),
-        questionFilled(
+        questionPlain(
             'svg-import-parts', l10n.svgImportParts, () => close(false)),
       ],
     ),
