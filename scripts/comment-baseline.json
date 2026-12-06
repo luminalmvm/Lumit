@@ -323,7 +323,7 @@
   "crates/lumit-colour/src/bake.rs": 127,
   "crates/lumit-colour/src/builtin.rs": 133,
   "crates/lumit-colour/src/clf.rs": 46,
-  "crates/lumit-colour/src/config.rs": 152,
+  "crates/lumit-colour/src/config.rs": 149,
   "crates/lumit-colour/src/error.rs": 59,
   "crates/lumit-colour/src/file.rs": 17,
   "crates/lumit-colour/src/lib.rs": 47,

@@ -19108,7 +19108,7 @@
       }
     }
   },
-  "ocioContextVariable": "this config uses context variables in the path {path}, which Lumit does not support yet",
+  "ocioContextVariable": "the path {path} names a context variable that is not set",
   "@ocioContextVariable": {
     "description": "Project settings, Colour group. Why the colour config is not in force, lower case. A context variable is a placeholder the config fills in per shot; the path stays as it is.",
     "placeholders": {

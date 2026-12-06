@@ -51,6 +51,11 @@ configuration that has moved points the project at it again.
 A [packed project](/use/projects/#packed-projects) carries the configuration and the
 look-up tables in its folder.
 
+A context variable in a look-up table's path, such as `$SHOT`, `${SHOT}` or `%SHOT%`, takes
+the computer's environment variable of that name, or else the value the configuration's
+`environment` section gives it. A configuration with an `environment` section reads only
+the names it lists. The environment is read once, when the configuration loads.
+
 ## Working space
 
 **Working space**, under the configuration, sets the primaries layers are composited in.
@@ -132,7 +137,7 @@ one colour space or view needs it, that name is greyed out and the rest of the
 configuration is used. A configuration written for a profile version above 2 is not in
 force at all.
 
-- Context variables in a file path.
+- A context variable in a file path that is not set.
 - Inverting a 3D look-up table.
 - `FixedFunctionTransform`, `GradingRGBCurveTransform`, `ExposureContrastTransform`,
   `LookTransform` and `DisplayViewTransform`, and any transform Lumit has no name for.
