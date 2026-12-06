@@ -2290,6 +2290,22 @@
   "@fileTypeAllFiles": {
     "description": "A file type in the system's Import dialogue, offered beside Footage so a file with an unlisted extension can still be chosen."
   },
+  "svgImportTitle": "Import SVG",
+  "@svgImportTitle": {
+    "description": "Title of the question asked when an SVG file is imported."
+  },
+  "svgImportQuestion": "Layer per group: each group or layer of the drawing becomes a shape layer, its paths kept inside it.\n\nLayer per path: every path becomes a shape layer of its own, and a path made of separate pieces becomes a layer for each piece.",
+  "@svgImportQuestion": {
+    "description": "The question asked when an SVG file is imported: what each of its two answers makes."
+  },
+  "svgImportParts": "Layer per group",
+  "@svgImportParts": {
+    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG drawing."
+  },
+  "svgImportPaths": "Layer per path",
+  "@svgImportPaths": {
+    "description": "Button: one shape layer for each path of the SVG drawing."
+  },
   "fileTypeFootage": "Footage",
   "@fileTypeFootage": {
     "description": "A file type in the system's Import dialogue: video, images and sound."
