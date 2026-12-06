@@ -2,6 +2,7 @@ use std::{error::Error, fmt};
 
 use lumit_core::ops::OpError;
 
+pub mod account;
 pub mod addons;
 pub mod assets;
 pub mod audio;
