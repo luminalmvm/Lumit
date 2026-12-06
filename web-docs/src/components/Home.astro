@@ -162,15 +162,6 @@ const make = linksOf(section("make"));
       </ul>
     </section>
   </div>
-
-  {
-    Astro.slots.has("default") && (
-      <section class="block contribute" data-reveal>
-        <div class="sec-rule" aria-hidden="true" />
-        <slot />
-      </section>
-    )
-  }
 </div>
 
 <script>
@@ -235,8 +226,7 @@ const make = linksOf(section("make"));
     letter-spacing: -0.03em;
     color: var(--lm-fg, #eef1f2);
   }
-  h2,
-  .contribute :global(h2) {
+  h2 {
     margin: 0;
     font-size: clamp(22px, 1.6vw, 24px);
     font-weight: 400;
@@ -521,30 +511,6 @@ const make = linksOf(section("make"));
   }
   .links a:hover {
     color: var(--lm-fg, #eef1f2);
-  }
-
-  .contribute {
-    gap: 0;
-  }
-  .docs-home .contribute :global(.sl-heading-wrapper.level-h2) {
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  .docs-home .contribute :global(.sl-anchor-link) {
-    display: none;
-  }
-  .contribute :global(p) {
-    max-width: 38.75rem;
-    margin: 1.25rem 0 0;
-    font-size: 16px;
-    line-height: 1.5;
-    color: var(--lm-fg-2, #c2c8cb);
-    text-wrap: pretty;
-  }
-  .contribute :global(.go) {
-    margin-top: 1.25rem;
-    align-self: flex-start;
   }
 
   @media (min-width: 50rem) {
