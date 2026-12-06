@@ -114,6 +114,7 @@ mod outlines;
 mod packing;
 mod peaks;
 mod playback;
+mod plugin_answers;
 mod presence;
 mod preview_size;
 mod probe;

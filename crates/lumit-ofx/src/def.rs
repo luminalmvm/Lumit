@@ -169,6 +169,9 @@ thread_local! {
     };
 }
 
+pub mod settling;
+
+#[derive(Clone)]
 pub struct OfxEffectDef {
     schema: &'static EffectSchema,
     routes: Vec<ValueRoute>,
@@ -289,6 +292,25 @@ impl OfxEffectDef {
             .iter()
             .find(|param| param.id == route.row)
             .is_some_and(|param| moves(&param.value))
+    }
+
+    fn answer(
+        &self,
+        made_with: &ParamSnapshot,
+        handed: &ParamSnapshot,
+        after: &EffectInstance,
+    ) -> Option<Pressed> {
+        let settled = self.host.settle(after.id, made_with, handed).ok()?;
+        let mut kept = self.kept_from(handed, &settled);
+        // An edit has no playhead, so a row with keys is left to them rather
+        // than given a key at nought.
+        kept.rows.retain(|(row, _)| {
+            !self
+                .routes
+                .iter()
+                .any(|route| route.row == *row && self.moving(after, route))
+        });
+        Some(kept)
     }
 
     fn kept_from(&self, handed: &ParamSnapshot, after: &Settled) -> Pressed {
@@ -741,17 +763,7 @@ impl EffectDef for OfxEffectDef {
     fn settle(&self, before: Option<&EffectInstance>, after: &EffectInstance) -> Option<Pressed> {
         let handed = self.snapshot_of(after, 0.0);
         let made_with = before.map_or_else(|| handed.clone(), |inst| self.snapshot_of(inst, 0.0));
-        let settled = self.host.settle(after.id, &made_with, &handed).ok()?;
-        let mut kept = self.kept_from(&handed, &settled);
-        // An edit has no playhead, so a row with keys is left to them rather
-        // than given a key at nought.
-        kept.rows.retain(|(row, _)| {
-            !self
-                .routes
-                .iter()
-                .any(|route| route.row == *row && self.moving(after, route))
-        });
-        Some(kept)
+        settling::settle(self, made_with, handed, before, after)
     }
 
     /// The plugin's memory reaches the render from here: this is the one hook
@@ -988,26 +1000,14 @@ impl SharedBroker {
             if self.pressing.load(Ordering::Acquire) {
                 return None;
             }
-            if let Some(guard) = self.broker.try_lock_for(SETTLE_PATIENCE) {
+            if let Some(guard) = self.broker.try_lock_for(PRESS_CHECK) {
                 return Some(guard);
             }
         }
     }
-
-    /// [`Self::lock`] for an edit, which is made on the interface's thread and
-    /// so waits a moment for a frame in flight and no longer.
-    fn lock_briefly(&self) -> Option<parking_lot::MutexGuard<'_, Broker>> {
-        if self.pressing.load(Ordering::Acquire) {
-            return None;
-        }
-        self.broker.try_lock_for(SETTLE_PATIENCE)
-    }
 }
 
-/// How long an edit waits for the plugin to finish the frame it is drawing.
-/// Past it the edit lands as it is and the plugin hears of it at its next
-/// render.
-const SETTLE_PATIENCE: Duration = Duration::from_millis(250);
+const PRESS_CHECK: Duration = Duration::from_millis(250);
 
 const BUSY: &str = "the plugin is busy in its own window";
 
@@ -1165,7 +1165,7 @@ impl PluginHost for BrokerHost {
         made_with: &ParamSnapshot,
         handed: &ParamSnapshot,
     ) -> Result<Settled, String> {
-        let mut broker = self.broker.lock_briefly().ok_or_else(|| BUSY.to_owned())?;
+        let mut broker = self.broker.lock().ok_or_else(|| BUSY.to_owned())?;
         let id = self
             .instance_of(&mut broker, instance, made_with)
             .ok_or_else(|| "the plugin would not make an instance".to_owned())?;

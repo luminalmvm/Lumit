@@ -485,7 +485,7 @@ impl LayerReference {
         let edit = |list: &mut Vec<EffectInstance>| {
             let before = list.clone();
             edit(list)?;
-            lumit_core::fx::settle::settle(&before, list);
+            crate::plugin_answers::settle(&before, list);
             Ok(())
         };
         let op = match home {

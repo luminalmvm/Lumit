@@ -1325,7 +1325,7 @@
   "crates/lumit-ofx/build.rs": 4,
   "crates/lumit-ofx/examples/needs_side_dll.rs": 4,
   "crates/lumit-ofx/src/bundle.rs": 80,
-  "crates/lumit-ofx/src/def.rs": 287,
+  "crates/lumit-ofx/src/def.rs": 282,
   "crates/lumit-ofx/src/describe.rs": 153,
   "crates/lumit-ofx/src/discover.rs": 131,
   "crates/lumit-ofx/src/ffi.rs": 126,
