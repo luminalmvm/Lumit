@@ -19691,6 +19691,42 @@
       }
     }
   },
+  "aiImportTitle": "Import Illustrator file",
+  "@aiImportTitle": {
+    "description": "Title of the window that asks how an Adobe Illustrator (.ai) document is imported."
+  },
+  "aiImportAs": "Import as",
+  "@aiImportAs": {
+    "description": "Label of the menu that picks how an Adobe Illustrator document is imported: Layers, Layers and sublayers, or Shapes."
+  },
+  "aiImportLayers": "Layers",
+  "@aiImportLayers": {
+    "description": "Import as choice for an Illustrator document: one layer per top-level layer."
+  },
+  "aiImportLayersHint": "One layer per top-level layer, drawn exactly as in Illustrator.",
+  "@aiImportLayersHint": {
+    "description": "Explains the Layers choice of Import as for an Illustrator document."
+  },
+  "aiImportSublayers": "Layers and sublayers",
+  "@aiImportSublayers": {
+    "description": "Import as choice for an Illustrator document: each top-level layer becomes a composition of its sublayers."
+  },
+  "aiImportSublayersHint": "Each top-level layer becomes a composition of its sublayers, drawn exactly as in Illustrator.",
+  "@aiImportSublayersHint": {
+    "description": "Explains the Layers and sublayers choice of Import as for an Illustrator document."
+  },
+  "aiImportShapes": "Shapes",
+  "@aiImportShapes": {
+    "description": "Import as choice for an Illustrator document: editable shape layers."
+  },
+  "aiImportShapesHint": "Editable shape layers from the paths, fills and strokes. Live effects and some appearances are simplified.",
+  "@aiImportShapesHint": {
+    "description": "Explains the Shapes choice of Import as for an Illustrator document."
+  },
+  "aiImportGo": "Import",
+  "@aiImportGo": {
+    "description": "Button that imports the Illustrator document as chosen in Import as."
+  },
   "importingFiles": "{count, plural, =1{Importing the file} other{Importing {count} files}}",
   "@importingFiles": {
     "description": "Card shown over the interface while files chosen with Import, or dropped on the Project panel, are being read. {count} is how many files were chosen. The card carries a percentage and a Cancel import button.",

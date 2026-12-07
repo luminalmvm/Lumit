@@ -35,7 +35,23 @@ pub(super) struct Op {
     /// Just past its name, or past the picture of an inline picture.
     to: usize,
     /// Its last operand, when that is a name, without the slash.
-    last_name: Option<(usize, usize)>,
+    pub(super) last_name: Option<(usize, usize)>,
+}
+
+impl Op {
+    /// Its operator.
+    pub(super) fn name<'a>(&self, data: &'a [u8]) -> &'a [u8] {
+        data.get(self.name.0..self.name.1).unwrap_or_default()
+    }
+
+    /// Its operands that are numbers, in order.
+    pub(super) fn numbers(&self, data: &[u8]) -> Vec<f64> {
+        let operands = data.get(self.from..self.name.0).unwrap_or_default();
+        operands
+            .split(|b| b.is_ascii_whitespace())
+            .filter_map(|word| std::str::from_utf8(word).ok()?.parse::<f64>().ok())
+            .collect()
+    }
 }
 
 /// The instructions in `data`, or `None` when they can't be read with
@@ -193,7 +209,7 @@ fn picture_end(data: &[u8], at: usize) -> Option<usize> {
 }
 
 /// Whether `name` is an operator that puts something on the page.
-fn paints(name: &[u8]) -> bool {
+pub(super) fn paints(name: &[u8]) -> bool {
     matches!(
         name,
         b"f" | b"F"

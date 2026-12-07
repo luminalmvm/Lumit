@@ -50,7 +50,9 @@ use crate::MediaError;
 
 pub mod helper;
 pub mod paths;
+mod private;
 mod runs;
+mod sublayers;
 
 const LIMITS: Limits = Limits::IMAGE;
 
@@ -75,6 +77,47 @@ pub struct AiLayer {
     /// that paints nothing, or whose drawing couldn't be read.
     #[serde(default)]
     pub blends: Vec<String>,
+    /// The layers inside this one, each listed after the one it is in, when
+    /// the document was opened with [`open_sublayers`] and the layer could be
+    /// cut along them. Empty otherwise.
+    #[serde(default)]
+    pub sublayers: Vec<AiSublayer>,
+    /// The layer cut along its sublayers, bottom first: stretches of objects
+    /// of one sublayer in one blend mode. A piece is drawn by [`read_layer`]
+    /// given [`piece`] of its place here as the run. Empty when
+    /// [`Self::sublayers`] is.
+    #[serde(default)]
+    pub pieces: Vec<AiPiece>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AiSublayer {
+    pub name: String,
+    /// Whether it is switched on in Illustrator.
+    pub visible: bool,
+    /// The sublayer it is in, counted through [`AiLayer::sublayers`]. `None`
+    /// for one directly in the top-level layer.
+    pub parent: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AiPiece {
+    /// The sublayer it is from, counted through [`AiLayer::sublayers`].
+    /// `None` for objects directly in the top-level layer, or a group drawn
+    /// whole that takes in several sublayers.
+    pub sublayer: Option<u32>,
+    /// As [`AiLayer::blends`] names it.
+    pub blend: String,
+}
+
+/// Marks a run number as a piece of a layer cut along its sublayers.
+const PIECE: u32 = 1 << 31;
+
+/// The run number [`read_layer`] and [`read_paths`] take for a layer's piece
+/// `index`, counted through [`AiLayer::pieces`].
+#[must_use]
+pub fn piece(index: u32) -> u32 {
+    PIECE | (index & !PIECE)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -121,6 +164,24 @@ pub fn open(path: &Path) -> Result<AiDocument, MediaError> {
 fn open_here(path: &Path) -> Result<AiDocument, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
     guarded(move || Ok(parse(bytes)?.1))
+}
+
+/// [`open`], with each layer cut along its sublayers where that can be done
+/// with certainty: see [`AiLayer::pieces`]. Slower, as Illustrator's own copy
+/// of the document is read as well.
+pub fn open_sublayers(path: &Path) -> Result<AiDocument, MediaError> {
+    helper::open_sublayers(path)
+}
+
+/// [`open_sublayers`], in this process. Only the helper does this to a file it
+/// is given.
+fn open_sublayers_here(path: &Path) -> Result<AiDocument, MediaError> {
+    let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
+    guarded(move || {
+        let (pdf, mut doc) = parse(bytes)?;
+        describe_sublayers(&pdf, &mut doc);
+        Ok(doc)
+    })
 }
 
 pub fn probe(path: &Path) -> Result<MediaProbe, MediaError> {
@@ -182,15 +243,25 @@ fn read_layer_here(
     guarded(move || draw(bytes, index, run, target_width))
 }
 
-pub fn read_paths(path: &Path, index: Option<u32>) -> Result<Vec<paths::AiPath>, MediaError> {
-    helper::read_paths(path, index)
+/// The paths of one layer, or of one run or piece of it when `run` is given, as
+/// [`read_layer`] takes it.
+pub fn read_paths(
+    path: &Path,
+    index: Option<u32>,
+    run: Option<u32>,
+) -> Result<Vec<paths::AiPath>, MediaError> {
+    helper::read_paths(path, index, run)
 }
 
 /// [`read_paths`], in this process. Only the helper does this to a file it
 /// is given.
-fn read_paths_here(path: &Path, index: Option<u32>) -> Result<Vec<paths::AiPath>, MediaError> {
+fn read_paths_here(
+    path: &Path,
+    index: Option<u32>,
+    run: Option<u32>,
+) -> Result<Vec<paths::AiPath>, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
-    guarded(move || paths::paths(bytes, index))
+    guarded(move || paths::paths(bytes, index, run))
 }
 
 /// Run `read`, turning a panic inside the PDF reader into an error. The
@@ -296,6 +367,8 @@ fn describe(pdf: &Pdf) -> Result<AiDocument, MediaError> {
                     visible,
                     switch,
                     blends: Vec::new(),
+                    sublayers: Vec::new(),
+                    pieces: Vec::new(),
                 });
             }
             TypedInstruction::BeginMarkedContent(_) => depth += 1,
@@ -485,6 +558,133 @@ fn one_run(pdf: &Pdf, doc: &AiDocument, keep: usize, run: u32) -> Option<Vec<u8>
     Some(runs::without(data, &ops, &drop))
 }
 
+/// Each layer of `doc` cut along its sublayers: the tree of layers, and for
+/// each top-level layer that could be cut, its pieces and which piece each of
+/// its painting instructions is in. `None` when the document has no private
+/// copy to read, or it does not agree with the PDF.
+#[allow(clippy::type_complexity)]
+fn cut(
+    pdf: &Pdf,
+    doc: &AiDocument,
+) -> Option<(
+    private::Tree,
+    Vec<usize>,
+    Vec<Option<(Vec<sublayers::Piece>, Vec<usize>, Vec<runs::Paint>)>>,
+)> {
+    let text = private::text(pdf)?;
+    let tree = private::tree(&text)?;
+    drop(text);
+    // The private copy's top-level layers are the PDF's, in the same order.
+    let tops: Vec<usize> = (0..tree.nodes.len())
+        .filter(|n| tree.nodes.get(*n).is_some_and(|n| n.parent.is_none()))
+        .collect();
+    let same = tops.len() == doc.layers.len()
+        && tops.iter().zip(&doc.layers).all(|(n, layer)| {
+            tree.nodes
+                .get(*n)
+                .is_some_and(|n| n.name.trim() == layer.name.trim())
+        });
+    if !same {
+        return None;
+    }
+    let page = pdf.pages().iter().next()?;
+    let data = page.page_stream()?;
+    let ops = runs::ops(data)?;
+    let points = sublayers::painted_points(page, data, &ops);
+    let paints: Vec<Vec<runs::Paint>> = doc
+        .layers
+        .iter()
+        .map(|layer| layer_paints(page, data, &ops, layer.switch))
+        .collect();
+    let sides: Vec<_> = tops
+        .iter()
+        .zip(&paints)
+        .map(|(top, list)| {
+            let a = tree
+                .leaves
+                .iter()
+                .filter(|leaf| tree.top(leaf.node) == *top)
+                .map(|leaf| leaf.at.map(|[x, y]| hayro::kurbo::Point::new(x, y)))
+                .collect();
+            let b = list
+                .iter()
+                .flat_map(|paint| points.get(&paint.op).cloned().unwrap_or_default())
+                .collect();
+            (a, b)
+        })
+        .collect();
+    let shift = sublayers::shift(&sides)?;
+    let cuts = tops
+        .iter()
+        .zip(paints)
+        .map(|(top, list)| {
+            let inside = tree.nodes.iter().any(|n| n.parent == Some(*top));
+            if !inside {
+                return None;
+            }
+            let (pieces, which) = sublayers::pieces(&tree, *top, &list, &points, shift)?;
+            Some((pieces, which, list))
+        })
+        .collect();
+    Some((tree, tops, cuts))
+}
+
+/// Fill in each layer's sublayers and pieces, where it can be cut.
+fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
+    let Some((tree, tops, cuts)) = cut(pdf, doc) else {
+        return;
+    };
+    for ((layer, top), cut) in doc.layers.iter_mut().zip(tops).zip(cuts) {
+        let Some((pieces, ..)) = cut else {
+            continue;
+        };
+        // The layers inside this one, numbered in the order they start.
+        let inside: Vec<usize> = (0..tree.nodes.len())
+            .filter(|n| *n != top && tree.top(*n) == top)
+            .collect();
+        let local = |node: usize| {
+            inside
+                .iter()
+                .position(|n| *n == node)
+                .and_then(|at| u32::try_from(at).ok())
+        };
+        layer.sublayers = inside
+            .iter()
+            .filter_map(|n| tree.nodes.get(*n))
+            .map(|n| AiSublayer {
+                name: n.name.clone(),
+                visible: n.visible,
+                parent: n.parent.filter(|p| *p != top).and_then(local),
+            })
+            .collect();
+        layer.pieces = pieces
+            .into_iter()
+            .map(|piece| AiPiece {
+                sublayer: local(piece.node),
+                blend: piece.blend,
+            })
+            .collect();
+    }
+}
+
+/// The page's instructions with the painting of every piece of layer `keep`
+/// but `piece` taken out, or `None` when the layer can't be cut.
+fn one_piece(pdf: &Pdf, doc: &AiDocument, keep: usize, piece: u32) -> Option<Vec<u8>> {
+    let (_, _, mut cuts) = cut(pdf, doc)?;
+    let (pieces, which, paints) = cuts.get_mut(keep)?.take()?;
+    let piece = usize::try_from(piece).ok().filter(|p| *p < pieces.len())?;
+    let page = pdf.pages().iter().next()?;
+    let data = page.page_stream()?;
+    let ops = runs::ops(data)?;
+    let drop: Vec<usize> = paints
+        .iter()
+        .zip(&which)
+        .filter(|(_, p)| **p != piece)
+        .map(|(paint, _)| paint.op)
+        .collect();
+    Some(runs::without(data, &ops, &drop))
+}
+
 /// The painting instructions of the layer that `switch` switches, in order.
 fn layer_paints(
     page: &hayro::hayro_syntax::page::Page<'_>,
@@ -526,7 +726,13 @@ fn picked(
             .ok()
             .filter(|keep| *keep < doc.layers.len())
             .ok_or_else(|| bad("no such layer"))?;
-        let content = run.and_then(|run| one_run(&pdf, &doc, keep, run));
+        let content = match run {
+            Some(run) if run & PIECE != 0 => Some(
+                one_piece(&pdf, &doc, keep, run & !PIECE)
+                    .ok_or_else(|| bad("the layers can't be told apart"))?,
+            ),
+            run => run.and_then(|run| one_run(&pdf, &doc, keep, run)),
+        };
         pdf = Pdf::new(only(&pdf, &doc, keep, content)?)
             .map_err(|_| bad("the layers can't be told apart"))?;
         if !took(&pdf, doc.layers.len()) {
@@ -617,6 +823,19 @@ pub mod fixture {
         /// A small green square at its top left corner, and then the layer's
         /// own colour over it in Screen: a layer of two runs.
         pub screen: bool,
+        /// Rectangles in sublayers of their own, drawn over the layer's own
+        /// one. A document with any carries Illustrator's private copy,
+        /// which says which sublayer each is in.
+        pub sublayers: Vec<Sublayer>,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct Sublayer {
+        pub name: String,
+        /// As [`Layer::rect`].
+        pub rect: [u32; 4],
+        pub colour: [u8; 3],
+        pub visible: bool,
     }
 
     impl Layer {
@@ -628,6 +847,7 @@ pub mod fixture {
                 colour,
                 visible: true,
                 screen: false,
+                sublayers: Vec::new(),
             }
         }
     }
@@ -658,23 +878,49 @@ pub mod fixture {
         let properties: Vec<String> = (0..layers.len())
             .map(|i| format!("/MC{i} {}", switch(i)))
             .collect();
+        // Illustrator's own copy, when there are sublayers to tell apart: the
+        // object after the switches.
+        let private = layers.iter().any(|l| !l.sublayers.is_empty());
+        let piece_info = if private {
+            format!(
+                "/PieceInfo<</Illustrator<</Private<</AIPrivateData1 {} 0 R>>>>>>",
+                5 + layers.len()
+            )
+        } else {
+            String::new()
+        };
         objects.push(format!(
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {width} {height}]/Contents 4 0 R\
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {width} {height}]/Contents 4 0 R{piece_info}\
              /Resources<</ExtGState<</GS9<</BM/Screen>>>>/Properties<<{}>>>>>>",
             properties.join(""),
         ));
-        let mut content = String::new();
-        for (i, layer) in layers.iter().enumerate() {
-            let [top, left, bottom, right] = layer.rect;
-            let [red, green, blue] = layer.colour.map(|c| f64::from(c) / 255.0);
+        // A rectangle as the PDF draws it, and as Illustrator's copy has it.
+        let rect = |[top, left, bottom, right]: [u32; 4], colour: [u8; 3]| {
+            let [red, green, blue] = colour.map(|c| f64::from(c) / 255.0);
             // A PDF measures up from the bottom left.
             let (low, wide, high) = (
                 height.saturating_sub(bottom),
                 right.saturating_sub(left),
                 bottom.saturating_sub(top),
             );
+            let up = low + high;
+            (
+                format!("{red} {green} {blue} rg\n{left} {low} {wide} {high} re\nf\n"),
+                format!("{left} {low} m\n{right} {low} L\n{right} {up} L\n{left} {up} L\nf\n"),
+            )
+        };
+        let mut content = String::new();
+        let mut text = String::from("%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(R) 24.0\n");
+        for (i, layer) in layers.iter().enumerate() {
+            text.push_str(&format!(
+                "%AI5_BeginLayer\n{} 1 1 1 0 0 1 3 79 79 255 0 50 0 Lb\n({}) Ln\n",
+                u8::from(layer.visible),
+                layer.name
+            ));
             let (square, end) = if layer.screen {
+                let [top, left, ..] = layer.rect;
                 let row = height.saturating_sub(top + 1);
+                text.push_str(&format!("{left} {row} m\nf\n"));
                 (
                     format!("0 1 0 rg\n{left} {row} 1 1 re\nf\nq /GS9 gs\n"),
                     "Q\n",
@@ -682,11 +928,25 @@ pub mod fixture {
             } else {
                 (String::new(), "")
             };
+            let (drawn, kept) = rect(layer.rect, layer.colour);
+            text.push_str(&kept);
+            let mut inside = String::new();
+            for sub in &layer.sublayers {
+                let (drawn, kept) = rect(sub.rect, sub.colour);
+                inside.push_str(&drawn);
+                text.push_str(&format!(
+                    "%AI5_BeginLayer\n{} 1 1 1 0 0 1 3 79 79 255 0 50 0 Lb\n({}) Ln\n{kept}\
+                     %AI5_EndLayer--\n",
+                    u8::from(sub.visible),
+                    sub.name
+                ));
+            }
+            text.push_str("%AI5_EndLayer--\n");
             content.push_str(&format!(
-                "/OC /MC{i} BDC\n{square}{red} {green} {blue} rg\n\
-                 {left} {low} {wide} {high} re\nf\n{end}EMC\n",
+                "/OC /MC{i} BDC\n{square}{drawn}{end}{inside}EMC\n",
             ));
         }
+        text.push_str("%%PageTrailer\n");
         objects.push(format!(
             "<</Length {}>>\nstream\n{content}endstream",
             content.len()
@@ -698,6 +958,12 @@ pub mod fixture {
                 .map(|unit| format!("{unit:04X}"))
                 .collect();
             objects.push(format!("<</Type/OCG/Name<{name}>>>"));
+        }
+        if private {
+            objects.push(format!(
+                "<</Length {}>>\nstream\n{text}endstream",
+                text.len()
+            ));
         }
 
         let mut out = b"%PDF-1.5\n".to_vec();
@@ -751,6 +1017,69 @@ mod tests {
             hidden,
         ];
         document(8, 6, &layers)
+    }
+
+    fn with_sublayers() -> Vec<u8> {
+        use super::fixture::Sublayer;
+        let sub = |name: &str, rect, colour, visible| Sublayer {
+            name: name.to_owned(),
+            rect,
+            colour,
+            visible,
+        };
+        let mut figure = Layer::solid("Figure", [0, 0, 2, 2], RED);
+        figure.sublayers = vec![
+            sub("Body", [1, 2, 3, 6], BLUE, true),
+            sub("Hat", [4, 0, 6, 3], [0, 255, 0], false),
+        ];
+        document(8, 6, &[Layer::solid("Back", [0, 0, 6, 8], RED), figure])
+    }
+
+    #[test]
+    fn a_layer_is_cut_along_its_sublayers_and_each_piece_drawn_alone() {
+        let bytes = with_sublayers();
+        let (pdf, mut doc) = parse(bytes.clone()).unwrap();
+        assert!(
+            doc.layers.iter().all(|l| l.pieces.is_empty()),
+            "only when asked"
+        );
+        describe_sublayers(&pdf, &mut doc);
+        let figure = &doc.layers[1];
+        let names: Vec<(&str, bool, Option<u32>)> = figure
+            .sublayers
+            .iter()
+            .map(|s| (s.name.as_str(), s.visible, s.parent))
+            .collect();
+        assert_eq!(names, [("Body", true, None), ("Hat", false, None)]);
+        let owners: Vec<Option<u32>> = figure.pieces.iter().map(|p| p.sublayer).collect();
+        assert_eq!(
+            owners,
+            [None, Some(0), Some(1)],
+            "its own square, then each sublayer"
+        );
+        assert!(doc.layers[0].pieces.is_empty(), "a layer with no sublayers");
+
+        let own = draw(bytes.clone(), Some(1), Some(piece(0)), None).unwrap();
+        assert_eq!(px(&own, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(px(&own, 3, 2), [0; 4], "the body is another piece");
+        let body = draw(bytes.clone(), Some(1), Some(piece(1)), None).unwrap();
+        assert_eq!(px(&body, 3, 2), [0, 0, 255, 255]);
+        assert_eq!(px(&body, 0, 0), [0; 4]);
+        let hat = draw(bytes.clone(), Some(1), Some(piece(2)), None).unwrap();
+        assert_eq!(px(&hat, 1, 5), [0, 255, 0, 255]);
+        assert_eq!(px(&hat, 3, 2), [0; 4]);
+        assert!(draw(bytes.clone(), Some(1), Some(piece(3)), None).is_err());
+        assert!(
+            draw(bytes, Some(0), Some(piece(0)), None).is_err(),
+            "Back is not cut"
+        );
+    }
+
+    #[test]
+    fn without_a_private_copy_nothing_is_cut() {
+        let (pdf, mut doc) = parse(sample()).unwrap();
+        describe_sublayers(&pdf, &mut doc);
+        assert!(doc.layers.iter().all(|l| l.pieces.is_empty()));
     }
 
     #[test]
@@ -912,5 +1241,88 @@ mod tests {
         assert_eq!(open(&path).unwrap().layers.len(), 3);
         let frame = crate::read_own(&crate::sequence::MediaSource::file(&path), 0, None).unwrap();
         assert_eq!(frame.unwrap().rgba.len(), 8 * 6 * 4);
+    }
+}
+
+/// A real document, when `LUMIT_AI_SAMPLE` names one: how its layers are cut.
+#[cfg(test)]
+#[test]
+#[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
+#[allow(clippy::unwrap_used, clippy::print_stdout)]
+fn a_sample_document_is_cut_along_its_sublayers() {
+    let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
+    let doc = open_sublayers_here(Path::new(&path)).unwrap();
+    for layer in &doc.layers {
+        println!("{} runs {:?}", layer.name, layer.blends);
+        for s in &layer.sublayers {
+            println!("    sub {} {} {:?}", s.name, s.visible, s.parent);
+        }
+        for p in &layer.pieces {
+            println!("    piece {:?} {}", p.sublayer, p.blend);
+        }
+    }
+}
+
+/// Each piece of the document `LUMIT_AI_SAMPLE` names, drawn into the folder
+/// `LUMIT_AI_OUT` names, and checked against its layer drawn whole.
+#[cfg(test)]
+#[test]
+#[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
+#[allow(clippy::unwrap_used, clippy::print_stdout)]
+fn a_sample_document_s_pieces_make_up_its_layers() {
+    let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
+    let out = std::env::var("LUMIT_AI_OUT").unwrap();
+    let doc = open_sublayers_here(Path::new(&path)).unwrap();
+    let save = |name: &str, frame: &DecodedFrame| {
+        let mut pam = format!(
+            "P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
+            frame.width, frame.height
+        )
+        .into_bytes();
+        pam.extend_from_slice(&frame.rgba);
+        std::fs::write(Path::new(&out).join(format!("{name}.pam")), pam).unwrap();
+    };
+    for (index, layer) in doc.layers.iter().enumerate() {
+        let i = u32::try_from(index).unwrap();
+        let whole = read_layer_here(Path::new(&path), Some(i), None, Some(960)).unwrap();
+        save(&format!("layer-{index}"), &whole);
+        let mut sum = vec![0f32; whole.rgba.len()];
+        for (p, _) in layer.pieces.iter().enumerate() {
+            let run = piece(u32::try_from(p).unwrap());
+            let frame = read_layer_here(Path::new(&path), Some(i), Some(run), Some(960)).unwrap();
+            save(&format!("piece-{index}-{p}"), &frame);
+            for (px, s) in frame.rgba.chunks_exact(4).zip(sum.chunks_exact_mut(4)) {
+                let a = f32::from(px[3]) / 255.0;
+                for c in 0..3 {
+                    s[c] = f32::from(px[c]) * a + s[c] * (1.0 - a);
+                }
+                s[3] = a + s[3] * (1.0 - a);
+            }
+        }
+        if layer.pieces.is_empty() {
+            continue;
+        }
+        let worst = whole
+            .rgba
+            .chunks_exact(4)
+            .zip(sum.chunks_exact(4))
+            .map(|(w, s)| {
+                let a = f32::from(w[3]) / 255.0;
+                (0..3)
+                    .map(|c| (f32::from(w[c]) * a - s[c]).abs())
+                    .fold((a - s[3]).abs() * 255.0, f32::max)
+            })
+            .fold(0.0, f32::max);
+        let far = whole
+            .rgba
+            .chunks_exact(4)
+            .zip(sum.chunks_exact(4))
+            .filter(|(w, s)| (f32::from(w[3]) / 255.0 - s[3]).abs() > 0.1)
+            .count();
+        println!(
+            "{}: {} pieces, worst {worst:.1}, {far} pixels off",
+            layer.name,
+            layer.pieces.len()
+        );
     }
 }

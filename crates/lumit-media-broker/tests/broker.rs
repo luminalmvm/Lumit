@@ -34,6 +34,30 @@ fn a_file_is_read_through_the_helper_and_a_helper_that_fails_is_an_error() {
     assert_eq!(px(2, 1), [0, 0, 255, 255]);
     assert_eq!(px(0, 0), [0; 4], "the background is another layer");
 
+    // A layer cut along its sublayers, its pieces drawn and read as paths.
+    let cut = dir.path().join("cut-up.ai");
+    let mut hat = Layer::solid("Hat", [1, 2, 3, 6], [0, 0, 255]);
+    hat.sublayers = vec![lumit_media::ai::fixture::Sublayer {
+        name: "Band".to_owned(),
+        rect: [4, 0, 6, 3],
+        colour: [0, 255, 0],
+        visible: true,
+    }];
+    std::fs::write(&cut, document(8, 6, &[layers[0].clone(), hat])).unwrap();
+    let doc = lumit_media::ai::open_sublayers(&cut).unwrap();
+    assert_eq!(doc.layers[1].sublayers[0].name, "Band");
+    assert_eq!(doc.layers[1].pieces.len(), 2);
+    let band = Some(lumit_media::ai::piece(1));
+    let frame = read_layer(&cut, Some(1), band, None).unwrap();
+    assert_eq!(&frame.rgba[(5 * 8 + 1) * 4..][..4], [0, 255, 0, 255]);
+    assert_eq!(
+        &frame.rgba[(8 + 2) * 4..][..4],
+        [0; 4],
+        "the hat is another piece"
+    );
+    let paths = lumit_media::ai::read_paths(&cut, Some(1), band).unwrap();
+    assert_eq!(paths.len(), 1);
+
     let reason = |result: Result<_, MediaError>| match result {
         Err(MediaError::Ai(reason)) => reason,
         _ => panic!("the read should have failed"),

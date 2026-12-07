@@ -27,8 +27,8 @@ use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 
 use super::paths::AiPath;
 use super::{
-    bad, open_here, read_layer_here, read_paths_here, AiDocument, LIMITS, MAX_SIDE, REASONS,
-    UNREADABLE,
+    bad, open_here, open_sublayers_here, read_layer_here, read_paths_here, AiDocument, LIMITS,
+    MAX_SIDE, REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
@@ -102,6 +102,14 @@ pub(super) fn open(path: &Path) -> Result<AiDocument, MediaError> {
     ask(&exe, &args, DEADLINE, read_document)
 }
 
+pub(super) fn open_sublayers(path: &Path) -> Result<AiDocument, MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| open_sublayers_here(path));
+    };
+    let args = [OsStr::new("ai-tree"), path.as_os_str()];
+    ask(&exe, &args, DEADLINE, read_document)
+}
+
 pub(super) fn read_layer(
     path: &Path,
     index: Option<u32>,
@@ -124,18 +132,28 @@ pub(super) fn read_layer(
     ask(&exe, &args, deadline, read_frame)
 }
 
-pub(super) fn read_paths(path: &Path, index: Option<u32>) -> Result<Vec<AiPath>, MediaError> {
+pub(super) fn read_paths(
+    path: &Path,
+    index: Option<u32>,
+    run: Option<u32>,
+) -> Result<Vec<AiPath>, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_paths_here(path, index));
+        return without_helper(|| read_paths_here(path, index, run));
     };
-    let index = index.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let args = [OsStr::new("ai-paths"), path.as_os_str(), OsStr::new(&index)];
+    let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    let (index, run) = (number(index), number(run));
+    let args = [
+        OsStr::new("ai-paths"),
+        path.as_os_str(),
+        OsStr::new(&index),
+        OsStr::new(&run),
+    ];
     ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
-/// `out`. The arguments are `ai-open <path>`, `ai-paths <path>` with a layer
-/// index after it, or `ai-read <path>` with a layer index, a target width and a run
+/// `out`. The arguments are `ai-open <path>`, `ai-tree <path>`, `ai-paths <path>` with a
+/// layer index and a run after it, or `ai-read <path>` with a layer index, a target width and a run
 /// after it, each a number or `-` for none.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
@@ -143,7 +161,11 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     let number = |at: usize| text(at).and_then(|digits| digits.parse::<u32>().ok());
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
-        (Some("ai-paths"), Some(path)) => list(out, &read_paths_here(Path::new(path), number(2))?)?,
+        (Some("ai-tree"), Some(path)) => list(out, &open_sublayers_here(Path::new(path))?)?,
+        (Some("ai-paths"), Some(path)) => list(
+            out,
+            &read_paths_here(Path::new(path), number(2), number(3))?,
+        )?,
         (Some("ai-read"), Some(path)) => {
             let frame = read_layer_here(Path::new(path), number(2), number(4), number(3))?;
             out.write_all(&frame.width.to_le_bytes())?;

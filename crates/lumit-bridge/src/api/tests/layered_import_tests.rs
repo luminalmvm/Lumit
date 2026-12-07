@@ -483,7 +483,10 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
     let path = dir.path().join("badge.ai");
     let mut shine = Layer::solid("Shine", [8, 8, 16, 16], [0, 0, 255]);
     shine.screen = true;
-    let layers = [Layer::solid("Background", [0, 0, 32, 48], [255, 0, 0]), shine];
+    let layers = [
+        Layer::solid("Background", [0, 0, 32, 48], [255, 0, 0]),
+        shine,
+    ];
     std::fs::write(&path, document(48, 32, &layers)).expect("the fixture writes");
 
     let project = LumitBridgeState::new_project(None).expect("a new project");
@@ -524,5 +527,162 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
             ("Shine 1", BlendMode::Normal, Some((1, Some(0)))),
             ("Background", BlendMode::Normal, Some((0, None))),
         ]
+    );
+}
+
+/// An Illustrator document with a layer of two sublayers, one switched off.
+#[cfg(feature = "media")]
+fn figure_document(dir: &std::path::Path) -> std::path::PathBuf {
+    use lumit_media::ai::fixture::{document, Layer, Sublayer};
+    let sub = |name: &str, rect, colour, visible| Sublayer {
+        name: name.to_owned(),
+        rect,
+        colour,
+        visible,
+    };
+    let mut figure = Layer::solid("Figure", [0, 0, 8, 8], [255, 0, 0]);
+    figure.sublayers = vec![
+        sub("Body", [8, 16, 24, 40], [0, 0, 255], true),
+        sub("Hat", [2, 20, 6, 30], [0, 255, 0], false),
+    ];
+    let layers = [Layer::solid("Back", [0, 0, 32, 48], [255, 0, 0]), figure];
+    let path = dir.join("figure.ai");
+    std::fs::write(&path, document(48, 32, &layers)).expect("the fixture writes");
+    path
+}
+
+#[cfg(feature = "media")]
+fn imported_as(
+    how: crate::api::project::BridgeAiImport,
+) -> (
+    std::sync::Arc<lumit_core::model::Document>,
+    tempfile::TempDir,
+) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = figure_document(dir.path());
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let done = project
+        .import_while(
+            vec![path.to_string_lossy().into_owned()],
+            Vec::new(),
+            how,
+            &mut |_, _| true,
+        )
+        .expect("the document imports");
+    assert!(!done.cancelled);
+    let state = project.state().expect("state");
+    let state = state.read().expect("read");
+    (state.store.snapshot(), dir)
+}
+
+#[cfg(feature = "media")]
+fn comp_named<'a>(
+    doc: &'a lumit_core::model::Document,
+    name: &str,
+) -> &'a lumit_core::model::Composition {
+    doc.items
+        .iter()
+        .find_map(|i| match i {
+            ProjectItem::Composition(c) if c.name == name => Some(c),
+            _ => None,
+        })
+        .expect("the comp")
+}
+
+// Layers and sublayers: a top-level layer with sublayers becomes a comp of
+// them, a Precomp layer that lets its layers blend with what is under it.
+#[cfg(feature = "media")]
+#[test]
+fn an_illustrator_layer_comes_in_as_a_comp_of_its_sublayers() {
+    use crate::api::project::BridgeAiImport;
+    use lumit_core::model::LayerKind;
+    let (doc, _dir) = imported_as(BridgeAiImport::LayersAndSublayers);
+    let main = comp_named(&doc, "figure");
+    let top: Vec<(&str, bool)> = main
+        .layers
+        .iter()
+        .map(|l| (l.name.as_str(), matches!(l.kind, LayerKind::Precomp { .. })))
+        .collect();
+    assert_eq!(top, [("Figure", true), ("Back", false)]);
+    assert!(main.layers[0].switches.collapse);
+
+    let inner = comp_named(&doc, "Figure");
+    assert_eq!((inner.width, inner.height), (48, 32));
+    type Read<'a> = (&'a str, bool, Option<(u32, Option<u32>)>);
+    let layers: Vec<Read> = inner
+        .layers
+        .iter()
+        .map(|l| {
+            let pick = match &l.kind {
+                LayerKind::Footage { item } => match doc.item(*item) {
+                    Some(ProjectItem::Footage(f)) => f.file_layer(),
+                    _ => None,
+                },
+                _ => None,
+            };
+            (l.name.as_str(), l.switches.visible, pick)
+        })
+        .collect();
+    let piece = |n| Some((1, Some(lumit_media::ai::piece(n))));
+    assert_eq!(
+        layers,
+        [
+            ("Hat", false, piece(2)),
+            ("Body", true, piece(1)),
+            ("Figure", true, piece(0)),
+        ],
+        "top first, the switched-off sublayer switched off"
+    );
+}
+
+// Layers, the default, leaves the sublayers in their layer.
+#[cfg(feature = "media")]
+#[test]
+fn an_illustrator_layer_comes_in_whole_by_default() {
+    use crate::api::project::BridgeAiImport;
+    let (doc, _dir) = imported_as(BridgeAiImport::Layers);
+    let names: Vec<&str> = comp_named(&doc, "figure")
+        .layers
+        .iter()
+        .map(|l| l.name.as_str())
+        .collect();
+    assert_eq!(names, ["Figure", "Back"]);
+    assert!(!doc
+        .items
+        .iter()
+        .any(|i| matches!(i, ProjectItem::Composition(c) if c.name == "Figure")));
+}
+
+// Shapes: shape layers in the same comps, each where its art was.
+#[cfg(feature = "media")]
+#[test]
+fn an_illustrator_document_comes_in_as_shape_layers() {
+    use crate::api::project::BridgeAiImport;
+    use lumit_core::model::LayerKind;
+    let (doc, _dir) = imported_as(BridgeAiImport::Shapes);
+    let main = comp_named(&doc, "figure");
+    assert!(matches!(main.layers[1].kind, LayerKind::Shape { .. }));
+    let inner = comp_named(&doc, "Figure");
+    let body = inner
+        .layers
+        .iter()
+        .find(|l| l.name == "Body")
+        .expect("the Body layer");
+    let LayerKind::Shape { contents } = &body.kind else {
+        panic!("a shape layer");
+    };
+    let bounds = lumit_core::shape::contents_bounds(contents, 0.0).expect("art");
+    assert_eq!(bounds, (16.0, 8.0, 40.0, 24.0), "in the artboard's pixels");
+    // The anchor is the art's corner away from the artboard's centre.
+    let anchor = (
+        body.transform.anchor_x.value_at(0.0),
+        body.transform.anchor_y.value_at(0.0),
+    );
+    assert_eq!(anchor, (24.0 - 16.0, 16.0 - 8.0));
+    assert!(
+        !doc.items
+            .iter()
+            .any(|i| matches!(i, ProjectItem::Footage(_))),
+        "no footage to read"
     );
 }

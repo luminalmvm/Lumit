@@ -154,7 +154,7 @@ pub(crate) fn text_art(
 pub(crate) fn vector_source(
     source: &LayerReference,
     layer: &Layer,
-) -> Option<(std::path::PathBuf, Option<u32>)> {
+) -> Option<(std::path::PathBuf, Option<u32>, Option<u32>)> {
     let LayerKind::Footage { item } = layer.kind else {
         return None;
     };
@@ -165,7 +165,11 @@ pub(crate) fn vector_source(
         return None;
     };
     let path = crate::api::footage::FootageReference::resolve_path(&state, footage)?;
-    lumit_media::ai::is_ai(&path).then_some((path, footage.source_layer.map(|l| l.place)))
+    let (index, run) = (
+        footage.source_layer.map(|l| l.place),
+        footage.source_layer.and_then(|l| l.id),
+    );
+    lumit_media::ai::is_ai(&path).then_some((path, index, run))
 }
 
 /// An Illustrator layer's paths as shape art, a group for each path, in
