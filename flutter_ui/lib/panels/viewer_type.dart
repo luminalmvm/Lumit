@@ -45,13 +45,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
 import '../l10n/strings.dart';
-import '../state/layer_bounds.dart' show measuredText;
+import '../state/layer_bounds.dart'
+    show fromLying, isVerticalText, lyingText, measuredText, toLying;
 import '../state/text_documents.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
@@ -72,7 +74,9 @@ Offset textAnchor(BridgeTextDocument document) {
   final block = measuredText(document);
   if (document.text.isEmpty) {
     final line = block.lines.first;
-    return Offset(line.carets.first, line.baseline);
+    return isVerticalText(document)
+        ? Offset(line.baseline, line.carets.first)
+        : Offset(line.carets.first, line.baseline);
   }
   return Offset(block.width * 0.5, block.height * 0.5);
 }
@@ -83,21 +87,26 @@ Offset textAnchor(BridgeTextDocument document) {
 /// else. The engine's own rule (`restyle_shift`), for a line not yet written.
 Offset typedAnchorShift(BridgeTextDocument before, BridgeTextDocument after) {
   final align = after.paragraph.align;
+  final vertical = isVerticalText(after);
   if (before.text == after.text ||
       (before.expression ?? '').trim().isNotEmpty ||
       (after.expression ?? '').trim().isNotEmpty ||
-      align == BridgeTextAlign.left ||
+      (align == BridgeTextAlign.left && !vertical) ||
       (after.paragraph.boxWidth ?? 0) > 0 ||
       before.path != null ||
       after.path != null) {
     return Offset.zero;
   }
-  double side(BridgeTextBlock b) =>
-      align == BridgeTextAlign.centre ? (b.left + b.right) * 0.5 : b.right;
+  double side(BridgeTextBlock b) => switch (align) {
+        BridgeTextAlign.left => b.left,
+        BridgeTextAlign.centre => (b.left + b.right) * 0.5,
+        BridgeTextAlign.right => b.right,
+      };
   final was = measuredText(before);
   final now = measuredText(after);
-  return Offset(side(now) - side(was),
-      now.lines.first.baseline - was.lines.first.baseline);
+  final along = side(now) - side(was);
+  final across = now.lines.first.baseline - was.lines.first.baseline;
+  return vertical ? Offset(across, along) : Offset(along, across);
 }
 
 /// The gap on [line] nearest [x] (layer pixels), counted from the line's own
@@ -328,8 +337,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// arrives, which is after [_onPointerDown] has looked at where it landed.
   /// A drag that starts on the words selects, and one on empty picture draws
   /// the box new text will wrap to.
-  bool _dragAllowed(int buttons) =>
-      buttons == kPrimaryButton && widget.tool != ToolMode.typeVertical;
+  bool _dragAllowed(int buttons) => buttons == kPrimaryButton;
 
   Offset? _boxFrom;
   Offset? _boxTo;
@@ -356,8 +364,11 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     if (from == null || to == null) return;
     setState(() => _boxFrom = _boxTo = null);
     final box = Rect.fromPoints(from, to);
-    if (box.width < _smallestBox) return _create(from);
-    _create(box.topLeft, boxScreenWidth: box.width);
+    final vertical = widget.tool == ToolMode.typeVertical;
+    if ((vertical ? box.height : box.width) < _smallestBox) {
+      return _create(from);
+    }
+    _create(box.topLeft, box: box);
   }
 
   @override
@@ -423,12 +434,17 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// the first line goes to the start of the text, Down on the last to its end.
   bool _moveByLine(KeyEvent event) {
     final key = event.logicalKey;
-    final up = key == LogicalKeyboardKey.arrowUp;
-    final down = key == LogicalKeyboardKey.arrowDown;
+    final vertical = _vertical;
+    final up = key ==
+        (vertical ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowUp);
+    final down = key ==
+        (vertical ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowDown);
     final home = key == LogicalKeyboardKey.home;
     final end = key == LogicalKeyboardKey.end;
-    final left = key == LogicalKeyboardKey.arrowLeft;
-    final right = key == LogicalKeyboardKey.arrowRight;
+    final left = key ==
+        (vertical ? LogicalKeyboardKey.arrowUp : LogicalKeyboardKey.arrowLeft);
+    final right = key ==
+        (vertical ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowRight);
     if (!(up || down || home || end || left || right)) return false;
     final keys = HardwareKeyboard.instance;
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
@@ -443,9 +459,11 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     final line = block.lines[here.line];
     final int target;
     if (left || right) {
-      final step = caretBeside(
-          block, characterIndexOf(text, selection.extentOffset),
-          right: right, length: characterIndexOf(text, text.length));
+      final index = characterIndexOf(text, selection.extentOffset);
+      final length = characterIndexOf(text, text.length);
+      final step =
+          caretBeside(block, index, right: right, length: length) ??
+              (vertical ? (index + (right ? 1 : -1)).clamp(0, length) : null);
       if (step == null) return false;
       target = step;
     } else if (home) {
@@ -555,17 +573,23 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     }
   }
 
+  bool get _vertical {
+    final document = _document;
+    return document != null && isVerticalText(document);
+  }
+
   BridgeTextBlock? get _block {
     final document = _document;
     if (document == null) return null;
-    return measuredText(document, text: _controller.text);
+    return lyingText(measuredText(document, text: _controller.text),
+        isVerticalText(document));
   }
 
   int _offsetAt(LayerBox box, Offset at) {
     final block = _block;
     if (block == null) return _controller.text.length;
-    return utf16OffsetOf(
-        _controller.text, caretNearest(block, box.map.layerOf(at)));
+    return utf16OffsetOf(_controller.text,
+        caretNearest(block, toLying(box.map.layerOf(at), _vertical)));
   }
 
   /// Whether a press at [at] is on the words being typed: inside the layer's
@@ -575,7 +599,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     final box = _editingBox;
     final block = _block;
     if (box == null || block == null) return false;
-    final p = box.map.layerOf(at);
+    final p = toLying(box.map.layerOf(at), _vertical);
     final pad = (_document?.size ?? 72) * 0.25;
     final top = block.lines.first.baseline - block.ascent;
     final bottom = block.lines.last.baseline + block.descent;
@@ -596,19 +620,23 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     final t = ThemeScope.of(context).theme;
     final box = _editingNow ? _editingBox : null;
     final document = _document;
+    final lying = document != null && isVerticalText(document);
     final block = document == null
         ? null
-        : measuredText(document, text: _controller.text);
+        : lyingText(measuredText(document, text: _controller.text), lying);
     final text = _controller.text;
     final selection = _controller.selection;
     final valid = selection.isValid;
     final start = characterIndexOf(text, valid ? selection.start : text.length);
     final end = characterIndexOf(text, valid ? selection.end : text.length);
     final place = block == null ? null : caretPlace(block, end);
-    final caretAt = place == null
+    final caretTop = place == null
         ? null
-        : box?.map.toScreen(place.x,
-            block!.lines[place.line].baseline - block.ascent);
+        : fromLying(
+            Offset(place.x, block!.lines[place.line].baseline - block.ascent),
+            lying);
+    final caretAt =
+        caretTop == null ? null : box?.map.toScreen(caretTop.dx, caretTop.dy);
     // Clicks on the picture are this tool's (they place the caret, or make a
     // layer), so they are inside the field's tap region and don't take its
     // focus away. A click anywhere else in the application is outside it, and
@@ -717,6 +745,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
                         painter: _SelectionPainter(
                           map: box?.map,
                           block: block,
+                          vertical: lying,
                           start: start,
                           end: end,
                           accent: widget.accent,
@@ -744,7 +773,6 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   void _onPointerDown(PointerDownEvent event) {
     _pressOnText = false;
     if (event.buttons != kPrimaryButton) return;
-    if (widget.tool == ToolMode.typeVertical) return;
     final at = event.localPosition;
     final clicks = _countClick(event);
 
@@ -823,12 +851,6 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   }
 
   void _onTapUp(TapUpDetails details) {
-    if (widget.tool == ToolMode.typeVertical) {
-      widget.state.postNotice(
-        l10n.typeVerticalNotBuilt,
-      );
-      return;
-    }
     // A click on the words was handled as it went down.
     if (_pressOnText) return;
     _create(details.localPosition);
@@ -876,18 +898,23 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
 
   /// Make a text layer where the pointer is, and start typing into it.
   ///
-  /// [boxScreenWidth] is the width of a box dragged out with its top left at
-  /// [at]. The text then wraps to it, and starts inside its top left corner
+  /// [box] is a box dragged out with its top left at [at]. The text then wraps
+  /// to it, and starts inside its top corner (the right one for vertical type)
   /// rather than standing on the point.
-  void _create(Offset at, {double? boxScreenWidth}) {
+  void _create(Offset at, {Rect? box}) {
     final options = widget.uiState.tools;
     final space =
         ShapeSpace.ofComp(fitted: widget.fitted, compSize: widget.compSize);
     var (cx, cy) = space.ofScreen(at);
-    var paragraph = options.paragraphStyle;
-    if (boxScreenWidth != null && space.screenScale > 0) {
-      paragraph =
-          paragraph.copyWith(boxWidth: boxScreenWidth / space.screenScale);
+    final vertical = widget.tool == ToolMode.typeVertical;
+    var paragraph = options.paragraphStyle.copyWith(
+        orientation: vertical
+            ? BridgeTextOrientation.vertical
+            : BridgeTextOrientation.horizontal);
+    if (box != null && space.screenScale > 0) {
+      paragraph = vertical
+          ? paragraph.copyWith(boxHeight: box.height / space.screenScale)
+          : paragraph.copyWith(boxWidth: box.width / space.screenScale);
       // The engine stands the new layer's first baseline on the point it is
       // given, so the point is moved from the box's corner to that baseline.
       final block = measuredText(
@@ -901,8 +928,15 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
             paragraph: paragraph,
           ),
           text: '');
-      cx += block.lines.first.carets.first - block.left;
-      cy += block.ascent;
+      final along = block.lines.first.carets.first - block.left;
+      if (vertical) {
+        (cx, cy) = space.ofScreen(box.topRight);
+        cx -= block.ascent;
+        cy += along;
+      } else {
+        cx += along;
+        cy += block.ascent;
+      }
     }
     try {
       // One op, so one undo step, and undoing it takes the layer away.
@@ -968,10 +1002,12 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         ? utf16OffsetOf(
             text,
             caretNearest(
-                measuredText(keyed
-                    ? document.copyWith(text: text, clearKeys: true)
-                    : document),
-                box.map.layerOf(at)),
+                lyingText(
+                    measuredText(keyed
+                        ? document.copyWith(text: text, clearKeys: true)
+                        : document),
+                    isVerticalText(document)),
+                toLying(box.map.layerOf(at), isVerticalText(document))),
           )
         : text.length;
     setState(() {
@@ -1197,6 +1233,7 @@ class _SelectionPainter extends CustomPainter {
   /// a layer the Viewer has not boxed yet.
   final ViewerLayerMap? map;
   final BridgeTextBlock? block;
+  final bool vertical;
 
   /// The selection, in characters: equal for a caret.
   final int start;
@@ -1206,6 +1243,7 @@ class _SelectionPainter extends CustomPainter {
   const _SelectionPainter({
     required this.map,
     required this.block,
+    required this.vertical,
     required this.start,
     required this.end,
     required this.accent,
@@ -1216,12 +1254,17 @@ class _SelectionPainter extends CustomPainter {
     final map = this.map;
     final block = this.block;
     if (map == null || block == null) return;
+    Offset at(double x, double y) {
+      final p = fromLying(Offset(x, y), vertical);
+      return map.toScreen(p.dx, p.dy);
+    }
+
     if (start == end) {
       final place = caretPlace(block, end);
       final baseline = block.lines[place.line].baseline;
       canvas.drawLine(
-        map.toScreen(place.x, baseline - block.ascent),
-        map.toScreen(place.x, baseline + block.descent),
+        at(place.x, baseline - block.ascent),
+        at(place.x, baseline + block.descent),
         Paint()
           ..color = accent
           ..strokeWidth = 1.5,
@@ -1240,10 +1283,10 @@ class _SelectionPainter extends CustomPainter {
       canvas.drawPath(
         Path()
           ..addPolygon([
-            map.toScreen(x0, top),
-            map.toScreen(x1, top),
-            map.toScreen(x1, bottom),
-            map.toScreen(x0, bottom),
+            at(x0, top),
+            at(x1, top),
+            at(x1, bottom),
+            at(x0, bottom),
           ], true),
         paint,
       );
@@ -1254,6 +1297,7 @@ class _SelectionPainter extends CustomPainter {
   bool shouldRepaint(_SelectionPainter old) =>
       old.map != map ||
       old.block != block ||
+      old.vertical != vertical ||
       old.start != start ||
       old.end != end ||
       old.accent != accent;

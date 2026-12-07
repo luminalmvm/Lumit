@@ -74,7 +74,7 @@ enum ToolMode {
   penMaskFeather(ToolGroup.pen, LumitIcon.maskFeather, ready: true),
 
   typeHorizontal(ToolGroup.type, LumitIcon.text, ready: true),
-  typeVertical(ToolGroup.type, LumitIcon.textVertical),
+  typeVertical(ToolGroup.type, LumitIcon.textVertical, ready: true),
 
   // Painting on a layer: the brush lays the fill colour down, the
   // eraser rubs through to transparent, and the clone stamp copies from an

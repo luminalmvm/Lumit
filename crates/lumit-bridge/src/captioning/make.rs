@@ -85,7 +85,7 @@ fn placed_look(comp: &Composition, mut document: TextDocument, lines: u32) -> Te
     #[allow(clippy::cast_possible_truncation)]
     let height = (leading * f64::from(lines.max(1))) as f32;
     document.paragraph.box_height = height;
-    document.paragraph.vertical = lumit_core::text::VerticalAlign::Bottom;
+    document.paragraph.vertical = lumit_core::text::orientation::VerticalAlign::Bottom;
     document
 }
 

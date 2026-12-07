@@ -13550,10 +13550,6 @@
   "@transformUnlinkAxes": {
     "description": "Entry in the menu opened by right-clicking the Scale row's name: a value box per axis, each edited on its own."
   },
-  "typeVerticalNotBuilt": "Vertical type is not built yet",
-  "@typeVerticalNotBuilt": {
-    "description": "Notice when the vertical type tool is used."
-  },
   "unitDegrees": "degrees",
   "@unitDegrees": {
     "description": "A unit, written into the keyframe data that is copied to the clipboard. Lower case."

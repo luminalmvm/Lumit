@@ -7,6 +7,7 @@ import 'api.dart';
 import 'api/account.dart';
 import 'api/addons.dart';
 import 'api/assets.dart';
+import 'api/assets/style.dart';
 import 'api/audio.dart';
 import 'api/beats.dart';
 import 'api/blender.dart';
@@ -2084,6 +2085,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextNumber dco_decode_bridge_text_number(dynamic raw);
+
+  @protected
+  BridgeTextOrientation dco_decode_bridge_text_orientation(dynamic raw);
 
   @protected
   BridgeTextSource dco_decode_bridge_text_source(dynamic raw);
@@ -5549,6 +5553,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextNumber sse_decode_bridge_text_number(SseDeserializer deserializer);
+
+  @protected
+  BridgeTextOrientation sse_decode_bridge_text_orientation(
+      SseDeserializer deserializer);
 
   @protected
   BridgeTextSource sse_decode_bridge_text_source(SseDeserializer deserializer);
@@ -9425,6 +9433,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_text_number(
       BridgeTextNumber self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_text_orientation(
+      BridgeTextOrientation self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_text_source(

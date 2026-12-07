@@ -44509,7 +44509,10 @@ impl SseDecode for crate::api::assets::BridgeParagraphStyle {
         let mut var_spaceBefore = <f64>::sse_decode(deserializer);
         let mut var_spaceAfter = <f64>::sse_decode(deserializer);
         let mut var_boxHeight = <Option<f64>>::sse_decode(deserializer);
-        let mut var_vertical = <crate::api::assets::BridgeVerticalAlign>::sse_decode(deserializer);
+        let mut var_vertical =
+            <crate::api::assets::style::BridgeVerticalAlign>::sse_decode(deserializer);
+        let mut var_orientation =
+            <crate::api::assets::style::BridgeTextOrientation>::sse_decode(deserializer);
         return crate::api::assets::BridgeParagraphStyle {
             align: var_align,
             box_width: var_boxWidth,
@@ -44522,6 +44525,7 @@ impl SseDecode for crate::api::assets::BridgeParagraphStyle {
             space_after: var_spaceAfter,
             box_height: var_boxHeight,
             vertical: var_vertical,
+            orientation: var_orientation,
         };
     }
 }
@@ -48153,6 +48157,18 @@ impl SseDecode for crate::api::text_keys::BridgeTextNumber {
     }
 }
 
+impl SseDecode for crate::api::assets::style::BridgeTextOrientation {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::assets::style::BridgeTextOrientation::Horizontal,
+            1 => crate::api::assets::style::BridgeTextOrientation::Vertical,
+            _ => unreachable!("Invalid variant for BridgeTextOrientation: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::text_keys::BridgeTextSource {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -48780,14 +48796,14 @@ impl SseDecode for crate::api::layer::BridgeVertex {
     }
 }
 
-impl SseDecode for crate::api::assets::BridgeVerticalAlign {
+impl SseDecode for crate::api::assets::style::BridgeVerticalAlign {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
-            0 => crate::api::assets::BridgeVerticalAlign::Top,
-            1 => crate::api::assets::BridgeVerticalAlign::Middle,
-            2 => crate::api::assets::BridgeVerticalAlign::Bottom,
+            0 => crate::api::assets::style::BridgeVerticalAlign::Top,
+            1 => crate::api::assets::style::BridgeVerticalAlign::Middle,
+            2 => crate::api::assets::style::BridgeVerticalAlign::Bottom,
             _ => unreachable!("Invalid variant for BridgeVerticalAlign: {}", inner),
         };
     }
@@ -62164,6 +62180,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeParagraphStyle 
             self.space_after.into_into_dart().into_dart(),
             self.box_height.into_into_dart().into_dart(),
             self.vertical.into_into_dart().into_dart(),
+            self.orientation.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -66638,6 +66655,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::text_keys::BridgeTextNumber>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::assets::style::BridgeTextOrientation {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Horizontal => 0.into_dart(),
+            Self::Vertical => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::assets::style::BridgeTextOrientation
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::assets::style::BridgeTextOrientation>
+    for crate::api::assets::style::BridgeTextOrientation
+{
+    fn into_into_dart(self) -> crate::api::assets::style::BridgeTextOrientation {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::text_keys::BridgeTextSource {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -67407,7 +67445,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::BridgeVertex>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeVerticalAlign {
+impl flutter_rust_bridge::IntoDart for crate::api::assets::style::BridgeVerticalAlign {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
             Self::Top => 0.into_dart(),
@@ -67418,13 +67456,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeVerticalAlign {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::assets::BridgeVerticalAlign
+    for crate::api::assets::style::BridgeVerticalAlign
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::assets::BridgeVerticalAlign>
-    for crate::api::assets::BridgeVerticalAlign
+impl flutter_rust_bridge::IntoIntoDart<crate::api::assets::style::BridgeVerticalAlign>
+    for crate::api::assets::style::BridgeVerticalAlign
 {
-    fn into_into_dart(self) -> crate::api::assets::BridgeVerticalAlign {
+    fn into_into_dart(self) -> crate::api::assets::style::BridgeVerticalAlign {
         self
     }
 }
@@ -72484,7 +72522,11 @@ impl SseEncode for crate::api::assets::BridgeParagraphStyle {
         <f64>::sse_encode(self.space_before, serializer);
         <f64>::sse_encode(self.space_after, serializer);
         <Option<f64>>::sse_encode(self.box_height, serializer);
-        <crate::api::assets::BridgeVerticalAlign>::sse_encode(self.vertical, serializer);
+        <crate::api::assets::style::BridgeVerticalAlign>::sse_encode(self.vertical, serializer);
+        <crate::api::assets::style::BridgeTextOrientation>::sse_encode(
+            self.orientation,
+            serializer,
+        );
     }
 }
 
@@ -75231,6 +75273,22 @@ impl SseEncode for crate::api::text_keys::BridgeTextNumber {
     }
 }
 
+impl SseEncode for crate::api::assets::style::BridgeTextOrientation {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::assets::style::BridgeTextOrientation::Horizontal => 0,
+                crate::api::assets::style::BridgeTextOrientation::Vertical => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::text_keys::BridgeTextSource {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -75716,14 +75774,14 @@ impl SseEncode for crate::api::layer::BridgeVertex {
     }
 }
 
-impl SseEncode for crate::api::assets::BridgeVerticalAlign {
+impl SseEncode for crate::api::assets::style::BridgeVerticalAlign {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(
             match self {
-                crate::api::assets::BridgeVerticalAlign::Top => 0,
-                crate::api::assets::BridgeVerticalAlign::Middle => 1,
-                crate::api::assets::BridgeVerticalAlign::Bottom => 2,
+                crate::api::assets::style::BridgeVerticalAlign::Top => 0,
+                crate::api::assets::style::BridgeVerticalAlign::Middle => 1,
+                crate::api::assets::style::BridgeVerticalAlign::Bottom => 2,
                 _ => {
                     unimplemented!("");
                 }

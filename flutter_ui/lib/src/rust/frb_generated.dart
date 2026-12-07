@@ -7,6 +7,7 @@ import 'api.dart';
 import 'api/account.dart';
 import 'api/addons.dart';
 import 'api/assets.dart';
+import 'api/assets/style.dart';
 import 'api/audio.dart';
 import 'api/beats.dart';
 import 'api/blender.dart';
@@ -41190,8 +41191,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeParagraphStyle dco_decode_bridge_paragraph_style(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return BridgeParagraphStyle(
       align: dco_decode_bridge_text_align(arr[0]),
       boxWidth: dco_decode_opt_box_autoadd_f_64(arr[1]),
@@ -41204,6 +41205,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       spaceAfter: dco_decode_f_64(arr[8]),
       boxHeight: dco_decode_opt_box_autoadd_f_64(arr[9]),
       vertical: dco_decode_bridge_vertical_align(arr[10]),
+      orientation: dco_decode_bridge_text_orientation(arr[11]),
     );
   }
 
@@ -43806,6 +43808,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       suffix: dco_decode_String(arr[3]),
       separator: dco_decode_bool(arr[4]),
     );
+  }
+
+  @protected
+  BridgeTextOrientation dco_decode_bridge_text_orientation(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeTextOrientation.values[raw as int];
   }
 
   @protected
@@ -52354,6 +52362,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_spaceAfter = sse_decode_f_64(deserializer);
     var var_boxHeight = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_vertical = sse_decode_bridge_vertical_align(deserializer);
+    var var_orientation = sse_decode_bridge_text_orientation(deserializer);
     return BridgeParagraphStyle(
         align: var_align,
         boxWidth: var_boxWidth,
@@ -52365,7 +52374,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         spaceBefore: var_spaceBefore,
         spaceAfter: var_spaceAfter,
         boxHeight: var_boxHeight,
-        vertical: var_vertical);
+        vertical: var_vertical,
+        orientation: var_orientation);
   }
 
   @protected
@@ -55186,6 +55196,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         prefix: var_prefix,
         suffix: var_suffix,
         separator: var_separator);
+  }
+
+  @protected
+  BridgeTextOrientation sse_decode_bridge_text_orientation(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeTextOrientation.values[inner];
   }
 
   @protected
@@ -64386,6 +64404,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_f_64(self.spaceAfter, serializer);
     sse_encode_opt_box_autoadd_f_64(self.boxHeight, serializer);
     sse_encode_bridge_vertical_align(self.vertical, serializer);
+    sse_encode_bridge_text_orientation(self.orientation, serializer);
   }
 
   @protected
@@ -66534,6 +66553,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_String(self.prefix, serializer);
     sse_encode_String(self.suffix, serializer);
     sse_encode_bool(self.separator, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_text_orientation(
+      BridgeTextOrientation self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

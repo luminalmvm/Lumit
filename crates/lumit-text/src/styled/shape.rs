@@ -11,6 +11,7 @@ pub(super) struct Setting<'a, 'f> {
     pub(super) scale: (f32, f32),
     pub(super) tracking: f32,
     pub(super) lift: f32,
+    pub(super) upright: bool,
 }
 
 pub(super) struct Shaped {
@@ -69,11 +70,12 @@ impl Setting<'_, '_> {
         let mut glyphs = Vec::new();
         let mut pen = 0.0f32;
         let mut spans: Vec<(usize, f32, f32)> = Vec::new();
+        let features = super::columns::features(&self.features, chars, self.upright);
         if !chars.is_empty()
             && harfrust::shape(
                 &self.shaper,
                 &mut buffer,
-                harfrust::ShapeOptions::new().features(&self.features),
+                harfrust::ShapeOptions::new().features(&features),
             )
             .is_ok()
         {
@@ -86,9 +88,20 @@ impl Setting<'_, '_> {
                     } else {
                         1.0
                     };
+                let id = harfrust::GlyphId::new(info.glyph_id);
+                let stand =
+                    self.upright && chars.get(k).is_some_and(|c| super::columns::upright(*c));
+                let (along, upright) = if stand {
+                    let (vx, vy) = self.shaper.glyph_v_origin(id);
+                    let origin = [vx as f32 * scale * scale_x, vy as f32 * scale * scale_y];
+                    let v = -self.shaper.glyph_v_advance(id) as f32 * scale * scale_y;
+                    (v, Some(origin))
+                } else {
+                    (at.x_advance as f32 * scale * scale_x, None)
+                };
                 #[allow(clippy::cast_precision_loss)] // font units, far inside f32
                 let (advance, dx, dy) = (
-                    at.x_advance as f32 * scale * scale_x,
+                    along,
                     at.x_offset as f32 * scale * scale_x,
                     at.y_offset as f32 * scale * scale_y,
                 );
@@ -109,6 +122,7 @@ impl Setting<'_, '_> {
                     scale,
                     place: None,
                     nudge: 0.0,
+                    upright,
                 });
                 match spans.last_mut() {
                     Some(span) if span.0 == k => span.2 = pen + advance,

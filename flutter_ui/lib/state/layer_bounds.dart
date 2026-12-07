@@ -32,6 +32,7 @@ import 'package:lumit_flutter/src/rust/api/wireframes.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart' show evaluateScalar;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show maxShapeCopies;
 import 'package:lumit_flutter/panels/shape_entries.dart';
+import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:uuid/uuid.dart';
 
 import 'text_documents.dart';
@@ -105,6 +106,33 @@ final Map<(String, double, BridgeTextStyle, BridgeParagraphStyle, bool, bool),
     BridgeTextBlock> _blocks = {};
 const int _maxHeldBlocks = 512;
 
+bool isVerticalText(BridgeTextDocument document) =>
+    document.paragraph.orientation == BridgeTextOrientation.vertical;
+
+BridgeTextBlock lyingText(BridgeTextBlock block, bool vertical) => !vertical
+    ? block
+    : BridgeTextBlock(
+        width: block.height,
+        height: block.width,
+        ascent: block.ascent,
+        descent: block.descent,
+        left: block.left,
+        right: block.right,
+        lines: [
+          for (final line in block.lines)
+            BridgeTextBlockLine(
+                start: line.start,
+                baseline: -line.baseline,
+                carets: line.carets),
+        ],
+      );
+
+Offset toLying(Offset layer, bool vertical) =>
+    vertical ? Offset(layer.dy, -layer.dx) : layer;
+
+Offset fromLying(Offset lying, bool vertical) =>
+    vertical ? Offset(-lying.dy, lying.dx) : lying;
+
 /// A text layer's box, in layer pixels: exactly the raster the engine draws
 /// the block into, so the wireframe hugs the words.
 ///
@@ -114,6 +142,10 @@ const int _maxHeldBlocks = 512;
 /// set at. With a box width it is as wide as the box the words will wrap to.
 Size textLayerBounds(BridgeTextDocument document) {
   final block = measuredText(document);
+  if (document.text.isEmpty && isVerticalText(document)) {
+    return Size(block.lines.first.baseline + block.ascent,
+        document.paragraph.boxHeight ?? document.size * 0.5);
+  }
   if (document.text.isEmpty) {
     return Size(document.paragraph.boxWidth ?? document.size * 0.5,
         block.lines.first.baseline);
