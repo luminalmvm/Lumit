@@ -104,6 +104,8 @@ pub enum LottieError {
     NotLottie,
     #[error("This Lottie is too large to open: {0}")]
     TooLarge(String),
+    #[error("This file isn't an SVG.")]
+    NotSvg,
 }
 
 pub fn export(

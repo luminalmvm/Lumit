@@ -20,6 +20,9 @@ serde_json = "1"
 thiserror = "2"
 uuid = { version = "1", features = ["v7", "serde"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+usvg = { version = "0.50", default-features = false }
+roxmltree = "0.21"
+imagesize = "0.15"
 
 [lints]
 workspace = true

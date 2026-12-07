@@ -27,7 +27,13 @@ pub(crate) fn add_above(
         .position(|l| l.id == source.layer_id)
         .ok_or(BridgeError::InvalidLayer)?;
     let parts = if apart {
-        parts(&contents)
+        // A layer whose art is one group (an imported path of three waves,
+        // a drawing grouped as a whole) splits into what the group holds.
+        let mut at = contents.as_slice();
+        while let [ShapeEntry::Group(group)] = at {
+            at = &group.entries;
+        }
+        parts(at)
     } else {
         vec![contents]
     };
@@ -40,6 +46,9 @@ pub(crate) fn add_above(
         copy.name = match (apart, part.first()) {
             (false, _) => format!("{} outlines", layer.name),
             (true, Some(ShapeEntry::Group(group))) => group.name.clone(),
+            (true, Some(ShapeEntry::Item(item))) if !item.name.trim().is_empty() => {
+                item.name.clone()
+            }
             (true, _) => format!("{} {}", layer.name, n + 1),
         };
         for effect in &mut copy.effects {

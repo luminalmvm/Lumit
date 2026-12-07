@@ -61,10 +61,15 @@ const List<String> footageExtensions = [
   'ply', 'stl', 'dae',
 ];
 
-/// What the footage picker offers: the footage, and Lottie files, which
-/// import as a composition. A folder walk leaves these two out, so a `.json`
-/// beside the footage stays where it is.
-const List<String> _pickerExtensions = [...footageExtensions, 'json', 'lottie'];
+/// What the footage picker offers: the footage, and Lottie and SVG files,
+/// which import as a composition. A folder walk leaves these out, so a
+/// `.json` beside the footage stays where it is.
+const List<String> _pickerExtensions = [
+  ...footageExtensions,
+  'json',
+  'lottie',
+  'svg',
+];
 
 XTypeGroup _footageGroup() =>
     XTypeGroup(label: l10n.fileTypeFootage, extensions: _pickerExtensions);
