@@ -133,7 +133,7 @@ pub fn read_own(
     } else if ai::is_ai(path) {
         ai::read_layer(path, src.source_layer.map(|(place, _)| place), target_width)
     } else if let Some(layer) = src.source_layer {
-        psd::read_layer(path, layer).map(|frame| psd::downsample(frame, target_width))
+        psd::read_layer(path, layer, target_width)
     } else if reads_still(path) {
         read_still(path).map(|frame| psd::downsample(frame, target_width))
     } else {

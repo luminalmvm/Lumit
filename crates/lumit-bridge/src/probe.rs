@@ -46,7 +46,7 @@ use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc::{channel, Receiver, Sender},
-        Arc, Mutex, OnceLock,
+        Arc, Condvar, Mutex, OnceLock,
     },
     time::SystemTime,
 };
@@ -107,12 +107,23 @@ struct Cache {
     /// Sources handed to the worker and not yet answered, so a file asked for
     /// five times in one rebuild is queued once.
     queued: HashSet<MediaSource>,
+    /// Sources being probed right now. A layered document is one file for
+    /// every one of its layers, and the Project panel asks about each layer
+    /// at once: one probe answers them all, and the rest wait for it.
+    probing: HashSet<MediaSource>,
 }
 
 #[cfg(feature = "media")]
 fn cache() -> &'static Mutex<Cache> {
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(Cache::default()))
+}
+
+/// Rung when a probe in [`Cache::probing`] ends.
+#[cfg(feature = "media")]
+fn probe_ended() -> &'static Condvar {
+    static ENDED: Condvar = Condvar::new();
+    &ENDED
 }
 
 /// The generation queued work belongs to. [`clear`] bumps it, and the worker
@@ -166,8 +177,8 @@ fn run(rx: &Receiver<Job>) {
             unqueue(&job.src);
             continue;
         }
-        let probed = probe_now(&job.src);
-        store(&job.src, stamp, probed, true);
+        probe_once(&job.src, stamp, true);
+        unqueue(&job.src);
     }
 }
 
@@ -192,10 +203,53 @@ fn stamp(src: &MediaSource) -> Option<Stamp> {
     Some((len, lumit_ingress::files::modified(path).ok()))
 }
 
+/// What `src` probes as at `stamp`, probed here unless another thread is
+/// already probing it, in which case its answer is waited for. Filed as
+/// [`store`] files it.
+///
+/// FFmpeg reads a still whole, and a big Photoshop document is a gigabyte
+/// and more: forty of its layers each probing it at once filled the memory of
+/// a 32 GB machine in a second.
+#[cfg(feature = "media")]
+fn probe_once(src: &MediaSource, stamp: Stamp, off_thread: bool) -> Probed {
+    let Ok(mut held) = cache().lock() else {
+        return probe_now(src);
+    };
+    loop {
+        if let Some(entry) = held.by_path.get(src).filter(|e| e.stamp == stamp) {
+            return entry.probed.clone();
+        }
+        if held.probing.insert(src.clone()) {
+            break;
+        }
+        held = match probe_ended().wait(held) {
+            Ok(held) => held,
+            Err(_) => return probe_now(src),
+        };
+    }
+    drop(held);
+    // Taken off the list however the probe ends, so nobody waits for good.
+    struct Probing<'a>(&'a MediaSource);
+    impl Drop for Probing<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut held) = cache().lock() {
+                held.probing.remove(self.0);
+            }
+            probe_ended().notify_all();
+        }
+    }
+    let _probing = Probing(src);
+    let probed = probe_now(src);
+    store(src, stamp, probed.clone(), off_thread);
+    probed
+}
+
 /// Open the container and read its statistics. The one place this crate calls
 /// `lumit_media::probe::probe`.
 #[cfg(feature = "media")]
 fn probe_now(src: &MediaSource) -> Probed {
+    #[cfg(test)]
+    tests::PROBES.fetch_add(1, Ordering::Relaxed);
     match lumit_media::probe::probe(src) {
         Ok(info) => Probed::Ready(Arc::new(info)),
         Err(_) => Probed::Unreadable,
@@ -331,11 +385,7 @@ pub(crate) fn ensure_probed(
     let stamp = stamp(&src)?;
     let probed = match lookup(&src, stamp) {
         Some(hit) => hit,
-        None => {
-            let probed = probe_now(&src);
-            store(&src, stamp, probed.clone(), false);
-            probed
-        }
+        None => probe_once(&src, stamp, false),
     };
     match probed {
         Probed::Ready(info) => Some(info),
@@ -418,6 +468,9 @@ pub(crate) fn probed_off_thread(path: &std::path::Path) -> Option<bool> {
 mod tests {
     use super::*;
 
+    /// How many probes have run, so a test can tell one from several.
+    pub(super) static PROBES: AtomicU64 = AtomicU64::new(0);
+
     /// One at a time. The cache is process-wide, and [`clear`] empties it, so
     /// two of these tests overlapping could have one wipe the answer the other
     /// had just watched arrive. Nothing outside this module clears it.
@@ -468,6 +521,26 @@ mod tests {
             Some(true),
             "reading it back did not re-probe it"
         );
+    }
+
+    #[test]
+    fn layers_of_one_file_asked_about_at_once_share_one_probe() {
+        let _serial = serially();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let Some(clip) = lumit_media::index::tests_support::fixture(dir.path()) else {
+            return;
+        };
+        let before = PROBES.load(Ordering::Relaxed);
+        let asks: Vec<_> = (0..8)
+            .map(|_| {
+                let clip = clip.clone();
+                std::thread::spawn(move || ensure_probed(&clip).is_some())
+            })
+            .collect();
+        for ask in asks {
+            assert!(ask.join().expect("the ask ends"), "every ask is answered");
+        }
+        assert_eq!(PROBES.load(Ordering::Relaxed) - before, 1, "one probe answered them all");
     }
 
     #[test]
