@@ -66,8 +66,8 @@ as one undo step. `Ctrl+6` shows or hides the panel.
 | **Stroke** | An outline round the letters, and its colour. Unticked, no outline is drawn. |
 | **Width** | The outline's width in pixels. Shown while **Stroke** is ticked. |
 | **Background** | A plate behind the words, and its colour. |
-| **Opacity**, **Padding**, **Corner radius** | How solid the plate is in per cent, how far it reaches past the words and how round its corners are, in pixels. |
-| **Per line** | One plate behind each line rather than one round the block. |
+| **Opacity**, **Padding**, **Corner radius** | How solid the plate is in per cent, how far it reaches past the words and how round its corners are, in pixels. Shown while **Background** is ticked. |
+| **Per line** | One plate behind each line rather than one round the block. Shown while **Background** is ticked. |
 
 **Variable fonts only** keeps the **Font** list to the fonts that have axes, and the
 layer's own.
@@ -94,7 +94,10 @@ an [animator](#animators) moves them on an axis:
 | **Ligatures** | Join pairs such as *fi* into the font's combined shape. |
 | **Auto leading** | Keep the leading at 120 % of the size. |
 
-Right-click a number for **Reset**. Right-click the panel itself for:
+Right-click a number for **Reset**. With a text layer selected, the menu of **Font**,
+**Style**, **Size**, **Tracking**, **Width** and the three colours also has **Add to
+controls**, which makes the value a control of a
+[graphics template](/use/graphics-templates/). Right-click the panel itself for:
 
 - **Reset**: puts every control on the panel back.
 - **Copy style**: takes the style the panel shows.
@@ -159,10 +162,10 @@ or **Value** on **Number**, with its stopwatch and keyframe arrows.
 | Row | What it does |
 | --- | --- |
 | **Content** | **Text** shows the words. **Number** shows [a number](#a-number) in their place. |
-| **Text** | The words. Has a stopwatch and keyframe arrows once the words are [keyed](#keyed-words). Shown on **Text**. |
+| **Text** | The words. Has a stopwatch, and keyframe arrows once the words are [keyed](#keyed-words). With an expression on the layer it has neither. Shown on **Text**. |
 | **Value**, **Decimal places**, **Prefix**, **Suffix**, **Thousands separator** | The number and how it is printed. Shown on **Number**. |
 | **Expression** | An expression that gives the words. |
-| **Size**, **Fill** | The size and colour the Text panel sets. |
+| **Size**, **Fill** | The size and colour the Text panel sets. Shown in Effect controls. |
 | **Path** | The mask the words run along. |
 | **Path offset** | How far along the mask they start. Shown once a path is chosen. |
 
@@ -201,11 +204,13 @@ Everything that reads a layer's words reads the words shown at that moment. Duri
 that is the word with more than half of the opacity. Convert to shapes, Measure and Text to
 points use it, and so does an export to Lottie or SVG.
 
-A text layer with keyed words has no row in a graphics template. Captions ignore keys. A
-project saved with keyed words opens in an older Lumit with the words that were typed
-before they were keyed.
+Keyed words can be a control of a [graphics template](/use/graphics-templates/). The
+**Graphics template** panel shows the words typed before they were keyed and does not edit
+them. Captions ignore keys. A project saved with keyed words opens in an older Lumit with
+the words that were typed before they were keyed.
 
-An After Effects project brought in by script keeps its **Source Text** keys as Hold keys.
+An [imported](/use/importing/#after-effects-projects) After Effects project keeps its
+**Source Text** keys as Hold keys.
 
 :::note[Not built yet]
 Typewriter and character-by-character changes between keys are not built. Keyed words have
@@ -229,7 +234,7 @@ when they read as a number, and as 0 otherwise.
 
 With keys on **Value** the layer counts: it shows the value at each frame, between the keys
 as well as on them. Right-click a key in the lane for **Hold**, **Linear** and **Easy
-ease**.
+ease**. The keys draw as a curve in the [graph editor](/panels/graph-editor/).
 
 A minus sign comes after the prefix. A value that rounds to 0 has no minus sign. Centred
 or right-aligned text with no box keeps that side where the typed words put it as the
@@ -244,12 +249,14 @@ shapes, Measure and Text to points use it, and so does an export to Lottie or SV
 writes the number of each frame. A Lottie holds up to 120 different texts for one layer.
 Past that the first is held for the whole layer, and the check says so.
 
-A text layer showing a number has no row in a graphics template. A project saved with a
-number opens in an older Lumit with the words in **Text**.
+The words of a text layer showing a number can be a control of a
+[graphics template](/use/graphics-templates/). The **Graphics template** panel shows the
+words in **Text** and does not edit them. A project saved with a number opens in an older
+Lumit with the words in **Text**.
 
 :::note[Not built yet]
-The separator is always a comma and the decimal mark a point. **Value** has no row in the
-Timeline or the graph editor. Nothing in an After Effects project comes in as a number.
+The separator is always a comma and the decimal mark a point. Nothing in an After Effects
+project comes in as a number.
 :::
 
 See [Counting a number up](/tutorials/counting-number/).
@@ -269,20 +276,26 @@ The mask stays an ordinary mask: drag its points, keyframe it, and the words fol
 Deleting it lays the line straight again.
 
 :::note[Limitation]
-The Source rows are not keyable, so the path offset holds one value.
+**Path offset** has no stopwatch and holds one value.
 :::
 
 ## Animators
 
-An **animator** offsets the letters of a line, and its **selector** says which letters
+An **animator** offsets the letters of a line, and its **selectors** say which letters
 it reaches.
 
-- **Add animator**, on the heading of the **Animators** section in Effect controls, lists
-  a **Blank animator**, which has no property rows, then an animator for each property,
-  one for each axis of a variable font under **Variable font axes**, and the animations
-  below.
+- **Add animator**, on the heading of the **Animators** section in Effect controls and
+  in Properties, lists a **Blank animator**, which has no property rows, then an animator
+  for each property, one for each axis of a variable font under **Variable font axes**,
+  and the animations below. Under them are **My presets**, once an animator has been
+  saved as one, and **Paste animators**, once one has been copied.
 - **Animation ▸ Animate text**, a text layer's right-click menu in the Timeline and the
-  Text panel's right-click menu add the same to every selected text layer.
+  Text panel's right-click menu add the blank animator, the properties, the font axes and
+  the animations to every selected text layer.
+
+A new animator is named *Animator* and its number, then the property or axis it was added
+for in brackets, as in *Animator 1 (Position)*. An animation's animator is named after the
+animation.
 
 <Shot file="text-animate-menu.webp" caption="Animation ▸ Animate text: the blank animator, the properties, then the animations." />
 
@@ -299,29 +312,83 @@ Each animation is an animator with a second of keys from the playhead.
 
 <Shot file="text-animators-panel.webp" caption="Rise in by letter part way through, with its animator open in Effect controls." />
 
-On an animator's heading in Effect controls, **Remove** takes it off. **Reverse**, there
-once the animator has keys, plays its keys the other way round. **Add ▸ Property** lists
-the properties the animator doesn't show and the font axes it doesn't move, and
-**Add ▸ Selector** makes its selector **Range**, **Proximity** or **Wiggly**.
+An animator's heading in Effect controls has:
+
+| Control | What it does |
+| --- | --- |
+| The twirl | Folds the animator down to its heading. |
+| The eye | Switches the animator off and keeps it. Its rows go faint. |
+| The solo switch | While any animator of the layer is soloed, only the soloed ones count. |
+| The grip and the name | Drag either onto another animator's heading to move the animator there. Double-click the name to rename it: `Enter` keeps the new name and `Escape` the old. |
+| **Add ▸ Property** | Lists the properties the animator doesn't show and the font axes it doesn't move. |
+| **Add ▸ Selector** | Adds a **Range**, **Proximity**, **Wiggly** or **Stagger** selector under the ones the animator has. |
+| **More** | Opens the menu below, as a right-click on the heading does. |
+| **Reverse** | Plays the animator's keys the other way round, and those of any other animator of the same name. There once the animator has keys. |
+| **Remove** | Takes the animator off. |
+
+Where the panel is too narrow for them, **Reverse** and then **Remove** are left off the
+heading.
+
+| In **More** | What it does |
+| --- | --- |
+| **Rename** | Opens the name for typing. |
+| **Duplicate** | Adds a copy under the animator. |
+| **Copy animator**, **Copy all animators** | Take this animator, or every animator of the layer. |
+| **Paste animators** | Adds the copied animators under the layer's own, on this or another text layer. Two that were linked stay linked. |
+| **Make out animation** | Adds a copy, named after the animator with *out* added, with its keys the other way round and the first of them at the playhead. For an animator with keys. |
+| **Save as preset…**, **Save all as preset…** | Ask for a name and save this animator, or every animator of the layer, with its keys. The preset is listed under **My presets** in **Add animator**, and its first key lands at the playhead. It is not listed in [Effects & presets](/panels/effects-presets/). |
+| **Move up**, **Move down** | Move the animator one place. |
+| **Reverse**, **Remove** | As on the heading. |
+
+A renamed, duplicated or pasted animator whose name is taken gets a number after it.
+
+Under the heading are the animator's own rows, then each selector's, then the properties.
+With more than one selector, each has a heading, **Selector 1**, **Selector 2** and so on,
+and each after the first has **Remove selector**.
 
 | Row | What it does |
 | --- | --- |
+| **Animator amount** | How much of its offset the animator gives, in per cent. At 50 every letter gets half of what the selectors give it. |
+| **Link to** | Another animator of the layer, whose selectors then pick this animator's letters. Its own selectors go faint and are not read. Shown on a layer with more than one animator. |
+| **Link offset** | How much later the linked selectors are read, in seconds. Below 0 they are read earlier. Shown once **Link to** is set. |
 | **Follows** | **Range**, the selector below, or the words of a caption as they are said: **Word being said**, **Words said**, **Words to come** or **Emphasised words**. |
 | **Ease** | How long a spoken word takes to change, in seconds. Shown when following the words, bar **Emphasised words**. |
-| **Selector** | What picks the letters: **Range**, **Proximity** or **Wiggly**. Shown when following **Range**, as are the selector's own rows. |
+| **Selector** | What picks the letters: **Range**, **Proximity**, **Wiggly** or **Stagger**. Shown when following **Range**, as are the selector's own rows. |
 | **Range start**, **Range end** | On a Range selector, where the stretch of letters begins and ends, as a per cent of the line. |
 | **Range offset** | How far the whole stretch is slid along. |
-| **Target**, **Radius**, **Invert** | On a Proximity selector. A letter on the target layer's anchor point gets the whole offset, and one a **Radius** away or further gets none, in the text layer's pixels. **Invert** turns that over. With no target it reaches no letter. |
+| **Units** | On a Range selector. **Percentage** counts the three range rows in per cent of the line. **Index** counts them in letters, words or lines, as **Based on** says: 0 to 2 is the first two. |
+| **Target**, **Radius**, **Invert** | On a Proximity selector. A letter on the target layer's anchor point gets the whole offset, and one a **Radius** away or further gets none, in the text layer's pixels. **Invert** turns that over, and is on an animator's first selector only. With no target it reaches no letter. |
 | **Max amount**, **Min amount** | On a Wiggly selector, the two shares of the offset each letter wanders between, in per cent. |
 | **Wiggles/second** | How many times a second a letter changes course. |
 | **Correlation** | How much the letters wander together, in per cent: at 100 as one, at 0 each on its own. |
-| **Random seed** | Picks another wander. |
-| **Based on** | Whether the selector counts **Characters** or **Words**. |
-| **Shape** | **Square**, inside the range or not, or **Ramp**, rising evenly across the range and holding past its end. **Ramp down** falls across the range instead. **Triangle**, **Round** and **Bell** rise to the middle of the range and fall again: evenly, along a half circle, or eased. **Smooth** is Ramp eased in and out, and **Bounce** overshoots a little, then settles. **Custom** follows a curve drawn across the range and holds the curve's ends outside it. Click the small curve beside the menu to draw it. Following the words, the shape is how each word changes over its ease. On a Proximity selector it is how the offset falls away towards the radius, and a Square one becomes Smooth when the selector is made Proximity. Both list Square, Ramp, Smooth and Bounce only. A Wiggly selector doesn't read it. |
+| **Amount** | On a Stagger selector, the share of the offset a letter gets, in per cent. Every letter plays this row's keys, each a **Delay** after the one before. |
+| **Delay**, **Delay in** | The time between one letter's start and the next, shown in **Seconds** or **Frames**. |
+| **Total duration** | Ticked, **Delay** is the time from the first letter's start to the last one's. |
+| **Delay ease** | How the delays are shared out, from −100 to 100 per cent. Above 0 the first letters start close together and the later ones further apart, and below 0 the other way round. |
+| **Order** | Which letters start first: **Forward**, **Backward**, **From centre**, **From edges** or **Random**. |
+| **After last key** | What a letter does past the last key of **Amount**: **Hold**, **Loop** from the first key, or **Ping-pong** back to it and forwards again. |
+| **Bounce preset** | **None**, **Soft**, **Medium** or **Elastic** sets the three rows below. It reads **Custom** when they match none of them. |
+| **Bounce amplitude**, **Bounce frequency**, **Bounce decay** | After a key of **Amount** a letter swings on past it: as far as the speed it arrived with times the amplitude, as many times a second as the frequency, dying away by the decay. At an amplitude of 0 there is no bounce, and the other two rows and **Bounce after** are faint. |
+| **Bounce after** | Which keys of **Amount** a letter bounces after: **Every key** or **Last key only**. |
+| **Random seed** | Picks another wander on a Wiggly selector, and another order where **Randomize order** is ticked or **Order** is **Random**. Shown in those three cases. |
+| **Based on** | Whether the selector counts **Characters**, **Characters excluding spaces**, **Words** or **Lines**. A space that isn't counted goes with the letter before it. A line is one you broke, not one a box wrapped. |
+| **Mode** | How the selector meets the ones above it. **Add** adds its share of the offset to theirs, up to the whole. **Subtract** takes it away, down to none. **Intersect** multiplies the two, **Min** and **Max** take the smaller and the larger, and **Difference** is how far apart they are. An animator's first selector has **Add** and **Subtract** only, and **Subtract** there reaches the letters the selector doesn't. A first Wiggly selector has no **Mode**, and a first Proximity selector has **Invert**. |
+| **Shape** | **Square**, inside the range or not, or **Ramp**, rising evenly across the range and holding past its end. **Ramp down** falls across the range instead. **Triangle**, **Round** and **Bell** rise to the middle of the range and fall again: evenly, along a half circle, or eased. **Smooth** is Ramp eased in and out, and **Bounce** overshoots a little, then settles. **Custom** follows a curve drawn across the range and holds the curve's ends outside it. Click the small curve beside the menu to draw it. Following the words, the shape is how each word changes over its ease. On a Proximity selector it is how the offset falls away towards the radius, and a Square one becomes Smooth when the selector is made Proximity. Both list Square, Ramp, Smooth and Bounce only. Wiggly and Stagger selectors have no **Shape**. |
+| **Ease high**, **Ease low** | On a Range selector, bend the shape where it reaches the whole offset and where it leaves none, from −100 to 100 per cent. Above 0 that end is eased, and below 0 it is sharper. Faint on **Square** and **Custom**, which don't read them. |
+| **Randomize order** | On a Range selector, reaches the letters in a shuffled order. |
 | **Position**, **Rotation**, **Scale**, **Opacity** | What a letter the selector reaches does. |
 | **Fill offset** | Three numbers, red, green and blue, added to the layer's fill colour. |
 | **Box colour**, **Box opacity** | A box behind each word the animator reaches, in the Text panel's background padding and corner radius. **Add ▸ Property ▸ Box** adds both. |
+| **Skew**, **Skew axis** | Slant a letter, from −85 to 85 degrees, and turn the line it is slanted along. **Add ▸ Property ▸ Skew** adds both. |
+| **Tracking amount** | Extra room after a letter, in thousandths of the size. The letters after it move along. |
+| **Blur** | Blurs a letter, in pixels. |
+| **Character offset** | Sets a letter as the character that many places on: at 1 an *a* is a *b*. Only letters and digits change, and *z* goes on to *a*, *9* to *0*. |
 | **Font axis** and the axis's name | Where a letter the selector reaches is set on that axis of a variable font: a place on the axis, not an amount added. **×** takes the row off. |
+
+**Advanced**, a twirl under a selector's rows that starts shut, holds its **Units**, **Based
+on**, **Mode**, **Shape**, **Ease high**, **Ease low** and **Randomize order**, and a Range
+selector's **Random seed**. A selector following the words has no **Advanced**, and shows
+**Based on**, **Shape** and, on any but the first, **Mode**.
 
 An animator shows the property rows added to it, and any whose numbers have been changed.
 A layer's animators move at most 8 font axes.
@@ -333,29 +400,38 @@ picture holds as much as 4,096 by 4,096 pixels or is 16,384 on a side. A letter 
 further is clipped, as is one on a path that leaves its layer.
 
 Several animators on one layer **compose**: pushes, turns and tints add, scales and
-opacities multiply, and boxes lie one over the other. On a font axis each animator moves a
-letter on from where the one above left it.
+opacities multiply, and boxes lie one over the other. Skews, tracking, blurs and character
+offsets add, and the lowest animator to skew a letter sets its **Skew axis**. On a font
+axis each animator moves a letter on from where the one above left it.
 
 Only caption layers have spoken words. On any other text layer an animator following the
 words reaches no letter. With **Words said**, **Words to come** and **Characters**, each
 letter of a word changes in its turn as the word is said. Letters in no word count as said.
 
-A row of numbers has a stopwatch, bar **Ease** and **Random seed**. In the Timeline a text
-layer has an **Animators** heading with **Add animator**, a heading under it for each
-animator with **Add**, and a row for each of its numbers. `Delete` takes off a selected
-animator, or a selected property or font axis row, and with the **Animators** heading
-selected, every animator. The rows draw as curves in the [graph editor](/panels/graph-editor/).
+A row of numbers has a stopwatch, bar **Ease**, **Link offset** and **Random seed**. In the
+Timeline a text layer has an **Animators** heading with **Add animator**, and under it a
+heading for each animator with its grip, **Add**, **More**, **Reverse** and **Remove**. The
+animator's eye and solo switch are in the layer's own columns. Under an animator's heading
+are its rows, bar **Follows** and **Ease**. `Delete` takes off a selected animator, or a
+selected property or font axis row, and with the **Animators** heading selected, every
+animator. The rows draw as curves in the [graph editor](/panels/graph-editor/), a Stagger
+selector's **Amount** with a faint copy of its curve at each later letter's start.
 Right-click a number for **Reset**.
 
-In the [node graph](/use/nodes/), a text layer's **Source** box has a number socket for each
-of its animators' selector numbers, font axes, and **Position**, **Rotation**, **Scale**,
-**Opacity** and **Fill offset** rows. A [driver](/use/nodes/#drivers) wired into one moves
-that number in place of its keyframes. A wire stays on its place in the list of animators:
-with an animator above it taken off, it drives the next one down.
+With the Selection tool and one text layer selected, each Range selector whose **Follows**
+is **Range** has a bar under the words in the Viewer. Its two flags are **Range start** and **Range end**, and the
+diamond between them is **Range offset**. Dragging one is one undo step, and sets a key at
+the playhead on a keyed row.
 
-:::note[Not built yet]
-An animator has one selector. Random order is not built.
-:::
+In the [node graph](/use/nodes/), a text layer's **Source** box has a number socket for each
+of its animators' selector numbers, font axes, **Animator amount**, and **Position**,
+**Rotation**, **Scale**, **Opacity**, **Skew**, **Skew axis**, **Tracking amount**, **Blur**,
+**Character offset** and **Fill offset** rows. A socket's name starts with its animator's,
+and a later selector's reads **Animator 1 · Selector 2 · Range start** and so on. **Ease
+high**, **Ease low** and the box rows have no socket. A [driver](/use/nodes/#drivers) wired into one moves that number in place of its
+keyframes. A wire follows its animator when it is moved or renamed, and its selector when
+one above it is removed. It is taken off with an animator or a selector that is removed,
+and when its selector is made a type without that number.
 
 ## Give it depth
 

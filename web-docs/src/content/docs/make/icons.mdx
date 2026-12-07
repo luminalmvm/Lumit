@@ -13,9 +13,10 @@ A set can replace one icon or all of them.
 ## Your own icons
 
 **Settings ▸ Appearance ▸ Custom icons** shows the folder: `%APPDATA%\lumit\icons` on
-Windows and `~/.config/lumit/icons` on macOS and Linux. A `razor.svg` in it replaces the
-Razor icon everywhere it appears. The row counts how many icons the folder replaces. Lumit
-reads the folder again when its window comes back to the front.
+Windows and `~/.config/lumit/icons` on macOS and Linux. Lumit does not make the folder. A
+`razor.svg` in it replaces the Razor icon everywhere it appears. The row counts how many
+icons the folder replaces. Lumit reads the folder again when its window comes back to the
+front.
 
 <Shot file="icons-custom-row.webp" caption="Custom icons, reading 3 replaced over its folder." eager/>
 
@@ -46,6 +47,8 @@ reads the folder again when its window comes back to the front.
   `stroke-width="1.5"`: **Regular** is the style's own weight, 1.5 unless a style sets
   another, **Engraved** is 1.25 and **Bold** 2. Other widths are left as they are. A file
   from the folder is drawn as it is.
+- `expand`, `undo` and `redo` are drawn mirrored where the interface reads right to left, a
+  file from the folder included.
 - A file has to be UTF-8 text with an `<svg` in it.
 
 Lumit's own icons are in the repository at `flutter_ui/tool/icons/glyphs.json`, each as the
@@ -75,7 +78,7 @@ Case, spaces and hyphens are ignored: `direct-select.svg`, `directSelect.svg` an
 | Viewer bar | `fit-to-view`, `fit-to-view-on`, `actual-size`, `transparency`, `transparency-off`, `grid`, `grid-off`, `layer-controls`, `layer-controls-off`, `safe-zones`, `channels`, `exposure`, `exposure-off`, `snapshot`, `colour-space`, `quality`, `scopes`, `tone-map`, `align-edge-left`, `align-edge-centre`, `align-edge-right`, `align-edge-top`, `align-edge-middle`, `align-edge-bottom`, `distribute-across`, `distribute-down`, `fit-to-comp`, `fit-to-comp-width`, `fit-to-comp-height` |
 | Project | `folder`, `new-folder`, `composition`, `new-composition`, `footage`, `footage-off`, `still`, `still-off`, `sequence`, `audio-file`, `search`, `import`, `relink`, `missing`, `in-use`, `proxy`, `proxy-off`, `solid`, `null-layer` |
 | Graph panel | `auto-wire`, `auto-wire-off`, `heal`, `heal-off`, `frame-all`, `note`, `comment`, `group`, `nodes` |
-| Application | `export`, `add-to-queue`, `settings`, `undo`, `redo`, `close`, `more`, `help`, `manual`, `workspace`, `tick`, `check-for-updates`, `download-update`, `restart-to-update` |
+| Application | `export`, `add-to-queue`, `settings`, `undo`, `redo`, `close`, `more`, `grip`, `copy`, `open-in-browser`, `desktop`, `phone`, `help`, `manual`, `workspace`, `tick`, `check-for-updates`, `download-update`, `restart-to-update` |
 | Text | `align-left`, `align-centre`, `align-right`, `justify`, `justify-off`, `faux-bold`, `faux-bold-on`, `faux-italic`, `faux-italic-off`, `all-caps`, `all-caps-off`, `small-caps`, `small-caps-off`, `whole-word`, `whole-word-off`, `replace`, `replace-off`, `superscript`, `superscript-off`, `subscript`, `subscript-off` |
 | Window | `window-minimise`, `window-maximise`, `window-restore`, `window-minimise-round`, `window-maximise-round`, `window-restore-round`, `window-close-round` |
 | Grade | `pick-add`, `pick-add-on`, `pick-subtract`, `pick-subtract-on`, `gradient-window`, `stop` |

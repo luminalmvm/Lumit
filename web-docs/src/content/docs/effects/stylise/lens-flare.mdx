@@ -100,45 +100,49 @@ The **Lens options** group:
 - **Coating**: how well the elements are anti-reflection coated overall.
 - **Roundness** and **Softness**: the iris opening's shape and the softness of its
   edge.
-- **Element 1** through **Element 20**: the coating on each individual piece of
-  glass. Only as many rows appear as the chosen lens actually has elements.
+- **Element 1** through **Element 20**, below the group: the coating on each individual
+  piece of glass. Only as many rows appear as the chosen lens actually has elements.
 
 The **Flare options** group:
 
 - **Ghost intensity**: the gain on the ghost train.
 - **Ghost softness**: blurs the ghosts, by that many pixels at composition size.
 - **Max ghosts**: how many ghosts render.
-- **Detail**: increases/decreases tracing work.
+- **Detail**: multiplies the rays and the wavelengths that **Quality** traces.
 - **Dispersion**: how far the traced wavelengths spread apart.
 - **Starburst intensity**: the gain on the diffraction spikes alone.
 - **Scale**: scales the whole flare about the optical centre, ghosts and starburst
   together.
 
-The **Source** group:
+The source rows:
 
 - **Source**: Manual light is set by the effect's position. 
   Matte finds a flare's sources from thresholding a layer. 
   Lights uses the composition's own light layers as sources, placed as the active camera sees them.
+  An ambient light makes no flare. Matte and Lights flare from 16 sources at most.
 - **Light tint**: multiplies the colour of every light.
-- **Use source colour**: in Matte and Lights modes, whether each source flares in
-  its own colour or uses the set flare colour.
+- **Use source colour**: in Matte mode, whether each source flares in its own colour or in
+  **Light tint** alone. The row appears while **Source** is Matte or Lights.
 - **Matte**: in Matte mode, the layer the sources are found from. **Invert** reads it
   inverted.
 - **Threshold**: how bright a pixel must be to count as a light.
 - **Threshold softness**: how gradually sources fade in as they cross the
   threshold.
+- **Matte**, **Invert**, **Threshold** and **Threshold softness** appear while **Source** is
+  Matte.
 - **Depth**: distance in metres, from a Precomp of a 3D composition or Depth of field pro.
   On an adjustment layer, pointed at itself, it reads the 3D layers below. A
   light with something nearer in front of it makes no flare, and each light's starburst
   fades as the light goes out of focus.
 - **Light distance (m)**: how far away a Manual light or a Light layer is, read against
-  **Depth**.
+  **Depth**. The row appears while **Source** is Manual light or Lights.
 
 The remaining properties:
 
-- **Quality**: increasing quality can dramatically improve the lens flare, especially
-  when using matte layers, but at a significant render time increase.
-- **Blend**: how the flare composites with the layer it's applied to.
+- **Quality**: how many rays and wavelengths are traced. **Draft** draws the flare at half
+  resolution.
+- **Blend**: how the flare composites with the layer it's applied to. **Normal** shows the
+  flare alone on black.
 - **Mix**: how much of the result replaces the original.
 
 ## Related

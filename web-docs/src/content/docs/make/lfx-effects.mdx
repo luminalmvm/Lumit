@@ -121,8 +121,8 @@ hold effects, a panel, or both. The other fields are as in
 | `api` | The shader contract, `1`. |
 | `shader` | The `.wgsl` file, inside the folder, at most 1 MB. |
 | `passes` | Optional. Up to 8, each `{name, scale}`, drawn in order. A `name` starts with a lower-case letter and goes on in lower-case letters, digits and `_`, and no two are the same. `scale` is `1`, `0.5` or `0.25`, `1` when left out, and the last pass is `1`. With none, there is one pass called `shade`. |
-| `input` | Optional. `{label, kind}`: a second picture, as a layer row called `label`, at most 64 characters. `kind` is `image` or `depth`. A `depth` input is a Depth socket in the node graph. |
-| `backdrop` | Optional, `false` when left out. `true` runs the effect over the composite of everything below, even on a layer with a picture of its own. That layer is drawn as an adjustment layer, covering the whole frame, and every other effect on it works on the composite too. Its own picture, placed as it sits in the composition, is the second input wherever the `input` row names no other layer. |
+| `input` | Optional. `{label, kind}`: a second picture, as a layer row called `label`, at most 64 characters. `kind` is `image` or `depth`. An `image` layer is stretched over the layer the effect is on, and a `depth` layer is read where it sits in the composition. A `depth` input is a Depth socket in the node graph. |
+| `backdrop` | Optional, `false` when left out. `true` runs the effect over the composite of everything below, even on a layer with a picture of its own. That layer is drawn as an adjustment layer, covering the whole frame. Its other effects and its layer styles run on its own picture, which, placed as it sits in the composition, is the second input wherever the `input` row names no other layer. |
 | `interface` | Optional. `{entry, width, height}`: the interface page, and the panel's opening size in pixels, 100 to 4096 each way. |
 
 A manifest with an unknown category, a higher `api`, a bad pass or a file outside the folder
@@ -146,7 +146,7 @@ mixed with its input by the **Mix** row. A channel that is not a number is drawn
 | --- | --- |
 | `lumit_sample(uv)` | The effect's input. |
 | `lumit_sample2(uv)` | The second input. |
-| `lumit_orig(uv)` | The layer before any of its effects. |
+| `lumit_orig(uv)` | The effect's input, the same picture `lumit_sample` reads. |
 | `lumit_read(pass_<name>, uv)` | A pass's picture, at any scale. Transparent until that pass has run. |
 | `lumit_load(xy)` | One pixel of the input, `xy` in the frame's pixels. |
 | `lumit_size()` | The frame's size in pixels. |
@@ -190,13 +190,17 @@ struct Params {
 | `u32` | `@seed` | A seed. |
 | `u32` | none | A whole number from 0. |
 | `vec4<f32>` | | A colour. `@default(r, g, b, a)`, white without one. |
-| `vec2<f32>` | | A point: two rows, `<field>_x` and `<field>_y`, in pixels. `@default(x, y)`. |
+| `vec2<f32>` | | A point: two rows, `<field>_x` and `<field>_y`, in pixels. `@default(x, y)` is written for a 1920 by 1080 frame, and a new effect moves it in proportion onto the layer it lands on. |
 
 `@default(v)` is the starting value, 0 without one, and `@unit(px)`, `@unit(deg)` or
 `@unit(s)` the unit. The rest of the comment is the label, or the field's name when there
 is none. A field is `f32`, `i32`, `u32`, `vec2<f32>` or `vec4<f32>`. A `vec3<f32>` field,
-a field of another type, and two rows that would share an id are refused. An annotation
-that cannot be read loses its own row only.
+a field of another type, and two rows that would share an id are refused. So is a row
+with the id `input2`, `edit`, `load_from_file`, `mix`, `blend`, `matte`, `matte_invert` or
+`matte_channel`. An annotation that cannot be read loses its own row only.
+
+Lumit adds **Mix**, **Blend**, **Matte**, **Invert** and **Channel** rows of its own to
+every LFX effect.
 
 `@enabled_if(…)` greys a field's rows in Effect controls. Its terms are `input` and
 `!input`, whether the second input gives a picture, and `field=N` and `field!=N`, a choice
@@ -218,7 +222,7 @@ A rule with a term that cannot be read is dropped, and its rows stay live.
 - A shader that is refused or does not compile leaves the picture as it came in. Effect
   controls says why, with line numbers in the shader's own file.
 - A project naming an LFX effect that is not installed opens, leaves the picture alone and
-  keeps every value. The effect's heading names the extension to install.
+  keeps every value. The effect's card in Effect controls names the extension to install.
 - An effect running when the graphics device was lost twice is switched off until Lumit
   restarts.
 
@@ -253,7 +257,8 @@ them with `not-allowed`.
 | `effect.target` | The panel follows another instance, or none. `{id}`, `null` for none. |
 
 A value is in the row's own units: a number, `true` or `false` for a checkbox, the option's
-index for a menu, `[r, g, b, a]` for a colour. A point is its `_x` and `_y` rows. A
+index for a menu, a whole number from 0 to 4294967295 for a seed, `[r, g, b, a]` for a
+colour. A point is its `_x` and `_y` rows. A
 keyframed row is set at the playhead. A row an expression drives reads `null`, and writing
 it is refused. A row with a hard range is held to it. Layer, file and text rows are not
 listed.

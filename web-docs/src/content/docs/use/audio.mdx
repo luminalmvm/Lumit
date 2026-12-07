@@ -17,6 +17,8 @@ the [Audio panel](/panels/audio/#audio-panel) on the right, and the
 ## What is heard
 
 - A layer plays its sound while its audible switch is on.
+- The mix is stereo. A file with more channels, such as 5.1 or 7.1, is folded down to two
+  and held inside full scale.
 - While a layer that makes sound is soloed, only the soloed and the
   [solo safe](/use/mixing/#solo-and-mute) layers are heard. A soloed layer with no sound
   silences nothing.
@@ -49,16 +51,16 @@ With **Settings ▸ Timeline ▸ Sound moves in whole frames** off, an Audio lay
 its bar lands where the pointer is, between frames.
 
 **Detach audio** puts a layer's sound on an Audio layer of its own, directly below, and
-turns the original's audible switch off. It is on a layer's right-click menu in the
-Timeline and in **Layer ▸ Audio**. A layer with no sound is **refused**, and the status
-line says so.
+turns the original's audible switch off. It is under **Audio ▸** on a layer's right-click
+menu in the Timeline, and in **Layer ▸ Audio**. A layer with no sound is **refused**, and a
+notice says so.
 
 ## Volume and Pan
 
 | Property | What it is |
 | --- | --- |
 | **Volume** | The layer's level in decibels. 0 dB leaves the sound as it is. The Audio panel's field runs from −60 to +12 dB. The Mixer's fader runs down to silence, which reads **-inf**. |
-| **Pan** | Where the sound sits between left and right: −100 is full left, 0 is centre and 100 is full right. It reads **C**, **L 50** or **R 30**. |
+| **Pan** | Where the sound sits between left and right: −100 is full left, 0 is centre and 100 is full right. It reads **C**, **L 50** or **R 30**. It is a balance: turning it lowers one side, to silence at the end of its travel, and raises the other by up to 3 dB. |
 
 Both take keyframes. A value changed while the property is animated lands on the keyframe
 under the playhead, or makes one there.
@@ -78,8 +80,11 @@ A layer's [audio effects](#audio-effects) run before its Volume and Pan.
 
 In the Timeline, the **Audio** group of a layer with sound holds a **Waveform** twirl,
 which opens a lane drawing the layer's sound. The drawing is trimmed and retimed along with
-the layer. Clips inside an open [Sequence layer](/use/sequence-layers/) draw theirs inside
-their own box.
+the layer. A Sequence layer and a Bus layer have no **Waveform** twirl. Clips inside an open
+[Sequence layer](/use/sequence-layers/) draw theirs inside their own box.
+
+Right-click the **Audio** heading for **Waveform**, which opens and shuts the lane, above
+the commands of the layer's **Audio ▸** menu. **Create captions…** is not among them.
 
 `L` opens the Audio group of the selected layers. Pressed twice within half a second it
 shows the waveform alone, and a third press shuts the layer. **Reveal Volume** in
@@ -123,8 +128,10 @@ A file can carry several **audio streams**, such as a screen recording with the 
 one and the microphone on another. A file placed in a composition plays every stream,
 mixed. The Project panel's preview card states how many streams a file has.
 
-Right-click a layer in the Timeline, or a clip in the Cut timeline or the Audio timeline.
-The commands appear when the file has more than one stream.
+Right-click a clip in the Cut timeline or the Audio timeline. On a layer in the Timeline the
+commands are under **Audio ▸** on its right-click menu, where the streams are listed in the
+menu itself with no **Audio streams** row. The commands appear when the file has more than
+one stream.
 
 | Command | What it does |
 | --- | --- |
@@ -171,7 +178,7 @@ the frame under the pointer. The [Mixer](/use/mixing/)'s meters read what a scru
 With **Settings ▸ Audio ▸ Scrub when dragging the playhead** on, a plain drag or click does
 the same.
 
-Scrubbing makes no sound during playback.
+A press on a ruler during playback stops it first.
 
 ## Beat markers
 
@@ -190,7 +197,8 @@ four beats to the bar.
 
 <Shot file="use-audio-beat-markers.webp" caption="Beat markers along the Audio timeline's ruler, with the bars numbered." />
 
-A composition with nothing sounding is **refused**, and a notice says so.
+A composition with nothing sounding is **refused**, and a notice says so. A run that finds
+no beats removes the beat markers that were there, and a notice says *No beats found*.
 
 :::note[Not built yet]
 Placing markers by tapping during playback.
@@ -206,6 +214,10 @@ of its own, added in the [Audio timeline](/panels/audio/#a-clips-header).
 - A clip's audio effects run before its layer's, and both run before Volume and Pan.
 - On a Sequence layer the layer's audio effects process each clip separately.
 - On a Precomp layer they process the whole sound of the nested composition.
+
+[Audio level](/effects/drivers/audio-level/), [Beat trigger](/effects/drivers/beat-trigger/)
+and [Audio spectrum](/effects/generate/audio-spectrum/) hear a layer after its Volume, Pan
+and fades, and without its audio effects or its clips'.
 
 The built-in ones each have a page under [Effects ▸ Audio](/effects/#audio):
 [Gain](/effects/audio/gain/), [Stereo width](/effects/audio/stereo-width/),

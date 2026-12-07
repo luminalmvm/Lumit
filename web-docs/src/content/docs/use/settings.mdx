@@ -64,16 +64,18 @@ The window resizes from its corner and opens where it was left.
   counted or sent until it is closed.
 - **Updates**: **Automatic updates** checks for a new version at launch, at most once a
   day; downloading waits for a click. **Nightly builds** follows nightly builds instead of
-  releases, and asks first. **Nightly icon**, on a nightly build on Windows or macOS,
+  releases, and asks first. A nightly build has it on to begin with, and **Reset** puts it
+  back to match the build installed. **Nightly icon**, on a nightly build on Windows or macOS,
   chooses between the nightly's own icon and the regular one. **This version** names the
   build installed and what the last check found, beside the same update button as the
   **Help** menu. See [Installation](/start/install/#updating).
 - **Shared projects**: **Footage upload limit** and **Footage download limit**, the speed
   footage in a [shared project](/use/projects/#shared-projects) moves at, from 128 KB/s to
-  25,600 KB/s, or **No limit**.
+  25,600 KB/s, or **No limit**. A limit typed in the
+  [Multi-edit window](/use/projects/#footage-someone-has-not-got) is listed too.
 - **Connections**: **Discord status** sets what Discord shows while Lumit is open: **Off**,
-  **Lumit only**, or **Project and composition**, which adds the names of the open project
-  and composition. **Let other programs drive Lumit**, off as shipped, lets a program on
+  **Lumit only**, as shipped, or **Project and composition**, which adds the names of the
+  open project and composition. **Let other programs drive Lumit**, off as shipped, lets a program on
   this computer
   [edit the open project](/use/command-line/#let-another-program-edit-the-project-open-in-lumit).
   **After Effects presets** turns a folder of `.ffx` presets into
@@ -97,20 +99,23 @@ The window resizes from its corner and opens where it was left.
 
 - **Style**: how the interface is built, **Studio** or **Lantern**, then any styles
   of your own. **Your styles** takes a style in with **Import…**, packs the one in use into
-  a file with **Make a package**, and opens the folder with **Show folder**.
+  a file with **Make a package**, and opens the folder with **Show folder**. With a style of
+  your own in use, **Show folder** shows that style's file in its folder.
   See [Make a theme](/make/themes/#a-style). **Reduce transparency** draws a style's
   see-through parts solid, and the chips over the picture in the Viewer. **Label case** sets
-  how panel titles are cased: **All caps**, **First letter** or **Lower case**. A style file
-  that sets a label case sets it for every label, panel titles included.
-  **Room**, shown with Lantern only, is **By theme**, **Day** or **Night**. By theme gives a
-  dark colour scheme the night room and a light one the day room.
+  how panel titles are cased: **All caps**, **First letter**, as shipped, or **Lower case**.
+  A style file that sets a label case sets it for every label, panel titles included.
+  **Room**, shown with Lantern only, sets the ground its panels stand on: **By theme**, as
+  shipped, **Day**, which is light, or **Night**, which is dark. By theme gives a dark
+  colour scheme the night room and a light one the day room, or the room a theme of your
+  own names. Day leaves a light scheme its own room.
   Settings saved with the Desk style open in Studio.
   The sidebar, the page heading and the cards are drawn differently under each style.
 - **Theme**: **Accent** has six colours, with the accent in force written beside them, and
   pointing at one previews it. **Colour scheme** is a grid of pictures under **Dark**,
   **Light** and **Custom**, one for each of the 33 built-in schemes and your own. Each
-  picture is the window in that scheme, drawn in the style in use. **Customise…** opens
-  [the theme editor](#the-theme-editor). **Your themes** acts on the ones you have made:
+  picture is the window in that scheme, drawn in the style in use. **Custom colours ▸
+  Customise…** opens [the theme editor](#the-theme-editor). **Your themes** acts on the ones you have made:
   **Duplicate** copies the theme in use to a new one of your own, **Rename…** and **Delete**
   act on one of your own, **Import…** reads a `.lumtheme` file and switches to it, and
   **Export…** writes the colours on screen to one. An imported theme never replaces one of
@@ -121,8 +126,9 @@ The window resizes from its corner and opens where it was left.
   or **None**. **Compact**, which tightens the row spacing throughout. And **Chrome
   labels**, deciding whether the bars carry **Words**, **Icons**, or **Icons everywhere**,
   which turns panel titles into icons too.
-- **Viewer**: whether the scopes and an effect's own graphs take the theme's colours or their
-  own, and whether the **Surround** behind the picture is **Neutral** or **Theme colour**.
+- **Viewer**: whether the scopes (**Scopes use theme colour**) and an effect's own graphs
+  (**Effect graphs use theme colour**) take the theme's colours or their own, and whether
+  the **Surround** behind the picture is **Neutral** or **Theme colour**.
   **Align to the first picked layer** lines the selection up with the first layer picked
   rather than the box round them all. See [Align](/panels/align/).
   **Viewer bars** places the Viewer's bars: **Split, top and bottom**, **One bar, at the
@@ -130,23 +136,26 @@ The window resizes from its corner and opens where it was left.
   **Left**, and the toolbar's own right-click menu has the same two. **Options
   beside the tool** opens the armed tool's [options](/panels/toolbar/#tool-options) beside
   its button, with the toolbar at the top. **Range
-  sliders** draws a track beside a ranged parameter's number. **Command
-  box in the top line** shows the search box that opens the command palette. On Linux,
+  sliders** draws a track beside a ranged parameter's number, and **Command
+  box in the top line** shows the search box that opens the command palette. Both are on as
+  shipped. On Linux,
   **Lumit's own title bar** replaces the system's, from the next start. **Icon set** draws
   the icons **Regular**, **Engraved** or **Bold**. **Custom icons** reads your own icons from
   the folder it shows, one SVG per icon named after it, and counts how many it replaces.
-  The folder is read again when Lumit's window comes back to the front. See
-  [Make an icon set](/make/icons/).
-- **Panels**: whether footage rows in the Project panel carry thumbnails, whether layer names
-  are drawn on the lane bars, whether the blend, matte and parent pickers in layer
+  The folder is read again when Lumit's window comes back to the front. Lumit does not make
+  the folder, and every profile reads the same one. See [Make an icon set](/make/icons/).
+- **Panels**: whether footage rows in the Project panel carry thumbnails (**Thumbnails on
+  footage rows**), whether layer names are drawn on the lane bars (**Layer names on lane
+  bars**), whether the blend, matte and parent pickers in layer
   rows are always drawn in their boxes (**Always show layer pickers**), whether
-  [markers](/use/markers/) draw lines down the rows (**Marker lines**), and whether a minimap of the bars is drawn under the lanes (**Minimap
+  [markers](/use/markers/) draw lines down the rows (**Marker lines**), on as shipped, and whether a minimap of the bars is drawn under the lanes (**Minimap
   under the lanes**). **Wires** sets how each wire in a
-  node graph runs between its two sockets: **Curved**, **Angled**, which turns only at 45 or
-  90 degrees, or **Hanging**, which droops like a slack cable.
+  node graph runs between its two sockets: **Curved**, as shipped, **Angled**, which turns
+  only at 45 or 90 degrees, or **Hanging**, which droops like a slack cable.
 - **Waveforms**: **Style** is **Plain** or **Frequency**, which splits the waveform into low,
   mid and high bands. **Anchor** draws it from the **Centre** or the **Bottom**. **Scale** is
-  how its height follows the level: **Linear**, **Square root** or **Logarithmic**.
+  how its height follows the level: **Linear**, **Square root** or **Logarithmic**. They
+  ship as **Frequency**, **Centre** and **Square root**.
 
 A `splash.png` in Lumit's settings folder, `%APPDATA%\lumit` on Windows and
 `~/.config/lumit` on macOS and Linux, replaces the picture on the start-up splash. The
@@ -181,6 +190,11 @@ lands a little past its mark and comes back.
 | Layers making room for a drop in the Timeline | The rows slide down a row | Slide in 50 ms | Move at once |
 | The outline of a place that takes a drop | Grows to the edge. Outside the Timeline and the Viewer, it flashes as the drop lands | A 50 ms fade | Appears at once |
 | Hover | Fades in, and out more slowly | A 50 ms fade | Lights at once |
+| A list scrolled with the wheel | Glides to where the wheel takes it | Moves at once | Moves at once |
+| A zoom in the Viewer, the Timeline or the Audio timeline | Glides to the new magnification | Changes at once | Changes at once |
+| Wires being gathered into a [tie](/use/nodes/#ties-and-reroute-points), or let out of one | The wires travel to their places | Move in 50 ms | Move at once |
+| A step of [the tour](/start/install/#the-tour) | The lit part and its card cross the window to the next | Changes at once | Changes at once |
+| A style being picked, and **Reduce transparency** being switched | The window fades from the old look to the new | A 50 ms fade | Changes at once |
 | **Get Lumit Pro** being pressed in the Lumit Pro window | The window changes to waiting for the payment, and a band of colour spreads from where the button was across it, bending and blurring it as it passes. Colour stays round the window's edges for a moment, then clears. With **Reduce transparency** on, the band is a line in the accent colour | Changes at once | Changes at once |
 | The pictures in the Lumit Pro window | Draw themselves in, then loop while Lumit is in front | Still | Still |
 | The Portfolio window while the page loads | A highlight crosses the bars | Still bars | Still bars |
@@ -265,7 +279,8 @@ would clash in one panel swap keys.
 
 - **Editing**: whether [Retime](/use/retime/) opens to the Speed lens rather than Value
   (**Retime opens to Speed**) and whether it reads in seconds rather than as a timecode
-  (**Retime values in seconds**), whether a gradient on Project shows its Colour mixing row
+  (**Retime values in seconds**), whether a **Colour mixing** row left on **Project** is
+  shown, in Effect controls and under a shape's gradient fill or stroke
   (**Show every Colour mixing row**), whether video and image sequences are placed in a
   [Sequence layer](/use/sequence-layers/) automatically (**Video arrives as a Sequence
   layer**), whether a video's sound in the [Cut timeline](/use/cutting/) goes **On its own
@@ -283,19 +298,23 @@ would clash in one panel swap keys.
   controls**), whether Effect controls shows its keyframes beside the parameters
   (**Keyframes in Effect controls**), whether an ease opens in a popup or the
   [Easing panel](/use/workspaces/) (**Shape eases in a popup**), and whether sound dragged
-  in the Cut or Audio timeline lands on whole frames (**Sound moves in whole frames**).
+  in the Cut or Audio timeline, and an Audio layer moved by its bar in the Timeline, lands
+  on whole frames (**Sound moves in whole frames**).
   **Sound plays on through a freeze** and **Default transition** are for the
   [Cut timeline](/use/cutting/#fades-and-dissolves).
-- **Node graphs**: whether `Tab` or `Shift+A` on a node graph canvas opens
-  [node search](/use/nodes/), both on by default, and whether a right-click on empty canvas
-  opens the search instead of the canvas menu, off by default.
+- **Node graphs**: whether `Tab` (**Tab opens node search**) or `Shift+A` (**Shift+A opens
+  node search**) on a node graph canvas opens [node search](/use/nodes/), both on by
+  default, and whether a right-click on empty canvas opens the search instead of the
+  canvas menu (**Right-click opens node search**), off by default.
 
 ## Viewer
 
 <Shot file="settings-viewer.webp" caption="The Viewer page."/>
 
-- **Picture**: whether the picture is smoothed when zoomed in, and whether the tone-map
-  button appears on the Viewer bar. Turning the button off turns the tone map off too.
+- **Picture**: **Smooth the picture when zoomed in**, and **Show the tone map button**, off
+  as shipped, which adds a **Tone mapping** row to the foot of the Viewer's
+  [colour-pipeline picker](/use/colour-management/#look-at-it-through-a-view). Turning it
+  off turns the tone map off too.
 - **Orbit**: **Invert left and right** and **Invert up and down** turn a
   [3D view](/use/camera/#3d-views) the other way as it is dragged.
 
@@ -309,7 +328,8 @@ would clash in one panel swap keys.
 - **Audio offset**, −1000 to 1000 ms. Above zero holds the picture back for sound heard
   late, such as through Bluetooth headphones; below zero holds the sound back. It applies
   while playing, not to export, and is kept for this machine.
-- **Normalise to**, −24 to 0 dB. Where **Normalise** puts a sound's loudest sample.
+- **Normalise to**, −24 to 0 dB, −1 by default. Where **Normalise** puts a sound's loudest
+  sample.
 - **Scrub when dragging the playhead**: a plain drag on a ruler plays the sound as
   [scrubbing](/use/audio/#scrubbing) does with `Ctrl`. Off by default.
 - **Touch return**, 0 to 2000 ms, 250 by default. How long a control let go in
@@ -321,15 +341,21 @@ would clash in one panel swap keys.
   off. 5 as shipped.
 - **Copies kept**: 1 to 50. 5 as shipped.
 
+The copies go in an `autosaves/` folder beside the project. See
+[Autosave](/use/projects/#autosave) and [Crash recovery](/use/projects/#crash-recovery).
+
 ## Export
 
 What the export dialogue opens on.
 
 <Shot file="settings-export.webp" caption="The Export page."/>
 
-- **Default preset**: an export preset, or **None**.
-- **Filename template**: the name suggested for a file. `{comp}` is the composition's name,
-  `{preset}` the export preset's own file name and `{date}` the date.
+- **Default preset**: an export preset, or **None**. **Set as default** in the export
+  dialogue sets it too, with the format. See [Presets](/use/export/#presets).
+- **Filename template**: the name suggested for a file, where **Destination** gives a
+  folder. `{comp}` is the composition's name, `{preset}` the export preset's own file name
+  and `{date}` the date, as `YYYY-MM-DD` in UTC. A character Windows does not allow in a
+  file name becomes `_`.
 - **Destination**: **Ask every time**, **Beside the project**, or **A folder I choose**,
   which **Choose…** names.
 - **Notify when exports end**: on by default. The system shows a notification when an export
@@ -362,19 +388,28 @@ What the export dialogue opens on.
 - **Render plugins on the graphics card**: on by default. OFX plugins that support CUDA,
   OpenCL or Metal render on the graphics card.
 - **Largest picture**: the widest and tallest picture Lumit makes, 8192 px by default. The
-  list offers what this machine's graphics card and memory can take. A frame cut to it shows
-  a **Cut** mark in the Viewer.
+  list offers what this machine's graphics card and memory can take, each size with the
+  memory one 16-bit picture that size takes. A frame cut to it shows a **Cut** mark in the
+  Viewer.
 - **Quality tier**: the resolution playback has stepped down to, **Full**, **Half**,
   **Third** or **Quarter**. **Reset** starts it again at full.
 - **Cache budgets** for all three tiers: rendered frames in memory, preview frames on the
   graphics card, and frames parked on disk. Each **Budget** is typed or dragged in
-  megabytes, from 64. The graphics card's budget is held to half of the **Graphics memory**
+  megabytes, from 64 up to the computer's memory, the graphics card's memory, and 500 GB
+  on disk. The disk budget ships at 50 GB, and Lumit picks the other two for the computer.
+  The graphics card's budget is held to half of the **Graphics memory**
   budget under **Resource governor**. A higher figure can be entered, and the field and the
   top line's meter read the figure that applies. It is not held with a card that reports
-  no memory figure. Each tier shows what is **In use**, with **Clear**, and clearing the
+  no memory figure. A quarter of the graphics card's budget holds the picture each effect
+  makes and each Precomp layer's frame, and the rest holds finished frames. Each tier shows
+  what is **In use**, with **Clear**, and clearing the
   disk tier asks first. The disk cache's location is set here too: **Where** is **With Lumit**,
-  **Beside the project** or **A folder I choose**, and **Applies to** makes the choice for
-  **Everything** or **This project**.
+  **Beside the project** or **A folder I choose**, which **Choose…** names, and **Applies
+  to** makes the choice for **Everything** or **This project**. Beside the project is a
+  folder named after the project file with `-cache` on the end, and a project not yet saved
+  uses With Lumit until it is. The line under **Where** names the folder in use, or reads
+  **No folder Lumit may write to.** A choice for This project is saved in the project and
+  can be undone.
 - **Resource governor**: how much **Graphics memory** and **Ordinary memory** is in use
   against its budget, the most held at once, and how many requests it has turned away. Under
   each is **Room to spare**, **Getting tight**, **Nearly full**, which pauses cache fill, or
@@ -398,8 +433,10 @@ The model runtime and the model packs, and installed [extensions](/use/extension
 - **Installed**: each addon with its licence, size and what it does, and **Remove**. One
   with files missing says **Files are missing**.
 - **Available**: **Catalogue ▸ Check for addons** lists what can be downloaded, each with
-  its licence and size and **Install**, or **Update** for a newer version of one already
-  here. A download shows a bar and **Cancel**. Nothing installs before the runtime.
+  its licence and size, then any terms the catalogue adds, and **Install**, or **Update** for
+  a newer version of one already here. A download shows a bar and **Cancel**. Nothing
+  installs before the runtime. No pack is listed where the catalogue has no runtime for the
+  computer, as on an Intel Mac.
   **Install from file** installs from a manifest on disk. On Windows and macOS, **DaVinci
   Resolve link** turns the [DaVinci Resolve link](/use/resolve-link/#turn-it-on) on or off.
   **Where they are kept ▸ Show** opens the folder.
@@ -420,10 +457,30 @@ The profiles on this machine, the Lumit account the one in use is signed in to, 
 of it is synced. See [Profiles and accounts](/use/profiles/). **Computers** is this
 computer's part in [exports on another computer](/use/remote-export/#computers).
 
+Some settings stay on this computer and are not synced. They are listed under
+[Sync](/use/profiles/#sync).
+
 :::note[Not built yet]
-There is no page listing installed [plugins](/use/plugins/) — switching one off is a command
+There is no page listing installed [plugins](/use/plugins/). Switching one off is a command
 on its row in the Effects & presets panel.
 :::
+
+## In the browser
+
+The [browser build](/start/install/#in-the-browser) has no **Addons** or **Account** page.
+It also leaves out:
+
+- On **General**: **Keep running in the background**, **Privacy**, **Updates**, **Shared
+  projects**, **Discord status**, **Let other programs drive Lumit**, **Control surfaces**
+  and **Scripts**.
+- On **Appearance**: **Your styles**, **Lumit's own title bar** and **Custom icons**.
+- On **Export**: **Notify when exports end**.
+- On **Preview and cache**: **Render plugins on the graphics card**, and the disk cache's
+  **Where** and **Applies to**.
+
+**Autosave** has one more row, **Kept in this browser**, with how much the browser is
+holding for Lumit. **Clear** asks **Forget the files no recent project uses?**, and
+**Forget** removes them.
 
 ## Related
 

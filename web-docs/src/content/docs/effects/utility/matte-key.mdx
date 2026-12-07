@@ -53,9 +53,11 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **View**: what the Viewer shows. Final result is the keyed picture. In a
-  [node graph](/use/node-graphs/) each view is also an output socket on the box.
-- **Screen colour**: the colour being removed. 
+- **View**: what the effect hands on. **Final result** is the keyed picture, **Screen
+  matte** is the matte in grey, and **Status** is the matte in grey, tinted red where a
+  pixel is partly keyed. In a [node graph](/use/node-graphs/) each view is also an output
+  socket on the box.
+- **Screen colour**: the colour being removed. Its largest channel is the screen channel.
 - **Screen gain**: how aggressively the matte falls off. 
 - **Screen balance**: how the two non-screen channels are weighted against each
   other when judging a pixel.
@@ -81,8 +83,10 @@ The **Screen matte** group cleans up what the key leaves:
 - **Despot white**: how far an isolated bright speck is dropped to its neighbours.
 - **Inside mask**: a mask of this layer whose inside is kept opaque.
 - **Outside mask**: a mask of this layer whose inside is made transparent.
-- **Replace method**: what colour is put where spill was removed.
-- **Replace colour**: the colour those two methods blend in.
+- **Replace method**: what colour is put where spill was removed. **Source** keeps the
+  original colour, **Hard colour** blends in Replace colour, **Soft colour** blends in
+  Replace colour scaled by the pixel's brightness, and **None** leaves the despilled colour.
+- **Replace colour**: the colour Hard colour and Soft colour blend in.
 
 ## Related
 

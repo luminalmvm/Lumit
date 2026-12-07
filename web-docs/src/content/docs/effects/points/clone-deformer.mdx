@@ -27,6 +27,12 @@ In Vector, the Boolean layer is read by its outline when it is a Shape layer or 
 mask, and by its picture otherwise. A stroke's width is not part of an outline, so a Shape
 layer of strokes alone is filled.
 
+On a Shape or Text layer the copies are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}

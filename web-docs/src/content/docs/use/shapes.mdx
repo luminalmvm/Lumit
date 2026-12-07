@@ -96,7 +96,7 @@ differ, the toolbar shows the last one listed on the highest of the layers. **No
 the fill or stroke off as its eye in the Timeline does, and **Solid colour** brings it back.
 A keyed colour or width takes a keyframe at the playhead, and one driven by an expression is
 left as it is. While a colour is being picked or **Width** dragged, the Viewer shows the
-change on the highest layer alone. A change to several layers is one undo step. The
+change on every selected layer. A change to several layers is one undo step. The
 toolbar's own **Fill**, **Stroke** and **Width** come back when no shape layer is selected.
 The three are on the toolbar with a shape tool or the Pen armed, and not with the Selection
 tool.
@@ -104,8 +104,8 @@ tool.
 Both are also editable from the Timeline, on the shape's own **Fill**, **Stroke** and
 **Stroke width** rows, and all three are animatable. **Add** and **Remove** on the shape's
 menu give it a fill or a stroke, or take one away. A new fill is white and a new stroke
-black. The eye beside a **Fill** or **Stroke** row leaves it out of the picture and keeps
-its colour.
+black, 2 pixels wide where the shape's width was 0. The eye beside a **Fill** or **Stroke**
+row leaves it out of the picture and keeps its colour.
 
 ## Contents in the Timeline
 
@@ -131,7 +131,7 @@ Under a shape, in order:
 | **Fill** | The colour inside the path. |
 | **Gradient** | Flat, Linear, Radial or Angle. |
 | **Gradient colour**, **Gradient stops** | The colour the ramp ends at, and the ramp's editor. With a ramp. |
-| **Colour mixing** | How the ramp mixes between its colours: Project, OKLab, OKLCh or RGB. With a ramp that is not on Project. |
+| **Colour mixing** | How the ramp mixes between its colours: Project, OKLab, OKLCh or RGB. With a ramp that is not on Project, or with **Show every Colour mixing row** on. |
 | **Stroke** | The outline's colour. |
 | **Stroke gradient** | Flat, Linear, Radial, Angle or Along the path. |
 | **Stroke gradient colour**, **Stroke gradient stops** | The colour the outline's ramp ends at, and that ramp's editor. With a ramp. |
@@ -160,7 +160,7 @@ box away until another row is selected.
 | Gesture | What it does |
 | --- | --- |
 | **Click** a point | Selects it and shows its handles. `Shift`-click adds it to the selection or takes it out. |
-| **Drag** from empty picture | Selects the points inside the box. With a **Path** row selected, a drag from anywhere off a point does. |
+| **Drag** from empty picture | Selects the points inside the box. With a **Path** row selected, a drag from anywhere off a point does. `Shift` or `Ctrl` adds them to the selection. |
 | **Drag** a selected point | Moves every selected point. `Shift` keeps the move to one axis. The points [snap](/panels/viewer/#moving-a-layer) as a moved layer does. |
 | **Drag** a handle | Moves it. On a smooth point the other handle turns with it, and `Alt` leaves the other where it is. |
 | `Ctrl+Alt`-click a point | Turns a smooth point into a corner, or a corner into a smooth point. |
@@ -174,7 +174,7 @@ Right-click a point or the path's line:
 
 | Row | Does |
 | --- | --- |
-| **Delete point** | Removes the selected points. |
+| **Delete point** | Removes the selected points. It reads **Delete 3 points** with three selected. |
 | **Corner point**, **Smooth point** | Sets what the selected points are. The one in force is ticked. |
 | **Set as first point** | Starts the path at this point. On a closed path with no keyframes. |
 | **Add point here** | On the path's line. Adds a point there. |
@@ -207,7 +207,8 @@ with the second on the outer edge; angle sweeps once round the first, clockwise,
 towards the second. A new ramp runs down the shape's box, or out from or round its middle.
 **Colour mixing** sets how its colours mix, as on the
 [Gradient](/effects/generate/gradient/) effect. A ramp switched on starts on Project, with
-the row hidden, and one saved before the row existed is on RGB.
+the row hidden, and one saved before the row existed is on RGB. **Show every Colour mixing
+row** in [Settings ▸ Timeline](/use/settings/#timeline) shows the row on Project too.
 
 **Gradient start opacity** is how opaque the Fill end is and **Gradient end opacity** how
 opaque the Gradient colour end is, as a percentage. The ramp fades evenly between them, and
@@ -318,8 +319,10 @@ Global modifiers. **Remove** on a modifier's row deletes it, and its eye switche
 **Add ▸ Group** puts the row inside a new group. A modifier inside a group acts on the
 shapes inside it and on nothing outside. **Ungroup** opens a group out in place.
 
-**Layer ▸ Create ▸ Split into shape layers** makes one shape layer per top-level group,
-each where it sat, and switches the original off.
+**Layer ▸ Create ▸ Split into shape layers** makes one shape layer for each shape or group
+at the top of the list, each where it sat and with the modifiers that acted on it, and
+switches the original off. Shapes joined by **Combine** go together. Masks and paint do not
+come across.
 
 ### Smooth
 
@@ -365,6 +368,7 @@ Shapes inside a group above it are left as they are.
 
 - **Mix**: which shape is drawn. 0 is the first, 1 the second, and 1.5 halfway between the
   second and the third. Past the last shape it draws the last, and a new Morph starts at 0.
+  A shape switched off by its eye is not counted.
 - **Morph offset**: slides the next shape's points round it, in degrees, which turns the
   shape as it changes. 360 is one full lap. It does nothing between two open paths.
 
@@ -398,7 +402,8 @@ falls.
 
 A **Trim paths** entry carries **Trim start**, **Trim end** and **Trim offset**. Start and
 end are a percentage of the path's own length; offset slides that piece along the path in
-degrees, and 360 is one full lap of a closed shape.
+degrees, and 360 is one full lap of a closed shape. On an open path the piece stops at the
+path's ends.
 
 The fill is trimmed with the outline, and an end below the start draws nothing.
 
@@ -406,7 +411,7 @@ The fill is trimmed with the outline, and an end below the start draws nothing.
 
 A shape with a stroke carries **Dash**, **Gap** and **Dash offset** rows, in pixels.
 Dash is the length of each mark, Gap the space after it, and the pair repeats along
-the path. Both start at zero — a solid outline. Key the offset and the dashes move along
+the path. Both start at zero, a solid outline. Key the offset and the dashes move along
 the path.
 
 ## Offset paths
@@ -423,7 +428,8 @@ A **Repeater** entry draws the shapes it acts on **Copies** times, each copy one
 along than the last. Nine rows describe the step: **Repeater position x** and **y**,
 **Repeater rotation**, **Repeater scale**, the **Repeater anchor** the turn and the scale
 happen about, and **Start opacity** and **End opacity**, which the copies fade evenly
-between. A new repeater draws three copies.
+between. A new repeater draws three copies. With **Copies** at 1 and not keyed, the other
+rows are hidden.
 
 <Shot file="shapes-repeater.webp" caption="A rounded rectangle under a Repeater, with Copies at 7 and Repeater position x at 190." />
 
@@ -463,4 +469,5 @@ made solid as the shape it paints. Repeater copies are solids of their own.
 - [Masks](/use/masks/)
 - [Text](/use/text/)
 - [Layer styles](/use/layer-styles/)
+- [Lottie and SVG](/use/lottie-and-svg/)
 - [The toolbar](/panels/toolbar/)

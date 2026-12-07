@@ -42,9 +42,14 @@ every page, each under a heading that twirls it open.
 A number scrubs on a drag and types on a click. `Shift` scrubs ten times as fast, `Ctrl` a
 tenth and `Alt` a hundredth. A drag on a slider's track takes the value to the pointer, and
 a double-click on the track puts the default back. Right-click a row for **Reset**, its
-value to copy and paste, its keys and its expression, then the panel's menu. A keyed row
-shows in the animated colour and takes a key at the playhead. A row an expression drives is
-greyed.
+value to copy and paste, its keys and its expression, then the panel's menu. On a layer's
+own node the row also offers **Reveal in graph**, which shows it in the
+[graph editor](/use/graph-editor/), and **Add to controls** or **Remove from controls**,
+for the composition's [graphics template](/use/graphics-templates/). A keyed row shows in
+the animated colour and takes a key at the playhead. A row an expression drives is greyed.
+
+A Correction's **Space**, **Combine**, **Mix** and **Blend** have no control in the panel.
+[Effect controls](/panels/effect-controls/) sets them.
 
 With more than one layer or clip picked, an edit lands on each of them, on its node of the
 same effect counted the same way: its second Correction for the second Correction. A picked
@@ -108,7 +113,15 @@ channel. **Keep luma** puts back the luma the mixer moved.
 **Custom** is the tone curves, **Luma**, **Red**, **Green** and **Blue**, picked by the
 buttons beside the plot, with **High soft clip** and **Low soft clip**. The other six are
 the hue curves: **Hue v hue**, **Hue v sat**, **Hue v lum**, **Lum v sat**, **Sat v sat**
-and **Sat v lum**. A panel wide enough shows Custom beside the hue curves.
+and **Sat v lum**. A panel wide enough shows Custom beside the hue curves. A curve holds up
+to 32 points.
+
+On a Custom curve:
+
+- A click on the plot adds a point there, and a press and drag adds one and places it. Drag
+  a point to move it, or well off the plot to remove it. The two end points stay.
+- Right-click the plot for **Add point**, or a point for **Delete point**, then **Reset
+  curve**, **Copy curve** and **Paste curve**.
 
 On a hue curve:
 
@@ -117,7 +130,8 @@ On a hue curve:
   to move it, or off the plot to remove it.
 - Double-click a point to put it back on the middle line. Right-click for **Delete point** and
   **Reset curve**.
-- A curve whose input is hue wraps round, off the right edge and in at the left.
+- A curve whose input is hue wraps round, off the right edge and in at the left. On **Lum v
+  sat**, **Sat v sat** and **Sat v lum**, the two end points stay at the edges.
 - Under **Hue v hue**, **Hue v sat** and **Hue v lum**, a swatch for each of red, yellow,
   green, cyan, blue and magenta drops three points on that hue.
 - **Pick on the picture** arms the dropper, and drops three points where the picked colour
@@ -132,9 +146,9 @@ On a hue curve:
 [The qualifier](/use/grading/#the-qualifier).
 
 Each range is a bar with a box over it. The box's top corners move its edges, the handles
-under it set the softness, and a drag inside the box moves the whole range. The hue bar
-wraps. HSL's bars each have a tick, and a bar with its tick off is left out of the key. The
-numbers sit beside each bar, or under it.
+under it set the softness, and a drag inside the box moves the whole range, each a tenth as
+fast with `Shift`. The hue bar wraps. HSL's bars each have a tick, and a bar with its tick
+off is left out of the key. The numbers sit beside each bar, or under it.
 
 <Shot file="grade-qualifier.webp" caption="The Qualifier page in HSL, with Finesse under the three bars." />
 
@@ -147,8 +161,9 @@ and **Softness** sit under them. See [The 3D qualifier](/use/grading/#the-3d-qua
 **Finesse** has **Denoise**, **Clean black**, **Clean white**, **Black clip**, **White
 clip**, **Blur radius** and **Grow**, then **Invert**.
 
-**Highlight**, beside the page's name, turns the matte view to Highlight, and off again. A
-right-click offers **Off**, **Highlight** and **Key**.
+**Highlight**, at the end of the row of pages, or beside Qualifier's heading where the pages
+are stacked, turns the matte view to Highlight, and off again. A right-click offers **Off**,
+**Highlight** and **Key**.
 
 ### Windows
 

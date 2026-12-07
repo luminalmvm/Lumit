@@ -22,15 +22,21 @@ It should only display values, and forward commands to the backend.
 This allows the backend to work without any GUI required, which can help with allowing exporting,
 and testing, without requiring the program to be opened.
 
+**lumit-cli** is the backend without the window. See [Command line](/use/command-line/).
+
 ## The crates making up the backend
 
 The Rust backend is split into separate libraries: GPU, media, audio, cache, document model, 
 etc. 
 
+Each OpenFX plugin bundle and each audio plugin file runs in a process of its own. See
+[Plugins](/use/plugins/#when-something-goes-wrong) and [Audio plugins](/use/audio-plugins/).
+
 ## GPU first
 
 The rendering pipeline works on the GPU, using D3D12, Vulkan, or Metal depending on 
-your platform. Lumit has no software fallback.
+your platform. Where no graphics card answers, Lumit draws on the processor through the
+system's software rasteriser, where it has one.
 
 ## Related
 

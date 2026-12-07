@@ -31,9 +31,10 @@ Effects above Noise reduction in the stack are run on the stretch first. The pro
 with the effect and saved in the project.
 
 The display above the controls shows the sound arriving around the playhead, the profile,
-the profile raised by **Threshold**, and what comes out. It reads **Measuring** while Learn
-runs, **Learned** when the profile drawn is a learned one, and **Nothing to measure** when
-the layer has no sound there.
+the profile raised by **Threshold**, and what comes out. With Adaptive on, or with nothing
+learned, the profile drawn is found in that stretch of sound alone. It reads **Measuring**
+while Learn runs, **Learned** when the profile drawn is a learned one, and **Nothing to
+measure** when Learn finds no sound to read.
 
 ## Parameters
 
@@ -60,7 +61,8 @@ the layer has no sound there.
 - **Smoothing**: how slowly the reduction follows the sound. Low leaves a watery, chirping
   residue. High leaves noise after a sound stops.
 - **Tonal reduction**: how much further steady tones in the profile, such as a whine, are
-  turned down, in dB.
+  turned down, in dB. The extra is no more than the tone stands over the profile around it,
+  and is added only where that is more than 3 dB.
 - **Noise only**: plays what is taken away.
 
 **Effect ▸ Learn noise** (`Alt+L`) presses **Learn**, and **Effect ▸ Only what is removed**

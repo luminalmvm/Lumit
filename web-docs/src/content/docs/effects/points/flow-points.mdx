@@ -31,6 +31,12 @@ frame.
 
 The moved points go out on its own Points socket and are drawn as discs.
 
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -97,7 +103,8 @@ In the Effect Controls panel:
   Pull and Combined, as do the next two.
 - **Radius**: how far from the centre the field reaches.
 - **Falloff**: how strong the field is from the centre, at the left of the curve, out to
-  Radius, at the right. Past Radius it stays as strong as it is there.
+  Radius, at the right. It starts as a straight line from full strength at the centre to
+  none at Radius. Past Radius it stays as strong as it is there.
 - **Direction**: the way the Wind blows. 0 is to the right and 90 is down. It shows for
   Wind and Combined.
 - **Clock**: how long each point has been carried for. **Layer time** is the layer's own

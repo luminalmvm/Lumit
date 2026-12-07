@@ -70,12 +70,16 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Text layer**: the Text layer whose look the words take. Unset draws nothing.
+- **Text layer**: the Text layer whose look the words take. Unset draws nothing, unless this
+  effect is on a Text layer.
 - **Words**: the words between bars, left to right in every row.
 - **Repeat words**: how many times Words is set one after another in every row.
 - **Direction**: **Rows** runs the words left to right in rows, one under another.
   **Columns** stands them one under another in columns side by side, still upright. Rows,
-  Grid height and Row gap then count across the frame, and Row shift moves up and down.
+  Grid height and Row gap then count across the frame, and Row shift moves up and down. The
+  seven controls from Rows to Alternate rows are then named **Columns**, **Grid width**,
+  **Column gap**, **Column open**, **Column stagger**, **Column shift** and **Alternate
+  columns**.
 - **Column widths**: how wide each word's column is, as numbers in the order of Words,
   between bars, dashes or spaces: `46|8|40`. They are shares of the width. A shorter list
   goes round again. Left empty, each column is as wide as its word naturally is.
@@ -90,9 +94,10 @@ In the Effect Controls panel:
   pixel, instead of stretching it into the room it has. Word gap no longer insets the edges.
   Either way the region cuts the words pixel by pixel.
 - **Fit piece**: give every piece the region leaves in a column its own whole word, fitted to
-  the piece's box across and down. Nothing is cut, and Cut words does nothing beside it.
+  the piece's box across and down. Nothing is cut, and Cut words is greyed.
 - **Piece scale**: how much of its piece's box a word fills, with Fit piece.
 - **Clip to region**: with Fit piece, cut the words where the region stops, pixel by pixel.
+  Piece scale and Clip to region are greyed while Fit piece is off.
 - **Rows**: how many rows fill the frame from top to bottom.
 - **Grid height**: how tall the rows stand together, centred in the frame. 0 is the frame's
   height.

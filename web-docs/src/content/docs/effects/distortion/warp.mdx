@@ -15,7 +15,8 @@ Warp is a **Distortion** effect.
 
 ## What it does
 
-Multiple bend options, each of which warps the image in a different way.
+Bends the layer into one of thirteen named shapes. The two distortion sliders then taper
+the result as if it were seen at an angle.
 
 ## Parameters
 
@@ -51,13 +52,15 @@ In the Effect Controls panel:
   - **Wave** is the same as Flag, with the top and bottom edges out of step.
   - **Fish** bows the sides out and tapers the ends.
   - **Rise** lifts the picture diagonally.
-  - **Fisheye** magnifies outward from the middle and rounds corners.
-  - **Inflate** is the same as Fisheye, with a softer, rounder falloff.
+  - **Fisheye** magnifies the middle, out to an ellipse that meets the frame's edges.
+  - **Inflate** is the same as Fisheye, with the magnification easing off steadily from
+    the middle.
   - **Squeeze** crowds rows toward the middle.
   - **Twist** turns the top one way and the bottom the other.
-- **Bend**: the amount to warp by.
+- **Bend**: the amount to warp by. Below 0 the bend goes the other way.
 - **Horizontal distortion**: tapers the picture between its left and right edges.
-- **Vertical distortion**: tapers the picture between its top and bottom edges. 
+- **Vertical distortion**: tapers the picture between its top and bottom edges. Both
+  distortions stop at 90 either way.
 - **Edges**: what fills the area the effect reads from outside the frame. **None** leaves
   it empty. **Edge repeat** smears the border pixel outward and **Mirror repeat** reflects
   the picture back.

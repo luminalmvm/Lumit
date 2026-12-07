@@ -27,20 +27,21 @@ of the composition and arrives selected.
 | **Solid…** | `Ctrl+Y` | Opens **New solid** for a name, a size and a colour, then makes the solid. It starts at the composition's size and on the colour of the last solid made. Its item is filed in the project's **Solids** folder. |
 | **Text** | `Ctrl+Alt+Shift+T` | A [text layer](/use/text/) in the middle of the composition, open for typing. |
 | **Camera** | `Ctrl+Alt+Shift+C` | A [camera](/use/camera/). |
-| **Light…** | `Ctrl+Alt+Shift+L` | Opens **Light settings**, then makes the [light](#light-layers). |
+| **Light…** | `Ctrl+Alt+Shift+L` | Opens **Light settings**, then makes the [light](#light-layers). The window opens on a spot light, and after that on the last light made. |
 | **3D shape ▸** | | A [3D shape](#3d-shapes): **Cube**, **Sphere**, **Cylinder**, **Cone**, **Torus**, **Plane** or **Pyramid**. |
 | **Adjustment** | `Ctrl+Alt+Y` | An [adjustment layer](#adjustment). |
 | **Null** | `Ctrl+Alt+Shift+Y` | A null layer at the middle of the composition. |
 | **Card** | | A flat [Model layer](/use/importing/#3d-models) with no file, filling the camera's frame at the playhead. |
 | **Sequence** | `Ctrl+Alt+Shift+S` | An empty [Sequence layer](/use/sequence-layers/). |
 | **Audio** | `Ctrl+Alt+Shift+A` | An empty [Audio layer](/use/audio/). With nothing selected it goes to the bottom of the stack. |
+| **Bus** | `Ctrl+Alt+Shift+B` | A [Bus layer](/use/mixing/#buses), with the selected layers that make a sound routed into it. With nothing selected it goes to the bottom of the stack. |
 
 In a composition that holds clips, the submenu also carries **Insert title** and **Insert
 solid**. See [Cutting](/use/cutting/).
 
 **New layer** on the Timeline's [right-click menu](/panels/timeline/#right-click-menus)
-holds **Solid…**, **Text**, **Camera**, **Light…**, **Adjustment**, **Null** and
-**Sequence**.
+holds **Solid…**, **Text**, **Camera**, **Light…**, **Adjustment**, **Null**,
+**Sequence** and **Bus**.
 
 While a layer is soloed, a new layer that draws arrives soloed. A new Audio layer arrives
 soloed while another Audio layer is.
@@ -62,7 +63,7 @@ soloed while another Audio layer is.
 | **[Model layer](/use/importing/#3d-models)** | A 3D model, or a Card, drawn in the comp's 3D space. Always 3D. |
 | **[3D shape](#3d-shapes)** | A cube, sphere, cylinder, cone, torus, plane or pyramid, drawn in the comp's 3D space. Always 3D. |
 | **[Audio layer](/use/audio/)** | Sound with no picture. Made by placing an audio file, or by **Add audio only** on an item that has a picture too. |
-| **Bus layer** | Sound routed to it from other layers. Made by **Insert bus** on the ground of the Audio timeline or the Mixer. |
+| **[Bus layer](/use/mixing/#buses)** | Sound routed to it from other layers. Made by **Layer ▸ New ▸ Bus**, or by **Insert bus** on the ground of the Mixer, the Cut timeline or the Audio timeline. |
 
 ## Layer settings
 
@@ -104,8 +105,9 @@ The first two are also under **Layer ▸ Arrange**, as **Bring forward**, **Send
 locked layer stays where it is.
 
 Double-click a layer's name in the Timeline to rename it. On a Precomp layer the
-double-click opens its composition, and on a [Sequence layer](/use/sequence-layers/) its
-clips. `Enter` renames either.
+double-click opens its composition, on a [Sequence layer](/use/sequence-layers/) its
+clips, and on a [caption layer](/use/captions/#edit-captions) its captions. `Enter` renames
+any of them. Neither renames a locked layer.
 
 A layer's bar is moved and trimmed in the [Timeline](/panels/timeline/#the-lanes).
 
@@ -120,7 +122,7 @@ layers…** opens it. Locked layers stay put.
 - **Overlap**: above 0, the layers lie end to end instead, each starting this many frames
   before the one before it ends. The offset is not read.
 - **Crossfade**: writes straight Opacity keys across each overlap, on whichever layer is higher
-  in the stack.
+  in the stack. Greyed while Overlap is 0.
 - **Order**: **Top down**, **Bottom up**, **Order clicked** or **Random**. Order clicked
   follows the order the layers were added to the selection. Random shuffles again each time.
 - **Stagger**: the first layer starts on the earliest in point among them, and each one
@@ -128,12 +130,17 @@ layers…** opens it. Locked layers stay put.
 - **Line up**: every layer starts on that earliest in point. With Crossfade ticked, each
   also fades in and out over the Overlap at both ends.
 
+**Stagger** and **Line up** are greyed with fewer than two unlocked layers selected. A
+right-click on the panel holds both, and **Reset**, which puts the offset back to 1, the
+overlap to 0 and the order to Top down, and unticks Crossfade.
+
 <Shot file="layers-stagger-result.webp" caption="Four layers after Stagger: end to end, with Opacity keys across each overlap." />
 
 Hold `Ctrl+Alt` and drag a selected layer's bar to stagger by hand: `Cmd+Option` on macOS,
 `Ctrl+Shift` on Linux. The drag follows the panel's order. The first layer stays put, the
 bar under the pointer follows it, and the ones between are spaced evenly. With the first
-layer's bar in hand, the last layer moves the whole distance.
+layer's bar in hand, the last layer moves the whole distance. The readout beside the pointer
+gives the frames between one layer and the next.
 
 ## Transition between two layers
 
@@ -142,7 +149,7 @@ layer's bar in hand, the last layer moves the whole distance.
 time they share, as one undo step. It lists the same **Wipes ▸**, **Moves ▸** and
 **Hits ▸**. It is greyed unless exactly two layers are selected and neither is locked.
 
-- It is **refused** for a layer with no picture, which is an Audio, Null, Camera or Light
+- It is **refused** for a layer with no picture, which is an Audio, Bus, Null, Camera or Light
   layer, for an overlap shorter than two frames, and where the layer that starts later also
   ends first. A notice says so.
 - The layer that starts first is the outgoing one. With the same start, it is the one that
@@ -173,15 +180,17 @@ or at 0.
 
 **Replace source**, on the row menu and the **Layer** menu, points the selected layers at
 another item of the project, or at a file with **Choose…**. `Alt`+drag an item from the Project
-panel onto a layer's row or bar does the same.
+panel onto a layer's row or bar does the same. Dropped on a selected layer, it replaces the
+source of every selected layer that can take one.
 
 Footage, solid and precomp layers take each other's sources. The transform, keys, masks, effects
 and markers stay, and the anchor point keeps its place on the picture. A name that was the
-old source's follows the new one. A layer that becomes a solid loses its Retime, and the status
-line says so.
+old source's follows the new one. A layer that becomes a solid loses its Retime, and a notice
+says so.
 
 The menu offers only what the layers can take: a picture for a picture layer, sound for a
-sound layer, and never a composition that contains them.
+sound layer, and never a 3D model or a composition that contains them. A dropped item a layer
+cannot take is **refused**, and a notice says so.
 
 ## Copy and paste
 
@@ -198,7 +207,9 @@ A duplicated or pasted layer whose name is already in the composition takes a nu
 "Offset" becomes "Offset 2", then "Offset 3".
 
 **Edit ▸ Split layer** (`Ctrl+Shift+D`) splits every selected layer at the playhead. A
-Sequence layer gains an edit point there, and any other layer becomes two.
+Sequence layer gains an edit point there, and any other layer becomes two. Only a
+layer the playhead falls inside, past its first frame, is split. The later halves are left
+selected.
 
 By default a pasted layer starts at the playhead. To paste at the time it was copied from
 instead, turn on *Paste layers at their original time* in [Settings ▸
@@ -208,7 +219,8 @@ composition still contains that layer.
 ## The row menu
 
 Right-click a layer's row in the Timeline outline, its bar or its row in the Hierarchy for the
-row menu. A layer
+row menu. The layer's name on the Viewer's
+[right-click menu](/panels/viewer/#the-right-click-menu) opens it too. A layer
 outside the selection is selected first. Its commands act on every selected layer and grey
 out on locked ones. Each row shows its shortcut where it has one. A row that could never
 apply to the layer is left out.
@@ -222,7 +234,7 @@ apply to the layer is left out.
 | **Expand** or **Collapse** | In the Hierarchy: opens or shuts a Precomp layer in the tree. |
 | **Effect ▸** | The Effect menu, onto the layer. |
 | **Layer styles ▸** | Adds a [layer style](/use/layer-styles/). |
-| **Audio ▸** | **Mute**. **Detach audio** moves the layer's sound onto an Audio layer directly below it and mutes the layer. **Keep pitch** holds the pitch of retimed sound. **Detect beats**. On a file with several [audio streams](/use/audio/#audio-streams): which streams the layer plays, **Split audio streams** and **Merge audio streams**. |
+| **Audio ▸** | **Mute**. **Detach audio** moves the layer's sound onto an Audio layer directly below it and mutes the layer. **Keep pitch** holds the pitch of retimed sound. **Detect beats**. On a file with several [audio streams](/use/audio/#audio-streams): which streams the layer plays, **Split audio streams** and **Merge audio streams**. **Create captions…** makes a [caption layer](/use/captions/#make-captions) from what the layer says. |
 | **Retime ▸** | **Enable Retime** or **Disable Retime**, **Stretch…**, **Freeze frame** and **Reverse**. See [Retime](/use/retime/). Not on Sequence layers. |
 | **Markers ▸** | **Add at playhead** and **Delete all markers**. |
 | **Animate text ▸** | On a text layer. See [Text](/use/text/#animators). |
@@ -232,7 +244,7 @@ apply to the layer is left out.
 | **Convert to sequence layer**, **Convert to footage layer** | Turns a Footage layer into a [Sequence layer](/use/sequence-layers/), and back. A retimed Footage layer and a Sequence layer of several clips are **refused**. |
 | **Copy sequence shape**, **Paste sequence shape** | On Sequence layers. See [Sequence layers](/use/sequence-layers/). |
 | **Cut**, **Copy**, **Paste**, **Duplicate**, **Split layer** | The Edit menu's commands. |
-| **Trim to work area** | Pulls the layers' ends in to the work area. |
+| **Trim to work area** | Pulls the layers' ends in to the work area. Greyed while no work area is set. |
 | **Transform ▸** | The [Layer ▸ Transform](/use/transform/#the-layer-menu) rows. |
 | **Arrange ▸** | **Bring to front**, **Bring forward**, **Send backward** and **Send to back**. |
 | **Parent ▸**, **Blending mode ▸**, **Matte ▸** | The layer's parent, blend mode and matte, ticked at the one in force. |
@@ -265,7 +277,7 @@ Each new layer starts on its kind's colour:
 | Camera | Teal |
 | Sequence | Indigo |
 | Adjustment | Magenta |
-| Null | Coral |
+| Null and Bus | Coral |
 | Shape | Lime |
 | Light | Yellow |
 | Model and 3D shape | Rose |
@@ -313,7 +325,9 @@ there. Guide is drawn on every row.
   that state too. The drag is one undo step.
 - `Alt`-click a solo switch to solo that layer alone.
 
-A switch that is off is drawn dimmer than one that is on.
+A switch that is off is not drawn until the pointer is over its row or the row has the
+keyboard. Visibility and mute are the exception: off, they stay in view, dimmed, each as its
+off glyph.
 
 ## Motion blur
 
@@ -346,12 +360,13 @@ these holds:
   other than Normal, or an opacity under 100%.
 - Another layer uses it as a [matte](/use/mattes/).
 - A visible layer in the nested composition uses a matte, is an adjustment layer with an
-  enabled effect, or carries [Smoke and fire](/effects/generate/smoke-and-fire/).
+  enabled effect or a blend mode other than Normal, or carries
+  [Smoke and fire](/effects/generate/smoke-and-fire/).
 - The nested composition is a [node graph](/use/node-graphs/).
 
 ## Adjustment
 
-**Adjustment is a switch**, on any layer that draws something — turn it on and the layer's
+**Adjustment is a switch**, on any layer that draws something. On, the layer's
 effect stack runs on the composite of everything below it. Effects apply only to the area
 the layer covers.
 
@@ -362,8 +377,8 @@ mode other than Normal blends the composite below onto itself.
 **Layer ▸ New ▸ Adjustment** makes a comp-sized layer with the switch already on. Turn the
 switch off on one of those and it becomes an ordinary white solid.
 
-Camera, Light, Null and Audio layers cannot be adjustment layers, and the cell is left out
-on their rows.
+Camera, Light, Null, Audio and Bus layers cannot be adjustment layers, and the cell is left
+out on their rows.
 
 ## Guide layers
 
@@ -537,9 +552,9 @@ or a light but never stretches or mirrors it. See
 | **Mask ▸** | The mode, **Inverted**, **Feather…** and **Opacity…** of the [masks](/use/masks/#the-layer-menu) whose rows are selected. |
 | **Mask and shape path ▸** | **Add or remove keyframe at playhead** and **Closed**, on the selected mask or shape path. |
 | **Expand all copies ▸** | On a shape layer with a repeater. See [Shapes](/use/shapes/#expand-copies). |
-| **Transform ▸** | **Reset**, the flips, the centring, fitting and Orient rows, and the [axis rows](/use/transform/#the-layer-menu). |
+| **Transform ▸** | **Reset**, the flips, the centring, fitting and Orient rows, **Curved motion path**, and the [axis rows](/use/transform/#the-layer-menu). |
 | **Replace source ▸** | [Points the layers at another item](#replace-a-layers-source). |
-| **Audio ▸** | **Detach audio** puts the layer's sound on a layer of its own directly below and mutes this one. **Split audio streams** and **Merge audio streams** are on [Audio](/use/audio/#audio-streams). **Normalise** brings every selected layer to **Normalise to** in [Settings](/use/settings/#audio). |
+| **Audio ▸** | **Detach audio** puts the layer's sound on a layer of its own directly below and mutes this one. **Split audio streams** and **Merge audio streams** are on [Audio](/use/audio/#audio-streams). **Normalise** brings every selected layer to **Normalise to** in [Settings](/use/settings/#audio). **Create captions…** makes a [caption layer](/use/captions/#make-captions) from what the layer says. Detaching a layer that makes no sound is **refused**, and a notice says so. |
 | **Retime ▸** | **Enable Retime** or **Disable Retime** (`Ctrl+Alt+T`), **Reverse**, **Freeze frame** (`Ctrl+Shift+R`) and **Ramp…** (`Ctrl+Alt+R`). See [Retime](/use/retime/). The first is greyed on a Sequence layer. |
 | **Convert to sequence layer**, **Convert to footage layer** | Turns a Footage layer into a [Sequence layer](/use/sequence-layers/) holding it as one clip, and back. A retimed Footage layer and a Sequence layer of several clips are **refused**. |
 | **Flow** | The [Flow](/use/retime/#frames-in-between) switch of a Footage or Precomp layer. |
@@ -561,9 +576,9 @@ or a light but never stretches or mirrors it. See
 | **Group layers**, **Ungroup** | [Layer groups](/use/layer-groups/). |
 
 A row is greyed while the selection holds nothing it can act on. **Layer settings…**,
-**Detach audio**, the two stream rows, **Enable Retime**, the Convert row, **Create** and
-the three settings rows under **3D** act on one layer. Every other row acts on each
-selected layer that can take it, as one undo step.
+**Detach audio**, the two stream rows, **Create captions…**, **Enable Retime**, the Convert
+row, **Create** and the three settings rows under **3D** act on one layer. Every other row
+acts on each selected layer that can take it, as one undo step.
 
 ## Related
 

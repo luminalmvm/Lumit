@@ -72,7 +72,7 @@ gcc -O2 -shared -fPIC sort.c -o Sort.ofx.bundle/Contents/Linux-x86-64/Sort.ofx
 ```
 
 **2. Install the folder** from **Settings ▸ Addons ▸ Extensions ▸ Install from a folder**.
-The install window says **Runs its own code on this computer**.
+The install window says **Run its own code on this computer**.
 
 **3. Drag Sort from [Effects & presets](/panels/effects-presets/) onto a layer.** It is
 under the plugin's own **Stylise** heading. Effect controls shows **Direction**,
@@ -86,7 +86,7 @@ An effect with `ofx` in place of `shader` is an OFX plugin. The other fields are
 | Field | What it is |
 | --- | --- |
 | `ofx` | The `.ofx.bundle` folder, inside the extension. Its name ends `.ofx.bundle`. |
-| `plugin` | The plugin's OFX identifier, as its describe gives it, with no spaces. A project saves the effect as `ofx:<plugin>`. |
+| `plugin` | The plugin's OFX identifier, as its describe gives it, with no spaces and at most 256 characters. A project saves the effect as `ofx:<plugin>`. |
 | `interface` | Optional. An interface page, as for an LFX effect. |
 
 An entry with both `shader` and `ofx`, or neither, is refused. **Make a package** refuses a
@@ -94,12 +94,19 @@ bundle with no library for the computer it runs on. A package can hold the libra
 all three systems, in `Contents/Win64`, `Contents/MacOS` and `Contents/Linux-x86-64`. Two
 effects can name one bundle.
 
+Lumit lists a plugin under the label and grouping the plugin declares, and offers every
+plugin the bundle holds. `name` is what the install window shows.
+
 ## What Lumit hosts
 
 Lumit is an OpenFX 1.4 host, and gives its name as `com.lumitlab.Lumit`. Images are RGBA,
-32-bit float, with their first row at the bottom. The contexts are filter, general,
-generator and transition, and a plugin that offers several is hosted in the first of those
-it offers.
+32-bit float, premultiplied, with their first row at the bottom. The contexts are filter,
+general, generator and transition, and a plugin that offers several is hosted in the first
+of those it offers.
+
+Time is the layer's frame, at the composition's frame rate. The render scale is always 1.
+At a preview below full resolution a plugin is given the smaller picture, and its spatial
+parameters are scaled to it.
 
 | Context | What the plugin is given |
 | --- | --- |
@@ -116,7 +123,8 @@ it offers.
 Lumit tells a plugin it does not support tiles, several resolutions, clips of different
 depths or pixel aspects, setting the frame rate or fielding, sequential rendering, OpenGL
 rendering, overlays or custom parameter interacts. It supports reading a clip at other
-times.
+times, up to 64 frames either side of the one being drawn. A time Lumit has no frame for is
+given the frame being drawn.
 
 ### Parameters
 
@@ -131,19 +139,31 @@ A plugin's parameters are its rows in Effect controls, in the order of its pages
 | Choice | A menu of the plugin's options. |
 | RGB, RGBA | A colour. |
 | String, as a file or folder path | A file row. |
-| Push button | A button. |
+| Push button | A button. A press is an instance-changed action with the picture at the playhead as the source. The plugin can open a window of its own, and has an hour to return. |
 | Group, Page | A group of rows. |
 | Custom, parametric, and any other string | No row. |
 
 A plugin is told that Boolean parameters animate, and that choice, string, custom and
 parametric ones do not.
 
+Lumit holds every value, with its keyframes and expressions, and a plugin reads one value
+for the frame. A plugin is told a parameter has no keys. Deleting keys, copying a parameter,
+and a parameter's derivative and integral are not supported. What a plugin writes to its own
+parameters is kept in the project, a parameter with no row included.
+
+A plugin can hide and grey its parameters and change a choice's options, and the rows
+follow.
+
 ### When it fails
 
-Each bundle runs in a process of its own. A render that fails, crashes or runs past its
-time limit, 10 seconds by default, is a strike, and the frame comes back as it went in.
-After three in a row the plugin is switched off until Lumit restarts. A plugin has two
-minutes to describe itself, and two for the first frame in a fresh process.
+Each bundle runs in a process of its own. The scan ends it, and it starts again when one of
+the bundle's plugins is first applied or drawn. A render that fails, crashes or runs past
+its time limit, 10 seconds by default, is a strike, and the frame comes back as it went in.
+After three in a row every plugin in the bundle is switched off until Lumit restarts. A
+plugin has two minutes to describe itself, and two for the first frame in a fresh process.
+
+A process can hold 2 GB through the Memory suite, and an allocation past that is refused. A
+bundle has at most 1,024 instances at once.
 
 A plugin polls `abort` to stop a frame that is no longer wanted.
 
@@ -161,8 +181,9 @@ images in the card's memory, as in other OFX hosts.
 | macOS | Metal |
 
 A frame the card fails on is drawn again on the CPU. After two failures the plugin stays on
-the CPU until Lumit restarts. **Settings ▸ Preview and cache ▸ Render plugins on the
-graphics card** turns it off for every plugin.
+the CPU until Lumit restarts. A process that crashes with a plugin on the card starts again
+on the CPU. **Settings ▸ Preview and cache ▸ Render plugins on the graphics card** turns it
+off for every plugin, from the next frame.
 
 :::note[Not built yet]
 Frames go through ordinary memory on the way to and from the plugin.
@@ -171,7 +192,7 @@ Frames go through ordinary memory on the way to and from the plugin.
 ## Installing again
 
 Installing or removing the extension stops its plugin's process first. A changed library
-takes effect at the next start.
+takes effect at the next start, and until then its effects leave the picture unchanged.
 
 ## Related
 

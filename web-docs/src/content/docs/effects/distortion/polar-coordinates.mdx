@@ -16,6 +16,10 @@ Polar coordinates is a **Distortion** effect.
 ## What it does
 
 Converts a picture from rectangular coordinates to polar coordinates, and vice versa.
+**Rectangular to polar** wraps the picture round the middle of the frame: the top row
+becomes the centre, the bottom row the ring through the corners, and the left and right
+edges meet in a seam pointing straight up. **Polar to rectangular** unrolls that circle
+back into a strip.
 
 ## Parameters
 
@@ -41,8 +45,8 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Conversion**: which conversion to do.
-- **Interpolation**: how far between fully converting and not altering at all the 
-  effect is.
+- **Interpolation**: how far along the bend the picture is, from unchanged at 0 to fully
+  converted at 100. Between the two the picture is part-bent, not faded.
 - **Edges**: what fills the area the effect reads from outside the frame. **None** leaves
   it empty. **Edge repeat** smears the border pixel outward and **Mirror repeat** reflects
   the picture back.

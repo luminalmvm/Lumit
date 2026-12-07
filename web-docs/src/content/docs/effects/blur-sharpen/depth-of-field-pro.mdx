@@ -117,7 +117,8 @@ In the Effect Controls panel:
   under that spot.
 - **Sensor** is the sensor size the footage was shot on. A smaller sensor sees less of
   the lens's edge and blurs less.
-- **Blur size** scales every blur after the optics.
+- **Blur size** scales every blur after the optics. No blur is drawn wider than 256 pixels
+  from its centre.
 - **Colour fringing** scales how much the glass splits colour.
 - **Glass dirt** smears and specks the front glass. It shows as streaks inside the
   out-of-focus highlights.
@@ -129,7 +130,9 @@ been traced. An export traces it first.
 The **Iris** group shapes the aperture:
 
 - **Blades** is how many straight edges the iris has.
-- **Roundness** blends the blades towards a circle.
+- **Roundness** blends the blades towards a circle. At the lens's widest **F-stop** the iris
+  is a circle whatever is set here. The blades come in as it closes, fully at three times
+  that F-stop.
 - **Rotation** rotates the iris.
 
 The **Highlights** group:
@@ -163,9 +166,14 @@ value.
 ## The lens window
 
 **Edit lens…** opens the **Lens** window, the same on Depth of field pro and on Lens flare.
-Its list holds **In this effect**, **Built in** and, once any are saved, **Your lenses**.
+Its list holds **Built in**, with **In this effect** above it when the effect keeps a lens
+of its own, and **Your lenses** once any are saved.
 **Import…** opens a `.lens` file. A file that is not one is refused: "That file is not a
 lens."
+
+Right-clicking a lens in the list has **Use lens** and **Save to your lenses**. One of your
+lenses also has **Rename…**, **Show in folder** and **Delete**, which removes its file
+without asking.
 
 Above the open lens are its name and **Focal length**, 1 to 2000 mm. Below them is a
 cross-section: the glass, the iris in amber at the current F-stop, and 21 parallel rays,
@@ -183,12 +191,13 @@ Every surface is a row:
 | **Thickness** | The distance to the next surface, in mm. |
 | **Index** | The refractive index of what follows the surface. |
 | **Abbe** | The Abbe number of what follows the surface. |
-| **Diameter** | How far from the axis the surface reaches, in mm. |
+| **Diameter** | The surface's clear diameter, in mm. |
 | **Coating** | 0 bare, 1 single layer, 2 and up multicoat. |
 | **Stop** | The iris. One row is the stop. |
 
 **Add surface** adds a row, up to 40. **Remove surface**, the cross at the end of a row,
-takes one away, down to three.
+takes one away, down to three. Right-clicking a row has **Add surface**, which copies that
+row below it, **Stop** and **Remove surface**.
 
 - **Cancel** closes the window and changes nothing.
 - **Use lens** puts the lens on the effect. An edited or imported lens is kept in the

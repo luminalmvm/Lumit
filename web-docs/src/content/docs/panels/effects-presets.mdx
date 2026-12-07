@@ -28,8 +28,8 @@ A click on a heading folds it. Right-click any heading for **Collapse** or **Exp
 
 ## Search
 
-The box at the top filters effects by their name or their heading's, and presets by their
-name or their group's. It also finds an effect by the After Effects or plugin name it is
+The box at the top filters effects by their name or their heading's, presets by their
+name or their group's, and graphics templates by their name or their controls'. It also finds an effect by the After Effects or plugin name it is
 imported from, such as Deep Glow or S_Glow for Glow. While it holds text every heading
 with a match is open. `Ctrl+F` puts the cursor in it while the panel is focused. With
 nothing found the panel reads **No effects match**.
@@ -39,8 +39,8 @@ nothing found the panel reads **No effects match**.
 ## Apply one
 
 Drag an effect or a saved preset onto a layer in the Timeline, onto
-[Effect controls](/panels/effect-controls/), onto the [node graph](/use/nodes/) or onto a
-clip in the Cut timeline.
+[Effect controls](/panels/effect-controls/) or onto a clip in the Cut timeline. An effect
+is also dragged onto the [node graph](/use/nodes/).
 
 A double-click, or **Add to selected** on the right-click menu, applies it to the clip
 selected in the Cut timeline, or else to every selected layer as one undo step.
@@ -70,13 +70,30 @@ Right-click an effect:
 ## Groups
 
 Saved presets are grouped by the folders they sit in inside the preset library. Right-click
-**Saved presets** or a group for **New group**, **Rename…**, **Show in folder** and **Delete**.
-Deleting a group deletes the presets in it, and asks first when there are any. Drag a preset
-onto a group to move it there, or right-click it and choose **Move to**. A preset's own menu
+**Saved presets** or a group for **New group** and **Show in folder**, and a group for
+**Rename…** and **Delete** too. **New group** on a group makes one inside it, and the empty
+panel's menu has it as well. Deleting a group deletes the presets and groups in it, and asks
+first when there are any presets. Drag a preset onto a group, or onto **Saved presets**, to
+move it there, or right-click it and choose **Move to**. A preset's own menu
 also has **Add to selected**, **Favourite**, **Rename…**, **Show in folder** and **Delete**,
 which asks first. The presets that come with Lumit can't be renamed, moved or deleted.
 
 A preset that carries transform keys or text animators wears a key mark.
+
+A look saved in [Grading](/use/grading/#looks-and-luts) is a preset in the **Looks** group.
+
+## Graphics template tiles
+
+A click selects a tile. With one selected:
+
+| Key | What it does |
+| --- | --- |
+| The arrow keys | Move to the tile beside, above or below it, from one group's tiles into the next. |
+| `Enter` | Places it at the playhead, as a double-click does. |
+| `F2` | Renames it. |
+| `Delete` | Deletes its file, after a question. |
+
+See [Graphics templates](/use/graphics-templates/#the-library).
 
 ## Favourites
 
@@ -88,10 +105,11 @@ favourites alone, and is greyed until there are some. Favourites are kept betwee
 
 ## After Effects presets
 
-**Settings ▸ General ▸ After Effects presets ▸ Import** turns every `.ffx` in a folder,
+**Settings ▸ General ▸ After Effects presets ▸ Import…** turns every `.ffx` in a folder,
 and the folders inside it, into a Lumit preset listed here, grouped by those folders. A
 preset with no effects, or named like one already in its group, is skipped. The same preset
-left at the top by an earlier import moves into its group. **Load preset…** and
+left at the top by an earlier import moves into its group. The row then reads how many were
+imported and skipped. **Load preset…** and
 **Animation ▸ Apply animation preset…** also open an `.ffx` directly.
 
 | In the preset | Arrives as |

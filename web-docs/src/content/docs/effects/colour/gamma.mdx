@@ -16,7 +16,8 @@ Gamma is a [Colour](/effects/#colour) effect.
 ## What it does
 
 Adjust the gamma of the input, which effectively adjusts the curve to bend 
-around mid-grey and leaves whites and blacks untouched.
+around mid-grey and leaves whites and blacks untouched. A value below 0 comes out as 0. The
+layer keeps its own transparency.
 
 ## Parameters
 
@@ -39,7 +40,8 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Gamma** is the amount to bend the mid-tone by.
+- **Gamma** is the amount to bend the mid-tone by. Above 1 lifts the mid-tones, and below 1
+  lowers them.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

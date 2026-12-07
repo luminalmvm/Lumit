@@ -16,7 +16,8 @@ Hue and saturation is a [Colour](/effects/#colour) effect.
 ## What it does
 
 Allows you to adjust hue, brightness values, or saturation. This can be done
-across the entire input, or adjusted on the colour of a pixel.
+across the entire input, or adjusted on the colour of a pixel. The layer keeps its own
+transparency.
 
 ## Parameters
 
@@ -67,10 +68,11 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Hue** counts degrees around the colour wheel.
-- **Saturation** adjusts saturation, -100 is greyscale, and +100 doubles the saturation.
-- **Lightness** adjusts brightness.
+- **Saturation** adjusts saturation, -100 is greyscale, and +100 doubles the saturation, up to full saturation.
+- **Lightness** adjusts brightness, -100 is black, and +100 doubles the brightness.
 - **Master** applies to every pixel. **Reds**, **Yellows**, **Greens**,
   **Cyans**, **Blues** and **Magentas** apply to that range, and by how saturated the pixel already is.
+  Each range is strongest at its own hue and fades to nothing 60° either side.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

@@ -24,7 +24,9 @@ them.
 | **Puppet overlap pin** | Says which part draws in front where the picture folds over itself. |
 | **Puppet bend pin** | Turns and scales the mesh round it. |
 
-With a pin tool armed, the selected layer shows its mesh as a wireframe.
+With a pin tool armed, the selected layer shows its mesh as a wireframe. A pin is a dot on
+it. A starch pin has a square round the dot, an overlap pin a bar across it and a bend pin
+a short arm.
 
 <Shot file="puppet-mesh.webp" caption="A figure's mesh with the Puppet position pin tool armed, and two pins placed." eager/>
 
@@ -38,6 +40,11 @@ With a pin tool armed, the selected layer shows its mesh as a wireframe.
 
 The wireframe, the pin and the picture follow a drag. A drag on a pin whose stopwatch is
 on sets a keyframe at the playhead.
+
+A pin placed on a puppet that is already bent holds its spot where it was clicked. Its
+**Position x** and **Position y** get two keyframes: one at the frame the first pin was
+placed on, and one at the playhead. Placed at the first pin's frame, it gets none and pulls
+its spot back to where it was before the bend.
 
 ## The mesh
 
@@ -90,9 +97,8 @@ A pin left outside the mesh after the mesh is rebuilt is drawn hollow and does n
 
 :::note[Limitation]
 A pin's keyframes draw as diamonds on its Timeline lane and have no curve in the
-[graph editor](/panels/graph-editor/). A pin placed on a puppet that is already bent
-pulls its spot back to where it was before the bend. On a Sequence layer the mesh is cut
-from each frame's own alpha.
+[graph editor](/panels/graph-editor/). On a Sequence layer the mesh is cut from each
+frame's own alpha.
 :::
 
 ## Related

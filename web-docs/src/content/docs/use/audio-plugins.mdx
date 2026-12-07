@@ -47,6 +47,11 @@ effects run first, then its layer's, then the layer's Volume and Pan.
 A plugin's parameters are rows in Effect controls and take keyframes. A layer's strip in the
 [Mixer](/panels/audio/#mixer) has an **fx** switch while audio effects are on in its stack.
 
+- Only a parameter the plugin lets a host automate gets a row.
+- A hidden or read-only parameter gets none.
+- The plugin's own bypass gets none. The effect's switch stands in for it.
+- Parameters the plugin groups stand under one twirl.
+
 A plugin that delays its output is lined up with the unprocessed sound.
 
 ## Switch one off
@@ -68,6 +73,7 @@ The effect's card in Effect controls says why a plugin is not working:
 
 | Badge | Means |
 | --- | --- |
+| **This plugin did not render this frame** | It crashed, hung or refused a stretch of sound, which passes through unprocessed. The reason stands under the badge. |
 | **This plugin is switched off** | You switched it off. |
 | **This plugin is not installed on this machine** | The project uses it and this machine has no plugin for it. The sound passes through unchanged. |
 

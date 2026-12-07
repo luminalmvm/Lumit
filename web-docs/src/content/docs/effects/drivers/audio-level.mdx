@@ -14,14 +14,16 @@ Audio level is a **Drivers** effect.
 ## What it does
 
 Returns the loudness at the current frame of the sound the **Source** row picks. It has four
-sockets: **Amplitude**, the level of the whole sound, **Low**, the level of the bottom end,
-**Peak**, the loudest single sample, and **High**, the level of the top end.
+sockets: **Amplitude**, the level of the whole sound, **Low**, the level below 200 Hz,
+**Peak**, the loudest single sample, and **High**, the level above 4 kHz.
 
 The level is measured over a short stretch of time centred on the frame. A layer or clip
-that has been deleted reads 0. An Audio level saved before the Source row existed and set
-to a layer reads that layer's file before its volume.
+that has not been picked, or has been deleted, reads 0. An Audio level saved before the
+Source row existed and set to a layer reads that layer's file before its volume.
 
-A retimed layer, Precomp or clip is heard at its new speed, as it plays.
+A retimed layer, Precomp or clip is heard at its new speed, as it plays. A layer's and a
+clip's [audio effects](/use/audio/#audio-effects) are not heard. Wired into a parameter of
+an audio effect, every socket reads 0.
 
 ## Parameters
 
@@ -44,8 +46,9 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Source**: which sound is measured. **This comp** is the composition's mix, at the layers'
-  own volumes, with muted layers silent and solo honoured. **Layer** is the Audio layer's
-  part of that mix, after its volume. **Clip** is one clip of that layer, with its fades.
+  own volumes and through the master, with muted layers silent and solo honoured. **Layer**
+  is the part of that mix the **Audio** layer adds, after its volume. **Clip** is one clip
+  of that layer, with its fades.
 - **Audio**: the layer Layer and Clip measure.
 - **Clip**: the clip Clip measures, from the clips of the Audio layer.
 - **Window**: how long a stretch of time the level is measured over.

@@ -13,8 +13,8 @@ a project's versions are its **history**. It is part of
 
 - The `.lum` project file, with a picture of the open composition.
 - Footage, only when the project is [packed](/use/projects/#packed-projects).
-- Between saves, the newest [autosave](/use/projects/#autosave).
-- Not a project file over 95 MB.
+- Between saves, the newest [autosave](/use/projects/#autosave). Not for a packed project.
+- Not a project file over 95 MB. A notice says so once.
 - Up to 1,000 projects.
 
 Without a connection the save waits and is sent later. A project that has never been
@@ -27,19 +27,23 @@ Beside the project's name, a mark shows the backup of the open project. Press it
 
 | Mark | Meaning |
 | --- | --- |
-| Tick | Backed up. |
+| Tick | Backed up. Dimmed while the project has unsaved changes. |
 | Ring | Backing up. |
 | Loop | Waiting to back up. |
 | Warning | Not backed up. |
 | Arrow down | Another device has saved a newer version. |
+
+The tooltip gives the same in words. There is no mark while backup is off for the project.
 
 ## Project history
 
 **File ▸ Project history…** lists the versions of the open project, newest first. **All**
 and **Named** filter the list, and **Changed** lists what changed in the chosen version:
 compositions added, removed and renamed, layers added, removed and changed in each
-composition, effects added and removed, and footage items added and removed. Autosaves
-between two saves fold into one row that counts them.
+composition, effects added and removed, and footage items added and removed. It is not
+shown when the project file of that version, or of the earlier one it is compared with, is
+over about 33.5 MB. Autosaves between two saves fold into one row that counts them, and a
+click on the row opens it.
 
 | Action | How |
 | --- | --- |
@@ -51,13 +55,24 @@ between two saves fold into one row that counts them.
 | Remove a name | The **…** on its row: **Remove name** |
 | Save and name in one go | **File ▸ Save a version…**, `Ctrl+Alt+S` by default. |
 | Delete a version | The **…** on its row: **Delete version…** |
-| Back up again | **Back up now** |
-| Free up storage | **Free up space…** |
+| Fold a run of autosaves again | The **…** on one of its rows: **Fold autosaves** |
+| Back up again | **Back up now**, while a save waits or was refused. |
+| Free up storage | **Free up space…**, in place of **Back up now** when the storage is full. It opens **Open from backup**, and the save is sent again when that window closes. |
 | Open a newer version from another device | **Open that version…** |
 | Keep the project out of backup | Switch off **Back up this project**. |
 
 A right-click on a row opens the same menu as its **…**. Lumit refuses to delete the only
 version of a project. The project is deleted from **Open from backup** instead.
+
+The line under the title gives the state of the backup, in the words of the
+[mark](#the-mark-on-the-top-line). The version that matches the file on the device is
+tagged **Last save**, and **Put back** is greyed for it. While the file matches none of the
+versions, the list is headed *The file on this device is not backed up*. **Put back** is
+also greyed while **Back up this project** is off, or backup is off in
+[Settings](#settings).
+
+With Lumit Pro, **File ▸ Save a version…** is greyed in the same two cases. A version
+whose save could not be sent gets no name, and the notice reads *Saved, not backed up*.
 
 The history of a project that is not the open one has **Open a copy**, and no **Put back**
 or **Bring a composition back…**.
@@ -68,7 +83,7 @@ or **Bring a composition back…**.
 | `Page Up`, `Page Down` | Chooses the version a screen above or below. |
 | `Home`, `End` | Chooses the newest or the oldest version. |
 | `Right`, `Left` | Opens or folds a row of autosaves. |
-| `Enter` | **Put back** |
+| `Enter` | **Put back**. On a folded row of autosaves, opens it. |
 | `Esc` | Closes the window. |
 
 ### Which versions are kept
@@ -99,9 +114,11 @@ than eight projects, **Search backups** narrows the cards.
 | --- | --- |
 | Open a project | Click its card. |
 | See another project's history | The **…** on its card: **Project history…** |
-| Find the file on the device | The **…** on its card: **Show in folder** |
+| Find the file on the device | The **…** on its card: **Show in folder**, when the file is on the device. |
 | Rename a project in backup | The **…** on its card: **Rename…** |
 | Delete a project from backup | The **…** on its card: **Delete from backup…** The file on the device stays. |
+
+A right-click on a card opens the same menu as its **…**.
 
 The welcome screen lists the newest five backed-up projects that are not among the recent
 ones, under **Backed up**. **All backups** there opens this window.
@@ -120,7 +137,8 @@ own. One with the same name carries on the project's history.
 ## Settings
 
 **Settings ▸ Account ▸ Back up projects when they are saved** turns backup off for the
-profile on that device. **Project history** then reads *Backup is off in Settings*.
+profile on that device. **Project history** then reads *Backup is off in Settings*, with
+**Settings…**, which opens **Settings ▸ Account**, and **Back up this project** is dimmed.
 **Storage** shows how much is used.
 
 :::note

@@ -13,7 +13,11 @@ Wiggle is a **Drivers** effect.
 
 ## What it does
 
-Generates a smooth random gradient, can be used to randomly change values, but keep changes continuous with time.
+Hands out a number on its **Value** socket that drifts smoothly at random between minus
+Amount and Amount over the layer's time.
+
+The drift is seeded by the node, so it is the same on every play and in the export, and two
+Wiggles drift differently.
 
 ## Parameters
 
@@ -29,7 +33,8 @@ Generates a smooth random gradient, can be used to randomly change values, but k
 ## What each control does
 
 - **Amount**: how far the value strays either side of nought.
-- **Frequency**: wobbles per second.
+- **Frequency**: how many new random values a second the drift passes through. At 0 the
+  value holds still at one random number.
 
 ## Related
 

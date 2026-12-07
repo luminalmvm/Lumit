@@ -14,12 +14,31 @@ When Lumit cannot finish starting, it opens a window headed **Lumit could not st
 window gives the reason and the path of `lumit-diagnostics.log`, the file the same line
 was written to. Both can be selected and copied.
 
+In the browser, the reason reads **This browser has no WebGPU.** where the browser has
+none.
+
 ## Part of the window reads "This part could not be drawn"
 
 A panel, row or control that fails to draw is replaced by a box with that heading, the
 first line of the fault, and the file it was recorded in. **Copy details** puts the fault
 and the file's path on the clipboard. A box one row high shows the heading and the fault
 only. The rest of the window carries on.
+
+## The diagnostics file
+
+Lumit writes its faults to `lumit-diagnostics.log`, in its cache folder. Past 256 KB the
+file starts again.
+
+| System | Folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\Lumit\Lumit\cache` |
+| macOS | `~/Library/Caches/dev.Lumit.Lumit` |
+| Linux | `$XDG_CACHE_HOME/lumit`, which is `~/.cache/lumit` by default |
+
+## Lumit closed with unsaved work
+
+Open the project again. Lumit asks whether to restore the edits made since the last save,
+in a dialogue titled **Recover work**. See [Crash recovery](/use/projects/#crash-recovery).
 
 ## Windows shows "Windows protected your PC"
 
@@ -31,7 +50,8 @@ The build is not code-signed on Windows, so SmartScreen warns on first run. Choo
 The project stores a reference to the file's path. If that file is moved or deleted, 
 Lumit will be unable to find it and the asset reports it as missing.
 
-To fix this, click the Relink button, and this allows you to locate the file to 
+To fix this, click the `missing` badge on the file's row in the Project panel, or
+right-click the row and choose **Relink…**, and this allows you to locate the file to
 recover it. See [Importing media](/use/importing/).
 
 ## The Viewer says the preview cannot be shown
@@ -42,6 +62,26 @@ one.
 
 - Switch the machine to NVIDIA Performance mode.
 - Start Lumit with PRIME render offload.
+
+## The Viewer reads "Viewer updates suspended"
+
+The Viewer keeps the picture it has while **Suspend updates** is on in the picture's
+right-click menu, or while `Caps Lock` is on. **Settings ▸ Preview and cache ▸ Caps Lock
+suspends Viewer updates** turns the second off. See
+[Suspend updates](/use/preview/#suspend-updates).
+
+## "Preview stopped."
+
+Lumit could not start drawing on the graphics card, or drawing failed several times
+running. The Viewer draws no further frames, and the rest of the window carries on. A
+failure while drawing is written to [the diagnostics file](#the-diagnostics-file).
+
+## "The graphics device was reset"
+
+The graphics card was reset under Lumit, as after a driver update, or drawing a frame
+failed. Lumit has built its renderer again and drawn the frame, and the VRAM cache starts
+empty. While the card does not answer, Lumit draws on the processor, and goes back to the
+card once it answers.
 
 ## The Flatpak cannot open footage on a drive
 

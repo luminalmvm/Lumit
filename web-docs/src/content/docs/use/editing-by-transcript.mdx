@@ -16,12 +16,13 @@ the Project panel in the **Cut** workspace, and **Window ▸ Panels ▸ Transcri
 ## Transcribing
 
 The panel reads the transcripts of the footage its clips play. A composition with none shows
-**Transcribe**, with the language and the number of speakers beside it, both detected unless
-set. A composition with some footage still to do shows how many at the top, with
-**Transcribe**.
+**Transcribe**, with the language and the number of speakers, up to four, beside it, both
+detected unless set. A composition with some footage still to do shows how many at the top,
+with **Transcribe**.
 Progress shows under the panel's strip, with **Cancel**. Each file's words appear as it
-finishes. **··· ▸ Transcribe missing** does the same from the menu, and **··· ▸ Transcribe
-again** hears every file again.
+finishes. When it fails the panel reads **Transcription failed**, with **Try again**.
+**··· ▸ Transcribe missing** does the same from the menu, and **··· ▸ Transcribe again**
+hears every file again.
 
 <Shot file="use-editing-by-transcript-transcribe.webp" caption="The Transcript panel on a composition with no transcript." />
 
@@ -42,6 +43,7 @@ shows the same words. See [Captions](/use/captions/) for transcribing from the P
 
 The word the playhead is on is lit. With **Follow** on, the page keeps that word in view
 while the composition plays. Scrolling the page stops following until playback starts again.
+On a narrow panel, **Follow**, **Fillers** and **Pauses** move from the strip into **···**.
 
 Only what is heard is shown: a muted track, a silenced clip or a stream the transcript did not
 come from says nothing. Words on two tracks at once are shown once, from the track that heard
@@ -95,7 +97,8 @@ are whole words.
 
 ### Filler words
 
-`Ctrl`+`Shift`+`F` lists the filler words.
+`Ctrl`+`Shift`+`F`, or **Fillers** on the strip, lists the filler words. Each kind is a
+button with its count, and the list holds the kinds switched on.
 
 | Kind | What it finds |
 | --- | --- |
@@ -111,9 +114,9 @@ are whole words.
 
 ### Pauses
 
-`Ctrl`+`Alt`+`P` lists the pauses longer than **Longer than**. **Shorten** and **Shorten all**
-take out the middle of each, leaving **Shorten to** of the silence. A break is never shortened
-this way.
+`Ctrl`+`Alt`+`P`, or **Pauses** on the strip, lists the pauses longer than **Longer than**.
+**Shorten** and **Shorten all** take out the middle of each, leaving **Shorten to** of the
+silence. **Delete all** takes them out whole. A break is never shortened this way.
 
 <Shot file="use-editing-by-transcript-pauses.webp" caption="The pauses longer than a second, each with its length on the page." />
 
@@ -130,8 +133,9 @@ track the delete cut there. Only words cut out between two clips of the same fil
 
 A speaker is **Speaker 1**, **Speaker 2** and so on until renamed. A speaker's name is
 double-clicked to rename it, everywhere it is used. **Speaker ▸** on the
-words' menu gives them to someone else, or to a **New speaker**. **··· ▸ Speakers** lists
-everyone, and **Find** on a row steps through what they say.
+words' menu gives them to someone else, or to a **New speaker…**. **··· ▸ Speakers…** lists
+everyone, each in a field to rename them, and **Find** on a row steps through what they say,
+with **Select all** and **Delete all** on the results bar.
 
 ## From the source
 
@@ -150,11 +154,17 @@ long they come to.
 
 ## Assembling from a script
 
-**··· ▸ Assemble from script…** takes a script, typed in or opened from a `.txt`, `.md` or
-Final Draft `.fdx` file, and the footage to search, and finds where each line is said. Each line
-becomes a clip, in the script's order, in a new composition or at the playhead. A line said
-more than once is placed from the take that matches best, and the other takes go into the
-clip as its takes, so `T` switches between them. Lines not found are listed.
+**··· ▸ Assemble from script…** takes a script, typed in or opened with **Open…** from a
+`.txt`, `.md` or Final Draft `.fdx` file, and the footage to search, and finds where each line
+is said. Each line becomes a clip, in the script's order. A line said more than once is placed
+from the take that matches best, and the other takes go into the clip as its takes, so `T`
+switches between them. Lines not found are listed.
+
+| Setting | What it does |
+| --- | --- |
+| **Search** | **All transcribed footage**, or the **Selected items** of the Project panel. |
+| **Into** | **New composition**, or **This composition at the playhead**. |
+| **Name** | The new composition's name. An opened file gives its own. |
 
 <Shot file="use-editing-by-transcript-assemble.webp" caption="Assemble from script, with three lines typed in." />
 
@@ -174,8 +184,9 @@ clip as its takes, so `T` switches between them. Lines not found are listed.
 | **WebVTT** | `.vtt` subtitles, with each word's time |
 
 **Speaker names** and **Timecodes** add a name and a timecode at each paragraph. **Filler
-words** keeps them. **Range** is the whole composition, the selection or the work area.
-Removed words are never exported.
+words** keeps them. **Range** is **Whole**, the **Selection** or the **Work area**. With
+**SubRip** or **WebVTT**, **Characters a line** sets the longest line, from 16 to 120, and
+**Lines** how many a subtitle holds, from 1 to 4. Removed words are never exported.
 
 <Shot file="use-editing-by-transcript-export.webp" caption="Export transcript, with Speaker names and Timecodes ticked." />
 

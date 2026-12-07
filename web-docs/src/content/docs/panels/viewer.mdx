@@ -8,7 +8,9 @@ sidebar:
 import Shot from "../../../components/Shot.astro";
 
 The Viewer shows the composition at the playhead. It has a strip above the picture and a
-strip below it, and nothing on either of them changes what an export writes.
+strip below it. **Composition background…** and **Composition settings…** in their menus
+edit the composition, **Project settings…** edits the project, and nothing else on either
+strip changes what an export writes.
 
 <Shot file="viewer.png" caption="The Viewer, with a text layer selected and its transform gizmo showing." eager/>
 
@@ -19,9 +21,9 @@ The panel's name and the composition's sit at the left. Four pickers sit at the 
 | Picker | Sets |
 | --- | --- |
 | **Magnification** | How big the picture is drawn. Fit, with its percentage beside it, or a fixed step from 25% to 400%. The wheel zooms too, anchored on the pointer. |
-| **Preview quality** | The **preview resolution** — full, half, third, quarter or auto — and the **playback** behaviour, every frame or adaptive. |
+| **Preview quality** | The **preview resolution**, full, half, third, quarter or auto, and the **playback** behaviour, every frame or adaptive. |
 | **Playback speed** | How fast playback runs: **1×**, **0.5×** or **0.25×**. See [Preview and playback](/use/preview/#playback-speed). |
-| **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Project settings…** sits at its foot. |
+| **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Tone mapping** sits under them while **Edit ▸ Settings ▸ Viewer ▸ Show the tone map button** is on, and **Project settings…** at the foot. |
 
 The magnification steps are **Fit**, 25%, 50%, 100%, 200% and 400%. Fit follows the panel
 as it is resized. After a wheel or Zoom tool step the picker reads the true percentage,
@@ -33,6 +35,10 @@ picture when zoomed in** blends them.
 The preview quality menu stays open while rows are picked. See
 [Preview and playback](/use/preview/#preview-resolution) for what each row does, and
 [Colour management](/use/colour-management/) for the colour pipeline.
+
+While the exposure or tone mapping is on, the colour pipeline's face ends *· preview* and
+its tooltip reads **Preview only**. With no colour configuration and the tone map button
+off, the picker is a name alone, and a click opens the same menu.
 
 <Shot file="viewer-preview-quality.webp" caption="The preview quality menu, with Full and Every frame ticked." />
 
@@ -47,8 +53,9 @@ The same commands are on the **View** menu and the keyboard.
 | **View ▸ Resolution ▸ Half** | `Ctrl+Shift+J` |
 | **View ▸ Resolution ▸ Quarter** | `Ctrl+Alt+J` |
 
-Zoom in and Zoom out double and halve the magnification about the middle of the panel.
-**Auto** and **Third** have no shortcut.
+Zoom in and Zoom out double and halve the magnification. They, **Fit** and the picker's
+fixed steps put a panned picture back in the middle of the panel. **Auto** and **Third**
+have no shortcut.
 
 A narrow strip drops the composition's name. A narrower one keeps the magnification and
 folds the other pickers into one mark.
@@ -64,16 +71,16 @@ folds the other pickers into one mark.
 | **Channel** | RGB, red, green, blue, or alpha. |
 | **3D view** | With something in depth in the composition. What the picture is looked through: the active camera, Front, Back, Left, Right, Top, Bottom, or Custom 1 to 3. With two or four views, each keeps its own, and on a 3D composition new views open on Top, Front and Right. |
 | **Take snapshot** | Photographs the picture. |
-| **Show snapshot** | With a snapshot taken. Puts the photograph back over the live picture while it is held. |
+| **Snapshot (hold)** | With a snapshot taken. Puts the photograph back over the live picture while it is held. |
 | **Grid**, **Reference**, **Matte view** | A chip each, while a [grading](/use/grading/) grid, a reference or the matte view is set. See [Grading tools](#grading-tools). |
 | **Exposure** | The number shows on hover, or while it isn't zero. Drag the number; click the mark to go back to zero. |
 | **Transport** | First frame, previous frame, play or pause, next frame, last frame. |
 | **Clock** | The playhead's time, counted from the composition's [**Start timecode**](/use/compositions/). Click it to type one; a time past either end clamps. |
-| **Loop** | What playback does at the end of the work area: loop, play once, or ping-pong. Click to step through the three. Ping-pong has a mark of its own, two arrows passing. |
+| **Loop** | What playback does at the end of the work area: loop, play once, or ping-pong. Click to step through the three. Each has a mark of its own, ping-pong's two arrows passing. |
 | **Reading** | The composition's size. While the preview is made smaller than the composition, the size reads as the pair, source → preview, in the warning colour. |
 
 The snapshot photographs **what is on screen**, at the resolution it is drawn at. Holding
-Show puts it back over exactly the part of the picture it came from.
+**Snapshot (hold)** puts it back over exactly the part of the picture it came from.
 **View ▸ Compare ▸ Snapshot** wipes the live picture against it, the snapshot right of the
 line. **Compare ▸ Composition ▸** puts another composition on the far side instead.
 
@@ -81,7 +88,8 @@ A view keeps one snapshot. Taking another replaces it.
 
 While a frame takes long enough to notice, a slim bar left of the reading fills as it
 is made, with a word for what the engine is doing. It goes when the frame arrives, and
-shows nothing during playback.
+shows nothing during playback. A [Stabilise](/use/stabilising/) analysis reports in the
+same place.
 
 A single channel is shown in grey. Alpha is shown as a greyscale matte. **Exposure** runs
 ten stops either way, in tenths. `Ctrl+'` switches the transparency board.
@@ -99,6 +107,7 @@ bottom strip to arrange the strips.
 | The magnification | **Fit**, **Zoom in**, **Zoom out**, and the fixed steps. |
 | The preview quality | The preview resolutions and the two playback behaviours. |
 | The playback speed | **1×**, **0.5×**, **0.25×**. |
+| The colour pipeline | The rows its click opens. |
 | The transparency board | **Transparency grid**, **Composition background…**. |
 | **Guides** | The rows its click opens. |
 | The channel | **RGB**, **Red**, **Green**, **Blue**, **Alpha**. |
@@ -107,7 +116,7 @@ bottom strip to arrange the strips.
 | The exposure mark | **Reset exposure**. |
 | The transport | **Play** or **Pause**, **To start**, **To work area start**, **Previous frame**, **Next frame**, **To work area end**, **To end**, **Loop ▸**, **Playback speed ▸**, **Mute**. |
 | The clock | **Copy time**, **Copy frame number**, then the transport's rows. |
-| The loop mark | **Loop**, **Ping-pong**, **Play once**. |
+| The loop mark | **Loop**, **Play once**, **Ping-pong**. |
 | The reading | **Composition background…**, **Composition settings…**. |
 | An empty stretch | **Split, top and bottom**, **One bar, at the top**, **One bar, at the bottom**, **Deck**. |
 
@@ -122,7 +131,9 @@ mark, and the clock goes last. The five transport buttons are the last items rem
 The overflow mark is **More controls**. It opens the ways of looking in a floating strip.
 
 The two strips can also be gathered into one, at the top or at the bottom, under
-**Edit ▸ Settings ▸ Appearance ▸ Viewer**.
+**Edit ▸ Settings ▸ Appearance ▸ Viewer**. Gathered, the panel's name and the pickers lead
+the bar, and the reading starts with the composition's name, as `Title · 1920×1080`. With
+the preview at the composition's size, the name goes first as the bar narrows.
 
 ### The deck
 
@@ -148,12 +159,14 @@ about playing sits in a strip under it:
 
 <Shot file="viewer-deck.webp" caption="The Viewer with its bars set to Deck." />
 
-A deck too narrow for its row scrolls sideways.
+A deck too narrow for its row scrolls sideways. The strip above carries the reading, which
+starts with the composition's name.
 
 ## Guides, grid and rulers
 
 The **Guides** menu on the bar lists the marks drawn over the picture. Its mark is lit
-while any of them is showing.
+while the grid, the safe areas, the rulers, the picture bounds, a guide or a region of
+interest is showing, or the 3D ground through the active camera.
 
 <Shot file="viewer-guides-menu.webp" caption="The Guides menu, opened from its mark on the bottom strip." />
 
@@ -218,6 +231,10 @@ is outlined where it is at the playhead.
 
 A layer whose visibility switch is off, or that is locked, has no box and takes no click.
 
+With the Selection tool and one text layer selected, each Range selector has a bar under
+the words. Its two flags are **Range start** and **Range end**, and the diamond between
+them is **Range offset**. They drag. See [Text](/use/text/#animators).
+
 Footage, a composition or a solid dragged from the Project panel onto the picture lands on
 top of the stack, starts at the playhead and is centred where it is dropped. Several items
 all start together. In the **Cut** workspace the Viewer takes no drop.
@@ -232,7 +249,12 @@ With the Selection tool armed:
 - **Shift** keeps the drag to one axis.
 - **The arrow keys** nudge the selected layers one pixel, or ten with `Shift`, while the
   Viewer is the active panel.
-- **Double-click** a text layer to edit it, or a Precomp layer to open its composition.
+- **Double-click** a text layer to edit it, or a Precomp layer to open its composition. On
+  a [graphics template](/use/graphics-templates/#editing-a-copy) copy with text, or a
+  Sequence layer with such a copy's clip under the playhead, it puts the cursor in the
+  copy's first text box in Effect controls. On a caption layer it retypes the caption at the
+  playhead in the [Captions](/use/captions/#edit-captions) panel. On a
+  [Model layer](/use/importing/#3d-models) it opens the rows of the part under the pointer.
 
 A press inside a selected layer drags that layer, even where another layer covers it.
 
@@ -275,10 +297,10 @@ Right-click the picture, with any tool.
 
 | Row | Does |
 | --- | --- |
-| The layer's name | The layer on top under the pointer, which the click selects. Opens the menu the layer has in the Timeline. |
-| **New**, **Paste** | The **Layer ▸ New** rows, and the clipboard. |
+| The layer's name | The layer on top under the pointer, which the click selects. Opens the menu the layer has in the Timeline. Over no layer, with one selected, it reads **Layer**. |
 | **Select** | Lists every layer under the pointer, top to bottom. Choosing one selects it, which reaches a layer covered by another. |
 | **Align** | Moves each selected layer so an edge or the middle of its box meets the composition's: **Left**, **Centre**, **Right**, **Top**, **Middle**, **Bottom**. **Selection ▸** lines the selected layers up with each other, and **Distribute across** and **Distribute down** space them evenly. See [Align](/panels/align/). |
+| **New**, **Paste** | The **Layer ▸ New** rows, and the clipboard. |
 | **Add marker at playhead** | Adds a composition marker. |
 | **Guides** | **Add vertical guide** and **Add horizontal guide** at the pointer, **Snap to guides**, **Snap to grid**, **Snap to layers**, **Lock guides**, **Clear guides**. |
 | **Copy frame**, **Save frame as…** | The frame at the playhead at the composition's full size, on the clipboard or as a PNG. **Save frame as…** is also in the Composition menu, on `Ctrl`+`Alt`+`Shift`+`M`. On Linux, **Copy frame** needs `wl-copy` or `xclip`. |
@@ -306,13 +328,15 @@ Other things on the picture have their own menus:
 | A puppet pin | **Rename…**, **Delete all pins**, **Delete pin**. |
 | An effect's point | **Move to centre**, **Reset point**, **Reveal in Effect controls**. |
 | A tracked point | **Create null**, **Create solid**, **Create card**, **Select all**, **Clear selection**. |
+| A [Stabilise](/use/stabilising/#the-points) point | **Drop points**, **Select all**. |
+| The [Denoise](/effects/blur-sharpen/denoise/#the-sample-square) sample square | **Learn**, **Reveal in Effect controls**. |
 | A ruler | Add a guide, **Lock guides**, **Clear guides**, **Units** (pixels or percent), **Rulers**. |
 | A guide | **Set position…**, **Lock guides**, **Clear guides**, **Delete guide**. A locked guide doesn't drag. |
 | The compare divider | **Off**, **Wipe**, **Split screen**, **Snapshot**, **Composition ▸**, **Swap sides**, **Reset divider**. |
 | The reference divider | **Show reference**, **Wipe**, **Wipe across**, **Split**, **Difference**, **Mix**, **Swap sides**, **Reset divider**, **Clear reference**. |
 | A grade window's handle | The window's shape, or **Off**. |
 | The "at" chip | **View here**, **Reveal in node graph**. |
-| The source view | **In**, **Out**, **Clear marks**, **Go to In**, **Go to Out**, **Insert**, **Overwrite**, **Replace**, **Fit to fill**, **Add marker**, **Clear markers**, **Reveal in Project panel**, **Close source**. |
+| The source view | **In**, **Out**, **Clear marks**, **Go to In**, **Go to Out**, **Insert**, **Overwrite**, **Replace**, **Fit to fill**, **Reveal in Project panel**, **Close source**, **Add marker**, **Clear markers**. |
 | A marker on the source view's strip | **Delete marker**. |
 | The [angle viewer](/use/multicam/#the-angle-viewer) | **Open multicam comp**, **Timecode**. |
 
@@ -331,10 +355,15 @@ something in depth, it moves the 3D view instead.
 
 ### At an effect
 
-Select one effect — its heading in [Effect controls](/panels/effect-controls/), or its box
-in the [node graph](/use/nodes/) — and a chip appears at the top right saying *at* that
+Select one effect, by its heading in [Effect controls](/panels/effect-controls/) or its box
+in the [node graph](/use/nodes/), and a chip appears at the top right saying *at* that
 effect's name. Click it and the Viewer shows the composition with that layer's effect
-stack stopping there. Click it again for the finished picture.
+stack stopping there. Click it again for the finished picture. The chip is left out while
+it is off and no enabled effect comes after the one selected. An audio effect is not
+counted.
+
+Picking **Source** on the node graph's canvas puts up the chip too, reading *at* the
+layer's name. It stops before the first effect.
 
 The chip names a box in a [node graph composition](/use/node-graphs/) the same way, and
 shows the composition with its Output wired to that box.
@@ -373,11 +402,11 @@ node is in view, they work on its node.
 
 ### The dropper
 
-Some parameters are picked off the picture rather than typed — a colour, or a point. Arm
+Some parameters are picked off the picture rather than typed: a colour, or a point. Arm
 the dropper from the parameter and a magnifier follows the pointer, with an outline round
 the pixels that will be sampled.
 
-- **Shift+scroll** grows the sampled region — one pixel, then 3×3 up to 9×9.
+- **Shift+scroll** grows the sampled region: one pixel, then 3×3 up to 9×9.
 - **The pick is a drag.** The value is previewed as you sweep; the release commits it, as
   one undo step. `Esc` puts back what the drag started from.
 
@@ -414,8 +443,8 @@ the layout full, it opens in a new Viewer panel.
 The layout is saved with the workspace. Locks, and what each view shows, are saved with
 the project.
 
-**Pop out**, in the menu on a right-click of the panel's name, moves the Viewer into a
-window of its own. See [Workspaces](/use/workspaces/#rearrange).
+**Move to new window**, in the menu on a right-click of the panel's name, moves the Viewer
+into a window of its own. See [Workspaces](/use/workspaces/#floating-windows).
 
 ### Compare
 
@@ -435,7 +464,7 @@ layout back. No export sees a compare.
 
 Double-click the divider to centre it. In a wipe, where the two sides differ in 3D view or
 channel, each side is named at its foot, and a second side showing another composition
-names it.
+names it. In a compare against the snapshot, its side reads **Snapshot**.
 
 <Shot file="viewer-compare-wipe.webp" caption="A wipe against another composition, As shot, which is named at the foot of its side." />
 
@@ -443,8 +472,10 @@ names it.
 
 In the **Cut** workspace, double-click footage in the [Project panel](/panels/project/) and
 a view shows the file on its own: the **source view**, with a strip to drag through it,
-**In** and **Out** marks, and **Insert** and **Overwrite**. It has no layer controls or
-guides. In the other workspaces the double-click opens **New composition**. See
+**In** and **Out** marks, **Insert** and **Overwrite**, and, where the bar has room,
+**Replace** and **Fit to fill**. The strip shows the footage's markers. With a mark set,
+the bar reads In, Out and the marked length. It has no layer controls or guides. In the
+other workspaces the double-click opens **New composition**. See
 [Cutting](/use/cutting/#the-source-view).
 
 <Shot file="viewer-source-view.webp" caption="The Cut workspace, with footage in the source view beside the composition." />
@@ -452,12 +483,15 @@ guides. In the other workspaces the double-click opens **New composition**. See
 ## 3D views
 
 The **3D view** mark on the bar picks what the view looks through. It is lit while the
-view is anything but **Active camera**, and the view names what it looks through at the
-top of the picture.
+view is anything but **Active camera**, and a tag at the top of the picture then names what
+the view looks through. In a composition with a Model layer the tag also names the look
+when that is not **Final**, adds **Face orientation** while that is on, and carries the
+[badge](/use/importing/#3d-models) of a model that is converting or cannot be drawn.
 
-Its menu lists the views, **Reset 3D view**, how Model layers are shown, and **Open in new
-3D viewport**. See [Cameras and 3D](/use/camera/#3d-views) for the views and their
-shortcuts, the [3D viewport](/use/camera/#3d-viewport) and the
+Its menu lists the views and **Open in new 3D viewport**. **Reset 3D view** is listed while
+the view is not the active camera, and the model looks and **Face orientation** in a
+composition with a Model layer. See [Cameras and 3D](/use/camera/#3d-views) for the views
+and their shortcuts, the [3D viewport](/use/camera/#3d-viewport) and the
 [3D handles](/use/camera/#3d-handles).
 
 ## In a shared project

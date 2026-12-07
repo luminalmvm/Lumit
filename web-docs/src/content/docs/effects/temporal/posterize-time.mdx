@@ -14,7 +14,13 @@ Posterize time is a [Temporal](/effects/#temporal) effect.
 ## What it does
 
 Makes time step, in practice acting as a way to reduce a layer's frame rate. The layer's
-transform, its parents' and its other effects step with it.
+transform, its parents' and its other effects step with it. A stack uses its first
+Posterize time.
+
+On an adjustment layer it holds every layer below it on the same steps. With one such
+adjustment layer above another, the lower one steps the time the upper one hands down.
+[Echo](/effects/temporal/echo/), [Motion blur](/effects/temporal/motion-blur/) and
+[Datamosh](/effects/distortion/datamosh/) on the layers below read no other frames.
 
 ## Parameters
 

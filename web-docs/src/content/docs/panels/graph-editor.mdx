@@ -13,8 +13,8 @@ over the same ruler, zoom and scroll as the lanes. `Shift+F3` switches to it and
 <Shot file="graph-editor.png" caption="The graph editor, showing the value graph." eager/>
 
 A property's curve is drawn while its row is selected in the outline. A property with two
-axes draws a curve for each. With no row selected, the animated curves of the selected
-layers are drawn.
+axes draws a curve for each, or one while the two are linked. A colour draws a curve for
+each channel. With no row selected, the animated curves of the selected layers are drawn.
 
 ## Controls
 
@@ -36,16 +36,27 @@ Under the graph, left to right:
 | **Auto fit** | Automatically adjusts the vertical zoom to fit the curve on screen. Zooming the values with the wheel, or moving them with a middle-button drag, turns it off. |
 | **Fit selection** | Zooms time and value to the selected keyframes, or to every curve with none selected. `F` does the same, and `Shift+F` frames every curve. |
 
+On a narrow Timeline the controls that do not fit fold into a menu at the end of the row,
+the last first. **Zoom** stays.
+
 | Right-click on | Holds |
 | --- | --- |
 | A keyframe | **Linear**, **Easy ease**, **Easy ease in**, **Easy ease out**, **Hold**, **Bounce…**, **Elastic…**, **Back…**, **Tangents**, **Ease…**, **Keyframe speed…**, **Join handles**, **Reverse** with several selected, **Copy**, **Paste**, **Copy ease**, **Paste ease**, **Delete keyframe**. |
-| A curve | **Add keyframe here**, **Linear**, **Easy ease**, **Hold**, **Bounce…**, **Elastic…** and **Back…** for the stretch between two keyframes, **Solo**, **Hide**, **Select keyframes**, **Copy**, **Paste**, **Reset**. |
-| A handle | **Flatten**, **Join handles**, **Break handles**, **Linear**, **Keyframe speed…**. |
+| A curve | **Add keyframe here**, **Linear**, **Easy ease**, **Hold**, **Bounce…**, **Elastic…** and **Back…** for the stretch between two keyframes, **Solo** and **Hide** with more than one curve, **Select keyframes**, **Copy**, **Paste**, **Reset**. |
+| A handle | **Flatten**, **Join handles**, **Linear**, **Keyframe speed…**, **Break handles**. |
 | The empty plot | **Add keyframe at playhead**, **Paste**, **Select all keyframes**, **Frame selected** (`F`), **Frame all** (`Shift+F`), **Auto fit**, the three graphs, the three scopes, **Show all curves** with any hidden, **Snap**. |
 
-With more than one curve on the graph, a list in its corner names them. A click on a row hides
-or shows the curve, `Alt`-click solos it, and a right-click adds **Rename layer** to the curve's
-menu. The arrow at the top of the list folds it down to a stroke of each curve's colour.
+**Reset** removes the curve's keyframes and puts the property back to its default. On a
+Retime curve it puts the speed back to 100%.
+
+In the speed graph, with a Footage or Precomp layer selected, the empty plot's menu starts
+with **Freeze frame** and **Ramp…**, at the playhead. See
+[Retiming and speed](/use/retime/#freeze-a-frame).
+
+A list in the graph's top left corner names the curves on it. A click on a row hides or shows
+the curve, `Alt`-click solos it, and a right-click adds **Rename layer** to the curve's menu.
+Pointing at a row dims the other curves. The arrow at the top of the list folds it down to a
+stroke of each curve's colour.
 
 <Shot file="graph-editor-curve-list.webp" caption="Several curves on the value graph, named in the list in its corner." />
 
@@ -104,12 +115,15 @@ With the **Pen** tool armed, a click on the curve adds a keyframe. A click on a 
 selects it, as with any tool.
 
 One selected keyframe carries a readout of its frame, its value, and its in and out
-influence. Click the readout to type its speed and influence on each side. The foot of the
+influence. Click the readout to type its speed and influence on each side. In the speed and
+acceleration graphs the readout is the frame alone, and in the acceleration graph a click
+opens [the keyframe's numbers](/use/graph-editor/#the-acceleration-graph). The foot of the
 outline shows the same frame and value, with its **In** and **Out** influence to type, and
 the [Easing panel](/panels/easing/#one-keyframes-numbers) shows its speed and influence.
 
 A dragged keyframe snaps to markers, the playhead, work-area edges, layer ends and edit
-points while the magnet is on. `Ctrl` suspends it.
+points while the magnet is on. `Ctrl` suspends it. With the magnet on, a keyframe added or
+moved lands on a whole frame.
 
 `Ctrl+C` and `Ctrl+V` copy and paste the selected keyframes. See
 [Keyframes](/use/keyframes/#copy-and-paste).
@@ -131,20 +145,23 @@ A selected keyframe shows its handles, and so do the sides of its neighbours tha
 A handle reaches up to 1000% of its span, past the neighbouring keyframe, or up to 100% in
 the acceleration graph. Where time would run backwards along a span, the curve is built
 from its two handles scaled down together, and the handles stay where they were dragged.
+In the value graph a linear or hold side has no handle. A stretch holding a bounce, elastic
+or back shape has none in any graph.
 
 **Edit ▸ Settings ▸ Shortcuts ▸ Dragging** changes `Alt` to `Ctrl`.
 
 In the speed graph each keyframe is two points, one for the speed coming in and one for
 the speed going out. Drag a point up or down to set that side's speed, and sideways to move
-the keyframe in time. Each point has one handle, which sets that side's influence.
+the keyframe in time. `Shift` keeps the drag to one of the two, whichever the pointer has
+moved further along. Each point has one handle, which sets that side's influence.
 
 In the acceleration graph each keyframe has an in dot and an out dot. See
 [the graph editor](/use/graph-editor/#the-acceleration-graph).
 
 ## The selection box
 
-Two or more selected keyframes are drawn inside a box, with a badge reading how many it
-holds and how many frames it spans.
+In the value graph, two or more selected keyframes are drawn inside a box, with a badge
+reading how many it holds and how many frames it spans.
 
 <Shot file="graph-editor-selection-box.webp" caption="Two keyframes in the selection box, with its badge." />
 
@@ -170,12 +187,18 @@ bottom and top.
 
 - A grid rules the plot by value and by frame, with fainter lines between them where there
   is room. The values are numbered down the right edge.
-- A mask's **Path** row has no value to plot. It draws its rate of change in the value
-  graph too.
+- A mask's or a shape's **Path** row has no value to plot. It draws its rate of change in
+  the value graph too.
 - An [expression](/use/expressions/) draws as a curve, with the keyframes under it when it
   has any.
+- A text layer showing a [number](/use/text/#a-number) draws its **Value** as a curve. Keyed
+  words draw none.
+- A Stagger selector's **Amount**, on a [text animator](/use/text/#animators), draws a faint
+  copy of its curve at each later letter's start, up to sixty, in the value graph.
 - A marker's [region](/use/markers/#regions) is shaded down the pane, and each marker draws
   its line.
+- In a [shared project](/tutorials/shared-project/), a keyframe someone else has selected
+  wears a ring in their colour.
 
 ## Related
 

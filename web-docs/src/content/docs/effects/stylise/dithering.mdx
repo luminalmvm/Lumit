@@ -12,14 +12,15 @@ Dithering is a **Stylise** effect.
 ## What it does
 
 Cuts the picture down to a few levels and breaks the steps between them into a pattern.
-**Ordered** uses an 8 by 8 Bayer pattern, and **Noise** a fixed random one.
+**Ordered** uses an 8 by 8 Bayer pattern, and **Noise** a fixed random one. The layer keeps
+its own transparency, and anything brighter than white is cut to white.
 
 ## Parameters
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Method** | Dropdown | Ordered · Noise | Ordered | - |
-| **Levels** | Slider, whole numbers | 2 to 16 | 2 | - |
+| **Levels** | Slider, whole numbers | 2 to 16; any value by typing | 2 | - |
 | **Pixel size** | Slider | 1 to 32; any value by typing | 2 | Pixels at composition size |
 | **Colours** | Dropdown | Colour · Monochrome | Colour | - |
 | **Dark** | Colour | Each channel 0 to 1 | Near black | - |
@@ -30,12 +31,16 @@ Cuts the picture down to a few levels and breaks the steps between them into a p
 
 - **Method**: the pattern the steps are broken into.
 - **Levels**: how many levels each channel keeps, or the brightness on Monochrome.
-- **Pixel size**: how big the pattern's pixels are.
+- **Pixel size**: how big the pattern's pixels are. Each reads the picture once, at its
+  middle.
 - **Colours**: **Colour** dithers each channel, and **Monochrome** dithers the brightness
   between Dark and Light.
 - **Dark** and **Light**: the two ends of Monochrome.
 - **Seed**: which pattern Noise uses.
 - **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
 
 ## Related
 

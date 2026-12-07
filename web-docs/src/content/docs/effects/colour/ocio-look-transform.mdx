@@ -14,11 +14,13 @@ OCIO look transform is a [Colour](/effects/#colour) effect.
 ## What it does
 
 Applies one of the looks the project's OCIO config defines, between two of its colour
-spaces. The look runs in its own process space. **Inverse** runs it backwards.
+spaces. The look runs in its own process space. **Inverse** runs it backwards. A space
+the config marks as data leaves the layer unchanged. A space or look the config cannot
+make is listed and greyed out, with the reason on hover.
 
 :::note[Needs a config]
-With no config loaded, or a look or space the config does not have, the effect passes
-the layer through unchanged.
+With no config loaded, a look that is unset, a look or space the config does not have, or
+an inverse the look's tables cannot give, the effect passes the layer through unchanged.
 :::
 
 ## Parameters

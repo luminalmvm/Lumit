@@ -18,6 +18,9 @@ If you would prefer to build the project from scratch, find it at [github.com/lu
 A GPU which has support for **Vulkan**, **Direct3D 12**, or **Metal** is required to run
 Lumit. This can be either a graphics card or integrated graphics.
 
+When Lumit cannot finish starting, it opens a window headed **Lumit could not start**. See
+[Troubleshooting](/reference/troubleshooting/#the-app-will-not-start).
+
 ## Windows
 
 Download the `.exe` installer and run it. It installs for the current user into
@@ -76,8 +79,11 @@ addons or extensions, and no updates. It also leaves out:
 
 - **File ▸ Scripts**, **Multi-edit** and the previews, with **Send as a preview…**.
 - **Open from backup…**, **Save a version…** and **Project history…**.
+- **File ▸ Export as ▸ On another computer…**.
 - **Help ▸ Lumit Pro…** and **Window ▸ Extensions**.
-- **Show in folder** and **Reload footage**, and a second window for a popped-out panel.
+- **Show in folder** and **Reload footage**.
+- [Floating windows](/use/workspaces/#floating-windows), with **Move to new window**, and
+  **Window ▸ Video monitor**.
 - `.hdr` pictures on import.
 
 An export has no **Browse…**: the browser asks where to save as the export starts. See
@@ -103,17 +109,19 @@ Lumit opens these when one is double-clicked or, for a link, clicked in a browse
 | An invite link, which begins `lumit:` | Opens the **Multi-edit** window on the invite. See [Shared projects](/use/projects/#shared-projects). |
 | A `.lfx` extension package | Opens its install window. See [Extensions](/use/extensions/#installing-one). |
 | A `.lumstyle` style | Takes the style in and uses it. |
-| A `.lumfx` preset | Puts it on the selected layer. With none selected, a notice asks for one. |
+| A `.lumfx` preset | Puts it on the selected layer. With none selected, the notice reads **No layer selected**. |
 | A `.lumtheme` theme | Takes the theme in and switches to it. |
+| A `.lumt` graphics template | Adds it to the [library](/use/graphics-templates/#the-library). With one of that name there already, it asks before replacing it. |
 
 On macOS, whatever is opened while Lumit is running goes to the Lumit that is open. On
-Windows and Linux an extension package, a style, a preset and a theme do too. A project or
-an invite link starts another Lumit, unless **Settings ▸ General ▸ Keep running in the
-background** is on.
+Windows and Linux an extension package, a style, a preset, a theme and a graphics template
+do too. A project or an invite link starts another Lumit, unless **Settings ▸ General ▸ Keep
+running in the background** is on.
 
 ## First start
 
-On its first start Lumit opens **Set up Lumit**. The look is applied as it is chosen.
+On its first start Lumit opens **Set up Lumit**, once the
+[welcome screen](#the-welcome-screen) is left. The look is applied as it is chosen.
 
 <Shot file="install-first-run.webp" caption="Set up Lumit, before a workspace is picked." eager/>
 
@@ -124,23 +132,26 @@ The **Workspace** cards pick the workspace Lumit opens in. None is picked to beg
 | --- | --- |
 | **Edit** | The Project panel, the Viewer, Effects & presets and the Timeline. |
 | **Cut** | The Project panel, the Viewer and the [Cut timeline](/use/cutting/). Footage arrives on Sequence layers. |
-| **Nodes** | The Graph panel, the Timeline, the Viewer and the Node panel. |
+| **Nodes** | The [Node graph](/use/nodes/), the Timeline, the Viewer and the Node panel. |
 
 - **Shortcuts**: **Lumit**, **After Effects** or **Vegas**. **Vegas** also opens the Retime
   graph to speed, and turns on Vegas's clip drags and **Auto crossfade**.
 - **Style**: **Studio** or **Lantern**.
 - **Colour scheme** and **Language**.
+- **Privacy**: the tick **Share anonymous telemetry**, on to begin with, and **What is
+  sent**, which shows the report. See [Settings](/use/settings/#general).
 
 The tick **Automatic updates** sits beside the buttons. **Skip** puts the look back as it
-was. **Continue** keeps the choices. See
+was, and keeps the two ticks as they are set. **Continue** keeps the choices. See
 [Coming from After Effects, Vegas, Premiere Pro or Resolve](/start/coming-from/).
 
 ### The tour
 
 The guided tour runs once after setup, and again from **Help ▸ Lumit tour**. Each step
 dims the window except one part and names it on a card: the Project panel, the Viewer,
-the tools, the Timeline's layers, columns and properties, the graph editor, Effects &
-presets, Effect controls, the effect menus, the workspaces and the node graph.
+the tools, the Timeline's layers, columns, the buttons that show and hide columns, and
+properties, the graph editor, Effects & presets, Effect controls, the effect menus, the
+workspaces, the Node graph, its search and the Node panel.
 
 <Shot file="install-tour.webp" caption="The tour's first step, on the Project panel."/>
 
@@ -149,7 +160,9 @@ presets, Effect controls, the effect menus, the workspaces and the node graph.
 - A step whose part is not on screen is passed over.
 - In an empty, unsaved project the tour builds a composition called **Tour** and removes
   it when it ends. It brings forward the panels it needs and puts the window back as it
-  was.
+  was. The last three steps are shown in the **Nodes** workspace.
+- Started by an invite link, an extension package, a style, a graphics template or the
+  [Resolve link](/use/resolve-link/), Lumit leaves the tour for the next start.
 
 ## The welcome screen
 
@@ -165,16 +178,19 @@ Lumit opens on the welcome screen.
   save. A click opens one, **×** takes one off the list, and **Clear** empties it. A
   right-click on one has **Open**, **Show in folder**, **Copy path** and **Forget project**.
 - With Lumit Pro, **Backed up** lists the newest five
-  [backed-up projects](/use/backup/#open-from-backup) that are not among the recent ones.
+  [backed-up projects](/use/backup/#open-from-backup) that are not among the recent ones,
+  and **All backups** opens the whole list.
 - **Manual** opens this manual and **What's new** opens the release notes, both in the
   browser. The installed version is beside them, with the update button while an update is
   waiting.
 
 `Esc` closes the screen with nothing opened. The Viewer then offers **Import footage**,
-**Open**, **Get Lumit Pro** and the five most recent projects until a composition is showing.
+**Open**, **Get Lumit Pro** and the five most recent projects until the project has a
+composition.
 
 The screen is not shown when Lumit was started by a project, an invite link, an extension
-package or a style, or with **Settings ▸ General ▸ Welcome screen on launch** off.
+package, a style, a graphics template or the [Resolve link](/use/resolve-link/), or with
+**Settings ▸ General ▸ Welcome screen on launch** off.
 
 ## Updating
 
@@ -188,7 +204,8 @@ which version is installed and what the last check found.
 
 | Label | Pressing it |
 | --- | --- |
-| **Check for updates** | Checks now. |
+| **Check for updates** | Checks now, and posts a notice: **Lumit is up to date**, **Lumit \{version\} is available**, or why the check failed. |
+| **Checking for updates…** | Unavailable until the check ends. |
 | **Click to update - v\{version\}** | Offers the update. |
 | **Downloading update… \{n\}%** | Unavailable until the download ends. |
 | **Restart to finish updating** | Asks about the restart. |
@@ -205,10 +222,10 @@ An update goes through these windows in turn:
    **Later**, **Restart without saving** and **Save and restart**. **Later** keeps the
    download, and the next press comes straight back here.
 
-The update button on the top line reads the same, and so does the one on
-the welcome screen while an update is waiting. Its tooltip lists what the waiting releases
-change. A press on it downloads without the first two windows, and the next press asks
-about the restart.
+The update button on the top line is an icon whose tooltip reads the same, and the one on
+the welcome screen reads the same while an update is waiting. The tooltip lists what the
+waiting releases change. A press on it downloads without the first two windows and posts
+the notice **Lumit \{version\} is downloaded**, and the next press asks about the restart.
 
 On Windows the installer runs silently and Lumit comes back by itself. On macOS a copy of
 Lumit that can be replaced is swapped for the new one and reopened, and otherwise the disk

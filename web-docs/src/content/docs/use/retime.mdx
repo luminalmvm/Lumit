@@ -18,10 +18,10 @@ speed, ramps between speeds, holds a frame or runs backwards.
 | Way | Where | Works on |
 | --- | --- | --- |
 | [**Speed envelope**](#speed-on-a-clip) | Under a Sequence layer's clips | Clips |
-| [**Speed…**](#speed-on-a-clip) | A clip's right-click menu | Clips |
+| [**Speed…**](#speed-on-a-clip) | **Speed ▸ Speed…** on a clip's right-click menu | Clips |
 | [**Retime**](#retime-on-a-layer) | **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T` | Footage and Precomp layers |
 | [**Stretch…**](#stretch) | **Retime ▸ Stretch…** on a layer's right-click menu in the Timeline, or `Shift`+drag either end | Footage and Precomp layers |
-| [**Freeze frame**](#freeze-a-frame) | **Layer ▸ Retime ▸ Freeze frame**, a layer's right-click menu in the Timeline, and `Ctrl`+`Shift`+`R` | Footage and Precomp layers, and clips |
+| [**Freeze frame**](#freeze-a-frame) | **Layer ▸ Retime ▸ Freeze frame**, a layer's right-click menu in the Timeline, the Retime panel, and `Ctrl`+`Shift`+`R` | Footage and Precomp layers, and clips |
 | [**Ramp…**](#the-retiming-workspace) | **Layer ▸ Retime ▸ Ramp…**, the Retime panel, and `Ctrl`+`Alt`+`R` | Footage and Precomp layers, and clips |
 | [**Reverse**](#play-backwards) | **Layer ▸ Retime ▸ Reverse**, a layer's right-click menu in the Timeline, and the Retime panel | Footage and Precomp layers, and clips |
 | [**Freeze frame…**](#freeze-a-frame) | A clip's right-click menu | Clips |
@@ -45,8 +45,8 @@ The **Retime** panel works on the selected layers, or on the clips picked in the
   its speed.
 - **Freeze frame** holds the frame at the playhead, for the length in the well beside it.
 - **Ramp…**, or `Ctrl`+`Alt`+`R`, runs from the speed at the playhead to the speed in **To**,
-  over **Over**, in frames or seconds, along the curve in **Ease**. With no point after it, the
-  speed stays there.
+  over **Over**, in frames or seconds, along the curve in **Ease**. **20**, **50**, **100**,
+  **200** and **400** fill **To**. With no point after it, the speed stays there.
 - **Reverse** plays the layer backwards. Pressing it again puts it back.
 - **Reset speed** sets the Retime back to 100%.
 - **In-between frames** picks **Nearest**, **Blend** or **Flow**. Footage layers only.
@@ -55,8 +55,9 @@ The **Retime** panel works on the selected layers, or on the clips picked in the
 
 The Retime row's name and the panel have the same right-click menu: **Stretch…**, **Freeze
 frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer,
-and **Enable Retime** or **Disable Retime**. With clips picked, the panel's menu is **Freeze
-frame**, **Ramp…**, **Reverse** and **Reset speed**.
+and **Enable Retime** or **Disable Retime**. On the row, the rows every property has follow
+them. With clips picked, the panel's menu is **Freeze frame**, **Ramp…**, **Reverse** and
+**Reset speed**.
 
 On a clip, **Speed** and the five numbers set its speed and it keeps its place. **Duration**
 stretches its end, as `Shift`+dragging that edge does. A clip has no toggle and no
@@ -80,7 +81,8 @@ line per clip, in per cent.
 - Double-click a point to put it back to 100%.
 - Drag across empty space in the strip to select points, with `Shift` to add to them.
   Selected points move together, across clips too.
-- Drag the divider above the strip to make it taller.
+- Drag the divider under the strip to make it taller. Double-click it, or right-click it for
+  **Reset height**, to put it back.
 
 | On a point's right-click menu | What it does |
 | --- | --- |
@@ -98,7 +100,12 @@ line per clip, in per cent.
 | **Sharp** | The speed changes fastest near both points. |
 | **Hold** | The speed stays as it is until the next point, then jumps. |
 | **Remove unneeded points** | Removes the points already on the straight line between their neighbours. |
+| **Copy speed** | Copies the clip's line. |
+| **Paste speed** | Gives the clip the copied line, stretched to its length. |
 | **Reset speed** | Sets the whole clip back to 100%. |
+
+The six curves and **Reset speed** are greyed on a clip that has never been retimed. **Copy
+speed** and **Paste speed** hold the same line as the rows on a clip's **Speed** menu.
 
 Below 0% the clip plays backwards.
 
@@ -125,7 +132,8 @@ right-click menu. A Sequence layer has none: its clips carry theirs.
 Turning it on adds a **Retime** row above Transform, with two linear keyframes at the layer's
 in and out points. Nothing changes until a key moves. The row reads the moment of the source
 showing, as timecode at the footage's own frame rate. **Settings ▸ Timeline ▸ Editing ▸
-Retime values in seconds** shows seconds instead.
+Retime values in seconds** shows seconds instead. Beside its name the row reads the speed at
+the playhead, where that is not 100%.
 
 <Shot file="retime-row.webp" caption="The Retime row above Transform, with its keyframes and the source's timecode." />
 
@@ -151,19 +159,23 @@ curve keeps its shape.
 ## The graph editor
 
 Select the Retime row and open the [graph editor](/use/graph-editor/) (`Shift+F3`).
-**Value** and **Speed**, in the graph's top right corner, pick the lens.
+**Value**, **Speed** and **Acceleration**, in the graph's top right corner, pick the graph.
 
-| Lens | Shows |
+| Graph | Shows |
 | --- | --- |
 | **Value** | Which moment of the source shows, in seconds. A rising line plays forwards, a flat line holds, a falling line plays backwards. |
 | **Speed** | How fast the source runs. |
+| **Acceleration** | How fast the speed changes. See [The acceleration graph](/use/graph-editor/#the-acceleration-graph). |
 
 <Clip name="retime-speed-graph" caption="The Retime row in the Value lens, then the Speed lens: a point added at five seconds and dragged down to 44%."/>
 
-**Settings ▸ Timeline ▸ Editing ▸ Retime opens to Speed** makes the Speed lens a speed
+**Settings ▸ Timeline ▸ Editing ▸ Retime opens to Speed** makes the speed graph a speed
 envelope in per cent, the same as a clip's, and opens the Retime row straight into it. With
-it off, the Speed lens is the ordinary speed graph of any property, with **Keyframe speed…**
+it off, the speed graph is the ordinary one of any property, with **Keyframe speed…**
 on a key's menu. The **Retiming** workspace draws the envelope whatever the setting says.
+
+In the speed graph, with a Footage or Precomp layer selected, a right-click on the empty plot
+starts with **Freeze frame** and **Ramp…**, at the playhead.
 
 In the speed envelope:
 
@@ -173,7 +185,7 @@ In the speed envelope:
   100%**, the curve to the next point, **Copy**, **Paste** and **Delete point**. Speed runs
   from −10000% to 10000%.
 - Right-click the line for **Add point**, the curve to the next point, **Remove unneeded
-  points** and **Reset speed**.
+  points**, **Reset speed**, **Select keyframes**, **Copy** and **Paste**.
 - `Alt`+click a point to remove it.
 - Hold `Ctrl` while dragging to change the speed a tenth as fast.
 - The first point stays where it is. Moving a later point moves the frames after it.
@@ -213,8 +225,8 @@ length.
 The hold is two ordinary keyframes on the Retime row. It is refused on a Sequence layer, and
 on or outside the layer's ends.
 
-A point at 0% in a speed envelope also holds, and so does a **Hold** keyframe in the Value
-lens.
+A stretch of a speed envelope at 0% also holds, and so does a **Hold** keyframe in the value
+graph.
 
 On a clip, **Freeze frame…** asks how long, two seconds until it is changed. See
 [Freezing a frame](/use/cutting/#freezing-a-frame).
@@ -225,7 +237,7 @@ On a clip, **Freeze frame…** asks how long, two seconds until it is changed. S
 menu and a layer's right-click menu, plays a layer backwards. A layer with no Retime is
 given one. A speed
 below 0% plays backwards too: drag a point under 0%, or type a negative speed into **Set
-speed…**. In the Value lens a line that falls plays backwards.
+speed…**. In the value graph a line that falls plays backwards.
 
 **Stretch…** and **Speed…** stop at 1%.
 
@@ -273,11 +285,12 @@ layer and clip on Nearest.
 ## Sound
 
 A retimed layer or clip plays its sound at its speed, a Precomp's whole mix included. **Keep
-pitch**, on the right-click menu of a layer or clip with sound, holds the pitch. It is on by
-default. Off, the pitch rises and falls with the speed, as on tape. Every clip on a layer
-follows the layer's setting.
+pitch**, under **Audio** on a layer's right-click menu and on a sound clip's menu, holds the
+pitch. It is on by default. Off, the pitch rises and falls with the speed, as on tape. Every
+clip on a layer follows the layer's setting.
 
-**Detach audio** on the layer's right-click menu moves its sound to an Audio layer of its own.
+**Audio ▸ Detach audio** on the layer's right-click menu moves its sound to an Audio layer of
+its own.
 **Convert to sequence layer** is refused on a retimed layer.
 
 ## Overrun

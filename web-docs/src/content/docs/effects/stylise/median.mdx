@@ -15,7 +15,8 @@ Median is a **Stylise** effect.
 
 ## What it does
 
-Every pixel is replaced by the **median** value of a square of pixels around it.
+Every pixel is replaced by the **median** value of a square of pixels around it, each colour
+channel on its own.
 
 ## Parameters
 
@@ -39,11 +40,12 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Radius**: the size of the square to pick the median from.
+- **Radius**: how far the square reaches either side of the pixel, in whole pixels.
 - **Operate on alpha**: enables median working on the alpha channel as well as colour.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
-- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Matte** scales **Radius** for each pixel: white takes the full square, black leaves the
+  pixel alone. **Invert** reads it the other way round.
 - **Channel**: the channel of the Matte layer that is read.
 
 ## Related

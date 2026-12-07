@@ -39,8 +39,18 @@ turned on answers Resolve once it is opened again.
 4. Lumit makes the composition and saves the project. Resolve replaces the selected video
    with one clip named **Lumit ·** and the composition's name, and saves its own project.
 
-Lumit starts if it is not running. On Windows, with two Lumit windows open the command is
-refused.
+Lumit starts if it is not running.
+
+The command is **refused**, and an alert in Resolve gives the reason:
+
+- With no timeline open, or no video clip selected.
+- Before Resolve has loaded the effect: *Install Lumit Composition and restart Resolve
+  first.*
+- On Windows, with two Lumit windows open.
+- While Lumit is opening a project or showing a progress card: *Lumit is busy.*
+- While an earlier link is still being made: *Another Resolve import is running.*
+
+A link that fails in Lumit also shows a notice there, *Resolve import:* and the reason.
 
 The first-time question is **Lumit project for Resolve**:
 
@@ -64,14 +74,14 @@ trim.
 
 | In Resolve | In Lumit |
 | --- | --- |
-| Video clip | A footage layer, scaled to fit the composition |
+| Video clip | A footage layer, scaled to fit the composition, with its sound off |
 | Audio clip | An audio-only layer, at the clip's volume |
 | Disabled clip, or a clip on a disabled track | A layer that is hidden or silent |
 | Generator, title or nested clip | A placeholder |
 | Retimed clip | A placeholder |
 | Clip whose media Lumit cannot import | A placeholder |
 
-A placeholder is an empty layer named **[Placeholder]** and the clip's name, spanning the
+A placeholder is a Null layer named **[Placeholder]** and the clip's name, spanning the
 clip's time.
 
 Nothing else comes across. Resolve's effects, grades and transforms on the clips are not
@@ -101,6 +111,10 @@ to. Leave the bin, the item and the still in place.
 
 Only **Choose Project** is available until a project is chosen. The effect can also be
 added by hand, from **Lumit** in Resolve's OpenFX list.
+
+When the composition is gone, or two share its name, **Open in Lumit** opens the project
+and a notice in Lumit reads *The linked composition was not found.* On Windows, **Open in
+Lumit** is refused while two Lumit windows are open and neither has the project.
 
 Changing a composition's duration in Lumit never trims the clip in Resolve.
 

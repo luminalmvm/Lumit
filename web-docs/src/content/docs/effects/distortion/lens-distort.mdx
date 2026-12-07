@@ -15,7 +15,8 @@ Lens distort is a **Distortion** effect.
 
 ## What it does
 
-Bends the edges of a layer, supporting both concave and convex warping.
+Adds the bow of a wide lens to a layer, straight lines bowing outward from the centre, or
+with **Reverse** on takes that bow away, bowing them inward.
 
 ## Parameters
 
@@ -43,13 +44,15 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Field of view** changes how wide the lens is.
+- **Field of view** is how wide the lens is, in degrees. The wider it is, the harder the
+  picture bows.
 - **Reverse**, when off, adds the bow. On, it removes the bow
   instead, giving a pincushion effect.
-- **Orientation** picks which side of the frame the angle spans.
+- **Orientation** picks whether the Field of view spans the frame's width, height or
+  diagonal.
 - **Centre X** and **Centre Y** place the optical centre to bend around.
-- **Edges** adjusts what to fill resulting transparent pixels with. 
-  **None** is the default. **Edge repeat** smears the border pixel outward.
+- **Edges** is what fills where the bend reads from outside the frame. **None** leaves it
+  clear. **Edge repeat** smears the border pixel outward.
   **Mirror repeat** folds the picture back on itself.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.

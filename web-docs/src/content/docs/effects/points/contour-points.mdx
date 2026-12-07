@@ -15,12 +15,19 @@ Contour points is a **Points** effect.
 
 Makes a point on the centre of area of each closed piece of a path: one of the layer's
 masks, or every path of the Shape layer the effect is on. A Shape layer's paths are read
-after its combines, so two shapes cut one from the other give a point on each piece the
-cut leaves.
+as the layer draws them, after any combine, offset or trim, with dashes as drawn and each
+repeater copy. Two shapes cut one from the other give a point on each piece the cut
+leaves. Each dash gives a point, and so does each repeater copy.
 
 Each point carries its piece's place in the path as its number.
 
 The points go out on the **Points** socket and are drawn as discs.
+
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 
@@ -50,7 +57,7 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Follow**: whose pieces are read. **Mask** is one of the layer's masks. **Shape** is the
-  paths of the Shape layer the effect is on.
+  paths of the Shape layer the effect is on. On any other layer Shape makes no points.
 - **Mask path**: which of the layer's masks.
 - **Size from area**: each point is as big as a circle of its piece's area, instead of
   **Size**.

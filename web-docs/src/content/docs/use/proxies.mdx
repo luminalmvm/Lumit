@@ -28,10 +28,12 @@ It runs in the background. The list under the ring on the [top line](/use/worksp
 carries a **Cancel**; a cancelled job removes the half-written file. When it lands it attaches itself to the item.
 
 With several footage rows selected, **Make proxy** queues one for each. **Make proxies** on
-a folder's menu queues every footage item in the folder. One runs at a time, and **Cancel**
-stops it and empties the queue.
+a folder's menu queues every footage item in the folder and in the folders inside it. One
+runs at a time, and **Cancel** stops it and empties the queue. An item whose file is
+missing is passed over.
 
-**Set proxy…** on the same menu attaches a file you already have, to one row at a time.
+**Set proxy…** on the same menu attaches a file you already have, to one row at a time. A
+proxy that is made or set is switched on, and takes the place of the one the item had.
 
 ## Switch between them
 
@@ -41,7 +43,7 @@ stops it and empties the queue.
 | The proxies mark on the Project panel's bottom bar, or **Use proxies** on the panel's right-click menu | Whether the project reads proxies at all. On by default. The mark's tooltip reads *Using proxies* or *Using originals*. |
 | **Proxy ▸ Clear proxy**, on the row's menu | Forgets the proxy. The file on disk is left alone. |
 
-A row wears a **proxy** badge while its own tick is on.
+A row wears a **proxy** badge while its own tick and the project's switch are both on.
 
 **Use proxy** and **Clear proxy** are on the menu only for an item that has a proxy. With
 several footage rows selected, each acts on every selected item that has one.
@@ -56,7 +58,8 @@ whichever one is being read.
 ## When Lumit ignores a proxy
 
 A proxy is ignored, and the original read instead, when it is missing, unreadable, or
-has a different frame count or a different frame rate.
+has a different frame count or a different frame rate, and while the item's fields are
+[separated](/use/importing/#interpretation).
 
 ## Delivery
 

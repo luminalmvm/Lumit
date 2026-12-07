@@ -42,6 +42,10 @@ Timeline.
 | **Previous keyframe**, **Next keyframe** | Moves the playhead to the neighbouring keyframe on that row. |
 | **Add keyframe** | Adds a keyframe at the playhead holding the value read there, or removes the one already there. It is lit while the playhead is on a keyframe. |
 
+Right-click a row's name or stopwatch for **Add keyframe** or **Remove keyframe**, and
+**Stop animating** on an animated row. The whole menu is listed under
+[Timeline](/panels/timeline/#right-click-menus).
+
 A new keyframe takes its interpolation from the keyframes either side of it. The first
 keyframe on a property is linear. With **New keyframes** set to **Linear**, **Bezier** or
 **Hold** in [**Settings ▸ Timeline**](/use/settings/), every new keyframe starts that way,
@@ -86,20 +90,23 @@ first row selected.
 A copy also puts the keyframes on the system clipboard as text: a tab-separated table of
 frames and values under the heading `Lumit … Keyframe Data`, with each side's easing.
 `Ctrl+V` reads that text back when Lumit has nothing else copied. Keyframe text from
-another application pastes as linear keyframes.
+another application pastes as linear keyframes, or as **New keyframes** in
+[**Settings ▸ Timeline**](/use/settings/) starts them.
 
 ## The keyframe menu
 
 Right-click a keyframe in the Timeline's lanes for **Linear**, **Easy ease**, **Easy ease in**,
 **Easy ease out**, **Hold**, **Bounce…**, **Elastic…**, **Back…**, **Tangents**, **Ease…**,
 **Keyframe speed…**, **Join handles**, **Reverse**, **Copy**, **Paste**, **Copy ease**,
-**Paste ease** and **Delete keyframe**. The graph editor, the Audio timeline and Effect
-controls have the same menu. On a selected keyframe the menu acts on the whole selection.
+**Paste ease** and **Delete keyframe**. The graph editor has the same menu. The Audio
+timeline's has no **Ease…**, and the one in Effect controls has no **Ease…**, **Reverse**,
+**Copy** or **Paste**. On a selected keyframe the menu acts on the whole selection, and
+with several selected the last row reads **Delete keyframes**.
 
 <Shot file="keyframes-menu.webp" caption="The menu of one keyframe on a lane." />
 
-**Reverse** needs several keyframes selected. It plays them backwards over the same stretch
-of time. A bounce, elastic or back shape swaps in for out.
+**Reverse**, or `Alt+R`, needs several keyframes selected. It plays them backwards over the
+same stretch of time. A bounce, elastic or back shape swaps in for out.
 
 ## Interpolation
 
@@ -197,7 +204,7 @@ selected row has a keyframe there. A mask's **Path** row is left out.
 
 | Command | Shortcut | Does |
 | --- | --- | --- |
-| **Save animation preset…** | | Saves the selected layer's effect stack as a `.lumfx` preset. See [Effect presets](/use/presets/). |
+| **Save animation preset…** | | Saves the selected layer's effects, transform keys and text animators as a `.lumfx` preset. See [Effect presets](/use/presets/). |
 | **Apply animation preset…** | | Applies a `.lumfx` or an After Effects `.ffx` to the selected layer. |
 | **Set keyframe** | `Alt+K` | Adds a keyframe at the playhead to every selected row, or with none selected to every row with keyframes on the selected layers. It reads **Remove keyframe** when every one of them has a keyframe there, and removes those. |
 | **Toggle hold keyframe** | `Ctrl+Alt+H` | Makes the side going out hold, or puts it back to linear. Ticked while it holds. |
@@ -207,6 +214,7 @@ selected row has a keyframe there. A mask's **Path** row is left out.
 | **Add expression** | `Alt+Shift+=` | Opens the expression editor for the selected rows. See [Expressions](/use/expressions/). |
 | **Separate dimensions ▸** | | Separates or combines the axes of Anchor point, Position or Scale on the selected layers. See [Transforming layers](/use/transform/#separate-axes). |
 | **Track camera** | | Applies [Camera track](/effects/utility/camera-track/) to the selected Footage or Precomp layers and starts its analysis. A layer that already has it is analysed again. |
+| **Stabilise** | | Adds [Stabilise](/effects/distortion/stabilise/) to each selected Footage or Precomp layer that has none. |
 | **Reveal properties with keyframes**, **Reveal properties with animation**, **Reveal all modified properties**, **Reveal selected properties** | `U` for the first, `Shift+U` for the third | See [the Timeline](/panels/timeline/#reveal-keys). |
 
 Set keyframe skips a row driven by an expression and a row on a locked layer. A
@@ -222,9 +230,9 @@ every keyframe under the playhead.
 
 <Shot file="keyframes-interpolation-dialog.webp" caption="Keyframe interpolation, with Bezier on both sides." />
 
-A linear or held side made Bezier or Automatic starts as an easy ease. A side that was
-already a curve keeps its shape. A side given the shape it already has keeps its amplitude
-and period.
+A linear or held side made Bezier or Automatic takes an influence of 33.33%, and a Bezier
+one keeps the speed the side had. A side that was already a curve keeps its shape. A side
+given the shape it already has keeps its amplitude and period.
 
 ### Keyframe speed
 

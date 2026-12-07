@@ -113,7 +113,8 @@ In the Effect Controls panel:
 
 - **View**: **Result** is the picture. **Removed noise** is what was taken away, four times
   over, on mid grey. **Frames blended** is white where every frame either side was averaged
-  in and black where none was.
+  in and black where none was. In a [node graph](/use/node-graphs/) each view is also an
+  output socket on the box.
 - **Learn**: measure the noise at the playhead, on the flattest patch of the frame.
 - **Sample x** and **Sample y**: the centre of the patch the noise is measured on.
 - **Sample size**: the length of the patch's side.
@@ -150,6 +151,7 @@ The **Finish** group:
 Additional properties:
 
 - **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
 - **Matte**, **Invert** and **Channel**: scale the reduction by another layer. The Removed
   noise view shows it.
 

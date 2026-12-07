@@ -36,6 +36,9 @@ A stroke belongs to the frame of the footage it was drawn on, and is stored in t
 footage's own pixels, so the matte stays in place under a transform or a
 [Retime](/use/retime/). Releasing a stroke solves that frame's matte at once.
 
+While either tool is armed, the Viewer draws the strokes and taps of the frame on screen,
+and the matte's edge when the effect's **View** is **Boundary**.
+
 <Shot file="roto-brush-strokes.webp" caption="Strokes through the subject and, either side, through the background, with the frame's matte solved." eager/>
 
 ## The base frame
@@ -72,7 +75,7 @@ The line under the buttons reads:
 | **The whole shot, _n_ frames** | The matte covers every frame. |
 | **No matte yet** | The job ended with no frame solved. |
 
-The bar above it shows how much of the shot the matte covers.
+Once a frame has been solved, the bar above it shows how much of the shot the matte covers.
 
 ## Corrections
 

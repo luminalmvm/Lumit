@@ -23,13 +23,18 @@ and hands them out as points.
 
 [Bake points](/effects/points/bake-points/) writes a points stream to disk for every
 frame of its layer, and counts as the one analysis running. Its status reads *Not baked
-yet*, *Baking frame 12 of 300*, *Bake stopped*, *The bake could not be made*, *Not enough
-video memory* or *Baked 300 frames*.
+yet*, *Waiting to start*, *Baking frame 12 of 300*, *Bake stopped*, *The bake could not be
+made*, *Not enough video memory* or *Baked 300 frames*.
 
 ## Camera track
 
 1. Select the footage layer and apply **Effect ▸ Utility ▸ Camera track**.
 2. Press **Analyse**. The status row counts the frames as they go, and **Cancel** stops it.
+
+**Animation ▸ Track camera** applies the effect to the selected Footage and Precomp layers
+and presses **Analyse**. On a layer that already has a Camera track it presses that one's
+**Analyse**. With several layers selected each gets the effect, and only the topmost starts
+analysing.
 
 With **Frames** on **All frames** the analysis is of the **whole source footage**, not of
 the layer, and every layer using that footage shares the solve. Re-analyse after changing
@@ -45,7 +50,7 @@ who have not got it.
 | --- | --- |
 | **Feature density** | How many points are followed. More is slower but copes better with hard footage. |
 | **Focal length** | The lens in millimetres on 35 mm film. At 0 the track works it out. |
-| **Use masks** | Leaves the layer's masks out of the track. |
+| **Use masks** | Leaves what is inside the layer's masks out of the track. An inverted mask leaves out what is outside it. |
 | **Frames** | Which frames are analysed: **All frames**, **Layer in to out**, or **Work area**. |
 | **Show points** | Draws the solved points over the picture. |
 
@@ -55,8 +60,8 @@ who have not got it.
 
 Where the shot stops being followable, Lumit stops there and solves the part that worked.
 
-A thin bar above the status line shows the analysed span against the length of the
-footage, and the line says how far it got.
+A thin bar above the status line shows the analysed span against the frames asked for, and
+the line says how far it got.
 
 A camera following a partial track moves inside the span and holds its last position past
 the end.
@@ -85,8 +90,8 @@ An analysis that cannot be done is **refused**, with one of these lines:
 ### The camera
 
 **Create camera** beside the status makes a [Camera layer](/use/camera/) that follows the
-solve. Its Transform heading wears a *Following the solve* badge, and its position and
-zoom are derived from the shot on every frame.
+solve. Its Transform heading wears a *Following the solve* badge, and its position,
+rotation and zoom are derived from the shot on every frame.
 
 Past the end of what was solved the badge reads *Holding the last solved frame*. If the
 tracked layer is deleted or its media goes offline it reads *The solve could not be found*
@@ -117,10 +122,10 @@ making the camera if the comp has none. See [3D models](/use/importing/#3d-model
 The points take clicks while the tracked layer is selected.
 
 - **Click** a point to select it.
-- **Shift-click** adds a point.
+- **Shift-click** adds a point, or takes a selected one out.
 - **Drag a box** round several.
-- **Right-click** a point for the three buttons' rows, **Select all** and **Clear
-  selection**.
+- **Right-click** a point, or anywhere with points selected, for the three buttons' rows,
+  **Select all** and **Clear selection**.
 - `Esc` clears the selection.
 
 ## Planar track
@@ -157,6 +162,8 @@ The keys are added to what the layer already had.
 
 One point carries a position and nothing else, so it writes Position alone. Surface and
 two points write all three.
+
+Both buttons need a track and a layer in **Pin layer**.
 
 ### Reading the status
 

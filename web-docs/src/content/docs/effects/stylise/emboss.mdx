@@ -16,7 +16,8 @@ Emboss is a **Stylise** effect.
 ## What it does
 
 The picture is treated as a surface with height and lit from one direction,
-resulting in a stamped-metal look.
+resulting in a stamped-metal look. The result is grey, and the layer keeps its own
+transparency. A **Relief** of 0 gives a flat mid grey.
 
 ## Parameters
 
@@ -41,12 +42,14 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Direction**: the direction light is applied from.
+- **Direction**: the direction light is applied from. 0° is straight up, and the angle
+  turns clockwise.
 - **Relief**: the distance between the neighbours a pixel compares against.
 - **Contrast**: the gain on the relief.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
-- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Matte** scales **Relief** for each pixel: white gives the full relief, black a flat
+  mid grey. **Invert** reads it the other way round; see [Effects](/use/effects/#matte).
 - **Channel**: the channel of the Matte layer that is read.
 
 ## Related

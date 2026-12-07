@@ -7,7 +7,7 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-**File ▸ Export as ▸ Lottie or SVG** (`Ctrl+Shift+M`) writes a composition as shapes and
+**File ▸ Export as ▸ Lottie or SVG…** (`Ctrl+Shift+M`) writes a composition as shapes and
 keys that a player draws in an app or on a page, rather than as pixels.
 
 <Shot file="lottie-and-svg.png" caption="The Lottie and SVG window." eager/>
@@ -25,14 +25,16 @@ check follow every change to the composition.
 
 ## Settings
 
-- **Write to**: the file. **Browse** picks another.
+- **Format**: Lottie, dotLottie or SVG.
+- **Write to**: the file. **Browse…** picks another.
 - **Text**: **As shapes** writes each letter's outline. **As text** names the font, which a
   player draws only with that font installed. An SVG always writes shapes.
 - **Images**: **Embed** puts the pictures in the file, **Beside the file** writes them next
   to it. A dotLottie always carries its pictures. **Lossless** keeps each picture as it is,
-  and a **JPEG** quality writes the pictures that have no see-through pixels as JPEG.
-- **Frame rate**: the composition's own, or another.
-- **Span**: the work area, or the whole composition.
+  and **JPEG 90**, **75** or **50** writes the pictures that have no see-through pixels as
+  JPEG.
+- **Frame rate**: the composition's own, or 24, 25, 30, 50 or 60.
+- **Span**: the work area, when the composition has one, or the whole composition.
 - **Minify**: no names, and every number rounded to what can be seen.
 - **Players**: the players the check judges against: **Web**, **Web (canvas)**,
   **dotLottie**, **iOS**, **Android** and **Flutter**. An SVG is judged against Chrome,
@@ -42,9 +44,10 @@ Each composition remembers its file and its settings.
 
 ## Several compositions
 
-Tick other compositions in the list under the window's title to export them with the same
-settings. Each goes to its own file, named after it, beside the first. The check covers
-them all.
+The list beside the window's title names the composition. Tick other compositions in it to
+export them with the same settings. Each goes to its own file, named after it, beside the
+first. The check covers them all. Click a name to turn the window to that composition. A node
+graph composition is greyed.
 
 ## The check
 
@@ -58,7 +61,7 @@ The check lists, layer by layer, what won't come across.
 
 Lines that say the same thing show once with a count, and open to the layers they are about.
 Click a layer to select it in the Timeline. Right-click a line to copy it, its layers or the
-whole check.
+whole check. With nothing to list, the check says **Everything comes across**.
 
 <Shot file="lottie-check.webp" caption="The check on a composition named Shapes, with three lines under Left out."/>
 
@@ -68,14 +71,15 @@ whole check.
 in the system's web view, as a page shows it. An SVG plays in the browser only, and a
 dotLottie in the Lottie player only.
 
-- Play, loop, the scrubber and the frame, which can be typed or dragged.
+- Play, loop, the scrubber and the frame, which can be typed or dragged. Loop is written
+  into an SVG and a dotLottie too.
 - **Follow the Timeline**: the player shows the frame at the playhead, and moving the
   player moves the playhead, so the file plays beside the Viewer.
 - **Background**: a checkerboard, the composition's own, white or black.
 - **Zoom**: fit, 100% or 200%.
 
-Right-click the player for **Save frame as**, which saves the frame as the Lottie player
-draws it.
+Right-click the player for **Save frame as…**, which saves the frame as the Lottie player
+draws it. It is greyed for an SVG.
 
 Space plays and pauses, the arrow keys step a frame, Home and End go to the first and last
 frame, and Enter exports.
@@ -87,20 +91,22 @@ frame, and Enter exports.
 | Shapes | Paths, rectangles, ellipses, stars and polygons, fills, strokes, dashes, gradients, trim paths, repeaters, offset paths, Morph |
 | Text | Outlines, or text naming its font |
 | Layers | Shape, text, solid, null, picture and precomp layers, parenting and Retime |
-| Masks and mattes | Every mask mode, and alpha and luma mattes, inverted or not |
+| Masks and mattes | Every mask mode, and alpha and luma mattes, inverted or not. In an SVG, Lighten, Darken and Difference masks draw as Add |
 | Keys | Every key with its easing, exactly. Expressions are baked into keys. Bounce, elastic and back stretches are written as bezier keys |
 | Effects | Drop shadow, Gaussian blur, Levels, Transform and Set matte, and Fill, Tint, Tritone and Stroke in a Lottie |
-| Other | Blend modes, and markers as named segments |
+| Other | Blend modes, and markers as named segments. A blend mode the file has no equal for draws as Normal |
 
 Twist, Deform, Smooth and shapes combined by subtract or intersect are baked into the path
 while nothing in them moves.
 
 :::note[Left out]
-Cameras, lights, 3D models and 3D shapes, adjustment layers, Sequence layers, the words of a caption layer, video, motion
-blur, layer styles, paint, puppet pins, stroke taper and every other effect. Gradients,
-dashes and intersect on the shapes of a Morph. Twist, Deform and Smooth below a Morph in a
-Lottie. A second Morph in a group, its shapes drawn as they are. Mask feather in a Lottie.
-A 3D layer is drawn flat.
+Cameras, lights, 3D models and 3D shapes, adjustment layers, Sequence layers, node graph
+compositions, the words of a caption layer, video, motion blur, layer styles, paint, puppet
+pins, stroke taper and every other effect. A matte's own matte. Twist, Deform and Smooth that
+move, and a subtract or intersect that moves. Gradients, dashes and intersect on the shapes of
+a Morph. Twist, Deform and Smooth below a Morph in a Lottie. A second Morph in a group, its
+shapes drawn as they are. Text animators on text that follows a path. Mask feather in a
+Lottie. A 3D layer is drawn flat.
 :::
 
 Players blend colours as browsers do, not in linear light as Lumit does, which changes soft
@@ -111,7 +117,8 @@ edges and see-through layers a little. The player shows the file as it is.
 A Lottie or a dotLottie picked in **File ▸ Import footage** (`Ctrl+I`), or dropped on the
 window, becomes a composition in one undo step. Its precomps arrive as compositions in a
 folder named after the file, and its pictures are written beside the file in a folder named
-after it. The **Import report** lists what didn't come across.
+after it with `images` on the end. The **Import report** lists what didn't come across. A
+file over 256 MB is refused.
 
 ## From the command line
 

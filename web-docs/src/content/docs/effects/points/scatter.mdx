@@ -15,12 +15,16 @@ Scatter is a **Points** effect.
 
 ## What it does
 
-Throws points at random and keeps the ones that land inside the layer.
+Throws points at random and keeps the ones that land inside the layer. Where the layer is
+partly transparent it keeps that share of them.
 
 The points effects below it on the same layer can read its points.
 [Points sample](/effects/drivers/points-sample/) cannot, and neither can
 [Layer points](/effects/drivers/layer-points/) from another layer. A
 [Bake points](/effects/points/bake-points/) below it makes its points readable by both.
+
+On a Shape or Text layer its points are always cut at the art's box, and so are those of
+the points effects above it. See [Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 
@@ -54,8 +58,9 @@ In the Effect Controls panel:
 - **Size**: the diameter of the disc a point is drawn as.
 - **Feather**: how soft that disc's edge is.
 - **Colour**: what the points are drawn in.
-- **Max points**: the most points.
-- **Mix**: how much of the drawing lands on the picture.
+- **Max points**: the most points thrown.
+- **Mix**: how much of the drawing lands on the picture. At nought the points are still
+  emitted on the socket.
 - **Blend**: the blend mode the drawing is laid over the picture with.
 - **Matte**: this is not a strength. It chooses the alpha the points land
   inside. Points take that layer's shape instead of this one's. **Invert**

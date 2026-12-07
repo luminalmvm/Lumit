@@ -13,7 +13,10 @@ Point control is a **Controls** effect.
 
 ## What it does
 
-A single point that can be used to drive expressions.
+A single point that can be used to drive expressions. A new one sits in the middle of the
+picture it is added to: the layer's, the clip's, or the composition's for a layer with no
+size of its own. With the effect selected, the point is marked in the
+[Viewer](/panels/viewer/#effect-points) and drags there.
 
 ## Parameters
 
@@ -28,7 +31,8 @@ A single point that can be used to drive expressions.
 
 ## What each control does
 
-- **Point x** and **Point y**: the position in pixels.
+- **Point x** and **Point y**: the position in pixels, shown as one **Point** row. An
+  expression reads both as **Point**: `effect("Point control")("Point")`.
 
 ## Related
 

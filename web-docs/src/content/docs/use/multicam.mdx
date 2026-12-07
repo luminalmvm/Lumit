@@ -24,7 +24,7 @@ multicam comp…**. It is also on the **Composition** menu.
 | --- | --- |
 | **Name** | The comp's name. |
 | **Sync by** | What lines the files up. |
-| **Angles** | **Each file** gives every file an angle. **Each folder** makes the files in one folder on disk one camera, one after another on one angle. |
+| **Angles** | **Each file** gives every file an angle. **Each folder** makes the files in one folder on disk one camera, one after another on one angle. Two that overlap take a second angle. |
 | **Correct drift** | A sound file whose clock runs fast or slow against the cameras plays at the speed that keeps it in step. With **Sound** only. |
 
 | Sync by | What lines up |
@@ -35,6 +35,10 @@ multicam comp…**. It is also on the **Composition** menu.
 | **Out marks** | Each file's Out mark, set in the source view. |
 | **Markers** | Each file's first marker, set in the source view. |
 | **Starts** | Each angle's first file starts with the comp, and its other files follow on. |
+
+**Make** starts the sync. The window shows how far it has got, and **Cancel** stops it with
+nothing made. The new comp is selected in the Project panel, and in the Cut workspace its
+angles show in the source view.
 
 The comp takes the frame size and rate most of the picture files have. An angle of another
 size is fitted to the frame. Picture angles stand above sound angles, and each angle wears a
@@ -56,12 +60,14 @@ wearing its colour.
 ## The angle viewer
 
 Double-click a multicam clip, or in the Cut workspace a multicam comp in the Project panel,
-to show its angles in the [source view](/use/cutting/#the-source-view). While the playhead is over a multicam
-clip, the angle viewer shows the moment under it and plays with it.
+to show its angles in the [source view](/use/cutting/#the-source-view). **Show angles** on
+the clip's menu does the same. While the playhead is over a multicam clip, the angle viewer
+shows the moment under it and plays with it.
 
 The angle the picture shows is outlined. Each angle heard carries a speaker. An angle whose
 track is switched off in the multicam comp is left out. **Timecode** on the angle viewer's
-menu shows each angle's own timecode.
+menu shows each angle's own timecode while the angle viewer follows a clip under the
+playhead, and **Open multicam comp** opens the comp.
 
 | Control | What it does |
 | --- | --- |
@@ -118,11 +124,13 @@ With no multicam clip under the playhead, the digits go to their [markers](/use/
 - **Flatten** puts the footage the angle plays in the clip's place. Each piece keeps its
   file's own effects and fades, then the angle track's effects, then the clip's effects,
   fades and speed. The angle track's own placement in the multicam comp is not carried.
+- **Show angles** shows the clip's angles in the angle viewer.
 - **Open multicam comp** opens the comp with its angles as tracks. Moving an angle's clips
   there moves every cut that shows it. Effects on an angle's track show in every cut of it.
 - Right-click an angle's track for **Sync to angle ▸**, which lines its files up again by
-  their sound against another angle. A file that would land on another stays where it was,
-  and a notice names it.
+  their sound against another angle. **Syncing** stands in the top line's
+  [list](/use/workspaces/#activity) while it runs, with **Cancel**. A file that would land on
+  another stays where it was, and a notice names it.
 - [Captions](/use/captions/) made from a track of multicam clips follow the angle each clip
   plays.
 
@@ -132,9 +140,10 @@ With no multicam clip under the playhead, the digits go to their [markers](/use/
 
 ## Markers on footage
 
-With footage in the source view, `M` puts a marker on it at the frame shown. Its strip shows
-them. **Add marker** and **Clear markers** are on the source view's menu, and right-clicking
-a marker offers **Delete marker**.
+With footage in the source view, and the Viewer active with that view in front, `Shift`+`M`
+or `*` puts a marker on it at the frame shown. Its strip shows them. **Add marker** and
+**Clear markers** are on the source view's menu, and right-clicking a marker offers **Delete
+marker**. With the [Vegas preset](/use/cutting/#the-vegas-shortcuts) the key is `M`.
 
 ## Related
 

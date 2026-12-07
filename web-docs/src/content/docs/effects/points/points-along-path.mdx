@@ -24,9 +24,16 @@ On a Shape layer, **Follow** can take the outline the layer draws in place of a 
 Each point's number is how far along the path it sits, from 0 to 1. It carries the same
 under the name `progress`. See [Names](/effects/points/vary-points/#names).
 
-On a Shape or Text layer, a points effect that is last in the stack draws past the art's
-edges into the whole frame. With another effect or a layer style after it, the points are
-cut at the art's box.
+On a Shape or Text layer, a points effect with nothing but points effects below it draws
+past the art's edges into the whole frame. With any other effect that changes the picture
+below it, or a layer style on the layer, its points are cut at the art's box.
+[Audio spectrum](/effects/generate/audio-spectrum/),
+[Particulate](/effects/generate/particulate/),
+[Sprite flare](/effects/stylise/sprite-flare/) and
+[Type fill](/effects/generate/type-fill/) count as points effects here.
+[Scatter](/effects/points/scatter/) and
+[Emit from image](/effects/points/emit-from-image/) do not, and their own points are
+always cut at the art's box.
 
 ## Parameters
 

@@ -18,6 +18,7 @@ outside a timeline.
 | **Audio item** | A reference to a sound file on disk. |
 | **Composition** | A timeline. It can be used as footage inside another composition. |
 | **[Node graph](/use/node-graphs/)** | A composition made of boxes and wires. Its row wears the nodes glyph and the type word *Node graph*. |
+| **[Multicam comp](/use/multicam/)** | A composition holding the cameras and recorders of one shoot. Its row wears four squares. |
 | **Folder** | A grouping inside the panel. It creates no folder on your computer. |
 | **Solid** | A solid colour. |
 | **3D model** | A footage item pointing at a model file. Its row wears the cube. See [Importing media](/use/importing/#3d-models). |
@@ -38,14 +39,16 @@ A file or solid no composition uses has a muted name.
 | --- | --- |
 | **Items** | How many things a folder holds. |
 | **Size** | Pixel dimensions, or a sound file's sample rate. |
-| **FPS** | Frame rate. Blank for sound. |
+| **fps** | Frame rate. Blank for sound and stills. |
 | **Duration** | Length as `HH:MM:SS:FF` at the item's own rate; `HH:MM:SS:mmm` for sound. Blank for folders and stills. |
 | **Date** | When a footage item's file was last changed. |
 | **Path** | The folder a footage item's file is in. |
 
+A missing file reads a dash in Size, fps, Duration and Date.
+
 <Shot file="project-columns.webp" caption="The panel widened to show Items, Size, fps, Duration and Path, with one footage item selected."/>
 
-Columns leave as the panel narrows: Date first, then Path, Duration, Items, FPS and Size.
+Columns leave as the panel narrows: Date first, then Path, Duration, Items, fps and Size.
 Below 180 pixels wide the tree scrolls sideways. Dragging the seam after **Name** or
 **Size** widens that column. Right-click a heading to hide a column, to **Sort by** a
 column or by **Project order**, or to **Reset columns**. Column widths and hidden columns
@@ -84,6 +87,9 @@ selecting something else or playing a composition.
   filed in project folders of the same names.
 - **Paste** with `Ctrl+V` imports a picture, or picture files, from the system clipboard.
   See [Paste a picture](/use/importing/#paste-a-picture).
+- **Drag a graphics template's tile** from [Effects & presets](/panels/effects-presets/) onto
+  the panel and the template comes into the project's **Graphics templates** folder, placed
+  in no composition.
 - **Double-click empty space** in the tree to open the import dialogue.
 - **Import footage** on the bottom bar opens the same dialogue.
 - An empty project shows **Import…** and **New composition** in place of the tree.
@@ -93,8 +99,8 @@ selecting something else or playing a composition.
 Files dropped anywhere else on the Lumit window are imported the same way, and the
 Project panel comes to the front.
 
-A `.lum` project, or an After Effects `.aep` or `.zip`, is *not* opened by dropping it —
-import those from the menu.
+A `.lum` project, or an After Effects `.aep` or `.zip`, is *not* opened by dropping it.
+Import those from the menu.
 
 ## Selecting
 
@@ -156,8 +162,8 @@ and an empty name is refused.
 ## Search
 
 Typing in **Search project** narrows the tree to the rows whose names match. A folder whose
-name matches shows everything in it. Every folder is open while the tree is narrowed.
-`Ctrl+F` puts the cursor in the well.
+name matches shows everything in it. Every folder is open while the tree is narrowed. A
+tree narrowed to nothing reads **No matches**. `Ctrl+F` puts the cursor in the well.
 
 <Shot file="project-search.webp" caption="The tree narrowed to the rows that match mp4."/>
 
@@ -192,9 +198,9 @@ in that folder.
 
 ## Deleting
 
-`Delete`, or **Delete** on the row menu, removes the selected items as one undo step. A
-folder takes everything inside it. The layers, effects and node graph boxes that use the
-items go too, and Lumit asks first when there are any, with how many.
+`Delete` or `Backspace`, or **Delete** on the row menu, removes the selected items as one
+undo step. A folder takes everything inside it. The layers, effects and node graph boxes
+that use the items go too, and Lumit asks first when there are any, with how many.
 
 ## Colour labels
 
@@ -239,7 +245,7 @@ table says one row.
 | --- | --- | --- |
 | **Expand**, **Collapse** | Folders | Shows or hides what the folder holds. |
 | **New folder** | Folders | Makes a folder inside this one. |
-| **Make proxies** | Folders | Queues a proxy for every footage item in the folder. |
+| **Make proxies** | Folders | Queues a proxy for every footage item in the folder and in the folders inside it. |
 | **Update all** | The **Graphics templates** folder, while the library has a newer version of one in it | Updates each of them. |
 | **Open** | One composition | Fronts it. |
 | **Composition settings…** | One composition | Opens the composition's [settings](/use/compositions/#the-settings). |
@@ -259,7 +265,7 @@ table says one row.
 | **Show in folder** | One footage item that is found | Opens the folder the file is in. |
 | **Edit in 3D app** | A `.blend` file | Opens the file in the 3D app. |
 | **Interpret** | Footage that is found | **Interpret footage…**, **Remember interpretation** and **Apply interpretation**, see [Importing](/use/importing/#interpretation). **Apply interpretation** is disabled until one is remembered. |
-| **Proxy** | Footage | **Set proxy…**, **Make proxy**, **Use proxy** and **Clear proxy**, see [Proxies](/use/proxies/). |
+| **Proxy** | Footage | **Set proxy…**, **Make proxy**, **Use proxy** and **Clear proxy**, see [Proxies](/use/proxies/). The last two are listed once the item has a proxy. |
 | **Frame rate** | Image sequences | The rate the stills play at. `Enter` sets it. |
 | **Get a stand-in**, **Fetch the original** | Footage in a shared project | See [Projects](/use/projects/#footage-someone-has-not-got). |
 | **Rename** | One row | Edits the name in place. |

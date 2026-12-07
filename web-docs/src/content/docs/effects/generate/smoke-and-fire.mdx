@@ -13,8 +13,8 @@ Smoke and fire is a **Generate** effect.
 
 ## What it does
 
-Turns a 3D layer into a box of gas. The layer's transform is the box, as wide and tall as its
-picture and as deep as the shorter of the two, or the comp's size for a layer with no picture.
+Turns a 3D layer into a box of gas. The layer's transform is the box, as wide and tall as a
+Solid layer's picture or the comp for any other layer, and as deep as the shorter of the two.
 The layer's own picture does not show.
 
 Adding it turns the layer's 3D switch on. The gas is drawn with the comp's volumetric light, in
@@ -137,8 +137,11 @@ In the Effect Controls panel:
 - **Wind x**, **Wind y** and **Wind z**: the speed the air moves at along the box's sides, in
   comp pixels a second.
 - **Trail**: moving the box leaves the gas behind in the comp.
-- **Collide with**: a layer the gas goes round.
-- **All 3D layers**: the gas goes round every 3D layer and Model layer in the comp too.
+- **Collide with**: a 3D layer or Model layer the gas goes round. A Model layer is gone round
+  at its surface. Any other layer is a thin flat slab, the rectangle round its shapes and
+  masks, or the layer's own rectangle with neither.
+- **All 3D layers**: the gas goes round every 3D layer and Model layer showing in the comp
+  too, up to 32.
 - **Smoke colour**: the smoke's colour, as light falling on it shows it.
 - **Fire brightness**: how much light hot gas gives.
 - **Fire colour**: the fire at its coolest.

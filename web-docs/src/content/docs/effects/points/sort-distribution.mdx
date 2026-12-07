@@ -24,6 +24,12 @@ it. Points that tie keep the order they came in.
 The sorted points go out on its own Points socket and are drawn as discs. With nothing
 wired in it draws nothing.
 
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -54,9 +60,11 @@ In the Effect Controls panel:
 - **Sort by**: what decides the order. **Shuffle** mixes the points at random, the same on
   every frame. **Position x** runs left to right and **Position y** top to bottom.
   **Distance** runs from the centre outwards. **Angle** runs clockwise round the centre,
-  from the right. **Index** and **Size** run from the smallest.
+  from the right. **Index** goes by the number each point carries and **Size** by its size,
+  both from the smallest.
 - **Reverse**: the last point first.
-- **Centre X** and **Centre Y**: where Distance and Angle are measured from.
+- **Centre X** and **Centre Y**: where Distance and Angle are measured from. They are
+  editable for those two.
 - **Seed**: which order Shuffle makes.
 - **Feather**: how soft the edge of a drawn disc is.
 - **Mix**: how much of the drawing lands on the picture. At nought the points are still

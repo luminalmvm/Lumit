@@ -17,7 +17,8 @@ Sprite flare is a [Stylise](/effects/#stylise) effect.
 
 Draws a flare from a design: a list of elements such as glows, rays, rings and ghosts, kept
 in the effect and made in the **Flare** window. The rows below animate the whole flare. The
-design itself does not animate.
+design itself does not animate. The flare is added to the layer's colour, and the layer's
+alpha is left alone.
 
 Ghosts and other elements on the axis line up on the line from the light through the
 **Centre**, so they swing across the frame as the light moves.
@@ -91,7 +92,7 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Edit flare…** opens the Flare window. See [The Flare window](#the-flare-window).
-- **Light**: where the light is.
+- **Light**: where the light is. Only **Point** and **3D point** read it.
 - **Light from**: **Point** is the Light row. **3D point** places the light at **Light x**,
   **Light y** and **Light z** in the composition's 3D space, seen through its camera. A
   light behind the camera draws nothing. **Lights** draws a flare for each Light layer in
@@ -101,6 +102,8 @@ In the Effect Controls panel:
   The mask also cuts the layer unless its mode is **None**.
   **Points** draws a flare on each point of a points stream wired into the effect, up to
   16, in the point's colour and at its opacity.
+- **Light z**: the light's depth, in **3D point**. Above 0 is further from a camera that has
+  not moved.
 - **Threshold**: how bright a spot must be to flare, in **Bright spots**.
 - **Softness**: how far above **Threshold** a spot flares fully.
 - **Mask**: the mask whose vertices flare, in **Mask points**. Unset is the layer's first
@@ -121,6 +124,10 @@ In the Effect Controls panel:
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness;
   see [Effects](/use/effects/).
 - **Channel**, beside Matte: the channel of the Matte layer that is read.
+
+**Light z** shows only in **3D point**, **Mask** only in **Mask points**, and **Threshold**
+and **Softness** only in **Bright spots**. **Light** is greyed out unless **Light from** is
+**Point** or **3D point**.
 
 The **Centre** group:
 
@@ -146,7 +153,7 @@ The **Hiding** group:
 - **Light size**: the size of the light, in pixels. A light half covered flares at about
   half.
 - **Depth**: a layer read as distance. The light hides where it is nearer than **Light
-  distance (m)**.
+  distance (m)**. It does not hide **Bright spots**.
 - **Light distance (m)**: how far the light is from the camera, in metres.
 - **Edge fade**: how far past the frame's edge the light fades out. 0 never fades.
 
@@ -155,7 +162,11 @@ The **Textures** group:
 - **Texture layer**: a layer whose picture elements can use as their texture.
 
 When the layer and the composition have motion blur on, the flare blurs along the light's
-path. **Bright spots** does not.
+path. **Bright spots** and **Points** do not.
+
+A Sprite flare from before the Flare window keeps its nine old rows, **Glow size** to
+**Streak angle**, when any of them is keyframed, driven by an expression or wired. They go on
+drawing its glow, ghosts and streak.
 
 ## The Flare window
 
@@ -164,16 +175,20 @@ from the top of the list down. In the middle is a preview with the light, which 
 dragged, and a mark at the centre. Under it are the flares to start from, **Built in** and,
 once any are saved, **Yours**. On the right are the controls of the selected element.
 
-- **Add** adds an element.
-- Drag an element to move it in the list. The eye shows or hides it. Alt-click the eye to
-  show only that element in the preview.
+- **Add** adds an element, from a menu grouped by where it sits: **On the light**, **Along
+  the axis**, **Across the frame** and **Anywhere**.
+- Drag the dots at an element's left to move it in the list. The eye shows or hides it.
+  Alt-click the eye to show only that element in the preview.
 - Double-click an element's name to rename it. Right-click for **Duplicate** and **Delete**.
+  **Delete** or **Backspace** removes the selected element.
 - **Black** shows the flare on black. **Frame** shows it over the composition at the
   playhead.
 - **Moving light** moves the light round the preview. **Still** stops it.
 - **Fit** shows the flare at the preview's size. **100%** shows it at composition size.
-- Click a flare under the preview to replace the elements with it.
-- **Ctrl+Z** and **Ctrl+Shift+Z** undo and redo inside the window.
+- Click a flare under the preview to replace the elements with it. **All**, **Natural**,
+  **Cinema**, **Sci-fi**, **Stage**, **Sun** and **Subtle** filter the built-in flares.
+  Right-click one of yours for **Rename…** and **Delete**.
+- **Ctrl+Z** undoes and **Ctrl+Shift+Z** or **Ctrl+Y** redoes inside the window.
 
 While the window is open the Viewer shows the flare as it is being edited.
 
@@ -191,27 +206,79 @@ While the window is open the Viewer shows the flare as it is being edited.
 | **Dirt** | A texture across the frame, lit near the light. |
 | **Picture** | One texture at a place on the axis. |
 
+An element's controls are grouped as **Look**, **Shape**, **Response** and **Ignore**.
+Response and Ignore start closed.
+
 Every element has:
 
-- **Size**, **Brightness** and **Rotation**.
+- **Size**, **Brightness** and **Rotation**. A value in px is in pixels at composition
+  size.
 - **Colour**: **Light** takes the light's colour. **Solid** is one colour. **Mixed** picks
   one of several for each copy. **Gradient** runs from the first colour in the middle to the
-  second at the edge. **Rainbow** is a spectrum across the element.
-- **Place**, on axis elements: 0 is the light, 1 is the centre, 2 is the light mirrored
+  second at the edge. **Rainbow** is a spectrum across the element. The other modes are
+  multiplied by the light's colour too. In Mixed the plus adds a colour, and a right-click
+  on one offers **Delete** while there are two or more.
+- **Place**, on Ghost and Picture: 0 is the light, 1 is the centre, 2 is the light mirrored
   through the centre.
 - **Response**: **Brighter near** makes the element brighter as the light nears **The
   centre** or **The edges**. **Amount** is how much, **Range** how far the change spans.
 - **Ignore**: the element keeps its own size, brightness or rotation when the effect's
   rows change them, or doesn't fade at the frame's edge.
 
+Each kind adds its own:
+
+| Control | On | What it does |
+| --- | --- | --- |
+| **Falloff** | Glow | How the glow fades: a long tail at 0, close to a hard disc at 1. |
+| **Core** | Glow | The brightness of a small bright middle. |
+| **Core size** | Glow | The size of that middle, as a share of Size. |
+| **Stretch** | Glow, Ghost, Ghosts, Picture | How wide the element is for its height. |
+| **Fringe** | All but Orbs, Dirt and Picture | Splits the light into a spectrum: round a glow's edge, along a ray or line, across a ring's band. On a ghost it pulls red and blue apart. |
+| **Count** | Rays, Ghosts, Orbs | How many are drawn. |
+| **Length variation** | Rays | How much shorter than Size some rays are. |
+| **Thickness** | Rays, Star, Streak, Ring, Halo | How thick each ray, line or band is. |
+| **Softness** | Rays, Ring, Halo, Ghost, Ghosts, Orbs | How soft the edges are. On a ring or halo it also widens the band. |
+| **Taper** | Rays, Star, Streak | How far a ray or point narrows towards its tip. On a streak, how the line fades along its length: a flat bar at 0, a sharp point at 1. |
+| **Spread** | Rays | The angle the rays fan across. 360° is all the way round. |
+| **Shimmer** | Rays | How much each ray's length changes as **Evolution** turns. |
+| **Spin** | Rays | How fast the rays turn, in degrees a second. |
+| **Seed** | Rays, Ghosts, Orbs, Dirt | Picks a different arrangement. |
+| **Points** | Star | How many points the star has. |
+| **Second set** | Star | The brightness of a second set of points between the first. |
+| **Second set length** | Star | How long the second set is, as a multiple of Size. |
+| **Lines** | Streak | How many lines are drawn. Each line further from the middle is dimmer. |
+| **Spacing** | Streak | The gap between the lines. |
+| **Offset** | Streak | How far the lines sit across from the light. |
+| **End width** | Streak | How wide the lines are at their ends, as a share of Thickness. |
+| **Points to the centre** | Streak | The lines turn to lie along the axis. |
+| **Arc** | Ring, Halo | How much of the circle is drawn. |
+| **Arc feather** | Ring | How softly the ends of the arc fade. |
+| **Grows away from the centre** | Halo | How much bigger the halo gets as the light moves away from the centre. |
+| **From**, **To** | Ghosts | The two ends of the stretch of axis the ghosts are strung along, each as a Place. |
+| **Scatter** | Ghosts | How far each ghost is moved off the axis at random. |
+| **Size variation** | Ghosts, Orbs | How much smaller than Size some are. |
+| **Brightness variation** | Ghosts | How much dimmer some ghosts are. |
+| **Sides** | Ghost, Ghosts | How many sides the iris has. Under 3 is a circle. |
+| **Roundness** | Ghost, Ghosts | Rounds the sides towards a circle. |
+| **Notches** | Ghost, Ghosts | Cuts a dent at each corner. |
+| **Fill** | Ghost, Ghosts, Orbs | How bright the inside is. |
+| **Edge** | Ghost, Ghosts, Orbs | How bright the rim is. |
+| **Edge width** | Ghost, Ghosts | How wide the rim is. |
+| **Faces the light** | Ghost, Ghosts, Picture | The shape turns as the light moves round the centre. Off, it keeps its own rotation. |
+| **Texture** | Ghost, Ghosts, Dirt, Picture | The texture drawn. On a ghost it marks the shape and leaves some of its light. |
+| **Reach** | Orbs, Dirt | How near the light must be for an orb or the dirt to be lit. |
+| **Drift** | Orbs | How far each orb wanders as **Evolution** turns. |
+
 **Textures** are **Dust**, **Smudge**, **Caustic**, **Rings**, **Specks**, **Hex bokeh**,
 **Scratches**, **Rainbow**, **Water drops**, **Grain** and **Layer**, the picture of the
-**Texture layer**. The preview draws nothing for **Layer**.
+**Texture layer**. In the preview, Dirt and Picture draw nothing for **Layer** and a ghost
+is dimmed.
 
 - **Import…** opens a `.flare` file. A file that is not one is refused: "Not a flare file".
 - **Share…** offers **Export to a file…**, which writes a `.flare` file, and **Copy as text**.
 - **Cancel** closes the window and changes nothing.
-- **Save to your flares** saves it to your own flares, offered in every project.
+- **Save to your flares** asks for a **Flare name** and saves it to your own flares, offered
+  in every project. A name already taken gets a number.
 - **Use flare** puts the flare on the effect. It is kept in the effect and saved with the
   project.
 
