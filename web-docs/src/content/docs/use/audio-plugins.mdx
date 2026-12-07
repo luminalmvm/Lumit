@@ -56,6 +56,13 @@ A plugin's parameters are rows in Effect controls and take keyframes. A layer's 
 
 A plugin that delays its output is lined up with the unprocessed sound.
 
+## Tempo
+
+A plugin that follows tempo reads the tempo the composition's
+[beat detection](/use/audio/#beat-markers) found, the **Beats per bar** set in the
+[Beats](/panels/audio/#beats) section, and its position in the composition. A composition
+with no tempo found plays to plugins at 120 BPM in 4/4.
+
 ## Switch one off
 
 **Switch this plugin off**, on the plugin's right-click menu in Effects & presets. It stops

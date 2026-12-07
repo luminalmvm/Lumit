@@ -139,10 +139,21 @@ pub(super) fn open_links(
             rows.at(chain, instance.id, start_frame, rate)
         });
         if let Some(processor) = crate::voice::open_audio(instance, def, &first, rate, offline) {
+            place(chain, processor.as_ref(), start_frame, rate);
             opened.push((instance, def, processor));
         }
     }
     opened
+}
+
+pub(super) fn place(
+    chain: &AudioChain,
+    processor: &dyn lumit_core::fx::audio_chain::AudioProcessor,
+    origin: i64,
+    rate: u32,
+) {
+    let base = (chain.base_s * f64::from(rate)).round() as i64;
+    processor.place(origin.saturating_sub(base), chain.beat_grid());
 }
 
 pub(super) fn file_badge(

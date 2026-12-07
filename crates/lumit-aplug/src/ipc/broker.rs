@@ -58,6 +58,7 @@ use crate::ipc::proto::{Bring, BrokerMessage, HostMessage, InstanceId, Slot, PRO
 use crate::ipc::ring::{Ring, RingError};
 use crate::process::ParamEvent;
 use crate::quirks::Quirks;
+use crate::transport::Transport;
 
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 
@@ -534,7 +535,7 @@ impl Broker {
         input: &[f32],
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
         margin: Duration,
     ) -> Result<(), String> {
         if self.disabled {
@@ -555,7 +556,7 @@ impl Broker {
             input: in_slot,
             output: out_slot,
             events: events.to_vec(),
-            steady,
+            at,
         };
         let deadline = self.config.quirks.block_deadline(margin);
         match self.action(&message, deadline) {

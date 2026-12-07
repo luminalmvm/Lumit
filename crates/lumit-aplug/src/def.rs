@@ -41,6 +41,7 @@ use std::time::Duration;
 use lumit_core::fx::{
     audio_chain::AudioProcessor, params::ParamId, registry::EffectDef, schema::EffectSchema,
 };
+use lumit_core::markers::BeatGrid;
 use serde::{Deserialize, Serialize};
 
 use crate::abi::{AnyInstance, AnyModule};
@@ -50,6 +51,7 @@ use crate::ipc::broker::{Broker, BrokerError};
 use crate::ipc::proto::{Bring, InstanceId};
 use crate::process::{Block, ParamEvent, INTERLEAVED_LEN};
 use crate::schema::{value_routes, ValueRoute};
+use crate::transport::Transport;
 
 /// What one live plugin is brought up with.
 ///
@@ -94,7 +96,7 @@ pub trait AudioHost: Send + Sync {
     ///
     /// `events` need not be sorted — the boundary sorts them, because CLAP
     /// calls an unsorted list undefined and real plugins crash on one.
-    /// `steady` is the running frame count since the chain started.
+    /// `at` is where the block sits: its frame count, place in the comp and tempo.
     ///
     /// # Errors
     ///
@@ -105,7 +107,7 @@ pub trait AudioHost: Send + Sync {
         input: &[f32],
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError>;
 
     /// The latency the plugin reports, in samples.
@@ -219,13 +221,11 @@ impl AudioHost for LocalHost {
         input: &[f32],
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError> {
         self.with(|running| {
             running.block.load(input);
-            running
-                .instance
-                .process(&mut running.block, events, steady)?;
+            running.instance.process(&mut running.block, events, at)?;
             running.block.store(output);
             Ok(())
         })
@@ -265,7 +265,7 @@ pub const LOOKAHEAD_MARGIN: Duration = Duration::from_nanos(8 * 10_666_667);
 pub struct BlockJob<'a> {
     pub input: &'a [f32],
     pub events: &'a [ParamEvent],
-    pub steady: i64,
+    pub at: Transport,
     /// How much lookahead the caller has left when it asks. This **is** the
     /// deadline, floored at one block period: a plugin gets exactly as long as
     /// the caller can afford to wait and not a second more (§3).
@@ -274,11 +274,11 @@ pub struct BlockJob<'a> {
 
 impl<'a> BlockJob<'a> {
     #[must_use]
-    pub fn new(input: &'a [f32], events: &'a [ParamEvent], steady: i64) -> Self {
+    pub fn new(input: &'a [f32], events: &'a [ParamEvent], at: Transport) -> Self {
         Self {
             input,
             events,
-            steady,
+            at,
             margin: LOOKAHEAD_MARGIN,
         }
     }
@@ -363,7 +363,7 @@ impl BrokerHost {
                 job.input,
                 output,
                 job.events,
-                job.steady,
+                job.at,
                 job.margin,
             );
             answers.push(answer.map_err(HostError::Failed));
@@ -378,18 +378,11 @@ impl AudioHost for BrokerHost {
         input: &[f32],
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError> {
         let mut broker = self.broker.lock().unwrap_or_else(PoisonError::into_inner);
         broker
-            .process(
-                self.instance,
-                input,
-                output,
-                events,
-                steady,
-                LOOKAHEAD_MARGIN,
-            )
+            .process(self.instance, input, output, events, at, LOOKAHEAD_MARGIN)
             .map_err(HostError::Failed)
     }
 
@@ -559,6 +552,7 @@ impl EffectDef for AudioEffectDef {
         Some(Arc::new(HostedAudio::new(
             Box::new(host),
             self.routes.clone(),
+            rate,
         )))
     }
 }
@@ -573,6 +567,8 @@ impl EffectDef for AudioEffectDef {
 pub struct HostedAudio {
     host: Box<dyn AudioHost>,
     routes: Vec<ValueRoute>,
+    rate: u32,
+    placed: Mutex<(i64, Option<BeatGrid>)>,
     /// The sentence the most recent refused block carried, for the calm badge
     /// (AP5). Behind a mutex because [`AudioProcessor::process`] takes `&self`;
     /// uncontended by construction — one instance is driven by one bake.
@@ -581,10 +577,12 @@ pub struct HostedAudio {
 
 impl HostedAudio {
     #[must_use]
-    pub fn new(host: Box<dyn AudioHost>, routes: Vec<ValueRoute>) -> Self {
+    pub fn new(host: Box<dyn AudioHost>, routes: Vec<ValueRoute>, rate: u32) -> Self {
         Self {
             host,
             routes,
+            rate,
+            placed: Mutex::new((0, None)),
             last_error: Mutex::new(None),
         }
     }
@@ -612,7 +610,9 @@ impl AudioProcessor for HostedAudio {
                 })
             })
             .collect();
-        match self.host.process(input, output, &events, steady) {
+        let (origin, grid) = self.placed.lock().map_or((0, None), |placed| *placed);
+        let at = Transport::new(steady, origin, self.rate, grid);
+        match self.host.process(input, output, &events, at) {
             Ok(()) => true,
             Err(error) => {
                 // Kept, not shown: the bake that ships the block dry reads it
@@ -627,6 +627,12 @@ impl AudioProcessor for HostedAudio {
 
     fn latency(&self) -> u32 {
         self.host.latency()
+    }
+
+    fn place(&self, origin: i64, grid: Option<BeatGrid>) {
+        if let Ok(mut placed) = self.placed.lock() {
+            *placed = (origin, grid);
+        }
     }
 
     fn last_error(&self) -> Option<String> {
