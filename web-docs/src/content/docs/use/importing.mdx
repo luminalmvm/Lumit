@@ -101,8 +101,10 @@ named after the file.
 - A top-level group becomes a layer group. A group inside a group, or one with its own
   opacity, blend mode, mask, layer styles or clipping mask, becomes a composition of its own
   and a Precomp layer, which keeps the group's mask and layer styles.
-- A layer mask and a clipping mask are applied to the layer's picture. In a clipping mask
-  with a group in it, each clipped layer takes the base as its matte instead.
+- A layer mask is applied to the layer's picture. A clipped layer takes its base as its
+  matte. Over an adjustment layer, a layer with no picture or a layer with its fill below
+  100%, and in layers imported by an earlier version, the clipping mask is applied to the
+  picture.
 - A vector mask becomes masks on the layer, with its feather and density, unless Photoshop
   has already drawn it into the layer's picture and it has neither.
 - A layer with no picture is left out, and a notice says how many were.

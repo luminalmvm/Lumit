@@ -385,6 +385,50 @@ fn a_layer_clipped_to_a_group_takes_the_group_as_its_matte() {
     assert_eq!(text.matte.map(|m| m.layer), Some(card.id));
 }
 
+#[cfg(feature = "media")]
+#[test]
+fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
+    use lumit_core::model::{FootageItem, LayerKind};
+    use lumit_media::psd::fixture::{document, Layer};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("badge.psd");
+    let mut text = Layer::solid("Text", [0, 0, 8, 8], [255, 255, 255, 255]);
+    text.clipped = true;
+    let layers = [Layer::solid("Shape", [4, 4, 8, 8], [0, 0, 255, 255]), text];
+    std::fs::write(&path, document(8, 8, 8, &layers)).expect("the fixture writes");
+
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    project
+        .import_layers(path.to_string_lossy().into_owned())
+        .expect("the document imports");
+    let state = project.state().expect("state");
+    let doc = state.read().expect("read").store.snapshot();
+    let comp = doc
+        .items
+        .iter()
+        .find_map(|i| match i {
+            ProjectItem::Composition(c) if c.name == "badge" => Some(c),
+            _ => None,
+        })
+        .expect("a comp named for the file");
+    let [text, shape] = comp.layers.as_slice() else {
+        panic!("two layers");
+    };
+    assert_eq!(text.matte.map(|m| m.layer), Some(shape.id));
+    let Some(ProjectItem::Footage(item)) = (match text.kind {
+        LayerKind::Footage { item } => doc.item(item),
+        _ => None,
+    }) else {
+        panic!("the text is footage");
+    };
+    let saved = serde_json::to_string(item).expect("the item saves");
+    let back: FootageItem = serde_json::from_str(&saved).expect("the item loads");
+    let layer = back.file_layer().expect("a file layer");
+    let frame = lumit_media::psd::read_layer(&path, layer).expect("the layer reads");
+    assert_eq!(frame.rgba[3], 255, "the matte clips it, not its picture");
+}
+
 // An Illustrator document comes in the same way: a comp the artboard's size
 // with a layer for each top-level layer, top first, and a hidden layer hidden.
 // One with a single layer is footage, and is still read by its own reader.

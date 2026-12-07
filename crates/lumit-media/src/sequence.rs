@@ -265,9 +265,9 @@ pub struct MediaSource {
     /// of footage at exactly that rate. The rate is the item's, not the files'
     /// — stills carry no frame rate of their own, so somebody has to say.
     pub sequence_fps: Option<(u32, u32)>,
-    /// `Some((n, id))` reads layer `n` of a layered image file, or the one with `id`,
-    /// (`crate::psd`) rather than the picture the file opens as.
-    pub source_layer: Option<(u32, Option<u32>)>,
+    /// `Some((n, id, matted))` reads layer `n` of a layered image file, or the one with
+    /// `id`, rather than the picture the file opens as (`crate::psd`).
+    pub source_layer: Option<(u32, Option<u32>, bool)>,
     /// The render pass of an EXR to read (`crate::exr::passes`). `None` is
     /// Auto, the beauty pass.
     pub render_pass: Option<String>,

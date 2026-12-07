@@ -479,6 +479,7 @@ fn layer_item(
     index: usize,
     name: &str,
     file_id: Option<u32>,
+    matted: bool,
 ) -> ProjectItem {
     let file_name = path
         .file_name()
@@ -498,9 +499,11 @@ fn layer_item(
         },
         colour_space: None,
         sequence: None,
-        source_layer: u32::try_from(index)
-            .ok()
-            .map(|place| FileLayer { place, id: file_id }),
+        source_layer: u32::try_from(index).ok().map(|place| FileLayer {
+            place,
+            id: file_id,
+            matted,
+        }),
         interpretation: Default::default(),
         extra: serde_json::Map::new(),
     })
@@ -567,7 +570,7 @@ fn ai_ops(
     // The file lists its layers bottom first, and a comp lists them top first.
     for (index, record) in ai.layers.iter().enumerate().rev() {
         let id = Uuid::now_v7();
-        items.push(layer_item(path, id, index, &record.name, None));
+        items.push(layer_item(path, id, index, &record.name, None, false));
         let (width, height) = (f64::from(ai.width), f64::from(ai.height));
         let mut layer = crate::edits::base_layer(
             record.name.clone(),
@@ -662,7 +665,10 @@ fn clips(psd: &PsdDocument) -> Vec<Option<usize>> {
         };
         let layer = record.section == Section::Layer;
         if !record.clipped {
-            (*base, *plain) = (Some(index), layer);
+            (*base, *plain) = (
+                Some(index),
+                layer && (!record.has_pixels() || record.fill_opacity != 255),
+            );
         } else if !(layer && *plain) {
             if let Some(clip) = clips.get_mut(index) {
                 *clip = *base;
@@ -688,8 +694,8 @@ fn psd_ops(
     out: Rational,
     first_index: usize,
 ) -> (Vec<Op>, u32) {
-    let footage = |id: Uuid, index: usize, record: &PsdLayer| {
-        layer_item(path, id, index, &record.name, record.id())
+    let footage = |id: Uuid, index: usize, record: &PsdLayer, matted: bool| {
+        layer_item(path, id, index, &record.name, record.id(), matted)
     };
     let centred = |width: u32, height: u32| {
         let (width, height) = (f64::from(width), f64::from(height));
@@ -705,7 +711,7 @@ fn psd_ops(
             centred(psd.width, psd.height),
         );
         matte.switches.visible = false;
-        (footage(id, index, record), matte)
+        (footage(id, index, record, false), matte)
     };
 
     let clips = clips(psd);
@@ -818,7 +824,7 @@ fn psd_ops(
                         LayerKind::Solid { def: id }
                     }
                     _ => {
-                        items.push(footage(id, index, record));
+                        items.push(footage(id, index, record, clip.is_some()));
                         LayerKind::Footage { item: id }
                     }
                 };
