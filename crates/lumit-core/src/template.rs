@@ -260,6 +260,7 @@ pub enum ShapeRow {
     Height,
     Roundness,
     Rotation,
+    Size,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
