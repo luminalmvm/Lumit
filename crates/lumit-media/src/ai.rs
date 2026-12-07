@@ -35,7 +35,7 @@ use std::path::Path;
 use hayro::hayro_interpret::util::TransformExt;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::content::ops::TypedInstruction;
-use hayro::hayro_syntax::object::{Array, Dict, Name, Object, ObjectIdentifier};
+use hayro::hayro_syntax::object::{Array, Dict, Name, Object, ObjectIdentifier, Stream};
 use hayro::hayro_syntax::Pdf;
 use hayro::kurbo::Affine;
 use hayro::vello_cpu::color::palette::css::TRANSPARENT;
@@ -458,6 +458,7 @@ fn only(
     doc: &AiDocument,
     keep: usize,
     content: Option<Vec<u8>>,
+    forms: Vec<Rewritten>,
 ) -> Result<Vec<u8>, MediaError> {
     let data = pdf.data().as_ref();
     let root = pdf.xref().root_id();
@@ -506,6 +507,7 @@ fn only(
             objects.push((n, g, object));
         }
     }
+    objects.extend(forms);
 
     let mut budget = Budget::new(LIMITS);
     let more: usize = objects.iter().map(|(.., body)| body.len() + 64).sum();
@@ -585,7 +587,7 @@ struct Agreed {
     tree: private::Tree,
     tops: Vec<usize>,
     shift: (f64, f64),
-    points: std::collections::HashMap<usize, Vec<Option<hayro::kurbo::Point>>>,
+    points: sublayers::Painted,
     paints: Vec<Vec<runs::Paint>>,
 }
 
@@ -629,7 +631,12 @@ fn agreed(pdf: &Pdf, doc: &AiDocument) -> Option<Agreed> {
                 .collect();
             let b = list
                 .iter()
-                .flat_map(|paint| points.get(&paint.op).cloned().unwrap_or_default())
+                .flat_map(|paint| {
+                    points
+                        .get(&paint.op)
+                        .map(|l| l.iter().map(|s| s.at).collect::<Vec<_>>())
+                        .unwrap_or_default()
+                })
                 .collect();
             (a, b)
         })
@@ -655,7 +662,7 @@ fn cut(
 ) -> Option<(
     private::Tree,
     Vec<usize>,
-    Vec<Option<(Vec<sublayers::Piece>, Vec<usize>, Vec<runs::Paint>)>>,
+    Vec<Option<(sublayers::Cut, Vec<runs::Paint>)>>,
 )> {
     let Agreed {
         tree,
@@ -668,15 +675,12 @@ fn cut(
         .iter()
         .zip(paints)
         .map(|(top, list)| {
-            let inside = tree
-                .nodes
-                .iter()
-                .any(|n| n.parent == Some(*top) && n.kind == private::Kind::Layer);
+            let inside = tree.nodes.iter().any(|n| n.parent == Some(*top));
             if !inside {
                 return None;
             }
-            let (pieces, which) = sublayers::pieces(&tree, *top, &list, &points, shift)?;
-            Some((pieces, which, list))
+            let cut = sublayers::pieces(&tree, *top, &list, &points, shift)?;
+            Some((cut, list))
         })
         .collect();
     Some((tree, tops, cuts))
@@ -735,7 +739,7 @@ fn objects(
         Some(agreed) => agreed.points.clone(),
         None => sublayers::painted_points(page, data, &ops),
     };
-    let (b, of) = sublayers::flattened(&paints, &points);
+    let (b, of, _) = sublayers::flattened(&paints, &points);
     let blends = of
         .iter()
         .map(|at| paints.get(*at).map(|p| p.blend.clone()).unwrap_or_default())
@@ -765,7 +769,7 @@ fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
         // start.
         let (nodes, list) = inside(&tree, top);
         layer.sublayers = list;
-        let Some((pieces, ..)) = cut else {
+        let Some((cut, _)) = cut else {
             continue;
         };
         let local = |node: usize| {
@@ -774,7 +778,8 @@ fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
                 .position(|n| *n == node)
                 .and_then(|at| u32::try_from(at).ok())
         };
-        layer.pieces = pieces
+        layer.pieces = cut
+            .pieces
             .into_iter()
             .map(|piece| AiPiece {
                 sublayer: local(piece.node),
@@ -784,22 +789,181 @@ fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
     }
 }
 
+/// An object written again: its number, generation and body.
+type Rewritten = (i32, i32, Vec<u8>);
+
 /// The page's instructions with the painting of every piece of layer `keep`
-/// but `piece` taken out, or `None` when the layer can't be cut.
-fn one_piece(pdf: &Pdf, doc: &AiDocument, keep: usize, piece: u32) -> Option<Vec<u8>> {
+/// but `piece` taken out, and the forms holding objects of several pieces
+/// written again with theirs taken out. `None` when the layer can't be cut.
+fn one_piece(
+    pdf: &Pdf,
+    doc: &AiDocument,
+    keep: usize,
+    piece: u32,
+) -> Option<(Vec<u8>, Vec<Rewritten>)> {
     let (_, _, mut cuts) = cut(pdf, doc)?;
-    let (pieces, which, paints) = cuts.get_mut(keep)?.take()?;
-    let piece = usize::try_from(piece).ok().filter(|p| *p < pieces.len())?;
+    let (cut, paints) = cuts.get_mut(keep)?.take()?;
+    let piece = usize::try_from(piece)
+        .ok()
+        .filter(|p| *p < cut.pieces.len())?;
     let page = pdf.pages().iter().next()?;
     let data = page.page_stream()?;
     let ops = runs::ops(data)?;
-    let drop: Vec<usize> = paints
-        .iter()
-        .zip(&which)
-        .filter(|(_, p)| **p != piece)
-        .map(|(paint, _)| paint.op)
-        .collect();
-    Some(runs::without(data, &ops, &drop))
+    // Each instruction of the layer goes when nothing it paints is in the
+    // piece. One that paints some of it stays, and inside its forms the
+    // rest goes.
+    let mut drop: Vec<usize> = Vec::new();
+    let mut inner: std::collections::BTreeMap<(i32, i32), Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (at, paint) in paints.iter().enumerate() {
+        let mine: Vec<usize> = (0..cut.of.len())
+            .filter(|j| cut.of.get(*j) == Some(&at))
+            .collect();
+        let kept = mine.iter().filter(|j| cut.which.get(**j) == Some(&piece));
+        match kept.count() {
+            0 => drop.push(paint.op),
+            n if n == mine.len() => {}
+            _ => {
+                for j in mine.iter().filter(|j| cut.which.get(**j) != Some(&piece)) {
+                    if let Some((form, index)) = cut.spots.get(*j).and_then(|s| s.inside.last()) {
+                        inner.entry(*form).or_default().push(*index);
+                    }
+                }
+            }
+        }
+    }
+    drop.sort_unstable();
+    let mut forms = Vec::new();
+    for ((number, generation), mut gone) in inner {
+        gone.sort_unstable();
+        gone.dedup();
+        let id = ObjectIdentifier::new(number, generation);
+        let stream: Stream<'_> = pdf.xref().get(id)?;
+        let body = stream.decoded().ok()?;
+        let form_ops = runs::ops(&body)?;
+        let body = runs::without(&body, &form_ops, &gone);
+        forms.push((number, generation, restream(stream.dict().data(), &body)?));
+    }
+    Some((runs::without(data, &ops, &drop), forms))
+}
+
+/// A stream object of dictionary `dict`, as the file has it, holding `body`
+/// unpacked: the dictionary loses its length and packing, and gets the new
+/// length.
+fn restream(dict: &[u8], body: &[u8]) -> Option<Vec<u8>> {
+    let inner = dict.strip_prefix(b"<<")?;
+    let end = inner.len().checked_sub(2)?;
+    let inner = inner.get(..end).filter(|_| inner.ends_with(b">>"))?;
+    let mut kept: Vec<u8> = Vec::with_capacity(inner.len());
+    let mut at = 0;
+    while at < inner.len() {
+        let Some(&b) = inner.get(at) else { break };
+        if b.is_ascii_whitespace() {
+            at += 1;
+            continue;
+        }
+        let key_end = pdf_token_end(inner, at)?;
+        let value_start = skip_space(inner, key_end);
+        let mut value_end = pdf_token_end(inner, value_start)?;
+        // An indirect value: two numbers and R.
+        let after = skip_space(inner, value_end);
+        if let Some(second) = pdf_token_end(inner, after) {
+            let r = skip_space(inner, second);
+            if inner.get(r) == Some(&b'R')
+                && inner
+                    .get(value_start..value_end)?
+                    .iter()
+                    .all(u8::is_ascii_digit)
+                && inner.get(after..second)?.iter().all(u8::is_ascii_digit)
+            {
+                value_end = r + 1;
+            }
+        }
+        let key = inner.get(at..key_end)?;
+        if !matches!(key, b"/Length" | b"/Filter" | b"/DecodeParms") {
+            kept.extend_from_slice(inner.get(at..value_end)?);
+            kept.push(b' ');
+        }
+        at = value_end;
+    }
+    let mut out = format!(
+        "<<{}/Length {}>>\nstream\n",
+        String::from_utf8_lossy(&kept),
+        body.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(body);
+    out.extend_from_slice(b"\nendstream");
+    Some(out)
+}
+
+fn skip_space(data: &[u8], mut at: usize) -> usize {
+    while data.get(at).is_some_and(u8::is_ascii_whitespace) {
+        at += 1;
+    }
+    at
+}
+
+/// Where the PDF object starting at `at` ends: a name, number or keyword, a
+/// string, or a dictionary or array, nested.
+fn pdf_token_end(data: &[u8], at: usize) -> Option<usize> {
+    let first = *data.get(at)?;
+    let delimiter = |b: u8| b.is_ascii_whitespace() || b"()<>[]{}/%".contains(&b);
+    match first {
+        b'/' => {
+            let mut end = at + 1;
+            while data.get(end).is_some_and(|b| !delimiter(*b)) {
+                end += 1;
+            }
+            Some(end)
+        }
+        b'(' => {
+            let (mut depth, mut end) = (0usize, at);
+            while let Some(&b) = data.get(end) {
+                end += 1;
+                match b {
+                    b'\\' => end += 1,
+                    b'(' => depth += 1,
+                    b')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(end);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
+        b'<' if data.get(at + 1) == Some(&b'<') => {
+            let mut end = at + 2;
+            loop {
+                end = skip_space(data, end);
+                if data.get(end..end + 2) == Some(b">>") {
+                    return Some(end + 2);
+                }
+                end = pdf_token_end(data, end)?;
+            }
+        }
+        b'<' => Some(at + data.get(at..)?.iter().position(|b| *b == b'>')? + 1),
+        b'[' => {
+            let mut end = at + 1;
+            loop {
+                end = skip_space(data, end);
+                if data.get(end) == Some(&b']') {
+                    return Some(end + 1);
+                }
+                end = pdf_token_end(data, end)?;
+            }
+        }
+        _ => {
+            let mut end = at;
+            while data.get(end).is_some_and(|b| !delimiter(*b)) {
+                end += 1;
+            }
+            (end > at).then_some(end)
+        }
+    }
 }
 
 /// The painting instructions of the layer that `switch` switches, in order.
@@ -843,14 +1007,18 @@ fn picked(
             .ok()
             .filter(|keep| *keep < doc.layers.len())
             .ok_or_else(|| bad("no such layer"))?;
-        let content = match run {
-            Some(run) if run & PIECE != 0 => Some(
-                one_piece(&pdf, &doc, keep, run & !PIECE)
-                    .ok_or_else(|| bad("the layers can't be told apart"))?,
+        let (content, forms) = match run {
+            Some(run) if run & PIECE != 0 => {
+                let (content, forms) = one_piece(&pdf, &doc, keep, run & !PIECE)
+                    .ok_or_else(|| bad("the layers can't be told apart"))?;
+                (Some(content), forms)
+            }
+            run => (
+                run.and_then(|run| one_run(&pdf, &doc, keep, run)),
+                Vec::new(),
             ),
-            run => run.and_then(|run| one_run(&pdf, &doc, keep, run)),
         };
-        pdf = Pdf::new(only(&pdf, &doc, keep, content)?)
+        pdf = Pdf::new(only(&pdf, &doc, keep, content, forms)?)
             .map_err(|_| bad("the layers can't be told apart"))?;
         if !took(&pdf, doc.layers.len()) {
             return Err(bad("the layers can't be told apart"));

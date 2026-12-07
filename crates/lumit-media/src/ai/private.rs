@@ -159,20 +159,6 @@ impl Tree {
         node
     }
 
-    /// The innermost layer holding both `a` and `b`.
-    pub fn common(&self, a: usize, b: usize) -> usize {
-        let chain = |mut node: usize| {
-            let mut out = vec![node];
-            while let Some(parent) = self.nodes.get(node).and_then(|n| n.parent) {
-                out.push(parent);
-                node = parent;
-            }
-            out
-        };
-        let up = chain(a);
-        chain(b).into_iter().find(|n| up.contains(n)).unwrap_or(a)
-    }
-
     /// Whether `node` and every layer it is inside, short of the top-level
     /// one, are switched on.
     pub fn shown(&self, mut node: usize) -> bool {
@@ -577,7 +563,6 @@ mod tests {
             "a compound path is one object, and a picture's bytes are passed over"
         );
         assert_eq!(tree.top(2), 0);
-        assert_eq!(tree.common(1, 2), 0);
         assert!(!tree.shown(1) && tree.shown(2));
     }
 

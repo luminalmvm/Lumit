@@ -29,7 +29,7 @@ use hayro::hayro_syntax::object::{Array, Dict, Name, Stream};
 use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{Affine, Point};
 
-use super::private::{Leaf, Tree};
+use super::private::{Kind, Leaf, Tree};
 use super::runs::{self, Op, Paint};
 
 /// How near two points must be to be the same, in points. The PDF writes
@@ -57,14 +57,30 @@ type Pair = (usize, usize);
 /// layer to be cut.
 const ENOUGH: f64 = 0.5;
 
-/// Where each painting instruction of the page paints, by its index through
-/// [`runs::ops`]: the start of each path, forms looked into, and `None` for
-/// what has no path, a picture, a shading or text.
-pub(super) fn painted_points(
-    page: &Page<'_>,
-    data: &[u8],
-    ops: &[Op],
-) -> std::collections::HashMap<usize, Vec<Option<Point>>> {
+/// One thing painted: where its path starts, `None` for what has no path (a
+/// picture, a shading or text), and when it is inside forms, the way in: each
+/// form's object and the instruction in it, outermost first.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Spot {
+    pub at: Option<Point>,
+    pub inside: Vec<((i32, i32), usize)>,
+}
+
+impl Spot {
+    fn plain(at: Option<Point>) -> Self {
+        Self {
+            at,
+            inside: Vec::new(),
+        }
+    }
+}
+
+/// What each painting instruction of the page paints, by its index through
+/// [`runs::ops`], forms looked into.
+pub(super) type Painted = std::collections::HashMap<usize, Vec<Spot>>;
+
+/// What each painting instruction of the page paints.
+pub(super) fn painted_points(page: &Page<'_>, data: &[u8], ops: &[Op]) -> Painted {
     let mut out = std::collections::HashMap::new();
     let mut budget = MOST_LEAVES;
     walk(
@@ -90,7 +106,7 @@ fn walk(
     start: Affine,
     depth: usize,
     budget: &mut usize,
-    found: &mut dyn FnMut(usize, Vec<Option<Point>>),
+    found: &mut dyn FnMut(usize, Vec<Spot>),
 ) {
     let mut ctm = start;
     let mut saved: Vec<Affine> = Vec::new();
@@ -118,7 +134,7 @@ fn walk(
             b"n" => first = None,
             b"f" | b"F" | b"f*" | b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*" => {
                 *budget -= 1;
-                found(index, vec![first.take()]);
+                found(index, vec![Spot::plain(first.take())]);
             }
             b"Do" => {
                 *budget -= 1;
@@ -128,24 +144,26 @@ fn walk(
                     .and_then(|key| x_objects.get::<Stream<'_>>(key))
                     .filter(|_| depth < MOST_DEPTH)
                     .and_then(|form| form_points(&form, ctm, depth, budget));
-                found(index, inside.unwrap_or_else(|| vec![None]));
+                found(index, inside.unwrap_or_else(|| vec![Spot::plain(None)]));
             }
             _ if runs::paints(name) => {
                 *budget -= 1;
-                found(index, vec![None]);
+                found(index, vec![Spot::plain(None)]);
             }
             _ => {}
         }
     }
 }
 
-/// Where the paths inside a form start, or `None` for a picture.
+/// What a form paints, or `None` for a picture.
 fn form_points(
     form: &Stream<'_>,
     ctm: Affine,
     depth: usize,
     budget: &mut usize,
-) -> Option<Vec<Option<Point>>> {
+) -> Option<Vec<Spot>> {
+    let id = form.obj_id();
+    let id = (id.obj_number, id.gen_number);
     let dict = form.dict();
     if dict.get::<Name<'_>>("Subtype")?.as_str() != "Form" {
         return None;
@@ -169,10 +187,15 @@ fn form_points(
         ctm * matrix,
         depth + 1,
         budget,
-        &mut |_, found| points.extend(found),
+        &mut |index, found| {
+            points.extend(found.into_iter().map(|mut spot| {
+                spot.inside.insert(0, (id, index));
+                spot
+            }));
+        },
     );
     if points.is_empty() {
-        points.push(None);
+        points.push(Spot::plain(None));
     }
     Some(points)
 }
@@ -261,20 +284,20 @@ pub(super) struct Piece {
 
 /// The PDF's side of `paints`, flattened: where each of their paths starts,
 /// forms looked into, and which of `paints` each is from.
-pub(super) fn flattened(
-    paints: &[Paint],
-    points: &std::collections::HashMap<usize, Vec<Option<Point>>>,
-) -> (Starts, Vec<usize>) {
+pub(super) fn flattened(paints: &[Paint], points: &Painted) -> (Starts, Vec<usize>, Vec<Spot>) {
     let mut b: Starts = Vec::new();
     let mut of: Vec<usize> = Vec::new();
+    let mut spots: Vec<Spot> = Vec::new();
+    let none = [Spot::plain(None)];
     for (at, paint) in paints.iter().enumerate() {
-        let list = points.get(&paint.op).map_or(&[None][..], Vec::as_slice);
-        for point in list {
-            b.push(*point);
+        let list = points.get(&paint.op).map_or(&none[..], Vec::as_slice);
+        for spot in list {
+            b.push(spot.at);
             of.push(at);
+            spots.push(spot.clone());
         }
     }
-    (b, of)
+    (b, of, spots)
 }
 
 /// What holds each of `b`, the PDF's side of top-level layer `top`: `by` of
@@ -348,42 +371,88 @@ pub(super) fn owners(
     Some(owner)
 }
 
-/// The pieces of top-level layer `top`, bottom first, and which piece each of
-/// `paints` is in. `None` when the layer can't be cut with certainty.
+/// A top-level layer cut: its pieces, bottom first, and for each thing it
+/// paints, as [`flattened`] lists them, the piece it is in, the instruction of
+/// the layer's it is from, and where it is.
+#[derive(Debug, Clone)]
+pub(super) struct Cut {
+    pub pieces: Vec<Piece>,
+    pub which: Vec<usize>,
+    pub of: Vec<usize>,
+    pub spots: Vec<Spot>,
+}
+
+/// What a piece is cut along for `leaf`: the group straight inside a layer
+/// that holds it, or the layer when it sits straight in one.
+fn unit(tree: &Tree, leaf: &Leaf) -> usize {
+    let mut node = leaf.object;
+    while let Some(n) = tree.nodes.get(node) {
+        let Some(parent) = n.parent else {
+            break;
+        };
+        let parent_is_layer = tree
+            .nodes
+            .get(parent)
+            .is_some_and(|p| p.kind == Kind::Layer);
+        if n.kind == Kind::Layer || parent_is_layer {
+            break;
+        }
+        node = parent;
+    }
+    node
+}
+
+/// Top-level layer `top` cut along its sublayers, and inside them along the
+/// groups straight in each. `None` when the layer can't be cut with
+/// certainty.
 ///
-/// `points` is where each painting instruction paints, from
+/// `points` is what each painting instruction paints, from
 /// [`painted_points`], and `shift` takes the private copy's points to the
 /// page's.
 pub(super) fn pieces(
     tree: &Tree,
     top: usize,
     paints: &[Paint],
-    points: &std::collections::HashMap<usize, Vec<Option<Point>>>,
+    points: &Painted,
     shift: (f64, f64),
-) -> Option<(Vec<Piece>, Vec<usize>)> {
-    let (b, of) = flattened(paints, points);
-    let owner = owners(tree, top, &b, shift, |leaf| leaf.node, true)?;
-
-    // Each instruction's layer: the one holding all its points.
-    let mut layer_of: Vec<Option<usize>> = vec![None; paints.len()];
-    for (j, node) in owner.iter().enumerate() {
-        let node = (*node)?;
-        let slot = layer_of.get_mut(*of.get(j)?)?;
-        *slot = Some(slot.map_or(node, |held| tree.common(held, node)));
-    }
+) -> Option<Cut> {
+    let (b, of, spots) = flattened(paints, points);
+    // The layers are told apart only where that is certain; the groups in
+    // them as near as the objects pair up.
+    let layers = owners(tree, top, &b, shift, |leaf| leaf.node, true)?;
+    let units = owners(tree, top, &b, shift, |leaf| unit(tree, leaf), false)?;
+    let layer_of = |node: usize| {
+        let mut node = node;
+        while let Some(n) = tree.nodes.get(node).filter(|n| n.kind != Kind::Layer) {
+            node = n.parent?;
+        }
+        Some(node)
+    };
     let mut list: Vec<Piece> = Vec::new();
-    let mut which = Vec::with_capacity(paints.len());
-    for (paint, node) in paints.iter().zip(layer_of) {
+    let mut which = Vec::with_capacity(b.len());
+    for (j, layer) in layers.iter().enumerate() {
+        let layer = (*layer)?;
+        let node = units
+            .get(j)
+            .copied()
+            .flatten()
+            .filter(|u| layer_of(*u) == Some(layer))
+            .unwrap_or(layer);
         let piece = Piece {
-            node: node?,
-            blend: paint.blend.clone(),
+            node,
+            blend: paints.get(*of.get(j)?)?.blend.clone(),
         };
         if list.last() != Some(&piece) {
             list.push(piece);
         }
         which.push(list.len() - 1);
     }
-    Some((list, which))
+    Some(Cut {
+        pieces: list,
+        which,
+        of,
+        spots,
+    })
 }
 
 /// How far the private copy's points sit from the page's: the shift that most
@@ -466,6 +535,12 @@ mod tests {
         }
     }
 
+    fn painted<const N: usize>(list: [(usize, Vec<Option<Point>>); N]) -> Painted {
+        list.into_iter()
+            .map(|(op, at)| (op, at.into_iter().map(Spot::plain).collect()))
+            .collect()
+    }
+
     fn paint(op: usize, blend: &str) -> Paint {
         Paint {
             op,
@@ -492,12 +567,10 @@ mod tests {
             // A form holding both of B's objects... and one of A's.
             (4, vec![p(4.0, 0.0)]),
             (5, vec![None]),
-        ]
-        .into_iter()
-        .collect();
-        let (list, which) = pieces(&tree(), 0, &paints, &points, (0.0, 0.0)).unwrap();
+        ];
+        let cut = pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0)).unwrap();
         assert_eq!(
-            list,
+            cut.pieces,
             [
                 Piece {
                     node: 1,
@@ -509,30 +582,28 @@ mod tests {
                 }
             ]
         );
-        assert_eq!(which, [0, 0, 0, 1, 1, 1]);
+        assert_eq!(cut.which, [0, 0, 0, 1, 1, 1]);
     }
 
     #[test]
-    fn a_form_across_sublayers_goes_with_the_layer_holding_both() {
+    fn a_form_across_sublayers_is_cut_inside() {
         let paints = [paint(0, "Normal"), paint(1, "Normal")];
         let points = [
             (0, vec![p(1.0, 0.0), p(2.0, 0.0), p(3.0, 0.0)]),
             (1, vec![p(4.0, 0.0)]),
-        ]
-        .into_iter()
-        .collect();
-        let (list, which) = pieces(&tree(), 0, &paints, &points, (0.0, 0.0)).unwrap();
-        assert_eq!(list.iter().map(|p| p.node).collect::<Vec<_>>(), [0, 2]);
-        assert_eq!(which, [0, 1]);
+        ];
+        let cut = pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0)).unwrap();
+        let nodes: Vec<usize> = cut.pieces.iter().map(|p| p.node).collect();
+        assert_eq!(nodes, [1, 2]);
+        assert_eq!(cut.which, [0, 0, 1, 1]);
+        assert_eq!(cut.of, [0, 0, 0, 1]);
     }
 
     #[test]
     fn a_layer_that_hardly_pairs_is_not_cut() {
         let paints = [paint(0, "Normal"), paint(1, "Normal")];
-        let points = [(0, vec![p(7.0, 7.0)]), (1, vec![p(8.0, 8.0)])]
-            .into_iter()
-            .collect();
-        assert!(pieces(&tree(), 0, &paints, &points, (0.0, 0.0)).is_none());
+        let points = [(0, vec![p(7.0, 7.0)]), (1, vec![p(8.0, 8.0)])];
+        assert!(pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0)).is_none());
     }
 
     #[test]
@@ -544,10 +615,8 @@ mod tests {
             (0, vec![p(1.0, 0.0)]),
             (1, vec![None]),
             (2, vec![p(4.0, 0.0)]),
-        ]
-        .into_iter()
-        .collect();
-        assert!(pieces(&tree(), 0, &paints, &points, (0.0, 0.0)).is_none());
+        ];
+        assert!(pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0)).is_none());
     }
 
     #[test]

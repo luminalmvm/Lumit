@@ -848,6 +848,7 @@ impl AiBuild<'_> {
             }
         }
         let mut out = Vec::new();
+        let mut groups = 0;
         for (holder, members) in blocks {
             let Some(at) = holder else {
                 out.extend(self.named(index, record, name, &members, true, within));
@@ -856,10 +857,11 @@ impl AiBuild<'_> {
             let Some(sublayer) = sub(at) else {
                 continue;
             };
-            let nests = record
-                .sublayers
+            // A sublayer some of whose pieces belong to its groups or to its
+            // own sublayers becomes a composition of them.
+            let nests = members
                 .iter()
-                .any(|s| s.parent == Some(at) && s.kind == lumit_media::ai::AiKind::Layer);
+                .any(|&p| record.pieces.get(p).is_some_and(|p| p.sublayer != Some(at)));
             if nests {
                 let size = self.comp_size;
                 let layers = self.pieces(index, record, Some(at), &sublayer.name, &members, size);
@@ -870,7 +872,19 @@ impl AiBuild<'_> {
                 layer.switches.visible = sublayer.visible;
                 out.push(layer);
             } else {
-                let (name, visible) = (sublayer.name.clone(), sublayer.visible);
+                use lumit_media::ai::AiKind;
+                let name = match sublayer.kind {
+                    AiKind::Layer => sublayer.name.clone(),
+                    kind => {
+                        groups += 1;
+                        match kind {
+                            AiKind::ClipGroup => format!("Clip group {groups}"),
+                            AiKind::LivePaint => format!("Live Paint {groups}"),
+                            _ => format!("Group {groups}"),
+                        }
+                    }
+                };
+                let visible = sublayer.visible;
                 out.extend(self.named(index, record, &name, &members, visible, within));
             }
         }
