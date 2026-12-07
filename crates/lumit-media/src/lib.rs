@@ -131,9 +131,10 @@ pub fn read_own(
         exr::read_pass(&file, src.render_pass.as_deref())
             .map(|frame| exr::downsample(frame, target_width))
     } else if ai::is_ai(path) {
-        ai::read_layer(path, src.source_layer.map(|l| l.0), target_width)
-    } else if let Some(layer) = src.source_layer {
-        psd::read_layer(path, layer).map(|frame| psd::downsample(frame, target_width))
+        let (artboard, layer) = src.source_layer.map_or((0, None), |l| (l.3, Some(l.0)));
+        ai::read_layer(path, artboard, layer, target_width)
+    } else if let Some((place, id, matted, _)) = src.source_layer {
+        psd::read_layer(path, (place, id, matted)).map(|frame| psd::downsample(frame, target_width))
     } else if reads_still(path) {
         read_still(path).map(|frame| psd::downsample(frame, target_width))
     } else {

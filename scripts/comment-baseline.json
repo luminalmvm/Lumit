@@ -266,7 +266,7 @@
   "crates/lumit-bridge/src/framecache.rs": 407,
   "crates/lumit-bridge/src/framecache/decode.rs": 1,
   "crates/lumit-bridge/src/framecache/gpu.rs": 3,
-  "crates/lumit-bridge/src/layered.rs": 104,
+  "crates/lumit-bridge/src/layered.rs": 97,
   "crates/lumit-bridge/src/layered/styles.rs": 8,
   "crates/lumit-bridge/src/lib.rs": 71,
   "crates/lumit-bridge/src/light_settings.rs": 1,

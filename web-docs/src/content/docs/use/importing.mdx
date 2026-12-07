@@ -133,10 +133,13 @@ split into layers. Affinity files are not read.
 
 ## Illustrator documents
 
-An `.ai` with two or more top-level layers imports as a composition the size of the first
+An `.ai` with two or more top-level layers imports as a composition the size of its
 artboard, with one layer for each Illustrator layer. Each layer is also a footage item,
 filed in a folder named after the file. An `.ai` with one layer imports as a single
 footage item.
+
+An `.ai` with two or more artboards imports as one composition per artboard, named like
+`logo artboard 2`, in a folder named after the file.
 
 - Name and visibility are kept.
 - A layer's opacity, blend mode, clipping masks and effects are drawn into its picture.
@@ -156,8 +159,8 @@ Compatible File** switched on. A file saved with it off imports as the page of t
 Illustrator writes in the artwork's place.
 
 :::note[Not built yet]
-A layer is read as pixels at the artboard's size, and softens when scaled past 100%. Only
-the first artboard is read. Sublayers are not split out. Files from before Illustrator 9
+A layer is read as pixels at the artboard's size, and softens when scaled past 100%.
+Artboard names are not read. Sublayers are not split out. Files from before Illustrator 9
 are not read.
 :::
 

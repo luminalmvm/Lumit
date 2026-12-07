@@ -424,8 +424,8 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
     };
     let saved = serde_json::to_string(item).expect("the item saves");
     let back: FootageItem = serde_json::from_str(&saved).expect("the item loads");
-    let layer = back.file_layer().expect("a file layer");
-    let frame = lumit_media::psd::read_layer(&path, layer).expect("the layer reads");
+    let (place, id, matted, _) = back.file_layer().expect("a file layer");
+    let frame = lumit_media::psd::read_layer(&path, (place, id, matted)).expect("the layer reads");
     assert_eq!(frame.rgba[3], 255, "the matte clips it, not its picture");
 }
 
@@ -436,7 +436,7 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
 #[test]
 fn an_illustrator_document_imports_as_a_comp_of_its_layers() {
     use lumit_core::model::LayerKind;
-    use lumit_media::ai::fixture::{document, Layer};
+    use lumit_media::ai::fixture::{artboards, document, Layer};
 
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("logo.ai");
@@ -513,4 +513,51 @@ fn an_illustrator_document_imports_as_a_comp_of_its_layers() {
     let probe = crate::probe::ensure_probed(flat.as_path()).expect("the document probes");
     let video = probe.video.as_ref().expect("a picture");
     assert_eq!((video.width, video.height), (48, 32));
+
+    let cards = dir.path().join("cards.ai");
+    let back = [Layer::solid("Back", [0, 0, 32, 48], [255, 0, 0])];
+    let dot = [Layer::solid("Dot", [0, 0, 4, 4], [0, 0, 255])];
+    let boards = artboards(&[(48, 32, &back), (16, 24, &dot)]);
+    std::fs::write(&cards, boards).expect("the fixture writes");
+    project
+        .import_layers(cards.to_string_lossy().into_owned())
+        .expect("the document imports");
+    let doc = snapshot();
+    let artboard = |layer: &lumit_core::model::Layer| match &layer.kind {
+        LayerKind::Footage { item } => match doc.item(*item) {
+            Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| l.artboard),
+            _ => None,
+        },
+        _ => None,
+    };
+    let comps: Vec<(&str, u32, u32, Option<u32>)> = doc
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            ProjectItem::Composition(c) if c.name.starts_with("cards") => {
+                let read = c.layers.first().and_then(artboard);
+                Some((c.name.as_str(), c.width, c.height, read))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        comps,
+        [
+            ("cards artboard 1", 48, 32, Some(0)),
+            ("cards artboard 2", 16, 24, Some(1))
+        ]
+    );
+    assert!(doc.items.iter().any(|i| match i {
+        ProjectItem::Folder(f) => f.name == "cards" && f.children.len() == 4,
+        _ => false,
+    }));
+    let second = lumit_media::sequence::MediaSource {
+        path: cards,
+        source_layer: Some((0, None, false, 1)),
+        ..Default::default()
+    };
+    let probe = crate::probe::ensure_probed(&second).expect("the artboard probes");
+    let video = probe.video.as_ref().expect("a picture");
+    assert_eq!((video.width, video.height), (16, 24));
 }

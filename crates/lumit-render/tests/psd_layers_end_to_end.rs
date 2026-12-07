@@ -58,6 +58,7 @@ fn comp_of(path: &str, records: &[u32]) -> (Arc<Document>, Uuid) {
                 place: *record,
                 id: None,
                 matted: false,
+                artboard: 0,
             }),
             interpretation: Default::default(),
         }));

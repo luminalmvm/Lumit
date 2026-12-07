@@ -464,49 +464,22 @@ impl ProjectReference {
         file: std::path::PathBuf,
         layered: &crate::layered::Layered,
     ) -> Result<u32, BridgeError> {
-        {
-            let (width, height) = layered.size();
-            let name = file
-                .file_stem()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let settings = BridgeCompSettings {
-                width,
-                height,
-                ..BridgeCompSettings::defaults()
-            };
-            let engine = settings.to_engine().ok_or(BridgeError::InvalidFrameRate)?;
-            let (rate, duration) = (engine.frame_rate, engine.duration);
+        let state = self.state()?;
+        let left_out = {
+            let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+            let (ops, left_out) = layered.place(&state.store.snapshot(), &file)?;
+            state
+                .store
+                .commit(Op::Batch { ops })
+                .map_err(BridgeError::OpError)?;
+            left_out
+        };
 
-            let state = self.state()?;
-            let left_out = {
-                let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
-                let doc = state.store.snapshot();
-                let (comp, mut ops) = Self::new_comp_ops(&doc, name, Some(settings), None)?;
-                let queued = ops
-                    .iter()
-                    .filter(|o| matches!(o, Op::AddItem { .. }))
-                    .count();
-                let (more, left_out) = layered.ops(
-                    &file,
-                    comp,
-                    (width.clamp(16, 16384), height.clamp(16, 16384)),
-                    rate,
-                    duration.0,
-                    doc.items.len() + queued,
-                );
-                ops.extend(more);
-                state
-                    .store
-                    .commit(Op::Batch { ops })
-                    .map_err(BridgeError::OpError)?;
-                left_out
-            };
-
-            // Outside the lock: one probe answers for every layer of the file.
-            crate::probe::request(file);
-            Ok(left_out)
+        // Outside the lock: one probe answers for every layer of an artboard.
+        for source in layered.sources(&file) {
+            crate::probe::request(source);
         }
+        Ok(left_out)
     }
 
     /// Import each of `paths`, as one undo step: a layered file as a
