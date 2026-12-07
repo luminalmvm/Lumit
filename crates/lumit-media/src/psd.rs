@@ -226,6 +226,29 @@ pub fn open(path: &Path) -> Result<PsdDocument, MediaError> {
     parse(&mut r, &mut Budget::new(LIMITS))
 }
 
+/// The document as a probe answers for it, from its header and layer list
+/// alone: what ffmpeg says of it, without reading the gigabyte or more a big
+/// document runs to. An error for a document [`open`] refuses, which ffmpeg
+/// may still read.
+pub fn probe(path: &Path) -> Result<crate::probe::MediaProbe, MediaError> {
+    let doc = open(path)?;
+    Ok(crate::probe::MediaProbe {
+        duration_seconds: 0.0,
+        container: "psd_pipe".into(),
+        video: Some(crate::probe::VideoInfo {
+            width: doc.width,
+            height: doc.height,
+            // What ffmpeg says of any other still.
+            fps_num: 25,
+            fps_den: 1,
+            codec: "psd".into(),
+        }),
+        audio: None,
+        more_audio: Vec::new(),
+        timecode: None,
+    })
+}
+
 /// One layer's pixels on a transparent frame the size of the document. `layer` is a
 /// place in [`PsdDocument::layers`] and an id. A record with no picture reads as an
 /// empty frame, and an adjustment layer reads as where it acts.
@@ -1839,6 +1862,17 @@ mod tests {
         let video = probe.video.as_ref().unwrap();
         assert_eq!((video.width, video.height), (4, 3));
         assert!(!probe.runs_as_video());
+        // Read from the header, and the same as ffmpeg's answer.
+        let src = crate::sequence::MediaSource::file(&path);
+        let ffmpeg = crate::probe::probe_container(&src).unwrap();
+        assert_eq!(format!("{probe:?}"), format!("{ffmpeg:?}"));
+        // A layer's index is one frame, the one ffmpeg finds in the file.
+        let mut layer = src.clone();
+        layer.source_layer = Some((2, None));
+        let index = crate::index::build_frame_index(layer).unwrap();
+        let scanned = crate::index::build_frame_index(src).unwrap();
+        assert_eq!(format!("{:?}", index.entries), format!("{:?}", scanned.entries));
+        assert_eq!((index.timebase_num, index.timebase_den), (scanned.timebase_num, scanned.timebase_den));
 
         let doc = open(&path).unwrap();
         assert_eq!(doc.layers.len(), 4);

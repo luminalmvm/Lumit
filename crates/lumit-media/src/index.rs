@@ -144,9 +144,16 @@ pub fn build_frame_index(src: impl Into<MediaSource>) -> Result<FrameIndex, Medi
     let src = src.into();
     let fingerprint = Fingerprint::of(src.on_disk())?;
     // An Illustrator document is one picture and ffmpeg can't open it, so its
-    // index is written out: one frame, on the clock ffmpeg gives a still.
-    if crate::ai::is_ai(src.on_disk()) {
-        crate::ai::open(src.on_disk())?;
+    // index is written out: one frame, on the clock ffmpeg gives a still. A
+    // Photoshop layer is too, since its own reader reads it and ffmpeg would
+    // only read the whole document to count one frame.
+    let layer = src.source_layer.is_some() && crate::psd::is_psd(src.on_disk());
+    if crate::ai::is_ai(src.on_disk()) || layer {
+        if layer {
+            crate::psd::open(src.on_disk())?;
+        } else {
+            crate::ai::open(src.on_disk())?;
+        }
         return Ok(FrameIndex {
             timebase_num: 1,
             timebase_den: 25,
