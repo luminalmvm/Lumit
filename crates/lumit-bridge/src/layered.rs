@@ -647,9 +647,16 @@ impl AiBuild<'_> {
         name: String,
         blend: BlendMode,
         within: (u32, u32),
+        bounds: Option<[u32; 4]>,
     ) -> Option<Layer> {
         let (width, height) = (f64::from(self.size.0), f64::from(self.size.1));
-        let transform = crate::edits::centred_transform(width, height, within.0, within.1);
+        let mut transform = crate::edits::centred_transform(width, height, within.0, within.1);
+        // A piece is read on a frame only as big as its box, so the anchor
+        // moves by the box's corner for it to sit where it was.
+        if let Some([left, top, ..]) = bounds {
+            transform.anchor_x = Property::fixed(width * 0.5 - f64::from(left));
+            transform.anchor_y = Property::fixed(height * 0.5 - f64::from(top));
+        }
         let id = Uuid::now_v7();
         self.items
             .push(layer_item(self.path, id, index, &name, run));
@@ -913,7 +920,11 @@ impl AiBuild<'_> {
     ) -> Vec<Layer> {
         let mut out = Vec::new();
         for (n, &piece) in members.iter().enumerate() {
-            let Some(blend) = record.pieces.get(piece).map(|p| ai_blend(&p.blend)) else {
+            let Some((blend, bounds)) = record
+                .pieces
+                .get(piece)
+                .map(|p| (ai_blend(&p.blend), p.bounds))
+            else {
                 continue;
             };
             let name = if members.len() > 1 {
@@ -922,7 +933,7 @@ impl AiBuild<'_> {
                 name.to_owned()
             };
             let run = u32::try_from(piece).ok().map(lumit_media::ai::piece);
-            if let Some(mut layer) = self.unit(index, run, name, blend, within) {
+            if let Some(mut layer) = self.unit(index, run, name, blend, within, bounds) {
                 layer.switches.visible = visible;
                 out.push(layer);
             }
@@ -984,7 +995,7 @@ fn ai_ops(
             continue;
         }
         for (run, name, blend) in ai_units(record) {
-            if let Some(mut layer) = build.unit(index, run, name, blend, comp_size) {
+            if let Some(mut layer) = build.unit(index, run, name, blend, comp_size, None) {
                 layer.switches.visible = record.visible;
                 layers.push(layer);
             }

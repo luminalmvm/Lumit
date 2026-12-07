@@ -27,8 +27,8 @@ use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 
 use super::paths::AiPath;
 use super::{
-    bad, open_here, open_sublayers_here, read_layer_here, read_paths_here, AiDocument, LIMITS,
-    MAX_SIDE, REASONS, UNREADABLE,
+    bad, open_here, open_sublayers_here, piece_box_here, read_layer_here, read_paths_here,
+    AiDocument, LIMITS, MAX_SIDE, REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
@@ -132,6 +132,20 @@ pub(super) fn read_layer(
     ask(&exe, &args, deadline, read_frame)
 }
 
+pub(super) fn piece_box(path: &Path, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| piece_box_here(path, index, run));
+    };
+    let (index, run) = (index.to_string(), run.to_string());
+    let args = [
+        OsStr::new("ai-box"),
+        path.as_os_str(),
+        OsStr::new(&index),
+        OsStr::new(&run),
+    ];
+    ask(&exe, &args, DEADLINE, read_box)
+}
+
 pub(super) fn read_paths(
     path: &Path,
     index: Option<u32>,
@@ -152,7 +166,8 @@ pub(super) fn read_paths(
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
-/// `out`. The arguments are `ai-open <path>`, `ai-tree <path>`, `ai-paths <path>` with a
+/// `out`. The arguments are `ai-open <path>`, `ai-tree <path>`, `ai-box <path>` with a
+/// layer index and a piece's run after it, `ai-paths <path>` with a
 /// layer index and a run after it, or `ai-read <path>` with a layer index, a target width and a run
 /// after it, each a number or `-` for none.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
@@ -166,6 +181,14 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
             out,
             &read_paths_here(Path::new(path), number(2), number(3))?,
         )?,
+        (Some("ai-box"), Some(path)) => {
+            let (Some(index), Some(run)) = (number(2), number(3)) else {
+                return Err(bad("the helper was not asked for anything it does"));
+            };
+            for side in piece_box_here(Path::new(path), index, run)? {
+                out.write_all(&side.to_le_bytes())?;
+            }
+        }
         (Some("ai-read"), Some(path)) => {
             let frame = read_layer_here(Path::new(path), number(2), number(4), number(3))?;
             out.write_all(&frame.width.to_le_bytes())?;
@@ -206,6 +229,20 @@ fn listed<T: serde::de::DeserializeOwned>(from: &mut dyn Read, most: u32) -> Opt
 fn read_document(from: &mut dyn Read) -> Option<AiDocument> {
     let doc: AiDocument = listed(from, MAX_LIST)?;
     (side_in_range(doc.width) && side_in_range(doc.height)).then_some(doc)
+}
+
+/// A piece's box off the helper's output: left, top, width and height, held
+/// to the same limits as a frame.
+fn read_box(from: &mut dyn Read) -> Option<[u32; 4]> {
+    let mut sides = [0u32; 4];
+    for side in &mut sides {
+        let mut number = [0u8; 4];
+        from.read_exact(&mut number).ok()?;
+        *side = u32::from_le_bytes(number);
+    }
+    let [left, top, width, height] = sides;
+    (left < MAX_SIDE && top < MAX_SIDE && side_in_range(width) && side_in_range(height))
+        .then_some(sides)
 }
 
 /// A frame off the helper's output: its width and height, then its pixels.

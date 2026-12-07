@@ -127,6 +127,11 @@ pub struct AiPiece {
     pub sublayer: Option<u32>,
     /// As [`AiLayer::blends`] names it.
     pub blend: String,
+    /// Where it paints: left, top, width and height in the document's
+    /// pixels, the frame [`read_layer`] draws it on. `None` when that could
+    /// not be worked out.
+    #[serde(default)]
+    pub bounds: Option<[u32; 4]>,
 }
 
 /// Marks a run number as a piece of a layer cut along its sublayers.
@@ -137,6 +142,12 @@ const PIECE: u32 = 1 << 31;
 #[must_use]
 pub fn piece(index: u32) -> u32 {
     PIECE | (index & !PIECE)
+}
+
+/// Whether run number `run` names a piece of a layer, as [`piece`] makes it.
+#[must_use]
+pub fn is_piece(run: u32) -> bool {
+    run & PIECE != 0
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -203,14 +214,25 @@ fn open_sublayers_here(path: &Path) -> Result<AiDocument, MediaError> {
     })
 }
 
-pub fn probe(path: &Path) -> Result<MediaProbe, MediaError> {
-    let doc = open(path)?;
+/// The document's size, or for `layer` a piece of one of its layers, the size
+/// of the frame [`read_layer`] draws that piece on.
+pub fn probe(path: &Path, layer: Option<(u32, Option<u32>)>) -> Result<MediaProbe, MediaError> {
+    let (width, height) = match layer {
+        Some((index, Some(run))) if run & PIECE != 0 => {
+            let [_, _, width, height] = piece_box(path, index, run)?;
+            (width, height)
+        }
+        _ => {
+            let doc = open(path)?;
+            (doc.width, doc.height)
+        }
+    };
     Ok(MediaProbe {
         duration_seconds: 0.0,
         container: "ai".into(),
         video: Some(VideoInfo {
-            width: doc.width,
-            height: doc.height,
+            width,
+            height,
             // What ffmpeg says of any other still.
             fps_num: 25,
             fps_den: 1,
@@ -222,8 +244,25 @@ pub fn probe(path: &Path) -> Result<MediaProbe, MediaError> {
     })
 }
 
+/// Where piece `run` of layer `index` paints, as [`AiPiece::bounds`] gives
+/// it: the frame [`read_layer`] draws it on.
+pub fn piece_box(path: &Path, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
+    helper::piece_box(path, index, run)
+}
+
+/// [`piece_box`], in this process. Only the helper does this to a file it is
+/// given.
+fn piece_box_here(path: &Path, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
+    let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
+    guarded(move || {
+        let (pdf, doc) = picked(bytes, Some(index), Some(run))?;
+        piece_box_of(&pdf, &doc)
+    })
+}
+
 /// One layer drawn on a transparent frame the size of the artboard, or every
-/// layer that is switched on when `index` is `None`.
+/// layer that is switched on when `index` is `None`. A piece of a layer is
+/// drawn on a frame only as big as [`piece_box`] says.
 ///
 /// `index` counts through [`AiDocument::layers`]. The layer is drawn whether
 /// or not it is switched on in the file. `target_width` draws the frame that
@@ -764,14 +803,23 @@ fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
     let Some((tree, tops, cuts)) = cut(pdf, doc) else {
         return;
     };
-    for ((layer, top), cut) in doc.layers.iter_mut().zip(tops).zip(cuts) {
+    let whole = doc.clone();
+    for (keep, ((layer, top), cut)) in doc.layers.iter_mut().zip(tops).zip(cuts).enumerate() {
         // The layers and groups inside this one, numbered in the order they
         // start.
         let (nodes, list) = inside(&tree, top);
         layer.sublayers = list;
-        let Some((cut, _)) = cut else {
+        let Some((cut, paints)) = cut else {
             continue;
         };
+        // Where each piece paints, as reading it works it out.
+        let bounds = |piece: usize| {
+            let (content, forms) = piece_of(pdf, &cut, &paints, u32::try_from(piece).ok()?)?;
+            let bytes = only(pdf, &whole, keep, Some(content), forms).ok()?;
+            let alone = Pdf::new(bytes).ok()?;
+            piece_box_of(&alone, &whole).ok()
+        };
+        let boxes: Vec<Option<[u32; 4]>> = (0..cut.pieces.len()).map(bounds).collect();
         let local = |node: usize| {
             nodes
                 .iter()
@@ -781,9 +829,11 @@ fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
         layer.pieces = cut
             .pieces
             .into_iter()
-            .map(|piece| AiPiece {
+            .zip(boxes)
+            .map(|(piece, bounds)| AiPiece {
                 sublayer: local(piece.node),
                 blend: piece.blend,
+                bounds,
             })
             .collect();
     }
@@ -803,6 +853,17 @@ fn one_piece(
 ) -> Option<(Vec<u8>, Vec<Rewritten>)> {
     let (_, _, mut cuts) = cut(pdf, doc)?;
     let (cut, paints) = cuts.get_mut(keep)?.take()?;
+    piece_of(pdf, &cut, &paints, piece)
+}
+
+/// [`one_piece`], of a layer already cut into `cut`, whose painting
+/// instructions are `paints`.
+fn piece_of(
+    pdf: &Pdf,
+    cut: &sublayers::Cut,
+    paints: &[runs::Paint],
+    piece: u32,
+) -> Option<(Vec<u8>, Vec<Rewritten>)> {
     let piece = usize::try_from(piece)
         .ok()
         .filter(|p| *p < cut.pieces.len())?;
@@ -815,10 +876,13 @@ fn one_piece(
     let mut drop: Vec<usize> = Vec::new();
     let mut inner: std::collections::BTreeMap<(i32, i32), Vec<usize>> =
         std::collections::BTreeMap::new();
-    for (at, paint) in paints.iter().enumerate() {
-        let mine: Vec<usize> = (0..cut.of.len())
-            .filter(|j| cut.of.get(*j) == Some(&at))
-            .collect();
+    let mut of_paint: Vec<Vec<usize>> = vec![Vec::new(); paints.len()];
+    for (j, at) in cut.of.iter().enumerate() {
+        if let Some(list) = of_paint.get_mut(*at) {
+            list.push(j);
+        }
+    }
+    for (paint, mine) in paints.iter().zip(&of_paint) {
         let kept = mine.iter().filter(|j| cut.which.get(**j) == Some(&piece));
         match kept.count() {
             0 => drop.push(paint.op),
@@ -1034,25 +1098,56 @@ fn draw(
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let (pdf, doc) = picked(bytes, index, run)?;
-    let page = pdf
-        .pages()
-        .iter()
-        .next()
-        .ok_or_else(|| bad("no artboard"))?;
-
     let width = target_width
         .filter(|w| *w < doc.width && *w >= 1)
         .unwrap_or(doc.width);
     let narrower = f64::from(width) / f64::from(doc.width);
     let height = ((f64::from(doc.height) * narrower).round() as u32).max(1);
+    // A piece is drawn on a frame only as big as the box it paints in, so a
+    // small part of a big document holds little memory.
+    let region = match run {
+        Some(run) if run & PIECE != 0 => {
+            region_of(piece_box_of(&pdf, &doc)?, &doc, (width, height))
+        }
+        _ => [0, 0, width, height],
+    };
+    render(&pdf, (width, height), region)
+}
+
+/// `bounds`, a piece's box in the document's pixels, on a frame of the
+/// document `size` wide and high: the part of it the piece is drawn on.
+fn region_of(bounds: [u32; 4], doc: &AiDocument, size: (u32, u32)) -> [u32; 4] {
+    let [x, y, w, h] = bounds;
+    let (width, height) = size;
+    let across = |at: u32, side: u32, scale: f64, most: u32| {
+        let from = ((f64::from(at) * scale).floor() as u32).min(most - 1);
+        let to = ((f64::from(at + side) * scale).ceil() as u32).min(most);
+        (from, to.saturating_sub(from).max(1))
+    };
+    let (x, w) = across(x, w, f64::from(width) / f64::from(doc.width), width);
+    let (y, h) = across(y, h, f64::from(height) / f64::from(doc.height), height);
+    [x, y, w, h]
+}
+
+/// The page of `pdf` fitted to a frame `size` wide and high, and the part of
+/// it `region` names, left, top, width and height, kept. The whole page is
+/// drawn and then cut: some drawing, such as soft masks, comes out a little
+/// different when the page is moved.
+fn render(pdf: &Pdf, size: (u32, u32), region: [u32; 4]) -> Result<DecodedFrame, MediaError> {
+    let page = pdf
+        .pages()
+        .iter()
+        .next()
+        .ok_or_else(|| bad("no artboard"))?;
+    let (width, height) = size;
     // The renderer works on a frame of its own, so the picture is held twice
-    // for a moment.
+    // for a moment, and a third time, smaller, when a part of it is kept.
     let mut budget = Budget::new(LIMITS);
     budget.take_bytes(checked_raster_bytes(
         u64::from(width),
         u64::from(height),
         4,
-        2,
+        3,
     )?)?;
     let (Ok(wide), Ok(high)) = (u16::try_from(width), u16::try_from(height)) else {
         return Err(bad("the artboard size is out of range"));
@@ -1087,12 +1182,91 @@ fn draw(
     );
     // A layer is mostly empty, whatever the renderer worked out about it.
     pixmap.set_may_have_transparency(true);
+    let rgba = pixmap.take_rgba8(ImageAlphaType::Alpha);
+    let [left, top, keep_wide, keep_high] = region;
+    if [left, top, keep_wide, keep_high] == [0, 0, width, height] {
+        return Ok(DecodedFrame {
+            width,
+            height,
+            rgba,
+            format: PixelFormat::Srgb8,
+        });
+    }
+    let row = |y: u32| {
+        let from = ((y * width + left) * 4) as usize;
+        rgba.get(from..from + (keep_wide * 4) as usize)
+    };
+    let mut kept = Vec::with_capacity((keep_wide * keep_high * 4) as usize);
+    for y in top..top + keep_high {
+        kept.extend_from_slice(row(y).ok_or_else(|| bad("the artboard size is out of range"))?);
+    }
     Ok(DecodedFrame {
-        width,
-        height,
-        rgba: pixmap.take_rgba8(ImageAlphaType::Alpha),
+        width: keep_wide,
+        height: keep_high,
+        rgba: kept,
         format: PixelFormat::Srgb8,
     })
+}
+
+/// How many of the document's pixels across one pixel of the small drawing
+/// a piece's box is found on is.
+const BOX_STEP: u32 = 4;
+
+/// How many pixels of the small drawing a piece's box takes in all round
+/// beyond what it shows painted, for the faint edges it misses.
+const BOX_MARGIN: u32 = 3;
+
+/// Where `pdf`, one piece of a layer of `doc`, paints: left, top, width and
+/// height in the document's pixels, found on a drawing [`BOX_STEP`] times
+/// smaller and [`BOX_MARGIN`] of its pixels wider all round. A piece that paints nothing
+/// has a box of one pixel at the corner.
+fn piece_box_of(pdf: &Pdf, doc: &AiDocument) -> Result<[u32; 4], MediaError> {
+    // Something too small to show on the small drawing is looked for on one
+    // the document's size.
+    for step in [BOX_STEP, 1] {
+        if let Some(found) = painted_box(pdf, doc, step)? {
+            return Ok(found);
+        }
+    }
+    Ok([0, 0, 1, 1])
+}
+
+/// Where `pdf` paints on a drawing `step` times smaller than `doc`, in the
+/// document's pixels and [`BOX_MARGIN`] of the drawing's wider all round.
+/// `None` when nothing shows.
+fn painted_box(pdf: &Pdf, doc: &AiDocument, step: u32) -> Result<Option<[u32; 4]>, MediaError> {
+    let width = doc.width.div_ceil(step).max(1);
+    let height =
+        ((f64::from(doc.height) * f64::from(width) / f64::from(doc.width)).round() as u32).max(1);
+    let small = render(pdf, (width, height), [0, 0, width, height])?;
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    for (at, px) in small.rgba.chunks_exact(4).enumerate() {
+        if px.get(3).is_some_and(|a| *a > 0) {
+            let at = u32::try_from(at).unwrap_or(u32::MAX);
+            let (x, y) = (at % width, at / width);
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + 1);
+            bottom = bottom.max(y + 1);
+        }
+    }
+    if left >= right || top >= bottom {
+        return Ok(None);
+    }
+    let (sx, sy) = (
+        f64::from(doc.width) / f64::from(width),
+        f64::from(doc.height) / f64::from(height),
+    );
+    let x0 = (f64::from(left.saturating_sub(BOX_MARGIN)) * sx).floor() as u32;
+    let y0 = (f64::from(top.saturating_sub(BOX_MARGIN)) * sy).floor() as u32;
+    let x1 = ((f64::from(right + BOX_MARGIN) * sx).ceil() as u32).min(doc.width);
+    let y1 = ((f64::from(bottom + BOX_MARGIN) * sy).ceil() as u32).min(doc.height);
+    Ok(Some([
+        x0,
+        y0,
+        x1.saturating_sub(x0).max(1),
+        y1.saturating_sub(y0).max(1),
+    ]))
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -1572,11 +1746,22 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
         let whole = read_layer_here(Path::new(&path), Some(i), None, Some(960)).unwrap();
         save(&format!("layer-{index}"), &whole);
         let mut sum = vec![0f32; whole.rgba.len()];
-        for (p, _) in layer.pieces.iter().enumerate() {
+        for (p, record) in layer.pieces.iter().enumerate() {
             let run = piece(u32::try_from(p).unwrap());
             let frame = read_layer_here(Path::new(&path), Some(i), Some(run), Some(960)).unwrap();
             save(&format!("piece-{index}-{p}"), &frame);
-            for (px, s) in frame.rgba.chunks_exact(4).zip(sum.chunks_exact_mut(4)) {
+            // The frame is the piece's box, where the import said it is.
+            let [x, y, w, h] = region_of(record.bounds.unwrap(), &doc, (whole.width, whole.height));
+            assert_eq!(
+                (frame.width, frame.height),
+                (w, h),
+                "piece {p} of {}",
+                layer.name
+            );
+            for (k, px) in frame.rgba.chunks_exact(4).enumerate() {
+                let k = u32::try_from(k).unwrap();
+                let at = ((y + k / w) * whole.width + x + k % w) as usize * 4;
+                let s = &mut sum[at..at + 4];
                 let a = f32::from(px[3]) / 255.0;
                 for c in 0..3 {
                     s[c] = f32::from(px[c]) * a + s[c] * (1.0 - a);
@@ -1597,7 +1782,14 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
                     .map(|c| (f32::from(w[c]) * a - s[c]).abs())
                     .fold((a - s[3]).abs() * 255.0, f32::max)
             })
-            .fold(0.0, f32::max);
+            .enumerate()
+            .fold(
+                (0.0, 0),
+                |(m, at), (k, d)| if d > m { (d, k) } else { (m, at) },
+            );
+        let (worst, at) = worst;
+        let at = u32::try_from(at).unwrap();
+        println!("  worst at {}, {}", at % whole.width, at / whole.width);
         let far = whole
             .rgba
             .chunks_exact(4)

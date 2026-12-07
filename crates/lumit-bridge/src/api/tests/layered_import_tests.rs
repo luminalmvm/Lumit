@@ -633,6 +633,35 @@ fn an_illustrator_layer_comes_in_as_a_comp_of_its_sublayers() {
         ],
         "top first, the switched-off sublayer switched off"
     );
+
+    // Each piece is read on a frame only its box's size, and the layer's
+    // anchor moves by the box's corner so it sits where it was drawn.
+    for layer in &inner.layers {
+        let LayerKind::Footage { item } = &layer.kind else {
+            panic!("a piece is footage");
+        };
+        let Some(ProjectItem::Footage(footage)) = doc.item(*item) else {
+            panic!("a piece is footage");
+        };
+        let path = std::path::Path::new(&footage.media.absolute_path);
+        let (index, run) = footage
+            .file_layer()
+            .and_then(|(i, r)| Some((i, r?)))
+            .unwrap();
+        let [left, top, width, height] = lumit_media::ai::piece_box(path, index, run).unwrap();
+        assert!(
+            width < 48 || height < 32,
+            "{} is cut to its box",
+            layer.name
+        );
+        let frame = lumit_media::ai::read_layer(path, Some(index), Some(run), None).unwrap();
+        assert_eq!((frame.width, frame.height), (width, height));
+        let anchor = (
+            layer.transform.anchor_x.value_at(0.0),
+            layer.transform.anchor_y.value_at(0.0),
+        );
+        assert_eq!(anchor, (24.0 - f64::from(left), 16.0 - f64::from(top)));
+    }
 }
 
 // Layers, the default, leaves the sublayers in their layer.
