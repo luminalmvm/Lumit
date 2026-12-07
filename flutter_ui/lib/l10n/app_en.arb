@@ -19711,7 +19711,7 @@
   "@aiImportSublayers": {
     "description": "Import as choice for an Illustrator document: each top-level layer becomes a composition of its sublayers."
   },
-  "aiImportSublayersHint": "Each top-level layer becomes a composition of its sublayers, drawn exactly as in Illustrator.",
+  "aiImportSublayersHint": "Each top-level layer becomes a composition of its sublayers, and each sublayer of its groups and Live Paint groups, drawn exactly as in Illustrator.",
   "@aiImportSublayersHint": {
     "description": "Explains the Layers and sublayers choice of Import as for an Illustrator document."
   },

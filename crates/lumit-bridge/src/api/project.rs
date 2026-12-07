@@ -104,9 +104,9 @@ pub enum BridgeAiImport {
     /// One layer per top-level layer, drawn exactly as in Illustrator.
     #[default]
     Layers,
-    /// Each top-level layer becomes a composition of its sublayers, drawn
-    /// exactly as in Illustrator. A layer that can't be cut with certainty
-    /// comes in whole.
+    /// Each top-level layer becomes a composition of its sublayers, and each
+    /// sublayer of its groups and Live Paint groups, drawn exactly as in
+    /// Illustrator. A layer that can't be cut with certainty comes in whole.
     LayersAndSublayers,
     /// A shape layer for each path, in a composition for each layer, group
     /// and Live Paint group. Live effects and some appearances are simplified.
