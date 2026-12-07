@@ -289,7 +289,7 @@ Future<String?> pickScript() async {
   final file = await openFile(acceptedTypeGroups: [
     XTypeGroup(label: l10n.fileTypeScript, extensions: const ['js', 'jsx'])
   ]);
-  return file?.path;
+  return file == null ? null : keepPicked(file);
 }
 
 Future<String?> pickProgram() async => (await openFile())?.path;

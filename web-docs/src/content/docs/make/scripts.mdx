@@ -95,7 +95,8 @@ one step.
 
 The value of the script's last line is its answer. The command line prints it as JSON.
 
-The engine is QuickJS, with none of its file, network or process modules. Every script has
+The engine is QuickJS, with none of its file, network or process modules. In the browser the
+engine is the page's own JavaScript, which reaches what the page does. Every script has
 the [After Effects objects](/use/scripts/#after-effects-scripts) as well as `lumit`, and
 the two can be mixed.
 

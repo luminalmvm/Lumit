@@ -1,6 +1,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -332,7 +333,8 @@ List<MenuEntry> scriptRows(
     if (scripts.isNotEmpty) MenuEntry.divider(),
     MenuEntry(l10n.menuRunScript,
         app.project == null ? null : () => runScriptFrb(context, app, ui)),
-    MenuEntry(l10n.menuOpenScriptsFolder,
-        folder == null ? null : () => revealInFolder(path: folder)),
+    if (!kIsWeb)
+      MenuEntry(l10n.menuOpenScriptsFolder,
+          folder == null ? null : () => revealInFolder(path: folder)),
   ];
 }
