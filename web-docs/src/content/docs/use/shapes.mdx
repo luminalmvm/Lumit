@@ -168,6 +168,8 @@ box away until another row is selected.
 | `Delete` | Removes the selected points. |
 | `Ctrl+Shift+T` | Puts a box round two or more selected points. A corner handle scales them both ways from the opposite corner and an edge handle one way; `Shift` keeps their proportions and `Alt` scales from the middle. Drag past the far side to flip them. A drag inside the box moves them as a drag on a point does, and a drag outside it turns them about its middle, in 15° steps with `Shift`. The box follows the points, also after an undo. Each drag is one undo step, however many paths it changes. `Esc`, `Enter` or a click takes the box down. With a **Path** row selected and fewer than two points selected, the box goes round the whole path. |
 
+<Shot file="shapes-points-box.webp" caption="The Ctrl+Shift+T box round the four points of a path, each with its handles out." />
+
 On a path that is keyframed, an edit sets a keyframe at the playhead.
 
 Right-click a point or the path's line:
@@ -303,6 +305,8 @@ repeater under a repeater repeats the copies.
 | **Global add** on the **Contents** heading | Every shape in the layer. It is listed under **Global modifiers**, below the shapes. |
 | **Add** on a modifier's right-click menu | The same shapes as that modifier. It goes under it. |
 
+<Shot file="shapes-modifier-list.webp" caption="Trim paths on an ellipse, a Repeater in a group, and a Twist under Global modifiers." />
+
 **Add** lists **Repeater**, **Trim paths**, **Offset paths**, **Twist**, **Deform** and
 **Smooth**, and **Morph** everywhere but on a shape. On a shape it also lists **Fill**,
 **Stroke** and **Stroke taper** where the shape has none, and on a shape or a group,
@@ -372,6 +376,8 @@ Shapes inside a group above it are left as they are.
 - **Morph offset**: slides the next shape's points round it, in degrees, which turns the
   shape as it changes. 360 is one full lap. It does nothing between two open paths.
 
+<Shot file="shapes-morph.webp" caption="Morph with Mix at 0.5, and the Viewer halfway between the star and the ellipse." />
+
 In between, the path moves from where one shape is drawn to where the next is. An open path
 and a closed one morph into each other. The paths of a combined shape pair off in order, and
 one with no partner shrinks to a point.
@@ -431,7 +437,7 @@ happen about, and **Start opacity** and **End opacity**, which the copies fade e
 between. A new repeater draws three copies. With **Copies** at 1 and not keyed, the other
 rows are hidden.
 
-<Shot file="shapes-repeater.webp" caption="A rounded rectangle under a Repeater, with Copies at 7 and Repeater position x at 190." />
+<Shot file="shapes-repeater.webp" caption="A rounded rectangle with a Repeater, Copies at 7 and Repeater position x at 190." />
 
 **Copy offset** says which copy the original art is, so a negative number puts copies
 behind it. A copy is a scaled drawing, not a scaled path: halve the scale and the outline

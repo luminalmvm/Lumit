@@ -3,6 +3,8 @@ title: Repeat end
 description: "Runs the boxes between it and its Repeat start several times."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Repeat end is a **Compositing** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -21,6 +23,8 @@ into the Repeat end's picture socket, and the graph refuses any other. A pair ma
 inside another. Each pair is drawn with a frame round it. A bypassed Repeat end shows the
 Repeat start's picture as it arrived. A Repeat end with no Repeat start before it hands its
 picture on.
+
+<Shot file="repeat-end-graph.webp" caption="A Transform and a Merge between a Repeat start and a Repeat end with Times at 12, beside the spiral they make." eager/>
 
 A graph stops adding times past 4,096 steps.
 

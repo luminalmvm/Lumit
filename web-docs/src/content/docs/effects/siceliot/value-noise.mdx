@@ -3,6 +3,8 @@ title: Value noise
 description: "A value that wanders smoothly between two numbers, differently for each copy."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Value noise is a **Siceliot** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -65,6 +67,8 @@ In the Effect Controls panel:
 On the layer that holds Clone to points, Value noise from -20 to 20 with **Vary by** on
 Position and a **Noise scale** of 200, wired into Clone to points' **Rotation**, sways the
 copies together like grass in wind.
+
+<Shot file="value-noise-clone-to-points.webp" caption="A grid of copies with Rotation driven by Value noise, Vary by on Position." eager/>
 
 ## Related
 

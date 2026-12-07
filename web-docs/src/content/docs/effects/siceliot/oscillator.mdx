@@ -3,6 +3,8 @@ title: Oscillator
 description: "A value that swings between two numbers in a wave, rippling across the copies."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Oscillator is a **Siceliot** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -75,6 +77,8 @@ On the layer that holds Clone to points, an Oscillator from 100 to 900 with **Ph
 on Position, wired into Clone to points' **Scale**, sends a wave of size across a grid of
 copies. With Phase from on Copy and **Phase per copy** at 15°, the copies pulse one after
 another instead.
+
+<Shot file="oscillator-clone-to-points.webp" caption="A grid of copies with Scale driven by Oscillator, Phase from on Position and Wave angle at 30°." eager/>
 
 ## Related
 

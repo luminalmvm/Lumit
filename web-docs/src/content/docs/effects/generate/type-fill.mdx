@@ -3,6 +3,8 @@ title: Type fill
 description: "Fills the frame with rows of words that stretch to fill the room a shape leaves them."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Type fill is a **Generate** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -11,17 +13,19 @@ Type fill is a **Generate** effect.
 
 {/* END GENERATED */}
 
+<Shot file="type-fill-circle.webp" caption="Type fill with a circle as the Region layer: the words stretch to fill it and are cut at its edge." eager/>
+
 ## What it does
 
 Sets the **Words**, typed between bars (`Flood|the|Grid`), in rows from top to bottom. Each row
 is cut into columns across the whole width, one word each, the columns as wide as the words
 naturally are. A **Region layer** says where the words may go: along each row a column keeps
-only the stretches the region leaves free. The column's word is stretched across and down from
+only the stretches that lie in the region. The column's word is stretched across and down from
 its first stretch to its last, each stretch showing its own slice of it: a shape that cuts a
 column in two cuts the word, "t" on one side and "he" on the other, and never shows it twice.
 
 The region can be any layer: a shape, a letter, a precomp of shapes put together with blend
-modes. Animate it and the words flood the room it leaves. The look (font, style, colour) comes
+modes. Animate it and the words flood the room it gives. The look (font, style, colour) comes
 from a **Text layer**, which can be hidden.
 
 ## Parameters

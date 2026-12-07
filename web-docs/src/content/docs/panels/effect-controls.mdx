@@ -9,7 +9,7 @@ import Shot from "../../../components/Shot.astro";
 
 Effect controls lists every effect on the selected layer in the order they are composited.
 
-<Shot file="effect-controls.png" caption="Effect Controls, with two effects on one layer." eager/>
+<Shot file="effect-controls.png" caption="Effect controls, with two effects on one layer." eager/>
 
 Open it from **Window ▸ Panels ▸ Effect controls**, or press `F3`.
 
@@ -51,7 +51,7 @@ puts the filter away.
 
 Right-click the header or empty panel:
 
-<Shot file="effect-controls-header-menu.webp" caption="The panel's right-click menu, with the keyframe strip showing." />
+<Shot file="effect-controls-header-menu.webp" caption="The panel's right-click menu, with Keyframe strip ticked." />
 
 | Item | What it does |
 | --- | --- |
@@ -99,7 +99,7 @@ Right-click a heading:
 | **Paste** | Puts the copied effects right below this one. |
 | **Duplicate** | Each copy sits right after its original, with its keys. |
 | **Move ▸** | **Move up**, **Move to top**, **Move down** and **Move to bottom**. A move the effect cannot make is not listed. Several picked effects move together. |
-| **Presets ▸** | The presets the effect comes with, and saved presets of its kind. See [Effect presets](/use/presets/#presets-of-one-effect). |
+| **Presets ▸** | The presets the effect comes with, and saved presets of its kind. Not listed when there are none. See [Effect presets](/use/presets/#presets-of-one-effect). |
 | **Save preset…** | Saves that effect alone. |
 | **Manual page** | Opens the effect's page in this manual. |
 | **Reveal in node graph** | Shows the effect's box in the [Node graph](/use/nodes/). |
@@ -145,6 +145,8 @@ box, and `Shift+Tab` the one before. From the panel's last box it goes round to 
 | **Text** | One line of text, up to 128 bytes. Enter or clicking away commits it, and `Esc` puts the stored text back. |
 | **File** | **Choose…** opens a file dialogue, or a folder dialogue on a row that takes a folder. Once set the row shows the file's name, and **Clear** unsets it. |
 | **Button** | Runs the action named on it. |
+
+<Shot file="effect-controls-colour-pair.webp" caption="Particulate's two paired colours with the swap button between them, and its Colour over life ramp beneath." />
 
 <Shot file="effect-controls-curve.webp" caption="The Curves effect's plot, with a button for each channel beside it." />
 
@@ -201,8 +203,8 @@ has the same menu.
 | **Add keyframe**, **Remove keyframe** | At the playhead. |
 | **Stop animating** | Removes the row's keyframes. |
 | **Add expression** | Then **Edit expression**, **Convert to keyframes** and **Remove expression** once it has one. On a point, **Add expression ▸** offers **X** and **Y**. |
-| **Reveal in graph** | Shows the row's curve in the [Graph editor](/use/graph-editor/). |
 | **Drive with ▸** | Wires a [driver](/use/effects/#edit-the-parameters) onto the row. |
+| **Reveal in graph** | Shows the row's curve in the [Graph editor](/use/graph-editor/). |
 | **Add to controls**, **Remove from controls** | Makes the row a control of the composition's [graphics template](/use/graphics-templates/), or takes it out. On a number, an angle, a colour, a checkbox, a dropdown, a text row or a point, of an effect or a style on the layer's own stack. A row that is a control wears a mark after its name. |
 
 ## The dropper
@@ -211,7 +213,7 @@ A click on a dropper arms it, and the Viewer shows a magnifier of the pixels und
 pointer. Press on the picture and drag: the parameter follows the pointer, and letting go
 is one undo step. `Escape` puts back what it was.
 
-<Shot file="effect-controls-dropper.webp" caption="An armed dropper over the Viewer: the target, and the magnifier with its reading." />
+<Shot file="effect-controls-dropper.webp" caption="An armed dropper over the Viewer: the magnifier, with its reading beneath." />
 
 `Shift` and the wheel set how many pixels are averaged, from one to a 9 by 9 block.
 

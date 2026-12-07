@@ -59,19 +59,19 @@ card counts the frames as they are solved, then says how far the matte reaches: 
 frames, or the whole shot. **Cancel** keeps the frames already solved, and a later
 Propagate carries on from them.
 
-<Shot file="roto-brush-card.webp" caption="The Roto brush card after a propagation, the matte covering frames 9 to 44 round base frame 24." />
+<Shot file="roto-brush-card.webp" caption="The Roto brush card after a propagation, the matte covering the whole shot from base frame 24." />
 
 One propagation runs at a time. Frames it has not reached render untouched.
 
-The line under the buttons reads:
+The card's first line reads:
 
 | Line | When |
 | --- | --- |
 | **Not stroked yet** | The effect has no base frame. |
-| **Based on frame _n_** | There is a base frame and nothing has been propagated. With **Seed from** on **Segment** it also counts the taps. |
+| **Based on frame _n_** | There is a base frame and no frame has been solved. With **Seed from** on **Segment** it also counts the taps. |
 | **Waiting to start** | Propagate has been pressed and the job has not begun. |
 | **Frame _n_ of _m_** | The job is running. **_k_ kept** is added when frames from an earlier run are reused. |
-| **Frames _a_ to _b_** | The job finished or was cancelled, and the matte covers part of the shot. |
+| **Frames _a_ to _b_** | The job finished or was cancelled, and the matte covers part of the shot. After a stroke or a tap it is that one frame. |
 | **The whole shot, _n_ frames** | The matte covers every frame. |
 | **No matte yet** | The job ended with no frame solved. |
 
@@ -89,6 +89,8 @@ With **Seed from** set to **Segment**, a click with the Roto brush on the base f
 prompt for a segmentation model. A click marks the subject, and an `Alt`-click marks what
 is not. Every tap on the frame is read together, as one subject. A drag is still a
 stroke, and strokes overrule the model.
+
+<Shot file="roto-brush-taps.webp" caption="Three taps on the subject and one Alt-click on the background, with Seed from on Segment and the frame's matte solved." />
 
 A click on any other frame is a stroke of one point. Moving the base frame drops the taps
 on the old one.

@@ -78,6 +78,8 @@ A sound file carries a play button where the thumbnail would be. It plays the fi
 the start, with no composition behind it. Pressing it again stops it, and so does
 selecting something else or playing a composition.
 
+<Shot file="project-sound-card.webp" caption="The preview card for a sound file, with its play button."/>
+
 ## Bringing things in
 
 - **Drag files onto the panel** from your file manager. This is the same command as
@@ -92,7 +94,8 @@ selecting something else or playing a composition.
   in no composition.
 - **Double-click empty space** in the tree to open the import dialogue.
 - **Import footage** on the bottom bar opens the same dialogue.
-- An empty project shows **Import…** and **New composition** in place of the tree.
+- An empty project shows **Import…** and **New composition** in place of the search well,
+  the column headings and the tree.
 
 <Shot file="project-empty.webp" caption="The Project panel in an empty project."/>
 
@@ -216,7 +219,7 @@ The square inside the search well filters by colour: click it and pick a colour 
 the tree to the items wearing it, their kind's colour included. The neutral chip shows
 everything.
 
-<Shot file="project-colour-filter.webp" caption="The colour filter open over the tree."/>
+<Shot file="project-colour-filter.webp" caption="The colour filter open under the search well."/>
 
 ## Badges
 
@@ -230,6 +233,8 @@ everything.
 | `converting` | A 3D model is being converted. Click the badge to stop. |
 | `stopped` | The conversion was stopped. Click the badge to start it again. |
 | `no 3D app` | No 3D app was found to convert the model. Click the badge for the row in Settings. |
+
+<Shot file="project-badges.webp" caption="Rows wearing the Update, proxy and missing badges."/>
 
 A row too narrow for its badges leaves some out, `stand-in` and `proxy` first. The name's
 tooltip lists them all.
@@ -317,13 +322,15 @@ footage** on the row menu does the same. A second click on the count shows every
 
 The bar's controls are marks, named by their tooltips.
 
+<Shot file="project-bottom-bar.webp" caption="The bottom bar, with one file missing."/>
+
 | Control | Does |
 | --- | --- |
 | **Import footage** | Opens the import dialogue. |
 | **New folder** | Makes a folder. |
 | **New composition** | Raises **New composition**. Footage dropped on it fills the dialogue in and lands in the composition. |
 | **Using proxies**, **Using originals** | Whether the project reads proxies at all. Absent from an empty project. |
-| The count | How many items the project holds, how many are missing, and how many are selected. Its tooltip counts the compositions, footage items, solids and folders. |
+| The count | How many items the project holds, how many are missing, and how many are selected. Its tooltip counts the compositions, footage items, solids and folders. Absent from an empty project. |
 
 ## Related
 

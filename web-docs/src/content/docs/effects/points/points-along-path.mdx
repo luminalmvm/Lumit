@@ -4,6 +4,7 @@ description: "Points along one of the layer's masks, or along a Shape layer's pa
 ---
 
 import Compare from "../../../../components/Compare.astro";
+import Shot from "../../../../components/Shot.astro";
 
 Points along path is a **Points** effect.
 
@@ -34,6 +35,8 @@ below it, or a layer style on the layer, its points are cut at the art's box.
 [Scatter](/effects/points/scatter/) and
 [Emit from image](/effects/points/emit-from-image/) do not, and their own points are
 always cut at the art's box.
+
+<Shot file="points-along-path-art-box.webp" caption="Points along path on a circle with only points effects below it, left, its discs drawn past the circle's box, and with a blur below it, right, cut at the box." eager/>
 
 ## Parameters
 

@@ -36,7 +36,8 @@ the same composition opens in the [Timeline](/panels/timeline/) and the
 
 A track's header carries the layer's name and switches: audible, solo, visible and lock on
 a picture track, audible, solo and lock on a sound track, and visible and lock on a plain
-bar. A footage layer's own sound track has no solo. On headers narrower than 150 pixels a
+bar. A footage layer's own sound track has no solo. Solo and lock are drawn while they are
+on, or with the pointer over the header. On headers narrower than 150 pixels a
 picture track's solo is on its menu, and shows on the header only while it is on. Click the
 name to select the layer. Double-click it, or press `Enter`, to rename the layer.
 
@@ -78,6 +79,8 @@ A clip's name line carries what the clip has of its own. Its gain follows the na
 is off 0 dB, and its blend mode and **fx**, for its effects, are at the right. Before the
 name, a held frame has two bars, a multicam clip four squares, and a clip that plays a
 composition the composition's icon.
+
+<Shot file="use-cutting-clip-names.webp" caption="Name lines with a gain reading, a blend mode, fx, a held frame's two bars, a composition's icon and a multicam clip's four squares." />
 
 Right-click the empty ground under the tracks for **Insert title** (`Ctrl`+`T`), **Insert
 solid**, **Insert audio layer**, **Insert bus**, **Insert Sequence layer** and **Insert
@@ -414,6 +417,9 @@ A selected clip, or the one under the pointer, has an **fx** button at its top r
 while the clip has effects that are on. Clicking it with **Select** selects the clip and shows
 its stack, as **Effect controls** on the clip's menu does. **Bypass effects** on the clip's
 menu turns the stack off, and **Use effects** turns it back on, on a clip that has effects.
+A clip's buttons are not drawn under an overlap with the next clip.
+
+<Shot file="use-cutting-clip-buttons.webp" caption="A selected picture clip, with the Pan/Crop and fx buttons at its right end." />
 
 A picture clip also has a **Pan/Crop** button beside it, and **Pan/Crop…** on its menu. It
 puts a [Crop](/effects/utility/crop/) and a **Transform** on the clip, where it has none, and
@@ -507,7 +513,7 @@ and `Shift`+`P` the pan envelope, on the selected clips' tracks or the track las
 its **Vol** or **Pan** slider, do the same for that track. A track whose volume or pan has
 keys shows its envelope to begin with.
 
-<Shot file="use-cutting-envelope.webp" caption="A sound track's volume envelope, dipping between four keys." />
+<Shot file="use-cutting-envelope.webp" caption="A sound track's volume envelope, with keys that dip the volume and bring it back." />
 
 - Drag the line up or down. Between two keys both move.
 - Drag a key to move it in time and value. `Shift` or `Alt` held moves it in time only, and

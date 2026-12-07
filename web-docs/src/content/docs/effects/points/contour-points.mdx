@@ -3,6 +3,8 @@ title: Contour points
 description: "Puts one point in the middle of each closed piece of a path."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Contour points is a **Points** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -11,13 +13,18 @@ Contour points is a **Points** effect.
 
 {/* END GENERATED */}
 
+<Shot file="contour-points-example.webp" caption="Four shapes on one Shape layer, with a disc on the middle of each." eager/>
+
 ## What it does
 
 Makes a point on the centre of area of each closed piece of a path: one of the layer's
 masks, or every path of the Shape layer the effect is on. A Shape layer's paths are read
 as the layer draws them, after any combine, offset or trim, with dashes as drawn and each
 repeater copy. Two shapes cut one from the other give a point on each piece the cut
-leaves. Each dash gives a point, and so does each repeater copy.
+leaves. Each dash gives a point, and so does each repeater copy. A dash that runs across a
+closed path's start is drawn as two, and gives two points.
+
+<Shot file="contour-points-follow-shape.webp" caption="An ellipse cut in two by a bar, a dashed circle and a repeater of four, with a disc on each piece, dash and copy." />
 
 Each point carries its piece's place in the path as its number.
 

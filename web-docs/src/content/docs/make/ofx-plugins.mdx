@@ -5,6 +5,8 @@ sidebar:
   order: 3.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 An extension can carry an **OpenFX (OFX) plugin**, written in C or C++. It is a library built
 for each system, and runs in a process of its own. The same plugin runs in other OFX hosts.
 
@@ -73,6 +75,8 @@ gcc -O2 -shared -fPIC sort.c -o Sort.ofx.bundle/Contents/Linux-x86-64/Sort.ofx
 
 **2. Install the folder** from **Settings ▸ Addons ▸ Extensions ▸ Install from a folder**.
 The install window says **Run its own code on this computer**.
+
+<Shot file="ofx-plugins-install.webp" caption="The install window for Sort, with Run its own code on this computer under It can." eager/>
 
 **3. Drag Sort from [Effects & presets](/panels/effects-presets/) onto a layer.** It is
 under the plugin's own **Stylise** heading. Effect controls shows **Direction**,

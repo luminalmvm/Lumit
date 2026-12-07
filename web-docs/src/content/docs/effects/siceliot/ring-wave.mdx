@@ -3,6 +3,8 @@ title: Ring wave
 description: "Rings that grow out across the frame and give each point a value as they cross it."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Ring wave is a **Siceliot** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -86,6 +88,8 @@ On the layer that holds Label points, wire **Value** into Label points' **Change
 **Passes** into **Text step**. A label scrambles as a ring crosses it and keeps the text the
 ring leaves it with. **Grow**, plus 100 through a [Math](/effects/drivers/math/) set to
 Add, into **Label scale** swells each label as a ring passes.
+
+<Shot file="ring-wave-label-points.webp" caption="A grid of labels as a ring crosses it, with Value wired into Change and Grow into Label scale." eager/>
 
 ## Related
 

@@ -3,6 +3,8 @@ title: Combine channels
 description: "Builds one picture from four greyscale pictures, one per channel."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Combine channels is a **Compositing** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -20,6 +22,8 @@ nothing, and an unwired Alpha reads as fully opaque, so three pictures make an o
 It is a box in a [node graph composition](/use/node-graphs/) and is not offered on a
 layer's stack. It is [Split channels](/effects/compositing/split-channels/) in reverse.
 A bypassed Combine channels shows the picture on Red.
+
+<Shot file="combine-channels-graph.webp" caption="Split channels wired into Combine channels with Red and Blue crossed, and the picture they make in the Viewer." eager/>
 
 ## Parameters
 

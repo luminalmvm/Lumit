@@ -55,8 +55,8 @@ The frame rate starts as the composition's own; the span starts as the work area
 is set and the whole composition where it is not.
 
 The footer states what pressing the button would produce: frames, length, size, rate, and
-an estimate of the file. When a setting is one the format cannot carry, the footer says so,
-and both buttons go quiet until it is fixed.
+an estimate of the file where its bit rate is known. When a setting is one the format
+cannot carry, the footer says so, and both buttons go quiet until it is fixed.
 
 An export that needs an addon the computer does not have is refused, and **Open addons**
 in the footer opens **Settings ▸ Addons**.
@@ -134,6 +134,8 @@ A GIF holds 256 colours. Three rows in **Picture** apply to a GIF and nothing el
 A pixel under half alpha is clear and the rest are solid. **Alpha** is always **Straight**.
 A GIF is written at no more than 50 frames a second.
 
+<Shot file="export-gif-picture-rows.webp" caption="Picture open on a GIF export, with Dither, Palette and Plays."/>
+
 A WebP keeps the whole of its alpha and plays forever. **WebP lossless** keeps every pixel
 exactly.
 
@@ -173,6 +175,8 @@ encoded in software. On macOS every export is encoded in software.
   file only.
 - **When done**: **Make a noise** plays a sound, and **Open folder** opens the folder the
   file was written to.
+
+<Shot file="export-also-write-files.webp" caption="Also write, with two files added."/>
 
 ### Composition
 
@@ -367,6 +371,8 @@ caption files and its **Also write** files.
   [Export on another computer](/use/remote-export/#the-export-queue).
 
 <Shot file="export-queue-menu.webp" caption="The right-click menu on the second of two waiting rows."/>
+
+<Shot file="export-queue-template-runs.webp" caption="Two runs from Export rows, the first shut and the second open."/>
 
 An item's settings are captured the moment it is queued, so working on the project 
 afterwards does not impact the export. The queue is not saved with the project.

@@ -73,9 +73,9 @@ as one undo step. `Ctrl+6` shows or hides the panel.
 layer's own.
 
 On a variable font, **Variable font axes** has a number for each of the font's axes, such
-as **Weight** or **Width**, starting where the **Style** sets it. **Reset axes** puts them
-back there. **Variable font spacing** sets how the letters make room for each other while
-an [animator](#animators) moves them on an axis:
+as **Weight** or **Width**, starting where the **Style** sets it. **Reset axes**, shown while
+an axis is set anywhere else, puts them back there. **Variable font spacing** sets how the
+letters make room for each other while an [animator](#animators) moves them on an axis:
 
 - **Adaptive**: each letter takes the room it needs, and every line is aligned again.
 - **Per character**: every letter keeps its room and changes about its middle.
@@ -93,6 +93,9 @@ an [animator](#animators) moves them on an axis:
 | **Superscript**, **Subscript** | Set the letters small and raised, or small and lowered. |
 | **Ligatures** | Join pairs such as *fi* into the font's combined shape. |
 | **Auto leading** | Keep the leading at 120 % of the size. |
+
+**Faux bold** to **Subscript** are a row of six buttons, in that order, named in their
+tooltips.
 
 Right-click a number for **Reset**. With a text layer selected, the menu of **Font**,
 **Style**, **Size**, **Tracking**, **Width** and the three colours also has **Add to
@@ -329,6 +332,8 @@ An animator's heading in Effect controls has:
 Where the panel is too narrow for them, **Reverse** and then **Remove** are left off the
 heading.
 
+<Shot file="text-animator-heading-more.webp" caption="An animator's heading in a wide Effect controls panel, with More open." />
+
 | In **More** | What it does |
 | --- | --- |
 | **Rename** | Opens the name for typing. |
@@ -345,6 +350,8 @@ A renamed, duplicated or pasted animator whose name is taken gets a number after
 Under the heading are the animator's own rows, then each selector's, then the properties.
 With more than one selector, each has a heading, **Selector 1**, **Selector 2** and so on,
 and each after the first has **Remove selector**.
+
+<Shot file="text-animator-two-selectors.webp" caption="An animator with two Range selectors, with Advanced open on the second." />
 
 | Row | What it does |
 | --- | --- |
@@ -422,6 +429,8 @@ With the Selection tool and one text layer selected, each Range selector whose *
 is **Range** has a bar under the words in the Viewer. Its two flags are **Range start** and **Range end**, and the
 diamond between them is **Range offset**. Dragging one is one undo step, and sets a key at
 the playhead on a keyed row.
+
+<Shot file="text-range-bar.webp" caption="A Range selector's bar in the Viewer, under the letters its animator dims." />
 
 In the [node graph](/use/nodes/), a text layer's **Source** box has a number socket for each
 of its animators' selector numbers, font axes, **Animator amount**, and **Position**,

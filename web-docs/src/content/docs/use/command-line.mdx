@@ -5,6 +5,8 @@ sidebar:
   order: 19.8
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 **lumit-cli** is Lumit without its window. It exports a composition of a project, runs a
 JavaScript or After Effects (`.jsx`) script on a project, and lets another program edit a
 project over MCP.
@@ -175,6 +177,8 @@ listening, a notice reads **Other programs could not be let in**.
   two seconds.
 - A tool called while a script runs in Lumit, or with no project open, is refused.
 - A message longer than 32 MB ends the connection.
+
+<Shot file="command-line-live-program.webp" caption="The top line while a program named Edit assistant is connected." eager/>
 
 Lumit listens on a named pipe on Windows and a socket file on macOS and Linux, never on a
 network port. The name is random, and it is kept with a secret in a file only the signed-in

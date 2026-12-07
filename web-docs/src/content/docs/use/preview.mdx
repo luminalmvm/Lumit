@@ -9,7 +9,7 @@ import Shot from "../../../components/Shot.astro";
 
 **Preview** is playback inside Lumit.
 
-<Shot file="cache-bar.png" caption="The cache bar filling above the Timeline." eager/>
+<Shot file="cache-bar.png" caption="The cache bar, the faint line under the work area, filled at both ends." eager/>
 
 ## Play
 
@@ -146,6 +146,8 @@ of the reading, and fills as the frame passes through decoding, building, and co
 It names the stage it is on: *Preparing*, *Reading media*, *Reading the composition*,
 *Simulating*, *Compositing*, *Showing* or *Rendering*, with a percentage beside the bar. It
 does not appear during playback, or for a frame that arrives within 150 milliseconds.
+
+<Shot file="preview-progress-bar.webp" caption="The progress bar on the Viewer bar, reading Compositing at 64%." />
 
 With no slow frame to show, the bar reports the [Stabilise](/use/stabilising/) analyses
 running in the composition on screen: *Analysing*, *Stabilising*, or *Waiting* while one is

@@ -5,6 +5,8 @@ sidebar:
   order: 15
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 Lumit reads an After Effects project and makes a new Lumit project from it. The After
 Effects project is not changed. What comes across, and how, is listed under
 [Importing media](/use/importing/#after-effects-projects).
@@ -30,6 +32,8 @@ where.
 
 Footage is looked for where After Effects had it. An item whose file is not on the
 computer arrives missing, with its interpretation kept.
+
+<Shot file="after-effects-import-missing.webp" caption="The Project panel after an import, with three files missing and the count on the bottom bar." eager/>
 
 **6. List what is missing.** Click the count at the right of the
 [Project panel](/panels/project/#missing-files)'s bottom bar. The tree narrows to the

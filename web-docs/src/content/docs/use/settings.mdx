@@ -101,6 +101,7 @@ The window resizes from its corner and opens where it was left.
   of your own. **Your styles** takes a style in with **Import…**, packs the one in use into
   a file with **Make a package**, and opens the folder with **Show folder**. With a style of
   your own in use, **Show folder** shows that style's file in its folder.
+  **Make a package** is greyed with Studio or Lantern in use.
   See [Make a theme](/make/themes/#a-style). **Reduce transparency** draws a style's
   see-through parts solid, and the chips over the picture in the Viewer. **Label case** sets
   how panel titles are cased: **All caps**, **First letter**, as shipped, or **Lower case**.
@@ -156,6 +157,10 @@ The window resizes from its corner and opens where it was left.
   mid and high bands. **Anchor** draws it from the **Centre** or the **Bottom**. **Scale** is
   how its height follows the level: **Linear**, **Square root** or **Logarithmic**. They
   ship as **Frequency**, **Centre** and **Square root**.
+
+<Shot file="settings-room-day.webp" caption="Lantern in the Dark scheme, with Room on Day."/>
+
+<Shot file="settings-room-night.webp" caption="The same window, with Room on Night."/>
 
 A `splash.png` in Lumit's settings folder, `%APPDATA%\lumit` on Windows and
 `~/.config/lumit` on macOS and Linux, replaces the picture on the start-up splash. The
@@ -407,7 +412,8 @@ What the export dialogue opens on.
   **Beside the project** or **A folder I choose**, which **Choose…** names, and **Applies
   to** makes the choice for **Everything** or **This project**. Beside the project is a
   folder named after the project file with `-cache` on the end, and a project not yet saved
-  uses With Lumit until it is. The line under **Where** names the folder in use, or reads
+  uses With Lumit until it is. Each project has a folder of its own inside a chosen folder.
+  The line under **Where** names the folder in use, or reads
   **No folder Lumit may write to.** A choice for This project is saved in the project and
   can be undone.
 - **Resource governor**: how much **Graphics memory** and **Ordinary memory** is in use
@@ -421,6 +427,8 @@ What the export dialogue opens on.
   back cached frames can make room, and is drawn otherwise. On Windows the figures include
   memory Lumit holds outside its caches, the caches give way to it, and the budgets shrink
   while other programs take memory.
+
+<Shot file="settings-disk-cache.webp" caption="The Preview and cache page further down: the graphics card's cache, and Frames parked on disk with a folder chosen."/>
 
 ## Addons
 

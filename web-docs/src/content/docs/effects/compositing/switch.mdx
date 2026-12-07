@@ -3,6 +3,8 @@ title: Switch
 description: "Shows one of its input pictures, picked by Index."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Switch is a **Compositing** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -17,6 +19,8 @@ Switch shows the picture on the socket its **Index** names. The sockets are numb
 0. It is a box in a [node graph composition](/use/node-graphs/) and is not offered on a layer's
 stack. There is always one spare socket beyond the last one wired. An unwired socket, or
 an index past the last socket, shows nothing. A bypassed Switch shows its first socket.
+
+<Shot file="switch-graph.webp" caption="A Switch with three pictures wired in, a spare socket under them and Index at 1." eager/>
 
 Only the picked socket's picture is decoded and drawn, unless something else reads the
 others. With a wire or an expression on **Index**, every socket is decoded and only the

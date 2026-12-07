@@ -36,6 +36,10 @@ Under the graph, left to right:
 | **Auto fit** | Automatically adjusts the vertical zoom to fit the curve on screen. Zooming the values with the wheel, or moving them with a middle-button drag, turns it off. |
 | **Fit selection** | Zooms time and value to the selected keyframes, or to every curve with none selected. `F` does the same, and `Shift+F` frames every curve. |
 
+<Shot file="graph-editor-bar-left.webp" caption="Zoom, Magnet, Linear, Easy ease, Hold and Easing… on the left of the bar, with Magnet on." />
+
+<Shot file="graph-editor-bar-right.webp" caption="Auto, Clamp, Free, Break handles, Scope, Auto fit and Fit selection on the right of the bar, with Auto fit on." />
+
 On a narrow Timeline the controls that do not fit fold into a menu at the end of the row,
 the last first. **Zoom** stays.
 
@@ -90,6 +94,10 @@ The three work in Layers mode too.
 | **Free** | Stays where it is dragged. |
 | **Auto** | Points along the line from the keyframe before to the keyframe after. On the first and last keyframe it lies flat. |
 | **Clamp** | As Auto, limited so the curve cannot pass beyond either neighbour's value. On a peak or a trough it lies flat. |
+
+<Shot file="graph-editor-tangent-auto.webp" caption="A keyframe on Auto, its handles along the line between its neighbours." />
+
+<Shot file="graph-editor-tangent-clamp.webp" caption="The same keyframe on Clamp, its handles flat on a peak." />
 
 A handle keeps its reach in every mode. Dragging an Auto or Clamp handle makes it Free. A
 handle sent to Auto or Clamp and back to Free returns to the shape it had.
@@ -199,6 +207,8 @@ bottom and top.
   its line.
 - In a [shared project](/tutorials/shared-project/), a keyframe someone else has selected
   wears a ring in their colour.
+
+<Shot file="graph-editor-stagger.webp" caption="The Amount of a Stagger selector on the value graph, with its faint copies." />
 
 ## Related
 

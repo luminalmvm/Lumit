@@ -3,6 +3,8 @@ title: Scene pass
 description: "Shows which way a Model layer's or a 3D precomp's pixels face, where they are, or which part they belong to."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Scene pass is a **Utility** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -10,6 +12,8 @@ Scene pass is a **Utility** effect.
 
 
 {/* END GENERATED */}
+
+<Shot file="scene-pass-normals.webp" caption="A model of a plinth, a cube and a pyramid with Pass on Normals, in Comp space." eager/>
 
 ## What it does
 
@@ -20,6 +24,8 @@ a group of 3D layers covers the groups below it, and 2D layers draw nothing.
 On any other Source, the picture is left alone.
 
 **Normals**, **Position** and **Part id** have hard edges. An eight-bit project clips Position.
+
+<Shot file="scene-pass-part-id.webp" caption="The same model with Pass on Part id." />
 
 Any effect after it in the stack reads the pass as its picture. A **Custom shader** reads
 it beside the picture of another copy of the Precomp in **Second input**.

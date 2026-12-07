@@ -3,6 +3,8 @@ title: Merge
 description: "Lays one picture over another with a blend mode and an opacity."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Merge is a **Compositing** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -16,6 +18,8 @@ Merge is a **Compositing** effect.
 Merge lays the picture on its **A** socket over the picture on its **B** socket. It is a
 box in a [node graph composition](/use/node-graphs/) and is not offered on a layer's
 stack. An unwired A gives B; an unwired B gives A over nothing. A bypassed Merge shows A.
+
+<Shot file="merge-graph.webp" caption="A Merge with an icon on A and footage on B, and the icon over the footage in the Viewer." eager/>
 
 ## Parameters
 

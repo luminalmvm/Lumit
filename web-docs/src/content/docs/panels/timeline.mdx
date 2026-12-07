@@ -232,14 +232,16 @@ a layer's bar splits the layer in two there and selects the later half. On a Seq
 it makes an edit point. `Shift`+click cuts every layer under the line, one undo step for
 each. A cut on a layer's own in or out point does nothing.
 
+<Shot file="timeline-razor.webp" caption="The Razor over a layer's bar, with the line down the frame a click cuts at." />
+
 Twirl a layer open and its transform, masks, effects, flow options, paint strokes and shape
 contents appear beneath it, each on a lane of its own. An effect's parameter rows show the
 value box without its slider. A click on an effect's name selects the effect, and the arrow
 beside it twirls it open. Its rows are laid out as
 [Effect controls](/panels/effect-controls/#parameter-rows) lays them out: groups under
-their headings, and **Compositing** at the foot. A shut heading summarises its rows' keys
-as diamonds on its lane, which are not dragged. `Tab` and `Shift+Tab` move between
-[value boxes](/panels/effect-controls/#parameter-rows).
+their headings, and **Compositing** at the foot. A shut heading among them summarises its
+rows' keys as diamonds on its lane, which are not dragged. `Tab` and `Shift+Tab` move
+between [value boxes](/panels/effect-controls/#parameter-rows).
 
 A text layer has a **Source** heading above Transform, with its
 [words or number](/use/text/#the-source-rows), and an **Animators** heading with **Add
@@ -252,6 +254,8 @@ switch are in the layer's visibility and solo columns. Drag the grip or the name
 another animator's heading to move the animator there, and double-click the name to rename
 it. With more than one selector, each has a heading, **Selector 1**, **Selector 2** and so
 on. A selector's **Advanced** rows are under a twirl of their own.
+
+<Shot file="timeline-text-animators.webp" caption="A text layer open to Animators: Add animator on the heading, and a keyed animator's heading under it." />
 
 A layer with [layer styles](/use/layer-styles/) has a **Styles** heading after **Effects**.
 One whose [node graph](/use/nodes/#drivers) holds drivers has a **Drivers** heading after
@@ -268,6 +272,8 @@ A [Sequence layer](/use/sequence-layers/) draws its clips on one row. A
 [caption layer](/use/captions/#edit-captions) opened by a double-click draws its captions
 as blocks in a row under its bar. Shut, a Sequence layer's bar is dimmed where it holds no
 clip, and a caption layer's where no caption shows.
+
+<Shot file="timeline-dimmed-bars.webp" caption="Two shut layers: a caption layer's bar dimmed between captions, and a Sequence layer's dimmed between clips." />
 
 On a [node graph composition](/use/node-graphs/) the Timeline draws the ruler and, under
 it, a lane for each keyed parameter of the box selected on the canvas, or of every box with
@@ -298,6 +304,8 @@ the fold. A double-click opens the **Audio** workspace, and the right-click menu
 **Open Audio workspace** and **Convert to precomp**, which moves the folded layers into a
 nested composition and takes the row away. Graph mode has no Sound mix row, and the layers
 stand in the stack there.
+
+<Shot file="timeline-sound-mix.webp" caption="The Sound mix row at the foot of the Timeline, with two layers folded into it." />
 
 ### Right-click menus
 
@@ -365,6 +373,8 @@ With it off, nothing snaps and a keyframe can sit between frames.
   bar as a thin line in a strip under the lanes. The part in view is a window on it, and
   dragging the window scrolls.
 
+<Shot file="timeline-navigator.webp" caption="The lanes zoomed in: the navigator above the ruler and the minimap under the lanes, each with a window on the part in view." />
+
 During playback the lanes jump on a page when the playhead leaves the view.
 
 Each composition keeps its own playhead, zoom and scroll, across and down, between launches
@@ -380,6 +390,8 @@ Under the outline, left to right:
 | **Modes**, **Matte and blend**, **Parent**, **Time** | Shows and hides that [column](#the-outline-columns). |
 | **Animated**, **Hide shy**, **Motion blur** | See [The Animated filter](#the-animated-filter). |
 | **More commands** | The three dots. See [Right-click menus](#right-click-menus). |
+
+<Shot file="timeline-bottom-bar-outline.webp" caption="The bar under the outline in Layers mode: the key commands, the column toggles and Animated, Hide shy and Motion blur, then the three dots." />
 
 Under the lanes:
 
@@ -424,7 +436,7 @@ build, composite and present. Playback is not measured, and nor is a frame drawn
 drag. A frame shown from the cache is composited again for its numbers once Lumit is idle.
 With measuring off, the column and the numbers on the effect headings are not drawn.
 
-<Shot file="timeline-render-times.webp" caption="Render times: one for each layer, one on the Glow heading, and the whole frame's in the column heading." />
+<Shot file="timeline-render-times.webp" caption="Render times: one for each layer but the Audio layer, one on the Glow heading, and the whole frame's in the column heading." />
 
 ## Related
 

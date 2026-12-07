@@ -3,6 +3,8 @@ title: Node graph
 description: "Applies a node graph composition to the layer, with the graph's Inputs as its rows."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Node graph is a **Utility** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -19,6 +21,8 @@ graph's other Input boxes appear as rows on this effect, and the graph's Output 
 comes out. It is added from the **Node graphs** kicker of the effects console rather than
 by name, and one node graph applied inside another is how graphs nest. A composition is
 refused on itself. Deleting the graph removes the effect with it.
+
+<Shot file="node-graph-card.webp" caption="A node graph named Soft bloom applied to a layer, its Strength Input as a row above Compositing." eager/>
 
 ## Parameters
 

@@ -5,6 +5,8 @@ sidebar:
   order: 18
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 An [expression](/use/expressions/) put on a keyframed property keeps the keyframes under
 it. `loopOut("cycle")` repeats them for the rest of the layer.
 
@@ -25,6 +27,8 @@ expression does not read keyframes.
 
 **6. Keep it.** Click away, or press `Ctrl+Enter`. The two keyframes stay on the row's
 lane, and an **Expression** line appears under the row.
+
+<Shot file="looping-keyframes-expression.webp" caption="The Rotation row with two keyframes on its lane, and the Expression line under it." eager/>
 
 **7. Play it.** Press `Space`. The turn repeats after the second keyframe.
 

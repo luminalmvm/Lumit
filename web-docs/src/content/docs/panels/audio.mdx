@@ -179,6 +179,8 @@ slim bar, with the [loudness target](/use/mixing/#loudness) as a mark across it.
 numbers are **M**, **S**, **I**, **TP** and **LRA**, with the target beside **I**. **M** is
 the momentary loudness, the last 400 ms, in LUFS. **LRA** is the loudness range, in LU.
 
+<Shot file="panels-audio-master-strip.webp" caption="The Master strip while the limiter holds the mix: the LIM lamp lit, the loudness beside the meter and S at the foot." />
+
 The [loudness](#levels) stands beside the Master's meter while the Mixer has room, and the
 integrated loudness alone under its dB well when it does not.
 
@@ -217,7 +219,7 @@ The Audio timeline lists the layers of the composition that make a sound, as **t
 over the same time as the [Timeline](/panels/timeline/). It keeps its own zoom, scroll and
 twirls.
 
-<Shot file="panels-audio-timeline.webp" caption="A bus track, three tracks of clips with their fades and Volume lines, and the Master track at the foot." />
+<Shot file="panels-audio-timeline.webp" caption="A bus track, three tracks of clips, two with fades and Volume lines, and the Master track at the foot." />
 
 The first edit made here gives the composition a
 [Sound mix](/panels/timeline/#sound-mix) row in the Timeline.
@@ -230,7 +232,8 @@ listed.
 
 Each track carries mute, solo and effects switches, its
 [automation mode](/use/mixing/#automation), a twirl, its number, its label colour and its
-name. A click on the mode picks another. A bus's track carries the bus glyph before its name,
+name. The solo and effects switches, while off, show with the pointer on the head. A click
+on the mode picks another. A bus's track carries the bus glyph before its name,
 takes no clips, and draws the sound routed into it, through each source's fader and send
 level, before its own effects and fader.
 
@@ -294,11 +297,14 @@ the lane. A new track goes above the selected one, or at the bottom.
 
 A lane draws its value as a line across time, over the track's wave, between the layer's in
 and out points. It is two rows tall until its lower edge is dragged. Its head has the
-stopwatch, the name and **Pre** or **Post** on a send's lane on the first row, and the keyframe
-navigator and the value at the playhead on the second. The line takes the gestures of an
+stopwatch, the name and **Pre** or **Post** on a send's lane on the first row, and the value
+at the playhead on the second, with the keyframe navigator before it on a keyed lane. The
+line takes the gestures of an
 [envelope](/use/cutting/#envelopes), and a box dragged on the lane picks keys. A lane's
 Volume runs on the fader's scale. A send's lane has **Mute send** on its right-click, and is
 dimmed while the send is muted.
+
+<Shot file="panels-audio-lanes.webp" caption="A track twirled open: a keyed Volume lane, a Pan lane and a Send to Reverb lane." />
 
 <Shot file="panels-audio-line-menu.webp" caption="A Volume line's right-click menu." />
 

@@ -3,6 +3,8 @@ title: Noise reduction
 description: "Turns down steady background noise, such as hiss, a fan or the sound of a room."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Noise reduction is an **Audio** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -35,6 +37,8 @@ the profile raised by **Threshold**, and what comes out. With Adaptive on, or wi
 learned, the profile drawn is found in that stretch of sound alone. It reads **Measuring**
 while Learn runs, **Learned** when the profile drawn is a learned one, and **Nothing to
 measure** when Learn finds no sound to read.
+
+<Shot file="noise-reduction-display.webp" caption="Noise reduction after Learn, with Threshold at 6 raising the learned profile." eager/>
 
 ## Parameters
 
