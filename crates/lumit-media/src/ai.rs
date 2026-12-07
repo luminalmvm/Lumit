@@ -200,7 +200,77 @@ fn open_here(path: &Path) -> Result<AiDocument, MediaError> {
 /// with certainty: see [`AiLayer::pieces`]. Slower, as Illustrator's own copy
 /// of the document is read as well.
 pub fn open_sublayers(path: &Path) -> Result<AiDocument, MediaError> {
-    helper::open_sublayers(path)
+    let doc = helper::open_sublayers(path)?;
+    boxes::remember(path, &doc);
+    Ok(doc)
+}
+
+/// The boxes of the pieces of the documents read last, so a footage item of
+/// each is measured without reading the document again: one reading of the
+/// whole document gives them all.
+mod boxes {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::SystemTime;
+
+    use super::AiDocument;
+
+    /// How many documents are remembered. Each takes a few bytes a piece.
+    const DOCUMENTS: usize = 8;
+
+    type Stamp = (PathBuf, u64, Option<SystemTime>);
+    type Boxes = Vec<Vec<Option<[u32; 4]>>>;
+
+    fn held() -> &'static Mutex<Vec<(Stamp, Boxes)>> {
+        static HELD: OnceLock<Mutex<Vec<(Stamp, Boxes)>>> = OnceLock::new();
+        HELD.get_or_init(|| Mutex::new(Vec::new()))
+    }
+
+    fn stamp(path: &Path) -> Option<Stamp> {
+        let len = lumit_ingress::files::len(path).ok()?;
+        let at = lumit_ingress::files::modified(path).ok();
+        Some((path.to_path_buf(), len, at))
+    }
+
+    /// Keep the boxes `doc`, read from `path`, gives its pieces.
+    pub(super) fn remember(path: &Path, doc: &AiDocument) {
+        let (Some(stamp), Ok(mut held)) = (stamp(path), held().lock()) else {
+            return;
+        };
+        let boxes = doc
+            .layers
+            .iter()
+            .map(|layer| layer.pieces.iter().map(|p| p.bounds).collect())
+            .collect();
+        held.retain(|(s, _)| s.0 != stamp.0);
+        held.push((stamp, boxes));
+        if held.len() > DOCUMENTS {
+            held.remove(0);
+        }
+    }
+
+    /// The box of piece `piece` of layer `index` of `path`, reading the whole
+    /// document once when it isn't remembered. One reading at a time, so the
+    /// footage items of one document waiting on it don't each read it.
+    pub(super) fn of(path: &Path, index: u32, piece: u32) -> Option<[u32; 4]> {
+        let stamp = stamp(path)?;
+        let look = |held: &[(Stamp, Boxes)]| {
+            let (_, boxes) = held.iter().find(|(s, _)| *s == stamp)?;
+            *boxes
+                .get(usize::try_from(index).ok()?)?
+                .get(usize::try_from(piece).ok()?)?
+        };
+        static READING: Mutex<()> = Mutex::new(());
+        if let Some(found) = look(&held().lock().ok()?) {
+            return Some(found);
+        }
+        let _one = READING.lock().ok()?;
+        if let Some(found) = look(&held().lock().ok()?) {
+            return Some(found);
+        }
+        super::open_sublayers(path).ok()?;
+        look(&held().lock().ok()?)
+    }
 }
 
 /// [`open_sublayers`], in this process. Only the helper does this to a file it
@@ -247,7 +317,10 @@ pub fn probe(path: &Path, layer: Option<(u32, Option<u32>)>) -> Result<MediaProb
 /// Where piece `run` of layer `index` paints, as [`AiPiece::bounds`] gives
 /// it: the frame [`read_layer`] draws it on.
 pub fn piece_box(path: &Path, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
-    helper::piece_box(path, index, run)
+    match boxes::of(path, index, run & !PIECE) {
+        Some(found) => Ok(found),
+        None => helper::piece_box(path, index, run),
+    }
 }
 
 /// [`piece_box`], in this process. Only the helper does this to a file it is
