@@ -382,28 +382,29 @@ pub(super) struct Cut {
     pub spots: Vec<Spot>,
 }
 
-/// What a piece is cut along for `leaf`: the group straight inside a layer
-/// that holds it, or the layer when it sits straight in one.
+/// What a piece is cut along for `leaf`: the innermost group that holds it,
+/// or the layer when it sits straight in one. A Live Paint group is not cut
+/// into: what it holds goes with the outermost one.
 fn unit(tree: &Tree, leaf: &Leaf) -> usize {
+    let mut unit = leaf.object;
     let mut node = leaf.object;
     while let Some(n) = tree.nodes.get(node) {
+        if n.kind == Kind::Layer {
+            break;
+        }
+        if n.kind == Kind::LivePaint {
+            unit = node;
+        }
         let Some(parent) = n.parent else {
             break;
         };
-        let parent_is_layer = tree
-            .nodes
-            .get(parent)
-            .is_some_and(|p| p.kind == Kind::Layer);
-        if n.kind == Kind::Layer || parent_is_layer {
-            break;
-        }
         node = parent;
     }
-    node
+    unit
 }
 
 /// Top-level layer `top` cut along its sublayers, and inside them along the
-/// groups straight in each. `None` when the layer can't be cut with
+/// groups in each, down to the innermost. `None` when the layer can't be cut with
 /// certainty.
 ///
 /// `points` is what each painting instruction paints, from

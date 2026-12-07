@@ -862,18 +862,11 @@ impl AiBuild<'_> {
             let nests = members
                 .iter()
                 .any(|&p| record.pieces.get(p).is_some_and(|p| p.sublayer != Some(at)));
-            if nests {
-                let size = self.comp_size;
-                let layers = self.pieces(index, record, Some(at), &sublayer.name, &members, size);
-                if layers.is_empty() {
-                    continue;
-                }
-                let mut layer = self.comp(&sublayer.name, layers, within);
-                layer.switches.visible = sublayer.visible;
-                out.push(layer);
-            } else {
+            // A group is named by its kind, numbered in drawing order among
+            // the groups beside it, as Shapes names them.
+            let name = {
                 use lumit_media::ai::AiKind;
-                let name = match sublayer.kind {
+                match sublayer.kind {
                     AiKind::Layer => sublayer.name.clone(),
                     kind => {
                         groups += 1;
@@ -883,7 +876,18 @@ impl AiBuild<'_> {
                             _ => format!("Group {groups}"),
                         }
                     }
-                };
+                }
+            };
+            if nests {
+                let size = self.comp_size;
+                let layers = self.pieces(index, record, Some(at), &name, &members, size);
+                if layers.is_empty() {
+                    continue;
+                }
+                let mut layer = self.comp(&name, layers, within);
+                layer.switches.visible = sublayer.visible;
+                out.push(layer);
+            } else {
                 let visible = sublayer.visible;
                 out.extend(self.named(index, record, &name, &members, visible, within));
             }
