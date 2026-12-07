@@ -361,11 +361,18 @@ fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     if crate::ai::is_ai(src.on_disk()) {
         return crate::ai::probe(src.on_disk());
     }
+    // ffmpeg reads a still whole, a big Photoshop document a gigabyte and
+    // more of it, where its header and layer list say the same.
+    if crate::psd::is_psd(src.on_disk()) {
+        if let Ok(probe) = crate::psd::probe(src.on_disk()) {
+            return Ok(probe);
+        }
+    }
     probe_container(src)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     if let Some(probe) = crate::web::probe(src.on_disk()) {
         return Ok(probe);
     }
@@ -391,7 +398,7 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     let input = open_input(src)?;
 
     let duration_seconds = if input.duration > 0 {

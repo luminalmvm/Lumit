@@ -226,24 +226,99 @@ pub fn open(path: &Path) -> Result<PsdDocument, MediaError> {
     parse(&mut r, &mut Budget::new(LIMITS))
 }
 
+/// The document as a probe answers for it, from its header and layer list
+/// alone: what ffmpeg says of it, without reading the gigabyte or more a big
+/// document runs to. An error for a document [`open`] refuses, which ffmpeg
+/// may still read.
+pub fn probe(path: &Path) -> Result<crate::probe::MediaProbe, MediaError> {
+    let doc = open(path)?;
+    Ok(crate::probe::MediaProbe {
+        duration_seconds: 0.0,
+        container: "psd_pipe".into(),
+        video: Some(crate::probe::VideoInfo {
+            width: doc.width,
+            height: doc.height,
+            // What ffmpeg says of any other still.
+            fps_num: 25,
+            fps_den: 1,
+            codec: "psd".into(),
+        }),
+        audio: None,
+        more_audio: Vec::new(),
+        timecode: None,
+    })
+}
+
 /// One layer's pixels on a transparent frame the size of the document. `layer` is a
 /// place in [`PsdDocument::layers`] and an id. A record with no picture reads as an
 /// empty frame, and an adjustment layer reads as where it acts.
-pub fn read_layer(path: &Path, layer: (u32, Option<u32>)) -> Result<DecodedFrame, MediaError> {
+///
+/// `target_width` asks for a narrower frame of the same shape, made as
+/// [`downsample`] makes it, and never a wider one.
+///
+/// A layer is read at the document's size whatever its own, so a big document's
+/// reads are big: a 10000 by 5736 one spends nearly half a gigabyte on each. The
+/// reads under way share [`READ_ROOM`] between them, and one that would go over
+/// waits for room, so a panel asking for every layer's thumbnail at once reads
+/// them a few at a time rather than all together.
+pub fn read_layer(
+    path: &Path,
+    layer: (u32, Option<u32>),
+    target_width: Option<u32>,
+) -> Result<DecodedFrame, MediaError> {
     let mut r = Reader::new(BufReader::new(lumit_ingress::files::open(path)?))?;
-    read_layer_from(&mut r, layer)
+    read_layer_from(&mut r, layer, target_width)
+}
+
+/// What the layer reads under way may hold between them, in bytes. One read
+/// bigger than this still goes ahead, on its own.
+const READ_ROOM: u64 = 2 << 30;
+
+/// The bytes the layer reads under way have taken of [`READ_ROOM`].
+static ROOM_TAKEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+static ROOM_FREED: std::sync::Condvar = std::sync::Condvar::new();
+
+/// A read's share of [`READ_ROOM`], given back when it is dropped.
+struct Room(u64);
+
+impl Room {
+    /// `bytes` of the room, once there is that much free, or the whole room
+    /// once nothing else holds any.
+    fn take(bytes: u64) -> Self {
+        let mut taken = ROOM_TAKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        while *taken > 0 && *taken + bytes > READ_ROOM {
+            taken = ROOM_FREED
+                .wait(taken)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        *taken += bytes;
+        Self(bytes)
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        let mut taken = ROOM_TAKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *taken = taken.saturating_sub(self.0);
+        ROOM_FREED.notify_all();
+    }
 }
 
 fn read_layer_from<R: Read + Seek>(
     r: &mut Reader<R>,
     layer: (u32, Option<u32>),
+    target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let mut budget = Budget::new(LIMITS);
     let doc = parse(r, &mut budget)?;
+    // The layer's planes and its frame, about twice the frame, and the floats
+    // a 16 bit one becomes.
+    let pixels = u64::from(doc.width) * u64::from(doc.height);
+    let sample = doc.sample();
+    let floats = if sample == 2 { 16 } else { 0 };
+    let _room = Room::take(pixels * (8 * sample as u64 + floats));
     let index = doc.place_of(layer);
     let mut rgba = layer_rgba(&doc, r, &mut budget, index)?;
-
-    let sample = doc.sample();
     if doc.layers.get(index).is_some_and(PsdLayer::bakes_clip) {
         if let Some(base) = clip_base(&doc, index) {
             let base = layer_rgba(&doc, r, &mut budget, base)?;
@@ -260,12 +335,15 @@ fn read_layer_from<R: Read + Seek>(
     } else {
         (rgba, PixelFormat::Srgb8)
     };
-    Ok(DecodedFrame {
-        width: doc.width,
-        height: doc.height,
-        rgba,
-        format,
-    })
+    Ok(downsample(
+        DecodedFrame {
+            width: doc.width,
+            height: doc.height,
+            rgba,
+            format,
+        },
+        target_width,
+    ))
 }
 
 /// A 16 bit frame as the linear floats the compositor works in. A document's
@@ -1507,7 +1585,7 @@ mod tests {
 
     fn pixels(bytes: &[u8], index: u32) -> DecodedFrame {
         let mut r = Reader::new(Cursor::new(bytes)).unwrap();
-        read_layer_from(&mut r, (index, None)).unwrap()
+        read_layer_from(&mut r, (index, None), None).unwrap()
     }
 
     fn px(frame: &DecodedFrame, x: usize, y: usize) -> [u8; 4] {
@@ -1737,7 +1815,7 @@ mod tests {
         let read_all = |bytes: &[u8]| {
             for index in 0..3 {
                 if let Ok(mut r) = Reader::new(Cursor::new(bytes)) {
-                    let _ = read_layer_from(&mut r, (index, None));
+                    let _ = read_layer_from(&mut r, (index, None), None);
                 }
             }
         };
@@ -1766,7 +1844,7 @@ mod tests {
         bytes[record + 4..record + 8].copy_from_slice(&i32::MAX.to_be_bytes());
         let mut r = Reader::new(Cursor::new(&bytes)).unwrap();
         assert!(matches!(
-            read_layer_from(&mut r, (0, None)),
+            read_layer_from(&mut r, (0, None), None),
             Err(MediaError::TooLarge(_))
         ));
     }
@@ -1784,10 +1862,38 @@ mod tests {
         let video = probe.video.as_ref().unwrap();
         assert_eq!((video.width, video.height), (4, 3));
         assert!(!probe.runs_as_video());
+        // Read from the header, and the same as ffmpeg's answer.
+        let src = crate::sequence::MediaSource::file(&path);
+        let ffmpeg = crate::probe::probe_container(&src).unwrap();
+        assert_eq!(format!("{probe:?}"), format!("{ffmpeg:?}"));
+        // A layer's index is one frame, the one ffmpeg finds in the file.
+        let mut layer = src.clone();
+        layer.source_layer = Some((2, None));
+        let index = crate::index::build_frame_index(layer).unwrap();
+        let scanned = crate::index::build_frame_index(src).unwrap();
+        assert_eq!(format!("{:?}", index.entries), format!("{:?}", scanned.entries));
+        assert_eq!((index.timebase_num, index.timebase_den), (scanned.timebase_num, scanned.timebase_den));
 
         let doc = open(&path).unwrap();
         assert_eq!(doc.layers.len(), 4);
-        assert_eq!(read_layer(&path, (2, None)).unwrap().rgba.len(), 4 * 3 * 4);
+        assert_eq!(read_layer(&path, (2, None), None).unwrap().rgba.len(), 4 * 3 * 4);
+    }
+
+    #[test]
+    fn a_read_waits_for_room_and_a_big_one_goes_ahead_alone() {
+        let big = Room::take(READ_ROOM * 3);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waiting = std::thread::spawn(move || {
+            let room = Room::take(1);
+            tx.send(()).unwrap();
+            drop(room);
+        });
+        let early = rx.recv_timeout(std::time::Duration::from_millis(200));
+        assert!(early.is_err(), "a read went ahead while the room was full");
+        drop(big);
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the read went ahead once the room was given back");
+        waiting.join().unwrap();
     }
 
     #[test]
