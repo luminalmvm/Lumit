@@ -118,6 +118,7 @@ pub(super) fn read_layer(
     index: Option<u32>,
     run: Option<u32>,
     target_width: Option<u32>,
+    bounds: Option<[u32; 4]>,
     deadline: Duration,
 ) -> Result<DecodedFrame, MediaError> {
     let Some(exe) = broker_exe() else {
@@ -125,12 +126,14 @@ pub(super) fn read_layer(
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
     let (index, run, target_width) = (number(index), number(run), number(target_width));
+    let bounds = bounds.map_or_else(|| "-".to_owned(), |[x, y, w, h]| format!("{x},{y},{w},{h}"));
     let args = [
         OsStr::new("ai-read"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&target_width),
         OsStr::new(&run),
+        OsStr::new(&bounds),
     ];
     ask_kept(&exe, &args, deadline, read_frame)
 }
@@ -173,7 +176,8 @@ pub(super) fn read_paths(
 /// layer index and a piece's run after it, `ai-paths <path>` with a
 /// layer index and a run after it, or `ai-read <path>` with a layer index, a target width and a run
 /// after it, each a number or `-` for none. `ai-serve` answers `ai-read` and
-/// `ai-box` requests on its input one after another, until the input closes.
+/// `ai-box` requests on its input one after another, until the input closes;
+/// an `ai-read` there may end with the piece's box, `left,top,width,height`.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
     let text = |at: usize| args.get(at).and_then(|arg| arg.to_str());
@@ -434,6 +438,18 @@ fn request(args: &[&OsStr]) -> Option<Vec<u8>> {
     Some(request)
 }
 
+/// A piece's box as a request gives it, `left,top,width,height`.
+fn sides(text: &str) -> Option<[u32; 4]> {
+    let mut sides = text.split(',').map(|side| side.parse::<u32>().ok());
+    let found = [
+        sides.next()??,
+        sides.next()??,
+        sides.next()??,
+        sides.next()??,
+    ];
+    sides.next().is_none().then_some(found)
+}
+
 /// A request off a kept helper's input, as [`request`] wrote it. `None` when
 /// the input has closed or holds no request.
 fn requested(from: &mut dyn Read) -> Option<Vec<String>> {
@@ -566,16 +582,20 @@ fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<(), MediaErro
         let text = |at: usize| args.get(at).map(String::as_str);
         let number = |at: usize| text(at).and_then(|digits| digits.parse::<u32>().ok());
         let answer = match (text(0), text(1)) {
-            (Some("ai-read"), Some(path)) => {
-                read_layer_held(&mut held, Path::new(path), number(2), number(4), number(3)).map(
-                    |frame| {
-                        let mut answer = Vec::with_capacity(8);
-                        answer.extend_from_slice(&frame.width.to_le_bytes());
-                        answer.extend_from_slice(&frame.height.to_le_bytes());
-                        (answer, Some(frame.rgba))
-                    },
-                )
-            }
+            (Some("ai-read"), Some(path)) => read_layer_held(
+                &mut held,
+                Path::new(path),
+                number(2),
+                number(4),
+                number(3),
+                text(5).and_then(sides),
+            )
+            .map(|frame| {
+                let mut answer = Vec::with_capacity(8);
+                answer.extend_from_slice(&frame.width.to_le_bytes());
+                answer.extend_from_slice(&frame.height.to_le_bytes());
+                (answer, Some(frame.rgba))
+            }),
             (Some("ai-box"), Some(path)) => match (number(2), number(3)) {
                 (Some(index), Some(run)) => piece_box_held(&mut held, Path::new(path), index, run)
                     .map(|sides| {
@@ -1035,6 +1055,21 @@ mod kept {
             ])
             .unwrap(),
         );
+        // The hat again, on a box given with it, and on one that does not fit.
+        let [x, y, w, h] = piece_box_here(&path, 1, piece(2)).unwrap();
+        for given in [format!("{x},{y},{w},{h}"), "0,0,99,99".to_owned()] {
+            input.extend(
+                request(&[
+                    OsStr::new("ai-read"),
+                    at,
+                    OsStr::new("1"),
+                    OsStr::new("-"),
+                    OsStr::new("2147483650"),
+                    OsStr::new(&given),
+                ])
+                .unwrap(),
+            );
+        }
         assert_eq!(piece(1), 2_147_483_649);
 
         let mut out = Vec::new();
@@ -1060,6 +1095,10 @@ mod kept {
             whole.rgba,
             read_layer_here(&path, Some(1), None, None).unwrap().rgba
         );
+        for _ in 0..2 {
+            let again = said_back(&mut answers, read_frame).unwrap().unwrap();
+            assert_eq!(again.rgba, hat.rgba);
+        }
         assert!(
             said_back(&mut answers, read_frame).is_none(),
             "nothing more"

@@ -348,7 +348,8 @@ pub fn read_layer(
     run: Option<u32>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
-    helper::read_layer(path, index, run, target_width, helper::DEADLINE)
+    let bounds = known_box(path, index, run);
+    helper::read_layer(path, index, run, target_width, bounds, helper::DEADLINE)
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -359,7 +360,16 @@ pub fn read_layer_within(
     target_width: Option<u32>,
     deadline: std::time::Duration,
 ) -> Result<DecodedFrame, MediaError> {
-    helper::read_layer(path, index, run, target_width, deadline)
+    let bounds = known_box(path, index, run);
+    helper::read_layer(path, index, run, target_width, bounds, deadline)
+}
+
+/// The box of the piece `run` of layer `index` asks for, when this process
+/// has it from the reading that listed the pieces. The helper then draws the
+/// piece there and need not find it again.
+fn known_box(path: &Path, index: Option<u32>, run: Option<u32>) -> Option<[u32; 4]> {
+    let (index, run) = (index?, run.filter(|run| is_piece(*run))?);
+    boxes::of(path, index, run & !PIECE)
 }
 
 /// [`read_layer`], in this process. Only the helper does this to a file it is
@@ -414,6 +424,7 @@ pub(super) fn read_layer_held(
     index: Option<u32>,
     run: Option<u32>,
     target_width: Option<u32>,
+    bounds: Option<[u32; 4]>,
 ) -> Result<DecodedFrame, MediaError> {
     let held = hold(held, path)?;
     guarded(|| {
@@ -423,6 +434,7 @@ pub(super) fn read_layer_held(
             &held.doc,
             run,
             target_width,
+            bounds,
         )
     })
 }
@@ -1248,15 +1260,18 @@ fn draw(
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let (pdf, doc) = picked(bytes, index, run)?;
-    drawn(&pdf, &doc, run, target_width)
+    drawn(&pdf, &doc, run, target_width, None)
 }
 
-/// [`draw`], of `pdf` with what was asked for already picked out of it.
+/// [`draw`], of `pdf` with what was asked for already picked out of it. A
+/// piece is drawn on `bounds` when they are given and fit the document, and
+/// on the box it is found to paint in when not.
 fn drawn(
     pdf: &Pdf,
     doc: &AiDocument,
     run: Option<u32>,
     target_width: Option<u32>,
+    bounds: Option<[u32; 4]>,
 ) -> Result<DecodedFrame, MediaError> {
     let width = target_width
         .filter(|w| *w < doc.width && *w >= 1)
@@ -1266,7 +1281,19 @@ fn drawn(
     // A piece is drawn on a frame only as big as the box it paints in, so a
     // small part of a big document holds little memory.
     let region = match run {
-        Some(run) if run & PIECE != 0 => region_of(piece_box_of(pdf, doc)?, doc, (width, height)),
+        Some(run) if run & PIECE != 0 => {
+            let fits = |[x, y, w, h]: [u32; 4]| {
+                w >= 1
+                    && h >= 1
+                    && x.checked_add(w).is_some_and(|right| right <= doc.width)
+                    && y.checked_add(h).is_some_and(|bottom| bottom <= doc.height)
+            };
+            let bounds = match bounds.filter(|given| fits(*given)) {
+                Some(given) => given,
+                None => piece_box_of(pdf, doc)?,
+            };
+            region_of(bounds, doc, (width, height))
+        }
         _ => [0, 0, width, height],
     };
     render(pdf, (width, height), region)
@@ -1299,13 +1326,13 @@ fn render(pdf: &Pdf, size: (u32, u32), region: [u32; 4]) -> Result<DecodedFrame,
         .ok_or_else(|| bad("no artboard"))?;
     let (width, height) = size;
     // The renderer works on a frame of its own, so the picture is held twice
-    // for a moment, and a third time, smaller, when a part of it is kept.
+    // for a moment. A part of it is cut out in place.
     let mut budget = Budget::new(LIMITS);
     budget.take_bytes(checked_raster_bytes(
         u64::from(width),
         u64::from(height),
         4,
-        3,
+        2,
     )?)?;
     let (Ok(wide), Ok(high)) = (u16::try_from(width), u16::try_from(height)) else {
         return Err(bad("the artboard size is out of range"));
@@ -1340,28 +1367,38 @@ fn render(pdf: &Pdf, size: (u32, u32), region: [u32; 4]) -> Result<DecodedFrame,
     );
     // A layer is mostly empty, whatever the renderer worked out about it.
     pixmap.set_may_have_transparency(true);
-    let rgba = pixmap.take_rgba8(ImageAlphaType::Alpha);
     let [left, top, keep_wide, keep_high] = region;
-    if [left, top, keep_wide, keep_high] == [0, 0, width, height] {
-        return Ok(DecodedFrame {
-            width,
-            height,
-            rgba,
-            format: PixelFormat::Srgb8,
-        });
-    }
-    let row = |y: u32| {
-        let from = ((y * width + left) * 4) as usize;
-        rgba.get(from..from + (keep_wide * 4) as usize)
-    };
-    let mut kept = Vec::with_capacity((keep_wide * keep_high * 4) as usize);
-    for y in top..top + keep_high {
-        kept.extend_from_slice(row(y).ok_or_else(|| bad("the artboard size is out of range"))?);
+    let out_of_range = || bad("the artboard size is out of range");
+    if region != [0, 0, width, height] {
+        // The part kept is moved to the front of the frame, a row at a time,
+        // and the rest let go, so only that part is turned out of
+        // premultiplied colour.
+        let (Ok(short_wide), Ok(short_high)) = (u16::try_from(keep_wide), u16::try_from(keep_high))
+        else {
+            return Err(out_of_range());
+        };
+        if left
+            .checked_add(keep_wide)
+            .is_none_or(|right| right > width)
+            || top
+                .checked_add(keep_high)
+                .is_none_or(|bottom| bottom > height)
+        {
+            return Err(out_of_range());
+        }
+        let data = pixmap.data_mut();
+        for y in 0..keep_high {
+            let from = ((top + y) * width + left) as usize;
+            let to = (y * keep_wide) as usize;
+            data.copy_within(from..from + keep_wide as usize, to);
+        }
+        pixmap.resize(short_wide, short_high);
+        pixmap.shrink_to_fit();
     }
     Ok(DecodedFrame {
         width: keep_wide,
         height: keep_high,
-        rgba: kept,
+        rgba: pixmap.take_rgba8(ImageAlphaType::Alpha),
         format: PixelFormat::Srgb8,
     })
 }
