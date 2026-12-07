@@ -149,6 +149,31 @@ int caretNearest(BridgeTextBlock block, Offset at) {
   return (line: at, x: line.carets[gap]);
 }
 
+int? caretBeside(BridgeTextBlock block, int index,
+    {required bool right, required int length}) {
+  final line = block.lines[caretPlace(block, index).line];
+  final carets = line.carets;
+  var ordered = true;
+  for (var i = 1; i < carets.length; i++) {
+    if (carets[i] < carets[i - 1]) ordered = false;
+  }
+  if (ordered) return null;
+  final x = carets[(index - line.start).clamp(0, carets.length - 1)];
+  int? best;
+  for (var i = 0; i < carets.length; i++) {
+    final away = right ? carets[i] - x : x - carets[i];
+    final bestAway = best == null
+        ? double.infinity
+        : (right ? carets[best] - x : x - carets[best]);
+    if (away > 0 && away < bestAway) best = i;
+  }
+  if (best != null) return line.start + best;
+  final forward = (carets.first > carets.last) != right;
+  return forward
+      ? (line.start + carets.length).clamp(0, length)
+      : (line.start - 1).clamp(0, length);
+}
+
 /// [text]'s UTF-16 offset (what a [TextSelection] counts) as a character index
 /// (what the engine's carets count). The two differ past any character outside
 /// the Basic Multilingual Plane, since an emoji is two of one and one of the
@@ -393,16 +418,18 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     return false;
   }
 
-  /// Up, Down, Home and End: the caret goes to the gap the engine's layout
-  /// says is there, and Shift stretches the selection to it. Up from the first
-  /// line goes to the start of the text and Down from the last to its end.
+  /// Up, Down, Home, End, and Left and Right among right-to-left words go to
+  /// the gap the engine's layout says, Shift stretching the selection. Up on
+  /// the first line goes to the start of the text, Down on the last to its end.
   bool _moveByLine(KeyEvent event) {
     final key = event.logicalKey;
     final up = key == LogicalKeyboardKey.arrowUp;
     final down = key == LogicalKeyboardKey.arrowDown;
     final home = key == LogicalKeyboardKey.home;
     final end = key == LogicalKeyboardKey.end;
-    if (!(up || down || home || end)) return false;
+    final left = key == LogicalKeyboardKey.arrowLeft;
+    final right = key == LogicalKeyboardKey.arrowRight;
+    if (!(up || down || home || end || left || right)) return false;
     final keys = HardwareKeyboard.instance;
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
       return false;
@@ -415,7 +442,13 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         caretPlace(block, characterIndexOf(text, selection.extentOffset));
     final line = block.lines[here.line];
     final int target;
-    if (home) {
+    if (left || right) {
+      final step = caretBeside(
+          block, characterIndexOf(text, selection.extentOffset),
+          right: right, length: characterIndexOf(text, text.length));
+      if (step == null) return false;
+      target = step;
+    } else if (home) {
       target = line.start;
     } else if (end) {
       target = line.start + line.carets.length - 1;

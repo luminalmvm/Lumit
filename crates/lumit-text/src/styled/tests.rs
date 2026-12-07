@@ -1,4 +1,4 @@
-use lumit_core::text::{ParagraphStyle, TextStyle};
+use lumit_core::text::{Caps, ParagraphStyle, TextStyle};
 
 use super::*;
 
@@ -558,4 +558,29 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
         reach[2] > 300 && [reach[0], reach[1], reach[3]] == [0; 3],
         "{reach:?}"
     );
+}
+
+#[test]
+fn right_to_left_words_wrap_and_keep_their_order_among_left_to_right_ones() {
+    let style = kerned();
+    let boxed = ParagraphStyle {
+        box_width: 300.0,
+        ..ParagraphStyle::default()
+    };
+    let text = "שלום עולם שלום עולם שלום עולם";
+    let l = layout(&block(text, &style, &boxed), false);
+    assert!(l.lines.len() > 1);
+    for line in &l.lines {
+        let c = &line.carets;
+        assert!(c[0] > c[c.len() - 1]);
+        assert!(c.iter().all(|x| *x > l.left - 0.01 && *x < l.left + 300.01));
+    }
+
+    let mixed = layout(
+        &block("abc שלום", &style, &ParagraphStyle::default()),
+        false,
+    );
+    let c = &mixed.lines[0].carets;
+    assert!(c[0] < c[1] && c[1] < c[2] && c[2] < c[3] && c[3] < c[4]);
+    assert!(c[4] < c[7] && c[7] < c[6] && c[6] < c[5] && c[5] < c[8]);
 }

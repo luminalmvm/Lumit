@@ -147,9 +147,9 @@ pub fn words_box(document: &TextDocument, text: &str) -> Option<[f64; 4]> {
     let (first, last) = (laid.lines.first()?, laid.lines.last()?);
     let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
     for line in &laid.lines {
-        if let (Some(a), Some(b)) = (line.carets.first(), line.carets.last()) {
-            left = left.min(*a);
-            right = right.max(*b);
+        for x in &line.carets {
+            left = left.min(*x);
+            right = right.max(*x);
         }
     }
     if left > right {
