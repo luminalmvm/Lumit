@@ -55,7 +55,7 @@ pub struct AiContour {
 }
 
 pub(super) fn paths(bytes: Vec<u8>, index: Option<u32>) -> Result<Vec<AiPath>, MediaError> {
-    let (pdf, doc) = picked(bytes, index)?;
+    let (pdf, doc) = picked(bytes, index, None)?;
     let page = pdf
         .pages()
         .iter()

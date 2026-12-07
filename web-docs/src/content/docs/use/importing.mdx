@@ -124,7 +124,12 @@ filed in a folder named after the file. An `.ai` with one layer imports as a sin
 footage item.
 
 - Name and visibility are kept.
-- A layer's opacity, blend mode, clipping masks and effects are drawn into its picture.
+- Opacity, clipping masks and effects are drawn into the layer's picture.
+- Illustrator gives blend modes to objects. A layer whose objects all use one blend mode
+  takes that mode. A layer whose objects use several comes in as a layer for each run of
+  objects in one mode, numbered from the bottom (**Layer 3 1**, **Layer 3 2**), each with
+  its mode, so an object set to Screen lightens what is under it as it does in Illustrator.
+  Lumit blends in linear light, so a blend can look a little different.
 - Sublayers are drawn as part of the top-level layer they are in.
 - A point in Illustrator is a pixel in Lumit.
 - A footage item holds its layer by its place in the file. Moving, adding or deleting
