@@ -124,7 +124,7 @@ Importing an `.ai` asks how it comes in, in the **Import as** menu:
 |---|---|
 | **Layers** (the default) | One layer per top-level layer, drawn exactly as in Illustrator. |
 | **Layers and sublayers** | Each top-level layer becomes a composition of its sublayers, drawn exactly as in Illustrator. |
-| **Shapes** | Editable shape layers from the paths, fills and strokes. Live effects and some appearances are simplified. |
+| **Shapes** | A shape layer for each path, in compositions for its layers, groups and Live Paint groups. Live effects and some appearances are simplified. |
 
 With **Layers**, an `.ai` with two or more top-level layers imports as a composition the
 size of the first artboard, with one layer for each Illustrator layer. Each layer is also a
@@ -140,8 +140,14 @@ Illustrator comes in switched off. Lumit finds where each sublayer starts and en
 Illustrator's own copy of the document against the PDF copy it draws. A layer where that
 can't be told for certain comes in whole, as with **Layers**.
 
-With **Shapes**, the same compositions hold shape layers instead of footage, each where its
-art was, made as **Shapes from vector layer** makes them (below).
+With **Shapes**, each top-level layer comes in as a Precomp layer of a composition of its
+own, and so does each sublayer and group inside it, as the Layers panel lists them: a
+group as **Group 1**, **Group 2** and so on, a clipping group as **Clip group**, a Live
+Paint group as **Live Paint**. Each path is a shape layer of its own, named **Path 1**,
+**Path 2** (**Compound path** for one of several parts), where its art was, with its fill,
+stroke and blend mode. A Live Paint group holds a shape layer for each face and edge it
+paints, which is what Illustrator's **Expand** would give. A compound path whose parts
+are listed with the hole first still fills, as Illustrator fills it.
 
 - Name and visibility are kept.
 - Opacity, clipping masks and effects are drawn into the layer's picture.

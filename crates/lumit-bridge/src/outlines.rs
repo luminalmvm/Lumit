@@ -379,6 +379,8 @@ mod tests {
             stroke_width: 0.0,
             even_odd: false,
             gradient: None,
+            owner: None,
+            blend: String::new(),
         };
         let [ShapeEntry::Group(group)] = &vector_art(vec![path])[..] else {
             panic!("one group");

@@ -16,7 +16,7 @@ use hayro::hayro_interpret::{
 };
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 
-use super::{bad, picked};
+use super::{bad, parse, picked, sublayers, OBJECTS};
 use crate::MediaError;
 
 /// The most points a layer's paths may hold. A detailed logo is a few
@@ -35,6 +35,15 @@ pub struct AiPath {
     pub even_odd: bool,
     #[serde(default)]
     pub gradient: Option<AiGradient>,
+    /// Read with [`super::OBJECTS`] as the run: the layer or group holding
+    /// the path, counted through [`super::AiLayer::sublayers`]. `None` for
+    /// the top-level layer itself, or when that can't be told.
+    #[serde(default)]
+    pub owner: Option<u32>,
+    /// Read with [`super::OBJECTS`] as the run: the blend mode it is painted
+    /// in, as [`super::AiLayer::blends`] names it.
+    #[serde(default)]
+    pub blend: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -59,6 +68,19 @@ pub(super) fn paths(
     index: Option<u32>,
     run: Option<u32>,
 ) -> Result<Vec<AiPath>, MediaError> {
+    // Every path told what holds it: the PDF's side of the layer, read
+    // from the whole document before the layer is picked out of it.
+    let whole = run == Some(OBJECTS);
+    let held = match (whole, index) {
+        (true, Some(keep)) => {
+            let (pdf, doc) = parse(bytes.clone())?;
+            usize::try_from(keep)
+                .ok()
+                .and_then(|keep| super::objects(&pdf, &doc, keep))
+        }
+        _ => None,
+    };
+    let run = run.filter(|_| !whole);
     let (pdf, doc) = picked(bytes, index, run)?;
     let page = pdf
         .pages()
@@ -79,17 +101,53 @@ pub(super) fn paths(
         page.xref(),
         InterpreterSettings::default(),
     );
-    let mut kept = Kept::default();
+    let mut kept = Kept {
+        to_page: (fit * page.initial_transform(true).to_kurbo()).inverse(),
+        ..Kept::default()
+    };
     interpret_page(page, &mut context, &mut kept);
     if kept.points > MAX_POINTS {
         return Err(bad("the layer holds too many points"));
     }
+    if let Some((b, owners, blends)) = held {
+        told(&mut kept.paths, &kept.starts, &b, &owners, &blends);
+    }
     Ok(kept.paths)
+}
+
+/// Each of `paths`, starting at `starts`, told what holds it and its blend
+/// mode: those of the PDF's path it pairs with, and for one that pairs with
+/// none, those of the path before it.
+fn told(
+    paths: &mut [AiPath],
+    starts: &[Option<Point>],
+    b: &[Option<Point>],
+    owners: &[Option<u32>],
+    blends: &[String],
+) {
+    let mut on: Vec<Option<usize>> = vec![None; paths.len()];
+    for (k, j) in sublayers::align(starts, b) {
+        if let Some(slot) = on.get_mut(k) {
+            *slot = Some(j);
+        }
+    }
+    let mut last = on.iter().flatten().next().copied();
+    for (path, j) in paths.iter_mut().zip(on) {
+        last = j.or(last);
+        if let Some(j) = last {
+            path.owner = owners.get(j).copied().flatten();
+            path.blend = blends.get(j).cloned().unwrap_or_default();
+        }
+    }
 }
 
 #[derive(Default)]
 struct Kept {
     paths: Vec<AiPath>,
+    /// Where each of `paths` starts, in the page's points.
+    starts: Vec<Option<Point>>,
+    /// Takes the artboard's pixels back to the page's points.
+    to_page: Affine,
     last: Option<BezPath>,
     points: usize,
 }
@@ -141,7 +199,14 @@ impl<'a> Device<'a> for Kept {
             stroke_width,
             even_odd,
             gradient,
+            owner: None,
+            blend: String::new(),
         });
+        let start = placed.elements().iter().find_map(|e| match e {
+            PathEl::MoveTo(p) => Some(self.to_page * *p),
+            _ => None,
+        });
+        self.starts.push(start);
         self.last = Some(placed);
     }
     fn push_clip_path(&mut self, _: &ClipPath) {}

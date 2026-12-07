@@ -29,7 +29,7 @@ use hayro::hayro_syntax::object::{Array, Dict, Name, Stream};
 use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{Affine, Point};
 
-use super::private::Tree;
+use super::private::{Leaf, Tree};
 use super::runs::{self, Op, Paint};
 
 /// How near two points must be to be the same, in points. The PDF writes
@@ -259,19 +259,36 @@ pub(super) struct Piece {
     pub blend: String,
 }
 
-/// The pieces of top-level layer `top`, bottom first, and which piece each of
-/// `paints` is in. `None` when the layer can't be cut with certainty.
-///
-/// `points` is where each painting instruction paints, from
-/// [`painted_points`], and `shift` takes the private copy's points to the
-/// page's.
-pub(super) fn pieces(
-    tree: &Tree,
-    top: usize,
+/// The PDF's side of `paints`, flattened: where each of their paths starts,
+/// forms looked into, and which of `paints` each is from.
+pub(super) fn flattened(
     paints: &[Paint],
     points: &std::collections::HashMap<usize, Vec<Option<Point>>>,
+) -> (Starts, Vec<usize>) {
+    let mut b: Starts = Vec::new();
+    let mut of: Vec<usize> = Vec::new();
+    for (at, paint) in paints.iter().enumerate() {
+        let list = points.get(&paint.op).map_or(&[None][..], Vec::as_slice);
+        for point in list {
+            b.push(*point);
+            of.push(at);
+        }
+    }
+    (b, of)
+}
+
+/// What holds each of `b`, the PDF's side of top-level layer `top`: `by` of
+/// the object it pairs with, and for one left unpaired, of the objects left
+/// unpaired beside it when they agree. When they don't, `strict` gives up,
+/// and otherwise it goes with the object below. `None` when too little pairs.
+pub(super) fn owners(
+    tree: &Tree,
+    top: usize,
+    b: &[Option<Point>],
     shift: (f64, f64),
-) -> Option<(Vec<Piece>, Vec<usize>)> {
+    by: impl Fn(&Leaf) -> usize,
+    strict: bool,
+) -> Option<Vec<Option<usize>>> {
     let leaves: Vec<_> = tree
         .leaves
         .iter()
@@ -281,25 +298,14 @@ pub(super) fn pieces(
         .iter()
         .map(|leaf| leaf.at.map(|[x, y]| Point::new(x + shift.0, y + shift.1)))
         .collect();
-    // The PDF's side, flattened: each point and the instruction it is from.
-    let mut b: Vec<Option<Point>> = Vec::new();
-    let mut of: Vec<usize> = Vec::new();
-    for (at, paint) in paints.iter().enumerate() {
-        let list = points.get(&paint.op).map_or(&[None][..], Vec::as_slice);
-        for point in list {
-            b.push(*point);
-            of.push(at);
-        }
-    }
-    let chain = align(&a, &b);
+    let chain = align(&a, b);
     let sure = |side: &[Option<Point>]| side.iter().filter(|p| p.is_some()).count();
-    let fewer = sure(&a).min(sure(&b));
+    let fewer = sure(&a).min(sure(b));
     if fewer == 0 || (chain.len() as f64) < ENOUGH * fewer as f64 {
         return None;
     }
 
-    // Each point of the PDF's side, given a layer.
-    let node_of = |i: usize| leaves.get(i).map(|leaf| leaf.node);
+    let node_of = |i: usize| leaves.get(i).map(|leaf| by(leaf));
     let mut owner: Vec<Option<usize>> = vec![None; b.len()];
     for (i, j) in &chain {
         *owner.get_mut(*j)? = node_of(*i);
@@ -316,11 +322,11 @@ pub(super) fn pieces(
         if b_from >= b_to {
             continue;
         }
-        // The layers of the objects left unpaired here, leaving out those
+        // What holds the objects left unpaired here, leaving out those
         // switched off, which the PDF may not draw at all.
         let mut between: Vec<usize> = (a_from..a_to)
+            .filter(|i| leaves.get(*i).is_some_and(|leaf| tree.shown(leaf.node)))
             .filter_map(node_of)
-            .filter(|n| tree.shown(*n))
             .collect();
         between.sort_unstable();
         between.dedup();
@@ -329,12 +335,34 @@ pub(super) fn pieces(
         let side = match between.as_slice() {
             [] => left.or(right),
             [one] => Some(*one),
-            _ => None,
-        }?;
+            _ if strict => None,
+            _ => left.or(right),
+        };
+        if strict && side.is_none() {
+            return None;
+        }
         for slot in owner.get_mut(b_from..b_to)? {
-            *slot = Some(side);
+            *slot = side;
         }
     }
+    Some(owner)
+}
+
+/// The pieces of top-level layer `top`, bottom first, and which piece each of
+/// `paints` is in. `None` when the layer can't be cut with certainty.
+///
+/// `points` is where each painting instruction paints, from
+/// [`painted_points`], and `shift` takes the private copy's points to the
+/// page's.
+pub(super) fn pieces(
+    tree: &Tree,
+    top: usize,
+    paints: &[Paint],
+    points: &std::collections::HashMap<usize, Vec<Option<Point>>>,
+    shift: (f64, f64),
+) -> Option<(Vec<Piece>, Vec<usize>)> {
+    let (b, of) = flattened(paints, points);
+    let owner = owners(tree, top, &b, shift, |leaf| leaf.node, true)?;
 
     // Each instruction's layer: the one holding all its points.
     let mut layer_of: Vec<Option<usize>> = vec![None; paints.len()];
@@ -389,7 +417,7 @@ pub(super) fn shift(pairs: &[(Starts, Starts)]) -> Option<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::super::private::{Leaf, Node};
+    use super::super::private::{Kind, Leaf, Node};
     use super::*;
 
     fn p(x: f64, y: f64) -> Option<Point> {
@@ -425,9 +453,11 @@ mod tests {
             name: name.to_owned(),
             visible: true,
             parent,
+            kind: Kind::Layer,
         };
         let leaf = |node, x: f64| Leaf {
             node,
+            object: node,
             at: Some([x, 0.0]),
         };
         Tree {

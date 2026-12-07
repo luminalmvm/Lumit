@@ -110,21 +110,35 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// A layer, top-level or inside another.
+/// What holds objects: a layer, or a group of objects inside one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Kind {
+    #[default]
+    Layer,
+    Group,
+    ClipGroup,
+    /// A Live Paint group: the faces and edges it paints, all in it directly.
+    LivePaint,
+}
+
+/// A layer, top-level or inside another, or a group of objects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Node {
     pub name: String,
     pub visible: bool,
-    /// The layer it is inside, counted through [`Tree::nodes`]. `None` for a
-    /// top-level layer.
+    /// The layer or group it is inside, counted through [`Tree::nodes`].
+    /// `None` for a top-level layer. A layer is only ever inside a layer.
     pub parent: Option<usize>,
+    pub kind: Kind,
 }
 
-/// A painted object: the layer it is in, and where its outline starts, in
-/// the document's points. `None` for one with no outline: a picture.
+/// A painted object: the layer it is in, the innermost layer or group
+/// holding it, and where its outline starts, in the document's points.
+/// `None` for one with no outline: a picture.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Leaf {
     pub node: usize,
+    pub object: usize,
     pub at: Option<[f64; 2]>,
 }
 
@@ -179,8 +193,12 @@ impl Tree {
 /// nest.
 pub(super) fn tree(text: &[u8]) -> Option<Tree> {
     let mut tree = Tree::default();
+    // The layers and groups open, outermost first.
     let mut open: Vec<usize> = Vec::new();
     let mut started = false;
+    // The group that closed last, which a Live Paint group's name, written
+    // after its art, makes one.
+    let mut closed: Option<usize> = None;
     // Where the outline being built starts, and the same for a compound
     // path, which is painted once however many parts it has.
     let mut first: Option<[f64; 2]> = None;
@@ -216,17 +234,37 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
                     .min(text.len());
             } else if line.starts_with(b"%AI5_BeginLayer") {
                 started = true;
+                // A layer starts only inside a layer: groups a damaged file
+                // leaves open are closed.
+                while open
+                    .last()
+                    .and_then(|n| tree.nodes.get(*n))
+                    .is_some_and(|n| n.kind != Kind::Layer)
+                {
+                    open.pop();
+                }
+                closed = None;
                 tree.nodes.push(Node {
                     name: String::new(),
                     visible: true,
                     parent: open.last().copied(),
+                    kind: Kind::Layer,
                 });
                 open.push(tree.nodes.len() - 1);
             } else if line.starts_with(b"%AI5_EndLayer") {
+                // Groups a damaged file leaves open close with their layer.
+                while open.last().and_then(|n| tree.nodes.get(*n))?.kind != Kind::Layer {
+                    open.pop();
+                }
                 open.pop()?;
+                closed = None;
             } else if line.starts_with(b"%AI5_BeginRaster") {
-                if let Some(&node) = open.last() {
-                    tree.leaves.push(Leaf { node, at: None });
+                if let Some((node, object)) = holders(&tree, &open) {
+                    tree.leaves.push(Leaf {
+                        node,
+                        object,
+                        at: None,
+                    });
                 }
             } else if started && open.is_empty() && line.starts_with(b"%%PageTrailer") {
                 break;
@@ -236,7 +274,7 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
             }
             continue;
         }
-        let Some(&node) = open.last() else {
+        let Some((node, object)) = holders(&tree, &open) else {
             continue;
         };
         let (words, name) = words(line);
@@ -270,7 +308,11 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
                         compound_painted = true;
                         compound_first = compound_first.or(first);
                     } else if first.is_some() {
-                        tree.leaves.push(Leaf { node, at: first });
+                        tree.leaves.push(Leaf {
+                            node,
+                            object,
+                            at: first,
+                        });
                     }
                     first = None;
                 }
@@ -292,9 +334,43 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
                     if compound == 0 && compound_painted {
                         tree.leaves.push(Leaf {
                             node,
+                            object,
                             at: compound_first,
                         });
                     }
+                }
+                // A plugin group's name comes after the art it paints, which
+                // is the group just closed.
+                b"XP" if name.as_deref() == Some("Adobe Planar Group") => {
+                    let art = closed
+                        .take()
+                        .filter(|g| tree.nodes.get(*g).is_some_and(|g| g.parent == Some(object)));
+                    if let Some(art) = art {
+                        live_paint(&mut tree, art);
+                    }
+                }
+                b"u" | b"q" => {
+                    tree.nodes.push(Node {
+                        name: String::new(),
+                        visible: true,
+                        parent: Some(object),
+                        kind: if word == b"q" {
+                            Kind::ClipGroup
+                        } else {
+                            Kind::Group
+                        },
+                    });
+                    open.push(tree.nodes.len() - 1);
+                    closed = None;
+                }
+                // A layer is never closed by a group's end.
+                b"U" | b"Q"
+                    if tree
+                        .nodes
+                        .get(object)
+                        .is_some_and(|n| n.kind != Kind::Layer) =>
+                {
+                    closed = open.pop();
                 }
                 _ => {}
             }
@@ -305,6 +381,48 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
         }
     }
     open.is_empty().then_some(tree)
+}
+
+/// Make group `art` a Live Paint group, holding every object painted inside
+/// it directly: its faces and edges are what Illustrator lists in it.
+fn live_paint(tree: &mut Tree, art: usize) {
+    if let Some(node) = tree.nodes.get_mut(art) {
+        node.kind = Kind::LivePaint;
+    }
+    let within = |tree: &Tree, mut node: usize| loop {
+        if node == art {
+            return true;
+        }
+        match tree.nodes.get(node) {
+            Some(n) if n.kind != Kind::Layer => match n.parent {
+                Some(parent) => node = parent,
+                None => return false,
+            },
+            _ => return false,
+        }
+    };
+    // Its objects are the last ones found.
+    for at in (0..tree.leaves.len()).rev() {
+        let Some(object) = tree.leaves.get(at).map(|l| l.object) else {
+            break;
+        };
+        if !within(tree, object) {
+            break;
+        }
+        if let Some(leaf) = tree.leaves.get_mut(at) {
+            leaf.object = art;
+        }
+    }
+}
+
+/// The innermost layer open, and the innermost layer or group.
+fn holders(tree: &Tree, open: &[usize]) -> Option<(usize, usize)> {
+    let object = *open.last()?;
+    let node = open
+        .iter()
+        .rev()
+        .find(|n| tree.nodes.get(**n).is_some_and(|n| n.kind == Kind::Layer))?;
+    Some((*node, object))
 }
 
 /// The words of a line, with its strings taken out and its comment cut off,
@@ -437,23 +555,58 @@ mod tests {
             [
                 Leaf {
                     node: 0,
+                    object: 0,
                     at: Some([10.0, 20.0])
                 },
                 Leaf {
                     node: 1,
+                    object: 1,
                     at: Some([1.0, 2.0])
                 },
                 Leaf {
                     node: 2,
+                    object: 2,
                     at: Some([7.0, 8.0])
                 },
-                Leaf { node: 2, at: None },
+                Leaf {
+                    node: 2,
+                    object: 2,
+                    at: None
+                },
             ],
             "a compound path is one object, and a picture's bytes are passed over"
         );
         assert_eq!(tree.top(2), 0);
         assert_eq!(tree.common(1, 2), 0);
         assert!(!tree.shown(1) && tree.shown(2));
+    }
+
+    #[test]
+    fn groups_hold_their_objects_and_live_paint_holds_all_of_its_art() {
+        let text = b"%AI5_BeginLayer\n(Ink) Ln\n\
+            u\n1 1 m\nf\nU\n\
+            %_u\n%_9 9 m\n%_S\n%_U\n\
+            u\nu\n2 2 m\nf\n3 3 m\nf\nU\nu\nU\nU\n(Adobe Planar Group) 1 0 0 XP\n\
+            4 4 m\nf\n%AI5_EndLayer--\n";
+        let tree = tree(text).unwrap();
+        let kinds: Vec<(Kind, Option<usize>)> =
+            tree.nodes.iter().map(|n| (n.kind, n.parent)).collect();
+        assert_eq!(
+            kinds,
+            [
+                (Kind::Layer, None),
+                (Kind::Group, Some(0)),
+                (Kind::LivePaint, Some(0)),
+                (Kind::Group, Some(2)),
+                (Kind::Group, Some(2)),
+            ]
+        );
+        let held: Vec<(usize, usize)> = tree.leaves.iter().map(|l| (l.node, l.object)).collect();
+        assert_eq!(
+            held,
+            [(0, 1), (0, 2), (0, 2), (0, 0)],
+            "the Live Paint's art is in it directly, its hidden source left out"
+        );
     }
 
     #[test]

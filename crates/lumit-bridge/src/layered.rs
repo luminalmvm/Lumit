@@ -439,12 +439,13 @@ impl Layered {
             }
             let mut shapes = AiShapes::new();
             if how == BridgeAiImport::Shapes {
-                for (index, run) in ai_shape_keys(&ai) {
+                for index in 0..ai.layers.len() {
                     let place = u32::try_from(index).ok();
-                    let Ok(paths) = lumit_media::ai::read_paths(path, place, run) else {
+                    let objects = Some(lumit_media::ai::OBJECTS);
+                    let Ok(paths) = lumit_media::ai::read_paths(path, place, objects) else {
                         continue;
                     };
-                    shapes.insert((index, run), crate::outlines::vector_art(paths));
+                    shapes.insert(index, paths);
                 }
             }
             return Some(Self::Ai(ai, how, shapes));
@@ -598,11 +599,9 @@ fn filed(
     ops
 }
 
-/// The shape art of each layer, run or piece of an Illustrator document, for
-/// **Import as ▸ Shapes**, keyed by the layer's place and the run as
-/// [`lumit_media::ai::read_layer`] takes them.
-pub(crate) type AiShapes =
-    std::collections::HashMap<(usize, Option<u32>), Vec<lumit_core::shape::modifier::ShapeEntry>>;
+/// The paths of each top-level layer of an Illustrator document, each told
+/// what holds it, for **Import as ▸ Shapes**, keyed by the layer's place.
+pub(crate) type AiShapes = std::collections::HashMap<usize, Vec<lumit_media::ai::paths::AiPath>>;
 
 /// What one layer of an Illustrator document comes in as: the runs or
 /// pieces to read, bottom first, each with the run [`lumit_media::ai::read_layer`]
@@ -629,26 +628,9 @@ fn ai_units(record: &lumit_media::ai::AiLayer) -> Vec<(Option<u32>, String, Blen
         .collect()
 }
 
-/// Every layer, run and piece of `ai` whose shape art **Import as ▸ Shapes**
-/// reads, as [`AiShapes`] keys it.
-pub(crate) fn ai_shape_keys(ai: &AiDocument) -> Vec<(usize, Option<u32>)> {
-    let mut keys = Vec::new();
-    for (index, record) in ai.layers.iter().enumerate() {
-        if record.pieces.is_empty() {
-            keys.extend(ai_units(record).into_iter().map(|(run, ..)| (index, run)));
-        } else {
-            let pieces = (0..record.pieces.len()).filter_map(|p| u32::try_from(p).ok());
-            keys.extend(pieces.map(|p| (index, Some(lumit_media::ai::piece(p)))));
-        }
-    }
-    keys
-}
-
 /// Builds the layers of an Illustrator document, one composition at a time.
 struct AiBuild<'a> {
     path: &'a Path,
-    how: crate::api::project::BridgeAiImport,
-    shapes: &'a AiShapes,
     size: (u32, u32),
     comp_size: (u32, u32),
     rate: FrameRate,
@@ -657,9 +639,7 @@ struct AiBuild<'a> {
 }
 
 impl AiBuild<'_> {
-    /// One run or piece of layer `index` as a layer, bottom first: a Footage
-    /// layer of the file, or a Shape layer of its paths. `None` for a Shape
-    /// layer with nothing to draw.
+    /// One run or piece of layer `index` as a Footage layer of the file.
     fn unit(
         &mut self,
         index: usize,
@@ -670,28 +650,123 @@ impl AiBuild<'_> {
     ) -> Option<Layer> {
         let (width, height) = (f64::from(self.size.0), f64::from(self.size.1));
         let transform = crate::edits::centred_transform(width, height, within.0, within.1);
-        let kind = if self.how == crate::api::project::BridgeAiImport::Shapes {
-            let contents = self.shapes.get(&(index, run)).filter(|c| !c.is_empty())?;
-            LayerKind::Shape {
-                contents: contents.clone(),
-            }
-        } else {
-            let id = Uuid::now_v7();
-            self.items
-                .push(layer_item(self.path, id, index, &name, run));
-            LayerKind::Footage { item: id }
-        };
-        let mut layer = crate::edits::base_layer(name, kind, self.out, transform);
-        // A shape layer's art is measured from the corner of its box, so the
-        // anchor moves by that corner for the art to sit where it was.
-        if let LayerKind::Shape { contents } = &layer.kind {
-            if let Some((x0, y0, ..)) = lumit_core::shape::contents_bounds(contents, 0.0) {
-                crate::api::assets::shift_property(&mut layer.transform.anchor_x, -x0);
-                crate::api::assets::shift_property(&mut layer.transform.anchor_y, -y0);
-            }
-        }
+        let id = Uuid::now_v7();
+        self.items
+            .push(layer_item(self.path, id, index, &name, run));
+        let mut layer =
+            crate::edits::base_layer(name, LayerKind::Footage { item: id }, self.out, transform);
         layer.blend = blend;
         Some(layer)
+    }
+
+    /// One path as a Shape layer. `None` for one with nothing to draw.
+    fn shape(
+        &self,
+        name: String,
+        path: &lumit_media::ai::paths::AiPath,
+        within: (u32, u32),
+    ) -> Option<Layer> {
+        let contents = crate::outlines::vector_art(vec![path.clone()]);
+        if contents.is_empty() {
+            return None;
+        }
+        let (width, height) = (f64::from(self.size.0), f64::from(self.size.1));
+        let transform = crate::edits::centred_transform(width, height, within.0, within.1);
+        let bounds = lumit_core::shape::contents_bounds(&contents, 0.0);
+        let mut layer =
+            crate::edits::base_layer(name, LayerKind::Shape { contents }, self.out, transform);
+        // A shape layer's art is measured from the corner of its box, so the
+        // anchor moves by that corner for the art to sit where it was.
+        if let Some((x0, y0, ..)) = bounds {
+            crate::api::assets::shift_property(&mut layer.transform.anchor_x, -x0);
+            crate::api::assets::shift_property(&mut layer.transform.anchor_y, -y0);
+        }
+        layer.blend = ai_blend(&path.blend);
+        Some(layer)
+    }
+
+    /// The layers, bottom first, of `members`, paths of layer `record` all
+    /// inside sublayer or group `inside` (`None` for the top-level layer
+    /// itself): a Shape layer for each path of its own, and a composition for
+    /// each layer or group straight inside it.
+    fn objects(
+        &mut self,
+        record: &lumit_media::ai::AiLayer,
+        paths: &[lumit_media::ai::paths::AiPath],
+        inside: Option<u32>,
+        members: &[usize],
+        within: (u32, u32),
+    ) -> Vec<Layer> {
+        use lumit_media::ai::AiKind;
+        let sub = |at: u32| record.sublayers.get(at as usize);
+        // The layer or group straight inside `inside` that holds `path`, or
+        // `None` for a path of `inside`'s own.
+        let child = |path: usize| {
+            let mut at = paths.get(path)?.owner?;
+            loop {
+                if Some(at) == inside {
+                    return None;
+                }
+                let parent = sub(at)?.parent;
+                if parent == inside {
+                    return Some(at);
+                }
+                at = parent?;
+            }
+        };
+        let mut blocks: Vec<(Option<u32>, Vec<usize>)> = Vec::new();
+        for &path in members {
+            let holder = child(path);
+            match blocks.last_mut() {
+                Some((last, list)) if *last == holder => list.push(path),
+                _ => blocks.push((holder, vec![path])),
+            }
+        }
+        let (mut shapes, mut groups) = (0, 0);
+        let mut out = Vec::new();
+        for (holder, list) in blocks {
+            let Some(at) = holder else {
+                for path in list {
+                    shapes += 1;
+                    let one = paths.get(path).filter(|p| p.contours.len() > 1);
+                    let name = match one {
+                        Some(_) => format!("Compound path {shapes}"),
+                        None => format!("Path {shapes}"),
+                    };
+                    if let Some(layer) = paths.get(path).and_then(|p| self.shape(name, p, within)) {
+                        out.push(layer);
+                    }
+                }
+                continue;
+            };
+            let Some(holder) = sub(at) else {
+                continue;
+            };
+            let size = self.comp_size;
+            let layers = self.objects(record, paths, Some(at), &list, size);
+            if layers.is_empty() {
+                continue;
+            }
+            let name = match holder.kind {
+                AiKind::Layer => holder.name.clone(),
+                AiKind::Group => {
+                    groups += 1;
+                    format!("Group {groups}")
+                }
+                AiKind::ClipGroup => {
+                    groups += 1;
+                    format!("Clip group {groups}")
+                }
+                AiKind::LivePaint => {
+                    groups += 1;
+                    format!("Live Paint {groups}")
+                }
+            };
+            let mut layer = self.comp(&name, layers, within);
+            layer.switches.visible = holder.visible;
+            out.push(layer);
+        }
+        out
     }
 
     /// A composition the document's size holding `layers`, given bottom
@@ -781,7 +856,10 @@ impl AiBuild<'_> {
             let Some(sublayer) = sub(at) else {
                 continue;
             };
-            let nests = record.sublayers.iter().any(|s| s.parent == Some(at));
+            let nests = record
+                .sublayers
+                .iter()
+                .any(|s| s.parent == Some(at) && s.kind == lumit_media::ai::AiKind::Layer);
             if nests {
                 let size = self.comp_size;
                 let layers = self.pieces(index, record, Some(at), &sublayer.name, &members, size);
@@ -844,8 +922,6 @@ fn ai_ops(
 ) -> Vec<Op> {
     let mut build = AiBuild {
         path,
-        how,
-        shapes,
         size: (ai.width, ai.height),
         comp_size,
         rate,
@@ -854,6 +930,22 @@ fn ai_ops(
     };
     let mut layers = Vec::new();
     for (index, record) in ai.layers.iter().enumerate() {
+        if how == crate::api::project::BridgeAiImport::Shapes {
+            // A top-level layer becomes a composition of a Shape layer for
+            // each path, and of a composition for each layer and group in it.
+            let Some(paths) = shapes.get(&index).filter(|p| !p.is_empty()) else {
+                continue;
+            };
+            let all: Vec<usize> = (0..paths.len()).collect();
+            let inner = build.objects(record, paths, None, &all, comp_size);
+            if inner.is_empty() {
+                continue;
+            }
+            let mut layer = build.comp(&record.name, inner, comp_size);
+            layer.switches.visible = record.visible;
+            layers.push(layer);
+            continue;
+        }
         let cut = how != crate::api::project::BridgeAiImport::Layers && !record.pieces.is_empty();
         if cut {
             // A top-level layer cut along its sublayers becomes a

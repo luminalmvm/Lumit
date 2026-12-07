@@ -108,8 +108,8 @@ pub enum BridgeAiImport {
     /// exactly as in Illustrator. A layer that can't be cut with certainty
     /// comes in whole.
     LayersAndSublayers,
-    /// Editable shape layers from the paths, fills and strokes, in the same
-    /// compositions. Live effects and some appearances are simplified.
+    /// A shape layer for each path, in a composition for each layer, group
+    /// and Live Paint group. Live effects and some appearances are simplified.
     Shapes,
 }
 

@@ -653,21 +653,51 @@ fn an_illustrator_layer_comes_in_whole_by_default() {
         .any(|i| matches!(i, ProjectItem::Composition(c) if c.name == "Figure")));
 }
 
-// Shapes: shape layers in the same comps, each where its art was.
+// Shapes: each layer and sublayer a comp, and in it a shape layer for each
+// path, where its art was.
 #[cfg(feature = "media")]
 #[test]
 fn an_illustrator_document_comes_in_as_shape_layers() {
     use crate::api::project::BridgeAiImport;
     use lumit_core::model::LayerKind;
     let (doc, _dir) = imported_as(BridgeAiImport::Shapes);
+    let listed = |comp: &lumit_core::model::Composition| -> Vec<(String, bool, bool)> {
+        comp.layers
+            .iter()
+            .map(|l| {
+                let precomp = matches!(l.kind, LayerKind::Precomp { .. });
+                (l.name.clone(), precomp, l.switches.visible)
+            })
+            .collect()
+    };
+    let owned = |list: &[(&str, bool, bool)]| -> Vec<(String, bool, bool)> {
+        list.iter()
+            .map(|(n, p, v)| ((*n).to_owned(), *p, *v))
+            .collect()
+    };
     let main = comp_named(&doc, "figure");
-    assert!(matches!(main.layers[1].kind, LayerKind::Shape { .. }));
-    let inner = comp_named(&doc, "Figure");
-    let body = inner
+    assert_eq!(
+        listed(main),
+        owned(&[("Figure", true, true), ("Back", true, true)])
+    );
+    assert_eq!(
+        listed(comp_named(&doc, "Back")),
+        owned(&[("Path 1", false, true)])
+    );
+    assert_eq!(
+        listed(comp_named(&doc, "Figure")),
+        owned(&[
+            ("Hat", true, false),
+            ("Body", true, true),
+            ("Path 1", false, true)
+        ]),
+        "top first, the switched-off sublayer switched off"
+    );
+    let body = comp_named(&doc, "Body")
         .layers
-        .iter()
-        .find(|l| l.name == "Body")
-        .expect("the Body layer");
+        .first()
+        .expect("the Body comp's path");
+    assert_eq!(body.name, "Path 1");
     let LayerKind::Shape { contents } = &body.kind else {
         panic!("a shape layer");
     };

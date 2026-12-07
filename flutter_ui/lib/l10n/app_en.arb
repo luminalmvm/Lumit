@@ -19719,7 +19719,7 @@
   "@aiImportShapes": {
     "description": "Import as choice for an Illustrator document: editable shape layers."
   },
-  "aiImportShapesHint": "Editable shape layers from the paths, fills and strokes. Live effects and some appearances are simplified.",
+  "aiImportShapesHint": "A shape layer for each path, in compositions for its layers, groups and Live Paint groups. Live effects and some appearances are simplified.",
   "@aiImportShapesHint": {
     "description": "Explains the Shapes choice of Import as for an Illustrator document."
   },

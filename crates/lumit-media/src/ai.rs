@@ -95,10 +95,29 @@ pub struct AiSublayer {
     pub name: String,
     /// Whether it is switched on in Illustrator.
     pub visible: bool,
-    /// The sublayer it is in, counted through [`AiLayer::sublayers`]. `None`
-    /// for one directly in the top-level layer.
+    /// The sublayer or group it is in, counted through
+    /// [`AiLayer::sublayers`]. `None` for one directly in the top-level
+    /// layer.
     pub parent: Option<u32>,
+    #[serde(default)]
+    pub kind: AiKind,
 }
+
+/// What an [`AiSublayer`] is: a layer, or a group of objects, which has no
+/// name of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum AiKind {
+    #[default]
+    Layer,
+    Group,
+    ClipGroup,
+    /// A Live Paint group, holding the faces and edges it paints.
+    LivePaint,
+}
+
+/// The run number [`read_paths`] takes for every path of a layer, each told
+/// the sublayer or group it is in and its blend mode.
+pub const OBJECTS: u32 = 1 << 30;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AiPiece {
@@ -558,19 +577,21 @@ fn one_run(pdf: &Pdf, doc: &AiDocument, keep: usize, run: u32) -> Option<Vec<u8>
     Some(runs::without(data, &ops, &drop))
 }
 
-/// Each layer of `doc` cut along its sublayers: the tree of layers, and for
-/// each top-level layer that could be cut, its pieces and which piece each of
-/// its painting instructions is in. `None` when the document has no private
-/// copy to read, or it does not agree with the PDF.
-#[allow(clippy::type_complexity)]
-fn cut(
-    pdf: &Pdf,
-    doc: &AiDocument,
-) -> Option<(
-    private::Tree,
-    Vec<usize>,
-    Vec<Option<(Vec<sublayers::Piece>, Vec<usize>, Vec<runs::Paint>)>>,
-)> {
+/// The private copy, read and found to agree with the PDF: its tree, its
+/// top-level layers, the shift that takes its points to the page's, where
+/// each painting instruction of the page paints, and each layer's painting
+/// instructions.
+struct Agreed {
+    tree: private::Tree,
+    tops: Vec<usize>,
+    shift: (f64, f64),
+    points: std::collections::HashMap<usize, Vec<Option<hayro::kurbo::Point>>>,
+    paints: Vec<Vec<runs::Paint>>,
+}
+
+/// [`Agreed`], or `None` when the document has no private copy to read, or it
+/// does not agree with the PDF.
+fn agreed(pdf: &Pdf, doc: &AiDocument) -> Option<Agreed> {
     let text = private::text(pdf)?;
     let tree = private::tree(&text)?;
     drop(text);
@@ -614,11 +635,43 @@ fn cut(
         })
         .collect();
     let shift = sublayers::shift(&sides)?;
+    Some(Agreed {
+        tree,
+        tops,
+        shift,
+        points,
+        paints,
+    })
+}
+
+/// Each layer of `doc` cut along its sublayers: the tree of layers, and for
+/// each top-level layer that could be cut, its pieces and which piece each of
+/// its painting instructions is in. `None` when the document has no private
+/// copy to read, or it does not agree with the PDF.
+#[allow(clippy::type_complexity)]
+fn cut(
+    pdf: &Pdf,
+    doc: &AiDocument,
+) -> Option<(
+    private::Tree,
+    Vec<usize>,
+    Vec<Option<(Vec<sublayers::Piece>, Vec<usize>, Vec<runs::Paint>)>>,
+)> {
+    let Agreed {
+        tree,
+        tops,
+        shift,
+        points,
+        paints,
+    } = agreed(pdf, doc)?;
     let cuts = tops
         .iter()
         .zip(paints)
         .map(|(top, list)| {
-            let inside = tree.nodes.iter().any(|n| n.parent == Some(*top));
+            let inside = tree
+                .nodes
+                .iter()
+                .any(|n| n.parent == Some(*top) && n.kind == private::Kind::Layer);
             if !inside {
                 return None;
             }
@@ -629,34 +682,98 @@ fn cut(
     Some((tree, tops, cuts))
 }
 
+/// The layers and groups inside top-level layer `top`, in the order they
+/// start, and each as [`AiLayer::sublayers`] lists it.
+fn inside(tree: &private::Tree, top: usize) -> (Vec<usize>, Vec<AiSublayer>) {
+    let nodes: Vec<usize> = (0..tree.nodes.len())
+        .filter(|n| *n != top && tree.top(*n) == top)
+        .collect();
+    let local = |node: usize| {
+        nodes
+            .iter()
+            .position(|n| *n == node)
+            .and_then(|at| u32::try_from(at).ok())
+    };
+    let list = nodes
+        .iter()
+        .filter_map(|n| tree.nodes.get(*n))
+        .map(|n| AiSublayer {
+            name: n.name.clone(),
+            visible: n.visible,
+            parent: n.parent.filter(|p| *p != top).and_then(local),
+            kind: match n.kind {
+                private::Kind::Layer => AiKind::Layer,
+                private::Kind::Group => AiKind::Group,
+                private::Kind::ClipGroup => AiKind::ClipGroup,
+                private::Kind::LivePaint => AiKind::LivePaint,
+            },
+        })
+        .collect();
+    (nodes, list)
+}
+
+/// The paths of layer `keep` as the PDF paints them, flattened as
+/// [`sublayers::flattened`] has them: where each starts, the layer or group
+/// holding it, counted through [`AiLayer::sublayers`] (`None` for the
+/// top-level layer itself, or when the private copy can't tell), and its
+/// blend mode.
+#[allow(clippy::type_complexity)]
+fn objects(
+    pdf: &Pdf,
+    doc: &AiDocument,
+    keep: usize,
+) -> Option<(sublayers::Starts, Vec<Option<u32>>, Vec<String>)> {
+    let page = pdf.pages().iter().next()?;
+    let data = page.page_stream()?;
+    let ops = runs::ops(data)?;
+    let agreed = agreed(pdf, doc);
+    let paints = match &agreed {
+        Some(agreed) => agreed.paints.get(keep)?.clone(),
+        None => layer_paints(page, data, &ops, doc.layers.get(keep)?.switch),
+    };
+    let points = match &agreed {
+        Some(agreed) => agreed.points.clone(),
+        None => sublayers::painted_points(page, data, &ops),
+    };
+    let (b, of) = sublayers::flattened(&paints, &points);
+    let blends = of
+        .iter()
+        .map(|at| paints.get(*at).map(|p| p.blend.clone()).unwrap_or_default())
+        .collect();
+    let held = agreed.and_then(|agreed| {
+        let top = *agreed.tops.get(keep)?;
+        let (nodes, _) = inside(&agreed.tree, top);
+        let by = |leaf: &private::Leaf| leaf.object;
+        let owner = sublayers::owners(&agreed.tree, top, &b, agreed.shift, by, false)?;
+        let local = |node: Option<usize>| {
+            let at = nodes.iter().position(|n| Some(*n) == node)?;
+            u32::try_from(at).ok()
+        };
+        Some(owner.into_iter().map(local).collect())
+    });
+    let held = held.unwrap_or_else(|| vec![None; b.len()]);
+    Some((b, held, blends))
+}
+
 /// Fill in each layer's sublayers and pieces, where it can be cut.
 fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
     let Some((tree, tops, cuts)) = cut(pdf, doc) else {
         return;
     };
     for ((layer, top), cut) in doc.layers.iter_mut().zip(tops).zip(cuts) {
+        // The layers and groups inside this one, numbered in the order they
+        // start.
+        let (nodes, list) = inside(&tree, top);
+        layer.sublayers = list;
         let Some((pieces, ..)) = cut else {
             continue;
         };
-        // The layers inside this one, numbered in the order they start.
-        let inside: Vec<usize> = (0..tree.nodes.len())
-            .filter(|n| *n != top && tree.top(*n) == top)
-            .collect();
         let local = |node: usize| {
-            inside
+            nodes
                 .iter()
                 .position(|n| *n == node)
                 .and_then(|at| u32::try_from(at).ok())
         };
-        layer.sublayers = inside
-            .iter()
-            .filter_map(|n| tree.nodes.get(*n))
-            .map(|n| AiSublayer {
-                name: n.name.clone(),
-                visible: n.visible,
-                parent: n.parent.filter(|p| *p != top).and_then(local),
-            })
-            .collect();
         layer.pieces = pieces
             .into_iter()
             .map(|piece| AiPiece {
@@ -1323,6 +1440,43 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
             "{}: {} pieces, worst {worst:.1}, {far} pixels off",
             layer.name,
             layer.pieces.len()
+        );
+    }
+}
+
+/// Each path of the document `LUMIT_AI_SAMPLE` names, as **Import as ▸
+/// Shapes** reads it: how many each layer and group holds.
+#[cfg(test)]
+#[test]
+#[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
+#[allow(clippy::unwrap_used, clippy::print_stdout)]
+fn a_sample_document_s_paths_are_told_what_holds_them() {
+    let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
+    let doc = open_sublayers_here(Path::new(&path)).unwrap();
+    for (index, layer) in doc.layers.iter().enumerate() {
+        let i = u32::try_from(index).unwrap();
+        let paths = read_paths_here(Path::new(&path), Some(i), Some(OBJECTS)).unwrap();
+        let mut count = std::collections::BTreeMap::<Option<u32>, usize>::new();
+        for p in &paths {
+            *count.entry(p.owner).or_default() += 1;
+        }
+        let kinds = |k: AiKind| layer.sublayers.iter().filter(|s| s.kind == k).count();
+        println!(
+            "{}: {} paths, {} layers, {} groups, {} Live Paint; held {:?}",
+            layer.name,
+            paths.len(),
+            kinds(AiKind::Layer),
+            kinds(AiKind::Group),
+            kinds(AiKind::LivePaint),
+            count
+                .iter()
+                .map(|(o, n)| {
+                    let what = o.and_then(|o| layer.sublayers.get(o as usize));
+                    let name = what.map_or("-".to_owned(), |s| format!("{}{:?}", s.name, s.kind));
+                    format!("{name}:{n}")
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
         );
     }
 }

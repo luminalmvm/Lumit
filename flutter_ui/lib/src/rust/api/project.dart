@@ -56,8 +56,8 @@ enum BridgeAiImport {
   /// comes in whole.
   layersAndSublayers,
 
-  /// Editable shape layers from the paths, fills and strokes, in the same
-  /// compositions. Live effects and some appearances are simplified.
+  /// A shape layer for each path, in a composition for each layer, group
+  /// and Live Paint group. Live effects and some appearances are simplified.
   shapes,
   ;
 
