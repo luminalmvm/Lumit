@@ -135,7 +135,9 @@ With **Layers and sublayers**, a top-level layer that has sublayers comes in as 
 layer of a composition of its own, holding a layer for each sublayer, and a composition
 again for a sublayer that has sublayers of its own. A sublayer whose objects are in groups
 becomes a composition too, holding a layer for each group straight inside it: **Group 1**,
-**Clip group 2**, **Live Paint 3** and so on, numbered in drawing order. Objects that sit
+**Clip group 2**, **Live Paint 3** and so on, numbered in drawing order, and a group
+holding groups becomes a composition again, as the Layers panel nests them. A Live Paint
+group stays one layer. Objects that sit
 straight in a layer, beside its sublayers and groups, come in as a layer named after it. The Precomp layers are collapsed,
 so each layer inside still blends with what is under it. A sublayer switched off in
 Illustrator comes in switched off. Lumit finds where each sublayer starts and ends by laying
