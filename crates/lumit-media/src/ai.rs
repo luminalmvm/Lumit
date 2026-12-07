@@ -374,6 +374,73 @@ fn read_layer_here(
     guarded(move || draw(bytes, index, run, target_width))
 }
 
+/// The document a helper that answers one read after another keeps between
+/// them: the file read and parsed once, and cut along its sublayers the first
+/// time a piece of it is asked for. A layer cut into hundreds of pieces is
+/// then read once rather than once a piece.
+pub(super) struct Held {
+    /// The file it was read from, with its length and when it was written,
+    /// so that a file written again since is read again.
+    file: (std::path::PathBuf, u64, Option<std::time::SystemTime>),
+    pdf: Pdf,
+    doc: AiDocument,
+    cuts: Option<Option<Cuts>>,
+}
+
+/// The document at `path`: the one in `held` when that is it and the file is
+/// unchanged, else read afresh in its place. The one held before is let go
+/// before the next is read, so never more than one is held.
+fn hold<'a>(held: &'a mut Option<Held>, path: &Path) -> Result<&'a mut Held, MediaError> {
+    let meta = std::fs::metadata(path)?;
+    let file = (path.to_path_buf(), meta.len(), meta.modified().ok());
+    if held.as_ref().is_some_and(|held| held.file == file) {
+        return held.as_mut().ok_or_else(|| bad(UNREADABLE));
+    }
+    *held = None;
+    let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
+    let (pdf, doc) = guarded(move || parse(bytes))?;
+    Ok(held.insert(Held {
+        file,
+        pdf,
+        doc,
+        cuts: None,
+    }))
+}
+
+/// [`read_layer_here`], of the document kept in `held`.
+pub(super) fn read_layer_held(
+    held: &mut Option<Held>,
+    path: &Path,
+    index: Option<u32>,
+    run: Option<u32>,
+    target_width: Option<u32>,
+) -> Result<DecodedFrame, MediaError> {
+    let held = hold(held, path)?;
+    guarded(|| {
+        let picked = pick(&held.pdf, &held.doc, &mut held.cuts, index, run)?;
+        drawn(
+            picked.as_ref().unwrap_or(&held.pdf),
+            &held.doc,
+            run,
+            target_width,
+        )
+    })
+}
+
+/// [`piece_box_here`], of the document kept in `held`.
+pub(super) fn piece_box_held(
+    held: &mut Option<Held>,
+    path: &Path,
+    index: u32,
+    run: u32,
+) -> Result<[u32; 4], MediaError> {
+    let held = hold(held, path)?;
+    guarded(|| {
+        let picked = pick(&held.pdf, &held.doc, &mut held.cuts, Some(index), Some(run))?;
+        piece_box_of(picked.as_ref().unwrap_or(&held.pdf), &held.doc)
+    })
+}
+
 /// The paths of one layer, or of one run or piece of it when `run` is given, as
 /// [`read_layer`] takes it.
 pub fn read_paths(
@@ -915,22 +982,10 @@ fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
 /// An object written again: its number, generation and body.
 type Rewritten = (i32, i32, Vec<u8>);
 
-/// The page's instructions with the painting of every piece of layer `keep`
-/// but `piece` taken out, and the forms holding objects of several pieces
-/// written again with theirs taken out. `None` when the layer can't be cut.
-fn one_piece(
-    pdf: &Pdf,
-    doc: &AiDocument,
-    keep: usize,
-    piece: u32,
-) -> Option<(Vec<u8>, Vec<Rewritten>)> {
-    let (_, _, mut cuts) = cut(pdf, doc)?;
-    let (cut, paints) = cuts.get_mut(keep)?.take()?;
-    piece_of(pdf, &cut, &paints, piece)
-}
-
-/// [`one_piece`], of a layer already cut into `cut`, whose painting
-/// instructions are `paints`.
+/// The page's instructions with the painting of every piece of a layer but
+/// `piece` taken out, and the forms holding objects of several pieces written
+/// again with theirs taken out: of a layer already cut into `cut`, whose
+/// painting instructions are `paints`. `None` when there is no such piece.
 fn piece_of(
     pdf: &Pdf,
     cut: &sublayers::Cut,
@@ -1133,35 +1188,57 @@ fn took(pdf: &Pdf, layers: usize) -> bool {
     off.is_some_and(|off| off.raw_iter().count() + 1 == layers)
 }
 
+/// Each top-level layer of a document cut along its sublayers, as [`cut`]
+/// gives them.
+type Cuts = Vec<Option<(sublayers::Cut, Vec<runs::Paint>)>>;
+
+/// `pdf` with only what `index` and `run` ask for left in it, as
+/// [`read_layer`] takes them, or `None` when that is the whole document.
+/// `cuts` is the document cut along its sublayers: worked out the first time
+/// a piece asks for it, and kept for the next.
+fn pick(
+    pdf: &Pdf,
+    doc: &AiDocument,
+    cuts: &mut Option<Option<Cuts>>,
+    index: Option<u32>,
+    run: Option<u32>,
+) -> Result<Option<Pdf>, MediaError> {
+    let Some(index) = index.filter(|_| !doc.layers.is_empty()) else {
+        return Ok(None);
+    };
+    let keep = usize::try_from(index)
+        .ok()
+        .filter(|keep| *keep < doc.layers.len())
+        .ok_or_else(|| bad("no such layer"))?;
+    let (content, forms) = match run {
+        Some(run) if run & PIECE != 0 => {
+            let cuts = cuts.get_or_insert_with(|| cut(pdf, doc).map(|(_, _, cuts)| cuts));
+            let (content, forms) = cuts
+                .as_ref()
+                .and_then(|cuts| cuts.get(keep))
+                .and_then(Option::as_ref)
+                .and_then(|(cut, paints)| piece_of(pdf, cut, paints, run & !PIECE))
+                .ok_or_else(|| bad("the layers can't be told apart"))?;
+            (Some(content), forms)
+        }
+        run => (run.and_then(|run| one_run(pdf, doc, keep, run)), Vec::new()),
+    };
+    let picked = Pdf::new(only(pdf, doc, keep, content, forms)?)
+        .map_err(|_| bad("the layers can't be told apart"))?;
+    if !took(&picked, doc.layers.len()) {
+        return Err(bad("the layers can't be told apart"));
+    }
+    Ok(Some(picked))
+}
+
 fn picked(
     bytes: Vec<u8>,
     index: Option<u32>,
     run: Option<u32>,
 ) -> Result<(Pdf, AiDocument), MediaError> {
-    let (mut pdf, doc) = parse(bytes)?;
-    if let Some(index) = index.filter(|_| !doc.layers.is_empty()) {
-        let keep = usize::try_from(index)
-            .ok()
-            .filter(|keep| *keep < doc.layers.len())
-            .ok_or_else(|| bad("no such layer"))?;
-        let (content, forms) = match run {
-            Some(run) if run & PIECE != 0 => {
-                let (content, forms) = one_piece(&pdf, &doc, keep, run & !PIECE)
-                    .ok_or_else(|| bad("the layers can't be told apart"))?;
-                (Some(content), forms)
-            }
-            run => (
-                run.and_then(|run| one_run(&pdf, &doc, keep, run)),
-                Vec::new(),
-            ),
-        };
-        pdf = Pdf::new(only(&pdf, &doc, keep, content, forms)?)
-            .map_err(|_| bad("the layers can't be told apart"))?;
-        if !took(&pdf, doc.layers.len()) {
-            return Err(bad("the layers can't be told apart"));
-        }
-    }
-    Ok((pdf, doc))
+    let (pdf, doc) = parse(bytes)?;
+    let picked = pick(&pdf, &doc, &mut None, index, run)?;
+    Ok((picked.unwrap_or(pdf), doc))
 }
 
 fn draw(
@@ -1171,6 +1248,16 @@ fn draw(
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let (pdf, doc) = picked(bytes, index, run)?;
+    drawn(&pdf, &doc, run, target_width)
+}
+
+/// [`draw`], of `pdf` with what was asked for already picked out of it.
+fn drawn(
+    pdf: &Pdf,
+    doc: &AiDocument,
+    run: Option<u32>,
+    target_width: Option<u32>,
+) -> Result<DecodedFrame, MediaError> {
     let width = target_width
         .filter(|w| *w < doc.width && *w >= 1)
         .unwrap_or(doc.width);
@@ -1179,12 +1266,10 @@ fn draw(
     // A piece is drawn on a frame only as big as the box it paints in, so a
     // small part of a big document holds little memory.
     let region = match run {
-        Some(run) if run & PIECE != 0 => {
-            region_of(piece_box_of(&pdf, &doc)?, &doc, (width, height))
-        }
+        Some(run) if run & PIECE != 0 => region_of(piece_box_of(pdf, doc)?, doc, (width, height)),
         _ => [0, 0, width, height],
     };
-    render(&pdf, (width, height), region)
+    render(pdf, (width, height), region)
 }
 
 /// `bounds`, a piece's box in the document's pixels, on a frame of the
@@ -1551,7 +1636,7 @@ mod tests {
         document(8, 6, &layers)
     }
 
-    fn with_sublayers() -> Vec<u8> {
+    pub(super) fn with_sublayers() -> Vec<u8> {
         use super::fixture::Sublayer;
         let sub = |name: &str, rect, colour, visible| Sublayer {
             name: name.to_owned(),
