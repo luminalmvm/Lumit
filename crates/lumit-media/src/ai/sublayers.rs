@@ -275,12 +275,19 @@ pub(super) fn align(a: &[Option<Point>], b: &[Option<Point>]) -> Vec<(usize, usi
 }
 
 /// A piece of a top-level layer: the layer it belongs to, counted through
-/// [`Tree::nodes`], and its blend mode.
+/// [`Tree::nodes`], and its blend mode. Inside a Live Paint group, each
+/// thing painted is a piece of its own, told apart by `part`: the painting
+/// instruction it is from, and where in a form when it is in one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Piece {
     pub node: usize,
     pub blend: String,
+    pub part: Option<(usize, Option<Inner>)>,
 }
+
+/// Where in a form a thing painted is: the form's object number and
+/// generation, and the painting instruction's place in it.
+type Inner = ((i32, i32), usize);
 
 /// The PDF's side of `paints`, flattened: where each of their paths starts,
 /// forms looked into, and which of `paints` each is from.
@@ -439,9 +446,15 @@ pub(super) fn pieces(
             .flatten()
             .filter(|u| layer_of(*u) == Some(layer))
             .unwrap_or(layer);
+        let paint = *of.get(j)?;
+        let live_paint = tree
+            .nodes
+            .get(node)
+            .is_some_and(|n| n.kind == Kind::LivePaint);
         let piece = Piece {
             node,
-            blend: paints.get(*of.get(j)?)?.blend.clone(),
+            blend: paints.get(paint)?.blend.clone(),
+            part: live_paint.then(|| (paint, spots.get(j).and_then(|s| s.inside.last().copied()))),
         };
         if list.last() != Some(&piece) {
             list.push(piece);
@@ -575,11 +588,13 @@ mod tests {
             [
                 Piece {
                     node: 1,
-                    blend: "Normal".to_owned()
+                    blend: "Normal".to_owned(),
+                    part: None
                 },
                 Piece {
                     node: 2,
-                    blend: "Screen".to_owned()
+                    blend: "Screen".to_owned(),
+                    part: None
                 }
             ]
         );

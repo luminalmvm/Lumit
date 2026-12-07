@@ -859,9 +859,13 @@ impl AiBuild<'_> {
             };
             // A sublayer some of whose pieces belong to its groups or to its
             // own sublayers becomes a composition of them.
+            // So does a Live Paint group of several things painted, each a
+            // path of its own.
+            let live_paint = sublayer.kind == lumit_media::ai::AiKind::LivePaint;
             let nests = members
                 .iter()
-                .any(|&p| record.pieces.get(p).is_some_and(|p| p.sublayer != Some(at)));
+                .any(|&p| record.pieces.get(p).is_some_and(|p| p.sublayer != Some(at)))
+                || (live_paint && members.len() > 1);
             // A group is named by its kind, numbered in drawing order among
             // the groups beside it, as Shapes names them.
             let name = {
@@ -880,7 +884,8 @@ impl AiBuild<'_> {
             };
             if nests {
                 let size = self.comp_size;
-                let layers = self.pieces(index, record, Some(at), &name, &members, size);
+                let own = if live_paint { "Path" } else { name.as_str() };
+                let layers = self.pieces(index, record, Some(at), own, &members, size);
                 if layers.is_empty() {
                     continue;
                 }
