@@ -501,7 +501,9 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
             _ => None,
         })
         .expect("a comp named for the file");
-    let layers: Vec<(&str, BlendMode, Option<(u32, Option<u32>)>)> = comp
+    // Name, blend, and the place and run each reads.
+    type Read<'a> = (&'a str, BlendMode, Option<(u32, Option<u32>)>);
+    let layers: Vec<Read> = comp
         .layers
         .iter()
         .map(|l| {
