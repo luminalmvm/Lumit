@@ -426,6 +426,8 @@ pub struct Shape {
     #[serde(default)]
     pub out_tangents: Vec<Vec<f64>>,
     pub closed: Option<bool>,
+    #[serde(default)]
+    pub feather_points: Vec<Vec<f64>>,
 }
 
 /// One keyframe, with everything docs/11 §2.2 item 5 lists.

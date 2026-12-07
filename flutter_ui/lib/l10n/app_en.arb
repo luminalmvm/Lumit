@@ -16162,6 +16162,10 @@
   "@aeMaskRotoBezierFlattened": {
     "description": "Import report row reason. RotoBezier is an After Effects mask option; leave the name as written."
   },
+  "aeMaskFeatherPointsApproximated": "Feather points imported as a feather per point",
+  "@aeMaskFeatherPointsApproximated": {
+    "description": "Import report row reason. After Effects feather points, which vary a mask's soft edge along it, became one feather width at each point of the mask."
+  },
   "aeEffectPlaceholder": "{matchName} imported as a placeholder",
   "@aeEffectPlaceholder": {
     "description": "Import report row reason. The placeholder is the After Effects effect's internal name; leave it as written.",

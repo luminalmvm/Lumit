@@ -3370,6 +3370,8 @@ String? importReason(String key, Map<String, String> args) {
       return l10n.aeMaskFeatherAxesDiffer(a('x'), a('y'));
     case 'mask_roto_bezier_flattened':
       return l10n.aeMaskRotoBezierFlattened;
+    case 'mask_feather_points_approximated':
+      return l10n.aeMaskFeatherPointsApproximated;
 
     case 'effect_placeholder':
       return l10n.aeEffectPlaceholder(a('match_name'));
