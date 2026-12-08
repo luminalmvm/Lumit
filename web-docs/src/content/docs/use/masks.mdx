@@ -44,7 +44,8 @@ layer is selected.
 
 - **Click** a point to select it. `Shift`-click adds it to the selection or takes it out.
 - **Drag** from empty picture across points to select them.
-- **Drag** a selected point to move every selected point.
+- **Drag** a selected point to move every selected point. `Shift` keeps the move to one
+  axis, and the points [snap](/panels/viewer/#moving-a-layer) as a moved layer does.
 - **Drag** a handle of a selected point to bend the path. A smooth point's other handle
   turns with it.
 - `Ctrl+Alt`-click a point to switch it between corner and smooth, and `Ctrl+Alt`-drag one
@@ -53,10 +54,10 @@ layer is selected.
 - `Ctrl+Shift+T` puts a box round the selected points, with eight handles. Drag a corner
   handle to scale the points both ways from the opposite corner, or an edge handle to scale
   them one way; `Shift` keeps their proportions and `Alt` scales from the middle. Drag past
-  the far side to flip them. A drag inside the box moves the points, and a drag outside it
-  turns them about its middle, in steps of 15° with `Shift`. The box follows the points, also
-  after an undo. Each drag is one undo step, however many paths it changes. `Enter`, `Esc` or
-  a click takes the box down.
+  the far side to flip them. A drag inside the box moves the points as a drag on one does,
+  and a drag outside it turns them about its middle, in steps of 15° with `Shift`. The box
+  follows the points, also after an undo. Each drag is one undo step, however many paths it
+  changes. `Enter`, `Esc` or a click takes the box down.
 
 <Shot file="masks-transform-box.webp" caption="The box round the selected points of both masks." />
 
