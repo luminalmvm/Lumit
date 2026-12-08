@@ -23,8 +23,14 @@ command: lumit_flutter
 
 finish-args:
   - --share=ipc
+  # Lumit's own window uses Wayland where there is one. X11 is there as well
+  # for plugins: many are X11 programs on Linux and open an X display as they
+  # load. With fallback-x11, a Wayland login leaves the sandbox with no
+  # DISPLAY and no cookie, so a plugin that tries anyway is refused
+  # ("Authorization required"). Lumit has been seen to stay on the splash
+  # until X was allowed.
   - --socket=wayland
-  - --socket=fallback-x11
+  - --socket=x11
   # GPU access: the whole compositor is wgpu (docs/06), so this is not optional.
   - --device=dri
   # Covers PipeWire as well as PulseAudio.
