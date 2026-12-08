@@ -1,13 +1,14 @@
 # Rules that are easy to miss
 
-The contributor guide is `docs/GUIDE.md` and the binding rules are in `docs/`. This file
-holds the ones most often missed in pull requests.
+The contributor guide is `docs/GUIDE.md`, the binding rules are in `docs/`, and the
+interface rules are in `DESIGN.md`. This file holds what's most often missed in pull
+requests.
 
 ## Before you start
 
 - Read `docs/GUIDE.md`, then `docs/01-GLOSSARY.md`. Read `docs/14-ENGINEERING-RULES.md`
   before any Rust, and `docs/17-BRIDGE-CONTRACT.md` before touching `crates/lumit-bridge`
-  or a `_frb` file.
+  or a `_frb` file. Read `DESIGN.md` before building anything on screen.
 - Bug fixes go to `main`. New features go to `nightly`.
 
 ## Words
@@ -38,14 +39,13 @@ inside Sequence layers.
   calls in a build or rebuild path.
 - Every colour comes from `LumitTheme`. A hex literal, `Colors.*` or `Color.fromARGB`
   outside `flutter_ui/lib/theme/` fails CI.
-- Lumit's own widgets over Material ones. If a shared widget is close, extend it rather
-  than making a new one.
+- Two styles, Studio and Lantern. Check both.
+- Use the shared components listed in `DESIGN.md`, not Material ones. If one is close,
+  extend it rather than making a new one.
 - Every user-facing string goes in `flutter_ui/lib/l10n/app_en.arb` with an `@key`
   description. A string the engine sends also needs `engine_labels.dart`. Never edit the
   other `app_*.arb` files, and don't list new keys in the pull request.
-- Say less on screen. No taglines, helper text or secondary labels. If a screen needs
-  them to make sense, fix the layout.
-- British English, sentence case, calm. No exclamation marks or emoji.
+- Say less on screen. No taglines, helper text or secondary labels.
 - Run single Flutter test files, never the whole suite.
 
 ## Tests and comments
