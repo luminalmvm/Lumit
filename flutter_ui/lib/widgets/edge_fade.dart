@@ -22,6 +22,7 @@ class EdgeFade extends StatefulWidget {
 }
 
 class _EdgeFadeState extends State<EdgeFade> {
+  final _strip = GlobalKey();
   bool _before = false;
   bool _after = false;
 
@@ -49,8 +50,11 @@ class _EdgeFadeState extends State<EdgeFade> {
     final ink = ThemeScope.of(context).theme.textPrimary;
     final clear = ink.withValues(alpha: 0);
     final sideways = widget.axis == Axis.horizontal;
-    // Always masked, even when nothing fades, so the scroll view under it is
-    // never rebuilt and never loses its place.
+    final strip = NotificationListener<Notification>(
+        key: _strip, onNotification: _read, child: widget.child);
+    // Masked only while an end fades, so glass inside still frosts what is
+    // behind it. The key keeps the scroll view and its place across the swap.
+    if (!_before && !_after) return strip;
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (bounds) {
@@ -63,8 +67,7 @@ class _EdgeFadeState extends State<EdgeFade> {
           stops: [0, edge, 1 - edge, 1],
         ).createShader(bounds);
       },
-      child: NotificationListener<Notification>(
-          onNotification: _read, child: widget.child),
+      child: strip,
     );
   }
 }
