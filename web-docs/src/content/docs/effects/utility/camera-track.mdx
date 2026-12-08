@@ -13,7 +13,13 @@ Camera track is a **Utility** effect.
 
 ## What it does
 
-Tracks the footage and allows you to recreate the camera path within Lumit.
+Tracks the footage and allows you to recreate the camera path within Lumit. The picture is
+left as it is. When the solve is done, **Create camera** beside the status makes a Camera
+layer that follows it; see [Tracking](/use/tracking/).
+
+**Animation ▸ Track camera** applies the effect to the selected Footage and Precomp layers
+and presses **Analyse**. On a layer that already has a Camera track it presses that one's
+**Analyse**. On a Precomp layer the nested composition is analysed.
 
 A track can also cover only part of a shot. Where the shot stops being followable,
 the analysis stops there and solves the part that worked.
@@ -41,14 +47,17 @@ the analysis stops there and solves the part that worked.
 - **Feature density**: how many points are tracked. More is slower but copes better
   with hard footage.
 - **Focal length**: the lens in millimetres on 35 mm film. At 0 the track works it out.
-- **Use masks**: masks on the layer are left out of the track.
+- **Use masks**: what is inside the layer's masks is left out of the track. An inverted
+  mask leaves out what is outside it.
 - **Frames**: which frames Analyse tracks. **All frames** is the whole footage however the
   layer is trimmed, **Layer in to out** is the frames between the layer's in and out
-  points, and **Work area** is the frames inside the composition's work area.
+  points, and **Work area** is the frames inside the composition's work area. With no
+  work area set, **Work area** tracks all frames.
 - **Show points**: draws the solved points over the picture.
 
 ## Related
 
+- [Tracking](/use/tracking/)
 - [Cameras and 3D](/use/camera/)
 - [Masks](/use/masks/)
 - [Utility](/effects/#utility)

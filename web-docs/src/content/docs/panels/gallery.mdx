@@ -15,12 +15,16 @@ shot it was grabbed from. See [Stills and the Gallery](/use/grading/#stills-and-
 Stills are kept in albums in the library's **Stills** folder, where every project sees
 them. The first album is called **Stills**.
 
+The panel is in the **Colour** workspace, and **Window ▸ Panels ▸ Gallery** opens it.
+
 ## The header
 
 - The album's name lists the albums, ticked on the one shown, then **New album…**, **Rename
   album…** and **Delete album**. Deleting an album deletes its stills, after asking.
 - **Grab still** keeps the composition's frame at the playhead, through the Viewer's colour
-  view, with the current shot's grade, in the album shown. `Ctrl+Alt+G` does the same.
+  view, with the current shot's grade, in the album shown. The picture is the composition's
+  size, without the Viewer's exposure or tone mapping. **Layer ▸ Grade ▸ Grab still** does
+  the same, and so does `Ctrl+Alt+G` while a Colour panel is active.
 
 ## Memories
 
@@ -30,6 +34,10 @@ A filled slot shows a picture of the shot it was kept from.
 - Click a filled slot to put its grade in place of the grade on every picked shot.
 - Right-click a slot for **Apply memory**, **Keep the current grade here** and **Clear
   memory**.
+- `Alt+1` to `Alt+8` apply a memory, and `Ctrl+Alt+1` to `Ctrl+Alt+8` keep the current
+  shot's grade in one, while a Colour panel is active.
+
+<Shot file="gallery-memories.webp" caption="A memory slot's right-click menu." />
 
 See [Memories](/use/grading/#memories).
 
@@ -38,18 +46,20 @@ See [Memories](/use/grading/#memories).
 Each still shows its picture and its name, after a dot in its shot's label colour where the
 shot had one. A new still is named by its shot and the Viewer's clock, as
 `faces-warm.mp4 1:16`, with a number after it where the album has that name already. A line
-under the name gives the shot and timecode the name leaves out.
+under the name gives the shot and timecode the name leaves out. Stills are listed in the
+order they were grabbed.
 
 - Click a still to select it. `Ctrl`+click adds a still to the selection, or takes it out,
   and `Shift`+click selects every still from the last one clicked.
 - Double-click a still to make it the Viewer's [reference](/use/grading/#comparing-against-a-reference).
-- Hold `Alt` over a still to see its grade on the current shot. Nothing is written.
+- Hold `Alt` over a still to see its grade on the current shot. Nothing is written. A clip
+  with no effects shows nothing.
 - Drag a still onto a tile in the [Shots panel](/panels/shots/) to put its grade in place of
   that shot's.
 
 A selected still has a bright border, and the Viewer's reference a stronger hairline.
 
-Right-click a still:
+Right-click a still. One outside the selection is selected alone first.
 
 <Shot file="gallery-still-menu.webp" caption="A still's right-click menu." />
 

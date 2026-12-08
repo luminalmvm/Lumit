@@ -5,7 +5,7 @@ description: "Source for generating textures."
 
 import Compare from "../../../../components/Compare.astro";
 
-Fractal noise is a **Generate** effect.
+Fractal noise is a **Textures** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
@@ -15,8 +15,8 @@ Fractal noise is a **Generate** effect.
 
 ## What it does
 
-Making a repeatable pattern of fractal noise, with options for animation and complexity. 
-Normally used as a base for more complex effects or textures.
+Draws a repeatable grey pattern of noise, built from layers of finer and finer detail, over
+the whole layer. It replaces the layer's picture and makes it opaque.
 
 ## Parameters
 
@@ -71,16 +71,19 @@ In the Effect Controls panel:
 - **Distortion**: how far a second noise pushes each point of the pattern before it is drawn,
   in cells of the largest layer.
 - **Invert noise**: inverts the finished pattern.
-- **Contrast**: increases the difference between white and dark areas of the noise.
+- **Contrast**: how far the noise spreads from mid-grey towards black and white. At 0 it is
+  flat grey.
 - **Brightness**: lifts or darkens the noise after Contrast.
-- **Rotation**: turns the noise pattern.
+- **Rotation**: turns the noise pattern about the Offset point.
 - **Uniform scaling**: when off, **Scale width** and **Scale height** scale separately.
 - **Scale**: the size of one cell of the noise, with **Uniform scaling** on.
+- **Scale width** and **Scale height**: the width and height of one cell, with **Uniform
+  scaling** off.
 - **Offset x** and **Offset y**: offset the noise pattern's position.
 - **Complexity**: how many layers of detail are contained in the fractal noise.
-- **Sub influence**: amount to scale down how much each layer of complexity adds to the noise 
-  relative to the last.
-- **Sub scaling**: amount to scale down the size of each layer of complexity relative to the last.
+- **Sub influence**: how strong each layer of detail is, as a share of the one before. At 100
+  every layer counts the same.
+- **Sub scaling**: how big each layer of detail's cells are, as a share of the one before.
 - **Evolution**: the current phase of the fractal noise.
 - **Cycle evolution** and **Cycle**: make Evolution loop. With Cycle at 3, the evolution at 0
   revolutions and the evolution at 3 full revolutions are the same, which allows for seamless looping.
@@ -143,5 +146,5 @@ four noise types imports as the type of the same name. Its **Turbulent Basic** i
 - [Noise](/effects/generate/noise/)
 - [Gradient](/effects/generate/gradient/)
 - [Gaussian blur](/effects/blur-sharpen/gaussian-blur/)
-- [Generate](/effects/#generate)
+- [Textures](/effects/#textures)
 - [Effects](/use/effects/)

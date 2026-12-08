@@ -15,7 +15,8 @@ Stroke is a **Generate** effect.
 
 ## What it does
 
-Stroke draws a round stroke along a mask's path.
+Stroke draws a round stroke along a mask's path. With no mask on the layer there is no
+stroke.
 
 ## Parameters
 
@@ -50,8 +51,12 @@ In the Effect Controls panel:
 - **Colour**: the brush's colour. 
 - **Brush size**: how wide the brush stroke is.
 - **Brush hardness**: how crisp its edge is.
-- **Spacing**: how far apart brush stamps are.
-- **Start** and **End**: beginning and end points for the brush stroke.
+- **Spacing**: how far apart brush stamps are, as a per cent of Brush size. Up to 50 the
+  stroke is one smooth line. Above it the brush is laid as round stamps, which overlap up to
+  100 and are separate dots past it. There are 512 stamps at most, and past that they are set
+  further apart.
+- **Start** and **End**: where along the mask the brush stroke begins and ends, as a per cent
+  of the way round.
 - **Paint style**: what the stroke lands on. **On original** paints over the layer; 
   **On transparent** keeps the stroke and makes the rest of the layer transparent; 
   **Reveal original** keeps the picture *only* where the brush appears and hides the rest.

@@ -13,17 +13,19 @@ Custom controls is a **Controls** effect.
 
 ## What it does
 
-Holds a set of named sliders, angles, checkboxes and colours, and draws nothing. An
+Holds a set of named sliders, angles, checkboxes, colours and menus, and draws nothing. An
 expression reads one by the effect's name and the control's:
-`effect("Shake")("Amplitude")`.
+`effect("Shake")("Amplitude")`. A menu reads as its option's number, counted from one.
 
 It is what an After Effects pseudo effect arrives as when a preset or a project is
 imported. The effect keeps the pseudo effect's name, and each control keeps its name,
-its range, its value and its keyframes. A point arrives as two sliders, **x** and **y**.
+its range, its value and its keyframes. A checkbox or a menu keeps one value and no
+keyframes. A point arrives as two sliders, **x** and **y**.
 
 :::note[Not yet built]
-A set cannot be made or edited in Lumit. Menus arrive as a number, counted from one, and
-the headings a pseudo effect groups its controls under are not shown.
+A set cannot be made or edited in Lumit, apart from the menus a
+[graphics template](/use/graphics-templates/#menus-that-set-several-rows) adds. The
+headings a pseudo effect groups its controls under are not shown.
 :::
 
 ## Parameters

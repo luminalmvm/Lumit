@@ -25,7 +25,8 @@ More than an hour of stereo sound at 48 kHz, or as many samples at another rate,
 refused. The sound plays unchanged, and the badge reads **Too long for Voice isolation.
 Split the layer.**
 
-Moving a control does not run the model again.
+Moving a control does not run the model again. About 35 minutes of its answers at 48 kHz
+are kept in all, and a longer sound runs it again each time a control moves.
 
 ## Parameters
 
@@ -46,7 +47,8 @@ Moving a control does not run the model again.
 - **Background**: the level of everything else, in dB. At -60 it is taken out altogether.
 - **Wet**: how much of the result is in the output. Below 100 the untouched sound is mixed
   in beside it.
-- **Background only**: plays what is taken away.
+- **Background only**: plays everything the model did not call speech. Voice, Background
+  and Wet are not applied.
 
 **Effect ▸ Only what is removed** (`Alt+N`) switches **Background only**.
 

@@ -1,6 +1,6 @@
 ---
 title: "Temperature"
-description: "Warm and cool shift."
+description: "Warm and cool shift, with a green and magenta tint."
 ---
 
 import Compare from "../../../../components/Compare.astro";
@@ -15,10 +15,14 @@ Temperature is a [Colour](/effects/#colour) effect.
 
 ## What it does
 
-Adjusts the warmth of a colour, going between red/orange to blue.
+**Temperature** turns red up and blue down to warm the picture, or the other way to cool
+it. Past 133 either way, the channel being turned down is black. **Tint** turns green down
+toward magenta, or up toward green. Past 133 toward magenta, green is black.
 
-The eyedropper beside **Temperature** in the [Grade panel](/use/colour-management/#grade-a-layer)
-sets **Temperature** and **Tint** from a pixel that should be grey.
+[Correction](/effects/colour/correction/) has the same **Temperature** and **Tint**.
+**Pick a neutral**, beside **Temperature** in the
+[Grade panel](/use/colour-management/#grade-a-layer), sets those two from a pixel that
+should be grey.
 
 ## Parameters
 
@@ -46,7 +50,7 @@ In the Effect Controls panel:
 - **Tint**: negative is greener, positive more magenta.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
-- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Matte** and **Invert** scale Temperature and Tint toward 0 from another layer's brightness; see [Effects](/use/effects/).
 - **Channel**: the channel of the Matte layer that is read.
 
 ## Related

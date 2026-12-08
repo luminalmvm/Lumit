@@ -17,8 +17,9 @@ space encoded to sRGB. An **OpenColorIO configuration** is for when that is not 
 ## Project settings
 
 **File ▸ Project settings…** (`Ctrl+Alt+Shift+K`) holds the colour depth, the
-configuration and the working space. They are saved in the `.lum`, and a change to one is
-an undo step.
+configuration, the working space and
+[**Colour mixing**](/use/projects/#project-settings). They are saved in the `.lum`, and a
+change to one is an undo step.
 
 ## Colour depth
 
@@ -36,10 +37,9 @@ depth chosen. The project keeps the depth that was set.
 ## Choose a configuration
 
 **File ▸ Project settings… ▸ Colour** holds the row **Configuration**, with *Choose…* and
-*Clear* beside it.
+*Clear* beside it. *Choose…* takes a `.ocio` file.
 
-Under the row explains what happened, what was loaded, or why the configuration
-could not be used.
+A line under the row says what was loaded, or why the configuration could not be used.
 
 <Shot file="colour-project-settings.webp" caption="Project settings, with a configuration loaded." eager/>
 
@@ -68,7 +68,7 @@ Interpret footage…** and open the **Colour** tab.
 
 <Shot file="colour-interpret.webp" caption="Interpret footage on the Colour tab, set to As the file says." />
 
-- **As the file says** is the default.
+- **Colour space** starts on **As the file says**.
 - The rest are the configuration's own colour-space names. Pick the one the footage was
   shot or graded in. A space Lumit can't read footage from is greyed out, with the reason
   on hover.
@@ -79,7 +79,8 @@ RGB** switches the list off. See [Importing media](/use/importing/).
 
 ## Look at it through a view
 
-The Viewer bar carries a **colour-pipeline picker**. What it reads is the current view/face.
+The strip above the Viewer's picture carries the colour-pipeline picker, at its
+right-hand end. Its face names the view in force.
 
 | Face | Means |
 | --- | --- |
@@ -87,17 +88,24 @@ The Viewer bar carries a **colour-pipeline picker**. What it reads is the curren
 | ***view* — *display*** | A view out of the configuration, on one of its displays. |
 | **Config not in force** | The project names a configuration that cannot be used; the built-in transform is used. |
 
-Open it and the built-in transform is the first row, then one heading per display. 
-**Tone mapping** sits at the foot, if enabled in Settings, and **Project settings…** under
-it.
+Open it and the built-in transform is the first row, then one heading per display.
+**Tone mapping** sits at the foot while **Edit ▸ Settings ▸ Viewer ▸ Show the tone map
+button** is on, and **Project settings…** under it. The setting is off as shipped.
 
 <Shot file="colour-view-picker.webp" caption="The colour-pipeline picker, with a configuration's views under its three displays." />
 
 A view the configuration cannot make is listed and greyed out, with the reason on hover.
-Where the configuration is not in force, the reason is the second line of the list.
+Where the configuration is not in force, the reason is the second line of the list. A view
+never reaches an export, which has its own [colour space](#writing-it-out).
+
+**Tone mapping** rolls off the highlights of the Viewer's picture. Luminance above 0.8 is
+folded into the room left below 1, the hue and saturation are kept, and anything darker is
+left as it is. It is kept for each composition, as the exposure is, and is off while the
+setting is off.
 
 The Viewer's exposure and tone mapping settings never reach an export; while either is engaged
-the badge says *preview*. These are both solely for helping viewing while compositing.
+the picker's face ends *· preview*. These are both solely for helping viewing while
+compositing.
 
 ## Writing it out
 
@@ -127,11 +135,17 @@ force at all.
 - Context variables in a file path.
 - Inverting a 3D look-up table.
 - `FixedFunctionTransform`, `GradingRGBCurveTransform`, `ExposureContrastTransform`,
-  `LookTransform` and `DisplayViewTransform`.
-- A `CDLTransform` that picks its grade by id.
+  `LookTransform` and `DisplayViewTransform`, and any transform Lumit has no name for.
+- A `CDLTransform` or `FileTransform` that picks its grade by id.
+- An `AllocationTransform` whose allocation is not `lg2` or `uniform`.
+- An `ExponentTransform` or `ExponentWithLinearTransform` with a `style` other than its
+  default, `mirror` or `pass_thru`.
+- A `GradingPrimaryTransform` or `GradingToneTransform` with a `style` other than `log`,
+  `linear` or `video`.
 - A `BuiltinTransform` style Lumit does not have.
-- A look-up table in a format Lumit does not read, or a CLF table with a process node
-  Lumit does not have.
+- A look-up table that is not a `.cube`, `.spi1d`, `.spi3d`, `.spimtx`, `.cub`, `.3dl`,
+  `.clf`, `.ctf`, `.cc`, `.ccc` or `.cdl` file, or a CLF table with a process node Lumit
+  does not have, or one that is `rawHalfs` or `halfDomain`.
 
 :::note[Not built yet]
 A standalone looks picker. Lumit's blend modes and tone-map curve read pixels as Rec. 709
@@ -140,10 +154,12 @@ whatever the configuration's primaries are.
 
 ## Grade a layer
 
-The [**Grade**](/panels/grade/) panel edits the selected layer's grade a page at a time. It
+The [**Grade**](/panels/grade/) panel edits the grade of the clip picked in the
+[Cut timeline](/use/cutting/), else the selected layer's, a page at a time. It
 is in the **Colour** workspace, and **Window ▸ Panels ▸ Grade** opens it.
-With several layers selected, the header counts them and every change lands on all of them
-as one undo step. Camera, light, null, audio and bus layers take no grade.
+With several layers selected, or several clips picked, the header counts them and every
+change lands on all of them as one undo step. Camera, light, null, audio and bus layers
+take no grade.
 
 On a layer with no [Correction](/effects/colour/correction/), the first control touched
 adds one, as one undo step with the value. A keyed value takes a key at the playhead. See
@@ -152,21 +168,23 @@ adds one, as one undo step with the value. A keyed value takes a key at the play
 - **Before**, in the header, shows the picture without the grade while it is held.
 - **Reset grade**, in the header, puts every control back to its default.
 - A right-click on a row has **Reset** and the copy, keyframe and expression rows of a
-  property.
-- A right-click anywhere on the panel has **Reset grade**, **Bypass grade**, **Reveal in
-  Effect controls**, **Copy grade**, **Paste grade** and **Remove grade**.
-- The eyedropper beside **Temperature** sets **Temperature** and **Tint** from a pixel that
-  should be grey. Drag across the picture to watch it change, and let go to keep it. A keyed
-  row takes a key at the playhead. Later effects on the layer are left out of the sum, so
-  a pixel changed by one may need a second pick.
+  property, then the panel's rows.
+- A right-click anywhere on the panel has **Reset node**, **Bypass node**, **Reveal in
+  Effect controls** and **Delete node**, then **Add serial node**, **Add parallel node**,
+  **Add layer node** and **Add outside node**, then **Reset grade**, **Bypass grade**,
+  **Copy grade**, **Paste grade** and **Remove grade**. See [Nodes](/use/grading/#nodes).
+- **Pick a neutral**, beside **Temperature**, sets **Temperature** and **Tint** from a pixel
+  that should be grey. Drag across the picture to watch it change, and let go to keep it. A
+  keyed row takes a key at the playhead. Later effects on the layer are left out of the sum,
+  so a pixel changed by one may need a second pick.
 - The picker on the **Look** page lists the presets in the **Looks** group of the
   [preset library](/use/presets/). Picking one replaces the colour effects on every selected
-  layer, as one undo step. **Save look…** at its foot writes the layer's colour effects as a
-  preset in that group, which it makes on the first save. A look of the same name is
-  replaced after asking.
+  layer or picked clip, as one undo step. **Save look…** at its foot writes the layer's or
+  clip's colour effects as a preset in that group, which it makes on the first save. A look
+  of the same name is replaced after asking.
 - **Copy grade** (`Alt`+`Shift`+`C`) and **Paste grade** (`Alt`+`Shift`+`V`) are on the panel's
-  menu and under **Edit**. A paste replaces the colour effects on every selected layer that
-  draws a picture, as one undo step.
+  menu and under **Edit**. A paste replaces the colour effects on every picked clip, or on
+  every selected layer that draws a picture, as one undo step.
 
 ## Related
 

@@ -5,13 +5,15 @@ sidebar:
   order: 18.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A **preview** plays an export of a composition in a browser. Anyone with the link can
 comment on a frame, and the comments come back to Lumit. It is part of
 [Lumit Pro](/use/profiles/#lumit-pro): the person sending needs it, and reviewers do not.
 
 ## Send a composition
 
-1. Front the composition, or select it in the Project panel.
+1. Front the composition.
 2. Choose **Composition ▸ Send as a preview…**. The **Share a preview** window opens.
 3. Set the fields and press **Create link**.
 
@@ -19,11 +21,13 @@ comment on a frame, and the comments come back to Lumit. It is part of
 | --- | --- |
 | **Title** | What the link is called, up to 120 characters. Left empty, it is the composition's name. |
 | **Size** | **1080p** or **720p**. The composition is fitted inside it and is never made larger. The size in pixels is read beside it. |
-| **Span** | The whole composition, or the work area where one is set. |
+| **Span** | The whole composition, or the work area where one is set. It starts on the work area. |
 | **Reviewers** | **Can comment** lets reviewers leave comments. |
 | **Show on portfolio** | Puts the preview on the [portfolio](/use/portfolio/) once it is sent. It is off each time, and is not there for a new version. |
 
 The footer reads how long the preview runs.
+
+<Shot file="review-links-send.webp" caption="Share a preview, set to send the whole composition at 1080p." eager/>
 
 While it is sent, the window reads *Exporting* with the frames done, then *Uploading* with
 the size sent. **Cancel** stops it. A send carries on with the window closed.
@@ -46,21 +50,25 @@ place. **Open** opens the link in the browser.
 Sending a composition again shows a **Send as** row. **New version of**, with the link's
 title, adds a version to it, and the button reads **Add version**. **Separate link** makes
 a new link instead. A link holds up to 50 versions, and a comment stays with the version
-it was made on.
+it was made on. A new version has **What changed** in place of **Title**, and no
+**Reviewers** row.
 
 **What changed** is a short note shown beside the version, up to 200 characters. Lumit
 fills it in from the layers and effects changed, added and removed, and it can be typed
 over.
 
-A link is marked **Changed** when its composition has been edited since it was sent.
-**Send a new version** sends one.
+A link is marked **Changed** when its composition has been edited since it was sent from
+this computer. **Send a new version** sends one.
 
 ## The Previews window
 
 **File ▸ Previews…** opens the Previews window, which lists the links, newest
 activity first. A dot marks a link with comments or approvals that have not been seen.
 Under a link's title are its newest version, how many comments are open, **Approved** and
-**Changed**.
+**Changed**. With no links the window reads *No previews yet.*, with **Send as a
+preview…**.
+
+<Shot file="review-links-window.webp" caption="The Previews window, with a link's comments." />
 
 A mark on the top line shows while a preview is being sent, and while comments or
 approvals have not been seen, with their count. Press it to open the Previews window on
@@ -80,6 +88,11 @@ profile that has never had Pro, **File ▸ Previews…** opens the Lumit Pro win
 | Send the link to a [friend](/use/profiles/#friends) | **Send to a friend**, then the friend |
 | Copy, open, send to a friend, send a new version, show on the portfolio or delete | Right-click the link in the list |
 | Open the [Portfolio window](/use/portfolio/) | **Portfolio** |
+
+A preview sent to a friend is listed with the previews shared with them in Lumit for iPhone
+and Android, and their phone is told. A notice reads *Sent to* and their name. Without a
+username the list of friends reads *Choose a username first.*, and with no friends *No
+friends yet*. Both have **Account settings…**.
 
 | Key | What it does |
 | --- | --- |
@@ -102,11 +115,13 @@ profile that has never had Pro, **File ▸ Previews…** opens the Lumit Pro win
 | **Password** | Reviewers type it before watching. It is up to 100 letters, numbers and symbols. **Set** sets it, and **Clear** takes it off. |
 | **Expires** | Never, or in a day, 7 days or 30 days. An expired link is deleted, unless its preview is on the portfolio. |
 | **Show on portfolio** | Puts the preview on the [portfolio](/use/portfolio/), or takes it off. A link with a password or an expiry date asks first. |
-| **Seen by** | Who has opened the link, the version they were on, and when. Someone who gave no name reads *Someone*. |
-| **Versions** | Each version, newest first, with its size in pixels, how long it runs, the size of its file, what changed and when it was sent. One a reviewer approved reads **Approved**. |
-| **Compare** | Opens that version beside the one before it. |
+| **Seen by** | Who has opened the link, the version they were on, and when. Someone who gave no name reads *Someone*. The first six are listed, and a press on a line such as **and 3 more** lists the rest. |
+| **Versions** | Each version, newest first, with its size in pixels, how long it runs, the size of its file, what changed and when it was sent. One a reviewer approved reads **Approved**. Pointing at a version, or a right-click on it, gives **Compare** and **Delete…**. |
+| **Compare** | Opens that version beside the one before it, in the browser. |
 | **Delete…** | Deletes that version and its comments. A link's only version is not deleted. |
 | **Delete link…** | Deletes the link, its versions and its comments. |
+
+<Shot file="review-links-link-page.webp" caption="The Link page, with the pointer on a version." />
 
 ## Comments
 
@@ -141,8 +156,11 @@ Timecodes work when the link's composition is in the open project.
   marker on the composition.
 - A marker's label is the reviewer's name and the comment: `Ana: Hold this a beat longer`.
 - A comment on a range of frames becomes a [region](/use/markers/#regions).
+- Comments on the same frame of the composition, or of one layer, share a marker.
 - Each reviewer has one colour.
 - Replies, likes and resolved comments are not added.
+- A comment whose marker is still there is not added again.
+- A marker already on a comment's frame is replaced. A beat marker stays.
 
 ## Related
 

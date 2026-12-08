@@ -22,8 +22,8 @@ is in [Retiming and speed](/use/retime/).
 | Paste event attributes | **Speed ▸ Copy speed** and **Paste speed** on a clip's right-click menu |
 | Playback rate, in Event properties | **Speed ▸ Speed…** on the clip's right-click menu |
 | `Ctrl`+drag an event's edge | The same in Cut with the Vegas preset, or **Retime ▸ Stretch…** on a layer's right-click menu |
-| Reverse | A speed below 0% |
-| Insert freeze frame at cursor | A point at 0%, or **Freeze frame** (`Ctrl`+`Shift`+`R`) |
+| Reverse | A speed below 0%, or **Reverse** in the Retime panel |
+| Insert freeze frame at cursor | A point at 0% with **Hold** after it, or **Freeze frame** (`Ctrl`+`Shift`+`R`) |
 | Resample mode: Disable resample | **In-between frames ▸ Nearest** |
 | Resample mode: Force resample | **In-between frames ▸ Blend** |
 | Optical flow | **Flow** |
@@ -75,10 +75,14 @@ put it back to 100%.
 Right-click the line between two points and choose its curve: **Linear**, **Fast**, **Slow**,
 **Smooth**, **Sharp** or **Hold**. The clip keeps its start and its length.
 
+<Shot file="speed-ramps-from-vegas-curve-menu.webp" caption="The line's right-click menu on a ramp, with Linear ticked." />
+
 ## 6. Give the ramp to other clips
 
 Right-click the ramped clip and choose **Speed ▸ Copy speed**. Pick the other clips, right-click
 one, and choose **Speed ▸ Paste speed**. Each takes the ramp stretched to its own length.
+
+<Shot file="speed-ramps-from-vegas-pasted.webp" caption="The first clip's ramp pasted onto the other two." />
 
 ## 7. Play it
 
@@ -87,11 +91,15 @@ and carries on at the speed of its last point.
 
 ## Hold a frame
 
-Drag a point to 0%. The frame there holds until the next point.
+Drag a point to 0%, then right-click the line after it and choose **Hold**. The frame there
+holds until the next point.
+
+<Shot file="speed-ramps-from-vegas-hold.webp" caption="A point at 0% with Hold after it: the line stays flat to the next point, then jumps back to 100%." />
 
 ## Play backwards
 
-Drag a point below 0%, or give it a negative speed with **Set speed…**.
+Drag a point below 0%, or give it a negative speed with **Set speed…**. **Reverse** in the
+[Retime panel](/use/retime/#the-retiming-workspace) turns the picked clips round.
 
 ## One speed for the whole clip
 

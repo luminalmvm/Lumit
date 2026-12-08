@@ -3,6 +3,8 @@ title: Repeat end
 description: "Runs the boxes between it and its Repeat start several times."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Repeat end is a **Compositing** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -16,8 +18,13 @@ Repeat end is a **Compositing** effect.
 Repeat end runs the boxes wired between a [Repeat start](/effects/compositing/repeat-start/)
 and itself **Times** times, and shows the result. It is a box in a
 [node graph composition](/use/node-graphs/) and is not offered on a layer's stack. A wire
-out of the boxes between the two may only go into the Repeat end, and the graph refuses
-any other. A pair may sit inside another. Each pair is drawn with a frame round it.
+out of the Repeat start or the boxes between the two may only go to another box between or
+into the Repeat end's picture socket, and the graph refuses any other. A pair may sit
+inside another. Each pair is drawn with a frame round it. A bypassed Repeat end shows the
+Repeat start's picture as it arrived. A Repeat end with no Repeat start before it hands its
+picture on.
+
+<Shot file="repeat-end-graph.webp" caption="A Transform and a Merge between a Repeat start and a Repeat end with Times at 12, beside the spiral they make." eager/>
 
 A graph stops adding times past 4,096 steps.
 
@@ -43,7 +50,8 @@ In the Effect Controls panel:
 
 - **For**: **Times** runs the boxes Times times. **Each point** runs them once for each
   point on the Repeat start's **Points** socket, and **Each path** once for each path on its
-  **Shapes** socket.
+  **Shapes** socket. With no points or paths there, the Repeat start's picture is shown as
+  it arrived.
 - **Times**: how many times the boxes run. At 0 the Repeat start's picture is shown as it
   arrived.
 - **Mode**: **Feedback** runs each time on the picture the time before made. **Copies**

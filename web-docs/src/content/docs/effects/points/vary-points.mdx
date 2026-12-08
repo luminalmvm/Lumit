@@ -42,6 +42,12 @@ points effects below it in the same layer's stack can read them.
 [Points sample](/effects/drivers/points-sample/) cannot, and neither can
 [Layer points](/effects/drivers/layer-points/) from another layer.
 
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
+
 ## Names
 
 A point can carry more numbers than the one, each under a name. **Set number** writes one

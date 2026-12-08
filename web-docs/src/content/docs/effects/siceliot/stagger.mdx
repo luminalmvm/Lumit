@@ -3,6 +3,8 @@ title: Stagger
 description: "A value that steps from Minimum on the first copy to Maximum on the last."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Stagger is a **Siceliot** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -16,7 +18,8 @@ Stagger is a **Siceliot** effect.
 Gives each copy [Clone to points](/effects/points/clone-to-points/) stamps its own value,
 from **Minimum** on the first copy to **Maximum** on the last.
 
-Wired into Clone to points' own **Scale**, **Rotation** or **Opacity**, or into
+Wired into Clone to points' own **Scale**, **Scale x**, **Scale y**, **Rotation**,
+**Offset x**, **Offset y**, **Opacity**, **Tint** or **Layer index**, or into
 [Label points](/effects/points/label-points/)' **Change**, **Label scale**, **Text step**
 or **Label rotation**, it gives each stamp or label its own value, for up to 4096 points.
 In what a clone layer shows, it renders that layer once per copy, as
@@ -56,6 +59,8 @@ of one.
 Stagger from 0 to 90, on the layer that holds Clone to points and wired into its
 **Rotation**, turns the first copy 0° and the last 90°. Keyframe **Offset** from 0 to 100
 with **Loop** on and the turn runs through the copies.
+
+<Shot file="stagger-clone-to-points.webp" caption="A row of ten copies with Rotation driven by Stagger from 0 to 90." eager/>
 
 ## Related
 

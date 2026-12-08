@@ -66,7 +66,7 @@ and the function returns the same.
 | `lumit.matte_on`, `lumit.input2_on` | 1 when a Matte or a Second input is set, otherwise 0. |
 | `p` | The shader's own parameters. |
 
-A value that is not a number comes out as transparent black. **Mix** and **Blend** are
+A channel that is not a number comes out as 0. **Mix**, **Blend** and **Matte** are
 applied after the function returns.
 
 ## Parameters
@@ -97,7 +97,8 @@ name with its underscores as spaces.
 
 The rows keyframe, take expressions and take wires as any effect's do.
 
-An annotation that cannot be read loses that row alone, and the field reads its default.
+An annotation that cannot be read loses that row alone, and the field reads 0. The editor
+names the field under the text.
 
 ## What is refused
 
@@ -105,11 +106,12 @@ An annotation that cannot be read loses that row alone, and the field reads its 
 - `@group` or `@binding` anywhere in the text.
 - Declaring `src`, `orig`, `dst`, `matte`, `input2`, `lumit`, `p`, or any name starting
   `lumit_`.
+- Declaring `Params` as anything but a struct.
 - A `vec3<f32>` parameter, or one of any type not in the table.
 - Two parameters with the same name, or one named `input2`, `edit`, `load_from_file`,
   `mix`, `blend`, `matte`, `matte_invert` or `matte_channel`.
 - More than 4,096 different programs in one run of Lumit. Every text the editor checks
-  counts as one.
+  counts as one, and so does every change to a graph's boxes or wires.
 
 ## The shader graph
 
@@ -125,14 +127,15 @@ The shader graph builds the program from boxes. It opens in the
 
 The strip along the top names the composition, the layer and the shader. Click the
 composition or the layer, or press `Escape`, to leave. At its right are the magnet, which
-lands a dragged box on the dot grid, **Frame all** and the zoom.
+lands a dragged box on the dot grid, **Frame all** and the zoom. A right-click on the strip
+holds **Snap to grid**, **Frame selected** and **Frame all**.
 
 <Shot file="shaders-graph.webp" caption="A shader graph: two pictures and a Parameter into Mix, and Mix into Result." />
 
 | Gesture | What it does |
 | --- | --- |
-| `Ctrl+Space` | Opens the console listing the boxes. The chosen box lands at the pointer. |
-| Drag from a socket | Pulls out a wire. Dropped on empty canvas it opens the console. |
+| `Ctrl+Space` | Opens the console listing the boxes. The chosen box lands at the top left of the canvas. |
+| Drag from a socket | Pulls out a wire. Dropped on empty canvas it opens the console, and the chosen box lands there, unwired. |
 | Press a wired input | Picks the wire up by its far end. Drop it on another input to move it, or elsewhere to remove it. |
 | Drag a box | Moves it, with the rest of the selection. |
 | Drag empty canvas | Pans. The wheel zooms about the pointer, from 20% to 200%. |
@@ -148,12 +151,12 @@ a wire's **Insert node…**, **Add reroute** and **Delete**, and the canvas's **
 [Ties and reroute points](/use/nodes/#ties-and-reroute-points) work as they do on a
 layer's graph.
 
-A graph starts with one **Result** box and holds exactly one. Each input takes one wire,
-and a new wire replaces the one there. A wire that would stop a working graph compiling is
-refused, a loop among them. A graph that does not compile can still be edited, and says
-why at the foot of the canvas:
+A graph starts with one **Result** box and holds exactly one, which cannot be deleted. Each
+input takes one wire, and a new wire replaces the one there. A wire that would stop a
+working graph compiling is refused, a loop among them. A graph that does not compile can
+still be edited, and says why at the foot of the canvas:
 
-- **The wire into** a box's socket **doesn't fit**
+- **The wire into** a box's socket **doesn't fit**. That wire is drawn dashed.
 - **There's no Result box**
 - **There's more than one Result box**
 - **Two wires go into one socket**
@@ -161,18 +164,23 @@ why at the foot of the canvas:
 - **A Parameter box has a setting it can't use**
 - **This graph can't be read**
 
+<Shot file="shaders-graph-error.webp" caption="A graph that does not compile: the wire into Mix's a is dashed, and the foot of the canvas says why." />
+
 A number wired into a wider input is used for every part of it. A picture wire joins only
 a **Sample** box's picture input.
 
 Picking a box puts its **at** chip over the Viewer's picture. Turned on, or with
 **View here** ticked on the box's menu, the Viewer shows the shader's output with that box
-in place of its Result.
+in place of its Result. One number shows as grey, two as red and green, and three as a
+colour.
 
 ### The Node panel
 
 Inside a shader graph the [Node panel](/use/nodes/#the-node-panel) lists the shader's
 boxes, and a click on one picks it on the canvas. A picked box lists its sockets, each
-with the box at the other end of its wire. A click on that name picks that box.
+with the box at the other end of its wire. A click on that name picks that box. The
+shader's name in the header goes back to the list. A right-click on a box in the list, or
+on the header with one picked, opens that box's menu.
 
 A **Parameter** box adds a row to the effect. Its name is the box's own, from **Rename**,
 and the panel sets the rest:

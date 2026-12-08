@@ -24,30 +24,40 @@ A baked stream can be read anywhere a stream can.
 [Layer points](/effects/drivers/layer-points/) read it even where they cannot read the live
 one: the points of [Scatter](/effects/points/scatter/),
 [Emit from image](/effects/points/emit-from-image/) and
-[Text to points](/effects/points/text-to-points/), and those of a
+[Text to points](/effects/points/text-to-points/), those of a
 [Vary points](/effects/points/vary-points/) or
-[Pick points](/effects/points/pick-points/) that reads a picture.
+[Pick points](/effects/points/pick-points/) that reads a picture, and those of a
+[Particulate](/effects/generate/particulate/) with **Simulate** on, or with a **Density
+layer** set while **In the scene** is on, or while **Collide with** names no layer and
+**Persistence**, **Separation**, **Alignment**, **Cohesion** and **Sparks** are all at 0.
 
 A bake records what it was made from: the effects above it on the layer and their keyframes,
-the wires and drivers that feed them, the layer's masks, its text or its source, every
-layer those effects name, and the composition's size, frame rate and length. After a change
-to any of these the bake is stale, and **Auto** hands on the live stream until it is baked
-again. Moving the layer keeps a bake.
+the wires and drivers that feed them, the layer's masks, its timing, its text or its source,
+every layer those effects name, and the composition's size, frame rate and length. After a
+change to any of these the bake is stale, and **Auto** hands on the live stream until it is
+baked again. Moving the layer keeps a bake.
 
-The effect's card reads *Not baked yet*, *Baking frame 12 of 300*, *Bake stopped*, *The
-bake could not be made*, *Not enough video memory* or *Baked 300 frames*. One analysis
-runs at a time, and a bake counts as it.
+The effect's card reads *Not baked yet*, *Waiting to start*, *Baking frame 12 of 300*,
+*Bake stopped*, *The bake could not be made* or *Baked 300 frames*. One analysis runs at a
+time, and a bake counts as it.
 
 The bake is kept in Lumit's cache on this machine and not in the project file. On another
 machine it has to be baked again.
+
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 :::note[What a bake does not hold]
 - A change to a media file on disk, to a composition nested deeper than the layer's own
   source, to the clips of a Sequence layer, to the source of a layer the effects name, to a
   layer an expression reads, or to what an adjustment layer sees beneath it does not make a
   bake stale.
-- A bake holds up to 20,000 frames, 100,000 points in a frame and 160 MB over all its
-  frames. Past any of these it stops early, and the frames after it are not baked.
+- A bake holds up to 20,000 frames and 160 MB over all its frames. Past either it stops
+  early, and the frames after it are not baked.
+- A frame holds up to 100,000 points. Of more, the newest are kept.
 - Between two baked frames a point's position moves in a straight line from one frame's
   place to the next, and accumulation motion blur smears it. Its size, colour and other
   values are the earlier frame's, and a point that is not in both frames holds still.

@@ -44,14 +44,19 @@ Under them, a graph draws the short-term loudness of the last 30 seconds of play
 
 Right-click the bars, or any meter in the Mixer:
 
-- **Peak hold ▸**: **Off**, **3 s**, **10 s** or **Until reset**. 3 s by default.
-- **Reset peaks**: clears the hold lines and puts the limiter's lamps out.
-- **Reset loudness**: starts the integrated loudness and true peak again.
+- **Peak hold ▸**: **Off**, **3 s**, **10 s** or **Until reset**. 3 s by default. It is one
+  setting for every meter in both panels, kept between launches. Choosing one clears the
+  peaks.
+- **Reset peaks**: clears the hold lines and puts the clip lamps and the limiter's lamps out.
+- **Reset loudness**: starts the integrated loudness, the loudness range and the true peak
+  again.
 
 ### Selected layer
 
 The first selected layer's name, then its sound. With no layer selected the section is gone.
-Right-click the name for the [menu a track has](#a-tracks-menu).
+Right-click anywhere in the section for the [menu a track has](#a-tracks-menu), less the rows
+from **Volume envelope** to **Reset height**. It acts on every selected layer that makes a
+sound.
 
 - **Volume**: from −60 to +12 dB, with a stopwatch.
 - **Pan**: from −100 (left) to 100 (right), with a stopwatch and a dial.
@@ -67,8 +72,11 @@ Right-click the name for the [menu a track has](#a-tracks-menu).
   is picked. See [Lower behind](/use/mixing/#lower-behind). While it is set, the source and
   the amount stand under the buttons, and a click on them opens the popover.
 
-Right-click the **Volume** or the **Pan** row for the menu a
-[property row](/panels/timeline/#right-click-menus) has in the Timeline.
+Right-click the **Volume** or the **Pan** row for **Reset**, **Copy value**, **Paste value**,
+**Add keyframe** or **Remove keyframe**, and **Stop animating** on an animated row. A row
+that holds an expression has **Reset** and **Remove expression**. The Volume row also has
+**Add to controls** or **Remove from controls**, for the composition's
+[graphics template](/use/graphics-templates/#making-one).
 
 **Drive with audio…** with no free parameter says *No free number parameters on this layer's
 effects.* A chain the layer refuses says *The audio chain could not be built on this layer.*
@@ -80,7 +88,7 @@ A layer with no sound keeps only the two buttons.
 
 **Generate beat markers** on the heading places a [beat marker](/use/markers/) on each beat
 it finds, replacing the composition's beat markers with a new set. The twirl opens what it
-uses.
+uses. Right-click the heading for **Generate beat markers** and **Clear generated**.
 
 - **Source**: **This comp** listens to the composition's mix. The list also names each layer
   that makes a sound. A layer named here is heard whatever its audible and solo switches say.
@@ -100,8 +108,9 @@ uses.
 
 <Shot file="panels-audio-beats.webp" caption="Beats open after a run, with the tempo used in the BPM well." />
 
-A notice says how many markers were placed, and the tempo when there is one. A run
-with nothing sounding in the source is **refused**, and a notice says so.
+A notice says how many markers were placed, and the tempo when there is one, or *No beats
+found*. A run that finds none removes the beat markers that were there. A run with nothing
+sounding in the source is **refused**, and a notice says so.
 
 **Composition ▸ Detect beats** runs the same detection on the whole mix, at sensitivity 50,
 over the whole composition, with no minimum spacing and the estimated tempo. See
@@ -117,8 +126,8 @@ Routing, solo, Gain and automation are on [Mixing](/use/mixing/).
 
 <Shot file="panels-audio-mixer.webp" caption="The Mixer during playback: a strip for each of five layers, two buses and the Master strip." />
 
-With no layer that makes a sound the panel reads **No sound**, with **Insert audio layer** and
-**Insert bus** under it.
+With no layer that makes a sound and no bus the panel reads **No sound**, with **Insert audio
+layer** and **Insert bus** under it.
 
 ### A layer's strip
 
@@ -152,12 +161,12 @@ animated Volume or Pan sets the keyframe at the playhead. A drag is one undo ste
 ### Meters
 
 Each meter draws its average level, its peak behind it, and a hold line that rests on the
-loudest peak. **Peak hold ▸** on a meter's right-click menu sets how long the line rests,
-as in the [Audio panel](#levels).
+loudest peak. **Peak hold ▸** on a meter's right-click menu sets how long every meter's line
+rests, as in the [Audio panel](#levels).
 
 <Shot file="panels-audio-meter-menu.webp" caption="A meter's right-click menu, with Peak hold open." />
 
-The first 32 strips are metered.
+The first 256 strips and buses are metered.
 
 ### The Master strip
 
@@ -165,9 +174,12 @@ The Master strip's fader sets the gain of the whole mix, ahead of the limiter, a
 keyed. The limiter holds the output at −0.3 dBFS, or at the true peak of the composition's
 [loudness target](/use/mixing/#loudness), in preview and in export. The **LIM** lamp
 lights when the limiter has held the mix back, and clicking it puts it out. The strip has its
-own automation mode chip. A slim bar beside its meter draws the short-term loudness, with
-the [loudness target](/use/mixing/#loudness) as a mark across it. Its loudness numbers are
-**M**, **S**, **I**, **TP** and **LRA**, with the target beside **I**.
+own automation mode chip. At the foot of the strip, **S** reads the short-term loudness over a
+slim bar, with the [loudness target](/use/mixing/#loudness) as a mark across it. Its loudness
+numbers are **M**, **S**, **I**, **TP** and **LRA**, with the target beside **I**. **M** is
+the momentary loudness, the last 400 ms, in LUFS. **LRA** is the loudness range, in LU.
+
+<Shot file="panels-audio-master-strip.webp" caption="The Master strip while the limiter holds the mix: the LIM lamp lit, the loudness beside the meter and S at the foot." />
 
 The [loudness](#levels) stands beside the Master's meter while the Mixer has room, and the
 integrated loudness alone under its dB well when it does not.
@@ -207,7 +219,7 @@ The Audio timeline lists the layers of the composition that make a sound, as **t
 over the same time as the [Timeline](/panels/timeline/). It keeps its own zoom, scroll and
 twirls.
 
-<Shot file="panels-audio-timeline.webp" caption="A bus track, three tracks of clips with their fades and Volume lines, and the Master track at the foot." />
+<Shot file="panels-audio-timeline.webp" caption="A bus track, three tracks of clips, two with fades and Volume lines, and the Master track at the foot." />
 
 The first edit made here gives the composition a
 [Sound mix](/panels/timeline/#sound-mix) row in the Timeline.
@@ -220,7 +232,8 @@ listed.
 
 Each track carries mute, solo and effects switches, its
 [automation mode](/use/mixing/#automation), a twirl, its number, its label colour and its
-name. A click on the mode picks another. A bus's track carries the bus glyph before its name,
+name. The solo and effects switches, while off, show with the pointer on the head. A click
+on the mode picks another. A bus's track carries the bus glyph before its name,
 takes no clips, and draws the sound routed into it, through each source's fader and send
 level, before its own effects and fader.
 
@@ -272,6 +285,8 @@ same menu, and a strip in the [Mixer](#mixer-menus) most of it.
 | **Add audio effect ▸** | Adds to the track's stack. |
 | **Duplicate**, **Label colour ▸**, **Delete** | As on any layer. |
 
+A bus's menu has no **Normalise** rows, no **Detect beats** and no **Lane ▸**.
+
 Right-click the column header for **Lane ▸** on every track and **Reset all heights**.
 
 Right-click the empty ground under the tracks for **Paste**, **Insert audio layer**, **Insert
@@ -282,11 +297,14 @@ the lane. A new track goes above the selected one, or at the bottom.
 
 A lane draws its value as a line across time, over the track's wave, between the layer's in
 and out points. It is two rows tall until its lower edge is dragged. Its head has the
-stopwatch, the name and **Pre** or **Post** on a send's lane on the first row, and the keyframe
-navigator and the value at the playhead on the second. The line takes the gestures of an
+stopwatch, the name and **Pre** or **Post** on a send's lane on the first row, and the value
+at the playhead on the second, with the keyframe navigator before it on a keyed lane. The
+line takes the gestures of an
 [envelope](/use/cutting/#envelopes), and a box dragged on the lane picks keys. A lane's
 Volume runs on the fader's scale. A send's lane has **Mute send** on its right-click, and is
 dimmed while the send is muted.
+
+<Shot file="panels-audio-lanes.webp" caption="A track twirled open: a keyed Volume lane, a Pan lane and a Send to Reverb lane." />
 
 <Shot file="panels-audio-line-menu.webp" caption="A Volume line's right-click menu." />
 
@@ -304,8 +322,9 @@ volume**, **Loudness target ▸** and **Normalise mix…**. See [Loudness](/use/
 ### Clips
 
 An Audio layer is a track of one clip until the first edit on it turns it into a
-[Sequence layer](/use/sequence-layers/) of clips. Until then it draws as one bar. A retimed
-layer takes no clips. A clip draws its waveform or its spectrogram, and a stereo waveform
+[Sequence layer](/use/sequence-layers/) of clips. Until then it draws as one bar, with its
+Volume in dB at the bar's right end when that is off 0 dB and not keyed. A retimed layer
+takes no clips. A clip draws its waveform or its spectrogram, and a stereo waveform
 draws the left channel over the right.
 
 | Gesture | What it does |
@@ -316,7 +335,8 @@ draws the left channel over the right.
 | Drag footage from the Project panel onto a track | Makes a clip at the pointer. |
 | Drag footage onto empty ground | Makes an Audio layer that starts at the pointer. |
 
-A composition dragged from the Project panel is not taken.
+A composition dragged from the Project panel is not taken. Footage dropped on a bus is
+**refused**, and a notice says *Clips don't go on a bus track.*
 
 A clip moved or dropped onto another keeps both, and the overlap is a
 [crossfade](#fades-and-crossfades). A track whose last clip is moved away or deleted is
@@ -339,9 +359,9 @@ With the pointer on a clip, three controls show beside its name:
 
 | Control | What it does |
 | --- | --- |
-| **Effects** | Turns the clip's own effects off and on. |
+| **Effects on** | Turns the clip's own effects off and on. Off, it reads **Effects bypassed** and stays in view. |
 | **Add effect** | Lists the [audio effects](/effects/#audio) and adds one to the clip. |
-| **Twirl** | Opens the clip's effects as rows under the track. |
+| **Properties** | Opens the clip's effects as rows under the track. Open, it stays in view. |
 
 <Shot file="panels-audio-clip-header.webp" caption="A clip with the pointer on it: the three controls beside its name, its fade in, and a crossfade into the next clip." />
 
@@ -352,7 +372,7 @@ A narrow clip draws no header.
 The line across a clip is its gain. Drag it to turn the clip up or down, from +24 dB at
 the top of the clip to **-inf** at the foot. A readout gives the level in dB during the
 drag. It is separate from the track's Volume. A clip at 0 dB shows its line with the pointer
-on it.
+on it. A clip off 0 dB shows its level beside its name.
 
 ### A clip's menu
 
@@ -364,7 +384,7 @@ Right-click a clip. The commands act on every selected clip when the clip is one
 | --- | --- |
 | **Split** | Cuts the clip at the playhead. `Ctrl`+`K` does it too. Disabled with the playhead off the clip. |
 | **Trim to playhead ▸** | Brings the clip's start or end to the playhead, with or without closing the room: **Trim start**, **Trim end**, **Ripple trim start**, **Ripple trim end**. `Alt`+`Q`, `Alt`+`W`, `Q` and `W` do the same on the selected clips. |
-| **Transition ▸** | **Fade in ▸** or **Fade out ▸** sets the shape of the fade: **Linear**, **Fast**, **Slow**, **Smooth** or **Sharp**. |
+| **Transition ▸** | **Fade in ▸** or **Fade out ▸** sets the shape of the fade: **Linear**, **Fast**, **Slow**, **Smooth** or **Sharp**. An end with no fade gets one a second long. |
 | **Freeze frame…** | Asks how long, and holds the sound at the playhead as silence of that length. What follows moves later. |
 | **Keep pitch** | Whether the track's sound keeps its pitch when it plays faster or slower. |
 | **Normalise** | Sets each clip's gain so its loudest sample lands at **Normalise to** in [Settings](/use/settings/#audio), −1 dB unless changed. Each by its own loudest sample, as one undo step. On a track's head, every clip on it. A layer that is one file sets its [Gain](/use/mixing/#gain-and-volume). |
@@ -404,7 +424,7 @@ a crossfade: the earlier clip fades out across it as the later one fades in.
 
 - With the pointer on a track, each clip shows a handle at its top corners. Drag one to set
   the length of the fade at that end. A readout gives the length in seconds. Dragged back to
-  the corner, the fade is removed.
+  the corner, the fade is removed. A handle inside a crossfade drags the clip's edge.
 - Right-click a fade, or an overlap between two clips, for its shape: **Linear**, **Fast**,
   **Slow**, **Smooth**, **Sharp** or **Custom…**. A shape picked on an overlap goes on both
   sides of it.
@@ -418,11 +438,14 @@ A fade is **Fast** until it is given another shape.
 crossfade, with handles to drag. **Apply** writes the result. With **Keep level** ticked,
 dragging one curve of a crossfade reshapes the other to hold the level across the join.
 
+<Shot file="panels-audio-fade-editor.webp" caption="The fade editor on a crossfade: both curves with their handles, Keep level, the five shapes and Apply." />
+
 ### Effects and keyframes
 
 A track's twirl opens its [lanes](#lanes), then **Effects**, with the rows of each audio
 effect on the track. A clip's twirl opens the same rows for the clip's own effects. A
-clip's effects run before its track's.
+clip's effects run before its track's. **Add effect** on the **Effects** heading adds one to
+the track, and the switch on a clip's effect heading turns that effect off and on.
 
 Keyframes on these rows draw in the lanes. A box dragged over empty lane selects the
 keyframes it crosses, a drag moves them, `Ctrl+C` copies them and `Ctrl+V` pastes at the
@@ -437,8 +460,8 @@ A selected track shows its effects in [Effect controls](/panels/effect-controls/
 A **bus** is a track with no sound of its own. Its effects and its Volume work on the sound
 routed to it, and what comes out goes to the master or to another bus.
 
-- **Insert bus**, on the right-click menu of the empty ground here and in the Mixer, adds a
-  bus.
+- **Insert bus**, on the right-click menu of the empty ground here, in the Mixer and in the
+  [Cut timeline](/use/cutting/#tracks), adds a bus.
 - **Output ▸** on a track's menu sends the track's sound to **Master** or to one bus. In the
   Mixer the strip's **Output** chip names it.
 - **Send to ▸** ticks the buses that take a copy of the track's sound, as well as where its

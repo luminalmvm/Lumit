@@ -41,6 +41,9 @@ colours in use as one, holding only those that differ from the base. A theme fil
 JSON by an older Lumit still opens. A file with no `@base` Lumit knows and no colours is
 refused.
 
+Each of your themes is kept as a `.lumtheme` file in the `themes` folder, beside the
+[styles folder](#a-style), and read when Lumit starts.
+
 <Shot file="themes-custom-schemes.webp" caption="Two imported schemes, Harbour and Rust, under Custom in the Colour scheme grid."/>
 
 ### The base schemes
@@ -76,7 +79,7 @@ refused.
 | `layer-footage`, `layer-sequence`, `layer-precomp`, `layer-solid`, `layer-text`, `layer-camera` | Layer kinds |
 | `viewer-surround` | Round the picture in the Viewer |
 | `socket-image`, `socket-number`, `socket-colour`, `socket-shape`, `socket-audio` | Node graph sockets and wires, and their legend |
-| `label1` to `label9` | The label colours, in picker order |
+| `label1` to `label12` | The label colours, in picker order |
 
 The Viewer surround, the sockets and the label colours are not in the theme editor.
 
@@ -105,14 +108,16 @@ tab:on          { background: var(--accent) 35%; }
 <Shot file="make-style-harbour.jpg" caption="The Harbour style above, over Lantern."/>
 
 A style is a `.lumstyle` file in the styles folder, or in a folder of its own inside it
-beside its pictures and fonts. **Settings ▸ Appearance ▸ Your styles ▸ Show folder** opens the
-folder: `%APPDATA%\lumit\styles` on Windows and `~/.config/lumit/styles` on macOS and Linux.
+beside its pictures and fonts. The folder is `%APPDATA%\lumit\styles` on Windows and
+`~/.config/lumit/styles` on macOS and Linux. A profile added after the first has its own,
+under `profiles` in the `lumit` folder. **Settings ▸ Appearance ▸ Your styles ▸ Show folder**
+shows the folder in the file manager, or the file of the style in use.
 Each style is listed in **Style** under the two built in, by its file's name. Lumit
 redraws when a style's file is saved.
 
 `@base` is the built-in style it starts from: `studio` or `lantern`. Without it, the base
 is `studio`, and `desk` is read as `studio`. A line Lumit cannot read is skipped, and
-**Your styles** shows the first, such as `Line 4: there's no setting called colr`.
+**Your styles** shows the first, such as `Line 3: there's no setting called colr`.
 
 <Shot file="themes-style-error.webp" caption="A style with a misspelt setting, and the line that names it under Your styles."/>
 
@@ -188,7 +193,7 @@ panel part:state { property: value; }
 | `button` | A button, including dropdowns and the menu bar's names |
 | `well` | A value box or a text field |
 | `menu` | A menu or a dropdown list |
-| `row` | A row in a menu |
+| `row` | A row in a menu or a list, and an effect's heading |
 | `dialog` | A dialogue, and the Settings window |
 | `tooltip` | A tooltip |
 | `lane` | The tray the Timeline's lanes lie in |
@@ -201,10 +206,11 @@ panel part:state { property: value; }
 
 A name before the part limits the rule to inside it: `timeline button` dresses only the
 Timeline's buttons. The names are `menu`, `dialog`, `menubar`, `toolbar` and the panels:
-`project`, `viewer`, `timeline`, `effect-controls`, `effects-and-presets`, `scopes`,
-`grade`, `debug`, `hierarchy`, `easing`, `graph`, `node`, `mixer`, `audio`,
-`audio-timeline`, `cut-timeline`, `text`, `paragraph`, `expressions`, `stagger`, `notes`,
-`align`, `extension` and `retime`.
+`project`, `viewer`, `timeline`, `effect-controls`, `properties`, `effects-and-presets`,
+`scopes`, `grade`, `gallery`, `grade-nodes`, `shots`, `debug`, `hierarchy`, `easing`, `graph`,
+`node`, `mixer`, `audio`, `audio-timeline`, `cut-timeline`, `text`, `paragraph`,
+`expressions`, `stagger`, `notes`, `transcript`, `align`, `extension`, `retime`, `captions`
+and `graphics-template`.
 
 `*` stands for any part, and a comma sets one rule on several: `button, tab { radius: 6; }`.
 
@@ -274,7 +280,7 @@ sets `--roomed: false`.
 
 | System | `tint` | `blur` |
 | --- | --- | --- |
-| Windows 11 | Mica | Acrylic |
+| Windows 11 | Mica | Acrylic, and Blur before 22H2 |
 | Windows 10 | Blur | Blur |
 | macOS | Window background | HUD |
 | Linux, KDE Plasma | Blur | Blur |
@@ -289,8 +295,9 @@ A colour scheme travels as its `.lumtheme` file. It is taken in by a double-clic
 there comes in under that name and a number.
 
 A style travels as one `.lumstyle` file. **Your styles ▸ Make a package** packs the style in
-use into one, with the pictures, icons and fonts in its folder. A style is taken in by a
-double-click, a drop on the window or **Your styles ▸ Import…**, and is in use at once.
+use into one, with the pictures, icons and fonts in its folder. A style that is a lone file in
+the styles folder is packed alone. A style is taken in by a double-click, a drop on the
+window or **Your styles ▸ Import…**, and is in use at once.
 **Undo** on the notice puts the look before it back. A zipped style folder is read too,
 and a style file in a folder of its own name comes with the folder. A style of the same name
 is replaced after a question.

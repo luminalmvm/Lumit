@@ -13,17 +13,23 @@ Points sample is a **Drivers** effect.
 
 ## What it does
 
-Wire a producer's **Points** socket into this driver and returns two numbers:
+Wire a producer's **Points** socket into this driver and it returns two numbers:
 **Count**, how many points in this frame, and **Nearest distance**, how far
-the closest one is from a place you choose.
+the closest one is from a place you choose. The distance is measured on the picture, in
+composition pixels, not through depth. With nothing wired, or with no points to read, Count
+is 0 and Nearest distance is 1,000,000,000.
 
 It cannot read the points of [Scatter](/effects/points/scatter/),
 [Emit from image](/effects/points/emit-from-image/) or
 [Text to points](/effects/points/text-to-points/), nor those of a
 [Vary points](/effects/points/vary-points/) or
-[Pick points](/effects/points/pick-points/) that reads a picture. A
-[Bake points](/effects/points/bake-points/) below such an effect makes its points
-readable. It can read [Track points](/effects/points/track-points/).
+[Pick points](/effects/points/pick-points/) that reads a picture, nor those of a
+[Particulate](/effects/generate/particulate/) with **Simulate** on, or with a
+**Density layer** set while **In the scene** is on, or while **Collide with** names no
+layer and **Persistence**, **Separation**, **Alignment**, **Cohesion** and **Sparks** are
+all at 0. A [Bake points](/effects/points/bake-points/) wired after such an effect makes its
+points readable once it is baked. It can read
+[Track points](/effects/points/track-points/).
 
 ## Parameters
 
@@ -38,7 +44,8 @@ readable. It can read [Track points](/effects/points/track-points/).
 
 ## What each control does
 
-- **Position x** and **Position y**: the place Nearest distance is measured from.
+- **Position x** and **Position y**: the place Nearest distance is measured from. A new
+  Points sample starts at the centre of the composition.
 
 ## Related
 

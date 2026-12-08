@@ -15,7 +15,11 @@ Planar track is a **Utility** effect.
 
 Follows a flat surface, or one or two points, through a shot, and writes the movement onto
 another layer as a Corner pin or as transform keys. It analyses a Footage layer's file or
-a Precomp layer's nested composition.
+a Precomp layer's nested composition. A Precomp layer's track lasts while the project is
+open.
+
+The corners and points are read as they stand at the start of the layer. Keyframes on them
+are not followed.
 
 Where what is being followed stops being followable, the analysis stops there and keeps the
 part that worked.
@@ -55,7 +59,9 @@ part that worked.
 
 - **Analyse**: start tracking.
 - **Cancel**: stop a track that is running.
-- **Create corner pin**: put a keyframed Corner pin on the layer named below.
+- **Create corner pin**: put a keyframed Corner pin on the layer named below, with a key on
+  every frame between that layer's in and out points. Frames the track does not reach hold
+  its nearest tracked frame. A Corner pin already on the layer is kept.
 - **Create transform keys**: keyframe that layer's own Position, Rotation and Scale to the
   movement instead. The keys are added to what the layer already had. Following one point
   writes Position alone.
@@ -66,7 +72,8 @@ part that worked.
 - **Point 1** and **Point 2**: the points to follow. Read when **Follow** is one of the
   point options; **Point 2** only for *Two points*.
 - **Region size**: how wide each point's search box is.
-- **Pin layer**: which layer the Corner pin, or the transform keys, are put on.
+- **Pin layer**: which layer the Corner pin, or the transform keys, are put on. With none
+  picked, or nothing tracked, the two buttons write nothing.
 - **Feature density**: how many specks the tracker chases. More is slower but copes better
   with a plain or badly lit surface.
 - **Use masks**: masks on the layer are left out of the track.
@@ -77,6 +84,7 @@ part that worked.
 
 ## Related
 
+- [Tracking](/use/tracking/)
 - [Putting a picture on a tracked surface](/tutorials/planar-track/)
 - [Camera track](/effects/utility/camera-track/)
 - [Corner pin](/effects/distortion/corner-pin/)

@@ -15,9 +15,11 @@ Chromatic aberration is a [Distortion](/effects/#distortion) effect.
 
 ## What it does
 
-Splits the colour channels based on their distance from the centre of the image.
+Splits the colour channels along lines running out from the centre of the frame, further the
+nearer a pixel is to the edge. Alpha is left where it is.
 
-Can be split by simple RGB, or calculate the split amount based on a colour's physical wavelength.
+Off, **Wavelength** draws three tinted copies. On, it draws a smooth run of copies whose tint
+runs from Colour 1 through Colour 2 to Colour 3.
 
 ## Parameters
 
@@ -45,11 +47,12 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Amount** is the amount to scale the offset at the frame's edge.
-- **Colour 1**, **Colour 2** and **Colour 3** tint the inward, centred and
-  outward taps.
-- **Wavelength** changes the RGB-stepped aberration for a smooth wavelength-based dispersion.
-- **Samples** is how many taps fill the offset while Wavelength is on. 
+- **Amount** is how far, in pixels, the outermost copy is offset at the frame's corners.
+- **Colour 1**, **Colour 2** and **Colour 3** tint the outward, centred and
+  inward copies.
+- **Wavelength** swaps the three copies for **Samples** copies spread evenly across the
+  offset.
+- **Samples** is how many copies fill the offset while Wavelength is on.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

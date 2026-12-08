@@ -41,11 +41,11 @@ Under the numbers:
 
 | Button | Does |
 | --- | --- |
-| **Read from keyframes** | Loads the shape of the first selected span into the box. |
+| **Read from keyframes** | Loads the shape of the first selected span into the box. A hold, and a span whose two keyframes hold the same value, has no shape to read. |
 | **Reverse** | Plays the shape backwards: a slow start becomes a slow finish. |
 | **Apply as you shape** | While on, letting go of a handle, typing a number or pressing Reverse applies the shape at once. |
 | **Save…** | Keeps the shape in the box under a name. |
-| **More** | **Import easings…** and **Export easings…**. |
+| **More** | **Import easings…**, and **Export easings…** once a shape is saved. |
 | **Apply** | Puts the shape on the selection. |
 
 Right-click the box for **Apply**, **Apply in only**, **Apply out only**, **Copy as
@@ -56,7 +56,8 @@ to Easy ease.
 ## The shapes
 
 Each tile draws its curve, and its name shows beside **Apply** while the pointer is over
-it. Click a tile to load its shape into the box and apply it to the selection.
+it. Otherwise the name there is that of the shape in the box, when it matches a tile. Click
+a tile to load its shape into the box and apply it to the selection.
 `Shift`+click eases only the side coming in to each span's second keyframe, and
 `Ctrl`+click only the side going out of its first. The other side keeps what it had.
 
@@ -86,8 +87,11 @@ While it is on:
 - **Apply** puts the shape on every selected span, on the side going out of its first
   keyframe.
 - **Reverse** swaps in for out.
+- **Reset** puts the box back to **Bounce out**.
 - **Save…**, **Copy as cubic-bezier**, **Paste**, **Apply in only** and **Apply out only**
   are greyed.
+
+<Shot file="easing-bounce.webp" caption="The Easing panel with Bounce and elastic on, holding Bounce out." />
 
 **Read from keyframes** on a span that holds one of the nine shapes turns the button on and
 loads the shape with its amplitude and period.
@@ -142,7 +146,8 @@ Elastic. The keyframe that ends such a stretch shows no speed or influence in.
 
 With **Shape eases in a popup** on in **Settings ▸ Timeline ▸ Panels**, **Easing…** opens
 the same editor as a popup over the bottom bar. It stays open across **Apply**, and closes
-on **Close** or a click outside it.
+on **Close** or a click outside it. It has no **Read from keyframes**, no name beside
+**Apply**, and does not show one keyframe's numbers.
 
 <Shot file="easing-popup.webp" caption="The ease editor as a popup over the graph, with Close beside Apply." />
 

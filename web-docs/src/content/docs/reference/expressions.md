@@ -92,7 +92,7 @@ Where there is no answer the list comes back empty.
 
 | Name | Is |
 | --- | --- |
-| `input("Name")` | The value of the graph's Input with that id or label. A picture Input, or a name the graph does not have, reads −1. |
+| `input("Name")` | The value of the graph's Input with that id or label. A Colour Input reads its red. A picture Input, or a name the graph does not have, reads −1. |
 | `input_1`, `input_2`, … | The inputs of an [Expression](/effects/drivers/expression/) box. |
 
 ### What a Rhai expression comes to
@@ -174,6 +174,7 @@ Arithmetic on arrays works as it does in After Effects: `[10, 20] + [1, 2]` is `
 | `.transform`, `.cameraOption` | The same properties, as a group. |
 | `.effect("Name")`, `.effect(n)` | An effect, by the name on its header or by its number from 1. |
 | `.sourceRectAtTime(t)` | The box round what the layer shows at `t` seconds, or now: its `.top`, `.left`, `.width` and `.height`, in the layer's own pixels. |
+| `.essentialProperty("Name")`, `.masterProperty("Name")` | On a copy of a [graphics template](/use/graphics-templates/), what the copy holds for the control with that name: its own value, or the template's. A number, an array for a point or a colour, text, `true` or `false` for a tickbox, a menu's choice counted from 1, and a font's family. A picture control, a name no control has, and a layer that is not a copy fail the expression. |
 
 ### Points between spaces
 
@@ -194,7 +195,10 @@ A layer scaled to nothing, or seen edge on, has no way back and fails the expres
 ### An effect
 
 `effect("Name")` reads an effect of the layer the expression is on. The name is matched
-exactly first, then without regard to case.
+exactly first, then without regard to case or as Lumit's id for the effect, such as
+`slider_control`. A name also reaches a Model layer's material, by the material's name, and
+the **Geometry options** of a Text, Shape or 3D shape layer, once one of their rows has
+been changed.
 
 | Name | Is |
 | --- | --- |
@@ -319,7 +323,7 @@ number, leaves the property at `value`.
 
 ### Not built
 
-Markers, text properties, `footage`, and
+Markers, text properties, `footage`, `input("Name")` for a node graph's Inputs, and
 reading a group by its internal name, as in `thisLayer("ADBE Transform Group")`.
 
 ## Related

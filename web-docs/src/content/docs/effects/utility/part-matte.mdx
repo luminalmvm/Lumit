@@ -3,6 +3,8 @@ title: Part matte
 description: "Keeps only the parts of a Model layer or a 3D precomp picked in the Viewer."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Part matte is a **Utility** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -10,6 +12,10 @@ Part matte is a **Utility** effect.
 
 
 {/* END GENERATED */}
+
+<Shot file="part-matte-before.webp" caption="A Model layer of three parts: a plinth, a cube and a pyramid." eager/>
+
+<Shot file="part-matte-after.webp" caption="The same frame with Part matte and the pyramid picked." />
 
 ## What it does
 
@@ -21,8 +27,8 @@ picked, or any other Source, the picture is left alone.
 To grade one part, duplicate the layer and put a Part matte and the grade on the top copy.
 
 **Parts** reads **Missing** when none of the parts picked are in the Source any more, and the
-picture is left alone. A Part matte on a layer another effect names is not read: a row naming
-a Precomp reads its picture without its effects.
+picture is left alone. With only some of them gone, it names the rest and counts the missing,
+and the matte keeps the rest. A Part matte on a layer another effect names is not read.
 
 Under motion blur a matte keeps the frame's sharp edge, drawn at one moment rather than across
 the shutter.

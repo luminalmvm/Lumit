@@ -31,8 +31,11 @@ The points effects below it in the same layer's stack can read its points.
 [Layer points](/effects/drivers/layer-points/) from another layer. A
 [Bake points](/effects/points/bake-points/) below it makes its points readable by both.
 
-On the Text layer itself its points are cut at the text's box unless it is at the end of the
-stack. See [Points along path](/effects/points/points-along-path/).
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 
@@ -70,7 +73,8 @@ In the Effect Controls panel:
 - **Text layer**: the Text layer the points are made from. Unset is the layer this effect
   is on. A layer that is not text makes no points.
 - **Per**: whether each character, each word or each line gets a point.
-- **Include spaces**: a space gets a point too. A line break never gets one.
+- **Include spaces**: a space gets a point too, and counts as a character. A line break
+  never gets one.
 - **Place**: where on its piece a point sits. **Origin** is where the piece starts on the
   baseline. **Centre** is the middle of it.
 - **Number**: which count a point's number carries. **Same as Per** counts the points

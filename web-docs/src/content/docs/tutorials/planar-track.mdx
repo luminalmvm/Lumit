@@ -5,6 +5,8 @@ sidebar:
   order: 8
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 [Planar track](/effects/utility/planar-track/) follows one flat surface through a shot and
 writes its movement onto another layer as a [Corner pin](/effects/distortion/corner-pin/).
 
@@ -22,6 +24,8 @@ press on that corner of the surface in the Viewer and release. Do the same for *
 right**, **Lower left** and **Lower right**. The Viewer marks each corner while the effect
 is selected, and the Selection tool drags a mark.
 
+<Shot file="planar-track-corners.webp" caption="Planar track before analysis, with the four corners placed on the screen in the Viewer." eager/>
+
 **4. Mask what crosses the surface.** Draw a [mask](/use/masks/) on the shot's layer round
 anything that passes in front. With **Use masks** on, the layer's masks are left out of the
 track.
@@ -33,6 +37,8 @@ and the number of frames. A bar above it shows how much of the footage was follo
 
 **7. Create the pin.** Press **Create corner pin**. The picture's layer gains a Corner pin
 with a keyframe on every frame.
+
+<Shot file="planar-track-pinned.webp" caption="The picture pinned to the screen, later in the shot." />
 
 A status of *Tracked 180 of 400 frames* means the surface could not be followed past that
 frame. *What is inside the shape is not one flat surface* is a refusal, and nothing was

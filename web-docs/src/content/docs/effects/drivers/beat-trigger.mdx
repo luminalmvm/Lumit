@@ -16,10 +16,12 @@ Beat trigger is a **Drivers** effect.
 Fires an event on each beat marker, on each beat found in the sound, or each time one band
 of the sound gets louder than **Threshold**. It has four sockets: **Pulse**, 1 on the frame
 of an event and 0 otherwise, **Count**, the events so far, **Envelope**, 1 at each event and
-falling away over **Decay**, and **Time since last**, in seconds.
+falling away over **Decay**, and **Time since last**, in seconds. Before the first event,
+Time since last reads the layer's time.
 
 Every value is worked out from the start of the composition, so scrubbing and exporting give
-the same numbers.
+the same numbers. A layer's and a clip's [audio effects](/use/audio/#audio-effects) are not
+heard.
 
 ## Parameters
 

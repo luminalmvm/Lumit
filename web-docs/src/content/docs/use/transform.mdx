@@ -37,7 +37,8 @@ pushes the layer itself. Camera and Light layers have **Position**, **Orientatio
 
 Right-click a 3D layer's rotation rows for **Rotate X, then Y, then Z**: X, Y and Z
 Rotation turn in that order, as an imported layer's do, rather than Lumit's own Y, X, Z.
-Changing it keeps the layer where it is.
+Changing it keeps the layer where it is. It is **refused** while an expression drives one
+of the three.
 
 Every property can be animated. See [Keyframes](/use/keyframes/). A transform row's
 right-click menu is [a parameter's](/panels/effect-controls/#a-rows-menu). Its **Reset**
@@ -60,7 +61,7 @@ itself. The layer's own Rotation adds to the turn.
 | **Towards camera** | A 3D layer faces the active camera. |
 
 What is parented to the layer turns with it, and motion blur sees the turn. A light, a
-two-node camera and an Audio layer have no Orient row.
+two-node camera, an Audio layer and a Bus layer have no Orient row.
 
 ## Fit to comp
 
@@ -74,8 +75,8 @@ frame, keeping its shape, as one undo step. A keyed row takes a key at the playh
 | **Fit to comp width** | `Ctrl+Alt+Shift+H` | Is as wide as the frame. |
 | **Fit to comp height** | `Ctrl+Alt+Shift+G` | Is as tall as the frame. |
 
-A 3D layer is fitted as if seen square on. The rows are greyed on Camera, Light, Null and
-Audio layers, and on a layer whose Scale or Position an expression drives.
+A 3D layer is fitted as if seen square on. The rows are greyed on Camera, Light, Null,
+Audio and Bus layers, and on a layer whose Scale or Position an expression drives.
 
 ## Separate axes
 
@@ -94,7 +95,10 @@ separates or combines it on every selected layer.
 ## The Layer menu
 
 **Layer ▸ Transform** acts on every selected layer. The layer's
-[row menu](/use/layers/#the-row-menu) carries the same submenu.
+[row menu](/use/layers/#the-row-menu) carries the same submenu. A right-click on the
+**Transform** heading lists the same rows under **Add keyframe** and above **Copy** and
+**Paste** for the whole transform. **Add keyframe** keys every transform property at the
+playhead, and removes those keys when every property already has one there.
 
 <Shot file="transform-curved-path-row.webp" caption="Layer ▸ Transform, with Curved motion path ticked." />
 
@@ -119,6 +123,12 @@ a corner, an edge or the centre of the layer.
 - `Shift` keeps the drag to one axis.
 - `Ctrl` lands the anchor point on the nearest corner, edge midpoint or centre of the
   layer.
+- A click with the **Anchor point** tool (`Y`) puts the anchor point under the pointer.
+
+On a 2D layer whose Anchor point or Position is keyed or driven by an expression, the tool,
+the drag and the Align panel are **refused**, and a notice says *Can't move the anchor while
+Position or Anchor point is keyed*. A 3D layer takes keys at the playhead, and is refused
+only for an expression.
 
 ## The gizmo
 

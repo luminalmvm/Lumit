@@ -18,6 +18,7 @@ Depth of field is a [Blur & sharpen](/effects/#blur--sharpen) effect.
 A blur whose strength changes per pixel, driven by a **depth pass**: a second
 layer whose brightness is used to determine distance from the camera. Pixels at 
 the focus distance remain sharp. Everything either side of that value blurs.
+With no **Matte** picked, the picture is left as it is.
 
 ## Parameters
 
@@ -70,24 +71,26 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Matte** is the depth pass.
+- **Matte** is the depth pass. **Invert** swaps near and far in it.
 - **Focus distance** picks which colour value is in focus. Once **Matte** names a layer,
   the row carries a **Focal point** dropper: a click in the Viewer reads that layer's depth
   at the point, with **Invert** applied, and writes it as the focus. On a keyframed row it
   sets a keyframe at the playhead.
 - **Use focus point** with **Focus point x** and **Focus point y** read the depth
   value at a specific spot and focus there.
-- **Focus range** is the area around the focus point which stays sharp before 
+- **Focus range** is how far either side of the focus depth stays sharp before
   the blur begins.
-- **Aperture** is the main scale for both near and far blur.
+- **Aperture** is the main scale for both near and far blur. Neither side blurs wider than
+  a radius of 128 pixels.
 - **Near blur** and **Far blur** scale the near and far blur separately.
 
 The **Iris** group shapes the blur:
 
 - **Blades** is how many straight edges the aperture has.
-- **Roundness**: changes how round the iris appears.
+- **Roundness**: 1 is a circle, 0 a straight-sided polygon, and below 0 the sides bow
+  inwards.
 - **Rotation** rotates the iris.
-- **Aspect ratio** squeezes the iris.
+- **Aspect ratio** squeezes the iris, wide above 0 and tall below.
 - **Rim brightness**: adjusts whether the lightness is evenly distributed, or towards
   the centre or edge. 
 
@@ -100,10 +103,11 @@ The **Highlights** group alters highlights:
 The **Depth map** group alters information about how the depth pass is read:
 
 - **Depth channel** selects the channel to use as the matte.
-- **Invert** inverts the depth pass before applying blur.
-- **Gamma** is the same as applying the gamma effect to the depth layer.
-- **Remove edge leak** and **Detect edge threshold** suppress haloes where a
-  near object is next to a far one.
+- **Gamma** sets how fast the blur grows with depth away from focus. Each step up doubles
+  it and each step down halves it.
+- **Remove edge leak** holds back nearer colour that the blur pulls in across a depth
+  edge.
+- **Detect edge threshold** is the difference in depth that counts as an edge.
 
 Additional properties:
 

@@ -9,7 +9,7 @@ import Shot from "../../../components/Shot.astro";
 
 **Preview** is playback inside Lumit.
 
-<Shot file="cache-bar.png" caption="The cache bar filling above the Timeline." eager/>
+<Shot file="cache-bar.png" caption="The cache bar, the faint line under the work area, filled at both ends." eager/>
 
 ## Play
 
@@ -29,8 +29,9 @@ Timeline ▸ Playhead stays where playback stopped** leaves it where the picture
 Dragging the playhead in the Timeline stops playback and leaves the playhead where it was
 dragged.
 
-A `J` or `L` shuttle leaves the playhead where it stops. A backwards shuttle stops at the
-start of the work area.
+A `J` or `L` shuttle leaves the playhead where it stops. A backwards shuttle begun inside
+the work area, after its first frame, stops at the work area's start. Begun anywhere else,
+it runs to the first frame of the composition.
 
 ### At the end of the work area
 
@@ -85,8 +86,8 @@ The cache has three tiers: VRAM, RAM and disk. You can alter the memory allocate
 these individually under **Edit ▸ Settings ▸ Preview and cache**.
 
 Lumit stores rendered frames to help speed up playback. Frames that are cached are shown by 
-the **cache bar** under the time ruler: VRAM and RAM display as a green line, and frames
-stored on the disk are blue.
+the **cache bar** under the time ruler: VRAM and RAM display as a faint line in the text
+colour, and frames stored on the disk are blue.
 
 Either colour drawn dimmed is a frame cached at a lower resolution than the Viewer is
 showing. Nothing drawn is a frame that is not cached.
@@ -101,6 +102,9 @@ the RAM tier. The budget stays as it is set.
 The [top line](/use/workspaces/#the-top-line) shows how full each tier is, and the
 Viewer's [deck](/panels/viewer/#the-deck) shows how much of the work area is cached.
 
+**Edit ▸ Clear** empties the cache: **Memory cache** the VRAM and RAM tiers, **Disk
+cache…** the disk tier, and **All caches…** all three. Emptying the disk tier asks first.
+
 ## Preview resolution
 
 Lower the preview resolution to render previews faster: full, half, third, quarter, or auto. 
@@ -112,12 +116,14 @@ Changing the preview resolution has no impact when exporting.
 | **Full** | The composition's own size. This is what a composition starts on. |
 | **Half**, **Third**, **Quarter** | That fraction of the composition's width and height. |
 
-The resolution is kept for each composition. `Ctrl+J`, `Ctrl+Shift+J` and `Ctrl+Alt+J`
-choose Full, Half and Quarter, and **View ▸ Resolution** lists all five.
+The resolution is kept for each composition, and a
+[3D viewport](/use/camera/#3d-viewport) keeps its own. `Ctrl+J`, `Ctrl+Shift+J` and
+`Ctrl+Alt+J` choose Full, Half and Quarter, and **View ▸ Resolution** lists all five.
 
 Zooming the picture does not change the resolution it is rendered at.
 
-Lumit also has two preview resolution options in the Viewer bar. **Every frame** will
+Lumit also has two playback options, under **Playback** in the Viewer's
+[preview quality](/panels/viewer/#the-strip-above) menu. **Every frame** will
 render each frame in the composition, pausing audio if playback isn't realtime.
 **Adaptive res** will instead dynamically alter the resolution to try and maintain
 realtime playback; if even quarter resolution isn't enough, it will only display frames it
@@ -138,8 +144,14 @@ While waiting on a slow frame, a progress bar appears on the Viewer's bottom bar
 of the reading, and fills as the frame passes through decoding, building, and compositing.
 
 It names the stage it is on: *Preparing*, *Reading media*, *Reading the composition*,
-*Simulating*, *Compositing*, *Showing* or *Rendering*. It does not appear during playback,
-or for a frame that arrives within 150 milliseconds.
+*Simulating*, *Compositing*, *Showing* or *Rendering*, with a percentage beside the bar. It
+does not appear during playback, or for a frame that arrives within 150 milliseconds.
+
+<Shot file="preview-progress-bar.webp" caption="The progress bar on the Viewer bar, reading Compositing at 64%." />
+
+With no slow frame to show, the bar reports the [Stabilise](/use/stabilising/) analyses
+running in the composition on screen: *Analysing*, *Stabilising*, or *Waiting* while one is
+queued. Several analyses share the one bar.
 
 ## Adaptive degradation
 

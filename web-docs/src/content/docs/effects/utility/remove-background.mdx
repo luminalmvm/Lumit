@@ -3,6 +3,8 @@ title: Remove background
 description: "Cuts a subject out of a shot with a trained model, a frame at a time."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Remove background is a **Utility** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -11,11 +13,15 @@ Remove background is a **Utility** effect.
 
 {/* END GENERATED */}
 
+<Shot file="remove-background-before.webp" caption="A frame of the shot, untouched." eager/>
+
+<Shot file="remove-background-after.webp" caption="The same frame analysed by Robust Video Matting on Full body, with View on Composite." />
+
 ## What it does
 
 Reads the shot with a trained model and files how much of each pixel is the subject, one
 matte a frame. Another layer reads that matte through its Matte row, a **Set matte** or a
-track matte.
+track matte. The shot is a Footage layer's file or a Precomp layer's nested composition.
 
 **Robust Video Matting** reads the shot in order, carrying what it made of one frame into
 the next. **BiRefNet** reads each frame on its own, is slower by a long way, and is not

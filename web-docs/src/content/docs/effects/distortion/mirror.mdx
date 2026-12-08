@@ -16,7 +16,8 @@ Mirror is a **Distortion** effect.
 ## What it does
 
 Draws a line through the picture and replaces everything on one side of it
-with the reflection of what is on the other.
+with the reflection of what is on the other. Where the reflection reads from outside the
+frame, the picture is clear.
 
 ## Parameters
 
@@ -42,7 +43,8 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Centre X** and **Centre Y** choose the point the reflection line passes through.
-- **Angle** adjusts the angle of the reflection line.
+- **Angle** turns the reflection line clockwise. At 0° the line is upright and the right
+  side becomes the reflection of the left.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

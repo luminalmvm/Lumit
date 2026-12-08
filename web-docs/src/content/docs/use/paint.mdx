@@ -30,7 +30,7 @@ These appear on the toolbar while a paint tool is armed, and set the next stroke
 
 | Option | What it does |
 | --- | --- |
-| **Fill** | The colour the Brush paints. |
+| **Fill** | The colour the Brush paints. Starts white. |
 | **Size** | The mark's width in the layer's pixels, from 1 to 2,000. Starts at 20. |
 | **Shape** | **Round** or **Square**. |
 | **Hardness** | How hard the mark's edge is. At 0 it fades all the way from its centre. Starts at 80 %. |
@@ -65,7 +65,7 @@ Tilt is read by nothing.
 
 Lumit stores a stroke as its path, colour, size, shape, hardness and opacity, and draws it
 into the layer at the resolution of each frame. A stroke painted at a quarter-resolution
-preview exports at full quality.
+preview exports at full quality. A stroke is on every frame of the layer.
 
 Strokes are drawn **before masks and effects**: a mask gates the painted picture, and
 effects read the strokes as part of the layer.
@@ -79,7 +79,7 @@ twirled open, named after the tool that made them and numbered.
 - Each stroke picks a **blend mode** from the same list a layer does. An eraser ignores
   it.
 - **Start** and **End** under each stroke trim it by a percentage of its own length, and
-  both are keyframable.
+  both are keyframable. They start at 0 and 100 %.
 - Right-click a stroke for **Delete stroke**.
 
 Each stroke is one undo step.

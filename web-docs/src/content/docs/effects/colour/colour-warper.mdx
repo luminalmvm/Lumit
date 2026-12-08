@@ -3,11 +3,13 @@ title: Colour warper
 description: "A mesh over the colour wheel whose points move whole families of colour."
 ---
 
+import Compare from "../../../../components/Compare.astro";
+
 Colour warper is a [Colour](/effects/#colour) effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
-
+<Compare label="Colour warper" category="colour" slug="colour-warper" />
 
 {/* END GENERATED */}
 
@@ -54,8 +56,10 @@ In the Effect Controls panel:
   brightest channel stays where it was.
 - **Strength**: how far the colours follow the points.
 - **Mix**: how much of the result replaces the picture.
+- **Blend**: the blend mode the result is laid over the picture with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's
   brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
 
 ## Related
 
