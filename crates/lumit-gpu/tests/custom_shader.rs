@@ -101,31 +101,48 @@ fn the_assembled_module_validates() {
 
 #[test]
 fn a_broken_shader_refuses_calmly_with_the_users_own_line_number() {
-    // A source whose third line will not compile, behind forty-odd lines of
-    // host prologue. What the person sees must say three.
-    let p = program(
-        "fn shade(uv: vec2<f32>) -> vec4<f32> {\n\
-         \x20   let a = 1.0;\n\
-         \x20   return nonsense_function(a);\n\
-         }\n",
-    );
-    let raw = validate(&p.assembled).expect_err("a call to nothing must not validate");
-    assert!(
-        raw.contains(&format!("wgsl:{}", p.prologue_lines + 3)),
-        "naga counts from the top of the assembled module: {raw}"
-    );
-    let shown = p.remap_error(&raw);
-    assert!(
-        shown.contains("wgsl:3:"),
-        "the user is shown their own line: {shown}"
-    );
-    assert!(
-        !shown.starts_with("in the host's own wrapper"),
-        "and this one is theirs, not ours: {shown}"
-    );
-    // It is a message, not a fault: nothing here panics, and the effect renders
-    // its input unchanged.
-    assert!(!shown.is_empty());
+    // A source whose seventh line will not compile, under its own Params and
+    // forty-odd lines of host prologue. What the person sees must say seven.
+    let source = "struct Params {\n\
+         \x20   /// @slider(0, 1) @default(1) Gain\n\
+         \x20   gain: f32,\n\
+         };\n\
+         \n\
+         fn shade(uv: vec2<f32>) -> vec4<f32> {\n\
+         \x20   return nonsense_function(p.gain);\n\
+         }\n";
+    let custom = program(source);
+    let lfx = shader::build_passes(source, &["shade"]).expect("a program");
+    let texts = [(custom, custom.assembled.as_str())]
+        .into_iter()
+        .chain(lfx.passes.iter().map(|(_, text)| (&lfx, text.as_str())));
+    for (p, text) in texts {
+        let raw = validate(text).expect_err("a call to nothing must not validate");
+        let line = p.prologue_lines + 7;
+        assert!(
+            raw.contains(&format!("wgsl:{line}:")) && raw.contains(&format!("{line} │")),
+            "naga counts from the top of the assembled module: {raw}"
+        );
+        let shown = p.remap_error(&raw);
+        assert!(
+            shown.contains("wgsl:7:")
+                && shown.lines().any(|l| l.trim_start().starts_with("7 │"))
+                && !shown.contains(&line.to_string()),
+            "the user is shown their own line, in the header and the gutter: {shown}"
+        );
+        assert_eq!(
+            shown.lines().map(|l| l.find('│')).collect::<Vec<_>>(),
+            raw.lines().map(|l| l.find('│')).collect::<Vec<_>>(),
+            "the gutter keeps its width: {shown}"
+        );
+        assert!(
+            !shown.starts_with("in the host's own wrapper"),
+            "and this one is theirs, not ours: {shown}"
+        );
+        // It is a message, not a fault: nothing here panics, and the effect renders
+        // its input unchanged.
+        assert!(!shown.is_empty());
+    }
 }
 
 #[test]
