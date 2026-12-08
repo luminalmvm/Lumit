@@ -22,6 +22,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::{Mutex, Once, PoisonError};
 use std::time::{Duration, Instant};
@@ -357,10 +358,10 @@ fn stop(child: &mut Child) {
 ///
 /// Up to [`KEPT`] are kept: the second only for a read that comes while the
 /// first is busy, as when the pieces of a frame are read ahead two at a time.
-/// Each holds its own copy of the document. A read that comes while all are
-/// busy starts a helper of its own, as every read did before. Each is stopped
-/// once [`IDLE`] goes by with nothing asked of it, which lets go of what it
-/// holds.
+/// Each holds its own copy of the document. A read that comes while both are
+/// busy waits for one, so reading never holds more than [`KEPT`] documents.
+/// Each is stopped once [`IDLE`] goes by with nothing asked of it, which lets
+/// go of what it holds.
 struct Server {
     child: Child,
     /// Kept until the helper has gone, as in [`ask`].
@@ -396,10 +397,19 @@ fn ask_kept<T: Send + 'static>(
     deadline: Duration,
     read: fn(&mut dyn Read) -> Option<T>,
 ) -> Result<T, MediaError> {
-    let free = || SERVERS.iter().find_map(|slot| slot.try_lock().ok());
-    let (Some(request), Some(mut slot)) = (request(args), free()) else {
+    let Some(request) = request(args) else {
         return ask(exe, args, deadline, read);
     };
+    // A free one, or else the read waits its turn at one of them: a helper
+    // more for each read that comes at once would each hold the document.
+    let mut slot = SERVERS
+        .iter()
+        .find_map(|slot| slot.try_lock().ok())
+        .unwrap_or_else(|| {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let at = NEXT.fetch_add(1, Ordering::Relaxed) % KEPT;
+            SERVERS[at].lock().unwrap_or_else(PoisonError::into_inner)
+        });
     // A helper that has gone since its last answer is started again, once.
     for _ in 0..2 {
         if slot.is_none() {
