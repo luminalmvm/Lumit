@@ -319,6 +319,18 @@ class ShareRosterMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final share = context.read<LumitState>().share;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        share.roster,
+        share.activityRead,
+        context.read<LumitUiState>().following,
+      ]),
+      builder: (context, _) => _mark(context),
+    );
+  }
+
+  Widget _mark(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final state = context.read<LumitState>();
     final ui = context.read<LumitUiState>();
