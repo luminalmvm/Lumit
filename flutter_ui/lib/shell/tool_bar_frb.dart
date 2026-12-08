@@ -283,7 +283,8 @@ class LumitTopLineToolsFrb extends StatelessWidget {
                 const Expanded(child: WindowDragArea()),
               _gap(pills),
               ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: c.maxWidth - 22),
+                constraints:
+                    BoxConstraints(maxWidth: max(0.0, c.maxWidth - 22)),
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: _workspaces(t),

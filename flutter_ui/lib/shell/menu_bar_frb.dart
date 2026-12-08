@@ -146,7 +146,7 @@ import 'settings_window_frb.dart';
 import 'share_dialog_frb.dart';
 import 'theme_name_dialog.dart';
 import 'status_line_frb.dart'
-    show LineBubble, LineClip, LineTrail, ProjectMark;
+    show LineBubble, LineMark, ProjectMark, lineMarks, lineMarksKept;
 import 'tool_bar_frb.dart' show LumitTopLineToolsFrb;
 import 'tour_frb.dart';
 import 'pop_out.dart' show popOutAvailable;
@@ -619,19 +619,24 @@ class _CommandBox extends StatelessWidget {
   }
 }
 
-enum _TopLine { drag, lead, centre, trail }
+enum _TopLine { drag, lead, centre }
 
 class _TopLineLayout extends MultiChildLayoutDelegate {
   final bool rtl;
   final bool fill;
   final double end;
   final (double, double)? clear;
+  final double grab;
   _TopLineLayout(
-      {required this.rtl, required this.fill, required this.end, this.clear});
+      {required this.rtl,
+      required this.fill,
+      required this.end,
+      required this.grab,
+      this.clear});
 
   @override
   void performLayout(Size size) {
-    void place(_TopLine id, Size child, double x) => positionChild(
+    void place(Object id, Size child, double x) => positionChild(
         id,
         Offset(rtl ? size.width - x - child.width : x,
             (size.height - child.height) / 2));
@@ -641,18 +646,35 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
       null => null,
       (final a, final b) => rtl ? (w - b, w - a) : (a, b),
     };
-    var leadRoom = fill ? (w - end) / 2 : math.max(0.0, w - end);
+    var leadRoom = fill ? (w - end) / 2 : math.max(0.0, w - end - grab);
     if (span != null) leadRoom = math.min(leadRoom, math.max(0.0, span.$1 - 4));
     final lead = layoutChild(
         _TopLine.lead, BoxConstraints.loose(Size(leadRoom, high)));
-    var trailRoom = w - lead.width;
-    if (span != null) {
-      trailRoom = math.min(trailRoom, math.max(0.0, w - span.$2 - 4));
+    var room = w - lead.width - grab - end;
+    if (span != null) room = math.min(room, w - span.$2 - 4 - end);
+    final shown = <LineMark, Size>{};
+    for (final mark in lineMarksKept.where(hasChild)) {
+      final child = layoutChild(mark, BoxConstraints(maxHeight: high));
+      final alone = mark == LineMark.profile ? shown[LineMark.update] : null;
+      final need = child.width - (alone?.width ?? 0);
+      if (need <= room) {
+        room -= need;
+        shown[mark] = child;
+        if (alone != null) {
+          shown.remove(LineMark.update);
+          place(LineMark.update, alone, -alone.width - w);
+        }
+      } else {
+        place(mark, child, -child.width - w);
+      }
     }
-    final trail = layoutChild(
-        _TopLine.trail, BoxConstraints.loose(Size(trailRoom, high)));
-    final gap = math.max(0.0, w - lead.width - trail.width);
-    place(_TopLine.trail, trail, w - trail.width);
+    var start = w - end;
+    for (final mark in LineMark.values.reversed) {
+      if (shown[mark] case final child?) {
+        place(mark, child, start -= child.width);
+      }
+    }
+    final gap = math.max(0.0, start - lead.width);
     place(_TopLine.lead, lead, 0);
     place(
         _TopLine.drag,
@@ -661,8 +683,8 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
     bool meets(double from, double to) =>
         span != null && span.$1 < to && span.$2 > from;
     if (fill) {
-      var from = lead.width;
-      var to = lead.width + gap;
+      var from = math.min(start, lead.width + grab);
+      var to = start;
       if (span != null && meets(from, to)) {
         (from, to) = span.$1 - from >= to - span.$2
             ? (from, math.max(from, span.$1))
@@ -675,14 +697,20 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
           from);
       return;
     }
+    final from = lead.width + grab;
     final centre = layoutChild(_TopLine.centre,
-        BoxConstraints.loose(Size(math.max(80, gap - 16), high)));
-    final x = ((w - centre.width) / 2)
+        BoxConstraints.loose(Size(math.max(80, start - from - 16), high)));
+    var x = ((w - centre.width) / 2)
         .clamp(lead.width + 8,
-            math.max(lead.width + 8, w - trail.width - 8 - centre.width))
+            math.max(lead.width + 8, start - 8 - centre.width))
         .toDouble();
-    place(_TopLine.centre, centre,
-        gap < 96 || meets(x, x + centre.width) ? -centre.width - w : x);
+    if (x - lead.width < grab && start - x - centre.width < grab) x = from + 8;
+    place(
+        _TopLine.centre,
+        centre,
+        start - from < 96 || meets(x, x + centre.width)
+            ? -centre.width - w
+            : x);
   }
 
   @override
@@ -690,6 +718,7 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
       old.rtl != rtl ||
       old.fill != fill ||
       old.end != end ||
+      old.grab != grab ||
       old.clear != clear;
 }
 
@@ -874,6 +903,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                 rtl: rtl,
                 fill: onRail,
                 end: windowButtonsWidth,
+                grab: windowFrameDrawn || mac != null ? 48 : 0,
                 clear: notch),
             children: [
               LayoutId(id: _TopLine.drag, child: const WindowDragArea()),
@@ -926,31 +956,19 @@ class LumitMenuBarFrb extends StatelessWidget {
                         : const ProjectMark(
                             maxWidth: 360, wrap: LineBubble.new),
               ),
-              LayoutId(
-                id: _TopLine.trail,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                        child: LineClip(
-                            LineTrail(
-                                account: c.maxWidth >= (mac != null ? 600 : 700),
-                                cache: mac != null
-                                    ? far >= 420
-                                        ? 2
-                                        : onRail && far < 260
-                                            ? 0
-                                            : 1
-                                    : room >= 1500
-                                        ? 2
-                                        : onRail && room < 700
-                                            ? 0
-                                            : 1),
-                            reverse: true)),
-                    SizedBox(width: windowButtonsWidth),
-                  ],
-                ),
-              ),
+              ...lineMarks(context,
+                  account: c.maxWidth >= (mac != null ? 600 : 700),
+                  cache: mac != null
+                      ? far >= 420
+                          ? 2
+                          : onRail && far < 260
+                              ? 0
+                              : 1
+                      : room >= 1500
+                          ? 2
+                          : onRail && room < 700
+                              ? 0
+                              : 1),
             ],
           );
         },
