@@ -203,6 +203,8 @@ choice, so one layer can switch between two words and fade into a third. Centred
 right-aligned text with no box keeps that side where the words typed before they were keyed
 put it, and both words of a fade line up on it.
 
+<Shot file="keyed-text-fade.webp" caption="A Linear key part way to the next: both words drawn in the Viewer, and the Text row's three keys in the Timeline." />
+
 Everything that reads a layer's words reads the words shown at that moment. During a fade
 that is the word with more than half of the opacity. Convert to shapes, Measure and Text to
 points use it, and so does an export to Lottie or SVG.
@@ -268,12 +270,14 @@ See [Counting a number up](/tutorials/counting-number/).
 
 Text can follow one of the layer's **own masks**.
 
-1. With the text layer selected, draw a path on it with the pen. Leave its mode as **None**
+1. With the text layer selected, draw a path on it with the pen. Set its mode to **None**
    if you only want the curve.
-2. In the **Source** section of Effect controls, set **Path** to that mask.
+2. In the **Source** section of Properties, set **Path** to that mask.
 
 **Path offset** appears beside it and slides the whole line along the curve, in pixels. A
 closed path wraps; an open one drops the letters that fall off either end.
+
+<Shot file="text-on-path.webp" caption="A title running along Mask 1, with Path and Path offset in the Source section." />
 
 The mask stays an ordinary mask: drag its points, keyframe it, and the words follow.
 Deleting it lays the line straight again.

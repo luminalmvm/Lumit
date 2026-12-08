@@ -5,6 +5,8 @@ sidebar:
   order: 0.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 **Backup** stores a copy of a project each time it is saved. Each copy is a **version**, and
 a project's versions are its **history**. It is part of
 [Lumit Pro](/use/profiles/#lumit-pro).
@@ -25,6 +27,8 @@ saved has no history.
 Beside the project's name, a mark shows the backup of the open project. Press it to open
 **Project history**.
 
+<Shot file="backup-mark.webp" caption="The top line, with the tick beside the project's name." eager/>
+
 | Mark | Meaning |
 | --- | --- |
 | Tick | Backed up. Dimmed while the project has unsaved changes. |
@@ -44,6 +48,8 @@ composition, effects added and removed, and footage items added and removed. It 
 shown when the project file of that version, or of the earlier one it is compared with, is
 over about 33.5 MB. Autosaves between two saves fold into one row that counts them, and a
 click on the row opens it.
+
+<Shot file="backup-history.webp" caption="Project history, with a named version chosen and two autosaves folded into one row."/>
 
 | Action | How |
 | --- | --- |
@@ -120,6 +126,8 @@ than eight projects, **Search backups** narrows the cards.
 
 A right-click on a card opens the same menu as its **…**.
 
+<Shot file="backup-open-from-backup.webp" caption="Open from backup, with a card's menu open."/>
+
 The welcome screen lists the newest five backed-up projects that are not among the recent
 ones, under **Backed up**. **All backups** there opens this window.
 
@@ -130,6 +138,9 @@ missing, a notice says how many files. Press the notice to relink them.
 
 Open the project from backup to carry on the same history. When another device has saved a
 newer version, a notice says so, and **Open that version…** takes it.
+
+A version saved on another device has that device's name on its row in **Project history**.
+The card of a project last saved on another device has it too.
 
 A copy of the project file opened there under another file name starts a history of its
 own. One with the same name carries on the project's history.

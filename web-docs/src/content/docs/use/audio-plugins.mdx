@@ -5,6 +5,8 @@ sidebar:
   order: 15.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 Lumit hosts **CLAP** and **VST3** audio effect plugins. Those installed on the machine are
 found on start-up and offered beside the built-in [audio effects](/effects/#audio).
 
@@ -76,6 +78,8 @@ The effect's card in Effect controls says why a plugin is not working:
 | **This plugin did not render this frame** | It crashed, hung or refused a stretch of sound, which passes through unprocessed. The reason stands under the badge. |
 | **This plugin is switched off** | You switched it off. |
 | **This plugin is not installed on this machine** | The project uses it and this machine has no plugin for it. The sound passes through unchanged. |
+
+<Shot file="audio-plugins-badges.webp" caption="Effect controls with one plugin switched off, and one that did not render with the reason under its badge." eager/>
 
 :::note[Not built yet]
 A plugin's own window. Sidechain and other extra inputs. VST2 is not hosted.
