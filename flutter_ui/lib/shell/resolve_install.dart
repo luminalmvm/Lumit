@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 final _folder = File(Platform.resolvedExecutable).parent;
 final _app = Platform.isMacOS ? _folder.parent.parent.path : _folder.path;
 final _resources = Platform.isMacOS
@@ -19,9 +21,9 @@ File? get _menu {
 }
 
 bool resolveLinkAvailable() =>
-    Directory('$_resources/LumitPreview.ofx.bundle').existsSync();
+    !kIsWeb && Directory('$_resources/LumitPreview.ofx.bundle').existsSync();
 
-bool resolveLinkInstalled() => _menu?.existsSync() ?? false;
+bool resolveLinkInstalled() => !kIsWeb && (_menu?.existsSync() ?? false);
 
 Future<ProcessResult> _macPluginCopy(bool on) {
   final copy = on
