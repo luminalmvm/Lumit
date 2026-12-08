@@ -27,13 +27,18 @@ the side Angle points to is scraped.
 
 ## What each control does
 
-- **Centre**: a point on the line that is dragged.
-- **Angle**: the direction it is dragged in.
+- **Centre**: a point on the line that is dragged. The line lies at right angles to Angle.
+- **Angle**: the direction it is dragged in. 0° drags to the right, and the angle turns
+  clockwise.
 - **Length**: how far the pixels are dragged.
-- **Roughness**: gives each row of pixels its own length.
+- **Roughness**: gives each row of pixels its own length, shorter than Length by up to this
+  many per cent.
 - **Fade**: how much the drag blends back into the picture towards its end.
 - **Seed**: which lengths Roughness gives.
 - **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
 
 ## Related
 

@@ -32,10 +32,14 @@ layer draws.
 - **Angle**: the direction across the band. At 0° the band stands upright.
 - **Width**: how wide the band is.
 - **Softness**: how much of the Width fades at its sides.
-- **Colour**: the light's colour.
+- **Colour**: the light's colour. Its opacity scales the light.
 - **Intensity**: how bright the light is.
-- **Mode**: how the light is laid on. **Add** can go past white, and **Screen** never does.
+- **Mode**: how the light is laid on. **Add** can go past white. **Screen** stays under white
+  while **Intensity** is 100 or less.
 - **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
 
 ## Related
 

@@ -18,7 +18,7 @@ Label points is a **Points** effect.
 Reads the stream on its **Points** socket and writes a label beside every point. The look
 comes from a Text layer: its font, size, colour and style. The wording is a template, typed
 into the **Text** row, or the Text layer's own text while that row is empty. The Text layer
-can be hidden and still be read.
+can be hidden and still be read. Its path and animators are left out.
 
 | In the template | Written as |
 | --- | --- |
@@ -43,6 +43,12 @@ the Text layer's own text, with the Text row left empty.
 
 Labels follow where the points are seen and do not turn with them; Label rotation turns them. A point behind the
 camera has no label.
+
+On a Shape or Text layer its labels are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 
@@ -116,7 +122,7 @@ In the Effect Controls panel:
 - **Threshold**: what a point's Group must read above to be in it. It is read only with a
   Group named.
 - **Text layer**: the Text layer whose look the labels take. Unset draws nothing, unless
-  this effect is on a Text layer.
+  this effect is on a Text layer. Set to a layer that is not a Text layer, it draws nothing.
 - **Text**: the template. The Text layer then gives only the look. Left empty, the Text
   layer's own text is the template.
 - **Decimals**: how many decimal places the numbers in a label are written to.
@@ -133,6 +139,10 @@ In the Effect Controls panel:
   rate** and its colour flashes as **Flash colour** says, **Colour A** and **Colour B** for Two
   colours.
   Below it the label rests on its own text and the Text layer's colour.
+- **Scramble rate**: how many times a second a point in the wave takes new random text and a
+  new flash colour. At nought it takes one other text for as long as it is in the wave.
+- **Flash colour** on **Random hue**: a label in the wave is drawn all in one hue, any hue.
+  On **Two colours** it is drawn all in Colour A or Colour B. **Off** leaves its colour.
 - **Text step**: each whole number gives the random tokens a new roll, which stays. Wire Ring
   wave's Passes into it and a label keeps the text the last ring left it with.
 - **Flash colour** on **By strength**: the label's own colour multiplied by a colour that grows

@@ -17,7 +17,9 @@ LUT is a [Colour](/effects/#colour) effect.
 
 Applies a **look-up table**. This must be a `.cube` file, and is loaded from
 disk. When the file is missing, the file of the same name in the
-[library](/use/library/)'s LUTs is read in its place.
+[library](/use/library/)'s LUTs is read in its place. Only a 3D table is applied: a 1D
+`.cube` file, like an unset, missing or unreadable one, leaves the layer unchanged.
+Colours outside the table's domain are clamped to its edge.
 
 :::note[Set Input space to whatever the LUT expects]
 **Input space** says which space the table was written for: the picture is

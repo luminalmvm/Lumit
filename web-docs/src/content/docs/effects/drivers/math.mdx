@@ -13,9 +13,11 @@ Math is a **Drivers** effect.
 
 ## What it does
 
-Takes two numbers and performs arithmetic with them. Either input can be left as a typed number.
+Takes two numbers and performs arithmetic with them, and hands the answer out on its
+**Value** socket. Either input can be left as a typed number.
 
-Dividing by zero, and taking the remainder by zero, both return zero to avoid errors.
+Dividing by zero and taking the remainder by zero both return zero, as does any answer that
+is not a finite number, such as a negative A raised to a fractional B.
 
 ## Parameters
 
@@ -33,8 +35,9 @@ Dividing by zero, and taking the remainder by zero, both return zero to avoid er
 
 - **A**: the left-hand value.
 - **B**: the right-hand value.
-- **Operation**: **Minimum** and **Maximum** put a floor or a
-  ceiling under a driver, **Remainder** makes a value repeat, and **Power** raises A to B.
+- **Operation**: the arithmetic done on A and B. **Minimum** hands out the smaller of the
+  two and **Maximum** the larger, **Remainder** is what is left of A after dividing by B and
+  takes A's sign, and **Power** raises A to B.
 
 ## Related
 

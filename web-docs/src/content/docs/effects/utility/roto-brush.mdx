@@ -3,6 +3,8 @@ title: Roto brush
 description: Cuts a subject out of a shot from a few strokes, carried frame to frame.
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Roto brush is a **Utility** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -11,10 +13,15 @@ Roto brush is a **Utility** effect.
 
 {/* END GENERATED */}
 
+<Shot file="roto-brush-before.webp" caption="A frame of the shot, untouched." eager/>
+
+<Shot file="roto-brush-after.webp" caption="The same frame after Propagate, with strokes on the runner and View on Result." />
+
 ## What it does
 
 Turns strokes into a matte and carries it through the shot. The first stroke with the Roto
-brush tool on a layer that has no Roto brush adds the effect.
+brush tool on a layer that has no Roto brush adds the effect. The layer is a Footage layer
+or a Precomp layer.
 
 Once the brush has strokes, its card reads **Base frame** and the frame's number, or **No
 base frame**. **Set to current frame** beside it moves the base frame to the frame on
@@ -51,11 +58,13 @@ For a tutorial, see [Cutting out a subject](/tutorials/roto-brush/).
   segmentation model reads; **Alt** makes the tap a negative one, and a drag still lays a
   stroke.
 - **Matte mode**: keep the subject, or drop it.
-- **View**: the cut-out picture, the matte itself, or the picture with the matte's
-  edge drawn over it.
+- **View**: the cut-out picture, the matte itself, or the cut-out with the matte's edge
+  drawn over it in the Viewer. The edge is drawn only while the Roto brush or Refine edge
+  tool is armed and the layer, or the box on a node graph, is selected. An export on
+  **Boundary** is the cut-out.
 - **Refine radius**: how wide the softened band round the matte's edge is, in the
-  footage's own pixels — room for hair, motion blur and smoke. The Refine edge tool paints
-  the band wider where one spot needs more.
+  footage's own pixels. The band is room for hair, motion blur and smoke. The Refine edge
+  tool paints the band wider where one spot needs more.
 - **Flow resolution**: the resolution the propagation's motion is measured at. Native
   is slower and rarely better.
 - **Flow smoothness**: how strongly that motion is regularised.
@@ -67,12 +76,13 @@ For a tutorial, see [Cutting out a subject](/tutorials/roto-brush/).
 
 ## Notes
 
-Frames the propagation has not reached render untouched — the effect never holds a
+Frames the propagation has not reached render untouched. The effect never holds a
 neighbouring frame's matte over them.
 
 **Seed from** set to **Segment** asks for a **Segmentation** model pack, an
 [addon](/use/addons/) installed from **Settings ▸ Addons**. Without it a propagation with
-taps is **refused** and a notice says so.
+taps is **refused**: the line above the card's buttons reads **The segmentation model is
+not installed**, with **Open addons** beside it.
 
 ## Related
 

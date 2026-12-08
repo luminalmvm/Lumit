@@ -10,10 +10,14 @@ import Shot from "../../../components/Shot.astro";
 A **project** is the complete document: assets and compositions, together with
 their settings. It is saved as a `.lum` file.
 
-<Shot file="recovery-dialog.png" caption="The crash-recovery dialogue, offering the journal, the newest autosave, or the saved file." eager/>
+<Shot file="recovery-dialog.png" caption="Recover work, after a crash with unsaved changes." eager/>
 
 The project file stores references to footage files, and Lumit never modifies those files.
 A [packed project](#packed-projects) also carries the files themselves.
+
+The file also holds how the interface stood when it was saved: the docked panels, the open
+compositions and the playhead. A project opens that way the first time it is opened on a
+computer.
 
 ## Save and open
 
@@ -116,6 +120,18 @@ name opens that composition. The host can **Remove** a guest, and **Stop sharing
 for everyone. A guest has **Leave**. A right-click on a person's row has **Open
 _composition_**, **Follow _name_** or **Stop following**, and for the host **Remove**.
 
+Beside **Shared** is a disc for each of the other people, in their colour with their
+initial, or their first two letters when another name in the project starts with the same
+letter. Up to five show. With more, four show and a count stands for the rest. Pointing at
+a disc gives the person's name and the composition they have open, and a click on it
+follows them or stops following. For a project
+[kept online](#keeping-a-shared-project-online) the button reads **Kept online**. While
+the host or the server cannot be reached the button says so, as in *Host cannot be
+reached*, and the discs are dimmed. While conflicts wait the button counts them, and a
+press opens the **Conflicts** window.
+
+<Shot file="projects-shared-top-line.webp" caption="Shared on the top line, with the other people's discs, a ring on the one followed and a count of conflicts."/>
+
 Lumit refuses to join:
 
 - A project that is full.
@@ -194,14 +210,19 @@ Each person has a colour, and what they have in hand is marked in it.
 
 | Panel | What is marked |
 | --- | --- |
-| Project | A dot on a composition they have open, and a bar on the items they have selected. |
+| Project | Their disc on a composition they have open, and a bar on the items they have selected. Up to three discs show on a row. With more, two show and a count stands for the rest. |
 | Timeline, Audio timeline | A bar on the layers and property rows they have selected, a ring round the keyframes they have selected, in the layer view and the graph view, and a line at their playhead. |
 | Effect controls | A bar on an effect they have picked and on a row they have pressed. |
+| Properties | A bar on a row they have pressed, and on the heading of the section it is in. |
 | Node graph | A ring round a box they have picked. |
 | Viewer | Their pointer. |
 
+<Shot file="projects-shared-project-panel.webp" caption="The Project panel, with discs on the composition four other people have open and bars on two footage items they have selected."/>
+
 A row out of sight in a layer that is twirled shut is marked on the layer. Two people on the
 same row or keyframe both show.
+
+<Shot file="projects-shared-timeline.webp" caption="The Timeline, with bars on two layers other people have selected and a line at each person's playhead."/>
 
 The eye on a person's row in the Multi-edit window follows them: the open composition
 and the playhead go where theirs go. **Esc**, or moving the playhead, stops it. The
@@ -270,7 +291,16 @@ edits are merged into the host's project. An edit to something another person al
 is held back and listed in the **Conflicts** window, where each is settled with **Keep
 mine** or **Keep theirs**. A right-click on one has **Keep mine for all** and **Keep theirs
 for all**. While any wait, the Multi-edit window counts them beside **Review…**, which
-opens the window again. An edit to something that no longer exists is dropped.
+opens the window again. An edit to something that no longer exists is dropped. A change
+that no longer applies once a conflict is settled is dropped too, and a notice counts them.
+
+<Shot file="projects-shared-conflicts.webp" caption="The Conflicts window, with two edits held back."/>
+
+A notice says when the host is lost and when it is back: *The host cannot be reached* and
+*The host is back*, or *Reconnecting* and *In step again* for a project
+[kept online](#keeping-a-shared-project-online). When changes were dropped, the notice
+counts them and stays until it is dismissed or the Multi-edit window is opened. The window
+lists what was dropped, with [**Open my copy**](#keeping-a-shared-project-online).
 
 A guest's saved copy that is closed while the host is away is still a guest when it is
 opened again. It opens with the edits made while away that were saved, or all of them if
@@ -284,11 +314,16 @@ opens as a project of its own.
 A host that closes the project, or Lumit, without **Stop sharing** keeps its invite. When
 it opens the project and shares it again on the same port, the guests who are waiting come
 back by themselves and their edits are merged. If the host's address has changed, a guest
-pastes the new invite under **New invite** in the Multi-edit window.
+pastes the new invite under **New invite** in the Multi-edit window and presses
+**Reconnect**. An invite that leads to a different project joins nothing, and a notice
+reads *That invite is for a different project*.
 
 A host keeps every edit made since its last save, its guests' included. If it closed
-without saving, or Lumit crashed, **Start sharing** puts those edits back. Closing a host
-project that was never saved stops sharing.
+without saving, or Lumit crashed, **Start sharing** puts those edits back, and a notice
+counts them. Closing a host project that was never saved stops sharing.
+
+What is kept for a host that closed without saving, for a guest's copy that is away and
+for **Open my copy** is cleared once nothing has been added to it for 30 days.
 
 **Stop sharing** finishes with the invite, and sharing again makes a new one. **Remove**
 replaces the invite. The removed guest keeps its copy, the invite it holds stops working,
@@ -316,24 +351,34 @@ need no account.
 An account keeps a limited number of projects online. Past it, Lumit refuses to keep
 another until one is stopped.
 
-**Invite to look** lets someone see the project and follow people, and not edit. Up to
-eight people can look at once. It never asks for the password: with one set, either link
-shows the project, and editing still needs the password. With it on, the link that edits
-is labelled **Invite to edit**. With a password set, a lock marks the invite that needs it
-and the other is tagged *no password*.
+**Invite to look** lets someone see the project and follow people, and not edit or leave
+notes. Up to eight people can look at once. It never asks for the password: with one set,
+either link shows the project, and editing still needs the password. With it on, the link
+that edits is labelled **Invite to edit**. With a password set, a lock marks the invite
+that needs it and the other is tagged *no password*. Turning it on with a password set,
+or off while someone is looking, asks first.
+
+<Shot file="projects-online-window.webp" caption="The host's Multi-edit window for a project kept online, with Invite to look on and two notes in Activity."/>
+
+A computer that joined to look shows **Look only** on the top line and on the first line
+of the window. Anything changed there is taken back, and a notice reads *Looking only*.
+
+An invite stops working when the project is no longer kept online, when the host replaces
+it or removes the person who holds it, and, for an invite to look, when the host turns it
+off.
 
 While someone changes a property, its row is held for them on every other computer. It is
 dimmed, with their name, until they let go.
 
-The first line of the window says how the computer stands with the server, and the bottom
-strip says the same.
+The first line of the window says how the computer stands with the server, and **Kept
+online** on the top line says the same.
 
 | Line | Meaning |
 | --- | --- |
 | In step | Every edit is shared. |
 | Reconnecting | The server cannot be reached. Edits wait on the computer and are merged later. **Have a new invite?** opens the **New invite** row, and **Reconnect** takes the invite pasted there. |
 | Invite replaced | The host made a new invite. Paste it under **New invite**. |
-| On hold | The host's Lumit Pro has ended. Edits wait on each computer. |
+| On hold | The host's Lumit Pro has ended. Edits wait on each computer. The host's window has **Lumit Pro…**. |
 | Nearly too large | The project is over 95 MB, footage not counted. Edits stop unless it gets smaller. |
 | Too large | No more edits are shared. The host stops keeping it online, makes it smaller and keeps it online again. |
 | On Lumit 0.6.0, Waiting for the host, Update needed | See [After an update](#after-an-update). |
@@ -342,17 +387,33 @@ strip says the same.
 computer was away are listed first. It shows the newest twelve entries until **Show all**
 is pressed.
 
+An entry is one person's run of edits with no gap over ten minutes. It gives the number of
+edits and up to three of the compositions they were in, then *and N more*. A click on a
+composition's name opens it, and a right-click on the entry has **Open _composition_** for
+each.
+
 A notice says what others edited while the computer was away, and when someone
 else leaves a note. A press on either opens **Activity**.
 
-A note is written on the line at the top of **Activity**. It carries the open composition
-and the playhead's time, and shows as a flag on that composition's time ruler. A note holds
-500 characters and cannot be changed. Its writer and the host can take it down.
+A note is written on the line at the top of **Activity**. It carries the open composition,
+the playhead's time and the selected layer, and its row in **Activity** shows them. It
+shows as a flag on that composition's time ruler, in its writer's colour. Pointing at the
+flag gives the writer and the text, and a click on it opens **Activity**. A note holds
+500 characters and cannot be changed. Its writer and the host can take it down. A note
+that has not reached the server is tagged *not sent yet*.
+
+<Shot file="projects-online-note-flag.webp" caption="Two notes as flags on the time ruler, with the pointer on one."/>
+
+A right-click on a note has **Go to it**, **Copy text** and **Take down**. **Go to it**
+opens the composition at the note's time and selects its layer, and so does a click on the
+place under the note. **Take down** asks first for someone else's note.
 
 When edits made while away are dropped or left as conflicts, **Open my copy** opens the
-project as it was on the computer just before. Where the computer came back more than
-once, each copy has its own **Open my copy from** with its time. The × on the row dismisses
-it and deletes the copies, after asking.
+project as it was on the computer just before. The copy is written beside the project
+file, with the date and time in its name. The row lists the first twenty changes that were
+dropped. Where the computer came back more than once, each copy has its own **Open my copy
+from** with its time. The × on the row dismisses it and deletes the copies, after asking.
+The **Conflicts** window has **Open my copy** too.
 
 **Remove** takes a person out and replaces the invite link. Anyone who is away needs the
 new one from the host.
@@ -394,6 +455,13 @@ A project kept online is on the version of Lumit that last stored it.
 | Anyone's, on an older Lumit | The window names the version to update to. |
 
 Edits made while waiting are kept and merged afterwards. A move cannot be undone.
+
+Lumit refuses to move a project forward:
+
+- While someone is still editing it in the older Lumit.
+- When an edit in it cannot be read. The project stays on the older Lumit.
+- From an account that is not the host's.
+- After the host's Lumit Pro has ended.
 
 ## Autosave
 
@@ -453,7 +521,8 @@ project keeps the one set.
 **Edit ▸ History…** lists the edits undo can take back, oldest first. A click on a row takes
 the project to how it stood after that edit, and **Before the first step** takes back every
 one. The rows after the chosen one are dimmed, and a click on one redoes up to it. A new
-edit removes the dimmed rows.
+edit removes the dimmed rows. The list keeps the last 500 steps, and an older step cannot
+be undone.
 
 <Shot file="projects-history.webp" caption="History, with the newest step chosen."/>
 

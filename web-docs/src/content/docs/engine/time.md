@@ -21,6 +21,10 @@ denominator. As per the example above, we can now store the frame time for a 29.
 composition exactly, where numerator = 1001, and denominator = 30000. For simpler 
 frame rates, such as 60 fps, this can be calculated as 1/60.
 
+Keyframe times, a layer's in and out points and a composition's duration are stored as
+fractions too. A frame rate typed as 23.976, 29.97 or 59.94 is stored as 24000/1001,
+30000/1001 or 60000/1001.
+
 ## References to time
 
 "Time" itself can refer to several different parts of a project, which is 
@@ -28,7 +32,7 @@ why internally they are separated into the following:
 
 | Time type | Measured from |
 | --- | --- |
-| **Source time** | The start of the decoded media file. |
+| **Source time** | The start of the decoded media file or nested composition, before any retiming. |
 | **Clip time** | The start of an individual clip, inside a Sequence layer. |
 | **Layer time** | The start of a layer within a composition. |
 | **Comp time** | The start of the composition. |

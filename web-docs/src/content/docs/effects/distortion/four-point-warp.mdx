@@ -11,9 +11,9 @@ Four point warp is a **Distortion** effect.
 
 ## What it does
 
-Moves the layer's corners to the four points and bows each edge by its **Curve**. The
-defaults match a 1920 by 1080 layer, so it starts with no change. Outside the warped shape
-the result is clear.
+Moves the layer's corners to the four points and bows each edge by its **Curve**. A new
+effect starts with the points on the layer's own corners and changes nothing. Outside the
+warped shape the result is clear.
 
 ## Parameters
 
@@ -32,6 +32,9 @@ the result is clear.
 - **Curve top**, **Curve right**, **Curve bottom** and **Curve left**: how far the middle of
   each edge bows, outwards above 0 and inwards below.
 - **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
 
 ## Related
 

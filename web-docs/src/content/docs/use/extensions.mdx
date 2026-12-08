@@ -30,6 +30,9 @@ too.
 
 Double-clicking a package while Lumit is open sends it to the open Lumit.
 
+When an extension that carries an OpenFX plugin is installed again, the plugin's effects
+leave the picture unchanged until Lumit is next started.
+
 ## The question before installing
 
 The window is headed **Install**, then the extension's name. It carries the extension's
@@ -64,7 +67,8 @@ An install that is refused says why in a notice:
 
 **Window ▸ Extensions** lists every installed extension with a panel, ticked while its
 panel is in the arrangement. The panel docks, tabs and saves with a workspace like any
-other. **Manage extensions…** at the foot of that menu opens the Addons page.
+other. **Manage extensions…** at the foot of that menu opens the Addons page. Each panel is
+also a row in the [command palette](/use/workspaces/#the-command-palette).
 
 <Shot file="extensions-window-menu.webp" caption="Window ▸ Extensions, with Shot notes ticked."/>
 
@@ -80,7 +84,7 @@ effect.
 | The panel reads | Means |
 | --- | --- |
 | **Extension not installed** | The extension was removed while its panel was in the arrangement. **Settings…** opens the Addons page. |
-| **Couldn't show the extension**, **A file is missing.** | The installed folder has lost its page. |
+| **Couldn't show the extension**, **A file is missing.** | The installed folder has lost a file its `extension.json` names. **Settings…** opens the Addons page. |
 | **Couldn't show the extension**, **Couldn't load.** | The page failed to load. |
 | **Extensions need Microsoft WebView2, which isn't installed.** | On Windows. **Get WebView2** opens its download page. |
 | **This panel has left the extension's pages.** | The page went to another site. **Go back** loads the extension's own page again. |
@@ -97,14 +101,19 @@ share this project?**, with **Share** and **Don't share**. See
 ## Removing one
 
 Each installed extension has a row on **Settings ▸ Addons** with its name and version,
-**Show panel** or **Hide panel**, and **Remove**. A row reads **Files are missing** when the
-installed folder has lost its page.
+**Show panel** or **Hide panel** when it has a panel, and **Remove**. A row reads **Files are
+missing** when the installed folder has lost a file its `extension.json` names. The
+extensions that come with Lumit have no row.
 
 <Shot file="extensions-settings-rows.webp" caption="Settings ▸ Addons with three extensions installed, and the extension folders under them."/>
 
 **Remove** deletes the extension's folder. What its page stored is kept. An extension in the
 machine-wide folder or an added folder is left where it is, and a notice says it is
-in a folder Lumit doesn't own.
+in a folder Lumit doesn't own. A folder that will not delete gives **Couldn't remove**, then
+the extension's name.
+
+An OpenFX plugin the extension carries stops when **Remove** is pressed, and its effects
+leave the picture unchanged.
 
 ## Extension folders
 

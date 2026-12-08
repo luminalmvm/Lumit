@@ -22,7 +22,58 @@ It works on footage layers and Precomp layers. See [Stabilising](/use/stabilisin
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Analyse** | Button | - | - | - |
+| **Cancel** | Button | - | - | - |
+| **Mode** | Dropdown | Stabilise · Reverse | Stabilise | - |
+| **Stabilised layer** | Layer | Any layer in the composition | This layer | - |
+| **Result** | Dropdown | Smooth motion · No motion | Smooth motion | - |
+| **Smoothness** | Slider | 0 to 100; up to 300 | 50 | Per cent |
+| **Reference** | Slider | 0 to 60; higher | 0 | Seconds |
+| **Use this frame** | Button | - | - | - |
+| **Method** | Dropdown | Position · Scale and rotation · Perspective | Scale and rotation | - |
+| **Keep scale** | Checkbox | On or off | Off | - |
+| **Rolling shutter** | Dropdown | Off · Reduce | Off | - |
+| **Edges** | Dropdown | Show · Crop · Crop and scale · Fill | Crop and scale | - |
+| **Maximum scale** | Slider | 100 to 300; up to 1000 | 150 | Per cent |
+| **Safe margin** | Slider | 0 to 25; up to 45 | 0 | Per cent |
+| **Steady crop** | Slider | 0 to 100 | 100 | Per cent |
+| **Extra scale** | Slider | 50 to 200; down to 1 and up to 1000 | 100 | Per cent |
+| **Fill from** | Slider | 0.1 to 3; up to 10 | 0.5 | Seconds |
+| **Fill feather** | Slider | 0 to 200; higher | 20 | Pixels at composition size |
+| **Trim left** | Slider | 0 to 200; higher | 0 | Pixels at composition size |
+| **Trim top** | Slider | 0 to 200; higher | 0 | Pixels at composition size |
+| **Trim right** | Slider | 0 to 200; higher | 0 | Pixels at composition size |
+| **Trim bottom** | Slider | 0 to 200; higher | 0 | Pixels at composition size |
+| **Feature density** | Dropdown | Low · Normal · High | Normal | - |
+| **Use masks** | Checkbox | On or off | On | - |
+| **Frames** | Dropdown | All frames · Layer in to out · Work area | All frames | - |
+| **Show points** | Checkbox | On or off | Off | - |
+| **Point size** | Slider | 25 to 400; down to 10 and up to 1000 | 100 | Per cent |
+| **Amount** | Slider | 0 to 100 | 100 | Per cent |
 
+In the Effect Controls panel:
+
+- **Edges** groups **Edges**, **Maximum scale**, **Safe margin**, **Steady crop**, **Extra scale**, **Fill from**, **Fill feather**, and appears while **Mode** is Stabilise.
+- **Trim** groups **Trim left**, **Trim top**, **Trim right**, **Trim bottom**, and starts closed, and appears while **Mode** is Stabilise.
+- **Analysis** groups **Feature density**, **Use masks**, **Frames**, **Show points**, **Point size**, and starts closed, and appears while **Mode** is Stabilise.
+- **Analyse** is editable while **Mode** is set to Stabilise.
+- **Cancel** is editable while **Mode** is set to Stabilise.
+- **Smoothness** is editable while **Result** is set to Smooth motion.
+- **Reference** is editable while **Result** is set to No motion.
+- **Use this frame** is editable while **Result** is set to No motion.
+- **Maximum scale** is editable while **Edges** is set to Crop and scale.
+- **Safe margin** is editable while **Edges** is set to Crop and scale.
+- **Steady crop** is editable while **Edges** is anything but Show.
+- **Steady crop** is editable while **Edges** is anything but Fill.
+- **Fill from** is editable while **Edges** is set to Fill.
+- **Fill feather** is editable while **Edges** is set to Fill.
+- **Trim left** is editable while **Edges** is set to Fill.
+- **Trim top** is editable while **Edges** is set to Fill.
+- **Trim right** is editable while **Edges** is set to Fill.
+- **Trim bottom** is editable while **Edges** is set to Fill.
+- **Point size** is editable while **Show points** is on.
 
 {/* END GENERATED */}
 
@@ -31,7 +82,9 @@ It works on footage layers and Precomp layers. See [Stabilising](/use/stabilisin
 - **Analyse**: analyse the shot again. A new Stabilise analyses by itself.
 - **Cancel**: stop an analysis that is running.
 - **Mode**: *Stabilise* takes the shake out of this layer. *Reverse* puts another layer's
-  shake onto this one.
+  shake onto this one. **Stabilised layer** shows only in Reverse, and the controls from
+  **Result** to the **Analysis** group only in Stabilise. **Analyse** and **Cancel** are
+  greyed in Reverse.
 - **Stabilised layer**: the layer whose shake **Reverse** puts back. A Precomp layer means
   the stabilised layer inside it.
 - **Result**: *Smooth motion* keeps the camera's own movement and takes out the shake. *No
@@ -52,15 +105,16 @@ It works on footage layers and Precomp layers. See [Stabilising](/use/stabilisin
 - **Maximum scale**: the most *Crop and scale* scales the picture up.
 - **Safe margin**: a share of the frame on each side that *Crop and scale* may leave empty.
 - **Steady crop**: how still the crop holds. At 100 one crop serves the whole shot. Lower
-  lets it ease with the shot and crop less.
+  lets it ease with the shot and crop less. Read for *Crop* and *Crop and scale*.
 - **Extra scale**: scale added on top.
-- **Fill from**: how far before and after a frame *Fill* reaches.
+- **Fill from**: how far before and after a frame *Fill* reaches. The frames it fills from
+  come without the effects above Stabilise.
 - **Fill feather**: how far in from its edge each frame fades into the fill.
 - **Trim left**, **Trim top**, **Trim right** and **Trim bottom**: pixels of each frame's own
   edge that *Fill* never uses.
 - **Feature density**: how many points the analysis follows. More is slower but copes
   better with hard footage.
-- **Use masks**: masks on the layer are left out of the analysis.
+- **Use masks**: on, what is inside the layer's masks is left out of the analysis.
 - **Frames**: which frames Analyse reads. **All frames** is the whole footage however the
   layer is trimmed, **Layer in to out** is the frames between the layer's in and out
   points, and **Work area** is the frames inside the composition's work area.

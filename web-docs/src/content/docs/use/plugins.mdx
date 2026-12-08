@@ -42,7 +42,7 @@ hosting it can refuse Lumit.
 After Effects `.aex` plugins are not OpenFX and are not read.
 
 An installed [extension](/use/extensions/) can carry an OpenFX bundle in its own folder.
-It is found by the same scan.
+It is found by the same scan, and offered as soon as the extension is installed.
 
 ## Add another folder
 
@@ -190,6 +190,10 @@ panel reads **From an OpenFX plugin**.
 A plugin's parameters are rows in [Effect controls](/panels/effect-controls/). A plugin
 hides, shows and greys its own rows. What a plugin has to say appears as a notice.
 
+A button row can open a window of the plugin's own. While it is open, the plugins in that
+bundle leave the picture unchanged. What was set there is kept in the project when it
+closes.
+
 A filter works on the layer's picture. A transition takes the layer to transparent through
 the plugin's **Transition** row. A generator replaces the layer's picture.
 
@@ -197,6 +201,8 @@ the plugin's **Transition** row. A generator replaces the layer's picture.
 
 **Switch this plugin off**, on the plugin's right-click menu in that panel. It stops being
 offered and stops rendering, and the choice is remembered between launches.
+
+<Shot file="plugins-switch-off.webp" caption="A plugin's right-click menu in the Effects & presets panel." />
 
 An audio plugin is switched off the same way, and wears **This plugin is switched off**.
 
@@ -207,11 +213,21 @@ plugin taken off that list is offered again at the next launch.
 Any effect already in a project using a switched-off plugin is **kept as it was saved**,
 and renders as if it were not there.
 
+## The graphics card
+
+A plugin that can draw on the graphics card does. **Settings ▸ Preview and cache ▸ Render
+plugins on the graphics card** is on by default. Off, every plugin draws on the CPU, from
+the next frame.
+
+A frame the card fails on is drawn again on the CPU. After two failures the plugin stays on
+the CPU until Lumit is next started.
+
 ## When something goes wrong
 
 Each plugin bundle runs in a **process of its own**, so a plugin that crashes takes down
 its own process and nothing else. The frame it was in the middle of comes back unchanged,
-and Lumit carries on.
+and Lumit carries on. The process starts when one of the bundle's plugins is first applied
+or drawn.
 
 | A plugin has | To |
 | --- | --- |
@@ -219,17 +235,19 @@ and Lumit carries on.
 | 2 minutes | Draw its first frame in a fresh process |
 | 10 seconds | Draw each frame after that |
 
-Three failures in a row switch the plugin off until Lumit is next started.
+Three failures in a row switch every plugin in the bundle off until Lumit is next started.
 
-The effect's card in [Effect Controls](/panels/effect-controls/) says which of four things
+The effect's card in [Effect controls](/panels/effect-controls/) says which of four things
 happened:
 
 | Badge | Means |
 | --- | --- |
-| **This plugin did not render this frame** | It crashed, hung, or refused. |
-| **This plugin is switched off** | You switched it off. |
-| **This plugin is not installed on this machine** | The project uses it and this machine has no plugin for it. |
+| **This plugin did not render this frame** | It crashed, hung, or refused. The reason is under the badge. |
+| **This plugin is switched off** | You switched it off since Lumit started. |
+| **This plugin is not installed on this machine** | The project uses it and this machine has no plugin for it, or it was switched off before Lumit started. |
 | **This build does not know this effect** | The project names something the used version of Lumit has never heard of. |
+
+<Shot file="plugins-failed-badge.webp" caption="A plugin's card in Effect controls, with the reason under This plugin did not render this frame." />
 
 :::note[Not built yet]
 A Settings page listing what is installed, a command to switch a plugin back on, and a

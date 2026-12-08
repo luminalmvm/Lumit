@@ -425,7 +425,7 @@ sheet tips under them.
 | **Spot** | One spot in a dark room. |
 | **Softbox** | One square panel. |
 | **Strip** | One long, thin panel. |
-| **Dark** | No lamps. The studio's rims and fill alone. |
+| **Dark** | No lamps. The studio's rims, fill and room alone. |
 | **Desk** | A tungsten lamp and a daylight window. |
 | **Office** | One fluorescent strip overhead. |
 | **Raking** | One spot far to the side, at a grazing angle. |
@@ -585,9 +585,12 @@ the effect starts. The layers the Maps rows name, their Placement and the Seed a
 The effect is worked out on the graphics card. The times here were measured on an RTX 5080
 on Windows.
 
-- The first frame of each Material waits while its shader is built: about 4 seconds for
-  Prism and Vortex, 5 for Shatter and 9 for Glitter and Sparkle. The other Materials are
-  then built in the background, for about a minute.
+- The first time the effect is drawn, the shader of its Material is built: about 4 seconds
+  for Prism and Vortex, 5 for Shatter and 9 for Glitter and Sparkle. Until it is ready the
+  [Viewer](/panels/viewer/#notices) shows the layer without the effect and a **Preparing
+  effect** mark. An export waits for it, and so does playback under **Every frame**.
+- The other Materials are then built in the background, for about a minute. A frame that
+  needs one sooner waits for it.
 - **Wear**, **Bevel from alpha** and a Height map, Direction map, Pitch map or Environment
   layer use a larger shader, built the same way. One that a frame needs before the
   background reaches it takes up to 15 seconds.

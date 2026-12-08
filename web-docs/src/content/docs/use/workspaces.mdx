@@ -40,6 +40,8 @@ arrangement. Toggling one adds or drops it.
 | **Gallery** | Stills kept with their grades. See [Gallery](/panels/gallery/). |
 | **Text** | The font, size, spacing and outline of a [text layer](/use/text/). |
 | **Paragraph** | How a text layer's lines are aligned, indented and spaced. |
+| **Captions** | The captions of a caption layer, to retype, retime, split and join. See [Edit captions](/use/captions/#edit-captions). |
+| **Graphics template** | The open composition's controls, as a copy of it shows them. See [The Graphics template panel](/use/graphics-templates/#the-graphics-template-panel). |
 | **Expressions** | Saved [expressions](/use/expressions/), and an editor that applies one. |
 | **Stagger** | Starts the selected layers a set number of frames apart. See [Stagger](/use/layers/#stagger). |
 | [**Notes**](/panels/notes/) | One page of text kept in the project file. |
@@ -61,9 +63,13 @@ arrangement more than once.
 `Ctrl+F` to the active panel's search box. Six panels have a key that shows or hides them.
 See [Keyboard shortcuts](/reference/shortcuts/#panels).
 
+The panel last clicked has the keyboard. In Studio the line under its tab takes the accent
+colour, and in Lantern the dot at the start of its title line does.
+
 ## Rearrange
 
-Drag a panel's tab. The frame you drag it over shows where it would land:
+Drag a panel's tab, or the title of a panel standing alone. The frame you drag it over
+shows where it would land:
 
 - **Over the middle** joins that group as another tab.
 - **Near an edge** splits the frame and puts the panel on that side. The panels either side
@@ -76,22 +82,30 @@ split** on its right-click, gives the two sides the same room. Press `` ` `` (ba
 the pointer over a panel to maximise it to the whole window, and again to put it back. A
 double-click on a tab does the same, and `Esc` puts a maximised panel back.
 
-A right-click on a panel's tab, on its header in a stack, or on the empty end of its tab
-strip offers:
+A seam stops where a panel reaches its smallest size. In a window too small for the
+arrangement, a panel keeps its smallest width and slides sideways, its edges fading.
+
+A right-click on a panel's tab or title, on its header in a stack, or on the empty end of
+its tab strip offers:
 
 | Row | Does |
 | --- | --- |
-| **Close panel** | Takes the panel out of the arrangement. |
+| **Close panel** | Takes the panel out of the arrangement. The main window's last panel stays. |
 | **Close other panels** | Closes the rest of its group. |
 | **Move to new window**, **Move group to new window** | Moves the panel, or its whole group, into a [window of its own](#floating-windows). |
 | **Maximise panel** | Fills the window with the panel, or puts it back. |
-| **Add panel** | Lists the panels not in the arrangement, and adds the one picked to this group. |
+| **Add panel** | Lists the panels not in the arrangement, and adds the one picked to this group. **Viewer** is always listed, and adds another Viewer. |
 | **Stacked group**, **One open at a time** | See [Stack a group](#stack-a-group). |
-| **Reset workspace** | Puts the preset in use back to how it shipped, or the Edit arrangement under a workspace of your own. |
+| **Reset workspace** | Puts the preset in use back to how it shipped. With no preset in use it switches to **Edit**, and a workspace of your own stays as it was saved. |
 
 <Shot file="workspaces-tab-menu.webp" caption="The right-click menu on a panel's tab."/>
 
-A tab strip too narrow for its tabs lists them at the top of this menu.
+In a group too narrow for its tabs, the names behind the front tab shorten, down to the
+first word and two letters of the next, and pointing at one gives its whole name. Narrower
+still, the strip scrolls with the wheel, a **More tabs** mark at its end lists every tab,
+and so does the top of this menu.
+
+<Shot file="workspaces-narrow-tabs.webp" caption="A narrow group, with the names behind Project cut short and the More tabs mark at the end of the strip."/>
 
 ## Stack a group
 
@@ -106,13 +120,16 @@ another, each under a header with its name.
   open panel joins the stack below it.
 - **One open at a time**, in a header's right-click menu, shuts the others when one opens.
 
-A panel ticked in **Window ▸ Panels** joins a stack when the arrangement has one. Unticking
-**Stacked group** turns the stack back into tabs.
+A panel ticked in **Window ▸ Panels** joins a stack when the arrangement has one, and
+otherwise the first tab group, in front. Unticking **Stacked group** turns the stack back
+into tabs.
 
 ## Floating windows
 
 Any panel can go into a window of its own, on any monitor. A floating window holds panels
 the way the main window does: tabs, stacks and splits.
+
+<Shot file="workspaces-floating-window.webp" caption="A floating window holding the Project, Effect controls and Notes tabs, with its buttons at the end of the tab line."/>
 
 - Drag a tab off every Lumit window and let go. The panel opens in a window there.
 - Hold `Ctrl` (`Cmd` on macOS) while dragging a tab, and it opens in a window wherever you
@@ -120,27 +137,36 @@ the way the main window does: tabs, stacks and splits.
 - Right-click a tab for **Move to new window**, or **Move group to new window** for its
   whole group.
 - Drag a tab from one window into another. The drop zones are the same in every window.
-- Right-click a tab in a floating window for **Move to main window** and **Keep on top**.
+- Right-click a tab in a floating window for **Move to main window** and **Keep on top**,
+  which holds the window above other programs' windows too.
 
-A floating window's close button puts its panels back in the main window. **Window ▸ Move
-panels to main window** does it for every floating window.
+**Move to new window** and **Move to main window** ship without a key, and take one in
+**Settings ▸ Shortcuts**.
+
+A floating window's close button puts its panels back in the main window. While a dialogue
+is open in the window, it stays. **Window ▸ Move panels to main window** does it for every
+floating window. A panel goes back beside the panel it left, on the same side or at the
+same tab, with the share it had. One whose neighbour has gone joins a stack, or the first
+tab group. A stack moved out whole comes back as a stack.
 
 Floating windows stay above the main window and are minimised with it. On Windows, and on
 Linux with Lumit's own title bar, the title lines of the panels along a floating window's
 top are its title bar, with its buttons at the end of the top right one. An empty part of
-them moves the window, a double-click maximises it, and a right-click offers **Full
-screen**, **Keep on top** and **Move panels to main window**. macOS keeps its own title
-bar.
+them moves the window, a double-click maximises it, and a right-click offers **Maximise**
+(or **Restore**), **Full screen**, **Keep on top**, **Move panels to main window** and
+**Close**. macOS keeps its own title bar.
+
+<Shot file="workspaces-floating-menu.webp" caption="The right-click menu on an empty part of a floating window's top."/>
 
 Shortcuts work in whichever window is in front, and `Ctrl+F6` moves the keyboard from panel
 to panel across every window. A menu opens in the window it was asked from, and so does a
 dialogue, unless that window is smaller than 840 × 560.
 
 Where each window stands, its size, and whether it is maximised or full screen are part of
-the arrangement. Lumit keeps an arrangement for each set of displays it is used with, so a
-laptop on its own and the same laptop with a second screen each open as they were last
-left. When neither arrangement has a floating window, the main window stays as it is. A
-window whose display has gone opens over the main window.
+the arrangement. Lumit keeps an arrangement for each of the last eight sets of displays it
+is used with, so a laptop on its own and the same laptop with a second screen each open as
+they were last left. When neither arrangement has a floating window, the main window stays
+as it is. A window whose display has gone opens over the main window.
 
 :::note[Linux]
 - An extension's panel stays in the main window.
@@ -152,11 +178,22 @@ window whose display has gone opens over the main window.
 
 ## Video monitor
 
-**Window ▸ Video monitor** fills a display with the Viewer's picture alone, on black, with
-no bars, guides or handles. It follows the view being worked in, plays with it, and shows a
-wipe or a split when that view's Viewer is comparing two. `Ctrl+F11` turns it on and off, and
-`Escape` takes it down when it is over the main window's own display. It comes back on the same display whenever that set of displays is
-connected.
+**Window ▸ Video monitor** lists **Off** and every display. The display picked is filled
+with the Viewer's picture alone, on black, with no bars, guides or handles, and the pointer
+is hidden over it. It follows the view being worked in, plays with it, and shows a wipe or
+a split when that view's Viewer is comparing two.
+
+<Shot file="workspaces-video-monitor-output.webp" caption="What the monitor's display shows: the composition's picture on black."/>
+
+A display has the name the system gives it, or **Display 1**, **Display 2** and so on, and
+a number after a name two displays share.
+
+<Shot file="workspaces-video-monitor-menu.webp" caption="Window ▸ Video monitor, with Off ticked above three displays."/>
+
+`Ctrl+F11` turns the monitor on and off. It goes on the first display the main window is
+not on, or on the main window's own when there is no other. `Escape` takes it down when it
+is over the main window's own display. Left on, it comes back on the same display whenever
+that set of displays is connected.
 
 ## The shipped workspaces
 
@@ -169,21 +206,23 @@ first and then your own. Each button's tooltip gives its name and its shortcut.
 
 | Workspace | Arranged for |
 | --- | --- |
-| **Edit** | The default. Project, Effect controls and Notes tabbed on the left, Viewer centre, Timeline across the bottom, and a stack on the right: Effects & presets open, with Properties, Text, Paragraph, Align and Stagger shut below it. |
-| **Effects** | Project and Effect controls tabbed on the left, Viewer centre, the Easing panel beside it, and a stack at the right-hand edge with Effects & presets open and Expressions and Scopes shut. |
-| **Nodes** | The [Node graph](/use/nodes/) across most of the window, a short Timeline under it, a small Viewer down the right, and the Node panel open under it with Effects & presets and Expressions shut. |
+| **Edit** | The default. Project, Effect controls and Notes tabbed on the left, Viewer centre, Timeline across the bottom, and a stack on the right: Effects & presets open, with Properties, Text, Paragraph, Captions, Graphics template, Align and Stagger shut below it. |
+| **Effects** | Project and Effect controls tabbed on the left, Viewer centre, the Easing panel beside it, and a stack at the right-hand edge with Effects & presets open and Expressions, Scopes and Graphics template shut. |
+| **Nodes** | The [Node graph](/use/nodes/) across most of the window, the Timeline under it, a small Viewer down the right, and the Node panel open under it with Effects & presets and Expressions shut. |
 | **Colour** | Gallery and Project tabbed on the left, the Viewer over Shots in the centre, Grade nodes and Effect controls tabbed over Scopes on the right, and Grade across the bottom with the Timeline behind it. See [Grading](/use/grading/). |
 | **Audio** | Mixer in front of Project and Effect controls on the left, Viewer centre, the Audio panel open on the right with Effects & presets shut below it, and the Audio timeline across the bottom. |
 | **Retiming** | Project, Effect controls and Effects & presets tabbed on the left, the Retime panel open on the right, with Easing, Stagger and Expressions shut below it, and the Timeline on the speed graph. |
 | **Cut** | Project, Transcript, Effect controls, Effects & presets and Notes tabbed on the left, a Viewer showing a source view beside the composition, and the [Cut timeline](/use/cutting/) across the bottom with the Mixer at its right. |
 
 Rearranging under a preset moves the panels and leaves the preset alone. A preset moved
-from how it shipped carries a dot on the strip.
+from how it shipped carries a dot on the strip. Choosing a preset lays it out as it
+shipped, the one in use included, and what was moved under it is not kept.
 
 A right-click on a name on the strip has the rows of **Window ▸ Workspace** for that
 workspace. On a preset, **Reset workspace** there puts that preset back to how it shipped.
-**Window ▸ Workspace ▸ Reset workspace** does the same for the preset in use, and puts the
-Edit arrangement back under a workspace of your own.
+**Window ▸ Workspace ▸ Reset workspace** does the same for the preset in use. With no
+preset in use it switches to **Edit**, and a workspace of your own stays as it was saved.
+**Settings ▸ General ▸ Panel layout** has the same button.
 
 <Shot file="workspaces-strip-menu.webp" caption="The right-click menu on Effects in the strip."/>
 
@@ -208,19 +247,23 @@ Your workspaces are listed alphabetically. A name is taken only once: saving a s
 *Grading* gives you *Grading 2*.
 
 **A workspace of your own keeps what you drag into it.** Move a panel while one is in
-force and the change is written back to its file. Deleting one leaves the panels on screen
-where they are.
+force and the change is written back to its file. One is in force from when it is chosen
+or saved until another workspace is chosen or Lumit closes. Deleting one leaves the panels
+on screen where they are.
 
 ## What the project stores
 
-A project opened on another machine is the same edit under that machine's panel arrangement.
+Saving writes the panel arrangement into the `.lum`, without its floating windows. A
+project opened on a machine for the first time opens in that arrangement. After that it
+opens as it was last left on that machine.
 
 | Yours, per user | The project's |
 | --- | --- |
-| Which panels are open, where, size, and the floating windows | Which compositions are open, and which is in front |
-| Timeline column visibility and widths | Per-composition Viewer state: resolution, magnification, channel, guides |
-| Interface scale, tooltips, motion | Per-composition Timeline state: twirls, work area, playhead, zoom, horizontal and vertical scroll |
-| Where a settings or export window was left | Guides, markers, the region of interest |
+| The floating windows, and the arrangement each project was last left in on this machine | The panel arrangement at the last save, without floating windows |
+| Timeline column visibility and widths | Which compositions are open, and which is in front |
+| Interface scale, tooltips, motion | Per-composition Viewer state: resolution, magnification, channel, guides |
+| Where a settings or export window was left | Per-composition Timeline state: twirls, work area, playhead, zoom, horizontal and vertical scroll |
+| | Guides, markers, the region of interest |
 
 Switching workspace never closes, reloads or re-renders anything. It only moves panels.
 
@@ -243,16 +286,17 @@ effect, panel and setting by name, and **Enter** runs or opens the one highlight
 <Shot file="command-palette.png" caption="The command palette, with a heading over each kind of row." />
 
 Typing narrows the list. One or two letters need only appear in order, so `nc` finds *New
-composition*. Three or more have to start a word. `↑` and `↓` move the highlight and `Esc`
-closes the palette. Before anything is typed, the palette leads with the last eight commands
-run, from it or from the menus.
+composition*. Three or more have to start a word. A word from a command's menu path finds
+it too, after the names that match. `↑` and `↓` move the highlight and `Esc` closes the
+palette. Before anything is typed, the palette leads with the last eight commands
+run, from it or from the menus, under **Recent**.
 
 | Heading | Enter |
 | --- | --- |
 | **Command** | Runs the menu command. The row carries its menu path, its shortcut, and a tick when it is a switch that is on. |
 | **Comp** | Opens the composition in the Viewer and Timeline. |
 | **Layer** | Selects that layer in the open composition. |
-| **Effect** | Adds the effect to the selected layers. The row reads *Select a layer first* while no layer is selected. |
+| **Effect** | Adds the effect to the selected layers. The row reads *Select a layer first* while no layer is selected. An effect is also found by its other names, as in the [Effects & presets](/panels/effects-presets/#search) search. |
 | **Panel** | Shows the panel, brings it to the front and gives it the keyboard. |
 | **Setting** | Opens Settings on that page, at that setting. |
 
@@ -263,10 +307,16 @@ to its search mark, and **Settings ▸ Appearance ▸ Command box in the top lin
 
 ## The menu bar
 
-Nine menus: **File, Edit, Composition, Layer, Effect, Animation, View, Window, Help**. A
-menu item that needs something you have not selected appears disabled. A command that is
-not built yet is left off its menu. A row shows the shortcut the keymap has for it now. The
-headings scroll sideways in a window too narrow for all nine.
+Ten menus: **File, Edit, Composition, Layer, Effect, Drivers, Animation, View, Window,
+Help**. A menu item that needs something you have not selected appears disabled. A command
+that is not built yet is left off its menu. A row shows the shortcut the keymap has for it
+now. The headings scroll sideways in a window too narrow for all ten.
+
+**Drivers** lists every [driver](/use/nodes/#drivers) under its heading, and adds the one
+picked to the first selected layer's node graph, unwired.
+
+A row that is a switch, such as a panel under **Window ▸ Panels**, leaves its menu open
+when pressed. `Esc` or a click away closes it.
 
 On Windows the menu bar is the window's top line, with **Minimise**, **Maximise** (or
 **Restore**) and **Close** at its right. Dragging the empty part of the line moves the
@@ -303,11 +353,12 @@ and place** on one that resizes, and **Close**.
 ## Undo and history
 
 **Edit ▸ Undo** and **Redo** name the step they would take. `Ctrl+Z` undoes and
-`Ctrl+Shift+Z` redoes. **Edit ▸ History…** lists every step: see
-[History](/use/projects/#history).
+`Ctrl+Shift+Z` redoes. Undo keeps the last 500 steps. **Edit ▸ History…** lists every
+step: see [History](/use/projects/#history).
 
 **Edit ▸ Clear** empties the stores of rendered frames with **Memory cache**, **Disk
-cache…** and **All caches…**, and has **Undo history…**. The disk cache asks first.
+cache…** and **All caches…**, and has **Undo history…**. The disk cache and the undo
+history ask first.
 
 ## The top line
 
@@ -316,11 +367,11 @@ After the menus, the top line carries these marks. Left to right:
 | Part | Shows |
 | --- | --- |
 | **Command box** | Opens the [command palette](#the-command-palette). |
-| **Project** | In the middle: the project's name, or **Untitled** before it has a file, with a dot before it while it has unsaved changes. The tooltip reads **Saved**, **Unsaved changes** or **Not saved yet**, and a click saves. A right-click has **Save**, **Save as…**, **Revert to saved…** and **Show in folder**. With no project it reads **No project**. |
+| **Project** | In the middle: the project's name, or **Untitled** before it has a file, with a dot before it while it has unsaved changes. The tooltip reads **Saved**, **Unsaved changes** or **Not saved yet**, and a click saves a project that is not saved. A right-click has **Save**, **Save as…**, **Revert to saved…** and **Show in folder**. With no project it reads **No project**. |
 | **Backup** | The open project's backup, with Pro. See [Backup](/use/backup/#the-mark-on-the-top-line). |
 | **Power saving** | While a laptop runs on battery or in a power-saving mode. |
 | **Driving** | While another program is connected and can [edit the open project](/use/command-line/#let-another-program-edit-the-project-open-in-lumit), its name, with **Disconnect**. |
-| **Shared** | While a project is shared, who is in it. It opens the **Multi-edit** window. See [Shared projects](/use/projects/#shared-projects). |
+| **Shared** | While a project is shared: a button reading **Shared**, or **Kept online** for a project kept online, and a disc for each of the other people, up to five. With more, four show and a count stands for the rest. A click on a disc follows that person, or stops following, and does nothing while the discs are dimmed. The button opens the **Multi-edit** window, or the **Conflicts** window while conflicts wait. See [Shared projects](/use/projects/#shared-projects). |
 | **Extension** | The line an extension keeps there. |
 | **Output peak** | While playing, what the sound output peaked at, in dB. |
 | **Profile** | The profile button. See [Profiles](/use/profiles/). |
@@ -330,10 +381,12 @@ After the menus, the top line carries these marks. Left to right:
 | **Cache** | How full the RAM, VRAM and disk tiers are. A click opens the three with a **Clear** each, and the disk tier asks first. A right-click has **Clear all caches…** and **Preview and cache settings…**. |
 | **Activity** | A ring while a job runs, and a dot while an error has not been read. See [Activity](#activity). |
 
+<Shot file="workspaces-top-line.webp" caption="The top line, cut in three: the menus, the command box and the project's name, and the marks at the right."/>
+
 In a narrow window the project's name shortens first, then the cache loses its megabytes,
 then the command box narrows. With the toolbar on the [left](/panels/toolbar/#where-the-toolbar-stands)
-the project's name stands after the command box, and the middle of the line carries the
-tool options and the workspaces.
+the project's name stands after the command box, in a window at least 2,200 pixels wide,
+and the middle of the line carries the tool options and the workspaces.
 
 On macOS the line starts after the window's buttons with the command box, then the
 project's name. Nothing stands in the middle. In full screen the line sits below the menu bar, and nothing stands under the
@@ -342,6 +395,8 @@ camera of a MacBook's screen. In a narrow window the project's name goes first.
 ## Notices
 
 A notice is a card in the bottom right corner of the window. It states what happened.
+
+<Shot file="workspaces-notices.webp" caption="The pile spread into a list: an export's card with Show in folder, over two quiet notices."/>
 
 - The newest card is in front. Up to two more show as edges behind it, and pointing at the
   pile, or reaching it with `Tab`, spreads the three into a list.
@@ -353,6 +408,11 @@ A notice is a card in the bottom right corner of the window. It states what happ
   was cancelled, or why it failed.
 - A click on a card opens [Activity](#activity). A click on a notice that leads somewhere
   and has no button goes there.
+- While a floating window is in front, a new notice also shows at that window's foot. It
+  leaves within five seconds or when **×** is pressed, an error included. These wait for
+  **×**: a friend's invite, a portfolio or one of its pages taken down, and in a shared
+  project **Looking only.**, changes that were dropped, a replaced invite and a project
+  that needs a newer Lumit.
 
 Cards never take a click meant for the panel under them, except on the card itself.
 
@@ -360,12 +420,15 @@ Cards never take a click meant for the panel under them, except on the card itse
 
 The ring at the right of the top line. A click lists:
 
-- Every running job: a transcription, a multicam sync, a proxy, an export, or an
+- Every running job: a transcription, a multicam
+  [**Sync to angle**](/use/multicam/#afterwards), a proxy, an export, or an
   [export sent to another computer](/use/remote-export/#activity), each with a bar and a
   **Cancel**. An export adds its frame count, and the time left once it has run for five
   seconds.
 - The last twenty notices of this run, newest first. An error has a red dot, a warning an
-  amber one.
+  amber one. An export and a proxy keep one line each, for the latest.
+
+<Shot file="workspaces-activity.webp" caption="The Activity list, with an export running over two past notices."/>
 
 Opening the list clears the dot on the ring.
 

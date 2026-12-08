@@ -18,7 +18,7 @@ Turbulent displace is a **Distortion** effect.
 Warps the picture with a pattern of swirls.
 
 The pattern is the same one [Fractal noise](/effects/generate/fractal-noise/)
-draws.
+draws. Where the warp reads past the layer's edge, it holds the border pixel.
 
 ## Parameters
 
@@ -26,7 +26,7 @@ draws.
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| **Displacement** | Dropdown | Turbulent · Horizontal · Vertical | Turbulent | - |
+| **Displacement** | Dropdown | Turbulent · Horizontal · Vertical · Bulge | Turbulent | - |
 | **Amount** | Slider | -500 to 500; any value by typing | 50 | Pixels at composition size |
 | **Size** | Slider | 1 to 2000; higher | 100 | Pixels at composition size |
 | **Complexity** | Slider, whole numbers | 1 to 10 | 3 | - |
@@ -53,9 +53,10 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Displacement**: **Turbulent** warps in both directions. **Horizontal** and 
-  **Vertical** warp in a single direction.
-- **Amount**: the amount a pixel can be displaced.
+- **Displacement**: **Turbulent** warps in both directions. **Horizontal** and
+  **Vertical** warp in a single direction. **Bulge** swells and shrinks patches of the
+  picture, like lenses, following the slope of the pattern.
+- **Amount**: the amount a pixel can be displaced. Below 0 the warp goes the other way.
 - **Size**: the scaling of the fractal noise driving the warp.
 - **Complexity**: how many layers of finer fractal noise are added to the base.
 - **Offset x** and **Offset y**: move the underlying fractal noise's position.
@@ -63,7 +64,8 @@ In the Effect Controls panel:
 - **Cycle evolution** and **Cycle**: makes Evolution loop. With Cycle at 3, the
   Evolution at 0 and 3 full rotations are identical, so animating can loop with 
   no seam.
-- **Pinning**: which edges are held still.
+- **Pinning**: which edges are held still. The warp eases to nothing across the last
+  **Amount** of pixels before a pinned edge.
 - **Seed**: which randomly generated fractal noise pattern to use.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.

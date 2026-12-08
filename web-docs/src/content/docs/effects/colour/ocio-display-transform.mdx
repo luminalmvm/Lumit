@@ -3,23 +3,27 @@ title: "OCIO display transform"
 description: "Show a layer through a display and view of the project's OCIO config."
 ---
 
+import Compare from "../../../../components/Compare.astro";
+
 OCIO display transform is a [Colour](/effects/#colour) effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
-
+<Compare label="OCIO display transform" category="colour" slug="ocio-display-transform" />
 
 {/* END GENERATED */}
 
 ## What it does
 
 Runs the layer through a display and view of the project's OCIO config, the same
-transform the Viewer's colour picker offers, baked into the layer. **Inverse** runs the
-view backwards, which takes a display-referred picture back to scene-linear.
+transform the [Viewer](/panels/viewer/)'s colour pipeline offers, baked into the layer. **Inverse** runs
+the view backwards, which takes a display-referred picture back to the **Input colour
+space**. A view onto a space the config marks as data leaves the layer unchanged. A space
+or view the config cannot make is listed and greyed out, with the reason on hover.
 
 :::note[Needs a config]
-With no config loaded, a display or view the config does not have, or an inverse the
-view's tables cannot give, the effect passes the layer through unchanged.
+With no config loaded, a display or view that is unset or not in the config, or an
+inverse the view's tables cannot give, the effect passes the layer through unchanged.
 :::
 
 ## Parameters
@@ -49,7 +53,8 @@ In the Effect Controls panel:
 
 - **Input colour space**: the space the layer's pixels are taken to be in.
 - **Display**: the display, from the config.
-- **View**: one of the chosen display's views.
+- **View**: one of the chosen display's views. While **Display** is None, every display's
+  views are listed.
 - **Inverse**: run the view backwards.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.

@@ -20,6 +20,7 @@ applying in that order.
 An effect is also applied from:
 
 - **Effect ▸** on a layer's right-click menu in the Timeline.
+- **Add effect ▸** on the right-click menu of a layer's **Effects** heading in the Timeline.
 - **Add effect** in the header of [Effect controls](/panels/effect-controls/), which lists
   the same categories.
 - The [Effects console](/use/fx-console/), `Ctrl+Space`.
@@ -31,8 +32,10 @@ An effect is also applied from:
 With nothing selected, the whole Effect menu is disabled, and the palette's effect rows
 read **Select a layer first**.
 
-The first row of the Effect menu applies the last effect again (`Ctrl`+`Alt`+`Shift`+`E`),
-and **Remove all effects** (`Ctrl`+`Shift`+`E`) clears the selected layers' stacks.
+The first row of the Effect menu reads **Apply** and the name of the last effect applied,
+and applies it again (`Ctrl`+`Alt`+`Shift`+`E`). Until an effect has been applied since
+Lumit started it reads **Apply last effect**, greyed. **Remove all effects**
+(`Ctrl`+`Shift`+`E`) clears the selected layers' stacks.
 **Learn noise** (`Alt`+`L`) and **Only what is removed** (`Alt`+`N`) act on
 [Denoise](/effects/blur-sharpen/denoise/#commands) and the sound repair effects.
 
@@ -113,6 +116,9 @@ On an effect's heading in Effect controls:
 - **Bypass** on the right-click menu is the tick. `Ctrl+D`, or **Duplicate**, copies the
   picked effects, each copy right after its original.
 
+**Reset** and **×** show while the pointer is on the heading, and Reset only once a value
+is off its default.
+
 ## Copy and paste
 
 Click an effect's heading to pick it. `Ctrl`-click toggles one, `Shift`-click picks the run
@@ -120,23 +126,38 @@ between, and `Ctrl+A` with the panel focused picks the whole stack. A click on e
 clears the pick.
 
 - `Ctrl+C`, or **Copy** on the heading's right-click menu, copies the picked effects with
-  their values and keyframes, in stack order. **Cut** copies and removes them. An effect's
-  row in the Timeline has the same menu.
+  their values and keyframes, in stack order. The drivers wired into them come too.
+  **Cut** copies and removes them. An effect's row in the Timeline has the same menu.
 - `Ctrl+V` adds them to the end of the stack of the layer Effect controls is showing.
   **Paste** on a heading's menu puts them right below that effect. The earliest copied
   keyframe lands on the playhead and the rest keep their spacing.
+- **Edit ▸ Paste**, or `Ctrl+V` in the Timeline, adds them to the primary selected layer.
+  **Paste effect** on the right-click menu of a layer's **Effects** heading in the Timeline
+  adds them to that layer.
 
-Copied effects are the same document as a [preset](/use/presets/).
+A pasted or duplicated effect whose name is already on the layer takes a number, such as
+**Glow 2**.
+
+Copied effects are the same document as a [preset](/use/presets/). They are put on the
+system clipboard as text, and `Ctrl+V` in another Lumit window pastes them.
 
 ## Past the layer's edges
 
 A layer's picture is the size of the layer, and a shape or text layer's is the size of its
 art. Some effects reach past it, and the layer grows to hold them:
 
+<Shot file="effects-past-edges.webp" caption="Glow on a shape layer with Repeat edge pixels off, reaching past the shape's edges." />
+
 - **Drop shadow**, always.
 - **Gaussian blur**, **Channel blur**, **Directional blur** and **Glow**, with **Repeat edge
   pixels** off. Added to a shape or text layer, they start with it off.
 - **Tile**, with an output larger than the layer.
+- **Light rays**, with **Extend beyond layer** on.
+- **Minimax**, with **Keep edges** off, **Channels** on Alpha or Colour and alpha, and an
+  **Operation** other than Minimum.
+- **Energy line**, with **Draw along** on Shape or Text.
+- The **Drop shadow** and **Outer glow** [layer styles](/use/layer-styles/), and a
+  **Stroke** style set Outside or Centre.
 
 An effect after one of these works on the grown layer. Its points and mask paths stay
 where they were on the layer. A **Matte** is black past the layer's edges. On an
@@ -163,8 +184,8 @@ reads the mix, the blend and the matte layer once they are off their defaults.
 <Shot file="effect-compositing.png" caption="Compositing shut on one effect, reading its mix, and open on the next." />
 
 A matte is different from a mask on the effect. A mask can hide what an effect does,
-whereas a matte drives the effect itself. For a handful of effects it applies more than
-strength:
+whereas a matte drives the effect itself. For many effects it applies more than strength,
+and each effect's page says what its **Matte** does. Among them:
 
 - **Gaussian blur** narrows its radius.
 - **Turbulent displace** scales its turbulence.
@@ -181,6 +202,11 @@ Lumit renders the matte layer on its own and reads it where it sits in the
 composition. If it is the same layer the effect is *on*, it reads that layer's own picture
 at that point in the stack.
 
+A layer named in a **Matte** row, or in another row that reads a layer's picture, is read
+with its own effects while they are [switched on](/use/layers/#switches). Those effects run
+there without their own mattes and layer rows. A **Set matte**, **Part matte** or **Scene
+pass** on the named layer does nothing in that reading.
+
 ## The built-in roster
 
 Each effect has its own page under [Effects](/effects/), with a table of every parameter
@@ -192,6 +218,7 @@ and its range, default and units.
 | [Colour](/effects/#colour) | Grading: exposure, balance, contrast, and colour altering. |
 | [Distortion](/effects/#distortion) | Warp pixels. |
 | [Generate](/effects/#generate) | Effects that make a picture instead of changing one. |
+| [Textures](/effects/#textures) | Patterns that fill the layer. |
 | [Points](/effects/#points) | Effects that make, change and draw [points](/use/nodes/#mattes-and-points). |
 | [Stylise](/effects/#stylise) | Glow, flare, relief and blocks. |
 | [Temporal](/effects/#temporal) | Effects that read frames at other times, or change which frame is drawn. |

@@ -14,7 +14,10 @@ Reverb is an **Audio** effect.
 ## What it does
 
 Adds the reflections of a room to the sound. The room is Freeverb, tuned to the sample rate
-it runs at. The tail rings on past the end of the layer's sound, for up to 30 seconds.
+it runs at, and hears the two channels summed. The tail rings on past the end of the layer's
+sound, for about a second at a **Room size** of 0 and about 21 at 100. How long is worked
+out once, from **Room size** and **Pre-delay** at the start of the sound, and does not
+follow keyframes.
 
 ## Parameters
 

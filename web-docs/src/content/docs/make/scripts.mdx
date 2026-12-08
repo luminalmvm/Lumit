@@ -121,10 +121,10 @@ are exact seconds, on the comp's clock.
 | `comp.open`, `export.cancel` | `{}`. |
 | `comp.active` | `{comp}`, `null` when none is open. |
 | `comp.frame` | `{path, width, height}`. |
-| `comp.write` | `{motion_blur, lighting, graph}` as they now are. |
+| `comp.write` | `{motion_blur, lighting, blending, graph}` as they now are. |
 | `item.list` | `{items}`, a list of items. |
 | `item.set`, `folder.new` | The item. |
-| `layer.add`, `shape.add`, `layer.set`, `layer.composite`, `layer.keys`, `layer.write` | The layer. |
+| `layer.add`, `shape.add`, `layer.set`, `layer.composite`, `layer.keys`, `layer.write` | The layer. `shape.add` adds `origin`, the point in the paths' pixels where the layer's own pixels start, and the `anchor` and `position` it set. |
 | `layer.get` | The layer, with `properties` and `markers`. |
 | `layer.read` | The whole layer as a `.lum` file keeps it. |
 | `layer.delete` | `{deleted}`, the layer's id. |
@@ -135,6 +135,17 @@ are exact seconds, on the comp's clock.
 | `footage.import` | `{items}`, each `{id, name}`. |
 | `export.start` | `{job}`, a number for `export.status` and `export.cancel`. |
 | `export.status` | `{state, done, total, path, message}`. `state` is `running`, `done`, `failed` or `cancelled`, `done` and `total` count frames, and `message` says why it failed. |
+| `export.vector` | `{file, left_out}`: the file written, and a line for each thing that did not come across. |
+| `lottie.import` | `{comp, name, left_out}`: the main comp's id and name, and a line for each thing that did not come across. |
+| `grade.get`, `grade.set` | `{versions, group}`: `versions` as a list of `{id, name, live}`, and the grade group's id, `null` for none. |
+| `grade.groups` | A list of `{id, name, members}`. `members` is a count. |
+| `comp.controls` | `{controls}`, each `{id, label, kind, group, value, options, range}`. `kind` is `number`, `angle`, `point`, `colour`, `checkbox`, `menu`, `text`, `font` or `footage`. |
+| `layer.values` | `{controls, row}`: each control as `{id, label, kind, value, own, fed}`, and the data row the copy follows, `null` for none. `own` is true for a value the copy set, and `fed` for one a data row set. |
+| `data.rows` | `{file, columns, rows, faults}`. `columns` is a list of `{name, feeds, control}`, where `feeds` is `control`, `font`, `size`, `colour`, `length`, `file name` or `null`. `rows` is a count, and `faults` lists a `{row, column}` for each cell that could not be read. `file` is `null` with no data linked. |
+| `data.export` | `{exports}`, each `{job, row, file}`. |
+| `template.list` | `{templates}`, each `{name, group, path, id, version, width, height, seconds, controls, missing_fonts}`. |
+| `template.place` | `{comp}`, and `layer` when it was placed in a comp. |
+| `template.save` | `{file}`, where it was saved. |
 
 Over MCP, `undo` and `redo` answer `{done}`, false when there was nothing to undo or redo.
 
@@ -143,7 +154,7 @@ Over MCP, `undo` and `redo` answer `{done}`, false when there was nothing to und
 | A comp | `id`, `name`, `width`, `height`, `frame_rate` as `{num, den}`, `duration`, `frames`, `background`, `node_graph`, and `layers`, a count. |
 | A layer | `id`, `name`, `kind`, `index`, `parent`, `in`, `out`, `start_offset`, `three_d`, `after_effects_order`, `curved_path`, `two_node` and `switches`. `kind` is `footage`, `solid`, `precomp`, `text`, `camera`, `sequence`, `adjustment`, `null`, `shape`, `light`, `model` or `mesh`. `two_node` is `null` unless the layer is a camera. |
 | An item | `id`, `name`, `kind`, `folder` and `comment`. `kind` is `footage`, `folder`, `comp` or `solid`. Footage adds `sequence`, `frame_rate`, `path` and `media`, and a solid adds `media`: `{width, height, frame_rate, duration}`, or `null` for footage that cannot be read. |
-| An effect | `id`, `index`, `effect`, `name`, `enabled`, `after_effects` and `params`, a list of `{id, label, kind, value}`. `kind` is `float`, `point`, `colour`, `bool`, `choice`, `seed` or `other`. |
+| An effect | `id`, `index`, `effect`, `name`, `enabled`, `after_effects` and `params`, a list of `{id, label, kind, value}`. `kind` is `float`, `point`, `colour`, `bool`, `choice`, `seed`, `shape` or `other`. A `shape` row, an outline, has its list of points as `value`, and an `other` row, such as a layer or a curve, has `null`. |
 | A marker | `id`, `time`, `label`, `colour`, `duration` in frames, `chapter`, and `beat`, a beat marker's confidence and `null` on any other. |
 
 In `layer.get`, `properties` holds `anchor`, `position`, `scale`, `rotation`, `rotation_x`,
@@ -154,9 +165,10 @@ row's `value`, is a number, a list of keys as `{time, value, hold, in, out}`, or
 
 ## What commands refuse
 
-- `comp.frame`: a time past the comp's last frame and, in Lumit and over MCP, a file that
-  is not `.png`. Without `out`, the file is the comp's name and the frame number, beside
-  the project, or in the script's folder when the project has no file.
+- `comp.frame`: a time past the comp's last frame, a file that is already there and, in
+  Lumit and over MCP, a file that is not `.png`. Without `out`, the file is the comp's name
+  and the frame number, beside the project, or in the script's folder when the project has
+  no file.
 - `layer.add`: a colour or a size on anything but a solid, and a comp placed inside itself.
   The layer goes to the top of the stack unless `index` says otherwise.
 - `shape.add`: an item with fewer than two vertices. A path, group or modifier with no `id`
@@ -166,17 +178,30 @@ row's `value`, is a number, a list of keys as `{time, value, hold, in, out}`, or
 - `layer.set`: `jump` without `parent`, `two_node` on anything but a camera, and
   `after_effects_order` while an expression drives a rotation.
 - `layer.keys`: a property the layer does not have, the wrong number of values, and keys out
-  of time order.
+  of time order. A key with no `interp` takes **New keyframes** from
+  [**Settings ▸ Timeline**](/use/settings/) on each side it gives no `in` or `out`:
+  **Hold**, or **Bezier** as an easy ease, and linear otherwise. On the command line, with
+  `run` or `mcp --project`, it is linear. Keys given to `effect.set` do the same.
 - `layer.composite`: a layer as its own matte.
 - `item.set`: `frame_rate` on anything but footage, and `null` for an image sequence. A
   folder cannot go inside itself.
 - `effect.add`: an effect that goes in a node graph and not on a layer.
-- `effect.set`: more than one of `value`, `keys` and `expression`, or one without `param`.
-  File and text rows cannot be set.
+- `effect.set`: more than one of `value`, `keys` and `expression`, or one without `param`,
+  and `keys` or an `expression` on anything but a number, point or colour row. File, text,
+  clip, mask and gradient rows cannot be set. Setting a seed removes its keyframes.
 - `layer.drive`: a `driver` that is not a driver, and a `param` the effect does not have.
 - `footage.import`: a file that is missing or cannot be read. Nothing is imported then.
 - `export.start`: a second export while one runs. Without `out`, the file is an H.264 mp4
   named after the comp, beside the project, numbered when that file is there.
+- `export.vector`: an `out` that does not end in `.json`, `.lottie` or `.svg` when `format`
+  is left out.
+- `layer.values`: a layer or clip that places no graphics template, and a `row` the data does
+  not have. A number outside its control's range is held to the range.
+- `data.rows` and `data.export`: a comp with no controls. `data.export` also refuses a comp
+  with no data linked, and a first row below 1 or past the data's last. Without `out`, the
+  files are named `{comp} {row}`, beside the project.
+- `template.place`: a name that is neither in the library nor a `.lumt` file, and a comp the
+  template already holds.
 - `markers.set` replaces every marker. One given the `id` of a marker already there keeps
   what a script cannot set. One given `beat`, a confidence from 0 to 1, is a
   [beat marker](/use/markers/#beat-markers), which
@@ -191,8 +216,9 @@ wired to the nearest one above it, as in the [node graph](/use/nodes/#mattes-and
 `effect.get` answers one effect with every row it has, including the rows an LFX effect's or
 a Custom shader's `Params` declare. `effect.set` sets a row by its id or its label. A number
 row takes a number, a point two, a colour three or four, a checkbox `true` or `false`, a
-menu or a seed a whole number, a layer row a layer's id or name, or `null` for none, and a
-curve a list of `[x, y]` points from 0 to 1:
+menu or a seed a whole number, a layer row a layer's id or name, or `null` for none, a
+curve a list of `[x, y]` points from 0 to 1, and an outline a list of `[x, y]` points from
+-1 to 1 of its box:
 
 ```js
 const at = { comp: "Stripes", layer: "Stripe 1" };

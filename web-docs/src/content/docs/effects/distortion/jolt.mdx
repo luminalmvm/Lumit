@@ -81,9 +81,9 @@ In the Effect Controls panel:
   each of the layer's markers and the composition's markers that are not beats. Beats fires
   one on each of the composition's beat markers. On Markers and Beats every kind of hit
   fires at once.
-- **Rate** (Random): how many jolts a second.
-- **Separate timing** (Random): each kind of hit keeps its own time instead of landing
-  together.
+- **Rate**: how many jolts a second. Shown only while **Trigger** is Random.
+- **Separate timing**: each kind of hit keeps its own time instead of landing together.
+  Shown only while **Trigger** is Random.
 - **Ease in**: how many frames a jolt takes to reach its peak. At 0 it hits at once.
 - **Ease out**: how many frames a jolt takes to settle.
 - **Seed**: which random jolts occur.
@@ -96,8 +96,8 @@ In the Effect Controls panel:
   brightness; see [Effects](/use/effects/).
 - **Channel**: the channel of the Matte layer that is read.
 
-Each group starts with its own switch. Each hit's strength is random, up to the group's
-**Amount**.
+Each group starts with its own switch. Each hit's strength is random, between half and all
+of the group's **Amount**.
 
 - **Blur**: **Amount** is the radius. **Aspect** at 0 blurs evenly; towards 100 only
   sideways, towards −100 only up and down.
@@ -125,8 +125,12 @@ On the effect's menu, under **Presets**.
 - **Beat pulse** hits scale, blur and light on each beat marker.
 
 :::note[Not built]
-- With Time on, only the first of Jolt and Timewarp in a stack moves the layer in time. The
-  other shows the frame as it is.
+- One effect a stack moves the layer in time: the first of Jolt with Time on,
+  [Timewarp](/effects/temporal/timewarp/), and
+  [Time loop](/effects/temporal/time-loop/) with Source layer empty or set to its own
+  layer. Below either of the others, Jolt's Time hits do nothing. Below Jolt, such a Time
+  loop shows the frame as it is. A Timewarp still shows its other moments, except on an
+  adjustment layer or with an Echo or Motion blur above it.
 :::
 
 ## Related

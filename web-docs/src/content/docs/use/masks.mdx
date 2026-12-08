@@ -43,21 +43,24 @@ layer is selected.
 <Shot file="masks-points.webp" caption="A layer with two masks, a feathered ellipse and a rectangle cut out of it, their points showing." />
 
 - **Click** a point to select it. `Shift`-click adds it to the selection or takes it out.
-- **Drag** from empty picture across points to select them.
+- **Drag** from empty picture across points to select them. `Shift` or `Ctrl` adds them to
+  the selection.
 - **Drag** a selected point to move every selected point. `Shift` keeps the move to one
   axis, and the points [snap](/panels/viewer/#moving-a-layer) as a moved layer does.
 - **Drag** a handle of a selected point to bend the path. A smooth point's other handle
-  turns with it.
+  turns with it, and `Alt` moves the one handle alone.
 - `Ctrl+Alt`-click a point to switch it between corner and smooth, and `Ctrl+Alt`-drag one
   to pull out a pair of handles.
-- `Delete` removes the selected points.
-- `Ctrl+Shift+T` puts a box round the selected points, with eight handles. Drag a corner
+- `Delete` removes the selected points. A mask goes with its last point.
+- `Ctrl+Shift+T` puts a box round two or more selected points, with eight handles. With a
+  **Path** row selected and fewer than two points selected, the box goes round the whole
+  path. Drag a corner
   handle to scale the points both ways from the opposite corner, or an edge handle to scale
   them one way; `Shift` keeps their proportions and `Alt` scales from the middle. Drag past
   the far side to flip them. A drag inside the box moves the points as a drag on one does,
   and a drag outside it turns them about its middle, in steps of 15° with `Shift`. The box
   follows the points, also after an undo. Each drag is one undo step, however many paths it
-  changes. `Enter`, `Esc` or a click takes the box down.
+  changes. `Enter`, `Esc`, a click or `Ctrl+Shift+T` again takes the box down.
 
 <Shot file="masks-transform-box.webp" caption="The box round the selected points of both masks." />
 
@@ -79,7 +82,7 @@ Right-click a point or the path's line in the Viewer:
 
 | Item | Does |
 | --- | --- |
-| **Delete point** | Removes the selected points. |
+| **Delete point** | Removes the selected points. Reads **Delete _n_ points** with more than one selected. |
 | **Corner point**, **Smooth point** | Converts the selected points. The kind in force is ticked. |
 | **Set as first point** | Starts a closed path from this point. Greyed on an open path and on a keyframed one. |
 | **Add point here** | On the line: adds a point there. |
@@ -89,31 +92,38 @@ Right-click a point or the path's line in the Viewer:
 | **Rename…** | Renames the mask. |
 | **Delete mask** | Deletes the mask. |
 
+<Shot file="masks-point-menu.webp" caption="A mask point's right-click menu, with two points selected." />
+
 ## The mask's rows
 
 A masked layer has a **Masks** heading in the Timeline, with a row for each mask and its
 properties under it. With the Timeline active, `M` shows the masks of the selected layers
-alone.
+alone, as does **Layer ▸ Reveal ▸ Masks**.
 
 On the mask's own row, the **Invert** mark inverts the mask and the dropdown sets its mode.
 Double-click the name to rename it. Right-click the row for **Rename**, the
 [Layer ▸ Mask](#the-layer-menu) rows, **Feather per point**, **Cut**, **Copy**, **Paste**,
 **Duplicate** and **Delete mask**. `Delete` removes a mask whose row is selected.
 
+With mask rows selected, `Ctrl+C`, `Ctrl+X` and `Ctrl+D` copy, cut and duplicate those
+masks. `Ctrl+V` then pastes the copied masks onto every selected layer.
+
 <Shot file="masks-rows.webp" caption="Two masks under the Masks heading, each with its Invert mark, its mode and its properties." />
 
 Right-click a **Path** row for **Copy path** and **Paste path**, which carry the shape
-alone from one mask to another.
+alone from one mask to another. **Copy path** takes the shape at the playhead. **Paste
+path** goes onto every selected mask when the row's mask is one of them, and on a keyframed
+path it sets a keyframe at the playhead.
 
 ## Mask properties
 
 | Property | What it does |
 | --- | --- |
 | **Path** | The bezier path. Drag its points in the Viewer, and keyframe it to animate the shape. |
-| **Opacity** | Adjusts similar to a layer's opacity property. |
-| **Feather** | Softens the edge, half the width either side of the path. In layer pixels. |
-| **Point _n_ feather** | That point's own soft-edge width, once the mask has been given a feather per point. |
-| **Expansion** | Grows or shrinks the mask from its path. In layer pixels, negative to shrink. |
+| **Opacity** | Adjusts similar to a layer's opacity property. From 0 to 100 %, and starts at 100. |
+| **Feather** | Softens the edge, half the width either side of the path. In layer pixels, from 0 to 5,000. The field on its row goes up to 1,000. |
+| **Point _n_ feather** | That point's own soft-edge width, once the mask has been given a feather per point. From 0 to 5,000, and up to 1,000 in the field on its row. |
+| **Expansion** | Grows or shrinks the mask from its path. In layer pixels, from −1,000 to 1,000, negative to shrink. |
 | **Mode** | How this mask interacts with the layer and other masks. |
 | **Inverted** | Swaps inside for outside. |
 
@@ -139,20 +149,21 @@ to match the other first, without changing its shape.
 **Layer ▸ Mask and shape path ▸ Add or remove keyframe at playhead** does the same for the
 masks whose rows are selected. **Closed** on the same submenu closes the path, or opens it.
 
-A path's keyframes are diamonds on its lane and have no curve in the
-[graph editor](/panels/graph-editor/).
+A path's keyframes are diamonds on its lane. A path has no value to plot, and the
+[graph editor](/panels/graph-editor/) draws its rate of change.
 
 ## The Layer menu
 
 **Layer ▸ Mask** acts on every mask whose row is selected in the Timeline, as one undo
-step, and is greyed with none selected.
+step, and is greyed with none selected. With a mask's property row selected and no mask
+row, it acts on that mask.
 
 | Row | Does |
 | --- | --- |
 | **Mode ▸** | **None** to **Difference**. The mode in force is ticked. |
-| **Inverted** | `Ctrl+Shift+I`. Inverts the mask. |
-| **Feather…** | `Ctrl+Shift+F`. Asks for the feather as a number, from 0 to 10000. |
-| **Opacity…** | Asks for the opacity as a number. |
+| **Inverted** | `Ctrl+Shift+I`. Inverts the mask. With some of the selected masks inverted, it inverts the rest. |
+| **Feather…** | `Ctrl+Shift+F`. Asks for the feather as a number, from 0 to 5,000. |
+| **Opacity…** | Asks for the opacity as a number, from 0 to 100. |
 
 On a keyframed feather or opacity, the number goes into the keyframe at the playhead.
 
@@ -167,10 +178,10 @@ and goes back to a single width.
 <Shot file="masks-feather-rows.webp" caption="A mask of four points after Feather per point." />
 
 The **Mask feather** tool sets a point's width in the Viewer, and gives the mask a feather
-per point if it had one width.
+per point if it had one width. It takes no point whose feather is keyframed.
 
 :::note[Not built yet]
-Variable feather in an imported After Effects project is not carried across — the mask
+Variable feather in an imported After Effects project is not carried across. The mask
 arrives at one width.
 :::
 

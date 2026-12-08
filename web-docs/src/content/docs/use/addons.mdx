@@ -26,10 +26,13 @@ machine. Lumit works without any of them.
 | **Depth Anything V3 Large** | 1.3 GB | The most accurate of the three. Non-commercial use only. | [Depth](#depth) |
 | **Depth Pro 2 B** | 240 MB | A depth map with sharp edges. Non-commercial research and academic use only. | [Depth](#depth) |
 | **Robust Video Matting** | 14 MB | A matte for a person, carried frame to frame. | [Remove background](#remove-background) |
+| **Robust Video Matting ResNet50** | 103 MB | The same from a larger model, with finer hair and edges. | [Remove background](#remove-background) |
 | **BiRefNet Lite** | 214 MB | A matte for the main subject of a frame. | [Remove background](#remove-background) |
+| **BiRefNet** | 928 MB | The same from a larger model, with a cleaner matte. | [Remove background](#remove-background) |
 | **SAM 2.1 Hiera Tiny** | 111 MB | The outline of the thing you click on. | [Roto brush](#roto-brush) |
-| **Whisper large-v3 turbo** | 1.1 GB | The words said, when, and who says them. | [Captions](#captions-whisper) |
-| **Whisper small** | 280 MB | The same from a smaller model, which can also write it in English. | [Captions](#captions-whisper) |
+| **SAM 2.1 Hiera Large** | 768 MB | The same from a larger model, with a cleaner outline. | [Roto brush](#roto-brush) |
+| **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#captions-whisper) |
+| **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#captions-whisper) |
 | **DeepFilterNet3** | 8 MB | The speech in a recording, apart from everything else. | [Voice isolation](#voice-isolation) |
 
 Every addon is an analysis model. Nothing generative is listed.
@@ -38,10 +41,12 @@ Every addon is an analysis model. Nothing generative is listed.
 
 **1. Open Edit ▸ Settings… ▸ Addons.** Nothing is installed yet.
 
-**2. Press Check for addons.** Lumit fetches the catalogue. This button is the only time it
-looks. Each pack lists its licence and size, and reads **Needs the runtime** until the
-runtime is in. A pack made for a newer Lumit than yours is left out of the list. Update
-Lumit and check again.
+**2. Press Check for addons.** Lumit fetches the catalogue. It looks only on this button,
+and when a transcription [asks for the speech model](#captions-whisper). Each pack lists its
+licence and size, then any terms the catalogue adds, such as a training set's, and reads
+**Needs the runtime** until the runtime is in. A pack made for a newer Lumit than yours is
+left out of the list. Update Lumit and check again. On an Intel Mac the catalogue has no
+runtime, and no pack is listed.
 
 <Shot file="models-catalogue.png" caption="The catalogue, before the runtime is installed."/>
 
@@ -143,22 +148,31 @@ offered V2 instead.
 **View** shows the cut-out or the matte. Another layer reads the matte through its Matte
 row, a **Set matte** or a track matte.
 
+With both Robust Video Matting packs installed, or both BiRefNet packs, the larger runs.
+
 ### Roto brush
 
 Set **Seed from** on the [Roto brush](/effects/utility/roto-brush/) to **Segment**. Pick the
 **Roto brush** tool (`Alt+W`) and click the subject on the base frame. Each click refines
 the outline, and `Alt`-click marks what is not the subject. Then press **Propagate**.
 
-<Shot file="models-roto.jpg" caption="Three clicks on the runner, propagated through the shot. View is Boundary."/>
+<Shot file="models-roto.jpg" caption="Three clicks on the runner, propagated over frames 11 to 45, with View on Boundary."/>
 
-Without SAM 2.1, a propagation seeded by **Segment** is **refused**.
+With both SAM 2.1 packs installed, SAM 2.1 Hiera Large runs. Without SAM 2.1, a propagation
+seeded by **Segment** is **refused**.
 
 ### Captions: Whisper
 
 [Create captions](/use/captions/#make-captions) hears speech with a Whisper pack. Both packs
 hear about a hundred languages, tell voices apart and find where speech starts and stops.
-With both installed, **Whisper large-v3 turbo** is used, and **Whisper small** for **Into
+With both installed, **Whisper Large v3 Turbo** is used, and **Whisper Small** for **Into
 English**.
+
+With the runtime or a Whisper pack missing, starting a transcription opens **Speech model**.
+It fetches the catalogue and lists what is missing with its size, the larger Whisper pack
+picked. **Install** installs it.
+
+<Shot file="addons-speech-model.webp" caption="Speech model, with the runtime missing and Whisper Large v3 Turbo picked."/>
 
 ### Voice isolation
 

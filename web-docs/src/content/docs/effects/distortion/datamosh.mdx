@@ -17,8 +17,11 @@ Datamosh is a [Distortion](/effects/#distortion) effect.
 
 Imitates what a compressed video does when reference frames go missing.
 
-The blurring/melting follows motion in the footage. Moving objects will smear and
-static objects don't change at all.
+The previous frame is dragged along the motion measured between it and this one. Moving
+objects smear and still ones don't change.
+
+It works on a Footage, Sequence or Precomp layer, and on an adjustment layer, where the
+previous frame is of everything below it. On any other layer it changes nothing.
 
 ## Parameters
 
@@ -45,9 +48,11 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Intensity** is how much of the prediction is laid over the current frame.
-- **Displacement** is the number of frames used to warp across.
-- **Bloom** affects the falloff of older frames being used in the datamosh.
-- **Reset interval** is how often the melt restarts clean, imitating reference frames.
+- **Displacement** is how many frames of motion the previous frame is dragged along.
+- **Bloom** is how much of that drag is averaged into the smear: at 0 only the nearest step,
+  at 1 the whole length evenly.
+- **Reset interval** is how often the melt restarts clean, imitating reference frames. At 0
+  it never restarts.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

@@ -41,6 +41,10 @@ In the order they draw, back to front:
 The order cannot be changed. The Drop shadow and the Outer glow are both drawn from the
 layer's shape, and neither from the other.
 
+The Drop shadow, the Outer glow and a Stroke set **Outside** or **Centre** reach past the
+layer's edges, and the layer grows to hold them. See
+[Past the layer's edges](/use/effects/#past-the-layers-edges).
+
 ## Edit a style
 
 A layer's styles sit under a **Styles** heading, below its effects, in Effect controls and
@@ -49,11 +53,14 @@ in the layer's rows in the Timeline. Every row keyframes as an effect's does.
 <Shot file="layer-styles-controls.webp" caption="The Styles heading in Effect controls, with a Drop shadow open." />
 
 A style's heading in Effect controls has the tick, **Reset** and the **×** of an effect.
-Right-click it for **Bypass**, **Rename**, **Reset** and **Delete**. A style is not
-dragged, copied, duplicated or saved as a preset.
+Right-click it for **Bypass**, **Rename**, **Reset**, **Add on and off to controls**,
+**Compositing**, **Expand all**, **Collapse all** and **Delete**, as on an
+[effect's heading](/panels/effect-controls/#an-effects-heading). A style is not dragged,
+copied, duplicated or saved as a preset.
 
-Each style ends with **Blend** and **Mix**, as an effect does. On the two overlays the Mix
-row is named **Opacity**. A style has no Matte row.
+Each style ends with **Blend** and **Mix**, as an effect does. In Effect controls the two
+are in its **Compositing** fold. On the two overlays the Mix row is named **Opacity**. A
+style has no Matte row.
 
 Angles are measured clockwise from straight up. Distances and sizes are in composition
 pixels.

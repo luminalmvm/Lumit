@@ -3,11 +3,13 @@ title: Correction
 description: "A whole grade node: wheels, adjustments, curves, a qualifier and windows."
 ---
 
+import Compare from "../../../../components/Compare.astro";
+
 Correction is a [Colour](/effects/#colour) effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
-
+<Compare label="Correction" category="colour" slug="correction" />
 
 {/* END GENERATED */}
 
@@ -235,7 +237,7 @@ In the Effect Controls panel:
 - **Combine**: how the node meets the one above it. **Serial** grades what the node above
   made. **Parallel** grades the same picture as the node above and adds its change to theirs.
   **Layer** grades the same picture and lays its result over theirs through its **Blend**, by
-  its key and Mix. A Correction with nothing above it, or under another effect, is Serial.
+  its key and Mix. A Correction with nothing above it is Serial.
 - **Lift** raises or lowers the blacks and leaves white where it is.
 - **Gamma** bends the mid-tones.
 - **Gain** multiplies every level.
@@ -315,9 +317,11 @@ In the Effect Controls panel:
   than three points is off.
 - **Smooth** draws a polygon as a curve through its points.
 - **Mix**: how much of the grade replaces the picture.
+- **Blend**: the blend mode the grade is laid over the picture with.
 - **Matte** and **Invert** join another layer's brightness to the node's key; see
   [Effects](/use/effects/). A key wire from a Correction above can feed it instead; see
   [The node graph](/use/nodes/#key-wires).
+- **Channel**: the channel of the Matte layer that is read.
 
 ## Related
 

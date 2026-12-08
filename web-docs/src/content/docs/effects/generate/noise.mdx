@@ -15,7 +15,7 @@ Noise is a **Generate** effect.
 
 ## What it does
 
-Randomly adjusts each pixel's brightness.
+Randomly adjusts each pixel's brightness. The layer's alpha is left as it is.
 
 ## Parameters
 
@@ -43,8 +43,8 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Amount**: how far a pixel can be pushed.
-- **Distribution**: **Uniform** picks any value in the range with equal odds. 
-  **Gaussian** clusters push values near zero, so most pixels move a little and few move a lot.
+- **Distribution**: **Uniform** picks any value in the range with equal odds.
+  **Gaussian** moves most pixels a little and a few up to twice as far as Amount.
 - **Colour noise**: off, grain is monochrome. On, each channel is randomised separately.
 - **Animate**: on, a unique pattern each frame. Off, the pattern is frozen.
 - **Seed**: randomises the grain pattern.

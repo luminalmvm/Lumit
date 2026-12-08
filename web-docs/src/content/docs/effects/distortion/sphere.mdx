@@ -20,7 +20,7 @@ Outside the ball the result is clear.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Reflection map** | Layer | Any layer in the composition | None | - |
-| **Rotation X**, **Rotation Y**, **Rotation Z** | Dial | Any angle | 0° | Degrees |
+| **Rotation X**, **Rotation Y**, **Rotation Z** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Rotation order** | Dropdown | XYZ · XZY · YXZ · YZX · ZXY · ZYX | XYZ | - |
 | **Radius** | Slider | 0 to 4000; any value by typing | 200 | Pixels at composition size |
 | **Offset X (%)**, **Offset Y (%)** | Slider | -50 to 150 | 50 | - |
@@ -28,7 +28,7 @@ Outside the ball the result is clear.
 | **Light intensity** | Slider | 0 to 400; any value by typing | 100 | - |
 | **Light colour** | Colour | Each channel 0 to 1 | White | - |
 | **Light height** | Slider | -100 to 100; any value by typing | 35 | - |
-| **Light direction** | Dial | Any angle | -60° | Degrees |
+| **Light direction** | Dial | Any angle; snaps every 15° while a modifier is held | -60° | Degrees |
 | **Ambient** | Slider | 0 to 100 | 25 | - |
 | **Diffuse** | Slider | 0 to 100 | 75 | - |
 | **Specular** | Slider | 0 to 100 | 30 | - |
@@ -41,7 +41,7 @@ Outside the ball the result is clear.
 ## What each control does
 
 - **Reflection map**: the layer mirrored in the ball's surface while **Reflective** is
-  above 0. With none picked, the layer itself is mirrored.
+  above 0, stretched over this layer. With none picked, the layer itself is mirrored.
 - **Rotation X**, **Rotation Y** and **Rotation Z**: turn the ball about each axis.
 - **Rotation order**: the order the three turns are made in.
 - **Radius**: the ball's size.

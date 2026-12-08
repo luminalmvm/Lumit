@@ -15,7 +15,8 @@ Add grain is a **Generate** effect.
 
 ## What it does
 
-Add film grain onto a layer.
+Adds film grain to the layer's colour. The grain is the same strength at every brightness
+until **Shadows**, **Midtones** or **Highlights** change it. Transparency is left alone.
 
 ## Parameters
 
@@ -51,12 +52,12 @@ In the Effect Controls panel:
 
 - **Intensity**: how strong the grain is.
 - **Size**: how big a grain is.
-- **Softness**: 0 gives hard-edged square cells.
+- **Softness**: how soft each grain is. 0 gives hard-edged square cells, 100 a soft mottle.
 - **Red**, **Green** and **Blue**: how much grain each channel gets, as a percentage of
   Intensity.
-- **Monochrome**: if enabled the grain is monochrome.
+- **Monochrome**: on, the three channels share one grain pattern. Off, each has its own.
 - **Shadows**, **Midtones** and **Highlights**: how much grain each part of the tone range
-  gets. 
+  gets. Each colour channel is read by its own brightness.
 - **Animate**: changes the grain pattern each frame automatically if enabled.
 - **Seed**: which random grain pattern to use.
 - **Mix**: how much of the result replaces the original.
