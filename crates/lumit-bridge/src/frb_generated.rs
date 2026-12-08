@@ -38916,7 +38916,8 @@ impl SseDecode for crate::api::project::BridgeAiImport {
         return match inner {
             0 => crate::api::project::BridgeAiImport::Layers,
             1 => crate::api::project::BridgeAiImport::LayersAndSublayers,
-            2 => crate::api::project::BridgeAiImport::Shapes,
+            2 => crate::api::project::BridgeAiImport::LayersSublayersAndGroups,
+            3 => crate::api::project::BridgeAiImport::Shapes,
             _ => unreachable!("Invalid variant for BridgeAiImport: {}", inner),
         };
     }
@@ -54987,7 +54988,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::project::BridgeAiImport {
         match self {
             Self::Layers => 0.into_dart(),
             Self::LayersAndSublayers => 1.into_dart(),
-            Self::Shapes => 2.into_dart(),
+            Self::LayersSublayersAndGroups => 2.into_dart(),
+            Self::Shapes => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -68224,7 +68226,8 @@ impl SseEncode for crate::api::project::BridgeAiImport {
             match self {
                 crate::api::project::BridgeAiImport::Layers => 0,
                 crate::api::project::BridgeAiImport::LayersAndSublayers => 1,
-                crate::api::project::BridgeAiImport::Shapes => 2,
+                crate::api::project::BridgeAiImport::LayersSublayersAndGroups => 2,
+                crate::api::project::BridgeAiImport::Shapes => 3,
                 _ => {
                     unimplemented!("");
                 }

@@ -137,11 +137,33 @@ pub struct AiPiece {
 /// Marks a run number as a piece of a layer cut along its sublayers.
 const PIECE: u32 = 1 << 31;
 
+/// Marks a piece as one of a layer cut along its sublayers only, its groups
+/// left whole: see [`open_sublayers`].
+const SHALLOW: u32 = 1 << 29;
+
 /// The run number [`read_layer`] and [`read_paths`] take for a layer's piece
-/// `index`, counted through [`AiLayer::pieces`].
+/// `index`, counted through [`AiLayer::pieces`] of a document opened with
+/// [`open_sublayers`] and `groups` set.
 #[must_use]
 pub fn piece(index: u32) -> u32 {
-    PIECE | (index & !PIECE)
+    PIECE | (index & !(PIECE | SHALLOW))
+}
+
+/// [`piece`], of a document opened with [`open_sublayers`] and `groups` not
+/// set.
+#[must_use]
+pub fn sublayer_piece(index: u32) -> u32 {
+    piece(index) | SHALLOW
+}
+
+/// Which piece run number `run` names, counted through [`AiLayer::pieces`].
+fn piece_index(run: u32) -> u32 {
+    run & !(PIECE | SHALLOW)
+}
+
+/// Whether the piece `run` names is one of a layer cut down to its groups.
+fn opens_groups(run: u32) -> bool {
+    run & SHALLOW == 0
 }
 
 /// Whether run number `run` names a piece of a layer, as [`piece`] makes it.
@@ -199,9 +221,9 @@ fn open_here(path: &Path) -> Result<AiDocument, MediaError> {
 /// [`open`], with each layer cut along its sublayers where that can be done
 /// with certainty: see [`AiLayer::pieces`]. Slower, as Illustrator's own copy
 /// of the document is read as well.
-pub fn open_sublayers(path: &Path) -> Result<AiDocument, MediaError> {
-    let doc = helper::open_sublayers(path)?;
-    boxes::remember(path, &doc);
+pub fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
+    let doc = helper::open_sublayers(path, groups)?;
+    boxes::remember(path, groups, &doc);
     Ok(doc)
 }
 
@@ -220,9 +242,11 @@ mod boxes {
 
     type Stamp = (PathBuf, u64, Option<SystemTime>);
     type Boxes = Vec<Vec<Option<[u32; 4]>>>;
+    /// A document as it was read, and whether it was cut down to its groups.
+    type Key = (Stamp, bool);
 
-    fn held() -> &'static Mutex<Vec<(Stamp, Boxes)>> {
-        static HELD: OnceLock<Mutex<Vec<(Stamp, Boxes)>>> = OnceLock::new();
+    fn held() -> &'static Mutex<Vec<(Key, Boxes)>> {
+        static HELD: OnceLock<Mutex<Vec<(Key, Boxes)>>> = OnceLock::new();
         HELD.get_or_init(|| Mutex::new(Vec::new()))
     }
 
@@ -232,8 +256,9 @@ mod boxes {
         Some((path.to_path_buf(), len, at))
     }
 
-    /// Keep the boxes `doc`, read from `path`, gives its pieces.
-    pub(super) fn remember(path: &Path, doc: &AiDocument) {
+    /// Keep the boxes `doc`, read from `path` and cut down to its groups when
+    /// `groups` is set, gives its pieces.
+    pub(super) fn remember(path: &Path, groups: bool, doc: &AiDocument) {
         let (Some(stamp), Ok(mut held)) = (stamp(path), held().lock()) else {
             return;
         };
@@ -242,20 +267,22 @@ mod boxes {
             .iter()
             .map(|layer| layer.pieces.iter().map(|p| p.bounds).collect())
             .collect();
-        held.retain(|(s, _)| s.0 != stamp.0);
-        held.push((stamp, boxes));
+        held.retain(|((s, cut), _)| s.0 != stamp.0 || *cut != groups);
+        held.push(((stamp, groups), boxes));
         if held.len() > DOCUMENTS {
             held.remove(0);
         }
     }
 
-    /// The box of piece `piece` of layer `index` of `path`, reading the whole
-    /// document once when it isn't remembered. One reading at a time, so the
-    /// footage items of one document waiting on it don't each read it.
-    pub(super) fn of(path: &Path, index: u32, piece: u32) -> Option<[u32; 4]> {
-        let stamp = stamp(path)?;
-        let look = |held: &[(Stamp, Boxes)]| {
-            let (_, boxes) = held.iter().find(|(s, _)| *s == stamp)?;
+    /// The box of the piece run number `run` names, of layer `index` of
+    /// `path`, reading the whole document once when it isn't remembered. One
+    /// reading at a time, so the footage items of one document waiting on it
+    /// don't each read it.
+    pub(super) fn of(path: &Path, index: u32, run: u32) -> Option<[u32; 4]> {
+        let key = (stamp(path)?, super::opens_groups(run));
+        let piece = super::piece_index(run);
+        let look = |held: &[(Key, Boxes)]| {
+            let (_, boxes) = held.iter().find(|(k, _)| *k == key)?;
             *boxes
                 .get(usize::try_from(index).ok()?)?
                 .get(usize::try_from(piece).ok()?)?
@@ -268,18 +295,18 @@ mod boxes {
         if let Some(found) = look(&held().lock().ok()?) {
             return Some(found);
         }
-        super::open_sublayers(path).ok()?;
+        super::open_sublayers(path, key.1).ok()?;
         look(&held().lock().ok()?)
     }
 }
 
 /// [`open_sublayers`], in this process. Only the helper does this to a file it
 /// is given.
-fn open_sublayers_here(path: &Path) -> Result<AiDocument, MediaError> {
+fn open_sublayers_here(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
     guarded(move || {
         let (pdf, mut doc) = parse(bytes)?;
-        describe_sublayers(&pdf, &mut doc);
+        describe_sublayers(&pdf, &mut doc, groups);
         Ok(doc)
     })
 }
@@ -317,7 +344,7 @@ pub fn probe(path: &Path, layer: Option<(u32, Option<u32>)>) -> Result<MediaProb
 /// Where piece `run` of layer `index` paints, as [`AiPiece::bounds`] gives
 /// it: the frame [`read_layer`] draws it on.
 pub fn piece_box(path: &Path, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
-    match boxes::of(path, index, run & !PIECE) {
+    match boxes::of(path, index, run) {
         Some(found) => Ok(found),
         None => helper::piece_box(path, index, run),
     }
@@ -369,7 +396,7 @@ pub fn read_layer_within(
 /// piece there and need not find it again.
 fn known_box(path: &Path, index: Option<u32>, run: Option<u32>) -> Option<[u32; 4]> {
     let (index, run) = (index?, run.filter(|run| is_piece(*run))?);
-    boxes::of(path, index, run & !PIECE)
+    boxes::of(path, index, run)
 }
 
 /// [`read_layer`], in this process. Only the helper does this to a file it is
@@ -394,7 +421,8 @@ pub(super) struct Held {
     file: (std::path::PathBuf, u64, Option<std::time::SystemTime>),
     pdf: Pdf,
     doc: AiDocument,
-    cuts: Option<Option<Cuts>>,
+    /// Cut down to its groups, and along its sublayers only.
+    cuts: [Option<Option<Cuts>>; 2],
 }
 
 /// The document at `path`: the one in `held` when that is it and the file is
@@ -413,7 +441,7 @@ fn hold<'a>(held: &'a mut Option<Held>, path: &Path) -> Result<&'a mut Held, Med
         file,
         pdf,
         doc,
-        cuts: None,
+        cuts: [None, None],
     }))
 }
 
@@ -850,6 +878,7 @@ fn agreed(pdf: &Pdf, doc: &AiDocument) -> Option<Agreed> {
 fn cut(
     pdf: &Pdf,
     doc: &AiDocument,
+    groups: bool,
 ) -> Option<(
     private::Tree,
     Vec<usize>,
@@ -866,11 +895,15 @@ fn cut(
         .iter()
         .zip(paints)
         .map(|(top, list)| {
-            let inside = tree.nodes.iter().any(|n| n.parent == Some(*top));
+            // Only a group inside is no sublayer to cut along.
+            let inside = tree
+                .nodes
+                .iter()
+                .any(|n| n.parent == Some(*top) && (groups || n.kind == private::Kind::Layer));
             if !inside {
                 return None;
             }
-            let cut = sublayers::pieces(&tree, *top, &list, &points, shift)?;
+            let cut = sublayers::pieces(&tree, *top, &list, &points, shift, groups)?;
             Some((cut, list))
         })
         .collect();
@@ -951,8 +984,8 @@ fn objects(
 }
 
 /// Fill in each layer's sublayers and pieces, where it can be cut.
-fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument) {
-    let Some((tree, tops, cuts)) = cut(pdf, doc) else {
+fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument, groups: bool) {
+    let Some((tree, tops, cuts)) = cut(pdf, doc, groups) else {
         return;
     };
     let whole = doc.clone();
@@ -1211,7 +1244,7 @@ type Cuts = Vec<Option<(sublayers::Cut, Vec<runs::Paint>)>>;
 fn pick(
     pdf: &Pdf,
     doc: &AiDocument,
-    cuts: &mut Option<Option<Cuts>>,
+    cuts: &mut [Option<Option<Cuts>>; 2],
     index: Option<u32>,
     run: Option<u32>,
 ) -> Result<Option<Pdf>, MediaError> {
@@ -1224,12 +1257,14 @@ fn pick(
         .ok_or_else(|| bad("no such layer"))?;
     let (content, forms) = match run {
         Some(run) if run & PIECE != 0 => {
-            let cuts = cuts.get_or_insert_with(|| cut(pdf, doc).map(|(_, _, cuts)| cuts));
+            let groups = opens_groups(run);
+            let cuts = cuts[usize::from(!groups)]
+                .get_or_insert_with(|| cut(pdf, doc, groups).map(|(_, _, cuts)| cuts));
             let (content, forms) = cuts
                 .as_ref()
                 .and_then(|cuts| cuts.get(keep))
                 .and_then(Option::as_ref)
-                .and_then(|(cut, paints)| piece_of(pdf, cut, paints, run & !PIECE))
+                .and_then(|(cut, paints)| piece_of(pdf, cut, paints, piece_index(run)))
                 .ok_or_else(|| bad("the layers can't be told apart"))?;
             (Some(content), forms)
         }
@@ -1249,7 +1284,7 @@ fn picked(
     run: Option<u32>,
 ) -> Result<(Pdf, AiDocument), MediaError> {
     let (pdf, doc) = parse(bytes)?;
-    let picked = pick(&pdf, &doc, &mut None, index, run)?;
+    let picked = pick(&pdf, &doc, &mut [None, None], index, run)?;
     Ok((picked.unwrap_or(pdf), doc))
 }
 
@@ -1697,7 +1732,7 @@ mod tests {
             doc.layers.iter().all(|l| l.pieces.is_empty()),
             "only when asked"
         );
-        describe_sublayers(&pdf, &mut doc);
+        describe_sublayers(&pdf, &mut doc, true);
         let figure = &doc.layers[1];
         let names: Vec<(&str, bool, Option<u32>)> = figure
             .sublayers
@@ -1730,9 +1765,27 @@ mod tests {
     }
 
     #[test]
+    fn a_layer_of_sublayers_alone_cuts_the_same_either_way() {
+        let bytes = with_sublayers();
+        let (pdf, doc) = parse(bytes.clone()).unwrap();
+        let (mut deep, mut shallow) = (doc.clone(), doc);
+        describe_sublayers(&pdf, &mut deep, true);
+        describe_sublayers(&pdf, &mut shallow, false);
+        assert_eq!(deep, shallow);
+        for p in 0..3 {
+            let a = draw(bytes.clone(), Some(1), Some(piece(p)), None).unwrap();
+            let b = draw(bytes.clone(), Some(1), Some(sublayer_piece(p)), None).unwrap();
+            assert_eq!(a.rgba, b.rgba, "piece {p}");
+        }
+        assert_eq!(piece_index(sublayer_piece(2)), 2);
+        assert!(!opens_groups(sublayer_piece(2)) && opens_groups(piece(2)));
+        assert!(is_piece(sublayer_piece(0)));
+    }
+
+    #[test]
     fn without_a_private_copy_nothing_is_cut() {
         let (pdf, mut doc) = parse(sample()).unwrap();
-        describe_sublayers(&pdf, &mut doc);
+        describe_sublayers(&pdf, &mut doc, true);
         assert!(doc.layers.iter().all(|l| l.pieces.is_empty()));
     }
 
@@ -1905,7 +1958,7 @@ mod tests {
 #[allow(clippy::unwrap_used, clippy::print_stdout)]
 fn a_sample_document_is_cut_along_its_sublayers() {
     let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
-    let doc = open_sublayers_here(Path::new(&path)).unwrap();
+    let doc = open_sublayers_here(Path::new(&path), true).unwrap();
     for layer in &doc.layers {
         println!("{} runs {:?}", layer.name, layer.blends);
         for s in &layer.sublayers {
@@ -1926,7 +1979,10 @@ fn a_sample_document_is_cut_along_its_sublayers() {
 fn a_sample_document_s_pieces_make_up_its_layers() {
     let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
     let out = std::env::var("LUMIT_AI_OUT").unwrap();
-    let doc = open_sublayers_here(Path::new(&path)).unwrap();
+    // `LUMIT_AI_SHALLOW` cuts along the sublayers only.
+    let groups = std::env::var_os("LUMIT_AI_SHALLOW").is_none();
+    let run_of = if groups { piece } else { sublayer_piece };
+    let doc = open_sublayers_here(Path::new(&path), groups).unwrap();
     let save = |name: &str, frame: &DecodedFrame| {
         let mut pam = format!(
             "P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
@@ -1942,7 +1998,7 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
         save(&format!("layer-{index}"), &whole);
         let mut sum = vec![0f32; whole.rgba.len()];
         for (p, record) in layer.pieces.iter().enumerate() {
-            let run = piece(u32::try_from(p).unwrap());
+            let run = run_of(u32::try_from(p).unwrap());
             let frame = read_layer_here(Path::new(&path), Some(i), Some(run), Some(960)).unwrap();
             save(&format!("piece-{index}-{p}"), &frame);
             // The frame is the piece's box, where the import said it is.
@@ -2007,7 +2063,7 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
 #[allow(clippy::unwrap_used, clippy::print_stdout)]
 fn a_sample_document_s_paths_are_told_what_holds_them() {
     let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
-    let doc = open_sublayers_here(Path::new(&path)).unwrap();
+    let doc = open_sublayers_here(Path::new(&path), true).unwrap();
     for (index, layer) in doc.layers.iter().enumerate() {
         let i = u32::try_from(index).unwrap();
         let paths = read_paths_here(Path::new(&path), Some(i), Some(OBJECTS)).unwrap();

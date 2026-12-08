@@ -105,11 +105,12 @@ pub(super) fn open(path: &Path) -> Result<AiDocument, MediaError> {
     ask(&exe, &args, DEADLINE, read_document)
 }
 
-pub(super) fn open_sublayers(path: &Path) -> Result<AiDocument, MediaError> {
+pub(super) fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| open_sublayers_here(path));
+        return without_helper(|| open_sublayers_here(path, groups));
     };
-    let args = [OsStr::new("ai-tree"), path.as_os_str()];
+    let cut = OsStr::new(if groups { "groups" } else { "sublayers" });
+    let args = [OsStr::new("ai-tree"), path.as_os_str(), cut];
     ask(&exe, &args, DEADLINE, read_document)
 }
 
@@ -172,7 +173,7 @@ pub(super) fn read_paths(
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
-/// `out`. The arguments are `ai-open <path>`, `ai-tree <path>`, `ai-box <path>` with a
+/// `out`. The arguments are `ai-open <path>`, `ai-tree <path>` with `groups` or `sublayers` after it, `ai-box <path>` with a
 /// layer index and a piece's run after it, `ai-paths <path>` with a
 /// layer index and a run after it, or `ai-read <path>` with a layer index, a target width and a run
 /// after it, each a number or `-` for none. `ai-serve` answers `ai-read` and
@@ -185,7 +186,10 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
         (Some("ai-serve"), _) => serve_kept(&mut std::io::stdin().lock(), out)?,
-        (Some("ai-tree"), Some(path)) => list(out, &open_sublayers_here(Path::new(path))?)?,
+        (Some("ai-tree"), Some(path)) => list(
+            out,
+            &open_sublayers_here(Path::new(path), text(2) != Some("sublayers"))?,
+        )?,
         (Some("ai-paths"), Some(path)) => list(
             out,
             &read_paths_here(Path::new(path), number(2), number(3))?,

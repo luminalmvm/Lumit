@@ -589,14 +589,38 @@ fn comp_named<'a>(
         .expect("the comp")
 }
 
-// Layers and sublayers: a top-level layer with sublayers becomes a comp of
-// them, a Precomp layer that lets its layers blend with what is under it.
+// Layers and sublayers, and Layers, sublayers and groups: a top-level layer
+// with sublayers becomes a comp of them, a Precomp layer that lets its layers
+// blend with what is under it. With no groups in it, both cut it the same, and
+// each names its pieces its own way.
 #[cfg(feature = "media")]
 #[test]
 fn an_illustrator_layer_comes_in_as_a_comp_of_its_sublayers() {
     use crate::api::project::BridgeAiImport;
+    // Each way, and the run number it gives a piece.
+    type Way = (BridgeAiImport, fn(u32) -> u32);
+    let ways: [Way; 2] = [
+        (
+            BridgeAiImport::LayersAndSublayers,
+            lumit_media::ai::sublayer_piece,
+        ),
+        (
+            BridgeAiImport::LayersSublayersAndGroups,
+            lumit_media::ai::piece,
+        ),
+    ];
+    for (how, run_of) in ways {
+        comes_in_as_a_comp_of_its_sublayers(how, run_of);
+    }
+}
+
+#[cfg(feature = "media")]
+fn comes_in_as_a_comp_of_its_sublayers(
+    how: crate::api::project::BridgeAiImport,
+    run_of: fn(u32) -> u32,
+) {
     use lumit_core::model::LayerKind;
-    let (doc, _dir) = imported_as(BridgeAiImport::LayersAndSublayers);
+    let (doc, _dir) = imported_as(how);
     let main = comp_named(&doc, "figure");
     let top: Vec<(&str, bool)> = main
         .layers
@@ -623,7 +647,7 @@ fn an_illustrator_layer_comes_in_as_a_comp_of_its_sublayers() {
             (l.name.as_str(), l.switches.visible, pick)
         })
         .collect();
-    let piece = |n| Some((1, Some(lumit_media::ai::piece(n))));
+    let piece = |n| Some((1, Some(run_of(n))));
     assert_eq!(
         layers,
         [

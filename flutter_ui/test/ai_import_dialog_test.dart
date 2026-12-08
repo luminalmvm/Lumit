@@ -21,22 +21,27 @@ void main() {
         ),
       );
 
-  testWidgets('Import as starts on Layers and says what each way does',
+  testWidgets('Import as starts on Layers and sublayers and says what it does',
       (tester) async {
     final answers = <BridgeAiImport?>[];
     await tester.pumpWidget(host(AiImportDialog(onChoose: answers.add)));
     expect(find.text(l10n.aiImportAs), findsOneWidget);
-    expect(find.text(l10n.aiImportLayersHint), findsOneWidget);
+    expect(find.text(l10n.aiImportSublayersHint), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey<String>('ai-import-go')));
     await tester.tap(find.byKey(const ValueKey<String>('ai-import-cancel')));
-    expect(answers, [BridgeAiImport.layers, null]);
+    expect(answers, [BridgeAiImport.layersAndSublayers, null]);
   });
 
   test('every way has its own name and line', () {
     final names = BridgeAiImport.values.map(aiImportLabel).toSet();
     final hints = BridgeAiImport.values.map(aiImportHint).toSet();
-    expect(names, {'Layers', 'Layers and sublayers', 'Shapes'});
-    expect(hints.length, 3);
+    expect(names, {
+      'Layers',
+      'Layers and sublayers',
+      'Layers, sublayers and groups',
+      'Shapes',
+    });
+    expect(hints.length, 4);
   });
 }

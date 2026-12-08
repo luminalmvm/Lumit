@@ -424,12 +424,13 @@ impl Layered {
         if lumit_media::ai::is_ai(path) {
             let ai = match how {
                 BridgeAiImport::Layers => lumit_media::ai::open(path),
-                _ => lumit_media::ai::open_sublayers(path),
+                BridgeAiImport::LayersAndSublayers => lumit_media::ai::open_sublayers(path, false),
+                _ => lumit_media::ai::open_sublayers(path, true),
             }
             .ok()?;
             let enough = match how {
                 BridgeAiImport::Layers => ai.layers.len() >= 2,
-                BridgeAiImport::LayersAndSublayers => {
+                BridgeAiImport::LayersAndSublayers | BridgeAiImport::LayersSublayersAndGroups => {
                     ai.layers.len() >= 2 || ai.layers.iter().any(|l| !l.pieces.is_empty())
                 }
                 BridgeAiImport::Shapes => !ai.layers.is_empty(),
@@ -636,6 +637,9 @@ struct AiBuild<'a> {
     rate: FrameRate,
     out: Rational,
     items: Vec<ProjectItem>,
+    /// The run number of a piece, as the document was cut: down to its
+    /// groups, or along its sublayers only.
+    piece: fn(u32) -> u32,
 }
 
 impl AiBuild<'_> {
@@ -932,7 +936,7 @@ impl AiBuild<'_> {
             } else {
                 name.to_owned()
             };
-            let run = u32::try_from(piece).ok().map(lumit_media::ai::piece);
+            let run = u32::try_from(piece).ok().map(self.piece);
             if let Some(mut layer) = self.unit(index, run, name, blend, within, bounds) {
                 layer.switches.visible = visible;
                 out.push(layer);
@@ -961,6 +965,11 @@ fn ai_ops(
         rate,
         out,
         items: Vec::new(),
+        piece: if how == crate::api::project::BridgeAiImport::LayersAndSublayers {
+            lumit_media::ai::sublayer_piece
+        } else {
+            lumit_media::ai::piece
+        },
     };
     let mut layers = Vec::new();
     for (index, record) in ai.layers.iter().enumerate() {

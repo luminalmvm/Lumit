@@ -410,9 +410,9 @@ fn unit(tree: &Tree, leaf: &Leaf) -> usize {
     unit
 }
 
-/// Top-level layer `top` cut along its sublayers, and inside them along the
-/// groups in each, down to the innermost. `None` when the layer can't be cut with
-/// certainty.
+/// Top-level layer `top` cut along its sublayers, and when `groups` is set
+/// inside them along the groups in each, down to the innermost. `None` when the
+/// layer can't be cut with certainty.
 ///
 /// `points` is what each painting instruction paints, from
 /// [`painted_points`], and `shift` takes the private copy's points to the
@@ -423,12 +423,17 @@ pub(super) fn pieces(
     paints: &[Paint],
     points: &Painted,
     shift: (f64, f64),
+    groups: bool,
 ) -> Option<Cut> {
     let (b, of, spots) = flattened(paints, points);
     // The layers are told apart only where that is certain; the groups in
     // them as near as the objects pair up.
     let layers = owners(tree, top, &b, shift, |leaf| leaf.node, true)?;
-    let units = owners(tree, top, &b, shift, |leaf| unit(tree, leaf), false)?;
+    let units = if groups {
+        owners(tree, top, &b, shift, |leaf| unit(tree, leaf), false)?
+    } else {
+        Vec::new()
+    };
     let layer_of = |node: usize| {
         let mut node = node;
         while let Some(n) = tree.nodes.get(node).filter(|n| n.kind != Kind::Layer) {
@@ -582,7 +587,7 @@ mod tests {
             (4, vec![p(4.0, 0.0)]),
             (5, vec![None]),
         ];
-        let cut = pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0)).unwrap();
+        let cut = pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0), true).unwrap();
         assert_eq!(
             cut.pieces,
             [
@@ -602,13 +607,49 @@ mod tests {
     }
 
     #[test]
+    fn a_group_is_a_piece_of_its_own_only_when_groups_are_cut_along() {
+        let mut tree = tree();
+        tree.nodes.push(Node {
+            name: "<Group>".to_owned(),
+            visible: true,
+            parent: Some(1),
+            kind: Kind::Group,
+        });
+        let leaf = |node, object, x: f64| Leaf {
+            node,
+            object,
+            at: Some([x, 0.0]),
+        };
+        tree.leaves = vec![leaf(1, 1, 1.0), leaf(1, 3, 2.0), leaf(2, 2, 3.0)];
+        let paints = [paint(0, "Normal"), paint(1, "Normal"), paint(2, "Normal")];
+        let points = || {
+            painted([
+                (0, vec![p(1.0, 0.0)]),
+                (1, vec![p(2.0, 0.0)]),
+                (2, vec![p(3.0, 0.0)]),
+            ])
+        };
+        let nodes = |groups| {
+            let cut = pieces(&tree, 0, &paints, &points(), (0.0, 0.0), groups).unwrap();
+            let nodes: Vec<usize> = cut.pieces.iter().map(|p| p.node).collect();
+            (nodes, cut.which)
+        };
+        assert_eq!(nodes(true), (vec![1, 3, 2], vec![0, 1, 2]));
+        assert_eq!(
+            nodes(false),
+            (vec![1, 2], vec![0, 0, 1]),
+            "the group goes with A"
+        );
+    }
+
+    #[test]
     fn a_form_across_sublayers_is_cut_inside() {
         let paints = [paint(0, "Normal"), paint(1, "Normal")];
         let points = [
             (0, vec![p(1.0, 0.0), p(2.0, 0.0), p(3.0, 0.0)]),
             (1, vec![p(4.0, 0.0)]),
         ];
-        let cut = pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0)).unwrap();
+        let cut = pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0), true).unwrap();
         let nodes: Vec<usize> = cut.pieces.iter().map(|p| p.node).collect();
         assert_eq!(nodes, [1, 2]);
         assert_eq!(cut.which, [0, 0, 1, 1]);
@@ -619,7 +660,7 @@ mod tests {
     fn a_layer_that_hardly_pairs_is_not_cut() {
         let paints = [paint(0, "Normal"), paint(1, "Normal")];
         let points = [(0, vec![p(7.0, 7.0)]), (1, vec![p(8.0, 8.0)])];
-        assert!(pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0)).is_none());
+        assert!(pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0), true).is_none());
     }
 
     #[test]
@@ -632,7 +673,7 @@ mod tests {
             (1, vec![None]),
             (2, vec![p(4.0, 0.0)]),
         ];
-        assert!(pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0)).is_none());
+        assert!(pieces(&tree(), 0, &paints, &painted(points), (0.0, 0.0), true).is_none());
     }
 
     #[test]

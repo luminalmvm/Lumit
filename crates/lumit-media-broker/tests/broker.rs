@@ -44,7 +44,7 @@ fn a_file_is_read_through_the_helper_and_a_helper_that_fails_is_an_error() {
         visible: true,
     }];
     std::fs::write(&cut, document(8, 6, &[layers[0].clone(), hat])).unwrap();
-    let doc = lumit_media::ai::open_sublayers(&cut).unwrap();
+    let doc = lumit_media::ai::open_sublayers(&cut, true).unwrap();
     assert_eq!(doc.layers[1].sublayers[0].name, "Band");
     assert_eq!(doc.layers[1].pieces.len(), 2);
     let band = Some(lumit_media::ai::piece(1));

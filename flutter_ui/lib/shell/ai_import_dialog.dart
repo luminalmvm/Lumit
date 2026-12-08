@@ -1,5 +1,5 @@
 // The question asked when an Illustrator document is imported: Import as
-// Layers, Layers and sublayers, or Shapes.
+// Layers, Layers and sublayers, Layers, sublayers and groups, or Shapes.
 //
 // LumitState asks it (`askAiImport`) from the one import path, so the Import
 // command, a drop on the Project panel and a pasted file all get it.
@@ -30,17 +30,20 @@ void installAiImportQuestion(BuildContext context) {
 String aiImportLabel(BridgeAiImport how) => switch (how) {
       BridgeAiImport.layers => l10n.aiImportLayers,
       BridgeAiImport.layersAndSublayers => l10n.aiImportSublayers,
+      BridgeAiImport.layersSublayersAndGroups => l10n.aiImportGroups,
       BridgeAiImport.shapes => l10n.aiImportShapes,
     };
 
 String aiImportHint(BridgeAiImport how) => switch (how) {
       BridgeAiImport.layers => l10n.aiImportLayersHint,
       BridgeAiImport.layersAndSublayers => l10n.aiImportSublayersHint,
+      BridgeAiImport.layersSublayersAndGroups => l10n.aiImportGroupsHint,
       BridgeAiImport.shapes => l10n.aiImportShapesHint,
     };
 
-/// Import as, with what the chosen way does under it. Import answers the
-/// choice, and Cancel, Escape and a click outside answer null.
+/// Import as, with what the chosen way does under it, starting on Layers and
+/// sublayers. Import answers the choice, and Cancel, Escape and a click
+/// outside answer null.
 class AiImportDialog extends StatefulWidget {
   final ValueChanged<BridgeAiImport?> onChoose;
 
@@ -51,7 +54,7 @@ class AiImportDialog extends StatefulWidget {
 }
 
 class _AiImportDialogState extends State<AiImportDialog> {
-  BridgeAiImport how = BridgeAiImport.layers;
+  BridgeAiImport how = BridgeAiImport.layersAndSublayers;
 
   @override
   Widget build(BuildContext context) {
