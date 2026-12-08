@@ -72,4 +72,4 @@
 /// * 42: a lit or depth blurred layer with no effects is multiplied by its alpha once.
 /// * 46: clips take Accumulation motion blur, temporal effects and fades as layers do.
 /// * 47: clip neighbours, mattes and time effects in a dissolve read each clip as it is drawn.
-pub const ALGO_VERSION: u32 = 47;
+pub const ALGO_VERSION: u32 = 48;
