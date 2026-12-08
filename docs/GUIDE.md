@@ -12,6 +12,7 @@ The other docs here:
 | [13-PERFORMANCE-RULES.md](13-PERFORMANCE-RULES.md) | Budgets, the resource governor, the degradation ladder |
 | [14-ENGINEERING-RULES.md](14-ENGINEERING-RULES.md) | The rules every line of code follows |
 | [17-BRIDGE-CONTRACT.md](17-BRIDGE-CONTRACT.md) | How the frontend and the engine talk |
+| [DESIGN.md](../DESIGN.md) | The two styles, design rules and shared components |
 
 The user manual is docs.lumitlab.com, built from `web-docs/`.
 
@@ -66,7 +67,7 @@ cargo test -p lumit-core some_test_name     # one test
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo build -p lumit_bridge                 # the library the Flutter tests load
-.\scripts\check.ps1                         # what CI runs, in CI's order
+.\scripts\check.ps1                         # CI's Rust checks, in CI's order
 .\scripts\check.ps1 -Crate lumit-core       # the same, one crate
 ```
 
@@ -157,18 +158,7 @@ They run on every push and on pull requests into `main`. A change that only touc
 
 ### Design
 
-Dark-first. Every colour comes from `LumitTheme` in `flutter_ui/lib/theme/`. A hex literal,
-`Colors.*` or `Color.fromARGB` anywhere else fails CI, so add a token instead. Row heights
-come from `DensityTokens`, corners and insets from `ShapeTokens`. Mono type for numbers.
-Surfaces, ink strengths, rings and shadows come from the materials in `t.m`. One radius
-family that nests, rings not borders, and a shadow only where something stands off the
-panel or floats over it. The accent has three jobs: the playhead, the one main action, and
-keyboard focus. Selected and on are ink, keyed is amber. Lumit's own widgets over Material
-ones. Build from the
-shared controls in `widgets/`: when one is close but can't do something, give it that option
-rather than making a new control.
-
-Voice: British English, sentence case, calm. No exclamation marks, no emoji.
+The interface rules and shared components are in [DESIGN.md](../DESIGN.md).
 
 ### The frontend
 
