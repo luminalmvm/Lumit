@@ -307,6 +307,9 @@ pub struct Particulate {
     #[gradient(label = "Colour over life", from = "colour", to = "end_colour")]
     pub colour_over_life: crate::fx::colour_stops::ColourStops,
 
+    #[choice(label = "Colour mixing", options = ["Project", "OKLab", "OKLCh", "RGB"], default = 0)]
+    pub colour_mixing: u32,
+
     /// How far round a particle is drawn. Invisible on a disc; it is Sprite and
     /// Streak that read it.
     #[dial(label = "Rotation", default = 0.0)]
@@ -817,7 +820,11 @@ impl Particulate {
                 opacity_curve: cpu::curve_table(&self.opacity_over_life),
                 colour: self.colour,
                 end_colour: self.end_colour,
-                colour_ramp: self.colour_over_life.tables(self.colour, self.end_colour),
+                colour_ramp: self.colour_over_life.tables(
+                    self.colour,
+                    self.end_colour,
+                    crate::oklab::chosen(self.colour_mixing, crate::oklab::OKLAB),
+                ),
                 rotation_deg: self.rotation,
                 rotation_jitter_deg: self.rotation_jitter.clamp(0.0, 360.0),
                 spin_deg: self.spin,

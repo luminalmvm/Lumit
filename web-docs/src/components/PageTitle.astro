@@ -6,10 +6,11 @@
 // yet shows none.
 import Default from "@astrojs/starlight/components/PageTitle.astro";
 import type { StarlightRouteData } from "@astrojs/starlight/route-data";
+import { anchor, sections } from "../nav.mjs";
 
-const { lastUpdated, sidebar } = Astro.locals.starlightRoute;
+const { id, lastUpdated, sidebar } = Astro.locals.starlightRoute;
+const path = Astro.url.pathname.replace(/\/?$/, "/");
 
-// The labels of the groups the current page is inside, outermost first.
 function trail(entries: StarlightRouteData["sidebar"], path: string[] = []): string[] | undefined {
   for (const entry of entries) {
     if (entry.type === "link") {
@@ -21,29 +22,138 @@ function trail(entries: StarlightRouteData["sidebar"], path: string[] = []): str
   }
 }
 
-const groups = trail(sidebar);
-const topic = Astro.locals.starlightSidebarTopics.topics.find((t) => t.isCurrent)?.label;
-// The home page is in no group. "Reference / Reference" says it once.
-const kicker = groups
-  ? [topic, ...groups].filter((label, i, all) => label && label !== all[i - 1]).join(" / ")
-  : "Documentation";
+const landing = id === "";
+const topics = Astro.locals.starlightSidebarTopics?.topics ?? [];
+const section = sections[topics.findIndex((topic) => topic.isCurrent)];
+const isSectionPage = sections.some((s) => s.id !== "start" && s.link === path);
+const groups = trail(sidebar) ?? [];
+
+const crumbs =
+  !section || isSectionPage
+    ? [{ label: "Docs", href: "/" }]
+    : [
+        { label: section.label, href: section.id === "start" ? "/" : section.link },
+        ...groups.map((label) => ({ label, href: `${section.link}#${anchor(label)}` })),
+      ];
 ---
 
-<div class="sec-rule">
-  <p class="kicker">{kicker}</p>
-  {
-    lastUpdated && (
-      <p class="sec-no">
-        Updated{" "}
-        <time datetime={lastUpdated.toISOString()}>
-          {lastUpdated.toLocaleDateString("en-GB", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })}
-        </time>
-      </p>
-    )
+{
+  !landing && (
+    <div class="sec-rule page-rule">
+      <nav class="crumbs" aria-label="Breadcrumb" data-pagefind-ignore>
+        <ol class="kicker">
+          {crumbs.map((crumb, i) => (
+            <li>
+              {i > 0 && (
+                <span class="sep" aria-hidden="true">
+                  /
+                </span>
+              )}
+              <a href={crumb.href}>{crumb.label}</a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+      {section && (
+        <span
+          hidden
+          data-pagefind-filter={`section:${section.label}`}
+          data-pagefind-meta={groups[0] ? `group:${groups[0]}` : undefined}
+        />
+      )}
+      {lastUpdated && (
+        <p class="sec-no updated" data-pagefind-ignore>
+          Updated{" "}
+          <time datetime={lastUpdated.toISOString()}>
+            {lastUpdated.toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })}
+          </time>
+        </p>
+      )}
+    </div>
+  )
+}
+{!landing && <Default><slot /></Default>}
+
+<style>
+  .page-rule {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.5rem;
+    padding-inline-start: 0;
   }
-</div>
-<Default><slot /></Default>
+  .crumbs {
+    min-width: 0;
+    padding-inline-start: 0.75rem;
+  }
+  .crumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--sl-font);
+    font-size: 0.875rem;
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--lm-fg-3, #8b9296);
+  }
+  .crumbs li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+  }
+  .sep {
+    color: var(--lm-fg-4, #5e666b);
+  }
+  .crumbs a {
+    position: relative;
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 4px;
+    transition:
+      color 0.15s,
+      text-decoration-color 0.15s;
+  }
+  .crumbs a:hover {
+    color: var(--lm-fg, #eef1f2);
+    text-decoration-color: var(--lm-line-2, #3c4145);
+  }
+  .crumbs a:focus-visible {
+    outline: 2px solid var(--lm-accent-2, #478a70);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  @media (pointer: coarse) {
+    .crumbs a::before {
+      content: "";
+      position: absolute;
+      inset: -15px -4px;
+    }
+  }
+  .updated {
+    margin: 0 0 0 auto;
+    font-family: var(--sl-font-mono);
+    font-size: 0.6875rem;
+    line-height: 1;
+    color: var(--lm-fg-3, #8b9296);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "zero", "tnum";
+    white-space: nowrap;
+  }
+  @media (max-width: 36rem) {
+    .updated {
+      flex-basis: 100%;
+      margin-inline-start: 0;
+      padding-inline-start: 0.75rem;
+    }
+  }
+</style>

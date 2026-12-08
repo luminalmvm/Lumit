@@ -57,6 +57,7 @@ pub const PARTICULATE_GROUPS: &[ParamGroup] = &[
             "colour",
             "end_colour",
             "colour_over_life",
+            "colour_mixing",
             "rotation",
             "rotation_jitter",
             "spin",

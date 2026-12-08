@@ -590,7 +590,7 @@ fn lights_at(cx: &ResolveCx<'_>, comp: &Composition, mode: u32, d: f64) -> Vec<F
             let solves = crate::track::solve_store().map(|store| (&ctx.document, store));
             let colour = on("use_light_colour", true);
             let intensity = on("use_light_intensity", true);
-            comp.lights_at(t, &read, solves)
+            comp.lights_at(t, &read, solves, ctx.document.colour_mixing)
                 .into_iter()
                 // An ambient light is not anywhere, so it has no place to
                 // flare from.

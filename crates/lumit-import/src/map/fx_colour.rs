@@ -1248,6 +1248,10 @@ fn gradient(
     });
     fx.float(conv, "ADBE Ramp-0006", "scatter", 1.0, 0.0);
     fx.float(conv, "ADBE Ramp-0007", "mix", -1.0, 100.0);
+    fx.set(
+        "colour_mixing",
+        EffectValue::Choice(lumit_core::oklab::CHOSEN_RGB),
+    );
     fx.differs(
         conv,
         "the ramp interpolates in scene-linear light, so a long ramp's midpoint sits where the \

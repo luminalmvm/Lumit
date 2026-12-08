@@ -122,6 +122,7 @@ impl Composition {
         t: f64,
         read: &Read<'_>,
         solves: Solves<'_>,
+        mixing: u32,
     ) -> Option<ResolvedEnvironment> {
         let (l, light, source) = self.environment_light(t)?;
         let lt = crate::time::layer_time(t, l.start_offset.0);
@@ -141,9 +142,8 @@ impl Composition {
         Some(ResolvedEnvironment {
             source,
             colour: light
-                .colour
-                .each_ref()
-                .map(|c| (c.value_at(lt) as f32).max(0.0) * gain),
+                .colour_at(lt, mixing)
+                .map(|c| (c as f32).max(0.0) * gain),
             rotation_deg: eye.rotation_deg,
             background: light.environment.background,
             blur: (light.environment.blur.value_at(lt) / 100.0).clamp(0.0, 1.0) as f32,
@@ -204,10 +204,19 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let read = |_: &Layer, p: &Property| p.value_at(1.0);
-        let e = comp.environment_at(1.0, &read, None).unwrap();
+        let e = comp
+            .environment_at(1.0, &read, None, crate::oklab::RGB)
+            .unwrap();
         assert_eq!((e.source, e.background, e.blur), (top, true, 0.25));
-        assert!(comp.lights_at(1.0, &read, None).is_empty());
+        assert!(comp
+            .lights_at(1.0, &read, None, crate::oklab::RGB)
+            .is_empty());
         comp.layers[0].switches.visible = false;
-        assert_eq!(comp.environment_at(1.0, &read, None).unwrap().source, under);
+        assert_eq!(
+            comp.environment_at(1.0, &read, None, crate::oklab::RGB)
+                .unwrap()
+                .source,
+            under
+        );
     }
 }

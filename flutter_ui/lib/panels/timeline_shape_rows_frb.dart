@@ -91,7 +91,9 @@ class ShapeItemRow extends StatelessWidget {
         add == ShapeAdd.taper ? tapers : (paints || !isItemAdd(add));
     return [
       for (final add in ShapeAdd.values)
-        if (!isItemAdd(add) || (offered(add) && !has(add))) add,
+        if (add != ShapeAdd.morph &&
+            (!isItemAdd(add) || (offered(add) && !has(add))))
+          add,
     ];
   }
 
@@ -248,6 +250,7 @@ ShapeAdd shapeAddOf(BridgeShapeModifier modifier) => switch (modifier.kind) {
       BridgeShapeModifierKind_Twist() => ShapeAdd.twist,
       BridgeShapeModifierKind_Deform() => ShapeAdd.deform,
       BridgeShapeModifierKind_Smooth() => ShapeAdd.smooth,
+      BridgeShapeModifierKind_Morph() => ShapeAdd.morph,
     };
 
 /// [entries] with [add] given at the entry [at]: a stroke taper on the item
@@ -369,6 +372,10 @@ BridgeShapeEntryKind newShapeModifier(
             seed: BridgeScalar.static_(0),
             detail: BridgeScalar.static_(4),
           )),
+        ShapeAdd.morph => const BridgeShapeModifierKind.morph(BridgeShapeMorph(
+            mix: BridgeScalar.static_(0),
+            offset: BridgeScalar.static_(0),
+          )),
         _ => const BridgeShapeModifierKind.smooth(BridgeScalar.static_(10)),
       };
       final alike = entries.modifiers.where((m) => shapeAddOf(m) == add).length;
@@ -380,7 +387,7 @@ BridgeShapeEntryKind newShapeModifier(
           name: name,
           kind: kind,
           hidden: false,
-          own: own));
+          own: own && add != ShapeAdd.morph));
 }
 
 /// A modifier entry in the Timeline: a repeater, a trim, an offset, a twist,
@@ -1115,6 +1122,16 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         null => entries.withItem(widget.item!.id, (was) => _with(was, to)),
       };
 
+  List<double> _colourAt(BridgeRational time) => sampledColour(
+          BridgeColour(
+              r: _scalars[0],
+              g: _scalars[1],
+              b: _scalars[2],
+              a: const BridgeScalar.static_(1)),
+          time,
+          widget.layer)
+      .sublist(0, 3);
+
   /// The colour as it reads under the playhead. Picking one writes each keyed
   /// channel a key there and sets a still one, as an effect's colour does.
   Widget _swatch(BuildContext context) {
@@ -1122,12 +1139,11 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
     final rgb = _scalars;
     Widget swatch() {
       final frame = ui.playheadFrame.value;
-      double now(BridgeScalar s) =>
-          sampledScalar(s, timeOfFrame(widget.comp, frame));
-      int byte(BridgeScalar s) => (now(s).clamp(0.0, 1.0) * 255).round();
+      final now = _colourAt(timeOfFrame(widget.comp, frame));
+      int byte(double v) => (v.clamp(0.0, 1.0) * 255).round();
       return ColourSwatchButton(
         key: ValueKey<String>(_rowKey),
-        colour: documentColour(byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 255),
+        colour: documentColour(byte(now[0]), byte(now[1]), byte(now[2]), 255),
         // A shape's colours are scene-linear, so the picker counts in 0—1
         // rather than in bytes.
         linear: true,
@@ -1208,6 +1224,8 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.strokeGradientHighlightAngle =>
           (-3600, 3600, '°'),
         ShapeValue.smoothAmount => (0, 1000, ' px'),
+        ShapeValue.morphMix => (0, 100, ''),
+        ShapeValue.morphOffset => (-3600, 3600, '°'),
         ShapeValue.twistAngle ||
         ShapeValue.twistRotation ||
         ShapeValue.twistAxis =>
@@ -1309,6 +1327,11 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
       onSeek: widget.onSeek,
       rowKey: _rowKey,
       navigatorApart: true,
+      valuesAt: _scalars.length == 3 &&
+              !_scalars.any((s) => s is BridgeScalar_Expression)
+          ? _colourAt
+          : null,
+      blended: _scalars.length == 3,
     );
     final pathKeys = !_isPath
         ? null
@@ -1436,7 +1459,8 @@ class ShapePaintRow extends StatelessWidget {
   /// Whether the row is the outline's ramp rather than the fill's.
   bool get _outline =>
       which == ShapePaint.strokeGradient ||
-      which == ShapePaint.strokeGradientStops;
+      which == ShapePaint.strokeGradientStops ||
+      which == ShapePaint.strokeGradientMixing;
 
   /// [i] as the ramp's code reads it: on the outline's rows, with the
   /// outline's paint where the fill's is.
@@ -1492,11 +1516,14 @@ class ShapePaintRow extends StatelessWidget {
   }
 
   /// One of the gradient's colours as it reads under the playhead.
-  BridgeColourRgba _nowColour(BridgeColour? c, LumitUiState ui) => switch (c) {
-        final c? => BridgeColourRgba(
-            r: _now(c.r, ui), g: _now(c.g, ui), b: _now(c.b, ui), a: _now(c.a, ui)),
-        null => _defaultEnd,
-      };
+  BridgeColourRgba _nowColour(BridgeColour? c, LumitUiState ui) {
+    if (c == null) return _defaultEnd;
+    final comp = ui.selectedComp;
+    final v = comp == null
+        ? [_now(c.r, ui), _now(c.g, ui), _now(c.b, ui), _now(c.a, ui)]
+        : sampledColour(c, timeOfFrame(comp, ui.playheadFrame.value), layer);
+    return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
+  }
 
   GradientRamp _rampOf(BridgeShapeItem i, LumitUiState ui) => GradientRamp(
         startColour: _nowColour(i.fill, ui),
@@ -1718,6 +1745,24 @@ class ShapePaintRow extends StatelessWidget {
               ShapePaint.gradientStops ||
               ShapePaint.strokeGradientStops =>
                 _rampChip(context, key),
+              ShapePaint.gradientMixing ||
+              ShapePaint.strokeGradientMixing =>
+                SizedBox(
+                  width: 96,
+                  child: BareDropdown<int>(
+                    key: ValueKey<String>(key),
+                    value: _view(item).gradientMixing.clamp(0, 3),
+                    options: const [0, 1, 2, 3],
+                    label: (k) => switch (k) {
+                      1 => l10n.fxOklab,
+                      2 => l10n.fxOklch,
+                      3 => l10n.fxRgb,
+                      _ => l10n.fxProject,
+                    },
+                    onChanged: (k) => _write((i) =>
+                        _onRamp(i, (v) => shapeItemWith(v, gradientMixing: k))),
+                  ),
+                ),
               ShapePaint.deformMode => SizedBox(
                   width: 96,
                   child: BareDropdown<int>(

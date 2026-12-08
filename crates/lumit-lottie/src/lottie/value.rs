@@ -461,7 +461,7 @@ impl<'a> Clock<'a> {
     /// A one-number track whose values pick shapes through `at`, as Lottie
     /// shape keys with scalar easing. `ends` gives a shape to hold for no
     /// time just before a key.
-    fn path_keys(
+    pub(super) fn path_keys(
         &self,
         track: &Track,
         at: impl Fn(f64, f64) -> BezierPath,
@@ -561,7 +561,7 @@ fn round_easing(fmt: Fmt, m: &mut Map<String, Value>) {
 
 /// `path` with its last vertex repeated until it has `n`: the same curve,
 /// with as many vertices as a fuller key.
-fn padded(mut path: BezierPath, n: usize) -> BezierPath {
+pub(super) fn padded(mut path: BezierPath, n: usize) -> BezierPath {
     let Some(last) = path.vertices.last().cloned() else {
         return path;
     };

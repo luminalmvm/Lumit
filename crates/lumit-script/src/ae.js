@@ -816,8 +816,7 @@
         this.t = t;
         this.v = v;
         this.f = frame;
-        this.inType = T.LINEAR;
-        this.outType = T.LINEAR;
+        this.inType = this.outType = undefined;
         // Lists of KeyframeEase, once the script or the document gives some.
         this.inEase = null;
         this.outEase = null;
@@ -1086,8 +1085,8 @@
         if (!key.inEase && !key.outEase) key.auto = true;
         this._dirty();
     };
-    Property.prototype.keyInInterpolationType = function (k) { return this._key(k).inType; };
-    Property.prototype.keyOutInterpolationType = function (k) { return this._key(k).outType; };
+    Property.prototype.keyInInterpolationType = function (k) { return this._key(k).inType || T.LINEAR; };
+    Property.prototype.keyOutInterpolationType = function (k) { return this._key(k).outType || T.LINEAR; };
 
     // How many eases a key's side has: one for a point that moves along a
     // path, otherwise one for each value.
@@ -1188,6 +1187,7 @@
     // One side of a key as Lumit's commands take it.
     function sideOf(k, out) {
         var type = out ? k.outType : k.inType, ease = out ? k.outEase : k.inEase;
+        if (type === undefined) return undefined;
         if (type === T.HOLD) return 'hold';
         if (type === T.LINEAR) return 'linear';
         if (k.auto || !ease) return 'auto';

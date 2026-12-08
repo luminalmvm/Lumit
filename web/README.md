@@ -69,11 +69,8 @@ markup. The page is still fully usable with JavaScript disabled.
 
 ## Lumit Pro
 
-Pro is bought inside Lumit, and paid for on `/pro/checkout`, where Paddle's script draws
-its form over the page. Paddle's public client-side token is written into the page. To
-test against the sandbox, build with `PUBLIC_PADDLE_TOKEN` set to the sandbox's token and
-`PUBLIC_PADDLE_ENV=sandbox`. The two prices on `/pro` are written into the page, in
-dollars.
+Pro is bought inside Lumit or on `/pro`, and paid for on Polar's own checkout page, which
+the server makes. The two prices on `/pro` are written into the page, in dollars.
 
 ## Release notes
 

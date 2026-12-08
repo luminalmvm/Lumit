@@ -1,0 +1,186 @@
+---
+title: Shatter burst
+description: "Throws shards of glass out of a centre toward the viewer."
+---
+
+import Compare from "../../../../components/Compare.astro";
+
+Shatter burst is a **Generate** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+<Compare label="Shatter burst" category="generate" slug="shatter-burst" />
+
+{/* END GENERATED */}
+
+## What it does
+
+A ball of glass shards bursts out of **Centre** toward the viewer: the shards fly apart, grow
+as they come near, tumble, catch the light and fade. **Disperse** from 0 to 100 plays the
+burst.
+
+The shards fly in up to four **Planes**, each at its own speed.
+
+With **Layer texture** on, the shards are pieces of the layer's picture. At Disperse 0 the
+picture is whole. As Disperse rises, the pieces inside **Start radius** break off and fly,
+each with its part of the picture, and leave holes behind.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Layer texture** | Checkbox | On or off | Off | - |
+| **Centre X** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
+| **Centre Y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
+| **Disperse** | Slider | 0 to 100 | 0 | Per cent |
+| **Start radius** | Slider | 0 to 2000; higher | 160 | Pixels at composition size |
+| **Hollow** | Slider | 0 to 100 | 0 | Per cent |
+| **Speed** | Slider | 0 to 10; up to 20 | 3 | - |
+| **Planes** | Slider, whole numbers | 1 to 4 | 3 | - |
+| **Speed spread** | Slider | 0 to 200; up to 800 | 120 | Per cent |
+| **Fade from** | Slider | 0 to 100 | 80 | Per cent |
+| **Shard size** | Slider | 4 to 400; down to 1 and higher | 26 | Pixels at composition size |
+| **Density** | Slider | 0 to 100 | 55 | Per cent |
+| **Gap** | Slider | 0 to 90; up to 95 | 35 | Per cent |
+| **Stretch** | Slider | 0 to 100 | 50 | Per cent |
+| **Jagged** | Slider | 0 to 100 | 70 | Per cent |
+| **Tumble** | Slider | 0 to 10; higher | 1.5 | - |
+| **Tumble variation** | Slider | 0 to 100 | 50 | Per cent |
+| **Tilt range** | Slider | 0 to 180 | 180 | Degrees |
+| **Spin** | Slider | -720 to 720; any value by typing | 0 | Degrees |
+| **Thickness** | Slider | 0 to 100; higher | 6 | Pixels at composition size |
+| **Colour** | Colour | Each channel 0 to 4, scene-linear | 0.06, 0.08, 0.09, 1 | - |
+| **Colour 2** | Colour | Each channel 0 to 4, scene-linear | 0.7, 0.8, 0.85, 1 | - |
+| **Edge colour** | Colour | Each channel 0 to 4, scene-linear | 0.9, 0.97, 1, 1 | - |
+| **Edge width** | Slider | 0 to 20; higher | 3 | Pixels at composition size |
+| **Body opacity** | Slider | 0 to 100 | 35 | Per cent |
+| **Clarity** | Slider | 0 to 100 | 20 | Per cent |
+| **Refraction** | Slider | 0 to 100; higher | 12 | Pixels at composition size |
+| **Facets** | Slider | 0 to 100; up to 200 | 50 | Per cent |
+| **Light direction** | Dial | Any angle; snaps every 15° while a modifier is held | 45° | Degrees |
+| **Shine** | Slider | 0 to 400; higher | 120 | Per cent |
+| **Heat** | Slider | 0 to 100 | 0 | Per cent |
+| **Highlight** | Slider | 0 to 100; up to 400 | 60 | Per cent |
+| **Highlight width** | Slider | 1 to 50; down to 0.5 and up to 100 | 10 | Per cent |
+| **Bevel** | Slider | 0 to 100; up to 400 | 50 | Per cent |
+| **Bevel inset** | Slider | 0 to 20; higher | 5 | Pixels at composition size |
+| **Reflection** | Slider | 0 to 100; up to 400 | 60 | Per cent |
+| **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Composite on original** | Checkbox | On or off | On | - |
+| **Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Shards** groups **Shard size**, **Density**, **Gap**, **Stretch**, **Jagged**, **Tumble**, **Tumble variation**, **Tilt range**, **Spin**, **Thickness**.
+- **Glass** groups **Colour**, **Colour 2**, **Edge colour**, **Edge width**, **Body opacity**, **Clarity**, **Refraction**, **Facets**.
+- **Light** groups **Light direction**, **Shine**, **Heat**, **Highlight**, **Highlight width**, **Bevel**, **Bevel inset**, **Reflection**, and starts closed.
+- **Colour** is editable while **Layer texture** is off.
+- **Colour 2** is editable while **Layer texture** is off.
+- **Body opacity** is editable while **Layer texture** is off.
+- **Clarity** is editable while **Layer texture** is off.
+- **Refraction** is editable while **Layer texture** is off.
+- **Density** is editable while **Layer texture** is off.
+- **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
+
+{/* END GENERATED */}
+
+## What each control does
+
+### The burst
+
+- **Layer texture** breaks the layer's picture into the shards, in place of glass. Every
+  piece inside Start radius and outside Hollow breaks off, each in one of the Planes. The
+  tilt, Gap, Stretch, Jagged, Facets and the light come in over the first 15 of Disperse,
+  and the light is a quarter as bright as on glass.
+- **Centre** is where the shards fly out of. Drag it in the Viewer.
+- **Disperse** is how far the shards have flown, from 0 to 100.
+- **Start radius** is the radius of the ball of shards before it bursts.
+- **Hollow** empties the middle of that ball, as a share of Start radius.
+- **Speed** is how far they fly by Disperse 100. Each step of Speed makes the farthest plane
+  about three times as big and as far out.
+- **Planes** is how many planes the shards fly in, the nearest drawn over the rest.
+- **Speed spread** is how much faster the nearest plane flies than the farthest: at 100 it
+  flies at twice the Speed. The planes between are spaced evenly.
+- **Fade from** is where in Disperse the shards start to fade. They are gone at 100.
+
+### Shards
+
+- **Shard size** is how big a shard is before it flies.
+- **Density** is the share of the shards that are drawn.
+- **Gap** shrinks each shard away from its neighbours.
+- **Stretch** thins the shards into slivers, each by its own amount.
+- **Jagged** cuts each shard along a line of its own, for sharp points.
+- **Tumble** is how fast the shards turn over, in turns a second, whether or not Disperse is
+  moving.
+- **Tumble variation** is how much the shards differ in how fast they tumble and spin. At 0
+  they all turn alike.
+- **Tilt range** is how far a shard tips: 180° turns it right over, less rocks it to and fro
+  within that angle, 0 keeps it facing the viewer.
+- **Spin** turns the shards in the picture's plane, in degrees a second.
+- **Thickness** is how thick a shard is. Its side shows, darker, as it tips. At 0 the shards
+  are flat.
+
+### Glass
+
+- **Colour** is the glass in the shade.
+- **Colour 2** is the glass in the light. Each shard is a little off from the next.
+- **Edge colour** is the colour of the light on the glass: the rim, the flash, the highlight,
+  the bevel and the ridges.
+- **Edge width** is how wide the bright rim along a shard's edges is. The edges that face the
+  light are brightest.
+- **Body opacity** is how solid the glass is. The light on it is solid at any setting.
+- **Clarity** makes the middle of each face clearer than its rim.
+- **Refraction** is how far a shard shifts the picture seen through it.
+- **Facets** cuts each face into three, each part tipped its own way, with a thin line of
+  light along the ridges between them. At 0 a face is flat.
+
+### Light
+
+- **Light direction** is where the light comes from, clockwise from twelve o'clock. 45°
+  lights from the upper right.
+- **Shine** is how bright the light on the glass is: the flash as a face meets the light, the
+  rim, the highlight, the bevel and the ridges.
+- **Heat** makes the light run hot. The reflections take Edge colour rather than near white,
+  and light past full red spills into green and then blue, toward white.
+- **Highlight** sweeps a sharp band of light across each face as it turns.
+- **Highlight width** is how wide that band is, as a share of a shard.
+- **Bevel** draws a second line of light inside the rim, brightest on the side away from the
+  light.
+- **Bevel inset** is how far in from the edge that line sits.
+- **Reflection** is how much each face reflects three lights: one from Light direction, a
+  strip overhead and a soft horizon. A face reflects little when it faces the viewer and
+  much at a glancing angle.
+
+### The rest
+
+- **Seed** picks another pattern of shards.
+- **Composite on original** draws the shards over the layer's picture. Off, the shards are
+  all there is. With Layer texture on, the picture has a hole where each piece broke off,
+  and the holes stay once the pieces have faded.
+
+## Presets
+
+On the effect's menu, under **Presets**. Keyframes start at the playhead. A preset puts every
+other row back to how the effect starts. The Seed and the Matte rows are kept.
+
+- **Hit** keys **Disperse** from 0 to 100 over 0.8 seconds, easing out, and keys **Mix** so
+  nothing shows before the playhead.
+- **Amber hit** is Hit in hot amber glass: it also sets **Colour**, **Colour 2**,
+  **Edge colour** and **Heat**.
+- **Break apart** turns **Layer texture** on and keys **Disperse** from 0 to 100 over 1.2
+  seconds, easing out. It sets **Start radius** to 4000, with larger, slower shards and less
+  light on them. Mix is not keyed.
+
+## Related
+
+- [Particulate](/effects/generate/particulate/)
+- [Glow](/effects/stylise/glow/)
+- [Chromatic aberration](/effects/distortion/chromatic-aberration/)
+- [Generate](/effects/#generate)
+- [Effects](/use/effects/)

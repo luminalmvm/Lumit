@@ -78,6 +78,7 @@ pub const VARY_GROUPS: &[ParamGroup] = &[
             "colour",
             "use_colour_mid",
             "colour_mid",
+            "colour_mixing",
             "both_ways",
             "rotation",
             "offset_x",
@@ -133,6 +134,7 @@ pub const VARY_ENABLED_WHEN: &[EnabledWhen] = &[
     while_ramp("colour_start", false),
     while_ramp("use_colour_mid", false),
     while_ramp("colour_mid", false),
+    while_ramp("colour_mixing", false),
     while_ramp("colour", false),
     while_ramp("red", true),
     while_ramp("green", true),
@@ -376,6 +378,9 @@ pub struct VaryPoints {
     #[colour(label = "Middle colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub colour_mid: [f32; 4],
 
+    #[choice(label = "Colour mixing", options = ["Project", "OKLab", "OKLCh", "RGB"], default = 0)]
+    pub colour_mixing: u32,
+
     /// Rotation and the Offsets read the pattern as -1 to 1 instead of 0 to
     /// 1, and a Random or Noise pattern rolls again for each Offset, so one
     /// effect scatters points every way at once.
@@ -544,9 +549,18 @@ impl VaryPoints {
         ];
         // Premultiplied, as every colour in the working space is.
         let premultiplied = |c: [f32; 4]| [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]];
-        let tint_from = premultiplied(self.colour_start);
-        let tint_mid = premultiplied(self.colour_mid);
-        let tint_to = premultiplied(self.colour);
+        let tint_from = self.colour_start;
+        let tint_mid = self.colour_mid;
+        let tint_to = self.colour;
+        let blend = crate::oklab::chosen(self.colour_mixing, crate::oklab::OKLAB);
+        let tint = |a: [f32; 4], b: [f32; 4], v: f32| -> [f32; 4] {
+            if blend == crate::oklab::RGB {
+                let (a, b) = (premultiplied(a), premultiplied(b));
+                return std::array::from_fn(|c| a[c] + (b[c] - a[c]) * v);
+            }
+            let [r, g, bl] = crate::oklab::mix([a[0], a[1], a[2]], [b[0], b[1], b[2]], v, blend);
+            premultiplied([r, g, bl, a[3] + (b[3] - a[3]) * v])
+        };
         let ramp = self
             .use_ramp
             .then(|| [&self.red, &self.green, &self.blue].map(cpu::curve_table));
@@ -620,8 +634,8 @@ impl VaryPoints {
                     } else {
                         (tint_mid, tint_to, v * 2.0 - 1.0)
                     };
-                    for ((ch, from), to) in c.iter_mut().zip(from).zip(to) {
-                        *ch *= (from + (to - from) * v) * fade;
+                    for (ch, t) in c.iter_mut().zip(tint(from, to, v)) {
+                        *ch *= t * fade;
                     }
                 }
             }

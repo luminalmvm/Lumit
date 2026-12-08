@@ -2376,6 +2376,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.retimeInSeconds = on;
             changed();
           }),
+          _flag(t, 'settings-show-colour-mixing', l10n.settingsShowColourMixing,
+              value: ui.workspace.showColourMixing,
+              set: ui.workspace.setShowColourMixing),
           _flag(t, 'settings-video-as-sequence',
               l10n.settingsVideoArrivesAsASequence,
               value: settings.videoAsSequenceLayer, set: (on) {
@@ -2438,6 +2441,26 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.playheadStaysOnStop = on;
             changed();
           }),
+          _row(
+            t,
+            l10n.settingsNewKeyframes,
+            _dropdown<NewKeyframes>(
+              key: 'settings-new-keyframes',
+              width: _ddWide,
+              value: settings.newKeyframes,
+              options: NewKeyframes.values,
+              label: (start) => switch (start) {
+                NewKeyframes.neighbours => l10n.settingsNewKeyframesMatch,
+                NewKeyframes.linear => l10n.easeLinear,
+                NewKeyframes.bezier => l10n.keyInterpBezier,
+                NewKeyframes.hold => l10n.easeHold,
+              },
+              onChanged: (start) => setState(() {
+                settings.newKeyframes = start;
+                changed();
+              }),
+            ),
+          ),
           // Which language a new expression starts in. Each expression keeps
           // its own afterwards, and its editor can change it.
           _row(

@@ -252,6 +252,7 @@ fn named(entries: &mut [Value]) -> Result<(), ScriptError> {
                 Some("twist") => "Twist",
                 Some("deform") => "Deform",
                 Some("smooth") => "Smooth",
+                Some("morph") => "Morph",
                 _ => "Modifier",
             }
             .to_owned(),

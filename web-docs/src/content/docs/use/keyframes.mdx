@@ -43,8 +43,10 @@ Timeline.
 | **Add keyframe** | Adds a keyframe at the playhead holding the value read there, or removes the one already there. It is lit while the playhead is on a keyframe. |
 
 A new keyframe takes its interpolation from the keyframes either side of it. The first
-keyframe on a property is linear. Removing a property's last keyframe leaves it at the value
-that keyframe held.
+keyframe on a property is linear. With **New keyframes** set to **Linear**, **Bezier** or
+**Hold** in [**Settings ▸ Timeline**](/use/settings/), every new keyframe starts that way,
+a Bezier one as an easy ease, and one added partway along an eased curve changes the curve
+around it. Removing a property's last keyframe leaves it at the value that keyframe held.
 
 ## Move and delete
 
@@ -117,6 +119,13 @@ units per second. Influence is how far the handle reaches, as a percentage.
 On a lane a keyframe's mark is drawn in two halves, one for each side: a diamond half for
 linear, an hourglass half for bezier, automatic, bounce, elastic or back, a square half for
 hold.
+
+A colour blends between two keyframes as the project's
+[Colour mixing](/use/projects/#project-settings) says: an effect's colours and gradient
+stops, a shape's fill, stroke and gradient colours, a light's **Colour** and **Haze colour**,
+and a 3D model's material colours. Alpha blends on its own. Where red, green and blue are
+not keyed at the same times, or one has an expression, each blends on its own. On a colour
+row, **Add keyframe** between two keyframes takes the colour showing.
 
 ### Set the interpolation
 

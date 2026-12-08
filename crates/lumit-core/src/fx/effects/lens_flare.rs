@@ -1040,7 +1040,9 @@ impl EffectDef for LensFlareDef {
         let t = cx.context.comp_time;
         let read = crate::model::context_reader(&cx.context, t);
         let solves = crate::track::solve_store().map(|store| (&cx.context.document, store));
-        let placed = owner.lights_at(t, &read, solves).into_iter();
+        let placed = owner
+            .lights_at(t, &read, solves, cx.context.document.colour_mixing)
+            .into_iter();
         let view = crate::fx::flare::view::View::at(&cx.context.document, owner, t);
         for resolved in placed.filter(|l| l.kind != crate::model::LightKind::Ambient) {
             let Some(&(geom, rgb)) = LensFlare::DERIVED_LIGHTS.get(count as usize) else {

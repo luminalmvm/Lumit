@@ -359,7 +359,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
   }
 
   Widget _variableOnlyRow(LumitTheme t) => SizedBox(
-        height: t.density.propertyRow,
+        height: textRowHeight(t, widget.section != null),
         child: Row(
           children: [
             SizedBox(width: textInset(widget.section != null)),
@@ -413,7 +413,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         ));
     return [
       SizedBox(
-        height: t.density.propertyRow,
+        height: textRowHeight(t, widget.section != null),
         child: Row(
           children: [
             SizedBox(width: textInset(widget.section != null)),
@@ -478,7 +478,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _more = !_more),
           child: SizedBox(
-            height: t.density.propertyRow,
+            height: textRowHeight(t, widget.section != null),
             child: Row(
               children: [
                 SizedBox(width: widget.section == null ? 6 : 4),
@@ -529,7 +529,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
       required BridgeTextStyle Function(BridgeTextStyle, bool) set,
     }) =>
         SizedBox(
-          height: t.density.propertyRow,
+          height: textRowHeight(t, widget.section != null),
           child: Row(
             children: [
               SizedBox(width: textInset(widget.section != null)),

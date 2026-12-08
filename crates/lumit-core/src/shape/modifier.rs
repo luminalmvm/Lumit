@@ -100,6 +100,7 @@ pub enum ModifierKind {
     Twist(Twist),
     Deform(Deform),
     Smooth(Smooth),
+    Morph(Morph),
 }
 
 impl ModifierKind {
@@ -111,6 +112,7 @@ impl ModifierKind {
             Self::Twist(_) => "Twist",
             Self::Deform(_) => "Deform",
             Self::Smooth(_) => "Smooth",
+            Self::Morph(_) => "Morph",
         }
     }
 
@@ -270,6 +272,16 @@ pub struct Smooth {
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub amount: Property,
     /// Unknown fields from newer Lumit versions, preserved on load/save.
+    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Morph {
+    #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
+    pub mix: Property,
+    #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
+    pub offset: Property,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -565,7 +577,7 @@ pub(super) fn shaped(
                     points = trim.cut(&points, closed, t);
                 }
             }
-            ModifierKind::Repeat(_) => {}
+            ModifierKind::Repeat(_) | ModifierKind::Morph(_) => {}
         }
     }
     points

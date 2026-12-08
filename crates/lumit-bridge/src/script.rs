@@ -420,6 +420,10 @@ impl Host for AppHost<'_> {
         &self.store
     }
 
+    fn new_key_side(&self) -> lumit_core::anim::SideInterp {
+        crate::api::new_keys::side()
+    }
+
     fn path(&self) -> Option<PathBuf> {
         self.project.path().ok().flatten().map(PathBuf::from)
     }

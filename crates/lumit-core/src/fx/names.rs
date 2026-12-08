@@ -3,7 +3,7 @@
 //! An expression or a link finds an effect by name and takes the first that
 //! answers, so two effects on one layer must never share one.
 
-use crate::model::EffectInstance;
+use crate::model::{EffectInstance, Layer};
 
 #[must_use]
 pub fn name_of(inst: &EffectInstance) -> &str {
@@ -22,6 +22,13 @@ pub fn name_copies(stack: &[EffectInstance], copies: &mut [EffectInstance]) {
             copy.custom_name = Some(free);
         }
         taken.push(name_of(copy).to_lowercase());
+    }
+}
+
+pub fn name_layer_copy(layers: &[Layer], copy: &mut Layer) {
+    let taken: Vec<String> = layers.iter().map(|l| l.name.to_lowercase()).collect();
+    if let Some(free) = free_name(&copy.name, &taken) {
+        copy.name = free;
     }
 }
 

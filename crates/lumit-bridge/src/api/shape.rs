@@ -76,6 +76,14 @@ pub enum BridgeShapeModifierKind {
     Twist(BridgeShapeTwist),
     Deform(BridgeShapeDeform),
     Smooth(BridgeScalar),
+    Morph(BridgeShapeMorph),
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeShapeMorph {
+    pub mix: BridgeScalar,
+    pub offset: BridgeScalar,
 }
 
 /// **The repeater**: how many copies are drawn, which copy the original is
@@ -137,6 +145,7 @@ pub struct BridgeStrokeGradient {
     pub highlight: BridgeScalar,
     pub highlight_angle: BridgeScalar,
     pub stops: Vec<BridgeGradientStop>,
+    pub mixing: u32,
 }
 
 /// **A parametric shape**: `kind` 0 is a rectangle, 1 an ellipse, 2 a polygon
@@ -248,6 +257,10 @@ impl BridgeShapeModifier {
                     detail: at(&d.detail),
                 }),
                 ModifierKind::Smooth(s) => BridgeShapeModifierKind::Smooth(at(&s.amount)),
+                ModifierKind::Morph(m) => BridgeShapeModifierKind::Morph(BridgeShapeMorph {
+                    mix: at(&m.mix),
+                    offset: at(&m.offset),
+                }),
             },
         }
     }
@@ -343,6 +356,14 @@ impl BridgeShapeModifier {
                 amount: held(amount, 0.0, 10_000.0)?,
                 extra: match was {
                     Some(ModifierKind::Smooth(p)) => kept(true, &p.extra),
+                    _ => serde_json::Map::new(),
+                },
+            }),
+            BridgeShapeModifierKind::Morph(m) => ModifierKind::Morph(modifier::Morph {
+                mix: held(&m.mix, 0.0, 10_000.0)?,
+                offset: held(&m.offset, -360_000.0, 360_000.0)?,
+                extra: match was {
+                    Some(ModifierKind::Morph(p)) => kept(true, &p.extra),
                     _ => serde_json::Map::new(),
                 },
             }),

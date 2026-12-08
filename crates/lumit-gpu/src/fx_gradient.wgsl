@@ -23,7 +23,7 @@ struct Params {
     mids: u32,              // colours in between in use, 0..3
     mid: array<vec4<f32>, 3>, // rgb, w = place along the ramp
     shape_k: vec4<f32>,     // x = where an angle ramp begins, radians; yzw = focal point
-    mid_alpha: vec4<f32>,   // xyz = each colour in between's alpha; w = 1 mixes as display values
+    mid_alpha: vec4<f32>,   // xyz = each colour in between's alpha; w = 1 display, 2 OKLab, 3 OKLCh
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -59,7 +59,7 @@ fn hash01(channel: u32, x: i32, y: i32, z: i32) -> f32 {
 // == lumit_core::fx::cpu::gradient's display_value and linear_value, on the
 // colour only, and only in a comp that blends in display.
 fn shown(c: vec4<f32>) -> vec4<f32> {
-    if (p.mid_alpha.w < 0.5) {
+    if (p.mid_alpha.w < 0.5 || p.mid_alpha.w > 1.5) {
         return c;
     }
     let hi = 1.055 * pow(max(c.rgb, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
@@ -67,11 +67,63 @@ fn shown(c: vec4<f32>) -> vec4<f32> {
 }
 
 fn back(c: vec4<f32>) -> vec4<f32> {
-    if (p.mid_alpha.w < 0.5) {
+    if (p.mid_alpha.w < 0.5 || p.mid_alpha.w > 1.5) {
         return c;
     }
     let hi = pow((max(c.rgb, vec3<f32>(0.0)) + 0.055) / 1.055, vec3<f32>(2.4));
     return vec4<f32>(select(hi, c.rgb / 12.92, c.rgb <= vec3<f32>(0.04045)), c.a);
+}
+
+fn to_lab(c: vec3<f32>) -> vec3<f32> {
+    let lms = vec3<f32>(
+        0.41222146 * c.r + 0.53633254 * c.g + 0.051445995 * c.b,
+        0.2119035 * c.r + 0.6806995 * c.g + 0.10739696 * c.b,
+        0.08830246 * c.r + 0.28171885 * c.g + 0.6299787 * c.b,
+    );
+    let q = sign(lms) * pow(abs(lms), vec3<f32>(1.0 / 3.0));
+    return vec3<f32>(
+        0.21045426 * q.x + 0.7936178 * q.y - 0.004072047 * q.z,
+        1.9779985 * q.x - 2.4285922 * q.y + 0.4505937 * q.z,
+        0.025904037 * q.x + 0.78277177 * q.y - 0.80867577 * q.z,
+    );
+}
+
+fn from_lab(c: vec3<f32>) -> vec3<f32> {
+    let l = c.x + 0.39633778 * c.y + 0.21580376 * c.z;
+    let m = c.x - 0.105561346 * c.y - 0.06385417 * c.z;
+    let s = c.x - 0.08948418 * c.y - 1.2914855 * c.z;
+    let q = vec3<f32>(l * l * l, m * m * m, s * s * s);
+    return vec3<f32>(
+        4.0767417 * q.x - 3.3077116 * q.y + 0.23096994 * q.z,
+        -1.268438 * q.x + 2.6097574 * q.y - 0.34131938 * q.z,
+        -0.0041960863 * q.x - 0.7034186 * q.y + 1.7076147 * q.z,
+    );
+}
+
+fn polar(c: vec3<f32>) -> vec3<f32> {
+    let lab = to_lab(c);
+    return vec3<f32>(lab.x, length(lab.yz), atan2(lab.z, lab.y));
+}
+
+fn between(a: vec4<f32>, b: vec4<f32>, f: f32) -> vec4<f32> {
+    let alpha = a.a + (b.a - a.a) * f;
+    if (p.mid_alpha.w > 1.5 && f <= 0.0) { return vec4<f32>(a.rgb, alpha); }
+    if (p.mid_alpha.w > 1.5 && f >= 1.0) { return vec4<f32>(b.rgb, alpha); }
+    if (p.mid_alpha.w > 2.5) {
+        var x = polar(a.rgb);
+        var y = polar(b.rgb);
+        if (x.y < 1e-4) { x.z = y.z; }
+        if (y.y < 1e-4) { y.z = x.z; }
+        let d = y.z - x.z + 3.1415927;
+        let turn = d - 6.2831855 * floor(d / 6.2831855) - 3.1415927;
+        let lch = vec3<f32>(x.x + (y.x - x.x) * f, x.y + (y.y - x.y) * f, x.z + turn * f);
+        return vec4<f32>(from_lab(vec3<f32>(lch.x, lch.y * cos(lch.z), lch.y * sin(lch.z))), alpha);
+    }
+    if (p.mid_alpha.w > 1.5) {
+        let x = to_lab(a.rgb);
+        return vec4<f32>(from_lab(x + (to_lab(b.rgb) - x) * f), alpha);
+    }
+    return back(a + (b - a) * f);
 }
 
 fn ramp(t: f32) -> vec4<f32> {
@@ -85,7 +137,7 @@ fn ramp(t: f32) -> vec4<f32> {
             if (m.w > at) {
                 f = (t - at) / (m.w - at);
             }
-            return back(prev + (to - prev) * f);
+            return between(prev, to, f);
         }
         at = m.w;
         prev = to;
@@ -94,7 +146,7 @@ fn ramp(t: f32) -> vec4<f32> {
     if (at < 1.0) {
         f = (t - at) / (1.0 - at);
     }
-    return back(prev + (shown(p.c1) - prev) * f);
+    return between(prev, shown(p.c1), f);
 }
 
 @compute @workgroup_size(8, 8)

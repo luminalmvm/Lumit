@@ -414,6 +414,8 @@ class EffectParamRowFrb extends StatelessWidget {
                     ? null
                     : () => _altExpression(context, scalars),
                 onWrite: (next) => _set(_valueOfScalars(next)),
+                valuesAt: _keyedColourAt(scalars),
+                blended: scalars.length == 4,
               );
 
     // The driven mark is not greyed with the rest of the row: it is the one
@@ -857,7 +859,7 @@ class EffectParamRowFrb extends StatelessWidget {
             },
       colour: numeric && !float
           ? () {
-              final c = colourExpression && owner != null
+              final c = owner != null
                   ? _colourWorked(owner, _colourFrom(scalars),
                       timeOfFrame(comp, playhead.value))
                   : [for (final s in scalars) read(s)];
@@ -994,6 +996,17 @@ class EffectParamRowFrb extends StatelessWidget {
       return [field0];
     }
     return null;
+  }
+
+  List<double>? Function(BridgeRational)? _keyedColourAt(
+      List<BridgeScalar> scalars) {
+    final owner = currentLayer;
+    if (scalars.length != 4 ||
+        owner == null ||
+        scalars.any((s) => s is BridgeScalar_Expression)) {
+      return null;
+    }
+    return (time) => sampledColour(_colourFrom(scalars), time, owner);
   }
 
   BridgeEffectValue _valueOfScalars(List<BridgeScalar> next) => next.length == 4
@@ -1360,41 +1373,14 @@ class EffectParamRowFrb extends StatelessWidget {
               child: GestureDetector(
                 key: ValueKey<String>('fx-curve-thumb-$id-${param.id}'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  // The popup keeps what it last committed, so the plot
-                  // stays where the drag left it.
-                  var points = curvePointsOf(field0);
-                  final box = context.findRenderObject();
-                  showLumitPopup<void>(
-                    context: context,
-                    position: box is RenderBox
-                        ? box.localToGlobal(Offset(0, box.size.height))
-                        : Offset.zero,
-                    builder: (close) => Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: t.surface1,
-                        border: Border.all(color: t.hairline),
-                        borderRadius:
-                            BorderRadius.circular(t.tokens.floatRadius),
-                        boxShadow: t.floatShadow,
-                      ),
-                      child: StatefulBuilder(
-                        builder: (context, again) => CurveEditor(
-                          points: points,
-                          rest: curvePointsOf(default_),
-                          size: 210,
-                          warp: warp,
-                          onLive: (p) => _setLive(curveValue(p)),
-                          onCommit: (p) {
-                            _set(curveValue(p));
-                            again(() => points = p);
-                          },
-                        ),
-                      ),
-                    ),
-                  );
-                },
+                onTap: () => showCurveEditorPopup(
+                  context,
+                  points: curvePointsOf(field0),
+                  rest: curvePointsOf(default_),
+                  warp: warp,
+                  onLive: (p) => _setLive(curveValue(p)),
+                  onCommit: (p) => _set(curveValue(p)),
+                ),
                 child: SizedBox(
                   width: side * 2,
                   height: side,
@@ -1442,7 +1428,7 @@ class EffectParamRowFrb extends StatelessWidget {
             final c = v.field0;
             final owner = currentLayer;
             final worked = owner != null &&
-                    [c.r, c.g, c.b, c.a].any((s) => s is BridgeScalar_Expression)
+                    [c.r, c.g, c.b, c.a].any((s) => s is! BridgeScalar_Static)
                 ? _colourShown(
                     context, owner, c, timeOfFrame(comp, frame), row)
                 : null;
@@ -1452,6 +1438,14 @@ class EffectParamRowFrb extends StatelessWidget {
                 b: worked?[2] ?? at(c.b),
                 a: 1);
           }
+          BridgeColourRgba stopColour(BridgeColour c) {
+            final owner = currentLayer;
+            final v = owner == null
+                ? [at(c.r), at(c.g), at(c.b), at(c.a)]
+                : sampledColour(c, timeOfFrame(comp, frame), owner);
+            return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
+          }
+
           final ramp = GradientRamp(
             startColour: end(from),
             startOpacity: 100,
@@ -1462,11 +1456,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 RampStop(
                     id: i,
                     position: at(s.position),
-                    colour: BridgeColourRgba(
-                        r: at(s.colour.r),
-                        g: at(s.colour.g),
-                        b: at(s.colour.b),
-                        a: at(s.colour.a)),
+                    colour: stopColour(s.colour),
                     opacity: at(s.opacity)),
             ],
           );
@@ -2179,7 +2169,7 @@ class EffectParamRowFrb extends StatelessWidget {
     final owner = currentLayer;
     final worked = owner != null &&
             [colour.r, colour.g, colour.b, colour.a]
-                .any((s) => s is BridgeScalar_Expression)
+                .any((s) => s is! BridgeScalar_Static)
         ? _colourShown(context, owner, colour, timeOfFrame(comp, frame))
         : null;
     final now = PickedColour(worked?[0] ?? chan(colour.r),

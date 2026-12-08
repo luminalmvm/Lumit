@@ -103,6 +103,8 @@ pub struct StrokeGradient {
     /// The colours between the two ends. Empty is a two-colour ramp.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stops: Vec<GradientStop>,
+    #[serde(default = "super::rgb", skip_serializing_if = "super::is_rgb")]
+    pub mixing: u32,
     /// Unknown fields from newer Lumit versions, preserved on load and save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,

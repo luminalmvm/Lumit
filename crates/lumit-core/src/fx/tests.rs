@@ -4638,7 +4638,7 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
             )
         }
     };
-    let lights = comp.lights_at(1.0, &read(1.0), None);
+    let lights = comp.lights_at(1.0, &read(1.0), None, crate::oklab::RGB);
     assert_eq!(lights.len(), 2, "a light switched off is not a light");
 
     assert_eq!(lights[0].position.0, 300.0);
@@ -4656,7 +4656,9 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
         "a point light has no extent, whatever the stored numbers say"
     );
 
-    assert!(comp.lights_at(99.0, &read(99.0), None).is_empty());
+    assert!(comp
+        .lights_at(99.0, &read(99.0), None, crate::oklab::RGB)
+        .is_empty());
 
     assert_eq!(lights[1].colour, [1.0, 1.0, 1.0]);
 
@@ -6128,6 +6130,14 @@ fn every_parameter_declares_a_unit() {
             ("particulate", "ground_height"),
             ("particulate", "flock_radius"),
             ("particulate", "spark_speed"),
+            ("shatter_burst", "centre_x"),
+            ("shatter_burst", "centre_y"),
+            ("shatter_burst", "start_radius"),
+            ("shatter_burst", "shard_size"),
+            ("shatter_burst", "thickness"),
+            ("shatter_burst", "edge_width"),
+            ("shatter_burst", "refraction"),
+            ("shatter_burst", "bevel_inset"),
             ("grid", "spacing_x"),
             ("grid", "spacing_y"),
             ("grid", "spacing_z"),
@@ -8371,6 +8381,7 @@ fn speed_and_random_drives_map_as_they_say() {
     let mut p = particulate_params(&particulate(&[]));
     p.particle.colour = [1.0, 0.0, 0.0, 1.0];
     p.particle.end_colour = [0.0, 0.0, 1.0, 1.0];
+    p.particle.colour_ramp.clear();
     p.emitter.speed = 200.0;
     p.emitter.speed_jitter = 1.0;
     let stream = |p: &points::PointsParams, t: f64| {

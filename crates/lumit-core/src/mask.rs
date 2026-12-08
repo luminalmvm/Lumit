@@ -456,9 +456,16 @@ pub fn resample(path: &BezierPath, target: usize) -> BezierPath {
         return path.clone();
     }
     let extra = target - n;
+    let counts: Vec<usize> = (0..segs)
+        .map(|i| 1 + extra / segs + usize::from(i < extra % segs))
+        .collect();
+    split_segments(path, &counts)
+}
 
-    let mut pieces: Vec<([f64; 4], [f64; 4])> = Vec::with_capacity(segs + extra);
-    for i in 0..segs {
+pub(crate) fn split_segments(path: &BezierPath, counts: &[usize]) -> BezierPath {
+    let n = path.vertices.len();
+    let mut pieces: Vec<([f64; 4], [f64; 4])> = Vec::with_capacity(counts.iter().sum());
+    for (i, &count) in counts.iter().enumerate() {
         let (Some(a), Some(b)) = (path.vertices.get(i), path.vertices.get((i + 1) % n.max(1)))
         else {
             continue;
@@ -477,7 +484,7 @@ pub fn resample(path: &BezierPath, target: usize) -> BezierPath {
                 b.pos.1,
             ],
         );
-        let k = extra / segs + usize::from(i < extra % segs);
+        let k = count.saturating_sub(1);
         let mut done = 0.0f64;
         for j in 1..=k {
             let global = j as f64 / (k + 1) as f64;

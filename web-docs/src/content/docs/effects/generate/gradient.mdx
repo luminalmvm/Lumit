@@ -16,9 +16,8 @@ Gradient is a **Generate** effect.
 
 ## What it does
 
-Paints a smooth run of two to five colours over the whole frame between two points. The
-colours mix in linear light, or as display values in a composition that
-[blends in display colours](/use/compositions/#the-settings).
+Paints a smooth run of two to five colours over the whole frame between two points.
+**Colour mixing** sets how the colours mix between them.
 
 ## Parameters
 
@@ -36,6 +35,7 @@ colours mix in linear light, or as display values in a composition that
 | **Highlight length** | Slider | -100 to 100 | 0 | Per cent |
 | **Highlight angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Colours** | Dropdown | Two · Three · Four · Five | Two | - |
+| **Colour mixing** | Dropdown | Project · OKLab · OKLCh · RGB | Project | - |
 | **Colour 2** | Colour | Each channel 0 to 4, scene-linear | 1, 0.5, 0, 1 | - |
 | **Colour 2 position** | Slider | 0 to 100 | 50 | Per cent |
 | **Colour 3** | Colour | Each channel 0 to 4, scene-linear | 0, 0.5, 1, 1 | - |
@@ -76,6 +76,15 @@ In the Effect Controls panel:
   **Radial**.
 - **Colours**: how many colours the ramp runs through, from two to five: Start colour, the
   colours in between, End colour.
+- **Colour mixing**: how the ramp mixes between its colours. **Project** mixes as the
+  project's [Colour mixing](/use/projects/#project-settings) says. **OKLab** mixes in steps
+  that look even, and the middle of the ramp keeps its brightness and colour. **OKLCh** mixes
+  lightness, colourfulness and hue, and turns the hue the short way round the colour wheel.
+  **RGB** mixes red, green and blue in linear light, or as display values in a composition
+  that [blends in display colours](/use/compositions/#the-settings). OKLab and OKLCh mix
+  the same in either. The row is hidden while it is on Project, unless **Show every Colour
+  mixing row** is on in [Settings ▸ Timeline](/use/settings/#timeline). An effect saved
+  before the row existed is on RGB.
 - **Colour 2**, **Colour 3** and **Colour 4**: the colours in between, in order from the
   start.
 - **Colour 2 position**, **Colour 3 position** and **Colour 4 position**: where each sits

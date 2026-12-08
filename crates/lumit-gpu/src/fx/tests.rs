@@ -7128,6 +7128,10 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
     let mut three = base;
     three.colours = 1;
     three.colour_2 = [1.0, 0.35, 0.0, 1.0];
+    let mut rgb = three;
+    rgb.colour_mixing = 3;
+    let mut oklch = three;
+    oklch.colour_mixing = 2;
 
     for (name, gradient, mix) in [
         ("linear", base, 1.0f32),
@@ -7141,6 +7145,9 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
         ("degenerate", degenerate, 1.0),
         ("three colours", three, 1.0),
         ("three colours in display", three, 1.0),
+        ("rgb", rgb, 1.0),
+        ("rgb in display", rgb, 1.0),
+        ("oklch", oklch, 1.0),
         ("mixed", base, 0.6),
         ("mix-zero", base, 0.0),
     ] {
@@ -7158,7 +7165,15 @@ fn wgsl_gradient_matches_the_cpu_oracle() {
 
         let worst = worst_f16_ulp(&cpu, &gpu);
         eprintln!("gradient {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        if gradient.colour_mixing == 3 {
+            assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        } else {
+            let off = cpu
+                .iter()
+                .zip(&gpu)
+                .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+            assert!(off <= 2e-3, "{name}: off by {off}");
+        }
         if name == "mix-zero" {
             assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
         } else {
@@ -16780,4 +16795,121 @@ fn turbiniu_draws_over_the_layer() {
         "{:?}",
         px(&added, 4)
     );
+}
+
+#[test]
+fn wgsl_shatter_burst_matches_the_cpu_oracle() {
+    use lumit_core::fx::effects::shatter_burst::{self as sb, ShatterBurst};
+    use lumit_core::fx::params::Params;
+    use lumit_core::fx::registry::EffectMetadata;
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (64u32, 48u32);
+    let img = corpus(w, h);
+    let mut base = ShatterBurst::read(Params::EMPTY);
+    base.centre_x = 30.0;
+    base.centre_y = 22.0;
+    base.start_radius = 20.0;
+    base.shard_size = 6.0;
+    base.refraction = 3.0;
+    let cases = [
+        base,
+        ShatterBurst {
+            disperse: 40.0,
+            thickness: 0.0,
+            ..base
+        },
+        ShatterBurst {
+            disperse: 25.0,
+            thickness: 4.0,
+            gap: 10.0,
+            hollow: 40.0,
+            composite_on_original: false,
+            ..base
+        },
+        ShatterBurst {
+            disperse: 90.0,
+            planes: 4,
+            seed: 9,
+            mix: 60.0,
+            tilt_range: 40.0,
+            spin: 90.0,
+            reflection: 150.0,
+            facets: 120.0,
+            heat: 100.0,
+            ..base
+        },
+        ShatterBurst {
+            disperse: 20.0,
+            layer_texture: true,
+            thickness: 4.0,
+            ..base
+        },
+    ];
+    for (n, case) in cases.iter().enumerate() {
+        let mut p = case.packed(Params::EMPTY);
+        p.turns = 0.3 * n as f32;
+        p.spin_turns = 0.15 * n as f32;
+        let mut cpu = img.clone();
+        sb::shatter_burst(&mut cpu, w, h, &p);
+        let op = super::shatter_burst::ShatterBurstOp {
+            centre: p.centre,
+            disperse: p.disperse,
+            start_radius: p.start_radius,
+            hollow: p.hollow,
+            size: p.size,
+            density: p.density,
+            planes: p.planes,
+            speed: p.speed,
+            spread: p.spread,
+            gap: p.gap,
+            stretch: p.stretch,
+            jagged: p.jagged,
+            turns: p.turns,
+            thickness: p.thickness,
+            colour: p.colour,
+            colour_2: p.colour_2,
+            edge: p.edge,
+            edge_width: p.edge_width,
+            body: p.body,
+            shine: p.shine,
+            light: p.light,
+            refraction: p.refraction,
+            highlight: p.highlight,
+            highlight_width: p.highlight_width,
+            bevel: p.bevel,
+            bevel_inset: p.bevel_inset,
+            clarity: p.clarity,
+            reflection: p.reflection,
+            variation: p.variation,
+            tilt_range: p.tilt_range,
+            spin_turns: p.spin_turns,
+            facets: p.facets,
+            heat: p.heat,
+            fade_from: p.fade_from,
+            seed: p.seed,
+            composite: p.composite,
+            textured: p.textured,
+            mix: p.mix,
+        };
+        let tex = upload_linear_f32(&ctx, &img, w, h);
+        let out = fx.shatter_burst(&ctx, &tex, w, h, &op);
+        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        let off = cpu
+            .chunks_exact(4)
+            .zip(gpu.chunks_exact(4))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| (x - y).abs() > 1e-2))
+            .count();
+        assert!(
+            off * 100 <= (w * h) as usize,
+            "case {n}: {off} pixels differ"
+        );
+        assert!(cpu != img || n == 3, "case {n} drew nothing");
+        let again =
+            readback_linear_f32(&ctx, &fx.shatter_burst(&ctx, &tex, w, h, &op), w, h).unwrap();
+        assert_eq!(gpu, again, "case {n}: GPU shatter burst must be bit-stable");
+    }
 }

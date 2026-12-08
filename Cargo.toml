@@ -6,7 +6,7 @@ members = ["crates/lumit-*"]
 wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
 
 [workspace.package]
-version = "0.11.3"
+version = "0.11.4"
 edition = "2021"
 license = "GPL-3.0-only"
 

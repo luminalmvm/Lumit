@@ -1,10 +1,10 @@
 ---
 title: Lumit docs
 description: Documentation for Lumit, the native motion-graphics and compositing editor.
-# The default docs template, so the page carries the same sidebar as the rest of
-# the site. The list of pages is not made of headings, so the "On this page"
-# rail is switched off.
+template: splash
 tableOfContents: false
+editUrl: false
+pagefind: false
 # Without this the tab reads "Lumit docs | Lumit docs" - the page title and the
 # site title are the same string, and Starlight joins them.
 head:
@@ -14,10 +14,4 @@ head:
 
 import Home from "../../components/Home.astro";
 
-<Home>Find out more about how Lumit works here.</Home>
-
-## Contribute
-
-If there's a feature you'd like, feel welcome to make it yourself and contribute. Issues and pull requests welcome.
-
-<a class="go" href="https://github.com/luminalmvm/Lumit">On GitHub</a>
+<Home />

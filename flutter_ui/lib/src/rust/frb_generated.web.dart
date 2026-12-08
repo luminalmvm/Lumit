@@ -61,6 +61,7 @@ import 'api/model_rows.dart';
 import 'api/multicam.dart';
 import 'api/multicam/grid.dart';
 import 'api/multicam/make.dart';
+import 'api/new_keys.dart';
 import 'api/orient.dart';
 import 'api/planes.dart';
 import 'api/presets.dart';
@@ -598,6 +599,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShapeModifier dco_decode_box_autoadd_bridge_shape_modifier(dynamic raw);
 
   @protected
+  BridgeShapeMorph dco_decode_box_autoadd_bridge_shape_morph(dynamic raw);
+
+  @protected
   BridgeShapePrimitive dco_decode_box_autoadd_bridge_shape_primitive(
       dynamic raw);
 
@@ -632,6 +636,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeSharedFrameInfoLinux
       dco_decode_box_autoadd_bridge_shared_frame_info_linux(dynamic raw);
+
+  @protected
+  BridgeSideInterp dco_decode_box_autoadd_bridge_side_interp(dynamic raw);
 
   @protected
   BridgeSittingComp dco_decode_box_autoadd_bridge_sitting_comp(dynamic raw);
@@ -1894,6 +1901,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeShapeModifierKind dco_decode_bridge_shape_modifier_kind(dynamic raw);
+
+  @protected
+  BridgeShapeMorph dco_decode_bridge_shape_morph(dynamic raw);
 
   @protected
   BridgeShapePrimitive dco_decode_bridge_shape_primitive(dynamic raw);
@@ -3866,6 +3876,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeShapeMorph sse_decode_box_autoadd_bridge_shape_morph(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeShapePrimitive sse_decode_box_autoadd_bridge_shape_primitive(
       SseDeserializer deserializer);
 
@@ -3909,6 +3923,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSharedFrameInfoLinux
       sse_decode_box_autoadd_bridge_shared_frame_info_linux(
           SseDeserializer deserializer);
+
+  @protected
+  BridgeSideInterp sse_decode_box_autoadd_bridge_side_interp(
+      SseDeserializer deserializer);
 
   @protected
   BridgeSittingComp sse_decode_box_autoadd_bridge_sitting_comp(
@@ -5372,6 +5390,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeShapeModifierKind sse_decode_bridge_shape_modifier_kind(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeShapeMorph sse_decode_bridge_shape_morph(SseDeserializer deserializer);
 
   @protected
   BridgeShapePrimitive sse_decode_bridge_shape_primitive(
@@ -7620,6 +7641,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeShapeModifier self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_shape_morph(
+      BridgeShapeMorph self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_shape_primitive(
       BridgeShapePrimitive self, SseSerializer serializer);
 
@@ -7662,6 +7687,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_shared_frame_info_linux(
       BridgeSharedFrameInfoLinux self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_side_interp(
+      BridgeSideInterp self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_sitting_comp(
@@ -9285,6 +9314,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_shape_modifier_kind(
       BridgeShapeModifierKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_shape_morph(
+      BridgeShapeMorph self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_shape_primitive(

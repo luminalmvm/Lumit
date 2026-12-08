@@ -479,6 +479,7 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
     TResult Function(BridgeShapeModifierKind_Twist value)? twist,
     TResult Function(BridgeShapeModifierKind_Deform value)? deform,
     TResult Function(BridgeShapeModifierKind_Smooth value)? smooth,
+    TResult Function(BridgeShapeModifierKind_Morph value)? morph,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -495,6 +496,8 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
         return deform(_that);
       case BridgeShapeModifierKind_Smooth() when smooth != null:
         return smooth(_that);
+      case BridgeShapeModifierKind_Morph() when morph != null:
+        return morph(_that);
       case _:
         return orElse();
     }
@@ -521,6 +524,7 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
     required TResult Function(BridgeShapeModifierKind_Twist value) twist,
     required TResult Function(BridgeShapeModifierKind_Deform value) deform,
     required TResult Function(BridgeShapeModifierKind_Smooth value) smooth,
+    required TResult Function(BridgeShapeModifierKind_Morph value) morph,
   }) {
     final _that = this;
     switch (_that) {
@@ -536,6 +540,8 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
         return deform(_that);
       case BridgeShapeModifierKind_Smooth():
         return smooth(_that);
+      case BridgeShapeModifierKind_Morph():
+        return morph(_that);
     }
   }
 
@@ -559,6 +565,7 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
     TResult? Function(BridgeShapeModifierKind_Twist value)? twist,
     TResult? Function(BridgeShapeModifierKind_Deform value)? deform,
     TResult? Function(BridgeShapeModifierKind_Smooth value)? smooth,
+    TResult? Function(BridgeShapeModifierKind_Morph value)? morph,
   }) {
     final _that = this;
     switch (_that) {
@@ -574,6 +581,8 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
         return deform(_that);
       case BridgeShapeModifierKind_Smooth() when smooth != null:
         return smooth(_that);
+      case BridgeShapeModifierKind_Morph() when morph != null:
+        return morph(_that);
       case _:
         return null;
     }
@@ -599,6 +608,7 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
     TResult Function(BridgeShapeTwist field0)? twist,
     TResult Function(BridgeShapeDeform field0)? deform,
     TResult Function(BridgeScalar field0)? smooth,
+    TResult Function(BridgeShapeMorph field0)? morph,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -615,6 +625,8 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
         return deform(_that.field0);
       case BridgeShapeModifierKind_Smooth() when smooth != null:
         return smooth(_that.field0);
+      case BridgeShapeModifierKind_Morph() when morph != null:
+        return morph(_that.field0);
       case _:
         return orElse();
     }
@@ -641,6 +653,7 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
     required TResult Function(BridgeShapeTwist field0) twist,
     required TResult Function(BridgeShapeDeform field0) deform,
     required TResult Function(BridgeScalar field0) smooth,
+    required TResult Function(BridgeShapeMorph field0) morph,
   }) {
     final _that = this;
     switch (_that) {
@@ -656,6 +669,8 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
         return deform(_that.field0);
       case BridgeShapeModifierKind_Smooth():
         return smooth(_that.field0);
+      case BridgeShapeModifierKind_Morph():
+        return morph(_that.field0);
     }
   }
 
@@ -679,6 +694,7 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
     TResult? Function(BridgeShapeTwist field0)? twist,
     TResult? Function(BridgeShapeDeform field0)? deform,
     TResult? Function(BridgeScalar field0)? smooth,
+    TResult? Function(BridgeShapeMorph field0)? morph,
   }) {
     final _that = this;
     switch (_that) {
@@ -694,6 +710,8 @@ extension BridgeShapeModifierKindPatterns on BridgeShapeModifierKind {
         return deform(_that.field0);
       case BridgeShapeModifierKind_Smooth() when smooth != null:
         return smooth(_that.field0);
+      case BridgeShapeModifierKind_Morph() when morph != null:
+        return morph(_that.field0);
       case _:
         return null;
     }
@@ -1123,6 +1141,73 @@ class _$BridgeShapeModifierKind_SmoothCopyWithImpl<$Res>
     return $BridgeScalarCopyWith<$Res>(_self.field0, (value) {
       return _then(_self.copyWith(field0: value));
     });
+  }
+}
+
+/// @nodoc
+
+class BridgeShapeModifierKind_Morph extends BridgeShapeModifierKind {
+  const BridgeShapeModifierKind_Morph(this.field0) : super._();
+
+  @override
+  final BridgeShapeMorph field0;
+
+  /// Create a copy of BridgeShapeModifierKind
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeShapeModifierKind_MorphCopyWith<BridgeShapeModifierKind_Morph>
+      get copyWith => _$BridgeShapeModifierKind_MorphCopyWithImpl<
+          BridgeShapeModifierKind_Morph>(this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeShapeModifierKind_Morph &&
+            (identical(other.field0, field0) || other.field0 == field0));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, field0);
+
+  @override
+  String toString() {
+    return 'BridgeShapeModifierKind.morph(field0: $field0)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeShapeModifierKind_MorphCopyWith<$Res>
+    implements $BridgeShapeModifierKindCopyWith<$Res> {
+  factory $BridgeShapeModifierKind_MorphCopyWith(
+          BridgeShapeModifierKind_Morph value,
+          $Res Function(BridgeShapeModifierKind_Morph) _then) =
+      _$BridgeShapeModifierKind_MorphCopyWithImpl;
+  @useResult
+  $Res call({BridgeShapeMorph field0});
+}
+
+/// @nodoc
+class _$BridgeShapeModifierKind_MorphCopyWithImpl<$Res>
+    implements $BridgeShapeModifierKind_MorphCopyWith<$Res> {
+  _$BridgeShapeModifierKind_MorphCopyWithImpl(this._self, this._then);
+
+  final BridgeShapeModifierKind_Morph _self;
+  final $Res Function(BridgeShapeModifierKind_Morph) _then;
+
+  /// Create a copy of BridgeShapeModifierKind
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? field0 = null,
+  }) {
+    return _then(BridgeShapeModifierKind_Morph(
+      null == field0
+          ? _self.field0
+          : field0 // ignore: cast_nullable_to_non_nullable
+              as BridgeShapeMorph,
+    ));
   }
 }
 

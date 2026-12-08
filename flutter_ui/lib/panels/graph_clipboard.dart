@@ -423,10 +423,10 @@ Future<bool> pasteKeysAtPlayhead({
                   value: row.values[c],
                   interpIn: c < row.eases.length
                       ? row.eases[c].$1
-                      : const BridgeSideInterp.linear(),
+                      : newKeySide() ?? const BridgeSideInterp.linear(),
                   interpOut: c < row.eases.length
                       ? row.eases[c].$2
-                      : const BridgeSideInterp.linear(),
+                      : newKeySide() ?? const BridgeSideInterp.linear(),
                 ),
               ),
         ]);

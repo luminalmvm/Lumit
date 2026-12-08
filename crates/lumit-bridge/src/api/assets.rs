@@ -252,6 +252,11 @@ pub enum BridgeSelectorShape {
     Ramp,
     Smooth,
     Bounce,
+    RampDown,
+    Triangle,
+    Round,
+    Bell,
+    Custom,
 }
 
 /// What a range selector follows: its own range, or the spoken words.
@@ -287,8 +292,7 @@ pub enum BridgeStaggerOrder {
     Random,
 }
 
-/// Which stretch of the words an animator reaches, in per cent of the run, or
-/// for a Proximity selector which letters are near its target.
+/// The letters an animator reaches: a stretch of the run, or those near a target.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeRangeSelector {
@@ -297,6 +301,7 @@ pub struct BridgeRangeSelector {
     pub offset: BridgeScalar,
     pub basis: BridgeSelectorBasis,
     pub shape: BridgeSelectorShape,
+    pub curve: Vec<Vec<f32>>,
     pub mode: BridgeSelectorMode,
     /// Seconds a spoken word takes to change.
     pub ease: f64,
@@ -306,25 +311,21 @@ pub struct BridgeRangeSelector {
     /// Px in the text layer's own pixels.
     pub radius: BridgeScalar,
     pub invert: bool,
-    /// Per cent, −100 to 100: After Effects' Ease High and Ease Low on a
-    /// Range selector's ramp.
+    /// Per cent, −100 to 100, bending a Range selector's ramp.
     pub ease_high: BridgeScalar,
     pub ease_low: BridgeScalar,
-    /// A Stagger selector: the animation every unit plays (per cent), the
-    /// seconds between starts, how the delays are shared out (per cent) and
-    /// the order. Its Random order uses `seed`.
+    /// A Stagger selector: every unit's animation (per cent), seconds between
+    /// starts, how the delays are shared out (per cent) and the order.
     pub amount: BridgeScalar,
     pub delay: BridgeScalar,
     pub delay_ease: BridgeScalar,
     pub order: BridgeStaggerOrder,
-    /// A Stagger selector's bounce: amplitude (0 is none), swings a second
-    /// and how fast it dies away.
+    /// A Stagger's bounce: amplitude (0 is none), swings a second, decay.
     pub bounce_amplitude: BridgeScalar,
     pub bounce_frequency: BridgeScalar,
     pub bounce_decay: BridgeScalar,
-    /// A Wiggly selector: the range of weights, per cent, how often they
-    /// change course a second, how much the letters wander together, per
-    /// cent, and which wander.
+    /// A Wiggly selector: the range of weights (per cent), changes of course a
+    /// second, how much the letters wander together (per cent), and the seed.
     pub min_amount: BridgeScalar,
     pub max_amount: BridgeScalar,
     pub wiggles: BridgeScalar,
@@ -362,8 +363,7 @@ pub struct BridgeFontAxisValue {
     pub value: f64,
 }
 
-/// How letters make room for each other while animators move them on the
-/// font's axes: Variable font spacing.
+/// Variable font spacing: how letters make room as animators move them.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeAxisSpacing {

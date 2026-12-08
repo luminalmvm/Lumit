@@ -35,7 +35,12 @@ pub(crate) fn feed_lights(
     }
     let context = lumit_core::model::comp_context(doc, comp, t);
     let read = lumit_core::model::context_reader(&context, t);
-    let lights = comp.lights_at(t, &read, stamper.solves().map(|store| (doc, store)));
+    let lights = comp.lights_at(
+        t,
+        &read,
+        stamper.solves().map(|store| (doc, store)),
+        doc.colour_mixing,
+    );
     if !lights.is_empty() {
         h.update(b"lights/");
         if let lumit_core::model::CompLighting::AfterEffects { linear } = comp.lighting {
@@ -80,7 +85,12 @@ pub(crate) fn feed_lights(
     }
     // The environment, fed only when there is one, its picture with it, as
     // the walk leaves out a layer that isn't drawn.
-    if let Some(e) = comp.environment_at(t, &read, stamper.solves().map(|store| (doc, store))) {
+    if let Some(e) = comp.environment_at(
+        t,
+        &read,
+        stamper.solves().map(|store| (doc, store)),
+        doc.colour_mixing,
+    ) {
         h.update(b"environment/");
         let (x, y, z) = e.rotation_deg;
         for v in [x, y, z, f64::from(e.blur)] {

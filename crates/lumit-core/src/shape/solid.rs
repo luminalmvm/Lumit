@@ -58,7 +58,8 @@ pub fn solids(contents: &[ShapeEntry], t: f64) -> Vec<Solid> {
         return out;
     };
     let to_box = Affine::translation(-x0, -y0);
-    let items = modifier::lowered(contents);
+    let contents = super::morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
     for run in runs(&items) {
         let Some(item) = items.get(run.start).map(|art| art.item) else {
             continue;

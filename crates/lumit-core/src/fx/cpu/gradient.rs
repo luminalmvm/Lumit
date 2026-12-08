@@ -58,6 +58,7 @@ pub struct GradientParams {
     /// Mix the colours as display values, as a browser does, for a layer in a
     /// comp that blends in display.
     pub display: bool,
+    pub blend: u32,
 }
 
 impl GradientParams {
@@ -88,6 +89,7 @@ impl GradientParams {
             mid: [[0.0; 4]; 3],
             mid_alpha: [1.0; 3],
             display: false,
+            blend: crate::oklab::RGB,
         }
     }
 
@@ -122,9 +124,18 @@ pub fn focal(axis: [f32; 2], length: f32, angle: f32) -> [f32; 3] {
 /// display the colours mix as display values and the alpha as it is.
 #[must_use]
 pub fn gradient_ramp(p: &GradientParams, t: f32) -> [f32; 4] {
-    let each = |c: [f32; 4], f: fn(f32) -> f32| [f(c[0]), f(c[1]), f(c[2]), c[3]];
-    let shown = |c: [f32; 4]| if p.display { each(c, display_value) } else { c };
-    let back = |c: [f32; 4]| if p.display { each(c, linear_value) } else { c };
+    let shown = |c: [f32; 4]| {
+        if p.display && p.blend == crate::oklab::RGB {
+            [
+                display_value(c[0]),
+                display_value(c[1]),
+                display_value(c[2]),
+                c[3],
+            ]
+        } else {
+            c
+        }
+    };
     let (mut at, mut from) = (0.0f32, shown(p.c0));
     for (m, a) in p.mid.iter().zip(p.mid_alpha).take(p.mids.min(3) as usize) {
         let to = shown([m[0], m[1], m[2], a]);
@@ -134,13 +145,21 @@ pub fn gradient_ramp(p: &GradientParams, t: f32) -> [f32; 4] {
             } else {
                 1.0
             };
-            return back(std::array::from_fn(|c| from[c] + (to[c] - from[c]) * k));
+            return mixed(p, from, to, k);
         }
         (at, from) = (m[3], to);
     }
     let k = if at < 1.0 { (t - at) / (1.0 - at) } else { 1.0 };
-    let to = shown(p.c1);
-    back(std::array::from_fn(|c| from[c] + (to[c] - from[c]) * k))
+    mixed(p, from, shown(p.c1), k)
+}
+
+fn mixed(p: &GradientParams, from: [f32; 4], to: [f32; 4], k: f32) -> [f32; 4] {
+    let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
+    let mut c = crate::oklab::mix(rgb(from), rgb(to), k, p.blend);
+    if p.display && p.blend == crate::oklab::RGB {
+        c = c.map(linear_value);
+    }
+    [c[0], c[1], c[2], from[3] + (to[3] - from[3]) * k]
 }
 
 /// A linear value as a display (sRGB) one, open above 1.

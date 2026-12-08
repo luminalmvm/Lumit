@@ -1,0 +1,42 @@
+---
+title: Morphing one shape into another
+description: Draw a star, a circle and a square on one shape layer, and key a Morph from each to the next.
+sidebar:
+  order: 11
+---
+
+A [Morph](/use/shapes/#morph) draws the shapes above it as one shape, and its **Mix** says
+which.
+
+**1. Deselect everything.** Press `Ctrl+Shift+A`. With no layer selected, a shape tool makes
+a shape layer.
+
+**2. Draw the star.** Press and hold the shape button on the [toolbar](/panels/toolbar/) and
+pick **Star**, then hold `Shift` and drag in the Viewer.
+
+**3. Draw the circle.** Pick **Ellipse**, hold `Shift` and drag over the star. With the
+layer still selected, the circle is added to it.
+
+**4. Draw the square.** Pick **Rectangle**, hold `Shift` and drag over the circle.
+
+**5. Open the shapes.** In the Timeline, twirl the layer open, then **Contents**. The three
+are listed in the order they were drawn.
+
+**6. Add the Morph.** Click **Global add** on the **Contents** heading and choose **Morph**.
+The Viewer shows the star alone.
+
+**7. Key the star.** Twirl **Morph** open, move the playhead to the first frame and click
+the stopwatch on **Mix**.
+
+**8. Key the circle.** Move the playhead a second later and set **Mix** to 1.
+
+**9. Key the square.** Move the playhead another second later and set **Mix** to 2.
+
+**10. Set the turn.** Where a shape turns the wrong way as it changes, drag **Morph
+offset**. It slides the next shape's points round it.
+
+## Related
+
+- [Shapes](/use/shapes/)
+- [A spinning arc from a circle](/tutorials/shape-modifiers/)
+- [Keyframes](/use/keyframes/)

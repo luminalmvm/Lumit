@@ -241,6 +241,7 @@ pub struct BridgeShapeItem {
     /// The colours the ramp passes through between its two ends, in the order
     /// they were made. Empty is the plain two-colour ramp.
     pub gradient_stops: Vec<crate::api::shape::BridgeGradientStop>,
+    pub gradient_mixing: u32,
     /// **A boolean combine**: how this item joins the item **before**
     /// it in the list — 0 draws it on its own, 1 unions, 2 subtracts this one
     /// from that one, 3 keeps only what both cover, 4 keeps only what one of
@@ -827,8 +828,8 @@ impl BridgeMask {
                         lumit_core::mask::PathKeyframe {
                             time: at,
                             path,
-                            interp_in: lumit_core::anim::SideInterp::Linear,
-                            interp_out: lumit_core::anim::SideInterp::Linear,
+                            interp_in: crate::api::new_keys::side(),
+                            interp_out: crate::api::new_keys::side(),
                         },
                     );
                 }
@@ -3292,8 +3293,8 @@ impl LayerReference {
             let key = lumit_core::mask::PathKeyframe {
                 time,
                 path,
-                interp_in: lumit_core::anim::SideInterp::Linear,
-                interp_out: lumit_core::anim::SideInterp::Linear,
+                interp_in: crate::api::new_keys::side(),
+                interp_out: crate::api::new_keys::side(),
             };
             let at = mask
                 .path_keys
@@ -3821,8 +3822,8 @@ impl LayerReference {
             let key = |time, value| lumit_core::anim::Keyframe {
                 time,
                 value,
-                interp_in: lumit_core::anim::SideInterp::Linear,
-                interp_out: lumit_core::anim::SideInterp::Linear,
+                interp_in: crate::api::new_keys::side(),
+                interp_out: crate::api::new_keys::side(),
             };
             let reference = block.reference_time;
             for (axis, at_rest, held) in [(&mut pin.x, rest[0], x), (&mut pin.y, rest[1], y)] {
@@ -4047,8 +4048,8 @@ impl LayerReference {
                     lumit_core::mask::PathKeyframe {
                         time,
                         path,
-                        interp_in: lumit_core::anim::SideInterp::Linear,
-                        interp_out: lumit_core::anim::SideInterp::Linear,
+                        interp_in: crate::api::new_keys::side(),
+                        interp_out: crate::api::new_keys::side(),
                     },
                 );
             }
@@ -5579,7 +5580,7 @@ impl LayerReference {
 
         copy.id = Uuid::now_v7();
         duplicate::renew_clips(&mut copy);
-        copy.name = format!("{} copy", copy.name);
+        lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
         for effect in &mut copy.effects {
             effect.id = Uuid::now_v7();
         }

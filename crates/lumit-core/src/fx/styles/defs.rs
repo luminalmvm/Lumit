@@ -384,6 +384,9 @@ pub struct GradientOverlay {
     #[toggle(default = false)]
     pub reverse: bool,
 
+    #[choice(label = "Colour mixing", options = ["Project", "OKLab", "OKLCh", "RGB"], default = 0)]
+    pub colour_mixing: u32,
+
     /// How much of the overlay is taken, per cent — this style's Opacity (see
     /// the module note).
     #[slider(
@@ -437,6 +440,7 @@ impl GradientOverlay {
             seed: 0,
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
             clip_to_alpha: true,
+            blend: crate::oklab::chosen(self.colour_mixing, crate::oklab::OKLAB),
             ..cpu::gradient::GradientParams::aimed(start, axis)
         }
     }

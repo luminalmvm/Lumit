@@ -208,7 +208,7 @@ pub(super) struct KeyArgs {
     pub(super) time: Time,
     pub(super) value: Values,
     #[serde(default)]
-    pub(super) interp: Interp,
+    pub(super) interp: Option<Interp>,
     #[serde(rename = "in")]
     pub(super) into: Option<Side>,
     pub(super) out: Option<Side>,
@@ -223,6 +223,22 @@ pub(super) struct KeysArgs {
     value: Option<Values>,
     keys: Option<Vec<KeyArgs>>,
     expression: Option<String>,
+}
+
+pub(super) fn defaulted(mut keys: Vec<KeyArgs>, side: SideInterp) -> Vec<KeyArgs> {
+    let said = match side {
+        SideInterp::Hold => Side::Named(Named::Hold),
+        SideInterp::Bezier { .. } => Side::Ease(Ease {
+            speed: None,
+            influence: None,
+        }),
+        _ => return keys,
+    };
+    for key in keys.iter_mut().filter(|k| k.interp.is_none()) {
+        key.into.get_or_insert_with(|| said.clone());
+        key.out.get_or_insert_with(|| said.clone());
+    }
+    keys
 }
 
 /// `keys` as one keyframed animation per value, on the layer's clock,
@@ -251,7 +267,7 @@ pub(super) fn keyed(
                 interp_in: SideInterp::Linear,
                 interp_out: SideInterp::Linear,
             };
-            let made = match key.interp {
+            let made = match key.interp.unwrap_or_default() {
                 Interp::Linear => made,
                 Interp::Hold => made.to_hold(),
             };
@@ -325,7 +341,10 @@ pub(super) fn layer_keys(host: &dyn Host, a: KeysArgs) -> Result<Value, ScriptEr
             axes(&value)?;
             value.list().into_iter().map(Animation::Static).collect()
         }
-        (None, Some(keys), None) => keyed(keys, comp.frame_rate, layer.start_offset.0, axes)?,
+        (None, Some(keys), None) => {
+            let keys = defaulted(keys, host.new_key_side());
+            keyed(keys, comp.frame_rate, layer.start_offset.0, axes)?
+        }
         (None, None, Some(text)) => {
             // A 2D layer's point has no Z in After Effects, so its expression
             // answers two values and Z is left as it is.

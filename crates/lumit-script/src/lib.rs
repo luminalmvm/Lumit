@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use lumit_core::anim::SideInterp;
 use lumit_core::model::{Composition, Layer};
 use lumit_core::time::{CompTime, Duration, FrameRate};
 use lumit_core::{ops::Op, store::DocumentStore};
@@ -42,6 +43,10 @@ pub trait Host {
     fn store(&self) -> &DocumentStore;
 
     fn path(&self) -> Option<PathBuf>;
+
+    fn new_key_side(&self) -> SideInterp {
+        SideInterp::Linear
+    }
 
     /// Save the project to `path`, or where it was last saved when that is
     /// `None`. Answers where it went.

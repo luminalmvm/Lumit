@@ -49,6 +49,10 @@ impl ByteSized for Kept<KeptRaster> {
     }
 }
 
+fn widest_zoom(w: f64, h: f64) -> f64 {
+    f64::from(lumit_core::largest_picture::card()) / w.max(h).max(1.0)
+}
+
 fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
     crate::extrude::kept(&RASTERS, RASTER_BYTES, name, make)
 }
@@ -129,7 +133,7 @@ fn shape_name(
     (w, h): (u32, u32),
     bounds: [f64; 4],
     at: Option<f64>,
-    display: bool,
+    (display, project): (bool, u32),
 ) -> Option<u128> {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"shape/1/");
@@ -139,6 +143,9 @@ fn shape_name(
     }
     if display {
         hasher.update(b"display/");
+    }
+    if project != lumit_core::oklab::RGB {
+        hasher.update(&project.to_le_bytes());
     }
     hasher.update(&w.to_le_bytes());
     hasher.update(&h.to_le_bytes());
@@ -329,7 +336,9 @@ fn laid<'a>(
     let (zoom, own, grow) = match spine {
         Some(path) => {
             let (w, h) = lumit_text::path_box(path, document.size as f32);
-            let zoom = f64::from(boxed((w, h))).clamp(1.0, room(w, h)) as f32;
+            let zoom = f64::from(boxed((w, h)))
+                .clamp(1.0, room(w, h))
+                .min(widest_zoom(f64::from(w), f64::from(h))) as f32;
             (zoom, (w, h), reach)
         }
         None if flat <= 1.0 && reach == [0; 4] && !seen.camera_sees(three_d) => {
@@ -340,7 +349,9 @@ fn laid<'a>(
             let own = (laid.width, laid.height);
             let [l, t, r, b] = reach;
             let (w, h) = (own.0.saturating_add(l + r), own.1.saturating_add(t + b));
-            let zoom = f64::from(boxed(own)).clamp(1.0, room(w, h)) as f32;
+            let zoom = f64::from(boxed(own))
+                .clamp(1.0, room(w, h))
+                .min(widest_zoom(f64::from(w), f64::from(h))) as f32;
             (zoom, own, lumit_text::animated::trimmed(reach, own, zoom))
         }
     };
@@ -383,6 +394,7 @@ fn kept_of((r, natural): (lumit_text::RasterText, (u32, u32)), grow: [u32; 4]) -
 }
 
 pub(super) fn shape(
+    doc: &lumit_core::model::Document,
     comp: &Composition,
     layer: &Layer,
     contents: &[ShapeEntry],
@@ -411,16 +423,27 @@ pub(super) fn shape(
     let most = (SHAPE_RASTER_PIXELS / (natural_w * natural_h))
         .sqrt()
         .max(1.0);
-    let k = f64::from(shown).clamp(1.0, most);
+    let k = f64::from(shown)
+        .clamp(1.0, most)
+        .min(widest_zoom(natural_w, natural_h));
     let w = (natural_w * k).round().max(1.0) as u32;
     let h = (natural_h * k).round().max(1.0) as u32;
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
-    let make =
-        || lumit_core::shape::rasterise_contents_in(&contents, w, h, x0, y0, x1, y1, lt, display);
+    let project = doc.colour_mixing;
+    let make = || {
+        lumit_core::shape::rasterise_contents_in(
+            &contents,
+            w,
+            h,
+            (x0, y0, x1, y1),
+            lt,
+            (display, project),
+        )
+    };
     // Art that came back unfrozen draws differently at each time, so its
     // name carries the time.
     let at = (matches!(contents, Cow::Borrowed(_)) && still_moves(&contents)).then_some(lt);
-    let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, display);
+    let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, (display, project));
     let rgba = match name {
         Some(name) => {
             let r = kept(name, || KeptRaster {

@@ -1881,7 +1881,7 @@ fn a_copied_layer_pastes_whole_and_lands_at_the_playhead() {
         pasted.layer_id, source.layer_id,
         "a paste is a new layer, not a second name for the old one"
     );
-    assert_eq!(pasted.get_name().expect("name"), "Hero", "the name travels");
+    assert_eq!(pasted.get_name().expect("name"), "Hero 2");
 
     let span = pasted.get_span().expect("span");
     assert_eq!(
@@ -3005,6 +3005,7 @@ fn shape_item(name: &str, x: f64, y: f64, side: f64) -> crate::api::layer::Bridg
         gradient_highlight: BridgeScalar::Static(0.0),
         gradient_highlight_angle: BridgeScalar::Static(0.0),
         gradient_stops: Vec::new(),
+        gradient_mixing: lumit_core::oklab::CHOSEN_RGB,
         stroke_gradient: None,
         combine: 0,
         hidden: false,
@@ -4039,7 +4040,7 @@ fn the_front_view_wireframes_put_a_fresh_cameras_frustum_on_the_comp_corners() {
     let c = doc.comp(comp.id).expect("comp");
     let context = lumit_core::model::comp_context(&doc, c, 0.0);
     let read = lumit_core::model::context_reader(&context, 0.0);
-    let lit = c.lights_at(0.0, &read, None);
+    let lit = c.lights_at(0.0, &read, None, lumit_core::oklab::RGB);
     let lit = match lit.as_slice() {
         [only] => only,
         other => panic!("one light, not {}", other.len()),

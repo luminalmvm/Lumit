@@ -1,50 +1,32 @@
-/* Match the marketing site's ramp so lumitlab.com and docs.lumitlab.com read as
-   one product. Values come from docs/15-DESIGN.md via web/src/styles/global.css -
-   the same three grounds, the same four text tiers, the same two hairlines, the
-   same spruce accent, and the same two typefaces.
+/* The main site's world (web/src/styles/global.css), so lumitlab.com and
+   docs.lumitlab.com read as one product: the same three grounds, the same four
+   text tiers, the same two hairlines, the same spruce accent, the same two
+   typefaces, corners and curves.
 
    One ramp, dark, as web/ has: the site does not ship a light theme, so
    Starlight's picker is overridden away (src/components/ThemeSelect.astro) and
    every token below is declared on plain `:root`. Starlight keeps its own two
    ramps inside the `starlight.base` cascade layer, and unlayered CSS outranks a
    layered rule whatever its specificity, so these hold under `data-theme="dark"`,
-   under `data-theme="light"`, and with no attribute at all. The handful that
-   Starlight would otherwise derive from a per-theme grey are pinned here rather
-   than left to resolve differently in the light branch. */
+   under `data-theme="light"`, and with no attribute at all. */
 
 :root {
   color-scheme: dark;
-  --sl-font: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
-  --sl-font-mono: "Paper Mono", ui-monospace, monospace;
 
-  --sl-color-bg: #0b0c0e; /* surface_0 - the page */
-  --sl-color-black: #0b0c0e; /* the mobile menu, the search dialog, the page frame */
-  /* Thin enough for the light at the head of the page to show through, with
-     the blur below to keep the page under it out of the way. */
-  --sl-color-bg-nav: color-mix(in srgb, #0b0c0e 60%, transparent);
-  /* Clear, so the light at the head of the page runs behind the sidebar too.
-     Only a wide screen reads this: the menu on a phone is --sl-color-black. */
-  --sl-color-bg-sidebar: transparent;
-  --sl-color-bg-inline-code: rgb(255 255 255 / 0.04);
-  --sl-color-white: #eef1f2; /* text_primary */
-  --sl-color-gray-1: #eef1f2; /* text_primary - Starlight's strong text */
-  --sl-color-gray-2: #c2c8cb; /* text_secondary - body copy */
-  --sl-color-gray-3: #8b9296; /* text_muted - captions, inactive sidebar */
-  --sl-color-gray-4: #5e666b; /* text_disabled */
-  --sl-color-gray-5: #3c4145; /* hairline_strong */
-  --sl-color-gray-6: #26292c; /* hairline */
-  --sl-color-hairline: #26292c;
-  --sl-color-hairline-light: #3c4145;
-  --sl-color-accent: #35785e; /* spruce */
-  --sl-color-accent-high: #478a70; /* the site's hover spruce, and link text here */
-  --sl-color-accent-low: #162722; /* a quarter of the spruce over surface_0 */
-  --sl-color-text-accent: #478a70;
+  --lm-ink: #0b0c0e;
+  --lm-ink-2: #131517;
+  --lm-ink-3: #1a1d20;
+  --lm-line: #26292c;
+  --lm-line-2: #3c4145;
+  --lm-fg: #eef1f2;
+  --lm-fg-2: #c2c8cb;
+  --lm-fg-3: #8b9296;
+  --lm-fg-4: #5e666b;
+  --lm-accent: #35785e;
+  --lm-accent-2: #478a70;
+  --lm-key: #d8a24a;
+  --lm-surface-1: var(--lm-ink-2);
 
-  /* What Starlight has no token for. */
-  --lm-surface-1: #131517; /* surface_1 - cards */
-  --lm-radius-ctl: 2px; /* a control's corner */
-  --lm-radius-card: 4px;
-  /* The application's label colours (flutter_ui/lib/theme/theme.dart, `_labelSet`). */
   --label-azure: #4aa3e0;
   --label-amber: #e0a33c;
   --label-violet: #a06ce0;
@@ -54,197 +36,192 @@
   --label-magenta: #d45cb8;
   --label-coral: #e0704a;
 
-  /* The main site's heading scale: its section title for a page's own, and
-     the steps under it kept well apart at a regular weight. */
+  --lm-radius-ctl: 6px;
+  --lm-radius-well: 10px;
+  --lm-radius-card: 14px;
+  --lm-radius-pill: 999px;
+  --lm-ring: 0 0 0 1px rgb(255 255 255 / 0.07);
+  --lm-lift: 0 1px 2px rgb(0 0 0 / 0.45), 0 22px 48px -22px rgb(0 0 0 / 0.75);
+  --lm-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --lm-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --lm-gutter: clamp(1.25rem, 2.6vw, 2.5rem);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  --sl-font: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: "Paper Mono", ui-monospace, monospace;
+
+  --sl-color-bg: var(--lm-ink);
+  --sl-color-black: var(--lm-ink);
+  --sl-color-bg-nav: transparent;
+  --sl-color-bg-sidebar: transparent;
+  --sl-color-bg-inline-code: rgb(255 255 255 / 0.04);
+  --sl-color-white: var(--lm-fg);
+  --sl-color-text: var(--lm-fg-2);
+  --sl-color-gray-1: var(--lm-fg);
+  --sl-color-gray-2: var(--lm-fg-2);
+  --sl-color-gray-3: var(--lm-fg-3);
+  --sl-color-gray-4: var(--lm-fg-4);
+  --sl-color-gray-5: var(--lm-line-2);
+  --sl-color-gray-6: var(--lm-line);
+  --sl-color-hairline: var(--lm-line);
+  --sl-color-hairline-light: var(--lm-line-2);
+  --sl-color-hairline-shade: transparent;
+  --sl-color-accent: var(--lm-accent);
+  --sl-color-accent-high: var(--lm-accent-2);
+  --sl-color-accent-low: #162722;
+  --sl-color-text-accent: var(--lm-accent-2);
+  --sl-color-text-invert: var(--lm-ink);
+
   --sl-text-h1: clamp(1.875rem, 3.9vw, 2.875rem);
-  --sl-text-h2: 1.75rem;
-  --sl-text-h3: 1.3125rem;
-  --sl-text-h4: 1.0625rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.1875rem;
+  --sl-text-h4: 1rem;
+  --sl-line-height: 1.65;
+
+  --sl-nav-pad-x: var(--lm-gutter);
+  --sl-sidebar-pad-x: var(--lm-gutter);
+  --sl-content-pad-x: var(--lm-gutter);
+  --sl-sidebar-width: 19.5rem;
+  --sl-menu-button-size: 2.75rem;
 }
 
-/* No grey flash on a tap. Buttons give way under the finger instead. */
+/* ---------- the browser's own surfaces ---------- */
+
 html {
   -webkit-tap-highlight-color: transparent;
+  accent-color: var(--lm-accent);
+  caret-color: var(--lm-accent-2);
 }
-starlight-menu-button button,
-site-search button[data-open-modal] {
-  transition: transform 0.1s ease-out;
+body {
+  background: var(--lm-ink);
+  color: var(--lm-fg-2);
 }
-:is(starlight-menu-button button, site-search button[data-open-modal], .pagination-links a):active {
-  transform: scale(0.97);
+::selection {
+  background: var(--lm-accent);
+  color: #fff;
 }
-
-/* ---------- the bar ---------- */
-
-/* The wordmark at the main site's size, then "Docs" in the kicker's face. The
-   wordmark's file has room at its left for the mark to open into, so it is
-   pulled back to stand on the sidebar's edge. */
-.site-title {
-  gap: 0.625rem;
+:focus-visible {
+  outline: 2px solid var(--lm-accent-2);
+  outline-offset: 2px;
 }
-.site-title img {
-  height: 18px;
-  margin-inline-start: -12px;
+.sidebar-pane,
+.right-sidebar,
+.expressive-code pre,
+.sl-markdown-content table,
+mobile-starlight-toc .dropdown {
+  scrollbar-width: thin;
+  scrollbar-color: var(--lm-line-2) transparent;
 }
-.site-title::after {
-  content: "Docs";
-  font-family: var(--sl-font-mono);
-  font-size: 0.75rem;
-  font-weight: 400;
+body > a[href="#_top"]:focus {
+  padding: 0.625rem 1.125rem;
+  border-radius: var(--lm-radius-pill);
+  background: var(--lm-fg);
+  color: var(--lm-ink);
+  font-size: 0.9375rem;
   line-height: 1;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
+  box-shadow: var(--lm-lift);
 }
 
-/* Starlight's header hairline, matched to the main site's. `header`, as the
-   row inside it is a `.header` too and would draw a second line. */
-header.header {
-  border-bottom: 1px solid var(--sl-color-hairline);
-  backdrop-filter: blur(12px);
-}
-.social-icons {
-  gap: 1.75rem;
-}
-/* The divider before a theme picker that is not there. */
-.social-icons::after {
-  content: none;
-}
+/* ---------- the light at the head of every page ---------- */
 
-/* The page is a timeline too: a playhead along the top edge that follows the
-   scroll, as on the main site. CSS alone, and absent where the browser cannot
-   do it. */
-header.header::before,
-header.header::after {
+/* The main site's `.page-glow`: the first frame of its field, stretched over
+   the top of the page and fading into it, with grain over it. It scrolls away
+   with the page, behind the bar and the sidebar. */
+body::before,
+body::after {
   content: "";
   position: absolute;
-  top: 0;
-  left: 0;
-  display: none;
+  inset: 0 0 auto 0;
+  z-index: -1;
+  height: 560px;
   pointer-events: none;
 }
-header.header::before {
-  right: 0;
-  height: 2px;
-  background: linear-gradient(to right, transparent, var(--sl-color-accent-high));
-  transform-origin: left;
+body::before {
+  background: url("../assets/glow-wide.webp") center / 100% 100% no-repeat;
+  opacity: 0.6;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
 }
-/* As wide as the bar with the marker clipped out of its left end, so it can
-   travel by transform alone. */
-header.header::after {
-  left: -5px;
-  right: 5px;
-  height: 7px;
-  background: var(--sl-color-accent-high);
-  clip-path: polygon(0 0, 10px 0, 5px 7px);
+body::after {
+  background-image: var(--grain);
+  background-size: 220px 220px;
+  opacity: 0.4;
+  mix-blend-mode: overlay;
+  -webkit-mask-image: linear-gradient(to bottom, #000 30%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 30%, transparent 100%);
 }
-@supports (animation-timeline: scroll()) {
-  header.header::before,
-  header.header::after {
-    display: block;
-    animation: playhead-fill linear both;
-    animation-timeline: scroll(root block);
-  }
-  header.header::after {
-    animation-name: playhead-move;
+@media (max-width: 760px) {
+  body::before {
+    background-image: url("../assets/glow-narrow.webp");
   }
 }
-@keyframes playhead-fill {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-@keyframes playhead-move {
-  from { transform: translateX(0); }
-  to { transform: translateX(100%); }
+@media print {
+  body::before,
+  body::after {
+    display: none;
+  }
 }
 
-/* The search field is a control, so it has a control's corner. */
-site-search button[data-open-modal] {
-  border-radius: var(--lm-radius-ctl);
+/* ---------- the frame ---------- */
+
+/* The bar carries its own ground (src/components/Header.astro), with no line
+   under it, and nothing runs down beside the sidebar or the rail. */
+header.header {
+  border-bottom: 0;
+  overflow-x: clip;
 }
-@media (min-width: 50rem) {
-  site-search button[data-open-modal] {
-    background: rgb(255 255 255 / 0.03);
-  }
-  site-search dialog {
-    border-color: var(--sl-color-hairline-light);
-    border-radius: var(--lm-radius-card);
-    background: var(--lm-surface-1);
-  }
-}
-#starlight__search {
-  --pagefind-ui-border-radius: var(--lm-radius-ctl);
-}
-site-search button > kbd {
-  border-radius: var(--lm-radius-ctl);
-  font-family: var(--sl-font-mono);
+.sidebar-pane,
+.right-sidebar {
+  border-inline: 0;
 }
 
 /* The menu button on a phone, as an outlined control and not a white disc. */
 starlight-menu-button button,
 [aria-expanded="true"] > starlight-menu-button button,
 starlight-menu-button[aria-expanded="true"] button {
-  border: 1px solid var(--sl-color-hairline-light);
+  border: 1px solid var(--lm-line-2);
   border-radius: var(--lm-radius-ctl);
   background: transparent;
-  color: var(--sl-color-white);
+  color: var(--lm-fg);
   box-shadow: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background-color 0.15s, scale 0.15s;
 }
-
-mobile-starlight-toc .toggle {
-  border-radius: var(--lm-radius-ctl);
+starlight-menu-button[aria-expanded="true"] button {
+  background: rgb(255 255 255 / 0.06);
 }
-
-/* ---------- the light at the head of every page ---------- */
-
-/* The main site's three lights (`.page-glow` in web/src/styles/global.css). */
-body::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  z-index: -1;
-  height: 620px;
-  pointer-events: none;
-  background:
-    radial-gradient(60% 100% at 18% -30%, rgb(56 81 156 / 0.5), transparent 70%),
-    radial-gradient(50% 90% at 84% -35%, rgb(45 123 137 / 0.42), transparent 70%),
-    radial-gradient(40% 70% at 55% -22%, rgb(68 154 120 / 0.3), transparent 70%);
-}
-@media print {
-  body::before {
-    display: none;
-  }
+starlight-menu-button button:active {
+  scale: 0.97;
 }
 
 /* ---------- shared marks, from web/src/styles/global.css ---------- */
 
-/* The eyebrow: mono caps, muted. */
 .kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0;
-  font-family: var(--sl-font-mono);
-  font-size: 0.75rem;
-  line-height: 1.3;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--lm-fg-3);
 }
-/* A ruled line with ticks along it and a marker hanging from it, the way the
-   hero's timeline has. It carries a kicker, and a note at its far end. */
 .sec-rule {
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.375rem 1.5rem;
-  padding: 1.125rem 0 0 0.75rem;
-  border-top: 1px solid var(--sl-color-hairline);
+  align-items: center;
+  gap: 0.5rem 10px;
+  padding-top: 18px;
+  border-top: 1px solid var(--lm-line);
 }
 .sec-rule::before {
   content: "";
   position: absolute;
   inset: 0 0 auto 0;
   height: 5px;
-  background: repeating-linear-gradient(to right, var(--sl-color-hairline-light) 0 1px, transparent 1px 60px);
+  background: repeating-linear-gradient(to right, var(--lm-line-2) 0 1px, transparent 1px 60px);
   -webkit-mask-image: linear-gradient(to right, #000, transparent 70%);
   mask-image: linear-gradient(to right, #000, transparent 70%);
 }
@@ -255,48 +232,152 @@ body::before {
   left: 0;
   margin-left: -5px;
   border: 5px solid transparent;
-  border-top: 7px solid var(--sl-color-accent-high);
+  border-top: 7px solid var(--lm-accent-2);
 }
 .sec-no {
   margin: 0 0 0 auto;
   font-family: var(--sl-font-mono);
-  font-size: 0.6875rem;
-  line-height: 1.3;
-  color: var(--sl-color-gray-4);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--lm-fg-3);
   font-feature-settings: "zero";
 }
-.lede {
-  max-width: 38.75rem;
-  line-height: 1.5;
-  color: var(--sl-color-gray-3);
+.sec-title {
+  font-size: clamp(30px, 3.9vw, 46px);
+  line-height: 1.05;
+  text-wrap: balance;
 }
-/* A link that reads as the next step: mono, with an arrow that moves. */
-.sl-markdown-content a.go,
+.lede {
+  max-width: 620px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--lm-fg-3);
+  text-wrap: pretty;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-family: var(--sl-font-mono);
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--lm-fg-3);
+}
+.key {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border: 1px solid var(--k, var(--lm-key));
+  background: var(--k, var(--lm-key));
+  transform: rotate(45deg);
+}
+.key-hollow {
+  background: transparent;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 5px 0.75rem;
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-radius-pill);
+  background: var(--lm-ink-2);
+  font-size: 13px;
+  color: var(--lm-fg-2);
+  text-decoration: none;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.75rem;
+  padding-inline: 1.5rem;
+  border: 1px solid var(--lm-line-2);
+  border-radius: var(--lm-radius-pill);
+  background: transparent;
+  font-size: 15px;
+  color: var(--lm-fg);
+  text-decoration: none;
+  user-select: none;
+  touch-action: manipulation;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+}
+.btn:hover {
+  background: rgb(255 255 255 / 0.06);
+}
+.btn:active {
+  scale: 0.97;
+}
+.btn-solid {
+  border-color: var(--lm-fg);
+  background: var(--lm-fg);
+  color: var(--lm-ink);
+}
+.btn-solid:hover {
+  background: #fff;
+}
+.dl-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: var(--lm-radius-pill);
+  background: var(--lm-fg);
+  color: var(--lm-ink);
+  font-size: 15px;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.2s, scale 0.15s;
+}
+.dl-pill::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+.dl-pill:hover {
+  background: #fff;
+}
+.dl-pill:active {
+  scale: 0.96;
+}
 .go {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   font-family: var(--sl-font-mono);
-  font-size: 0.8125rem;
-  color: var(--sl-color-gray-2);
+  font-size: 13px;
+  color: var(--lm-fg-2);
   text-decoration: none;
   transition: color 0.15s;
 }
 .go::after {
   content: "\2192";
-  transition: transform 0.2s;
 }
-.sl-markdown-content a.go:hover,
 .go:hover {
-  color: var(--sl-color-white);
+  color: var(--lm-fg);
+}
+@media (pointer: coarse) {
+  .go {
+    position: relative;
+  }
+  .go::before {
+    content: "";
+    position: absolute;
+    inset: -12px 0;
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .go:hover::after {
     transform: translateX(3px);
   }
 }
-/* A card that lights under the pointer: its label colour runs along the top
-   edge and lights the corner. */
 .lit {
   position: relative;
   overflow: hidden;
@@ -307,21 +388,19 @@ body::before {
   inset: 0 0 auto 0;
   z-index: 1;
   height: 2px;
-  background: var(--c, var(--sl-color-accent-high));
+  background: var(--c, var(--lm-accent-2));
   transform: scaleX(0);
   transform-origin: left;
-  transition: transform 0.3s ease-out;
 }
 .lit::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(70% 90% at 0% 0%, color-mix(in srgb, var(--c, var(--sl-color-accent-high)) 12%, transparent), transparent 70%);
+  background: radial-gradient(70% 90% at 0% 0%, color-mix(in srgb, var(--c, var(--lm-accent-2)) 12%, transparent), transparent 70%);
   opacity: 0;
   transition: opacity 0.3s;
   pointer-events: none;
 }
-/* Only a mouse lights it by hovering, or a tap leaves it lit. */
 @media (hover: hover) and (pointer: fine) {
   .lit:hover::before {
     transform: scaleX(1);
@@ -336,188 +415,347 @@ body::before {
 .lit:focus-visible::after {
   opacity: 1;
 }
-/* Nothing moves, but the light still fades in. */
-@media (prefers-reduced-motion: reduce) {
-  .lit::before,
+@media (prefers-reduced-motion: no-preference) {
+  .btn {
+    transition-property: color, background-color, border-color, scale;
+  }
   .go::after {
-    transition: none;
+    transition: transform 0.2s;
+  }
+  .lit::before {
+    transition: transform 0.3s var(--lm-ease-out);
   }
 }
 
-/* ---------- the sidebar ---------- */
-
-/* The four topics as a row of tabs, in the kicker's face, the current one
-   with the spruce tick under it. The plugin's own rules are scoped and not in
-   a layer, so these carry `.sidebar-content` to outrank them. */
-.sidebar-content ul.starlight-sidebar-topics {
-  display: flex;
-  gap: 0.75rem;
-  padding-inline: 0.5rem;
-  border-bottom: 1px solid var(--sl-color-hairline);
+/* Arrival. Only a page whose <html> has `anim` hides anything (the head
+   script in astro.config.mjs sets it when motion is allowed), and the script
+   in src/components/Header.astro lets each piece in as it is scrolled to. */
+html.anim [data-reveal] {
+  opacity: 0;
+  transform: translateY(12px);
 }
-.sidebar-content ul.starlight-sidebar-topics::after {
-  content: none;
+html.anim [data-reveal].shown {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 500ms var(--lm-ease-out) calc(var(--i, 0) * 70ms),
+    transform 500ms var(--lm-ease-out) calc(var(--i, 0) * 70ms),
+    scale 200ms var(--lm-ease-out);
 }
-.sidebar-content ul.starlight-sidebar-topics li + li {
-  margin-top: 0;
+@media (prefers-reduced-motion: reduce) {
+  html.anim [data-reveal] {
+    opacity: 1;
+    transform: none;
+  }
+  html.anim [data-reveal].shown {
+    transition: none;
+  }
 }
-.sidebar-content ul.starlight-sidebar-topics a {
-  padding: 0.5rem 0 0.75rem;
-  white-space: nowrap;
-  font-family: var(--sl-font-mono);
-  font-size: 0.75rem;
-  font-weight: 400;
-  line-height: 1;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
-}
-.sidebar-content ul.starlight-sidebar-topics a:is(:hover, :focus-visible) {
-  color: var(--sl-color-white);
-}
-.sidebar-content ul.starlight-sidebar-topics a.starlight-sidebar-topics-current {
-  color: var(--sl-color-white);
-  box-shadow: 0 1px 0 var(--sl-color-accent-high), inset 0 -1px 0 var(--sl-color-accent-high);
-}
-.sidebar-content ul.starlight-sidebar-topics .starlight-sidebar-topics-icon {
-  display: none;
-}
-
-/* A group's name is a kicker at the top level and a plain label below it. */
-.sidebar-content .top-level > li > details > summary .large {
-  font-family: var(--sl-font-mono);
-  font-size: 0.75rem;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
-}
-.sidebar-content ul ul summary .large {
-  font-size: var(--sl-text-sm);
-  font-weight: 500;
-}
-.sidebar-content .top-level > li + li {
-  margin-top: 1.25rem;
-}
-.sidebar-content ul ul li {
-  border-inline-start-color: var(--sl-color-hairline);
-}
-.sidebar-content summary .caret {
-  color: var(--sl-color-gray-4);
-}
-/* The page you are on: lit, with the tick at its edge, not a filled block. */
-.sidebar-content a[aria-current="page"],
-.sidebar-content a[aria-current="page"]:hover,
-.sidebar-content a[aria-current="page"]:focus {
-  border-radius: var(--lm-radius-ctl);
-  font-weight: 500;
-  color: var(--sl-color-white);
-  background: rgb(255 255 255 / 0.06);
-  box-shadow: inset 2px 0 0 var(--sl-color-accent-high);
-}
-
-/* "On this page" is a label for the list under it. */
-.right-sidebar-panel h2 {
-  font-family: var(--sl-font-mono);
-  font-size: 0.75rem;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
+@media print {
+  html.anim [data-reveal] {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* ---------- the page ---------- */
 
-/* The rule is over the title now, so there is none under it. */
 .content-panel + .content-panel {
   border-top: 0;
   padding-top: 0.25rem;
 }
 
-/* Regular weight, tight tracking: nothing on the page is heavier than the
-   copy it sits above. */
 h1#_top,
 .sl-markdown-content :is(h1, h2, h3):not(:where(.not-content *)) {
   font-weight: 400;
   letter-spacing: -0.03em;
+  color: var(--lm-fg);
 }
 h1#_top {
-  margin-top: 1.5rem;
+  margin-top: 1.75rem;
+  font-size: var(--sl-text-h1);
   line-height: 1.05;
+  text-wrap: balance;
+}
+.sl-markdown-content {
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--lm-fg-2);
+}
+.sl-markdown-content .sl-heading-wrapper {
+  line-height: 1.2;
+}
+.sl-markdown-content .sl-heading-wrapper.level-h2,
+.sl-markdown-content :not(.sl-heading-wrapper) > h2:not(:where(.not-content *)) {
+  margin-top: 3rem;
+}
+.sl-markdown-content .sl-heading-wrapper.level-h3,
+.sl-markdown-content :not(.sl-heading-wrapper) > h3:not(:where(.not-content *)) {
+  margin-top: 2.25rem;
+}
+.sl-markdown-content .sl-heading-wrapper.level-h4 {
+  margin-top: 1.75rem;
+}
+.sl-markdown-content .sl-heading-wrapper + :not(.sl-heading-wrapper) {
+  margin-top: 0.75rem;
 }
 .sl-markdown-content :is(h4, h5, h6):not(:where(.not-content *)) {
   font-weight: 500;
   letter-spacing: -0.01em;
+  color: var(--lm-fg);
 }
-/* A section of a page opens on a line as well, without the ticks. */
-.sl-markdown-content .sl-heading-wrapper.level-h2 {
-  margin-top: 2.75rem;
-  padding-top: 1.75rem;
-  border-top: 1px solid var(--sl-color-hairline);
+.sl-markdown-content :is(h1, h2, h3, h4) {
+  text-wrap: balance;
+}
+.sl-markdown-content .sl-anchor-link {
+  color: var(--lm-fg-3);
 }
 
-/* A link is the text's own colour with a line under it, and spruce in hand. */
-.sl-markdown-content a:not(:where(.not-content *)) {
-  color: var(--sl-color-white);
-  text-decoration-color: var(--sl-color-gray-5);
+.sl-markdown-content a:not(:where(.not-content *, .btn, .go, .pill, .lit, .dl-pill)) {
+  color: var(--lm-fg);
+  text-decoration-line: underline;
+  text-decoration-color: var(--lm-line-2);
+  text-decoration-thickness: 1px;
   text-underline-offset: 4px;
   transition: color 0.15s, text-decoration-color 0.15s;
 }
-.sl-markdown-content a:hover:not(:where(.not-content *)) {
-  color: var(--sl-color-accent-high);
-  text-decoration-color: var(--sl-color-accent);
+.sl-markdown-content a:not(:where(.not-content *, .btn, .go, .pill, .lit, .dl-pill)):hover {
+  color: var(--lm-accent-2);
+  text-decoration-color: var(--lm-accent);
+}
+
+.sl-markdown-content strong:not(:where(.not-content *)) {
+  font-weight: 500;
+  color: var(--lm-fg);
 }
 
 .sl-markdown-content :not(pre) > code:not(:where(.not-content *)) {
-  border: 1px solid var(--sl-color-hairline);
+  padding: 0.125rem 0.375rem;
+  border: 1px solid var(--lm-line);
   border-radius: var(--lm-radius-ctl);
-  color: var(--sl-color-white);
+  background: rgb(255 255 255 / 0.04);
+  font-size: 0.86em;
+  color: var(--lm-fg);
+}
+
+.sl-markdown-content kbd:not(:where(.not-content *)) {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--lm-line-2);
+  border-radius: var(--lm-radius-ctl);
+  background: var(--lm-ink-2);
+  font-family: var(--sl-font-mono);
+  font-size: 0.8em;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--lm-fg);
+}
+
+.sl-markdown-content ul:not(:where(.not-content *, .contains-task-list)) {
+  padding-inline-start: 1.5rem;
+  list-style: none;
+}
+.sl-markdown-content ul:not(:where(.not-content *, .contains-task-list)) > li {
+  position: relative;
+}
+.sl-markdown-content ul:not(:where(.not-content *, .contains-task-list)) > li::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: -18px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--lm-radius-ctl);
+  background: var(--lm-fg-4);
+}
+.sl-markdown-content ol:not(:where(.not-content *)) {
+  padding-inline-start: 1.5rem;
+}
+.sl-markdown-content ol:not(:where(.not-content *)) > li::marker {
+  color: var(--lm-fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.sl-markdown-content li + li:not(:where(.not-content *)) {
+  margin-top: 0.5rem;
+}
+
+.sl-markdown-content blockquote:not(:where(.not-content *)) {
+  border-inline-start: 2px solid var(--lm-line-2);
+  padding-inline-start: 1rem;
+  color: var(--lm-fg-3);
+}
+.sl-markdown-content hr:not(:where(.not-content *)) {
+  margin-block: 2.5rem;
+  border: 0;
+  border-bottom: 1px solid var(--lm-line);
+}
+
+.sl-markdown-content table:not(:where(.not-content *)) {
+  max-width: 100%;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+  padding: 0.625rem 1rem;
+  border-bottom: 1px solid var(--lm-line);
+}
+.sl-markdown-content :is(th, td):first-child:not(:where(.not-content *)) {
+  padding-inline-start: 0;
+}
+.sl-markdown-content :is(th, td):last-child:not(:where(.not-content *)) {
+  padding-inline-end: 0;
+}
+.sl-markdown-content td code:not(:where(.not-content *)) {
+  white-space: nowrap;
+}
+.sl-markdown-content th:not(:where(.not-content *)) {
+  padding-block: 0.5rem;
+  border-bottom-color: var(--lm-line-2);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--lm-fg-3);
+}
+.sl-markdown-content td:first-child:not(:where(.not-content *)) {
+  color: var(--lm-fg);
+}
+.sl-markdown-content tr:last-child > td:not(:where(.not-content *)) {
+  border-bottom: 0;
+}
+
+/* An aside: a full hairline, a faint tint of its colour, and its icon and
+   label in that colour. */
+.starlight-aside {
+  --lm-aside: var(--lm-accent-2);
+  padding: 1rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--lm-aside) 30%, var(--lm-line));
+  border-radius: var(--lm-radius-card);
+  background: color-mix(in srgb, var(--lm-aside) 6%, transparent);
+  color: var(--lm-fg-2);
+}
+.starlight-aside--note,
+.starlight-aside--tip {
+  --lm-aside: var(--lm-accent-2);
+}
+.starlight-aside--caution {
+  --lm-aside: var(--lm-key);
+}
+.starlight-aside--danger {
+  --lm-aside: var(--label-coral);
+}
+.starlight-aside {
+  --sl-color-asides-text-accent: var(--lm-aside);
+  --sl-color-asides-border: var(--lm-aside);
+}
+.starlight-aside__title {
+  gap: 0.5rem;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--lm-fg);
+}
+.starlight-aside__icon {
+  font-size: 1.15em;
+  color: var(--lm-aside);
+}
+.starlight-aside__title + .starlight-aside__content {
+  margin-top: 0.375rem;
+}
+.sl-markdown-content .starlight-aside__content a:not(:where(.not-content *)) {
+  color: var(--lm-fg);
 }
 
 .expressive-code .frame pre {
-  background: var(--lm-surface-1);
+  background: var(--lm-ink-2);
 }
 
-/* A table's header row is a row of labels. */
-.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
-  border-bottom-color: var(--sl-color-hairline);
+/* "On this page", as the rail beside the main site's long pages: a label,
+   then the list on one hairline, the place you are lit along it. */
+.right-sidebar-panel {
+  padding-top: 2rem;
 }
-.sl-markdown-content th:not(:where(.not-content *)) {
-  border-bottom-color: var(--sl-color-hairline-light);
-  font-family: var(--sl-font-mono);
-  font-size: 0.6875rem;
+.right-sidebar-panel h2 {
+  margin-bottom: 0.875rem;
+  font-size: 12px;
   font-weight: 400;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--lm-fg-3);
 }
-.sl-markdown-content td:first-child:not(:where(.not-content *)) {
-  color: var(--sl-color-white);
+starlight-toc nav > ul {
+  border-inline-start: 1px solid var(--lm-line);
+}
+starlight-toc ul ul {
+  border: 0;
+}
+.right-sidebar-panel starlight-toc a {
+  margin-inline-start: -1px;
+  padding-block: 0.3125rem;
+  padding-inline: calc(0.75rem * var(--depth, 0) + 0.875rem) 0.25rem;
+  border-inline-start: 1px solid transparent;
+  border-radius: 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--lm-fg-3);
+  transition: color 0.15s, border-color 0.15s;
+}
+.right-sidebar-panel starlight-toc a:hover {
+  color: var(--lm-fg);
+}
+.right-sidebar-panel starlight-toc a[aria-current="true"] {
+  border-inline-start-color: var(--lm-accent-2);
+  color: var(--lm-fg);
 }
 
-/* Previous and next, as two of the main site's cards. */
-.pagination-links a {
-  border-color: var(--sl-color-hairline);
+/* The same list on a narrower window, under the bar. */
+mobile-starlight-toc nav {
+  border-top: 0;
+  background: color-mix(in srgb, var(--lm-ink) 45%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+mobile-starlight-toc summary {
+  padding-inline: var(--lm-gutter);
+  border-bottom: 1px solid var(--lm-line);
+  font-size: 13px;
+}
+mobile-starlight-toc .toggle {
+  border-color: var(--lm-line-2);
+  border-radius: var(--lm-radius-ctl);
+  background: transparent;
+  color: var(--lm-fg-2);
+}
+mobile-starlight-toc details[open] .toggle {
+  border-color: var(--lm-accent-2);
+}
+mobile-starlight-toc .display-current {
+  color: var(--lm-fg);
+}
+mobile-starlight-toc .dropdown {
+  margin: 0.5rem var(--lm-gutter) 0;
+  border: 1px solid var(--lm-line);
   border-radius: var(--lm-radius-card);
-  background: var(--lm-surface-1);
-  box-shadow: none;
-  font-family: var(--sl-font-mono);
-  font-size: 0.6875rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
-  transition:
-    border-color 0.15s,
-    transform 0.1s ease-out;
+  background: var(--lm-ink-2);
+  box-shadow: var(--lm-lift);
 }
-.pagination-links a:hover {
-  border-color: var(--sl-color-hairline-light);
+mobile-starlight-toc .dropdown a {
+  padding-inline: calc(0.75rem * var(--depth, 0) + 1rem) 1rem;
+  border-top-color: var(--lm-line);
+  color: var(--lm-fg-2);
 }
-.pagination-links .link-title {
-  font-family: var(--sl-font);
-  font-size: var(--sl-text-lg);
-  letter-spacing: -0.02em;
-  text-transform: none;
+mobile-starlight-toc .dropdown a[aria-current="true"]::after {
+  background-color: var(--lm-accent-2);
+}
+/* Under the bar the strip is part of it, so the two share one ground. */
+@media (max-width: 71.99rem) {
+  html[data-has-toc] header.header {
+    background: color-mix(in srgb, var(--lm-ink) 45%, transparent);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+  html[data-has-toc] header.header .blur-stack {
+    display: none;
+  }
 }
 
 /* Starlight hands the "On this page" rail the sidebar's width plus half of
@@ -536,6 +774,12 @@ h1#_top {
     --sl-content-margin-inline: auto;
     width: calc(100% - var(--sl-sidebar-width));
   }
+}
+
+/* Starlight caps the prose at 45rem. Let it fill the pane between the rails.
+   The variable stays put because the header grid is laid out from it. */
+:root:not(:has(.docs-home)) .sl-container {
+  max-width: none;
 }
 
 /* An effect page's example picture. Rendered by the engine, encoded by
@@ -557,9 +801,9 @@ figure.example img {
   container-type: inline-size;
   position: relative;
   overflow: hidden;
-  border-radius: var(--lm-radius-card);
-  border: 1px solid var(--sl-color-hairline);
+  border-radius: var(--lm-radius-well);
   background: var(--sl-color-bg-inline-code);
+  box-shadow: var(--lm-ring);
   line-height: 0;
   touch-action: pan-y;
   /* The labels over the picture are decorative, so nothing here is worth
@@ -629,14 +873,14 @@ figure.example .compare > * {
 /* The ring is for keyboard focus only. :focus-within matches a mouse drag as
    well, which leaves the knob sat there looking selected once the drag ends. */
 .compare:has(.compare__range:focus-visible) .compare__handle::before {
-  border-color: var(--sl-color-text-accent);
+  border-color: var(--lm-accent-2);
   box-shadow: 0 0 0 3px var(--sl-color-accent-low);
 }
 .compare__label {
   position: absolute;
   top: 0.5rem;
   padding: 0.15rem 0.5rem;
-  border-radius: 4px;
+  border-radius: var(--lm-radius-ctl);
   font-size: 0.75rem;
   line-height: 1.4;
   letter-spacing: 0.02em;

@@ -14,6 +14,12 @@ pub fn at(channels: &[Property; 4], t: f64) -> LinearColour {
     LinearColour(channels.each_ref().map(|p| p.value_at(t) as f32))
 }
 
+pub fn mixed_at(channels: &[Property; 4], t: f64, mixing: u32) -> LinearColour {
+    let mut v = channels.each_ref().map(|p| p.value_at(t));
+    crate::oklab::mix_keys(channels, &mut v, t, mixing);
+    LinearColour(v.map(|v| v as f32))
+}
+
 pub fn is_animated(channels: &[Property; 4]) -> bool {
     channels.iter().any(Property::is_animated)
 }

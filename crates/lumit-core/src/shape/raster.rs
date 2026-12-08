@@ -89,7 +89,7 @@ impl ShapeItem {
         t: f64,
         to_box: &Affine,
         s: (f64, f64),
-        display: bool,
+        (display, project): (bool, u32),
     ) -> Option<Ramp> {
         if self.gradient == 0 {
             return None;
@@ -109,6 +109,7 @@ impl ShapeItem {
             highlight: [&self.gradient_highlight, &self.gradient_highlight_angle],
             stops: &self.gradient_stops,
             display,
+            blend: crate::oklab::chosen(self.gradient_mixing, project),
         };
         Some(source.ramp(t, to_box, s.0, s.1))
     }
@@ -119,7 +120,7 @@ impl ShapeItem {
         t: f64,
         to_box: &Affine,
         s: (f64, f64),
-        display: bool,
+        (display, project): (bool, u32),
     ) -> Option<Ramp> {
         let g = self.stroke_gradient.as_ref().filter(|g| g.kind != 0)?;
         let source = RampSource {
@@ -136,6 +137,7 @@ impl ShapeItem {
             highlight: [&g.highlight, &g.highlight_angle],
             stops: &g.stops,
             display,
+            blend: crate::oklab::chosen(g.mixing, project),
         };
         Some(source.ramp(t, to_box, s.0, s.1))
     }
@@ -476,6 +478,7 @@ pub(super) struct RampSource<'a> {
     pub(super) stops: &'a [GradientStop],
     /// Mix the colours as display values, for a comp that blends in display.
     pub(super) display: bool,
+    pub(super) blend: u32,
 }
 
 impl RampSource<'_> {
@@ -532,13 +535,10 @@ impl RampSource<'_> {
             } else {
                 1.0
             };
-            let mix = crate::model::LinearColour([
-                a[0] + (b[0] - a[0]) * v,
-                a[1] + (b[1] - a[1]) * v,
-                a[2] + (b[2] - a[2]) * v,
-                a[3] + (b[3] - a[3]) * v,
-            ]);
-            *cell = if self.display {
+            let [r, g, bl] =
+                crate::oklab::mix([a[0], a[1], a[2]], [b[0], b[1], b[2]], v, self.blend);
+            let mix = crate::model::LinearColour([r, g, bl, a[3] + (b[3] - a[3]) * v]);
+            *cell = if self.display && self.blend == crate::oklab::RGB {
                 let shown = |c: usize| {
                     let (from, to) = (encoded(a[c]), encoded(b[c]));
                     ((from + (to - from) * v) * 255.0).round() as u8

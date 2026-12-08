@@ -807,7 +807,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                       d.orientationX, d.orientationY, d.orientationZ, time);
               return o == null ? null : [o.$1, o.$2, o.$3];
             }
-          : null,
+          : group.colour &&
+                  !group.axes.any((axis) =>
+                      read(transform, axis.prop) is BridgeScalar_Expression)
+              ? (time) => _colourAt(transform, group, time)
+              : null,
+      blended: group.colour,
       onWrite: (next) {
         widget.layer.setTransforms(
           props: [for (final axis in group.axes) axis.prop],
@@ -1107,12 +1112,21 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// A colour row's one cell: a swatch showing the colour under the playhead,
   /// which writes all three channels as one step, into the keys at the
   /// playhead when they are animated.
+  List<double> _colourAt(
+          BridgeTransform transform, TransformGroup group, BridgeRational time) =>
+      sampledColour(
+              BridgeColour(
+                  r: read(transform, group.axes[0].prop),
+                  g: read(transform, group.axes[1].prop),
+                  b: read(transform, group.axes[2].prop),
+                  a: const BridgeScalar.static_(1)),
+              time,
+              widget.layer)
+          .sublist(0, 3);
+
   Widget _swatch(BridgeTransform transform, TransformGroup group, int frame) {
     final time = timeOfFrame(widget.comp, frame);
-    final rgb = [
-      for (final axis in group.axes)
-        sampledScalar(read(transform, axis.prop), time)
-    ];
+    final rgb = _colourAt(transform, group, time);
     List<BridgeScalar> values(PickedColour p) => [
           for (final (i, v) in [p.r, p.g, p.b].indexed)
             scalarWithValueAt(

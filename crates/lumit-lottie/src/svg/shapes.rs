@@ -56,6 +56,8 @@ impl Svg<'_> {
         fill: Option<&Value>,
         out: &mut String,
     ) -> Result<(), LottieError> {
+        let found = lumit_core::shape::morph::found(contents);
+        let (lead, taken) = crate::lottie::morph::roles(&found, &mut self.report, place);
         let items = modifier::lowered(contents);
         for run in runs(&items) {
             self.check_cancelled()?;
@@ -65,6 +67,23 @@ impl Svg<'_> {
             let Some(first) = members.first() else {
                 continue;
             };
+            let (repeaters, others): (Vec<&ShapeModifier>, Vec<&ShapeModifier>) = first
+                .mods
+                .iter()
+                .copied()
+                .filter(|m| !matches!(m.kind, ModifierKind::Morph(_)))
+                .partition(|m| matches!(m.kind, ModifierKind::Repeat(_)));
+            let morph = lead.get(&first.item.id).and_then(|n| found.get(*n));
+            if let Some((f, m)) = morph.and_then(|f| Some((f, crate::lottie::morph::of(f)?))) {
+                let at = place.part(&f.morph.name);
+                let element = self.morph_element(scope, layer, f, m, &others, &at)?;
+                self.repeated(scope, layer, &repeaters, &element, out)?;
+                self.nl(out);
+                continue;
+            }
+            if taken.contains(&first.item.id) {
+                continue;
+            }
             let item = first.item;
             if item.fill_shown().is_none() && item.stroke_shown().is_none() {
                 continue;
@@ -78,11 +97,6 @@ impl Svg<'_> {
                     Vec::new(),
                 );
             }
-            let (repeaters, others): (Vec<&ShapeModifier>, Vec<&ShapeModifier>) = first
-                .mods
-                .iter()
-                .copied()
-                .partition(|m| matches!(m.kind, ModifierKind::Repeat(_)));
             let element = self.run_element(scope, layer, members, &others, &at, fill)?;
             if element.is_empty() {
                 continue;
@@ -449,7 +463,7 @@ impl Svg<'_> {
     /// The run drawn through `others` as Lumit's own outline: once when
     /// nothing moves, at every frame when something does. `None` when that
     /// would pass [`MAX_BAKE_BYTES`].
-    fn baked(
+    pub(super) fn baked(
         &mut self,
         scope: &Scope<'_>,
         layer: &Layer,
