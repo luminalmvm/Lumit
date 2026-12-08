@@ -369,6 +369,12 @@ const links = [
     -webkit-mask-image: linear-gradient(to top, transparent 72%, #000 100%);
     mask-image: linear-gradient(to top, transparent 72%, #000 100%);
   }
+  /* Drawn without the graphics card, a blur over the moving page halves its
+     frame rate, so each band is a little darker instead. */
+  :global(html.software) .blur-stack > div {
+    backdrop-filter: none;
+    background: color-mix(in srgb, var(--color-ink) 42%, transparent);
+  }
   /* A phone has less to spare, so it keeps one band, faded like the first. */
   @media (pointer: coarse) {
     .blur-stack > div:not(:last-child) {
