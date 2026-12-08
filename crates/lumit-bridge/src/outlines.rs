@@ -154,7 +154,7 @@ pub(crate) fn text_art(
 pub(crate) fn vector_source(
     source: &LayerReference,
     layer: &Layer,
-) -> Option<(std::path::PathBuf, Option<u32>)> {
+) -> Option<(std::path::PathBuf, Option<u32>, Option<u32>)> {
     let LayerKind::Footage { item } = layer.kind else {
         return None;
     };
@@ -165,7 +165,105 @@ pub(crate) fn vector_source(
         return None;
     };
     let path = crate::api::footage::FootageReference::resolve_path(&state, footage)?;
-    lumit_media::ai::is_ai(&path).then_some((path, footage.source_layer.map(|l| l.place)))
+    let (index, run) = (
+        footage.source_layer.map(|l| l.place),
+        footage.source_layer.and_then(|l| l.id),
+    );
+    lumit_media::ai::is_ai(&path).then_some((path, index, run))
+}
+
+/// A path filled by the nonzero rule, as runs added and taken away in turn:
+/// each run is tried just inside its edge, and adds when the whole path
+/// paints there. The runs go outermost first, so a hole comes after what it
+/// cuts and an island after its hole; a first run that paints nowhere is
+/// dropped.
+#[cfg(feature = "media")]
+fn nonzero(
+    contours: Vec<lumit_media::ai::paths::AiContour>,
+) -> Vec<(lumit_media::ai::paths::AiContour, bool)> {
+    let flat: Vec<Vec<[f64; 2]>> = contours.iter().map(flatten).collect();
+    let mut tried: Vec<(usize, bool, usize)> = flat
+        .iter()
+        .enumerate()
+        .map(|(i, own)| {
+            let at = just_inside(own);
+            let paints = flat.iter().map(|p| winding(p, at)).sum::<i32>() != 0;
+            let depth = (0..flat.len())
+                .filter(|&j| j != i && winding(&flat[j], at) != 0)
+                .count();
+            (depth, paints, i)
+        })
+        .collect();
+    tried.sort_by_key(|&(depth, paints, i)| (depth, !paints, i));
+    let first = tried.iter().position(|t| t.1).unwrap_or(tried.len());
+    let mut contours: Vec<_> = contours.into_iter().map(Some).collect();
+    tried
+        .into_iter()
+        .skip(first)
+        .filter_map(|(_, paints, i)| Some((contours[i].take()?, paints)))
+        .collect()
+}
+
+/// A run as straight lines, eight to each curve.
+#[cfg(feature = "media")]
+fn flatten(c: &lumit_media::ai::paths::AiContour) -> Vec<[f64; 2]> {
+    let p = &c.points;
+    let mut out = Vec::with_capacity(p.len() * 8);
+    for i in 0..p.len() {
+        let (a, b) = (p[i], p[(i + 1) % p.len()]);
+        let (p0, p1) = ([a[0], a[1]], [a[0] + a[4], a[1] + a[5]]);
+        let (p2, p3) = ([b[0] + b[2], b[1] + b[3]], [b[0], b[1]]);
+        for k in 0..8u8 {
+            let t = f64::from(k) / 8.0;
+            let u = 1.0 - t;
+            let at = |j: usize| {
+                u * u * u * p0[j]
+                    + 3.0 * u * u * t * p1[j]
+                    + 3.0 * u * t * t * p2[j]
+                    + t * t * t * p3[j]
+            };
+            out.push([at(0), at(1)]);
+        }
+    }
+    out
+}
+
+/// A point a hair inside a run, beside the middle of its longest side.
+#[cfg(feature = "media")]
+fn just_inside(poly: &[[f64; 2]]) -> [f64; 2] {
+    let side = |i: usize| (poly[i], poly[(i + 1) % poly.len()]);
+    let length = |(a, b): ([f64; 2], [f64; 2])| (b[0] - a[0]).hypot(b[1] - a[1]);
+    let Some(longest) =
+        (0..poly.len()).max_by(|&i, &j| length(side(i)).total_cmp(&length(side(j))))
+    else {
+        return [0.0; 2];
+    };
+    let (a, b) = side(longest);
+    let l = length((a, b)).max(1e-9);
+    let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let normal = [-(b[1] - a[1]) / l * 0.01, (b[0] - a[0]) / l * 0.01];
+    let left = [middle[0] + normal[0], middle[1] + normal[1]];
+    if winding(poly, left) != 0 {
+        left
+    } else {
+        [middle[0] - normal[0], middle[1] - normal[1]]
+    }
+}
+
+/// How many times a run winds around a point.
+#[cfg(feature = "media")]
+fn winding(poly: &[[f64; 2]], q: [f64; 2]) -> i32 {
+    let mut w = 0;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        let side = (b[0] - a[0]) * (q[1] - a[1]) - (q[0] - a[0]) * (b[1] - a[1]);
+        if a[1] <= q[1] && b[1] > q[1] && side > 0.0 {
+            w += 1;
+        } else if a[1] > q[1] && b[1] <= q[1] && side < 0.0 {
+            w -= 1;
+        }
+    }
+    w
 }
 
 /// An Illustrator layer's paths as shape art, a group for each path, in
@@ -184,25 +282,19 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
             f32::from(c[3]) / 255.0,
         ])
     };
-    let turn = |c: &lumit_media::ai::paths::AiContour| {
-        let p = &c.points;
-        let twice_area: f64 = (0..p.len())
-            .map(|i| {
-                let (a, b) = (p[i], p[(i + 1) % p.len()]);
-                a[0] * b[1] - b[0] * a[1]
-            })
-            .sum();
-        twice_area >= 0.0
-    };
     let mut groups = Vec::new();
     for path in paths {
         let mut items = Vec::new();
-        let first_turn = path.contours.first().map(turn);
-        for (i, contour) in path.contours.into_iter().enumerate() {
-            let combine = match (path.fill, i, path.even_odd) {
-                (None, ..) | (_, 0, _) => 0,
-                (_, _, true) => 4,
-                _ if Some(turn(&contour)) == first_turn => 1,
+        let contours = if path.fill.is_some() && !path.even_odd {
+            nonzero(path.contours)
+        } else {
+            path.contours.into_iter().map(|c| (c, true)).collect()
+        };
+        for (i, (contour, paints)) in contours.into_iter().enumerate() {
+            let combine = match (path.fill, i, path.even_odd, paints) {
+                (None, ..) | (_, 0, ..) => 0,
+                (_, _, true, _) => 4,
+                (.., true) => 1,
                 _ => 2,
             };
             let vertices = contour.points.iter().map(|p| Vertex {
@@ -257,4 +349,79 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
         }
     }
     groups
+}
+
+#[cfg(all(test, feature = "media"))]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use lumit_media::ai::paths::{AiContour, AiPath};
+
+    fn square(x: f64, y: f64, size: f64, clockwise: bool) -> AiContour {
+        let mut corners = [[x, y], [x + size, y], [x + size, y + size], [x, y + size]];
+        if !clockwise {
+            corners.reverse();
+        }
+        AiContour {
+            closed: true,
+            points: corners
+                .iter()
+                .map(|c| [c[0], c[1], 0.0, 0.0, 0.0, 0.0])
+                .collect(),
+        }
+    }
+
+    fn combines(contours: Vec<AiContour>) -> Vec<(f64, u32)> {
+        let path = AiPath {
+            contours,
+            fill: Some([255; 4]),
+            stroke: None,
+            stroke_width: 0.0,
+            even_odd: false,
+            gradient: None,
+            owner: None,
+            blend: String::new(),
+        };
+        let [ShapeEntry::Group(group)] = &vector_art(vec![path])[..] else {
+            panic!("one group");
+        };
+        group
+            .entries
+            .iter()
+            .map(|e| match e {
+                ShapeEntry::Item(item) => (item.path.vertices[0].pos.0, item.combine),
+                _ => panic!("an item"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_outline_listed_after_its_hole_still_fills() {
+        // The hole first, wound against the outline: the outline adds, then
+        // the hole is taken from it.
+        let runs = vec![
+            square(40.0, 40.0, 20.0, false),
+            square(0.0, 0.0, 100.0, true),
+        ];
+        assert_eq!(combines(runs), vec![(0.0, 0), (40.0, 2)]);
+    }
+
+    #[test]
+    fn runs_wound_the_same_way_add_up() {
+        let runs = vec![
+            square(40.0, 40.0, 20.0, true),
+            square(0.0, 0.0, 100.0, true),
+        ];
+        assert_eq!(combines(runs), vec![(0.0, 0), (40.0, 1)]);
+    }
+
+    #[test]
+    fn an_island_in_a_hole_comes_after_the_hole() {
+        let runs = vec![
+            square(45.0, 45.0, 10.0, true),
+            square(0.0, 0.0, 100.0, true),
+            square(30.0, 30.0, 40.0, false),
+        ];
+        assert_eq!(combines(runs), vec![(0.0, 0), (30.0, 2), (45.0, 1)]);
+    }
 }

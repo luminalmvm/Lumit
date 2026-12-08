@@ -96,6 +96,26 @@ pub struct BridgeUnpackResult {
 /// The fraction of a pack or an unpack that is done, 0..=1.
 pub type PackProgressStream = StreamSink<f64>;
 
+/// How an Illustrator document comes in: **Import as** in the dialog that asks
+/// when one is imported.
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BridgeAiImport {
+    /// One layer per top-level layer, drawn exactly as in Illustrator.
+    #[default]
+    Layers,
+    /// Each top-level layer becomes a composition of its sublayers, each drawn
+    /// whole with its groups, exactly as in Illustrator. A layer that can't be
+    /// cut with certainty comes in whole.
+    LayersAndSublayers,
+    /// As Layers and sublayers, and each sublayer a composition of its
+    /// groups and Live Paint groups, down to the paths of a Live Paint group.
+    LayersSublayersAndGroups,
+    /// A shape layer for each path, in a composition for each layer, group
+    /// and Live Paint group. Live effects and some appearances are simplified.
+    Shapes,
+}
+
 /// How an import of files ended.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -449,7 +469,7 @@ impl ProjectReference {
         #[cfg(feature = "media")]
         {
             let file = std::path::PathBuf::from(&path);
-            let Some(layered) = crate::layered::Layered::open(&file) else {
+            let Some(layered) = crate::layered::Layered::open(&file, BridgeAiImport::Layers) else {
                 return Ok(None);
             };
             self.place_layers(file, &layered).map(Some)
@@ -518,6 +538,9 @@ impl ProjectReference {
     /// `Shoot/Day 1`. Those folders are made in the project and the footage is
     /// filed in them. A blank bin, or no bins at all, leaves it at the root.
     ///
+    /// `ai_import` says how an Illustrator document comes in, and is Layers
+    /// when not given.
+    ///
     /// Not sync. Every file is read before the project is touched, which is
     /// the slow part. `on_progress` hears the fraction of the files read, and
     /// [`crate::api::import::cancel_import`] stops it between two files with
@@ -526,12 +549,14 @@ impl ProjectReference {
         &self,
         paths: Vec<String>,
         bins: Vec<String>,
+        ai_import: Option<BridgeAiImport>,
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<BridgeImported, BridgeError> {
         crate::packing::begin();
         self.import_while(
             paths,
             bins,
+            ai_import.unwrap_or_default(),
             &mut crate::packing::progress(|fraction| {
                 if let Some(sink) = &on_progress {
                     let _ = sink.add(fraction);
@@ -552,6 +577,7 @@ impl ProjectReference {
         &self,
         paths: Vec<String>,
         bins: Vec<String>,
+        ai_import: BridgeAiImport,
         carry_on: &mut dyn FnMut(u64, u64) -> bool,
     ) -> Result<BridgeImported, BridgeError> {
         let total = paths.len() as u64;
@@ -565,7 +591,9 @@ impl ProjectReference {
                 break;
             }
             #[cfg(feature = "media")]
-            let layered = crate::layered::Layered::open(std::path::Path::new(path));
+            let layered = crate::layered::Layered::open(std::path::Path::new(path), ai_import);
+            #[cfg(not(feature = "media"))]
+            let _ = ai_import;
             #[cfg(feature = "media")]
             let flat = layered.is_none();
             #[cfg(not(feature = "media"))]

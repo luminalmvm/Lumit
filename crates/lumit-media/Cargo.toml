@@ -25,6 +25,9 @@ exr = "1.74"
 hayro = "0.8"
 # Inflate, for the layers a Photoshop document stores zipped.
 miniz_oxide = "0.8"
+# Zstandard, which Illustrator 24 and later pack their own copy of a
+# document in. Pure Rust.
+ruzstd = "0.9"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 

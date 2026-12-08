@@ -34,7 +34,7 @@ import 'transcript.dart';
 import 'vector.dart';
 
 // These functions are ignored because they are not marked as `pub`: `bin_folder`, `file_footage`, `file_into`, `footage_from_disk`, `import_while`, `new_comp_ops`, `new_comp_with`, `next_comp_name_in`, `place_layers`, `save_with`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `new`, `state`
 
 /// The compositions in the project file at `path`, in the file's own order,
@@ -44,6 +44,30 @@ import 'vector.dart';
 /// Not `#[frb(sync)]`: it reads and parses a whole file.
 Future<List<BridgeFileComp>?> compsInFile({required String path}) =>
     BridgeLib.instance.api.crateApiProjectCompsInFile(path: path);
+
+/// How an Illustrator document comes in: **Import as** in the dialog that asks
+/// when one is imported.
+enum BridgeAiImport {
+  /// One layer per top-level layer, drawn exactly as in Illustrator.
+  layers,
+
+  /// Each top-level layer becomes a composition of its sublayers, each drawn
+  /// whole with its groups, exactly as in Illustrator. A layer that can't be
+  /// cut with certainty comes in whole.
+  layersAndSublayers,
+
+  /// As Layers and sublayers, and each sublayer a composition of its
+  /// groups and Live Paint groups, down to the paths of a Live Paint group.
+  layersSublayersAndGroups,
+
+  /// A shape layer for each path, in a composition for each layer, group
+  /// and Live Paint group. Live effects and some appearances are simplified.
+  shapes,
+  ;
+
+  static Future<BridgeAiImport> default_() =>
+      BridgeLib.instance.api.crateApiProjectBridgeAiImportDefault();
+}
 
 /// One composition in a project file that is not the open project, as the
 /// picker that brings one in lists it.
@@ -669,6 +693,9 @@ class ProjectReference {
   /// `Shoot/Day 1`. Those folders are made in the project and the footage is
   /// filed in them. A blank bin, or no bins at all, leaves it at the root.
   ///
+  /// `ai_import` says how an Illustrator document comes in, and is Layers
+  /// when not given.
+  ///
   /// Not sync. Every file is read before the project is touched, which is
   /// the slow part. `on_progress` hears the fraction of the files read, and
   /// [`crate::api::import::cancel_import`] stops it between two files with
@@ -676,9 +703,14 @@ class ProjectReference {
   Future<BridgeImported> importFiles(
           {required List<String> paths,
           required List<String> bins,
+          BridgeAiImport? aiImport,
           RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceImportFiles(
-          that: this, paths: paths, bins: bins, onProgress: onProgress);
+          that: this,
+          paths: paths,
+          bins: bins,
+          aiImport: aiImport,
+          onProgress: onProgress);
 
   /// Record `path` as a footage item, as one undo step.
   ///

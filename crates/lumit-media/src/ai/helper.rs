@@ -5,9 +5,11 @@
 //! A file can state a small artboard and hold a picture that unpacks to more
 //! memory than the machine has. How much it really needs is only known part
 //! way through reading it, so no check beforehand catches it. The reading is
-//! done in `lumit-media-broker` instead: one short-lived process a call, with
-//! a cap on its memory and a limit on its time. A file that breaks the reader
-//! ends the helper, and the caller gets an error.
+//! done in `lumit-media-broker` instead, with a cap on its memory and a limit
+//! on its time. A file that breaks the reader ends the helper, and the caller
+//! gets an error. Most reads start a helper of their own. Layers and pieces
+//! are drawn by up to two kept running while they are asked for one after
+//! another, each holding the document between them: see [`Server`].
 //!
 //! Both halves are here. [`serve`] is all the helper does, and [`open`] and
 //! [`read_layer`] are the caller's side. The answer comes back on the helper's
@@ -19,16 +21,18 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
-use std::time::Duration;
+use std::sync::{Mutex, Once, PoisonError};
+use std::time::{Duration, Instant};
 
 use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 
 use super::paths::AiPath;
 use super::{
-    bad, open_here, read_layer_here, read_paths_here, AiDocument, LIMITS, MAX_SIDE, REASONS,
-    UNREADABLE,
+    bad, open_here, open_sublayers_here, piece_box_held, piece_box_here, read_layer_held,
+    read_layer_here, read_paths_here, AiDocument, LIMITS, MAX_SIDE, REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
@@ -102,48 +106,105 @@ pub(super) fn open(path: &Path) -> Result<AiDocument, MediaError> {
     ask(&exe, &args, DEADLINE, read_document)
 }
 
+pub(super) fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| open_sublayers_here(path, groups));
+    };
+    let cut = OsStr::new(if groups { "groups" } else { "sublayers" });
+    let args = [OsStr::new("ai-tree"), path.as_os_str(), cut];
+    ask(&exe, &args, DEADLINE, read_document)
+}
+
 pub(super) fn read_layer(
     path: &Path,
     index: Option<u32>,
+    run: Option<u32>,
     target_width: Option<u32>,
+    bounds: Option<[u32; 4]>,
     deadline: Duration,
 ) -> Result<DecodedFrame, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_layer_here(path, index, target_width));
+        return without_helper(|| read_layer_here(path, index, run, target_width));
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let (index, target_width) = (number(index), number(target_width));
+    let (index, run, target_width) = (number(index), number(run), number(target_width));
+    let bounds = bounds.map_or_else(|| "-".to_owned(), |[x, y, w, h]| format!("{x},{y},{w},{h}"));
     let args = [
         OsStr::new("ai-read"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&target_width),
+        OsStr::new(&run),
+        OsStr::new(&bounds),
     ];
-    ask(&exe, &args, deadline, read_frame)
+    ask_kept(&exe, &args, deadline, read_frame)
 }
 
-pub(super) fn read_paths(path: &Path, index: Option<u32>) -> Result<Vec<AiPath>, MediaError> {
+pub(super) fn piece_box(path: &Path, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_paths_here(path, index));
+        return without_helper(|| piece_box_here(path, index, run));
     };
-    let index = index.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let args = [OsStr::new("ai-paths"), path.as_os_str(), OsStr::new(&index)];
+    let (index, run) = (index.to_string(), run.to_string());
+    let args = [
+        OsStr::new("ai-box"),
+        path.as_os_str(),
+        OsStr::new(&index),
+        OsStr::new(&run),
+    ];
+    ask_kept(&exe, &args, DEADLINE, read_box)
+}
+
+pub(super) fn read_paths(
+    path: &Path,
+    index: Option<u32>,
+    run: Option<u32>,
+) -> Result<Vec<AiPath>, MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| read_paths_here(path, index, run));
+    };
+    let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    let (index, run) = (number(index), number(run));
+    let args = [
+        OsStr::new("ai-paths"),
+        path.as_os_str(),
+        OsStr::new(&index),
+        OsStr::new(&run),
+    ];
     ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
-/// `out`. The arguments are `ai-open <path>`, `ai-paths <path>` with a layer
-/// index after it, or `ai-read <path>` with a layer index and a target width
-/// after it, each a number or `-` for none.
+/// `out`. The arguments are `ai-open <path>`, `ai-tree <path>` with `groups` or `sublayers` after it, `ai-box <path>` with a
+/// layer index and a piece's run after it, `ai-paths <path>` with a
+/// layer index and a run after it, or `ai-read <path>` with a layer index, a target width and a run
+/// after it, each a number or `-` for none. `ai-serve` answers `ai-read` and
+/// `ai-box` requests on its input one after another, until the input closes;
+/// an `ai-read` there may end with the piece's box, `left,top,width,height`.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
     let text = |at: usize| args.get(at).and_then(|arg| arg.to_str());
     let number = |at: usize| text(at).and_then(|digits| digits.parse::<u32>().ok());
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
-        (Some("ai-paths"), Some(path)) => list(out, &read_paths_here(Path::new(path), number(2))?)?,
+        (Some("ai-serve"), _) => serve_kept(&mut std::io::stdin().lock(), out)?,
+        (Some("ai-tree"), Some(path)) => list(
+            out,
+            &open_sublayers_here(Path::new(path), text(2) != Some("sublayers"))?,
+        )?,
+        (Some("ai-paths"), Some(path)) => list(
+            out,
+            &read_paths_here(Path::new(path), number(2), number(3))?,
+        )?,
+        (Some("ai-box"), Some(path)) => {
+            let (Some(index), Some(run)) = (number(2), number(3)) else {
+                return Err(bad("the helper was not asked for anything it does"));
+            };
+            for side in piece_box_here(Path::new(path), index, run)? {
+                out.write_all(&side.to_le_bytes())?;
+            }
+        }
         (Some("ai-read"), Some(path)) => {
-            let frame = read_layer_here(Path::new(path), number(2), number(3))?;
+            let frame = read_layer_here(Path::new(path), number(2), number(4), number(3))?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;
@@ -182,6 +243,20 @@ fn listed<T: serde::de::DeserializeOwned>(from: &mut dyn Read, most: u32) -> Opt
 fn read_document(from: &mut dyn Read) -> Option<AiDocument> {
     let doc: AiDocument = listed(from, MAX_LIST)?;
     (side_in_range(doc.width) && side_in_range(doc.height)).then_some(doc)
+}
+
+/// A piece's box off the helper's output: left, top, width and height, held
+/// to the same limits as a frame.
+fn read_box(from: &mut dyn Read) -> Option<[u32; 4]> {
+    let mut sides = [0u32; 4];
+    for side in &mut sides {
+        let mut number = [0u8; 4];
+        from.read_exact(&mut number).ok()?;
+        *side = u32::from_le_bytes(number);
+    }
+    let [left, top, width, height] = sides;
+    (left < MAX_SIDE && top < MAX_SIDE && side_in_range(width) && side_in_range(height))
+        .then_some(sides)
 }
 
 /// A frame off the helper's output: its width and height, then its pixels.
@@ -277,12 +352,321 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// A helper kept running between reads, which holds the document it last read:
+/// a layer cut into hundreds of pieces is drawn a piece at a time, and each
+/// read after the first skips reading and cutting the whole file again.
+///
+/// Up to [`KEPT`] are kept: the second only for a read that comes while the
+/// first is busy, as when the pieces of a frame are read ahead two at a time.
+/// Each holds its own copy of the document. A read that comes while both are
+/// busy waits for one, so reading never holds more than [`KEPT`] documents.
+/// Each is stopped once [`IDLE`] goes by with nothing asked of it, which lets
+/// go of what it holds.
+struct Server {
+    child: Child,
+    /// Kept until the helper has gone, as in [`ask`].
+    _cap: Cap,
+    input: ChildStdin,
+    /// Lent to the thread that waits for each answer, and given back with it.
+    output: Option<ChildStdout>,
+    used: Instant,
+}
+
+#[cfg(windows)]
+type Cap = Job;
+#[cfg(not(windows))]
+type Cap = ();
+
+/// How many helpers are kept running at most.
+const KEPT: usize = 2;
+
+static SERVERS: [Mutex<Option<Server>>; KEPT] = [Mutex::new(None), Mutex::new(None)];
+
+/// How long a kept helper waits for the next read before it is stopped.
+const IDLE: Duration = Duration::from_secs(3);
+
+/// The most arguments a request to a kept helper has, and the longest one, in
+/// bytes.
+const MOST_ARGS: u32 = 8;
+const LONGEST_ARG: u32 = 1 << 16;
+
+/// [`ask`], of the kept helper when it is free.
+fn ask_kept<T: Send + 'static>(
+    exe: &Path,
+    args: &[&OsStr],
+    deadline: Duration,
+    read: fn(&mut dyn Read) -> Option<T>,
+) -> Result<T, MediaError> {
+    let Some(request) = request(args) else {
+        return ask(exe, args, deadline, read);
+    };
+    // A free one, or else the read waits its turn at one of them: a helper
+    // more for each read that comes at once would each hold the document.
+    let mut slot = SERVERS
+        .iter()
+        .find_map(|slot| slot.try_lock().ok())
+        .unwrap_or_else(|| {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let at = NEXT.fetch_add(1, Ordering::Relaxed) % KEPT;
+            SERVERS[at].lock().unwrap_or_else(PoisonError::into_inner)
+        });
+    // A helper that has gone since its last answer is started again, once.
+    for _ in 0..2 {
+        if slot.is_none() {
+            *slot = start(exe);
+        }
+        let Some(server) = slot.as_mut() else {
+            break;
+        };
+        let sent = server
+            .input
+            .write_all(&request)
+            .and_then(|()| server.input.flush());
+        if sent.is_err() {
+            if let Some(mut gone) = slot.take() {
+                stop(&mut gone.child);
+            }
+            continue;
+        }
+        let answer = answered(server, deadline, read);
+        // One that gave no answer to go on from, or is still at the last
+        // read past its time, is stopped.
+        if slot.as_ref().is_some_and(|kept| kept.output.is_none()) {
+            if let Some(mut gone) = slot.take() {
+                stop(&mut gone.child);
+            }
+        }
+        match answer {
+            Some(answer) => return answer,
+            // The read is done again in a helper of its own, which says why
+            // it fails.
+            None => break,
+        }
+    }
+    drop(slot);
+    ask(exe, args, deadline, read)
+}
+
+/// `args` as a request to a kept helper: how many there are, then each one's
+/// length and bytes. `None` for an argument that is not text.
+fn request(args: &[&OsStr]) -> Option<Vec<u8>> {
+    let mut request = u32::try_from(args.len()).ok()?.to_le_bytes().to_vec();
+    for arg in args {
+        let arg = arg.to_str()?.as_bytes();
+        request.extend_from_slice(&u32::try_from(arg.len()).ok()?.to_le_bytes());
+        request.extend_from_slice(arg);
+    }
+    Some(request)
+}
+
+/// A piece's box as a request gives it, `left,top,width,height`.
+fn sides(text: &str) -> Option<[u32; 4]> {
+    let mut sides = text.split(',').map(|side| side.parse::<u32>().ok());
+    let found = [
+        sides.next()??,
+        sides.next()??,
+        sides.next()??,
+        sides.next()??,
+    ];
+    sides.next().is_none().then_some(found)
+}
+
+/// A request off a kept helper's input, as [`request`] wrote it. `None` when
+/// the input has closed or holds no request.
+fn requested(from: &mut dyn Read) -> Option<Vec<String>> {
+    let mut number = [0u8; 4];
+    from.read_exact(&mut number).ok()?;
+    let count = u32::from_le_bytes(number);
+    if count > MOST_ARGS {
+        return None;
+    }
+    (0..count)
+        .map(|_| {
+            from.read_exact(&mut number).ok()?;
+            let length = u32::from_le_bytes(number);
+            if length > LONGEST_ARG {
+                return None;
+            }
+            let mut arg = vec![0u8; usize::try_from(length).ok()?];
+            from.read_exact(&mut arg).ok()?;
+            String::from_utf8(arg).ok()
+        })
+        .collect()
+}
+
+/// Start a helper that answers one read after another, under the cap.
+fn start(exe: &Path) -> Option<Server> {
+    let mut command = Command::new(exe);
+    command
+        .arg("ai-serve")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    no_console(&mut command);
+    let mut child = command.spawn().ok()?;
+    let (Some(cap), Some(input), Some(output)) =
+        (cap_memory(&child), child.stdin.take(), child.stdout.take())
+    else {
+        stop(&mut child);
+        return None;
+    };
+    watch_idle();
+    Some(Server {
+        child,
+        _cap: cap,
+        input,
+        output: Some(output),
+        used: Instant::now(),
+    })
+}
+
+/// The kept helper's answer to the request just sent it. `None` when it gave
+/// none it could go on from: it ran past `deadline`, went away, or wrote what
+/// is not an answer.
+fn answered<T: Send + 'static>(
+    server: &mut Server,
+    deadline: Duration,
+    read: fn(&mut dyn Read) -> Option<T>,
+) -> Option<Result<T, MediaError>> {
+    let mut output = server.output.take()?;
+    let (send, receive) = sync_channel(1);
+    std::thread::Builder::new()
+        .name("ai-helper".to_owned())
+        .spawn(move || {
+            let said = said_back(&mut output, read);
+            let _ = send.send((said, output));
+        })
+        .ok()?;
+    let (said, output) = match receive.recv_timeout(deadline) {
+        Ok(answer) => answer,
+        Err(RecvTimeoutError::Timeout) => return Some(Err(bad("the file took too long to read"))),
+        Err(RecvTimeoutError::Disconnected) => return None,
+    };
+    let said = said?;
+    server.output = Some(output);
+    server.used = Instant::now();
+    Some(said)
+}
+
+/// One answer off a kept helper's output: a byte that says whether it read
+/// the file, then the answer as `read` takes it, or the reason it could not.
+fn said_back<T>(
+    from: &mut dyn Read,
+    read: fn(&mut dyn Read) -> Option<T>,
+) -> Option<Result<T, MediaError>> {
+    let mut status = [0u8; 1];
+    from.read_exact(&mut status).ok()?;
+    match status {
+        [0] => read(from).map(Ok),
+        [1] => {
+            let mut number = [0u8; 4];
+            from.read_exact(&mut number).ok()?;
+            let length = u32::from_le_bytes(number);
+            if length > 1024 {
+                return None;
+            }
+            let mut text = vec![0u8; usize::try_from(length).ok()?];
+            from.read_exact(&mut text).ok()?;
+            Some(Err(known(&String::from_utf8_lossy(&text))))
+        }
+        _ => None,
+    }
+}
+
+/// Stop each kept helper once it has been left with nothing to do for
+/// [`IDLE`]. Started with the first one, and watches for as long as Lumit runs.
+fn watch_idle() {
+    static WATCHING: Once = Once::new();
+    WATCHING.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("ai-helper-idle".to_owned())
+            .spawn(|| loop {
+                std::thread::sleep(Duration::from_secs(1));
+                for slot in &SERVERS {
+                    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                    if slot
+                        .as_ref()
+                        .is_some_and(|kept| kept.used.elapsed() >= IDLE)
+                    {
+                        if let Some(mut kept) = slot.take() {
+                            stop(&mut kept.child);
+                        }
+                    }
+                }
+            });
+    });
+}
+
+/// What a kept helper does: answer each read it is sent, holding the
+/// document between them, until its input closes.
+fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<(), MediaError> {
+    let mut held = None;
+    while let Some(args) = requested(input) {
+        let text = |at: usize| args.get(at).map(String::as_str);
+        let number = |at: usize| text(at).and_then(|digits| digits.parse::<u32>().ok());
+        let answer = match (text(0), text(1)) {
+            (Some("ai-read"), Some(path)) => read_layer_held(
+                &mut held,
+                Path::new(path),
+                number(2),
+                number(4),
+                number(3),
+                text(5).and_then(sides),
+            )
+            .map(|frame| {
+                let mut answer = Vec::with_capacity(8);
+                answer.extend_from_slice(&frame.width.to_le_bytes());
+                answer.extend_from_slice(&frame.height.to_le_bytes());
+                (answer, Some(frame.rgba))
+            }),
+            (Some("ai-box"), Some(path)) => match (number(2), number(3)) {
+                (Some(index), Some(run)) => piece_box_held(&mut held, Path::new(path), index, run)
+                    .map(|sides| {
+                        (
+                            sides.iter().flat_map(|side| side.to_le_bytes()).collect(),
+                            None,
+                        )
+                    }),
+                _ => Err(bad("the helper was not asked for anything it does")),
+            },
+            _ => Err(bad("the helper was not asked for anything it does")),
+        };
+        match answer {
+            Ok((head, pixels)) => {
+                out.write_all(&[0])?;
+                out.write_all(&head)?;
+                if let Some(pixels) = pixels {
+                    out.write_all(&pixels)?;
+                }
+            }
+            Err(why) => {
+                let why = why.to_string();
+                let why = why
+                    .as_bytes()
+                    .get(..why.len().min(1024))
+                    .unwrap_or_default();
+                out.write_all(&[1])?;
+                out.write_all(&u32::try_from(why.len()).unwrap_or(0).to_le_bytes())?;
+                out.write_all(why)?;
+            }
+        }
+        out.flush()?;
+    }
+    Ok(())
+}
+
 /// The helper's reason for failing, off its error output, as one of this
 /// module's own. A helper that died without giving one could not read the
 /// file.
 fn said(reason: impl Read) -> MediaError {
     let mut text = String::new();
     let _ = reason.take(1024).read_to_string(&mut text);
+    known(&text)
+}
+
+/// The helper's reason `text` as one of this module's own, or [`UNREADABLE`]
+/// when it is none of them.
+fn known(text: &str) -> MediaError {
     let known = REASONS
         .iter()
         .find(|known| text.trim_end().ends_with(**known));
@@ -293,6 +677,12 @@ fn said(reason: impl Read) -> MediaError {
 /// the helper, so one is never left running after Lumit has gone.
 #[cfg(windows)]
 struct Job(*mut std::ffi::c_void);
+
+// SAFETY: a job handle is a kernel handle, which any thread may use or close.
+// `Job` is only ever closed once, by its `Drop`.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+unsafe impl Send for Job {}
 
 #[cfg(windows)]
 #[link(name = "kernel32")]
@@ -620,6 +1010,121 @@ mod tests {
         assert!(
             reached < 256,
             "held {reached} MiB with 64 left under the limit"
+        );
+    }
+}
+
+#[cfg(test)]
+mod kept {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::{read_box, read_frame, request, said_back, serve_kept};
+    use crate::ai::tests::with_sublayers;
+    use crate::ai::{piece, piece_box_here, read_layer_here};
+    use std::ffi::OsStr;
+    use std::io::Cursor;
+
+    /// Pieces read one after another from a helper that holds the document
+    /// come out as each read in a helper of its own, and a read it can't do
+    /// is told back without stopping it.
+    #[test]
+    fn a_kept_helper_answers_each_read_as_a_helper_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("figure.ai");
+        std::fs::write(&path, with_sublayers()).unwrap();
+        let at = path.as_os_str();
+        let mut input = Vec::new();
+        for args in [
+            [
+                OsStr::new("ai-read"),
+                at,
+                OsStr::new("1"),
+                OsStr::new("-"),
+                OsStr::new("2147483649"),
+            ],
+            [
+                OsStr::new("ai-read"),
+                at,
+                OsStr::new("1"),
+                OsStr::new("-"),
+                OsStr::new("2147483651"),
+            ],
+            [
+                OsStr::new("ai-read"),
+                at,
+                OsStr::new("1"),
+                OsStr::new("-"),
+                OsStr::new("2147483650"),
+            ],
+        ] {
+            input.extend(request(&args).unwrap());
+        }
+        input.extend(
+            request(&[
+                OsStr::new("ai-box"),
+                at,
+                OsStr::new("1"),
+                OsStr::new("2147483650"),
+            ])
+            .unwrap(),
+        );
+        input.extend(
+            request(&[
+                OsStr::new("ai-read"),
+                at,
+                OsStr::new("1"),
+                OsStr::new("-"),
+                OsStr::new("-"),
+            ])
+            .unwrap(),
+        );
+        // The hat again, on a box given with it, and on one that does not fit.
+        let [x, y, w, h] = piece_box_here(&path, 1, piece(2)).unwrap();
+        for given in [format!("{x},{y},{w},{h}"), "0,0,99,99".to_owned()] {
+            input.extend(
+                request(&[
+                    OsStr::new("ai-read"),
+                    at,
+                    OsStr::new("1"),
+                    OsStr::new("-"),
+                    OsStr::new("2147483650"),
+                    OsStr::new(&given),
+                ])
+                .unwrap(),
+            );
+        }
+        assert_eq!(piece(1), 2_147_483_649);
+
+        let mut out = Vec::new();
+        serve_kept(&mut Cursor::new(input), &mut out).unwrap();
+        let mut answers = Cursor::new(out);
+        let body = said_back(&mut answers, read_frame).unwrap().unwrap();
+        let own = read_layer_here(&path, Some(1), Some(piece(1)), None).unwrap();
+        assert_eq!(
+            (body.width, body.height, &body.rgba),
+            (own.width, own.height, &own.rgba)
+        );
+        assert!(
+            said_back(&mut answers, read_frame).unwrap().is_err(),
+            "no fourth piece"
+        );
+        let hat = said_back(&mut answers, read_frame).unwrap().unwrap();
+        let own = read_layer_here(&path, Some(1), Some(piece(2)), None).unwrap();
+        assert_eq!(hat.rgba, own.rgba);
+        let sides = said_back(&mut answers, read_box).unwrap().unwrap();
+        assert_eq!(sides, piece_box_here(&path, 1, piece(2)).unwrap());
+        let whole = said_back(&mut answers, read_frame).unwrap().unwrap();
+        assert_eq!(
+            whole.rgba,
+            read_layer_here(&path, Some(1), None, None).unwrap().rgba
+        );
+        for _ in 0..2 {
+            let again = said_back(&mut answers, read_frame).unwrap().unwrap();
+            assert_eq!(again.rgba, hat.rgba);
+        }
+        assert!(
+            said_back(&mut answers, read_frame).is_none(),
+            "nothing more"
         );
     }
 }

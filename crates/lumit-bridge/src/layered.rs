@@ -19,8 +19,10 @@
 //! or blend mode.
 //!
 //! An Illustrator document comes in the same way, with a Footage layer for
-//! each of its top-level layers. A layer's own opacity and blend mode are
-//! already in its picture, so every layer arrives plain.
+//! each of its top-level layers. Illustrator gives blend modes to objects,
+//! not layers, so a layer whose objects are all in one mode takes that mode,
+//! and a layer of objects in several modes comes in as a layer for each run
+//! of one mode. Opacity is already in the pictures.
 //!
 //! Pure, like `edits`: it returns ops and commits nothing.
 
@@ -402,21 +404,52 @@ fn adjustment(record: &PsdLayer) -> Option<(Vec<EffectInstance>, bool)> {
 
 pub(crate) enum Layered {
     Psd(PsdDocument),
-    Ai(AiDocument),
+    /// An Illustrator document, how it is to come in, and for
+    /// **Import as ▸ Shapes** its shape art, read beforehand.
+    Ai(AiDocument, crate::api::project::BridgeAiImport, AiShapes),
 }
 
 impl Layered {
     /// `None` unless `path` is a layered file of a kind that is read, holding
-    /// two or more layers with a picture.
-    pub(crate) fn open(path: &Path) -> Option<Self> {
+    /// two or more layers with a picture. An Illustrator document is read as
+    /// `how` says: one of a single layer still comes in as a composition when
+    /// it is cut along its sublayers or made into shapes.
+    pub(crate) fn open(path: &Path, how: crate::api::project::BridgeAiImport) -> Option<Self> {
+        use crate::api::project::BridgeAiImport;
         if lumit_media::psd::is_psd(path) {
             let psd = lumit_media::psd::open(path).ok()?;
             let pictures = psd.layers.iter().filter(|l| l.has_pixels()).count();
             return (pictures >= 2).then_some(Self::Psd(psd));
         }
         if lumit_media::ai::is_ai(path) {
-            let ai = lumit_media::ai::open(path).ok()?;
-            return (ai.layers.len() >= 2).then_some(Self::Ai(ai));
+            let ai = match how {
+                BridgeAiImport::Layers => lumit_media::ai::open(path),
+                BridgeAiImport::LayersAndSublayers => lumit_media::ai::open_sublayers(path, false),
+                _ => lumit_media::ai::open_sublayers(path, true),
+            }
+            .ok()?;
+            let enough = match how {
+                BridgeAiImport::Layers => ai.layers.len() >= 2,
+                BridgeAiImport::LayersAndSublayers | BridgeAiImport::LayersSublayersAndGroups => {
+                    ai.layers.len() >= 2 || ai.layers.iter().any(|l| !l.pieces.is_empty())
+                }
+                BridgeAiImport::Shapes => !ai.layers.is_empty(),
+            };
+            if !enough {
+                return None;
+            }
+            let mut shapes = AiShapes::new();
+            if how == BridgeAiImport::Shapes {
+                for index in 0..ai.layers.len() {
+                    let place = u32::try_from(index).ok();
+                    let objects = Some(lumit_media::ai::OBJECTS);
+                    let Ok(paths) = lumit_media::ai::read_paths(path, place, objects) else {
+                        continue;
+                    };
+                    shapes.insert(index, paths);
+                }
+            }
+            return Some(Self::Ai(ai, how, shapes));
         }
         None
     }
@@ -425,7 +458,7 @@ impl Layered {
     pub(crate) fn size(&self) -> (u32, u32) {
         match self {
             Self::Psd(psd) => (psd.width, psd.height),
-            Self::Ai(ai) => (ai.width, ai.height),
+            Self::Ai(ai, ..) => (ai.width, ai.height),
         }
     }
 
@@ -446,7 +479,20 @@ impl Layered {
     ) -> (Vec<Op>, u32) {
         match self {
             Self::Psd(psd) => psd_ops(psd, path, comp, comp_size, rate, out, first_index),
-            Self::Ai(ai) => (ai_ops(ai, path, comp, comp_size, out, first_index), 0),
+            Self::Ai(ai, how, shapes) => (
+                ai_ops(
+                    ai,
+                    *how,
+                    shapes,
+                    path,
+                    comp,
+                    comp_size,
+                    rate,
+                    out,
+                    first_index,
+                ),
+                0,
+            ),
         }
     }
 }
@@ -554,31 +600,442 @@ fn filed(
     ops
 }
 
+/// The paths of each top-level layer of an Illustrator document, each told
+/// what holds it, for **Import as ▸ Shapes**, keyed by the layer's place.
+pub(crate) type AiShapes = std::collections::HashMap<usize, Vec<lumit_media::ai::paths::AiPath>>;
+
+/// What one layer of an Illustrator document comes in as: the runs or
+/// pieces to read, bottom first, each with the run [`lumit_media::ai::read_layer`]
+/// takes, its name and blend mode.
+fn ai_units(record: &lumit_media::ai::AiLayer) -> Vec<(Option<u32>, String, BlendMode)> {
+    // A layer of objects in more than one blend mode comes in as a layer for
+    // each run of one mode, numbered from the bottom, so each blends with
+    // what is under it as it does in Illustrator.
+    if record.blends.len() < 2 {
+        let blend = record
+            .blends
+            .first()
+            .map_or(BlendMode::Normal, |b| ai_blend(b));
+        return vec![(None, record.name.clone(), blend)];
+    }
+    record
+        .blends
+        .iter()
+        .enumerate()
+        .map(|(run, blend)| {
+            let name = format!("{} {}", record.name, run + 1);
+            (u32::try_from(run).ok(), name, ai_blend(blend))
+        })
+        .collect()
+}
+
+/// Builds the layers of an Illustrator document, one composition at a time.
+struct AiBuild<'a> {
+    path: &'a Path,
+    size: (u32, u32),
+    comp_size: (u32, u32),
+    rate: FrameRate,
+    out: Rational,
+    items: Vec<ProjectItem>,
+    /// The run number of a piece, as the document was cut: down to its
+    /// groups, or along its sublayers only.
+    piece: fn(u32) -> u32,
+}
+
+impl AiBuild<'_> {
+    /// One run or piece of layer `index` as a Footage layer of the file.
+    fn unit(
+        &mut self,
+        index: usize,
+        run: Option<u32>,
+        name: String,
+        blend: BlendMode,
+        within: (u32, u32),
+        bounds: Option<[u32; 4]>,
+    ) -> Option<Layer> {
+        let (width, height) = (f64::from(self.size.0), f64::from(self.size.1));
+        let mut transform = crate::edits::centred_transform(width, height, within.0, within.1);
+        // A piece is read on a frame only as big as its box, so the anchor
+        // moves by the box's corner for it to sit where it was.
+        if let Some([left, top, ..]) = bounds {
+            transform.anchor_x = Property::fixed(width * 0.5 - f64::from(left));
+            transform.anchor_y = Property::fixed(height * 0.5 - f64::from(top));
+        }
+        let id = Uuid::now_v7();
+        self.items
+            .push(layer_item(self.path, id, index, &name, run));
+        let mut layer =
+            crate::edits::base_layer(name, LayerKind::Footage { item: id }, self.out, transform);
+        layer.blend = blend;
+        Some(layer)
+    }
+
+    /// One path as a Shape layer. `None` for one with nothing to draw.
+    fn shape(
+        &self,
+        name: String,
+        path: &lumit_media::ai::paths::AiPath,
+        within: (u32, u32),
+    ) -> Option<Layer> {
+        let contents = crate::outlines::vector_art(vec![path.clone()]);
+        if contents.is_empty() {
+            return None;
+        }
+        let (width, height) = (f64::from(self.size.0), f64::from(self.size.1));
+        let transform = crate::edits::centred_transform(width, height, within.0, within.1);
+        let bounds = lumit_core::shape::contents_bounds(&contents, 0.0);
+        let mut layer =
+            crate::edits::base_layer(name, LayerKind::Shape { contents }, self.out, transform);
+        // A shape layer's art is measured from the corner of its box, so the
+        // anchor moves by that corner for the art to sit where it was.
+        if let Some((x0, y0, ..)) = bounds {
+            crate::api::assets::shift_property(&mut layer.transform.anchor_x, -x0);
+            crate::api::assets::shift_property(&mut layer.transform.anchor_y, -y0);
+        }
+        layer.blend = ai_blend(&path.blend);
+        Some(layer)
+    }
+
+    /// The layers, bottom first, of `members`, paths of layer `record` all
+    /// inside sublayer or group `inside` (`None` for the top-level layer
+    /// itself): a Shape layer for each path of its own, and a composition for
+    /// each layer or group straight inside it.
+    fn objects(
+        &mut self,
+        record: &lumit_media::ai::AiLayer,
+        paths: &[lumit_media::ai::paths::AiPath],
+        inside: Option<u32>,
+        members: &[usize],
+        within: (u32, u32),
+    ) -> Vec<Layer> {
+        use lumit_media::ai::AiKind;
+        let sub = |at: u32| record.sublayers.get(at as usize);
+        // The layer or group straight inside `inside` that holds `path`, or
+        // `None` for a path of `inside`'s own.
+        let child = |path: usize| {
+            let mut at = paths.get(path)?.owner?;
+            loop {
+                if Some(at) == inside {
+                    return None;
+                }
+                let parent = sub(at)?.parent;
+                if parent == inside {
+                    return Some(at);
+                }
+                at = parent?;
+            }
+        };
+        let mut blocks: Vec<(Option<u32>, Vec<usize>)> = Vec::new();
+        for &path in members {
+            let holder = child(path);
+            match blocks.last_mut() {
+                Some((last, list)) if *last == holder => list.push(path),
+                _ => blocks.push((holder, vec![path])),
+            }
+        }
+        let (mut shapes, mut groups) = (0, 0);
+        let mut out = Vec::new();
+        for (holder, list) in blocks {
+            let Some(at) = holder else {
+                for path in list {
+                    shapes += 1;
+                    let one = paths.get(path).filter(|p| p.contours.len() > 1);
+                    let name = match one {
+                        Some(_) => format!("Compound path {shapes}"),
+                        None => format!("Path {shapes}"),
+                    };
+                    if let Some(layer) = paths.get(path).and_then(|p| self.shape(name, p, within)) {
+                        out.push(layer);
+                    }
+                }
+                continue;
+            };
+            let Some(holder) = sub(at) else {
+                continue;
+            };
+            let size = self.comp_size;
+            let layers = self.objects(record, paths, Some(at), &list, size);
+            if layers.is_empty() {
+                continue;
+            }
+            let name = match holder.kind {
+                AiKind::Layer => holder.name.clone(),
+                AiKind::Group => {
+                    groups += 1;
+                    format!("Group {groups}")
+                }
+                AiKind::ClipGroup => {
+                    groups += 1;
+                    format!("Clip group {groups}")
+                }
+                AiKind::LivePaint => {
+                    groups += 1;
+                    format!("Live Paint {groups}")
+                }
+            };
+            let mut layer = self.comp(&name, layers, within);
+            layer.switches.visible = holder.visible;
+            out.push(layer);
+        }
+        out
+    }
+
+    /// A composition the document's size holding `layers`, given bottom
+    /// first, and a Precomp layer of it that lets its layers blend with what
+    /// is under it, as a layer of Illustrator's does.
+    fn comp(&mut self, name: &str, mut layers: Vec<Layer>, within: (u32, u32)) -> Layer {
+        layers.reverse();
+        let inner = Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: Uuid::now_v7(),
+            name: name.to_owned(),
+            width: self.comp_size.0,
+            height: self.comp_size.1,
+            frame_rate: self.rate,
+            duration: Duration(self.out),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers,
+            markers: Vec::new(),
+            motion_blur: MotionBlur::default(),
+            extra: serde_json::Map::new(),
+        };
+        let (width, height) = (f64::from(self.comp_size.0), f64::from(self.comp_size.1));
+        let mut layer = crate::edits::base_layer(
+            name.to_owned(),
+            LayerKind::Precomp { comp: inner.id },
+            self.out,
+            crate::edits::centred_transform(width, height, within.0, within.1),
+        );
+        layer.switches.collapse = true;
+        self.items.push(ProjectItem::Composition(inner.into()));
+        layer
+    }
+
+    /// The layers, bottom first, of the pieces `list` of layer `index`, all
+    /// inside sublayer `inside` (`None` for the top-level layer itself), whose
+    /// own pieces are named `name`.
+    fn pieces(
+        &mut self,
+        index: usize,
+        record: &lumit_media::ai::AiLayer,
+        inside: Option<u32>,
+        name: &str,
+        list: &[usize],
+        within: (u32, u32),
+    ) -> Vec<Layer> {
+        let sub = |at: u32| record.sublayers.get(at as usize);
+        // The sublayer straight inside `inside` that holds `piece`, or `None`
+        // for a piece of `inside`'s own.
+        let child = |piece: usize| {
+            let mut at = record.pieces.get(piece)?.sublayer?;
+            loop {
+                if Some(at) == inside {
+                    return None;
+                }
+                let parent = sub(at)?.parent;
+                if parent == inside {
+                    return Some(at);
+                }
+                at = parent?;
+            }
+        };
+        // Consecutive pieces held by one sublayer go together.
+        let mut blocks: Vec<(Option<u32>, Vec<usize>)> = Vec::new();
+        for &piece in list {
+            let holder = child(piece);
+            match blocks.last_mut() {
+                Some((last, members)) if *last == holder => members.push(piece),
+                _ => blocks.push((holder, vec![piece])),
+            }
+        }
+        let mut out = Vec::new();
+        let mut groups = 0;
+        for (holder, members) in blocks {
+            let Some(at) = holder else {
+                out.extend(self.named(index, record, name, &members, true, within));
+                continue;
+            };
+            let Some(sublayer) = sub(at) else {
+                continue;
+            };
+            // A sublayer some of whose pieces belong to its groups or to its
+            // own sublayers becomes a composition of them.
+            // So does a Live Paint group of several things painted, each a
+            // path of its own.
+            let live_paint = sublayer.kind == lumit_media::ai::AiKind::LivePaint;
+            let nests = members
+                .iter()
+                .any(|&p| record.pieces.get(p).is_some_and(|p| p.sublayer != Some(at)))
+                || (live_paint && members.len() > 1);
+            // A group is named by its kind, numbered in drawing order among
+            // the groups beside it, as Shapes names them.
+            let name = {
+                use lumit_media::ai::AiKind;
+                match sublayer.kind {
+                    AiKind::Layer => sublayer.name.clone(),
+                    kind => {
+                        groups += 1;
+                        match kind {
+                            AiKind::ClipGroup => format!("Clip group {groups}"),
+                            AiKind::LivePaint => format!("Live Paint {groups}"),
+                            _ => format!("Group {groups}"),
+                        }
+                    }
+                }
+            };
+            if nests {
+                let size = self.comp_size;
+                let own = if live_paint { "Path" } else { name.as_str() };
+                let layers = self.pieces(index, record, Some(at), own, &members, size);
+                if layers.is_empty() {
+                    continue;
+                }
+                let mut layer = self.comp(&name, layers, within);
+                layer.switches.visible = sublayer.visible;
+                out.push(layer);
+            } else {
+                let visible = sublayer.visible;
+                out.extend(self.named(index, record, &name, &members, visible, within));
+            }
+        }
+        out
+    }
+
+    /// `members`, pieces of layer `index`, as layers named `name`, numbered
+    /// when there are several.
+    fn named(
+        &mut self,
+        index: usize,
+        record: &lumit_media::ai::AiLayer,
+        name: &str,
+        members: &[usize],
+        visible: bool,
+        within: (u32, u32),
+    ) -> Vec<Layer> {
+        let mut out = Vec::new();
+        for (n, &piece) in members.iter().enumerate() {
+            let Some((blend, bounds)) = record
+                .pieces
+                .get(piece)
+                .map(|p| (ai_blend(&p.blend), p.bounds))
+            else {
+                continue;
+            };
+            let name = if members.len() > 1 {
+                format!("{name} {}", n + 1)
+            } else {
+                name.to_owned()
+            };
+            let run = u32::try_from(piece).ok().map(self.piece);
+            if let Some(mut layer) = self.unit(index, run, name, blend, within, bounds) {
+                layer.switches.visible = visible;
+                out.push(layer);
+            }
+        }
+        out
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn ai_ops(
     ai: &AiDocument,
+    how: crate::api::project::BridgeAiImport,
+    shapes: &AiShapes,
     path: &Path,
     comp: Uuid,
     comp_size: (u32, u32),
+    rate: FrameRate,
     out: Rational,
     first_index: usize,
 ) -> Vec<Op> {
-    let mut items = Vec::new();
+    let mut build = AiBuild {
+        path,
+        size: (ai.width, ai.height),
+        comp_size,
+        rate,
+        out,
+        items: Vec::new(),
+        piece: if how == crate::api::project::BridgeAiImport::LayersAndSublayers {
+            lumit_media::ai::sublayer_piece
+        } else {
+            lumit_media::ai::piece
+        },
+    };
     let mut layers = Vec::new();
-    // The file lists its layers bottom first, and a comp lists them top first.
-    for (index, record) in ai.layers.iter().enumerate().rev() {
-        let id = Uuid::now_v7();
-        items.push(layer_item(path, id, index, &record.name, None));
-        let (width, height) = (f64::from(ai.width), f64::from(ai.height));
-        let mut layer = crate::edits::base_layer(
-            record.name.clone(),
-            LayerKind::Footage { item: id },
-            out,
-            crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
-        );
-        layer.switches.visible = record.visible;
-        layers.push(layer);
+    for (index, record) in ai.layers.iter().enumerate() {
+        if how == crate::api::project::BridgeAiImport::Shapes {
+            // A top-level layer becomes a composition of a Shape layer for
+            // each path, and of a composition for each layer and group in it.
+            let Some(paths) = shapes.get(&index).filter(|p| !p.is_empty()) else {
+                continue;
+            };
+            let all: Vec<usize> = (0..paths.len()).collect();
+            let inner = build.objects(record, paths, None, &all, comp_size);
+            if inner.is_empty() {
+                continue;
+            }
+            let mut layer = build.comp(&record.name, inner, comp_size);
+            layer.switches.visible = record.visible;
+            layers.push(layer);
+            continue;
+        }
+        let cut = how != crate::api::project::BridgeAiImport::Layers && !record.pieces.is_empty();
+        if cut {
+            // A top-level layer cut along its sublayers becomes a
+            // composition of them.
+            let all: Vec<usize> = (0..record.pieces.len()).collect();
+            let inner = build.pieces(index, record, None, &record.name, &all, comp_size);
+            if inner.is_empty() {
+                continue;
+            }
+            let mut layer = build.comp(&record.name, inner, comp_size);
+            layer.switches.visible = record.visible;
+            layers.push(layer);
+            continue;
+        }
+        for (run, name, blend) in ai_units(record) {
+            if let Some(mut layer) = build.unit(index, run, name, blend, comp_size, None) {
+                layer.switches.visible = record.visible;
+                layers.push(layer);
+            }
+        }
     }
-    filed(path, items, layers, Vec::new(), comp, first_index)
+    // The file lists its layers bottom first, and a comp lists them top first.
+    layers.reverse();
+    filed(path, build.items, layers, Vec::new(), comp, first_index)
+}
+
+/// Lumit's blend mode for the one a PDF names. A mode Lumit doesn't have comes
+/// in as Normal.
+fn ai_blend(name: &str) -> BlendMode {
+    match name {
+        "Multiply" => BlendMode::Multiply,
+        "Screen" => BlendMode::Screen,
+        "Overlay" => BlendMode::Overlay,
+        "Darken" => BlendMode::Darken,
+        "Lighten" => BlendMode::Lighten,
+        "ColorDodge" => BlendMode::ColourDodge,
+        "ColorBurn" => BlendMode::ColourBurn,
+        "HardLight" => BlendMode::HardLight,
+        "SoftLight" => BlendMode::SoftLight,
+        "Difference" => BlendMode::Difference,
+        "Exclusion" => BlendMode::Exclusion,
+        "Hue" => BlendMode::Hue,
+        "Saturation" => BlendMode::Saturation,
+        "Color" => BlendMode::Colour,
+        "Luminosity" => BlendMode::Luminosity,
+        _ => BlendMode::Normal,
+    }
 }
 
 struct Scope<'a> {

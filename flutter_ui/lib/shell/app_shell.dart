@@ -22,6 +22,7 @@ import 'package:lumit_flutter/panels/transcript_panel_frb.dart'
     show transcriptKeyOf;
 import 'package:lumit_flutter/panels/viewer_camera.dart'
     show cameraFromView, cameraToView, isFlyKey;
+import 'package:lumit_flutter/shell/ai_import_dialog.dart';
 import 'package:lumit_flutter/shell/precompose_dialog_frb.dart';
 import 'package:lumit_flutter/shell/dock_widget.dart';
 import 'package:lumit_flutter/shell/first_run_frb.dart';
@@ -282,6 +283,7 @@ class _BootGateState extends State<BootGate> {
     // Up for the whole life of the window, so this is where unsaved changes
     // are asked about, and the scripts chosen in Settings run.
     installUnsavedQuestion(context);
+    installAiImportQuestion(context);
     installEventScripts(context);
     // Something asked for while the welcome screen is up, a double-clicked
     // package above all, stands it down. The shell takes it as it starts.

@@ -359,7 +359,7 @@ pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
 fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     // ffmpeg opens neither half of an Illustrator document.
     if crate::ai::is_ai(src.on_disk()) {
-        return crate::ai::probe(src.on_disk());
+        return crate::ai::probe(src.on_disk(), src.source_layer);
     }
     probe_container(src)
 }

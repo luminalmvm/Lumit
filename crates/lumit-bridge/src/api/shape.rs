@@ -665,11 +665,21 @@ impl LayerReference {
             }
             #[cfg(feature = "media")]
             LayerKind::Footage { .. } => {
-                let (path, index) = crate::outlines::vector_source(self, &layer)
+                let (path, index, run) = crate::outlines::vector_source(self, &layer)
                     .ok_or(BridgeError::NothingToConvert)?;
-                let paths = lumit_media::ai::read_paths(&path, index)
+                let paths = lumit_media::ai::read_paths(&path, index, run)
                     .map_err(|_| BridgeError::NothingToConvert)?;
-                (crate::outlines::vector_art(paths), (0.0, 0.0))
+                // A piece of a layer is read on a frame only as big as its
+                // box, whose corner is then the layer's.
+                let corner = match (index, run) {
+                    (Some(index), Some(run)) if lumit_media::ai::is_piece(run) => {
+                        let [left, top, ..] = lumit_media::ai::piece_box(&path, index, run)
+                            .map_err(|_| BridgeError::NothingToConvert)?;
+                        (f64::from(left), f64::from(top))
+                    }
+                    _ => (0.0, 0.0),
+                };
+                (crate::outlines::vector_art(paths), corner)
             }
             _ => return Err(BridgeError::NothingToConvert),
         };
