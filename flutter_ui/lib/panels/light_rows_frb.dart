@@ -103,13 +103,11 @@ List<LayerSetting> layerSettings({
   bool threeD = false,
   bool twoNode = false,
 }) {
+  if (kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus) return [];
   if (kind != BridgeLayerKind.light) {
     return [
-      // A two-node camera is aimed already, and sound has nothing to turn.
-      if (!twoNode &&
-          kind != BridgeLayerKind.audio &&
-          kind != BridgeLayerKind.bus)
-        LayerSetting.orient,
+      // A two-node camera is aimed already.
+      if (!twoNode) LayerSetting.orient,
       if (threeD &&
           kind != BridgeLayerKind.camera &&
           kind != BridgeLayerKind.nullLayer) ...[

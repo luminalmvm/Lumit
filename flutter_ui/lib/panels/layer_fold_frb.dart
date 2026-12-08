@@ -1160,6 +1160,8 @@ enum RevealFilter {
   modified,
 
   picked,
+
+  waveform,
 }
 
 /// The rows of [rows] that [filter] admits, and the headings that lead down to
@@ -1240,6 +1242,15 @@ List<LayerFoldRow> withHeadingsShut(
         enabled: row.enabled,
         named: row.named,
       ));
+    } else if (row is FoldGroupRow &&
+        row.waveform == true &&
+        shut.contains('${row.path}/waveform')) {
+      out.add(FoldGroupRow(
+          path: row.path,
+          label: row.label,
+          open: true,
+          depth: row.depth,
+          waveform: false));
     } else if (row is FoldShapeRow &&
         shut.any((p) => p.endsWith('/contents/${row.item.id}'))) {
       under = row.depth;
@@ -1268,6 +1279,7 @@ bool foldRowRevealed(
   double compWidth = 0,
   double compHeight = 0,
 }) {
+  if (filter == RevealFilter.waveform) return row is FoldWaveformRow;
   if (laneKeysOf(row).isNotEmpty) return true;
   if (filter == RevealFilter.keyframed) return false;
   // Moving without diamonds: an expression writes the value at every frame,
@@ -3190,12 +3202,14 @@ List<LayerFoldRow> layerFoldRows({
     if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
-  rows.add(FoldGroupRow(
-    path: transformPath(id),
-    label: l10n.transformSection,
-    open: transformOpen,
-    depth: 1,
-  ));
+  if (groups.isNotEmpty) {
+    rows.add(FoldGroupRow(
+      path: transformPath(id),
+      label: l10n.transformSection,
+      open: transformOpen,
+      depth: 1,
+    ));
+  }
   if (transformOpen &&
       layerSettings(
               kind: meshKindOf(info),
@@ -3849,7 +3863,7 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  if (hasAudio) {
+  if (hasAudio || groups.isEmpty) {
     final audioOpen = open.contains(audioPath(id));
     rows.add(FoldGroupRow(
       path: audioPath(id),
@@ -3860,7 +3874,7 @@ List<LayerFoldRow> layerFoldRows({
     ));
     if (audioOpen) {
       final bus = info.kind == BridgeLayerKind.bus;
-      rows.add(FoldVolumeRow(scalar: volumeDb, depth: 2));
+      rows.add(FoldVolumeRow(scalar: volumeDb ?? info.volumeDb, depth: 2));
       rows.add(FoldPanRow(info.pan, depth: 2));
       if (!bus) rows.add(FoldGainRow(info.audioGainDb, depth: 2));
       if (info.sends.isNotEmpty) {

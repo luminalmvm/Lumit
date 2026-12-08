@@ -2098,7 +2098,9 @@ List<MenuSection> lumitMenus(
                   RevealFilter.animated =>
                     l10n.menuRevealPropertiesWithAnimation,
                   RevealFilter.modified => l10n.menuRevealAllModifiedProperties,
-                  RevealFilter.picked => l10n.menuRevealSelectedProperties,
+                  RevealFilter.picked ||
+                  RevealFilter.waveform =>
+                    l10n.menuRevealSelectedProperties,
                 },
                 comp == null ||
                         (reveal.$1 == RevealFilter.picked &&
