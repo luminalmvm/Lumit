@@ -471,6 +471,9 @@ Map<BridgeTransformProp, double> freshTransform(
   };
 }
 
+bool _placeable(BridgeLayerEntry e) =>
+    e.info.kind != BridgeLayerKind.audio && e.info.kind != BridgeLayerKind.bus;
+
 /// Layer ▸ Transform: the four computed writes, and the axis modes.
 ///
 /// **Reset** puts every property back to the value a fresh layer has, animation
@@ -515,9 +518,9 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
               })),
     ),
     MenuEntry(l10n.menuFlipHorizontally,
-        onSelection(app, ui, (entry) => flip(entry, true))),
+        onSelection(app, ui, (entry) => flip(entry, true), when: _placeable)),
     MenuEntry(l10n.menuFlipVertically,
-        onSelection(app, ui, (entry) => flip(entry, false))),
+        onSelection(app, ui, (entry) => flip(entry, false), when: _placeable)),
     MenuEntry(
       l10n.menuCentreInView,
       comp == null
@@ -536,7 +539,7 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                       settings.height / 2, comp, frame),
                 ],
               );
-            }),
+            }, when: _placeable),
       action: 'layer.centre',
     ),
     MenuEntry(
@@ -587,6 +590,7 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
               when: (entry) =>
                   entry.info.kind != BridgeLayerKind.camera &&
                   entry.info.kind != BridgeLayerKind.light &&
+                  _placeable(entry) &&
                   [
                     entry.info.transform.anchorX,
                     entry.info.transform.anchorY,
@@ -645,7 +649,7 @@ MenuEntry _curvedPathRow(LumitState app, LumitUiState ui) {
       if (e.info.transform.curvedPath == curved) {
         e.layer.setCurvedPath(curved: !curved);
       }
-    }),
+    }, when: _placeable),
     checked: curved,
   );
 }
@@ -705,7 +709,7 @@ List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
                     ? BridgeAxisMode.linked
                     : BridgeAxisMode.combined,
           );
-        }),
+        }, when: _placeable),
       ),
   ];
 }

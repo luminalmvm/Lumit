@@ -3843,7 +3843,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   int _audioRevealTaps = 0;
 
   /// One press of `L` on the selected layers: **L** opens their Audio group,
-  /// **LL** opens the waveform lane inside it, **LLL** shuts them again
+  /// **LL** shows its waveform lane alone, **LLL** shuts them again
   /// (docs/07 §4.3).
   ///
   /// A layer with no sound is left alone rather than opened onto an Audio
@@ -3872,7 +3872,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (!(_hasAudio[id] ?? false)) continue;
         _setOpen(id, true);
         _open.add(audioPath(id));
-        if (_audioRevealTaps >= 2) _open.add(waveformPath(id));
+        if (_audioRevealTaps < 2) continue;
+        _open.add(waveformPath(id));
+        if (entry.info.kind != BridgeLayerKind.bus &&
+            entry.info.kind != BridgeLayerKind.sequence) {
+          _revealed[id] = RevealFilter.waveform;
+        }
       }
       if (_audioRevealTaps >= 3) {
         _audioRevealTaps = 0;

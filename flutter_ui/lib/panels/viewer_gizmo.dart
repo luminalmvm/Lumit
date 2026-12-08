@@ -2545,7 +2545,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final soleHandles = selected.length == 1 && selected.single.scalable
         ? selected.single
         : null;
-    final move = _drag == _GizmoDrag.move ? _move : null;
+    final dragged = _move;
+    final move = _drag == _GizmoDrag.move ? dragged : null;
     final sets =
         _drag == _GizmoDrag.move ? const <Handles3d>[] : _setsOf(selected);
     final held = _set;
@@ -2568,10 +2569,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         handlesFor: widget.showControls && _selectionTool ? soleHandles : null,
         maskedBoxes: widget.showControls ? outlined : const [],
         selectedPoints: _points,
-        pointNudge: _drag == _GizmoDrag.points ? _delta : Offset.zero,
+        pointNudge: _drag == _GizmoDrag.points ? dragged.delta : Offset.zero,
         pointFrom: _origin,
         pathEdit: _drag == _GizmoDrag.handle ? _handleEdit() : null,
-        boxEdit: boxMap != null ? _boxEdit : null,
+        boxEdit: boxMap == null
+            ? null
+            : (box) => pointsMapped(box, _points, boxMap),
         pointsBox: boxMap == null ? frame : frame?.mapped(boxMap),
         maskInHand: _drag == _GizmoDrag.feather ? _featherNow() : null,
         onlyPath: _pathBeingEdited,
@@ -2590,8 +2593,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         // What the move has caught, across the picture. The accent, as a
         // guide is: §3.2 lets a guide be the one saturated mark over the
         // picture, and this is the same kind of line.
-        snapX: move?.x,
-        snapY: move?.y,
+        snapX: dragged.x,
+        snapY: dragged.y,
         picture: widget.picture,
         snapLine: t.accent,
         // `animated`, not `accent` (§3.1): the closed list gives that
@@ -2754,7 +2757,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   List<Rect> _snapBoxes() {
     final ui = widget.uiState;
     if (!ui.tools.snapToLayers) return const [];
-    final dragged = ui.selectedLayerIds;
+    final dragged = {
+      ...ui.selectedLayerIds,
+      if (_drag != _GizmoDrag.move)
+        for (final box in _editablePointBoxes) box.id,
+    };
     final byId = {
       for (final e in ui.model.heldLayers) e.layer.internallayerId: e
     };
@@ -2776,25 +2783,40 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// pointer's own, kept to the axis it has gone furthest along while Shift is
   /// held, then pulled onto the nearest line within the magnet's reach.
   ({Offset delta, double? x, double? y}) get _move {
+    final points = _drag == _GizmoDrag.points || _drag == _GizmoDrag.movePoints;
+    if (_drag != _GizmoDrag.move && !points) {
+      return (delta: _delta, x: null, y: null);
+    }
     // Shift is the same lock it is on the anchor: one screen axis. As it
     // stood when the pointer last moved, which is the move that was drawn:
     // read as the button comes up, letting go of Shift a moment before the
     // mouse dropped the layer off the axis it had been shown on.
     final locked = _axisLocked;
-    final delta = _drag == _GizmoDrag.move && locked
-        ? constrainToAxis(_delta)
-        : _delta;
+    final delta = locked ? constrainToAxis(_delta) : _delta;
     final free = (delta: delta, x: null, y: null);
-    if (_drag != _GizmoDrag.move || delta == Offset.zero) return free;
+    if (delta == Offset.zero) return free;
     final tools = widget.uiState.tools;
     if (!tools.snapping ||
         snapSuspended(
             controlPressed: HardwareKeyboard.instance.isControlPressed)) {
       return free;
     }
+    final picked = <Offset>[];
+    final still = <Rect>[];
+    if (points) {
+      for (final box in _editablePointBoxes) {
+        for (final p in pathPointsOf(box, only: _pathBeingEdited)) {
+          if (_points.contains(p.key)) {
+            picked.add(p.at);
+          } else {
+            still.add(p.at & Size.zero);
+          }
+        }
+      }
+    }
     final rect = _selectionRect();
-    if (rect == null) return free;
-    final boxes = _snapBoxes();
+    if (points ? picked.isEmpty : rect == null) return free;
+    final boxes = [..._snapBoxes(), ...still];
     List<double> targets(bool vertical) => viewerSnapTargets(
           guides: widget.uiState.guides,
           vertical: vertical,
@@ -2805,7 +2827,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           boxes: boxes,
         );
     return snapViewerDrag(
-      box: rect,
+      box: rect ?? Rect.zero,
+      points: points ? picked : null,
       delta: delta,
       // The axis Shift is holding reaches for nothing, or the magnet would
       // pull the layer off the line it is being kept to.
@@ -3552,15 +3575,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         return pointsScaled(frame, handle, _origin, _pointer,
             uniform: keys.isShiftPressed, fromCentre: keys.isAltPressed);
       case _GizmoDrag.movePoints:
-        final d = _pointer - _origin;
+        final d = _move.delta;
         return (p) => p + d;
       default:
         return null;
     }
   }
-
-  VertexEdit _boxEdit(LayerBox box) =>
-      pointsMapped(box, _points, _boxMap() ?? (p) => p);
 
   void _commitBoxDrag() {
     final frame = _pointsFrame;
@@ -4434,8 +4454,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// per mask — the same rule the razor follows for a multi-layer cut.
   void _commitPoints() {
     if (_delta == Offset.zero || _points.isEmpty) return;
-    _commitEdit((box) =>
-        _pointsMoved(_points, pointDeltaIn(box, _delta, from: _origin)));
+    final d = _move.delta;
+    _commitEdit(
+        (box) => _pointsMoved(_points, pointDeltaIn(box, d, from: _origin)));
   }
 
   /// Write an edit to every path it touches: a point drag, a handle, or a
