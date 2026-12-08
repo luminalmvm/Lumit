@@ -33,6 +33,33 @@ inside Sequence layers.
   hand-edit generated files.
 - A new dependency needs its reason, licence and upkeep in the pull request.
 
+## Performance
+
+The budgets are in `docs/13-PERFORMANCE-RULES.md`. Build around the code that keeps them:
+
+| What must stay true | Where |
+|---|---|
+| A frame's GPU submits don't grow with its layers. A submit or readback mid-frame needs a reason, as motion blur samples, flow and OFX plugins have | `lumit-gpu`, `lumit-render/src/realise.rs` |
+| The Viewer draws the newest request, never a backlog | `lumit-bridge/src/api/worker_thread.rs` |
+| A cached frame is looked up, not drawn again. A change to what a frame looks like bumps `ALGO_VERSION` | `lumit-render/src/cache.rs`, `lumit-eval/src/algo.rs` |
+| Open decoders stay capped, and a preview decodes footage no larger than it's shown where it can | `lumit-render/src/decode.rs`, `lumit-core/src/shown_size.rs` |
+| The UI thread never waits. A `#[frb(sync)]` call does no file work, rendering or long lock. Some older ones touch the disk, so don't copy them | `lumit-bridge/src/api` |
+| Bridge calls and rebuilds per gesture don't grow with the project, and panels build only what's on screen | `flutter_ui/lib/panels` |
+| Frame-sized memory goes through the governor, and preview resolution follows measured cost | `lumit-budget`, `lumit-bridge/src/preview_size.rs` |
+
+- If a feature can't be built without giving one of these up, say so before changing it:
+  which code, and why. Put the same in the pull request, with figures from before and
+  after.
+- Never raise a budget, a cap, a test's count or a baseline to get a pass without saying
+  why in the pull request.
+- The timing bench doesn't run on pull requests into `nightly`, and compares only some
+  budgets when it does run. For a change to rendering, run `cargo run --release -p lumit-bench`
+  on the base with `BENCH_OUT` set to a file, then on your branch with `BENCH_BASELINE`
+  set to that file.
+- For a change to a panel, `cargo build -p lumit_bridge`, then from `flutter_ui/` run
+  `test/frb/rebuild_budget_test.dart` and `test/frb/bridge_call_budget_test.dart`.
+  Without the library they skip, so check they ran.
+
 ## Flutter
 
 - Flutter is a view. Rust decides, Flutter shows the answer and forwards calls. No bridge
