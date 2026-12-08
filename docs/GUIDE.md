@@ -67,7 +67,7 @@ cargo test -p lumit-core some_test_name     # one test
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo build -p lumit_bridge                 # the library the Flutter tests load
-.\scripts\check.ps1                         # what CI runs, in CI's order
+.\scripts\check.ps1                         # CI's Rust checks, in CI's order
 .\scripts\check.ps1 -Crate lumit-core       # the same, one crate
 ```
 

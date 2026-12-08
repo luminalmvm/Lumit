@@ -98,7 +98,8 @@ won't build.
 
 ## Before a pull request
 
-- `.\scripts\check.ps1` runs what CI runs. A red CI blocks everything else.
+- `.\scripts\check.ps1` runs CI's Rust checks. For Flutter, `flutter analyze` and the test
+  files you touched. A red CI blocks everything else.
 - Keep the diff to what the change needs. One concern per commit, and never mix
   formatting or renames with logic.
 - A change to how the app looks shows before and after pictures.
