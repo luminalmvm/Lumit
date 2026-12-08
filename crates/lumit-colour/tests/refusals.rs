@@ -88,6 +88,7 @@ fn a_config_inside_the_implemented_set_does_not_refuse() {
     let text = r#"
 ocio_profile_version: 2
 search_path: luts
+environment: {CUBE: tiny}
 roles:
   scene_linear: lin
   aces_interchange: ACES2065-1
@@ -106,6 +107,10 @@ colorspaces:
   - !<ColorSpace>
     name: out_srgb
     from_scene_reference: !<ExponentWithLinearTransform> {gamma: [2.4, 2.4, 2.4, 1], offset: [0.055, 0.055, 0.055, 0], direction: inverse}
+  - !<ColorSpace>
+    name: per_shot
+    to_scene_reference: !<FileTransform> {src: $CUBE.spi3d}
+    from_scene_reference: !<FileTransform> {src: "${CUBE}.spi3d"}
   # Declared in both directions, because a 3D table cannot be inverted and a
   # space that states only one side would rightly refuse the other (§4.3).
   - !<ColorSpace>

@@ -73,6 +73,7 @@ pub enum BridgeRowKind {
     ShapeRoundness,
     /// A parametric shape's rotation.
     ShapeRotation,
+    ShapeSize,
     /// A mask's opacity.
     MaskOpacity,
     /// A mask's feather.
@@ -404,6 +405,7 @@ impl BridgeRowRef {
             K::ShapeHeight => shape(ShapeRow::Height)?,
             K::ShapeRoundness => shape(ShapeRow::Roundness)?,
             K::ShapeRotation => shape(ShapeRow::Rotation)?,
+            K::ShapeSize => shape(ShapeRow::Size)?,
             K::MaskOpacity => mask(MaskRow::Opacity)?,
             K::MaskFeather => mask(MaskRow::Feather)?,
             K::MaskExpansion => mask(MaskRow::Expansion)?,
@@ -476,6 +478,7 @@ impl BridgeRowRef {
                     ShapeRow::Height => K::ShapeHeight,
                     ShapeRow::Roundness => K::ShapeRoundness,
                     ShapeRow::Rotation => K::ShapeRotation,
+                    ShapeRow::Size => K::ShapeSize,
                 };
             }
             Target::Mask { mask, value, .. } => {

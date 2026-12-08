@@ -999,6 +999,7 @@ class ViewerStage extends StatelessWidget {
                         tool: uiState.tools.tool,
                         showAnchors:
                             uiState.tools.tool.group == ToolGroup.rotate,
+                        showMotionPaths: uiState.motionPathsShown(viewId),
                         // What a dragged layer reaches for: a guide is
                         // kept in comp pixels, and these two put it on screen.
                         picture: fitted,

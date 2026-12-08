@@ -1563,10 +1563,10 @@ List<MenuSection> lumitMenus(
                     action: 'export.remote',
                     pro: badge(ProFeature.remoteExport)),
             ]),
-            // Scripts, sharing this project and joining somebody else's, and
-            // exports sent out for comments. A page runs and sends nothing.
+            MenuEntry.submenu(l10n.menuScripts, scriptRows(context, app, ui)),
+            // Sharing this project and joining somebody else's, and exports
+            // sent out for comments. A page sends nothing.
             if (!kIsWeb) ...[
-              MenuEntry.submenu(l10n.menuScripts, scriptRows(context, app, ui)),
               MenuEntry.divider(),
               MenuEntry(
                   l10n.menuSharedProject, () => showShareFrb(context, app)),

@@ -26,6 +26,7 @@ use crate::describe::{ParamDescription, Ports};
 use crate::instance::{HostError, Instance};
 use crate::module::{Module, ModuleEntry, ModuleError};
 use crate::process::{Block, ParamEvent};
+use crate::transport::Transport;
 use crate::vst3::{Vst3Instance, Vst3Module, BUNDLE_EXTENSION};
 
 /// Which standard a plugin speaks.
@@ -242,9 +243,9 @@ impl AnyInstance {
     /// One block: the input planes in, the output planes out.
     ///
     /// `events` need not be sorted — both boundaries sort, because CLAP calls an
-    /// unsorted list undefined and real plugins crash on one. `steady` is the
-    /// running frame count since the chain started, which CLAP carries in the
-    /// call; VST3 carries time on a transport this host does not supply in v1.
+    /// unsorted list undefined and real plugins crash on one. `at` is where the
+    /// block sits: its running frame count, its place in the comp and the comp's
+    /// tempo, handed to CLAP as its transport and to VST3 as its process context.
     ///
     /// # Errors
     ///
@@ -253,12 +254,13 @@ impl AnyInstance {
         &mut self,
         block: &mut Block,
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError> {
+        block.set_transport(at);
         match self {
             Self::Clap(instance) => {
                 block.set_events(events);
-                instance.process(block, steady)
+                instance.process(block, at.steady)
             }
             Self::Vst3(instance) => instance.process(block, events),
         }

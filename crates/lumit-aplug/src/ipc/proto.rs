@@ -20,12 +20,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::describe::{PluginDescriptor, Refusal};
 use crate::process::ParamEvent;
+use crate::transport::Transport;
 
 /// The version both sides must agree on. Bump it whenever a message changes
 /// shape: an old broker beside a new host is a mismatch, not a crash.
 ///
 /// Two, since a descriptor carries the standard the plugin speaks.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Which instance a message is about — the bits of a
 /// [`Handle`](crate::ipc::handles::Handle), which the host mints and the broker
@@ -95,7 +96,7 @@ pub enum HostMessage {
         /// The parameter values for this block. Need not be sorted — the
         /// boundary sorts, because CLAP calls an unsorted list undefined.
         events: Vec<ParamEvent>,
-        steady: i64,
+        at: Transport,
     },
     Save {
         instance: InstanceId,

@@ -1,4 +1,4 @@
-use lumit_core::text::{ParagraphStyle, TextStyle};
+use lumit_core::text::{Caps, ParagraphStyle, TextStyle};
 
 use super::*;
 
@@ -375,7 +375,7 @@ fn a_bottom_aligned_box_keeps_the_last_baseline_still() {
     let style = kerned();
     let paragraph = ParagraphStyle {
         box_height: 300.0,
-        vertical: lumit_core::text::VerticalAlign::Bottom,
+        vertical: lumit_core::text::orientation::VerticalAlign::Bottom,
         ..ParagraphStyle::default()
     };
     let one = layout(&block("One", &style, &paragraph), false);
@@ -558,4 +558,74 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
         reach[2] > 300 && [reach[0], reach[1], reach[3]] == [0; 3],
         "{reach:?}"
     );
+}
+
+#[test]
+fn right_to_left_words_wrap_and_keep_their_order_among_left_to_right_ones() {
+    let style = kerned();
+    let boxed = ParagraphStyle {
+        box_width: 300.0,
+        ..ParagraphStyle::default()
+    };
+    let text = "שלום עולם שלום עולם שלום עולם";
+    let l = layout(&block(text, &style, &boxed), false);
+    assert!(l.lines.len() > 1);
+    for line in &l.lines {
+        let c = &line.carets;
+        assert!(c[0] > c[c.len() - 1]);
+        assert!(c.iter().all(|x| *x > l.left - 0.01 && *x < l.left + 300.01));
+    }
+
+    let mixed = layout(
+        &block("abc שלום", &style, &ParagraphStyle::default()),
+        false,
+    );
+    let c = &mixed.lines[0].carets;
+    assert!(c[0] < c[1] && c[1] < c[2] && c[2] < c[3] && c[3] < c[4]);
+    assert!(c[4] < c[7] && c[7] < c[6] && c[6] < c[5] && c[5] < c[8]);
+}
+
+fn ink_size(r: &RasterText) -> (u32, u32) {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..r.height {
+        for x in 0..r.width {
+            if r.rgba[((y * r.width + x) * 4 + 3) as usize] > 0 {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+    }
+    (x1.saturating_sub(x0), y1.saturating_sub(y0))
+}
+
+#[test]
+fn vertical_type_runs_down_in_columns_from_the_right() {
+    let style = kerned();
+    let flat = ParagraphStyle::default();
+    let vertical = ParagraphStyle {
+        orientation: lumit_core::text::orientation::TextOrientation::Vertical,
+        ..ParagraphStyle::default()
+    };
+    let size = |text: &str, paragraph: &ParagraphStyle| {
+        ink_size(&rasterise(&block(text, &style, paragraph), &[]))
+    };
+    let near = |a: (u32, u32), b: (u32, u32)| a.0.abs_diff(b.0) <= 1 && a.1.abs_diff(b.1) <= 1;
+    let (w, h) = size("\u{2014}", &flat);
+    let turned = size("\u{2014}", &vertical);
+    assert!(near(turned, (h, w)), "{turned:?} {w} {h}");
+    let (w, h) = size("\u{56FD}", &flat);
+    assert!(w.abs_diff(h) > 4, "{w} {h}");
+    let upright = size("\u{56FD}", &vertical);
+    assert!(near(upright, (w, h)), "{upright:?} {w} {h}");
+
+    for text in ["ab\ncd", "Lumit \u{56FD}", ""] {
+        let b = block(text, &style, &vertical);
+        let (l, r) = (layout(&b, false), rasterise(&b, &[]));
+        assert_eq!((l.width, l.height), (r.width, r.height), "{text:?}");
+        let (la, a) = (layout(&b, true), rasterise(&b, &[GlyphXform::default()]));
+        assert_eq!((la.width, la.height), (a.width, a.height), "{text:?}");
+        assert!(l.lines.iter().all(|line| line.baseline > 0.0), "{text:?}");
+    }
+    let l = layout(&block("ab\ncd", &style, &vertical), false);
+    assert!(l.lines[0].baseline > l.lines[1].baseline);
+    assert!(l.lines[0].carets.windows(2).all(|c| c[0] < c[1]));
 }

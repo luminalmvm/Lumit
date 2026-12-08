@@ -37,9 +37,7 @@ pub enum ColourError {
     #[error("Lumit does not read look-up tables in {extension} files yet")]
     UnsupportedLutFormat { extension: String },
 
-    #[error(
-        "this config uses context variables in the path {path}, which Lumit does not support yet"
-    )]
+    #[error("the path {path} names a context variable that is not set")]
     ContextVariable { path: String },
 
     #[error("this look-up table uses the {node} process node, which Lumit does not support yet")]

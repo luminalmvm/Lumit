@@ -30,6 +30,8 @@ use super::props::{child, display_name, from_node, match_name_of, starting_value
 use super::shape_paths::{ellipse, rect, star, Bake, Op};
 use super::{linear_colour, Conv};
 
+mod rectangle;
+
 pub(super) fn contents(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -444,10 +446,15 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
     };
     let colour = colour_of(props, colour_name).unwrap_or(default);
 
-    let (still, keys) = geometry(conv, drawn);
+    let primitive = rectangle::rectangle(drawn);
+    let (still, keys) = match &primitive {
+        Some(p) => (p.path_at(0.0), Vec::new()),
+        None => geometry(conv, drawn),
+    };
     let mut item = ShapeItem::filled(drawn.name.clone(), still, linear_colour(Some(&colour)));
     item.name = drawn.name.clone();
     item.path_keys = keys;
+    item.primitive = primitive;
     item.opacity = LumProperty::fixed(still_value(props, opacity_name, 100.0));
     if stroke {
         item.stroke = item.fill.take();

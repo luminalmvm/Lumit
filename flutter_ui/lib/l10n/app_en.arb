@@ -8927,6 +8927,54 @@
   "@newSolidTitle": {
     "description": "Title of the window that asks for a new solid's name, size and colour."
   },
+  "solidNameWhite": "White solid",
+  "@solidNameWhite": {
+    "description": "Name a new solid takes when its colour is nearest white. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameGrey": "Grey solid",
+  "@solidNameGrey": {
+    "description": "Name a new solid takes when its colour is nearest grey. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameBlack": "Black solid",
+  "@solidNameBlack": {
+    "description": "Name a new solid takes when its colour is nearest black. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameRed": "Red solid",
+  "@solidNameRed": {
+    "description": "Name a new solid takes when its colour is nearest red. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameOrange": "Orange solid",
+  "@solidNameOrange": {
+    "description": "Name a new solid takes when its colour is nearest orange. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameYellow": "Yellow solid",
+  "@solidNameYellow": {
+    "description": "Name a new solid takes when its colour is nearest yellow. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameGreen": "Green solid",
+  "@solidNameGreen": {
+    "description": "Name a new solid takes when its colour is nearest green. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameCyan": "Cyan solid",
+  "@solidNameCyan": {
+    "description": "Name a new solid takes when its colour is nearest cyan. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameBlue": "Blue solid",
+  "@solidNameBlue": {
+    "description": "Name a new solid takes when its colour is nearest blue. A number follows when a layer in the composition already has the name."
+  },
+  "solidNamePurple": "Purple solid",
+  "@solidNamePurple": {
+    "description": "Name a new solid takes when its colour is nearest purple. A number follows when a layer in the composition already has the name."
+  },
+  "solidNamePink": "Pink solid",
+  "@solidNamePink": {
+    "description": "Name a new solid takes when its colour is nearest pink. A number follows when a layer in the composition already has the name."
+  },
+  "solidNameBrown": "Brown solid",
+  "@solidNameBrown": {
+    "description": "Name a new solid takes when its colour is nearest brown. A number follows when a layer in the composition already has the name."
+  },
   "menuLayerSettings": "Layer settings…",
   "@menuLayerSettings": {
     "description": "Menu item."
@@ -13502,10 +13550,6 @@
   "@transformUnlinkAxes": {
     "description": "Entry in the menu opened by right-clicking the Scale row's name: a value box per axis, each edited on its own."
   },
-  "typeVerticalNotBuilt": "Vertical type is not built yet",
-  "@typeVerticalNotBuilt": {
-    "description": "Notice when the vertical type tool is used."
-  },
   "unitDegrees": "degrees",
   "@unitDegrees": {
     "description": "A unit, written into the keyframe data that is copied to the clipboard. Lower case."
@@ -16114,6 +16158,10 @@
   "@aeMaskRotoBezierFlattened": {
     "description": "Import report row reason. RotoBezier is an After Effects mask option; leave the name as written."
   },
+  "aeMaskFeatherPointsApproximated": "Feather points imported as a feather per point",
+  "@aeMaskFeatherPointsApproximated": {
+    "description": "Import report row reason. After Effects feather points, which vary a mask's soft edge along it, became one feather width at each point of the mask."
+  },
   "aeEffectPlaceholder": "{matchName} imported as a placeholder",
   "@aeEffectPlaceholder": {
     "description": "Import report row reason. The placeholder is the After Effects effect's internal name; leave it as written.",
@@ -17136,6 +17184,10 @@
   "viewerOverlayLayerControls": "Layer controls",
   "@viewerOverlayLayerControls": {
     "description": "Entry in the Viewer bar's view menu, with a tick beside it when they are on: the boxes, handles and hover highlight drawn over the selected layer."
+  },
+  "viewerOverlayMotionPaths": "Motion paths",
+  "@viewerOverlayMotionPaths": {
+    "description": "Entry in the Viewer bar's view menu, with a tick beside it when they are on: the path a selected layer's keyed position follows, with its keys and handles. Saved per view."
   },
   "viewerOverlayRegion": "Region of interest",
   "@viewerOverlayRegion": {
@@ -18608,6 +18660,10 @@
   "@beatsBpmAuto": {
     "description": "Audio panel, Beats: shown beside the BPM well while no tempo is typed or tapped, so the next Generate works the tempo out from the sound."
   },
+  "beatsPerBar": "Beats per bar",
+  "@beatsPerBar": {
+    "description": "Audio panel, Beats section: label of the well setting how many beats make one bar of the beat grid, 4 by default. The Timeline ruler numbers bars by it."
+  },
   "beatsPhaseEarlier": "Nudge beats 10 ms earlier",
   "@beatsPhaseEarlier": {
     "description": "Tooltip on the left phase chip beside the BPM well: the whole set of generated beat markers lands ten milliseconds earlier on the next generate."
@@ -19060,7 +19116,7 @@
       }
     }
   },
-  "ocioContextVariable": "this config uses context variables in the path {path}, which Lumit does not support yet",
+  "ocioContextVariable": "the path {path} names a context variable that is not set",
   "@ocioContextVariable": {
     "description": "Project settings, Colour group. Why the colour config is not in force, lower case. A context variable is a placeholder the config fills in per shot; the path stays as it is.",
     "placeholders": {
@@ -19803,6 +19859,14 @@
   "badgePluginMissing": "This plugin is not installed on this machine",
   "@badgePluginMissing": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an OFX plugin effect in the project that this machine has no plugin for. The effect is kept exactly as it was saved and is not lost."
+  },
+  "pluginQuestionYes": "Yes",
+  "@pluginQuestionYes": {
+    "description": "Answer in the small window an OFX plugin opens when it asks the user a yes-or-no question. The window's title is the plugin's name and its text is the plugin's own question."
+  },
+  "pluginQuestionNo": "No",
+  "@pluginQuestionNo": {
+    "description": "The other answer in the small window an OFX plugin opens when it asks the user a yes-or-no question. Closing the window instead leaves the plugin to choose."
   },
   "badgeUnknownEffect": "This build does not know this effect",
   "@badgeUnknownEffect": {

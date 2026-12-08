@@ -23,7 +23,7 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('beatBarLabels', () {
-    const grid = BridgeBeatGrid(bpm: 120, phaseSeconds: 0);
+    const grid = BridgeBeatGrid(bpm: 120, phaseSeconds: 0, beatsPerBar: 4);
 
     test('a wide bar is labelled every bar, from bar one', () {
       // 120 BPM is a 2 s bar; at 30 fps and 2 px a frame that is 120 px.
@@ -33,6 +33,16 @@ void main() {
       expect(labels[1], (bar: 2, frame: 60.0));
       expect(labels[2], (bar: 3, frame: 120.0));
       expect(labels.last.frame, lessThanOrEqualTo(3600));
+    });
+
+    test('a bar is as many beats as the grid says', () {
+      final labels = beatBarLabels(
+          grid: const BridgeBeatGrid(bpm: 120, phaseSeconds: 0, beatsPerBar: 3),
+          fps: 30,
+          perFrame: 2,
+          untilFrame: 3600);
+      expect(labels[1], (bar: 2, frame: 45.0));
+      expect(labels[2], (bar: 3, frame: 90.0));
     });
   });
 
@@ -58,6 +68,7 @@ void main() {
               minSpacingMs: 200,
               bpmOverride: 120,
               phaseMs: 0,
+              beatsPerBar: 0,
             ),
           ));
       expect(found!.placed, greaterThan(0),

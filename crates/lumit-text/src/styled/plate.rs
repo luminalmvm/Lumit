@@ -5,7 +5,7 @@ use lumit_core::model::LinearColour;
 use lumit_core::text::GlyphXform;
 use zeno::{Command, Fill, PathBuilder, Transform};
 
-use super::{finite, paint, Laid, TextBlock};
+use super::{columns, finite, paint, Laid, Run, TextBlock};
 
 /// One rounded box from `r`, left, top, right and bottom in raster px.
 fn rounded(
@@ -56,22 +56,29 @@ pub(super) fn draw(
     size: (u32, u32),
     block: &TextBlock<'_>,
     laid: &Laid,
-    origin: [f32; 2],
+    run: &Run<'_>,
     xforms: &[GlyphXform],
     zoom: f32,
 ) {
+    let Run::Straight { origin, turn } = run else {
+        return;
+    };
     let style = block.style;
     let pad = finite(style.plate_padding).max(0.0) * laid.shrink;
     let radius = finite(style.plate_radius).max(0.0) * laid.shrink * zoom;
     // A line's box, from its carets and the font's ascent and descent. The
     // raster is `zoom` of its pixels to each of the layer's own.
     let line_box = |baseline: f32, (left, right): (f32, f32)| {
-        [
-            (origin[0] + left - pad) * zoom,
-            (origin[1] + baseline - laid.ascent - pad) * zoom,
-            (origin[0] + right + pad) * zoom,
-            (origin[1] + baseline + laid.descent + pad) * zoom,
-        ]
+        columns::box_of(
+            turn.as_ref(),
+            zoom,
+            [
+                (origin[0] + left - pad) * zoom,
+                (origin[1] + baseline - laid.ascent - pad) * zoom,
+                (origin[0] + right + pad) * zoom,
+                (origin[1] + baseline + laid.descent + pad) * zoom,
+            ],
+        )
     };
 
     if style.plate_on {

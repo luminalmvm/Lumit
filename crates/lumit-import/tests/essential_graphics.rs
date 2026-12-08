@@ -74,6 +74,7 @@ fn controllers_become_the_templates_controls() {
                 ("Turn", ControlKind::Angle),
                 ("Amount", ControlKind::Number),
                 ("Plate colour", ControlKind::Colour),
+                ("Bar size", ControlKind::Point),
                 ("Logo", ControlKind::Footage),
             ],
             "{route}"
@@ -106,7 +107,7 @@ fn controllers_become_the_templates_controls() {
             "{route}"
         );
 
-        // A rectangle's size is one row there and two here, and says so.
+        // A rectangle's size is its rectangle's width and height together.
         let lost: Vec<&str> = report
             .rows
             .iter()
@@ -115,7 +116,7 @@ fn controllers_become_the_templates_controls() {
                 _ => None,
             })
             .collect();
-        assert_eq!(lost, ["Bar size"], "{route}");
+        assert!(lost.is_empty(), "{route}: {lost:?}");
     }
 }
 

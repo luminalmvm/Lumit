@@ -7043,7 +7043,7 @@ impl LayerReference {
         let mut graph = layer.graph.clone();
         let before = effects.clone();
         effects.push(instance.clone());
-        lumit_core::fx::settle::settle(&before, &mut effects);
+        crate::plugin_answers::settle(&before, &mut effects);
         graph.wire_points_from_above(&effects, instance.id);
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;

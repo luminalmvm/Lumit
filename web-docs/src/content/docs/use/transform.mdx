@@ -153,9 +153,11 @@ Viewer](/panels/viewer/#moving-a-layer).
   and `Shift` adds them to the selection.
 - An unselected layer under the pointer shows its box faintly.
 
-The scale and rotation handles show while one layer is selected. On a keyframed Scale or
-Rotation a drag sets a keyframe at the playhead, as one undo step. A layer with an
-expression on Scale or Rotation has neither.
+With several layers selected each shows its own box and handles. A drag on one scales or
+rotates every selected layer by the same amount, each about its own anchor point, as one
+undo step. A layer selected with its parent follows the parent. On a keyframed Scale or
+Rotation a drag sets a keyframe at the playhead. A layer with an expression on Scale or
+Rotation has no handles.
 
 A 3D layer, a camera and a light have [3D handles](/use/camera/#3d-handles).
 
@@ -176,6 +178,8 @@ on the layer sets a keyframe at the playhead.
 - Drag a keyframe's box to move that keyframe.
 - Drag a handle to bend the path. `Alt` breaks a smooth keyframe's handles apart.
 - Right-click a keyframe's box for **Go to keyframe** and **Delete keyframe**.
+
+**Guides ▸ Motion paths** in the Viewer hides the path in that view.
 
 Position goes straight from one keyframe to the next. With **Layer ▸ Transform ▸ Curved
 motion path** checked it runs along a smooth path through them, as After Effects' auto

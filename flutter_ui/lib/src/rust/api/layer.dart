@@ -7,6 +7,7 @@ import '../api.dart';
 import '../frb_generated.dart';
 import '../lib.dart';
 import 'assets.dart';
+import 'assets/style.dart';
 import 'audio.dart';
 import 'captions.dart';
 import 'composition.dart';

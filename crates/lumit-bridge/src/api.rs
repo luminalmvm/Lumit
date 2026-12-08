@@ -2,6 +2,7 @@ use std::{error::Error, fmt};
 
 use lumit_core::ops::OpError;
 
+pub mod account;
 pub mod addons;
 pub mod assets;
 pub mod audio;
@@ -67,6 +68,7 @@ pub mod notes;
 pub mod orient;
 pub mod place;
 pub mod planes;
+pub mod plugin_questions;
 pub mod presets;
 pub mod project;
 pub mod project_item;

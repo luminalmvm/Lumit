@@ -87,9 +87,10 @@ Future<List<Map<String, Object>>> sendParts(
         // A refusal is an answer. Anything else is the line, and worth
         // another go: a dropped connection, a busy server, a stale token.
         final refused = e is CloudError &&
-            e.status >= 400 &&
-            e.status < 500 &&
-            !const [401, 408, 429].contains(e.status);
+            (e.status == 507 ||
+                e.status >= 400 &&
+                    e.status < 500 &&
+                    !const [401, 408, 429].contains(e.status));
         if (refused) rethrow;
         if (tries >= 3) {
           throw e is CloudError ? e : const CloudError('offline');

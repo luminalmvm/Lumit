@@ -2,17 +2,29 @@ use uuid::Uuid;
 
 use flutter_rust_bridge::frb;
 
-use crate::api::{project::ProjectReference, state::PROJECTS, BridgeError};
+use crate::api::{
+    assets::{linear_of, BridgeColourRgba},
+    composition::CompositionReference,
+    state::PROJECTS,
+    BridgeError,
+};
 
-impl ProjectReference {
-    /// The name a solid made right now would get, "White solid 3" when the
-    /// project holds two. What New solid puts in its Name field, read off the
-    /// same call that names the solid, so the two cannot disagree.
+#[frb(sync)]
+pub fn solid_colour_name(colour: BridgeColourRgba) -> String {
+    let [r, g, b, _] = linear_of(colour).0;
+    lumit_core::solid_name::solid_name([r, g, b]).to_owned()
+}
+
+impl CompositionReference {
     #[frb(sync)]
-    pub fn next_solid_name(&self) -> Result<String, BridgeError> {
-        let state = self.state()?;
-        let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-        Ok(lumit_core::edits::white_solid_ops(&state.store.snapshot(), 1, 1).1)
+    pub fn free_layer_name(&self, name: String) -> Result<String, BridgeError> {
+        let taken: Vec<String> = self
+            .composition()?
+            .layers
+            .iter()
+            .map(|l| l.name.to_lowercase())
+            .collect();
+        Ok(lumit_core::fx::names::free_name(&name, &taken).unwrap_or(name))
     }
 }
 

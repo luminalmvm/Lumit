@@ -5,6 +5,7 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'assets/style.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -12,7 +13,7 @@ import 'package:uuid/uuid.dart';
 import 'text_keys.dart';
 
 // These functions are ignored because they are not marked as `pub`: `colour_of`, `linear_of`, `put_text_held`, `shift_property`, `text_document_of`, `with_camera_at`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The style a text layer has before anything is styled.
 BridgeTextStyle defaultTextStyle() =>
@@ -254,6 +255,7 @@ class BridgeParagraphStyle {
   /// Px the block is tall. Unset grows it with its lines.
   final double? boxHeight;
   final BridgeVerticalAlign vertical;
+  final BridgeTextOrientation orientation;
 
   const BridgeParagraphStyle({
     required this.align,
@@ -267,6 +269,7 @@ class BridgeParagraphStyle {
     required this.spaceAfter,
     this.boxHeight,
     required this.vertical,
+    required this.orientation,
   });
 
   @override
@@ -281,7 +284,8 @@ class BridgeParagraphStyle {
       spaceBefore.hashCode ^
       spaceAfter.hashCode ^
       boxHeight.hashCode ^
-      vertical.hashCode;
+      vertical.hashCode ^
+      orientation.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -298,7 +302,8 @@ class BridgeParagraphStyle {
           spaceBefore == other.spaceBefore &&
           spaceAfter == other.spaceAfter &&
           boxHeight == other.boxHeight &&
-          vertical == other.vertical;
+          vertical == other.vertical &&
+          orientation == other.orientation;
 }
 
 /// The letters an animator reaches: a stretch of the run, or those near a target.
@@ -1079,12 +1084,4 @@ class BridgeTextStyle {
           platePadding == other.platePadding &&
           plateRadius == other.plateRadius &&
           plateLines == other.plateLines;
-}
-
-/// Where the lines sit in a box of fixed height.
-enum BridgeVerticalAlign {
-  top,
-  middle,
-  bottom,
-  ;
 }

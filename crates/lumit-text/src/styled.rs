@@ -7,15 +7,12 @@
 //!
 //! An unstyled single line never comes here. It takes the path it always took
 //! in `lib.rs`, so it draws the same bytes it always drew.
-//!
-//! ponytail: one direction per line, guessed from its script. A line mixing
-//! left-to-right and right-to-left words needs the bidi algorithm.
 
 use std::collections::HashMap;
 
 use lumit_core::mask::MaskPolyline;
 use lumit_core::model::LinearColour;
-use lumit_core::text::{Caps, GlyphXform, Kerning, Script, TextAlign, VerticalAlign};
+use lumit_core::text::{orientation::VerticalAlign, GlyphXform, Kerning, Script, TextAlign};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::MetadataProvider;
@@ -26,10 +23,14 @@ use crate::fonts::Face;
 use crate::{BlockLayout, BlockLine, GlyphOutline, RasterText, TextBlock};
 
 mod axes;
+mod bidi;
+mod columns;
 mod plate;
 pub(crate) mod reach;
+mod shape;
 mod wrap;
 use axes::{face_of, respace};
+use shape::{carets, Row};
 use wrap::{breaks, lines_of};
 
 const MAX_SIZE: f32 = 2000.0;
@@ -64,6 +65,7 @@ struct Placed {
     /// How far the letter is drawn off its pen position, which is how a letter
     /// grows about its middle under Per character spacing.
     nudge: f32,
+    upright: Option<[f32; 2]>,
 }
 
 struct Line {
@@ -99,6 +101,7 @@ struct Laid {
     scale_x: f32,
     scale_y: f32,
     places: Vec<harfrust::Font>,
+    turn: Option<columns::Turn>,
 }
 
 impl Laid {
@@ -144,37 +147,35 @@ fn finite(v: f64) -> f32 {
     }
 }
 
-struct Row {
-    /// The index of the line's first character in the whole text.
-    start: usize,
-    width: f32,
-    carets: Vec<f32>,
-    /// How many spaces come before each caret, which is how far along a
-    /// stretched line each letter has moved.
-    spaces: Vec<f32>,
-    /// The first and last line of a paragraph. A line nobody wrapped is both.
-    first: bool,
-    last: bool,
+fn lay(block: &TextBlock<'_>, face: &Face) -> Laid {
+    let Some(paragraph) = columns::across(block.paragraph) else {
+        return fit(block, face, false);
+    };
+    let turned = TextBlock {
+        paragraph: &paragraph,
+        ..*block
+    };
+    columns::turned(fit(&turned, face, true))
 }
 
 /// Lay the block out, set smaller when Shrink to fit is on and the words
 /// overrun their box.
-fn lay(block: &TextBlock<'_>, face: &Face) -> Laid {
+fn fit(block: &TextBlock<'_>, face: &Face, upright: bool) -> Laid {
     if !(block.paragraph.shrink && block.paragraph.box_width > 0.0) {
-        return lay_at(block, face, None);
+        return lay_at(block, face, None, upright);
     }
-    let laid = lay_at(block, face, Some(1.0));
+    let laid = lay_at(block, face, Some(1.0), upright);
     if laid.fit >= 1.0 {
         return laid;
     }
     // Widths and heights follow the size in step, so one measure gives the
     // factor. A hair under it, so rounding can't leave a line just over.
-    lay_at(block, face, Some(laid.fit * 0.9999))
+    lay_at(block, face, Some(laid.fit * 0.9999), upright)
 }
 
 /// Lay the block out. `shrink` is how much of its size Shrink to fit sets it
 /// at, and with it no line wraps. `None` wraps to the box as ever.
-fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
+fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool) -> Laid {
     let style = block.style;
     let paragraph = block.paragraph;
     let full = if block.size.is_finite() {
@@ -220,7 +221,17 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
         features.push(off(b"liga"));
         features.push(off(b"clig"));
     }
-    let shaper = harfrust::ShaperFont::new(&face.shaper);
+    let setting = shape::Setting {
+        shaper: harfrust::ShaperFont::new(&face.shaper),
+        features,
+        caps: style.caps,
+        unit,
+        script_scale,
+        scale: (scale_x, scale_y),
+        tracking,
+        lift,
+        upright,
+    };
 
     let (left, right, first_line) = (
         finite(paragraph.indent_left),
@@ -234,79 +245,20 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
     let mut glyphs: Vec<Placed> = Vec::new();
     let mut rows: Vec<Row> = Vec::new();
     for (start, chars) in lines_of(block.text) {
-        let mut buffer = harfrust::Buffer::new();
-        let mut small = vec![false; chars.len()];
-        for (k, ch) in chars.iter().enumerate() {
-            #[allow(clippy::cast_possible_truncation)] // a line is far shorter than 4 billion
-            let cluster = k as u32;
-            match style.caps {
-                Caps::Normal => buffer.push(u32::from(*ch), cluster),
-                Caps::All => {
-                    for up in ch.to_uppercase() {
-                        buffer.push(u32::from(up), cluster);
-                    }
-                }
-                Caps::Small => {
-                    small[k] = ch.is_lowercase();
-                    for up in ch.to_uppercase() {
-                        buffer.push(u32::from(up), cluster);
-                    }
-                }
-            }
+        let room = wrap
+            .filter(|_| shrink.is_none())
+            .map(|w| (w - left - right, first_line));
+        if bidi::lay(&setting, &chars, start, room, &mut glyphs, &mut rows) {
+            continue;
         }
-        buffer.guess_segment_properties();
-        let backwards = buffer.direction() == harfrust::Direction::RightToLeft;
+        let run = setting.shape(&chars, None);
+        let (backwards, pen) = (run.backwards, run.pen);
         let first = glyphs.len();
-        let mut pen = 0.0f32;
-        let mut spans: Vec<(usize, f32, f32)> = Vec::new();
-        if !chars.is_empty()
-            && harfrust::shape(
-                &shaper,
-                &mut buffer,
-                harfrust::ShapeOptions::new().features(&features),
-            )
-            .is_ok()
-        {
-            for (info, at) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
-                let k = info.cluster as usize;
-                let scale = unit
-                    * script_scale
-                    * if small.get(k).copied().unwrap_or(false) {
-                        SMALL_CAPS_SCALE
-                    } else {
-                        1.0
-                    };
-                #[allow(clippy::cast_precision_loss)] // font units, far inside f32
-                let (advance, dx, dy) = (
-                    at.x_advance as f32 * scale * scale_x,
-                    at.x_offset as f32 * scale * scale_x,
-                    at.y_offset as f32 * scale * scale_y,
-                );
-                // A mark sits on the letter before it and takes no room, so it
-                // takes no tracking either.
-                let advance = if advance > 0.0 {
-                    advance + tracking
-                } else {
-                    advance
-                };
-                glyphs.push(Placed {
-                    glyph: info.glyph_id,
-                    ch: start + k,
-                    line: rows.len(),
-                    x: pen + dx,
-                    dy: -lift - dy,
-                    advance,
-                    scale,
-                    place: None,
-                    nudge: 0.0,
-                });
-                match spans.last_mut() {
-                    Some(span) if span.0 == k => span.2 = pen + advance,
-                    _ => spans.push((k, pen, pen + advance)),
-                }
-                pen += advance;
-            }
-        }
+        glyphs.extend(run.glyphs.into_iter().map(|g| Placed {
+            ch: start + g.ch,
+            line: rows.len(),
+            ..g
+        }));
         // Tracking is room between letters, so the last letter's share is
         // given back. A centred line is then centred on its ink.
         let width = if glyphs.len() > first {
@@ -314,26 +266,8 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
         } else {
             0.0
         };
-
-        // A cluster's characters share its width evenly, which is where a
-        // caret stands inside a ligature.
-        let mut carets = vec![if backwards { 0.0 } else { width }; chars.len() + 1];
-        spans.sort_by_key(|s| s.0);
-        for (i, &(k, x0, x1)) in spans.iter().enumerate() {
-            let next = spans.get(i + 1).map_or(chars.len(), |s| s.0);
-            let count = next.saturating_sub(k).max(1);
-            for j in 0..count {
-                #[allow(clippy::cast_precision_loss)]
-                let t = j as f32 / count as f32;
-                if let Some(caret) = carets.get_mut(k + j) {
-                    *caret = if backwards {
-                        x1 - (x1 - x0) * t
-                    } else {
-                        x0 + (x1 - x0) * t
-                    };
-                }
-            }
-        }
+        let end = if backwards { 0.0 } else { width };
+        let carets = carets(&run.spans, chars.len(), end, backwards);
         let cuts = match wrap {
             Some(w) if !backwards && shrink.is_none() => {
                 breaks(&chars, &carets, w - left - right, first_line, tracking)
@@ -346,6 +280,7 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
                 width,
                 carets,
                 spaces: Vec::new(),
+                letters: Vec::new(),
                 first: true,
                 last: true,
             });
@@ -387,6 +322,7 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
                     .map(|x| x - x0)
                     .collect(),
                 spaces,
+                letters: Vec::new(),
                 first: rows.len() == paragraph_first,
                 last: to == chars.len(),
             });
@@ -420,7 +356,7 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
             baseline += leading + if row.first { between } else { 0.0 };
         }
         let free = width - (indent(&row) + row.width + right);
-        let gaps = row.spaces.last().copied().unwrap_or(0.0);
+        let gaps = row.spaces.iter().copied().fold(0.0, f32::max);
         // A justified line gives its spare room to its spaces. A paragraph's
         // last line is left as it is, and so is a line with no spaces.
         let stretch = if paragraph.justify && wrap.is_some() && !row.last && gaps > 0.0 {
@@ -446,7 +382,12 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
             baseline,
             carets: row.carets,
         });
-        moves.push((row.start, x, stretch, row.spaces));
+        let letters = if row.letters.is_empty() {
+            row.spaces
+        } else {
+            row.letters
+        };
+        moves.push((row.start, x, stretch, letters));
     }
     for glyph in &mut glyphs {
         if let Some((start, x, stretch, spaces)) = moves.get(glyph.line) {
@@ -510,6 +451,7 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>) -> Laid {
         scale_x,
         scale_y,
         places: Vec::new(),
+        turn: None,
     }
 }
 
@@ -523,7 +465,7 @@ pub(crate) fn layout(block: &TextBlock<'_>, animated: bool) -> BlockLayout {
     };
     let (width, height) = laid.raster_size(margin);
     let [ox, oy] = laid.origin(margin);
-    BlockLayout {
+    let out = BlockLayout {
         width,
         height,
         ascent: laid.ascent,
@@ -539,7 +481,8 @@ pub(crate) fn layout(block: &TextBlock<'_>, animated: bool) -> BlockLayout {
                 carets: line.carets.iter().map(|x| x + ox).collect(),
             })
             .collect(),
-    }
+    };
+    columns::settle(&laid, margin, out)
 }
 
 /// A glyph's outline in font units, y up, as the rasteriser's own commands.
@@ -594,8 +537,14 @@ fn animated(matrix: Transform, advance: f32, x: &GlyphXform) -> Transform {
 }
 
 enum Run<'a> {
-    Straight { origin: [f32; 2] },
-    Along { path: &'a MaskPolyline, offset: f32 },
+    Straight {
+        origin: [f32; 2],
+        turn: Option<Transform>,
+    },
+    Along {
+        path: &'a MaskPolyline,
+        offset: f32,
+    },
 }
 
 impl Run<'_> {
@@ -603,7 +552,7 @@ impl Run<'_> {
     /// off the end of an open path.
     fn place(&self, laid: &Laid, glyph: &Placed, flat_x: f32) -> Option<Transform> {
         match self {
-            Run::Straight { origin } => {
+            Run::Straight { origin, .. } => {
                 let baseline = laid.lines.get(glyph.line).map_or(0.0, |l| l.baseline);
                 Some(Transform::translation(
                     origin[0] + glyph.x,
@@ -668,16 +617,21 @@ fn placements(
         let Some(place) = run.place(laid, glyph, flat_x) else {
             continue;
         };
-        let matrix = animated(
-            glyph_matrix(glyph, laid, slanted).then_translate(glyph.nudge, 0.0),
-            glyph.advance,
-            &x,
-        );
+        let own = glyph_matrix(glyph, laid, slanted).then_translate(glyph.nudge, 0.0);
+        let own = columns::stand(laid, glyph).map_or(own, |stand| columns::after(&own, &stand));
+        let matrix = animated(own, glyph.advance, &x);
         let matrix = match run {
             Run::Straight { .. } => matrix.then_translate(shift, 0.0),
             Run::Along { .. } => matrix,
         };
-        out.push((i, matrix.then(&place), x));
+        let placed = matrix.then(&place);
+        let placed = match run {
+            Run::Straight {
+                turn: Some(turn), ..
+            } => columns::after(&placed, turn),
+            _ => placed,
+        };
+        out.push((i, placed, x));
     }
     out
 }
@@ -773,9 +727,7 @@ fn draw(
 ) -> Vec<u8> {
     let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
     // Plates sit under the letters. Along a path there are none.
-    if let Run::Straight { origin } = run {
-        plate::draw(&mut rgba, (w, h), block, laid, *origin, xforms, zoom);
-    }
+    plate::draw(&mut rgba, (w, h), block, laid, run, xforms, zoom);
     let Some(font) = face.font() else {
         return rgba;
     };
@@ -916,18 +868,20 @@ pub(crate) fn rasterise_zoomed(
         Some(([left, baseline], size)) => ([left, baseline - first], size),
         None => {
             let ([x, y], (w, h)) = (laid.origin(margin), laid.raster_size(margin));
-            let [left, top, right, bottom] = grow;
+            let [left, top, right, bottom] = columns::flat(&laid, grow);
             #[allow(clippy::cast_precision_loss)] // px
             let origin = [x + left as f32, y + top as f32];
             (origin, (w + left + right, h + top + bottom))
         }
     };
+    let turn = columns::turn_of(&laid, height as f32);
+    let (width, height) = columns::turned_size(&laid, (width, height));
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let (width, height) = (
         (width as f32 * zoom).round().max(1.0) as u32,
         (height as f32 * zoom).round().max(1.0) as u32,
     );
-    let run = Run::Straight { origin };
+    let run = Run::Straight { origin, turn };
     RasterText {
         width,
         height,
@@ -962,7 +916,7 @@ pub(crate) fn rasterise_on_path(
     // A path has no box to fit, so the words keep their size along one.
     // ponytail: `layout` isn't told about the path, so it still measures a
     // boxed block on one at its shrunk size. Hand it the path if that shows.
-    let mut laid = lay_at(block, &face, None);
+    let mut laid = lay_at(block, &face, None, false);
     respace(&mut laid, &face, xforms, block);
     let run = Run::Along { path, offset };
     RasterText {
@@ -985,13 +939,14 @@ pub(crate) fn outlines(
     };
     let path = path.filter(|p| !p.is_empty());
     let laid = match path {
-        Some(_) => lay_at(block, &face, None),
+        Some(_) => lay_at(block, &face, None, false),
         None => lay(block, &face),
     };
     let run = match path {
         Some(path) => Run::Along { path, offset },
         None => Run::Straight {
             origin: laid.origin(0.0),
+            turn: columns::turn_of(&laid, columns::across_px(&laid, 0.0)),
         },
     };
     let glyphs = font.outline_glyphs();

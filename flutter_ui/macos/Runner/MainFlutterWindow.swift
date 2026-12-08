@@ -200,12 +200,13 @@ class MainFlutterWindow: NSWindow {
   }
 
   /// Show the window and bring Lumit to the front, from the menu bar, the
-  /// Dock or a second start.
+  /// Dock, a second start or another Lumit opening this one's project.
   @objc func reveal() {
     startedHidden = false
     alphaValue = 1
     ignoresMouseEvents = false
     NSApp.setActivationPolicy(.regular)
+    if isMiniaturized { deminiaturize(nil) }
     makeKeyAndOrderFront(nil)
     showFloating()
     NSApp.activate(ignoringOtherApps: true)
@@ -780,6 +781,12 @@ class MainFlutterWindow: NSWindow {
       object: nil, queue: .main
     ) { [weak self] _ in
       self?.windowChannel?.invokeMethod("keyboardLayoutChanged", arguments: nil)
+    }
+    DistributedNotificationCenter.default().addObserver(
+      forName: NSNotification.Name("io.github.luminalmvm.lumitFlutter.reveal"),
+      object: String(ProcessInfo.processInfo.processIdentifier), queue: .main
+    ) { [weak self] _ in
+      self?.reveal()
     }
     // Reduce transparency switched in System Settings: Dart asks for the
     // backdrop again and learns whether it shows.

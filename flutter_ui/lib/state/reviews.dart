@@ -596,7 +596,7 @@ class ReviewsState extends ChangeNotifier {
   /// Every link that has something to watch, newest activity first.
   List<Review> links = [];
 
-  int usedBytes = 0, limitBytes = 0;
+  int usedBytes = 0, limitBytes = 0, leftBytes = 0, fileBytes = 0;
 
   /// Whether the server has answered with the list since this account was
   /// signed in, and why the last call for it failed if it did.
@@ -645,7 +645,7 @@ class ReviewsState extends ChangeNotifier {
     if (who == _who) return;
     _who = who;
     links = [];
-    usedBytes = limitBytes = 0;
+    usedBytes = limitBytes = leftBytes = fileBytes = 0;
     loaded = false;
     failure = null;
     unawaited(watch(null));
@@ -806,6 +806,9 @@ class ReviewsState extends ChangeNotifier {
       if (j['usage'] case final Map<String, dynamic> usage) {
         usedBytes = _int(usage['bytes']);
         limitBytes = _int(usage['limit']);
+        leftBytes =
+            _intOrNull(usage['left']) ?? math.max(0, limitBytes - usedBytes);
+        fileBytes = _int(usage['file_limit']);
       }
       loaded = true;
       failure = null;
@@ -1397,11 +1400,15 @@ class ReviewsState extends ChangeNotifier {
     // The link and version the server has made room for, until it is whole.
     (String, int, bool)? begun;
     try {
-      // A full account is refused here, before a long export and not after.
-      if (limitBytes > 0 && usedBytes >= limitBytes) {
-        throw const _Stopped('storage_full');
-      }
       final settings = comp.getSettings();
+      final bitrate = edge >= 1080 ? 6 : 3;
+      final guess = (end - start) *
+          settings.fpsDen *
+          (bitrate * 1000000 + 160000) ~/
+          (8 * math.max(settings.fpsNum, 1));
+      // One that won't fit is refused before a long export, not after.
+      if (_refusal(guess) != null) await refresh();
+      if (_refusal(guess) case final code?) throw _Stopped(code);
       // The composition as it goes out, which the export takes its copy of
       // now. An edit made while it is on its way up is one made since.
       final (sent, marks) = _made(comp);
@@ -1411,7 +1418,7 @@ class ReviewsState extends ChangeNotifier {
         codec: 'h264',
         width: width,
         height: height,
-        bitrateMbps: edge >= 1080 ? 6 : 3,
+        bitrateMbps: bitrate,
         peakMbps: 0,
         bitrateAuto: false,
         constantBitrate: false,
@@ -1523,6 +1530,12 @@ class ReviewsState extends ChangeNotifier {
       if (!_gone) notifyListeners();
     }
   }
+
+  String? _refusal(int size) => fileBytes > 0 && size > fileBytes
+      ? 'too_large'
+      : limitBytes > 0 && size > leftBytes
+          ? 'storage_full'
+          : null;
 
   void cancelSend() {
     _cancel = true;

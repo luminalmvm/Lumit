@@ -45,6 +45,7 @@ use lumit_ofx::status::{OfxStatus, Status};
 
 pub mod gpu;
 mod probes;
+mod said;
 
 static SET_HOST_CALLS: AtomicU32 = AtomicU32::new(0);
 static LOAD_CALLS: AtomicU32 = AtomicU32::new(0);
@@ -1067,25 +1068,7 @@ fn misbehave(props_suite: &OfxPropertySuiteV1, effect: *mut c_void, time: f64) {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    if let Some(count) = flag(MESSAGE_SPAM_ENV) {
-        // SAFETY: `OfxMessageSuiteV1` is what the host declares for this name.
-        let Some(suite) = (unsafe { suite::<OfxMessageSuiteV1>(c"OfxMessageSuite") }) else {
-            return;
-        };
-        let mut sent = 0.0;
-        while sent < count {
-            // SAFETY: the host's own function, given strings that outlive it.
-            unsafe {
-                (suite.message)(
-                    std::ptr::null_mut(),
-                    c"OfxMessageLog".as_ptr(),
-                    c"".as_ptr(),
-                    c"lumit-ofx-testplug says this rather a lot".as_ptr(),
-                );
-            }
-            sent += 1.0;
-        }
-    }
+    said::speak();
 }
 
 /// Fill and scale: every pixel of the output is the matching pixel of the

@@ -595,11 +595,11 @@ pub fn set_plugin_enabled(effect: String, enabled: bool) -> Result<(), BridgeErr
 /// What plugins have asked Lumit to say since this was last called, oldest
 /// first, taken as they are read.
 ///
-/// **Never modal** (docs/12 §2.2, open question): a plugin that wants to tell
-/// the user something gets a calm toast on the status strip and nothing more,
-/// until the owner says what the Message suite should look like. A plugin that
-/// asks a *question* has already been told "you decide" at the suite, which is
-/// the reply OFX defines for a host that cannot ask.
+/// **Never modal**: a plugin that wants to tell the user something gets a calm
+/// toast on the status strip and nothing more. A plugin's *question* is asked
+/// in a window of its own instead ([`crate::api::plugin_questions`]), and comes
+/// here only when there was nobody to ask, having been told "you decide", the
+/// reply OFX defines for a host that cannot ask.
 ///
 /// Empty on every session with no plugins, which is what makes polling it from
 /// the shell's existing tick free.

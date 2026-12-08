@@ -277,6 +277,7 @@ enum BridgeRowKind {
 
   /// A parametric shape's rotation.
   shapeRotation,
+  shapeSize,
 
   /// A mask's opacity.
   maskOpacity,

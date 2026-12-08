@@ -100,6 +100,13 @@ and the save made before a project closes, run none.
 On the [command line](/use/command-line/#run-a-script), a script's saves, footage and
 exports go where it says.
 
+## In the browser
+
+In the browser, **File ▸ Scripts** has **Run script…** alone. A script runs in the page's own
+JavaScript, and the page waits until it ends. **Stop** does not reach it. A script there
+reads and writes no files, `File.openDialog()` answers null, and `show()` answers 2 at once.
+It reaches what the page does, such as the network.
+
 ## After Effects scripts
 
 | Object | What works |

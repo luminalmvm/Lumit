@@ -19,6 +19,11 @@ A **Text layer** holds editable text.
 
 `Shift+Enter` starts a new line. `Enter`, `Escape` or a click elsewhere ends the edit.
 
+**Vertical type**, beside **Horizontal type** under the Type tool, sets the words in columns
+from the top down, the columns running right to left. Chinese, Japanese and Korean letters
+stand upright and other letters lie on their side. Its dragged box sets the column length.
+In vertical type `Up` and `Down` move the caret a letter, and `Left` and `Right` a column.
+
 New text takes the **Fill** and the size on the toolbar, and what the Text and Paragraph
 panels were last set to with no text layer selected. A new layer left empty is removed when
 the edit ends. A layer still named *Text* takes its first line as its name.
@@ -39,8 +44,9 @@ tool, double-click the layer, which arms the Type tool.
 | **Shift-click** | Stretches the selection to the click. |
 | `Up`, `Down` | Move the caret a line. Up from the first line goes to the start of the text, Down from the last to its end. |
 | `Home`, `End` | Move the caret to the start or the end of its line. |
+| `Left`, `Right` | Move the caret a letter the way the arrow points, through right-to-left words too. |
 
-`Shift` with any of the four keys selects as the caret moves.
+`Shift` with any of these keys selects as the caret moves.
 
 One edit is one undo step, and `Ctrl+Z` during an edit ends it first. Typing into a layer
 whose words come from an expression removes the expression.
@@ -120,8 +126,7 @@ taller than the graphics card's largest texture.
 
 :::note[Limitation]
 A text layer has one style. Mixed styling within a single layer is planned.
-A line takes one direction, so a line mixing left-to-right and right-to-left words is set
-wrongly. A character the font lacks draws as an empty box.
+A character the font lacks draws as an empty box.
 :::
 
 ## Lay out the lines
@@ -144,14 +149,22 @@ it.
 | **Space before**, **Space after** | Room above and below each paragraph, in pixels. |
 
 Each line you break is a paragraph of its own. In a box the words wrap at spaces, and a
-word wider than the box runs past it.
+word wider than the box runs past it. A paragraph whose first letter is from a right-to-left
+script, such as Arabic or Hebrew, runs right to left, and words in the other direction keep
+their own order inside it.
+
+In vertical type the panel turns with the words: **Align left**, **Align centre** and
+**Align right** line the columns up at the top, middle or bottom, the words wrap to the
+**Box height**, and **Align top**, **Align middle** and **Align bottom** put the columns at
+the right, middle or left of the **Box width**.
 
 Right-click the panel for **Reset**, **Copy style** and **Paste style**, which act on the
 paragraph alone.
 
 :::note[Not built yet]
 Lines past the box height are cut off. Text without spaces, such as Chinese and Japanese,
-doesn't wrap. A right-to-left paragraph doesn't wrap. Vertical type is not built.
+doesn't wrap. A layer can't be switched between horizontal and vertical type, and on a
+path vertical type runs as horizontal type does.
 :::
 
 ## The Source rows

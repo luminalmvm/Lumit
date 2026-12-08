@@ -38,6 +38,7 @@ import 'package:uuid/uuid.dart';
 import 'account.dart';
 import 'app_state.dart';
 import 'profiles.dart';
+import 'project_changes.dart';
 import 'timecode.dart';
 import 'transfer.dart';
 import 'updates.dart' show versionFromBootLine;
@@ -72,6 +73,8 @@ class BackupVersion {
   final int? base;
   final DateTime created;
 
+  final ProjectChanges? changes;
+
   const BackupVersion({
     required this.n,
     required this.hash,
@@ -83,6 +86,7 @@ class BackupVersion {
     this.thumb = false,
     this.auto = false,
     this.base,
+    this.changes,
   });
 
   static BackupVersion? from(Object? j) =>
@@ -98,6 +102,7 @@ class BackupVersion {
               thumb: j['thumb'] == true,
               auto: j['auto'] == true,
               base: j['base'] is int ? j['base'] as int : null,
+              changes: ProjectChanges.fromJson(j['changes']),
             )
           : null;
 
@@ -111,7 +116,8 @@ class BackupVersion {
       note: note,
       thumb: true,
       auto: auto,
-      base: base);
+      base: base,
+      changes: changes);
 
   bool get quiet => auto && note.isEmpty;
 }
@@ -180,6 +186,16 @@ bool _samePath(String a, String b) {
 Future<(int, String)> _measure(String path) => Isolate.run(() {
       final bytes = File(path).readAsBytesSync();
       return (bytes.length, sha256.convert(bytes).toString());
+    });
+
+Future<(int, String, ProjectShape?)> _measureShape(String path) =>
+    Isolate.run(() {
+      final bytes = File(path).readAsBytesSync();
+      return (
+        bytes.length,
+        sha256.convert(bytes).toString(),
+        projectShape(bytes)
+      );
     });
 
 /// The text chunk a picture's caption is in, up to where its words start:
@@ -527,6 +543,8 @@ class BackupState extends ChangeNotifier {
 
   ProjectReference? _project;
 
+  (String, int, ProjectShape)? _shaped;
+
   /// The open project's backup id, or null when it has none yet.
   String? id;
 
@@ -620,7 +638,7 @@ class BackupState extends ChangeNotifier {
       String to, String path, ProjectReference project) async {
     final facts = _facts;
     try {
-      final (_, hash) = await _measure(path);
+      final (_, hash, shape) = await _measureShape(path);
       BackupProject? there;
       var reached = true;
       try {
@@ -645,6 +663,7 @@ class BackupState extends ChangeNotifier {
           ..['seen'] = head.n
           ..['sent'] = hash;
         _keep();
+        if (shape != null) _shaped = (to, head.n, shape);
         backedUp = head.created;
         _say(to, BackupStatus.backedUp);
       } else if (reached && head != null && head.n > seen) {
@@ -892,7 +911,7 @@ class BackupState extends ChangeNotifier {
       if (await File(save.path).length() > backupLargest) {
         throw const CloudError('too_large', 413);
       }
-      final (size, hash) = await _measure(save.path);
+      final (size, hash, shape) = await _measureShape(save.path);
       if (save.auto) {
         // The file as it was last saved, or the autosave last sent, over
         // again. Neither holds anything new.
@@ -902,6 +921,13 @@ class BackupState extends ChangeNotifier {
         _say(save.id, BackupStatus.backedUp);
         return true;
       }
+      final had = _shaped;
+      final changes = shape != null &&
+              had != null &&
+              had.$1 == save.id &&
+              had.$2 == fact['seen']
+          ? changesBetween(had.$3, shape)
+          : null;
       final answer = await account.call('POST', about, body: {
         'name': save.named,
         'doc': save.doc,
@@ -911,6 +937,7 @@ class BackupState extends ChangeNotifier {
         'device': AccountState.deviceLabel,
         'app': _version,
         if (save.auto) 'auto': true,
+        if (changes != null) 'changes': changes.toJson(),
       });
       final version = BackupVersion.from(answer['version']);
       if (version == null) throw const CloudError('unknown');
@@ -949,6 +976,7 @@ class BackupState extends ChangeNotifier {
       }
       if (_gone || !identical(facts, _facts)) return false;
       fact['seen'] = version.n;
+      _shaped = shape == null ? null : (save.id, version.n, shape);
       if (save.auto) {
         fact['auto'] = hash;
       } else {

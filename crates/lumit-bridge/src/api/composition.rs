@@ -1482,10 +1482,10 @@ impl CompositionReference {
         // some room round its words, so the line starts a little way in.
         let empty = lumit_text::layout(&lumit_text::TextBlock::of(&document, ""), false);
         let start = empty.lines.first();
-        let baseline = start.map_or(0.0, |l| f64::from(l.baseline));
-        let left = start
-            .and_then(|l| l.carets.first())
-            .map_or(0.0, |x| f64::from(*x));
+        let along = start.and_then(|l| l.carets.first()).copied().unwrap_or(0.0);
+        let at = start.map_or(0.0, |l| l.baseline);
+        let [left, baseline] =
+            lumit_text::vertical::point(&document.paragraph, at, along, 0.0).map(f64::from);
         let layer = crate::edits::base_layer(
             "Text".into(),
             lumit_core::model::LayerKind::Text { document },
@@ -3104,7 +3104,7 @@ impl CompositionReference {
                 _ => None,
             })
             .collect();
-        lumit_core::fx::settle::settle(&before, &mut nodes);
+        crate::plugin_answers::settle(&before, &mut nodes);
         let mut graph = crate::api::comp_graph::wiring_into(wiring, nodes);
         graph.keep_canvas(self.graph_of(&doc)?);
         self.commit(lumit_core::ops::Op::SetCompGraph {

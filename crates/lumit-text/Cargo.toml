@@ -26,6 +26,8 @@ fontique = { version = "0.11", features = ["fontconfig-dlopen"] }
 harfrust = "0.14"
 skrifa = "0.48"
 zeno = "0.3"
+# The order a line mixing right-to-left and left-to-right words is set in.
+unicode-bidi = "0.3"
 thiserror = "2"
 # What a library font file holds, for the frame key of a text layer drawn
 # with it. Already in the workspace through lumit-eval.

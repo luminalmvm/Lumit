@@ -454,7 +454,7 @@ pub struct Composition {
     // Skipped while `None` so a project saved before the field existed
     // re-saves byte-identical (the round-trip test pins it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub beat_grid: Option<BeatGrid>,
+    pub beat_grid: Option<crate::markers::BeatGrid>,
     /// The **boxes and wires** this composition makes its picture with, in
     /// place of [`Self::layers`] (docs/impl/node-graph-comp.md §1.1).
     ///
@@ -471,15 +471,6 @@ pub struct Composition {
     pub graph: Option<crate::comp_graph::CompGraph>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct BeatGrid {
-    /// Beats per minute. Always positive: a grid with no tempo is `None`
-    /// on the composition, never a zero here.
-    pub bpm: f64,
-    /// Where beat zero falls, in comp seconds — the detection's phase nudge.
-    pub phase: crate::time::Rational,
 }
 
 /// Comp-wide motion-blur settings (docs/06). Per-layer motion blur is a

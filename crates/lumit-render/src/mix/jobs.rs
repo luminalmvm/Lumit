@@ -224,6 +224,14 @@ impl PartialEq for AudioChain {
             && self.graph == other.graph
             && self.offset_s == other.offset_s
             && self.base_s == other.base_s
+            && self.beat_grid() == other.beat_grid()
+    }
+}
+
+impl AudioChain {
+    #[must_use]
+    pub fn beat_grid(&self) -> Option<lumit_core::markers::BeatGrid> {
+        self.doc.comp(self.comp).and_then(|comp| comp.beat_grid)
     }
 }
 
