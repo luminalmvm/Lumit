@@ -7797,6 +7797,7 @@ impl LayerReference {
             (&t.scale_z, &default_t.scale_z),
         ];
         let transform = match kind {
+            _ if layer.audio_only => false,
             BridgeRevealKind::Animated => transform_props.iter().any(|(p, _)| animated(p)),
             BridgeRevealKind::Modified => transform_props
                 .iter()

@@ -3190,12 +3190,14 @@ List<LayerFoldRow> layerFoldRows({
     if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
-  rows.add(FoldGroupRow(
-    path: transformPath(id),
-    label: l10n.transformSection,
-    open: transformOpen,
-    depth: 1,
-  ));
+  if (groups.isNotEmpty) {
+    rows.add(FoldGroupRow(
+      path: transformPath(id),
+      label: l10n.transformSection,
+      open: transformOpen,
+      depth: 1,
+    ));
+  }
   if (transformOpen &&
       layerSettings(
               kind: meshKindOf(info),
@@ -3849,7 +3851,7 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  if (hasAudio) {
+  if (hasAudio || groups.isEmpty) {
     final audioOpen = open.contains(audioPath(id));
     rows.add(FoldGroupRow(
       path: audioPath(id),
@@ -3860,7 +3862,7 @@ List<LayerFoldRow> layerFoldRows({
     ));
     if (audioOpen) {
       final bus = info.kind == BridgeLayerKind.bus;
-      rows.add(FoldVolumeRow(scalar: volumeDb, depth: 2));
+      rows.add(FoldVolumeRow(scalar: volumeDb ?? info.volumeDb, depth: 2));
       rows.add(FoldPanRow(info.pan, depth: 2));
       if (!bus) rows.add(FoldGainRow(info.audioGainDb, depth: 2));
       if (info.sends.isNotEmpty) {
