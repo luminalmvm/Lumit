@@ -8,8 +8,8 @@
 //! done in `lumit-media-broker` instead, with a cap on its memory and a limit
 //! on its time. A file that breaks the reader ends the helper, and the caller
 //! gets an error. Most reads start a helper of their own. Layers and pieces
-//! are drawn by one kept running while they are asked for one after another,
-//! which holds the document between them: see [`Server`].
+//! are drawn by up to two kept running while they are asked for one after
+//! another, each holding the document between them: see [`Server`].
 //!
 //! Both halves are here. [`serve`] is all the helper does, and [`open`] and
 //! [`read_layer`] are the caller's side. The answer comes back on the helper's
@@ -355,9 +355,12 @@ fn stop(child: &mut Child) {
 /// a layer cut into hundreds of pieces is drawn a piece at a time, and each
 /// read after the first skips reading and cutting the whole file again.
 ///
-/// Only one is kept. A read that comes while it is busy starts a helper of its
-/// own, as every read did before. It is stopped once [`IDLE`] goes by with
-/// nothing asked of it, which lets go of what it holds.
+/// Up to [`KEPT`] are kept: the second only for a read that comes while the
+/// first is busy, as when the pieces of a frame are read ahead two at a time.
+/// Each holds its own copy of the document. A read that comes while all are
+/// busy starts a helper of its own, as every read did before. Each is stopped
+/// once [`IDLE`] goes by with nothing asked of it, which lets go of what it
+/// holds.
 struct Server {
     child: Child,
     /// Kept until the helper has gone, as in [`ask`].
@@ -373,7 +376,10 @@ type Cap = Job;
 #[cfg(not(windows))]
 type Cap = ();
 
-static SERVER: Mutex<Option<Server>> = Mutex::new(None);
+/// How many helpers are kept running at most.
+const KEPT: usize = 2;
+
+static SERVERS: [Mutex<Option<Server>>; KEPT] = [Mutex::new(None), Mutex::new(None)];
 
 /// How long a kept helper waits for the next read before it is stopped.
 const IDLE: Duration = Duration::from_secs(3);
@@ -390,7 +396,8 @@ fn ask_kept<T: Send + 'static>(
     deadline: Duration,
     read: fn(&mut dyn Read) -> Option<T>,
 ) -> Result<T, MediaError> {
-    let (Some(request), Ok(mut slot)) = (request(args), SERVER.try_lock()) else {
+    let free = || SERVERS.iter().find_map(|slot| slot.try_lock().ok());
+    let (Some(request), Some(mut slot)) = (request(args), free()) else {
         return ask(exe, args, deadline, read);
     };
     // A helper that has gone since its last answer is started again, once.
@@ -556,7 +563,7 @@ fn said_back<T>(
     }
 }
 
-/// Stop the kept helper once it has been left with nothing to do for
+/// Stop each kept helper once it has been left with nothing to do for
 /// [`IDLE`]. Started with the first one, and watches for as long as Lumit runs.
 fn watch_idle() {
     static WATCHING: Once = Once::new();
@@ -565,13 +572,15 @@ fn watch_idle() {
             .name("ai-helper-idle".to_owned())
             .spawn(|| loop {
                 std::thread::sleep(Duration::from_secs(1));
-                let mut slot = SERVER.lock().unwrap_or_else(PoisonError::into_inner);
-                if slot
-                    .as_ref()
-                    .is_some_and(|kept| kept.used.elapsed() >= IDLE)
-                {
-                    if let Some(mut kept) = slot.take() {
-                        stop(&mut kept.child);
+                for slot in &SERVERS {
+                    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                    if slot
+                        .as_ref()
+                        .is_some_and(|kept| kept.used.elapsed() >= IDLE)
+                    {
+                        if let Some(mut kept) = slot.take() {
+                            stop(&mut kept.child);
+                        }
                     }
                 }
             });

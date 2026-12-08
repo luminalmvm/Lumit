@@ -1388,6 +1388,84 @@ pub(crate) fn opened(
     door.as_mut().map_err(|why| synthesis_refusal_of(why))
 }
 
+/// How many pieces of Illustrator documents are read at once ahead of a
+/// frame. Each reading holds the document in a helper of its own, so this is
+/// what the reading may cost in memory: a helper each.
+#[cfg(not(target_arch = "wasm32"))]
+const READ_AHEAD: usize = 2;
+
+/// Read the pieces of Illustrator documents that `jobs` want and the cache
+/// lacks, [`READ_AHEAD`] at a time, into the cache, where [`decode`] then
+/// finds them. A document cut into hundreds of pieces is otherwise read one
+/// piece after another. Nothing is held that the frame would not hold anyway:
+/// each piece read is a layer of it. A piece that fails is left for
+/// [`decode`] to read again and say why.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_ahead(cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>, jobs: &[CompJob]) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    let mut wanted: Vec<&CompJob> = Vec::new();
+    for job in jobs {
+        let piece = !job.slate
+            && job.channels.is_none()
+            && job.source.source_layer.is_some()
+            && lumit_media::ai::is_ai(job.source.on_disk());
+        let key = (job.item, job.source_frame, job.target_width, None);
+        let stamp = job.source.frame_stamp(job.source_frame);
+        let cached = cache.peek(&key).is_some_and(|hit| hit.stamp == stamp);
+        let twice = wanted.iter().any(|w| {
+            (w.item, w.source_frame, w.target_width)
+                == (job.item, job.source_frame, job.target_width)
+        });
+        if piece && !cached && !twice {
+            wanted.push(job);
+        }
+    }
+    if wanted.len() < 2 {
+        return;
+    }
+    let stood_in = lumit_media::stand_ins();
+    let next = AtomicUsize::new(0);
+    let read: Mutex<Vec<(usize, lumit_media::decode::DecodedFrame)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..READ_AHEAD {
+            scope.spawn(|| loop {
+                let at = next.fetch_add(1, Ordering::Relaxed);
+                let Some(job) = wanted.get(at) else {
+                    break;
+                };
+                let out = lumit_media::read_own(&job.source, job.source_frame, job.target_width);
+                if let Some(Ok(out)) = out {
+                    if let Ok(mut read) = read.lock() {
+                        read.push((at, out));
+                    }
+                }
+            });
+        }
+    });
+    // A stand-in is never kept, as in `decode`.
+    if lumit_media::stand_ins() != stood_in {
+        return;
+    }
+    for (at, out) in read.into_inner().unwrap_or_default() {
+        let Some(job) = wanted.get(at) else {
+            continue;
+        };
+        cache.insert(
+            (job.item, job.source_frame, job.target_width, None),
+            CachedFrame {
+                width: out.width,
+                height: out.height,
+                rgba: Arc::new(out.rgba),
+                format: out.format,
+                once: false,
+                stamp: job.source.frame_stamp(job.source_frame),
+            },
+        );
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // one worker call; bundling would hide it
 fn decode_comp(
     decoders: &mut OpenDecoders,
@@ -1407,6 +1485,8 @@ fn decode_comp(
     progress: &dyn Fn(usize),
 ) -> Result<CompFrame, String> {
     let decode_started = web_time::Instant::now();
+    #[cfg(not(target_arch = "wasm32"))]
+    read_ahead(cache, jobs);
     let mut layers = Vec::with_capacity(jobs.len());
     for (i, job) in jobs.iter().enumerate() {
         let stood_in = lumit_media::stand_ins();
