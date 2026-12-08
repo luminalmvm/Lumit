@@ -1160,6 +1160,8 @@ enum RevealFilter {
   modified,
 
   picked,
+
+  waveform,
 }
 
 /// The rows of [rows] that [filter] admits, and the headings that lead down to
@@ -1240,6 +1242,15 @@ List<LayerFoldRow> withHeadingsShut(
         enabled: row.enabled,
         named: row.named,
       ));
+    } else if (row is FoldGroupRow &&
+        row.waveform == true &&
+        shut.contains('${row.path}/waveform')) {
+      out.add(FoldGroupRow(
+          path: row.path,
+          label: row.label,
+          open: true,
+          depth: row.depth,
+          waveform: false));
     } else if (row is FoldShapeRow &&
         shut.any((p) => p.endsWith('/contents/${row.item.id}'))) {
       under = row.depth;
@@ -1268,6 +1279,7 @@ bool foldRowRevealed(
   double compWidth = 0,
   double compHeight = 0,
 }) {
+  if (filter == RevealFilter.waveform) return row is FoldWaveformRow;
   if (laneKeysOf(row).isNotEmpty) return true;
   if (filter == RevealFilter.keyframed) return false;
   // Moving without diamonds: an expression writes the value at every frame,
