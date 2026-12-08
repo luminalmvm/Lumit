@@ -89,92 +89,123 @@ class LineBubble extends StatelessWidget {
   }
 }
 
-class LineTrail extends StatelessWidget {
-  final int cache;
-  final bool account;
-  const LineTrail({super.key, this.cache = 2, this.account = true});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    final state = context.read<LumitState>();
-    final ui = context.read<LumitUiState>();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PowerSavingMark(wrap: LineBubble.new),
-        ValueListenableBuilder<String?>(
-          valueListenable: liveProgram,
-          builder: (context, name, _) => name == null
-              ? const SizedBox.shrink()
-              : LineBubble(_live(t, name)),
-        ),
-        ListenableBuilder(
-          listenable: Listenable.merge([state.share.roster, ui.following]),
-          builder: (context, _) => !state.share.active
-              ? const SizedBox.shrink()
-              : const LineBubble(ShareRosterMark()),
-        ),
-        ValueListenableBuilder<Map<String, String>>(
-          valueListenable: state.extensionStatus,
-          builder: (context, lines, _) => lines.isEmpty
-              ? const SizedBox.shrink()
-              : LineBubble(ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 220),
-                  child: Text(
-                    lines.values.join('  ·  '),
-                    key: const ValueKey('status-extension'),
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.small.copyWith(color: t.textMuted),
-                  ),
-                )),
-        ),
-        ValueListenableBuilder<double?>(
-          valueListenable: ShellJobs.of(context).peak,
-          builder: (context, db, _) => db == null
-              ? const SizedBox.shrink()
-              : LineBubble(Text(
-                  l10n.statusOutputPeak(db.toStringAsFixed(1)),
-                  key: const ValueKey('status-output-peak'),
-                  style: t.small.copyWith(color: t.textMuted),
-                )),
-        ),
-        if (account && !kIsWeb)
-          const LineBubble(Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [ProfileChip(), UpdateChip()],
-          )),
-        if (account && ui.updates.runningNightly) LineBubble(_nightly(t)),
-        if (account)
-          ListenableBuilder(
-            listenable: ui.reviews,
-            builder: (context, _) => !ui.reviews.wantsAttention
-                ? const SizedBox.shrink()
-                : const LineBubble(ReviewChip()),
-          ),
-        if (cache > 0)
-          LineBubble(
-              RepaintBoundary(child: CacheMeterFrb(number: cache > 1))),
-        const LineBubble(ActivityMark()),
-      ],
-    );
-  }
+enum LineMark {
+  power,
+  live,
+  share,
+  extension,
+  peak,
+  profile,
+  update,
+  nightly,
+  reviews,
+  cache,
+  activity,
 }
 
-class LineClip extends StatelessWidget {
-  final Widget child;
-  final bool reverse;
-  const LineClip(this.child, {super.key, this.reverse = false});
+const lineMarksKept = [
+  LineMark.activity,
+  LineMark.update,
+  LineMark.power,
+  LineMark.live,
+  LineMark.share,
+  LineMark.extension,
+  LineMark.peak,
+  LineMark.nightly,
+  LineMark.reviews,
+  LineMark.profile,
+  LineMark.cache,
+];
 
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        reverse: reverse,
-        physics: const NeverScrollableScrollPhysics(),
-                child: child,
-      );
+List<Widget> lineMarks(BuildContext context,
+    {int cache = 2, bool account = true}) {
+  final t = ThemeScope.of(context).theme;
+  final state = context.read<LumitState>();
+  final ui = context.read<LumitUiState>();
+  return [
+    LayoutId(
+        id: LineMark.power,
+        child: const PowerSavingMark(wrap: LineBubble.new)),
+    LayoutId(
+      id: LineMark.live,
+      child: ValueListenableBuilder<String?>(
+        valueListenable: liveProgram,
+        builder: (context, name, _) => name == null
+            ? const SizedBox.shrink()
+            : LineBubble(_live(t, name)),
+      ),
+    ),
+    LayoutId(
+      id: LineMark.share,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([state.share.roster, ui.following]),
+        builder: (context, _) => !state.share.active
+            ? const SizedBox.shrink()
+            : const LineBubble(ShareRosterMark()),
+      ),
+    ),
+    LayoutId(
+      id: LineMark.extension,
+      child: ValueListenableBuilder<Map<String, String>>(
+        valueListenable: state.extensionStatus,
+        builder: (context, lines, _) => lines.isEmpty
+            ? const SizedBox.shrink()
+            : LineBubble(ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: Text(
+                  lines.values.join('  ·  '),
+                  key: const ValueKey('status-extension'),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.small.copyWith(color: t.textMuted),
+                ),
+              )),
+      ),
+    ),
+    LayoutId(
+      id: LineMark.peak,
+      child: ValueListenableBuilder<double?>(
+        valueListenable: ShellJobs.of(context).peak,
+        builder: (context, db, _) => db == null
+            ? const SizedBox.shrink()
+            : LineBubble(Text(
+                l10n.statusOutputPeak(db.toStringAsFixed(1)),
+                key: const ValueKey('status-output-peak'),
+                style: t.small.copyWith(color: t.textMuted),
+              )),
+      ),
+    ),
+    if (account && !kIsWeb) ...[
+      LayoutId(
+        id: LineMark.profile,
+        child: const LineBubble(Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [ProfileChip(), UpdateChip()],
+        )),
+      ),
+      LayoutId(id: LineMark.update, child: const LineBubble(UpdateChip())),
+    ],
+    if (account && ui.updates.runningNightly)
+      LayoutId(id: LineMark.nightly, child: LineBubble(_nightly(t))),
+    if (account)
+      LayoutId(
+        id: LineMark.reviews,
+        child: ListenableBuilder(
+          listenable: ui.reviews,
+          builder: (context, _) => !ui.reviews.wantsAttention
+              ? const SizedBox.shrink()
+              : const LineBubble(ReviewChip()),
+        ),
+      ),
+    if (cache > 0)
+      LayoutId(
+        id: LineMark.cache,
+        child: LineBubble(
+            RepaintBoundary(child: CacheMeterFrb(number: cache > 1))),
+      ),
+    LayoutId(id: LineMark.activity, child: const LineBubble(ActivityMark())),
+  ];
 }
 
 class ProjectMark extends StatelessWidget {
