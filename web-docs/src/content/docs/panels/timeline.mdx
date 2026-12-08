@@ -71,7 +71,7 @@ shuts them.
 | `P`, `S`, `R`, `T`, `A` | Position, Scale, Rotation, Opacity, Anchor point. On a 3D layer `R` shows all three rotation rows. |
 | `E` | Effects. |
 | `M` | Masks. |
-| `L` | The Audio group. Twice adds its Waveform lane, and three times shuts the layers. See [Audio](/use/audio/). |
+| `L` | The Audio group. Twice shows its Waveform lane alone, and three times shuts the layers. See [Audio](/use/audio/). |
 | `U` | The rows that have keyframes. |
 | `U` twice | Transform, each effect, each text animator and Audio, where one holds something a new layer would not have. Each opens whole. |
 | `U` three times | Shuts the layers. |
@@ -230,8 +230,8 @@ also has an **Animators** heading, and a layer with
 A layer that makes a sound has an **Audio** group: **Volume**, **Pan**, **Gain** from −24 to
 +24 dB, a **Sends** fold with a keyable row and a **Pre** or **Post** switch for each send, and
 the **Waveform**. A send's row has **Mute send** on its right-click, and is dimmed while the
-send is muted. A bus has no Gain and no Waveform. A Sequence layer has no Waveform. See
-[Mixing](/use/mixing/) and
+send is muted. A bus has no Gain and no Waveform. A Sequence layer has no Waveform. An
+Audio layer and a bus have no Transform group. See [Mixing](/use/mixing/) and
 [Audio](/use/audio/#waveforms).
 
 A [Sequence layer](/use/sequence-layers/) draws its clips on one row. A
