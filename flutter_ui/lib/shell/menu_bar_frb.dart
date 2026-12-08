@@ -147,7 +147,13 @@ import 'share_dialog_frb.dart';
 import 'theme_name_dialog.dart';
 import 'status_line_frb.dart'
     show LineBubble, LineMark, ProjectMark, lineMarks, lineMarksKept;
-import 'tool_bar_frb.dart' show LumitTopLineToolsFrb;
+import '../state/tools.dart' show ToolsState;
+import 'tool_bar_frb.dart'
+    show
+        LumitTopLineToolsFrb,
+        LumitTopLineWorkspacesFrb,
+        ToolOptions,
+        toolOptionsFor;
 import 'tour_frb.dart';
 import 'pop_out.dart' show popOutAvailable;
 import 'update_dialog_frb.dart';
@@ -307,6 +313,18 @@ List<MenuEntry> workspaceEntryRows(
 class PickListEntry extends MenuEntry {
   PickListEntry(super.label, super.children) : super.submenu();
 }
+
+List<MenuEntry> workspaceRows(LumitUiState ui) => [
+      for (final (i, preset) in WorkspacePreset.values.indexed)
+        MenuEntry(preset.title, () => ui.workspace.applyWorkspacePreset(preset),
+            action: _slotAction(i + 1),
+            checked: ui.workspace.activePreset == preset),
+      if (ui.workspace.userWorkspaces.isNotEmpty) MenuEntry.divider(),
+      for (final (i, saved) in ui.workspace.userWorkspaces.indexed)
+        MenuEntry(saved.name, () => ui.workspace.applyUserWorkspace(saved.name),
+            action: _slotAction(WorkspacePreset.values.length + i + 1),
+            checked: ui.workspace.activeUserWorkspace == saved.name),
+    ];
 
 /// The chord's action for the workspace in strip [slot], past the ninth none.
 String? _slotAction(int slot) =>
@@ -619,7 +637,7 @@ class _CommandBox extends StatelessWidget {
   }
 }
 
-enum _TopLine { drag, lead, centre }
+enum _TopLine { drag, lead, centre, strip, fold }
 
 class _TopLineLayout extends MultiChildLayoutDelegate {
   final bool rtl;
@@ -627,12 +645,15 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
   final double end;
   final (double, double)? clear;
   final double grab;
+  final ToolsState tools;
   _TopLineLayout(
       {required this.rtl,
       required this.fill,
       required this.end,
       required this.grab,
-      this.clear});
+      required this.tools,
+      this.clear})
+      : super(relayout: tools);
 
   @override
   void performLayout(Size size) {
@@ -646,32 +667,70 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
       null => null,
       (final a, final b) => rtl ? (w - b, w - a) : (a, b),
     };
-    var leadRoom = fill ? (w - end) / 2 : math.max(0.0, w - end - grab);
-    if (span != null) leadRoom = math.min(leadRoom, math.max(0.0, span.$1 - 4));
-    final lead = layoutChild(
-        _TopLine.lead, BoxConstraints.loose(Size(leadRoom, high)));
-    var room = w - lead.width - grab - end;
-    if (span != null) room = math.min(room, w - span.$2 - 4 - end);
-    final shown = <LineMark, Size>{};
-    for (final mark in lineMarksKept.where(hasChild)) {
-      final child = layoutChild(mark, BoxConstraints(maxHeight: high));
-      final alone = mark == LineMark.profile ? shown[LineMark.update] : null;
-      final need = child.width - (alone?.width ?? 0);
-      if (need <= room) {
+    bool meets(double from, double to) =>
+        span != null && span.$1 < to && span.$2 > from;
+    final sizes = {
+      for (final mark in lineMarksKept.where(hasChild))
+        mark: layoutChild(mark, BoxConstraints(maxHeight: high)),
+    };
+    Map<LineMark, Size> pick(double lead, double held) {
+      var room = w - lead - grab - end - held;
+      if (span != null) room = math.min(room, w - span.$2 - 4 - end - held);
+      final shown = <LineMark, Size>{};
+      for (final MapEntry(key: mark, value: child) in sizes.entries) {
+        final alone = mark == LineMark.profile ? shown[LineMark.update] : null;
+        final need = child.width - (alone?.width ?? 0);
+        if (need > room) continue;
         room -= need;
         shown[mark] = child;
-        if (alone != null) {
-          shown.remove(LineMark.update);
-          place(LineMark.update, alone, -alone.width - w);
-        }
-      } else {
-        place(mark, child, -child.width - w);
+        if (alone != null) shown.remove(LineMark.update);
       }
+      return shown;
     }
+
+    (double, double) band(double lead, [double held = 0]) {
+      final start =
+          pick(lead, held).values.fold(w - end, (x, s) => x - s.width);
+      var from = math.min(start, lead + grab);
+      var to = start;
+      if (span != null && meets(from, to)) {
+        (from, to) = span.$1 - from >= to - span.$2
+            ? (from, math.max(from, span.$1))
+            : (math.min(to, span.$2), to);
+      }
+      return (from, to);
+    }
+
+    Size? natural(_TopLine id) =>
+        fill ? layoutChild(id, BoxConstraints(maxHeight: high)) : null;
+    final strip = natural(_TopLine.strip);
+    final fold = natural(_TopLine.fold);
+    double across(double lead) {
+      final (from, to) = band(lead);
+      return to - from;
+    }
+
+    final cap = span == null ? w : math.max(0.0, span.$1 - 4);
+    final half =
+        math.min(fill ? (w - end) / 2 : math.max(0.0, w - end - grab), cap);
+    var leadRoom = half;
+    if (strip != null && strip.width + 16 > across(half)) {
+      final options = toolOptionsFor(tools.tool) == ToolOptions.none ? 16 : 96;
+      final spare = across(half) - fold!.width - options;
+      leadRoom = math.min(math.min(cap, half + math.max(0.0, spare)),
+          math.max(0.0, w - end - grab - fold.width));
+    }
+    final lead = layoutChild(
+        _TopLine.lead, BoxConstraints.loose(Size(leadRoom, high)));
+    final folded = strip != null && strip.width + 16 > across(lead.width);
+    final held = folded ? fold!.width : 0.0;
+    final shown = pick(lead.width, held);
     var start = w - end;
     for (final mark in LineMark.values.reversed) {
       if (shown[mark] case final child?) {
         place(mark, child, start -= child.width);
+      } else if (sizes[mark] case final child?) {
+        place(mark, child, -child.width - w);
       }
     }
     final gap = math.max(0.0, start - lead.width);
@@ -680,21 +739,15 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
         _TopLine.drag,
         layoutChild(_TopLine.drag, BoxConstraints.tight(Size(gap, high))),
         lead.width);
-    bool meets(double from, double to) =>
-        span != null && span.$1 < to && span.$2 > from;
-    if (fill) {
-      var from = math.min(start, lead.width + grab);
-      var to = start;
-      if (span != null && meets(from, to)) {
-        (from, to) = span.$1 - from >= to - span.$2
-            ? (from, math.max(from, span.$1))
-            : (math.min(to, span.$2), to);
-      }
-      place(
-          _TopLine.centre,
-          layoutChild(
-              _TopLine.centre, BoxConstraints.tight(Size(to - from, high))),
-          from);
+    if (strip != null && fold != null) {
+      final (from, to) = band(lead.width, held);
+      final (ws, off) = folded ? (fold, strip) : (strip, fold);
+      place(folded ? _TopLine.strip : _TopLine.fold, off, -off.width - w);
+      place(folded ? _TopLine.fold : _TopLine.strip, ws, to - ws.width);
+      final rest = to - ws.width - from;
+      final centre = layoutChild(_TopLine.centre,
+          BoxConstraints.tight(Size(math.max(48.0, rest), high)));
+      place(_TopLine.centre, centre, rest < 48 ? -centre.width - w : from);
       return;
     }
     final from = lead.width + grab;
@@ -719,6 +772,7 @@ class _TopLineLayout extends MultiChildLayoutDelegate {
       old.fill != fill ||
       old.end != end ||
       old.grab != grab ||
+      old.tools != tools ||
       old.clear != clear;
 }
 
@@ -839,11 +893,11 @@ class LumitMenuBarFrb extends StatelessWidget {
         border: roomed ? null : Border(bottom: BorderSide(color: t.m.line)),
       ),
       // With the tools on the rail this line also carries the tool options
-      // and the workspace strip. The headings take the width they need and
-      // the rest is the tools half's, so the workspaces end at the edge with
-      // the options taking what is left between. The headings scroll only
-      // once they would take more than half the line, which no window they
-      // fit is narrow enough for.
+      // and the workspace strip. The headings take up to half the line, the
+      // workspaces end at the edge and the options take what is left between.
+      // Where the strip does not fit whole it folds into one name, and the
+      // headings take the room it gave up, so they scroll only once even
+      // that is too little.
       //
       // Where the window has no title bar this line is also that: the mark
       // stands where a title bar's icon would, it and the empty stretch
@@ -904,6 +958,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                 fill: onRail,
                 end: windowButtonsWidth,
                 grab: windowFrameDrawn || mac != null ? 48 : 0,
+                tools: ui.tools,
                 clear: notch),
             children: [
               LayoutId(id: _TopLine.drag, child: const WindowDragArea()),
@@ -956,6 +1011,14 @@ class LumitMenuBarFrb extends StatelessWidget {
                         : const ProjectMark(
                             maxWidth: 360, wrap: LineBubble.new),
               ),
+              if (onRail) ...[
+                LayoutId(
+                    id: _TopLine.strip,
+                    child: const LumitTopLineWorkspacesFrb()),
+                LayoutId(
+                    id: _TopLine.fold,
+                    child: const LumitTopLineWorkspacesFrb(folded: true)),
+              ],
               ...lineMarks(context,
                   account: c.maxWidth >= (mac != null ? 600 : 700),
                   cache: mac != null
@@ -2371,18 +2434,7 @@ List<MenuSection> lumitMenus(
       title: l10n.menuWindow,
       items: () => [
             MenuEntry.submenu(l10n.menuWorkspace, [
-              for (final (i, preset) in WorkspacePreset.values.indexed)
-                MenuEntry(preset.title,
-                    () => ui.workspace.applyWorkspacePreset(preset),
-                    action: _slotAction(i + 1),
-                    checked: ui.workspace.activePreset == preset),
-              if (ui.workspace.userWorkspaces.isNotEmpty) MenuEntry.divider(),
-              for (final (i, saved) in ui.workspace.userWorkspaces.indexed)
-                MenuEntry(saved.name,
-                    () => ui.workspace.applyUserWorkspace(saved.name),
-                    action:
-                        _slotAction(WorkspacePreset.values.length + i + 1),
-                    checked: ui.workspace.activeUserWorkspace == saved.name),
+              ...workspaceRows(ui),
               MenuEntry.divider(),
               ...userWorkspaceRows(context, app, ui),
               MenuEntry.divider(),

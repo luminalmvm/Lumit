@@ -57,8 +57,13 @@ void main() {
         expect(tester.getSize(find.byType(LumitMenuBarFrb)).height,
             DensityTokens.forShape(shape, false).menuBar,
             reason: 'the line is the shape\'s own height under $shape');
-        expect(inTopLine('workspace-edit'), findsOneWidget,
-            reason: 'the workspaces ride the line under $shape');
+        final bar = tester.getRect(find.byType(LumitMenuBarFrb));
+        expect(
+            ['workspace-edit', 'workspace-strip-fold']
+                .where((k) => bar.contains(tester.getCenter(inTopLine(k)))),
+            hasLength(1),
+            reason: 'the workspaces ride the line, whole or folded, under'
+                ' $shape');
         if (shape == ThemeShape.lantern) {
           expect(inTopLine('workspace-pill'), findsOneWidget);
           expect(inTopLine('tool-options-pill'), findsNothing,
@@ -95,8 +100,10 @@ void main() {
               'cache-meter',
               'activity-mark',
               'workspace-edit',
+              'workspace-strip-fold',
             ])
-              if (inTopLine(key).evaluate().isNotEmpty)
+              if (inTopLine(key).evaluate().isNotEmpty &&
+                  tester.getRect(inTopLine(key).first).right > 0)
                 (key, tester.getRect(inTopLine(key).first)),
           ];
           expect(seen.map((e) => e.$1), contains('activity-mark'));
