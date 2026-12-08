@@ -5117,9 +5117,12 @@ class _GizmoPainter extends CustomPainter {
         );
         _knob(canvas, knob);
       }
+      final angle = (handles.handleAt(GizmoHandle.topRight) -
+              handles.handleAt(GizmoHandle.topLeft))
+          .direction;
       for (final handle in GizmoHandle.scaling) {
         if (!handles.showsHandle(handle)) continue;
-        _handle(canvas, handles.handleAt(handle) + moved);
+        _handle(canvas, handles.handleAt(handle) + moved, angle);
       }
       // The pivot, which is now a handle in its own right: drawn as
       // the anchor's ring-and-cross rather than a square, so it never reads as
@@ -5173,7 +5176,7 @@ class _GizmoPainter extends CustomPainter {
           ..strokeWidth = 1,
       );
       for (final h in frame.handles) {
-        _handle(canvas, h);
+        _handle(canvas, h, frame.across.direction);
       }
       paintAnchorMark(canvas, frame.centre, accent);
     }
@@ -5301,12 +5304,15 @@ class _GizmoPainter extends CustomPainter {
 
   /// A scale handle: a filled square with a hairline edge, so it reads on both
   /// a bright and a dark picture.
-  void _handle(Canvas canvas, Offset at) {
+  void _handle(Canvas canvas, Offset at, double angle) {
     final rect = Rect.fromCenter(
-      center: at,
+      center: Offset.zero,
       width: gizmoHandleSize,
       height: gizmoHandleSize,
     );
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(angle);
     canvas.drawRect(rect, Paint()..color = surface);
     canvas.drawRect(
       rect,
@@ -5315,6 +5321,7 @@ class _GizmoPainter extends CustomPainter {
         ..strokeWidth = 1
         ..style = PaintingStyle.stroke,
     );
+    canvas.restore();
   }
 
   /// One path over the picture, in the layer's own space put through its
