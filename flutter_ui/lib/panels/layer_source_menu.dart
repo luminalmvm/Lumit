@@ -22,15 +22,23 @@ bool canReplaceSource(BridgeLayerEntry entry) {
 
 /// The row, its list read as it opens: the menu bar rebuilds on every edit, and
 /// walking the project is no part of that.
+///
+/// Read once, the first time it is asked for, and kept for as long as the row
+/// is: an open menu redraws at every row the pointer crosses, and each read
+/// asks the engine about every item in the project, so a project of hundreds
+/// of items made the whole menu stutter. The row is made afresh each time its
+/// menu opens, so the list is still the one of that moment, and nothing is
+/// kept that the open menu was not already showing.
 class ReplaceSourceEntry extends PickListEntry {
   final List<MenuEntry> Function() _rows;
+  List<MenuEntry>? _read;
 
   ReplaceSourceEntry(List<MenuEntry> Function() rows)
       : _rows = rows,
         super(l10n.menuReplaceSource, const []);
 
   @override
-  List<MenuEntry> get children => _rows();
+  List<MenuEntry> get children => _read ??= _rows();
 }
 
 void replaceLayerSources(LumitState app, List<BridgeLayerEntry> targets,
