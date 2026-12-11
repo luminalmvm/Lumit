@@ -10,7 +10,7 @@
 // (the same allow every other integration test in the workspace carries).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use lumit_core::group::{drawn_members, group_of, LayerGroup};
+use lumit_core::group::{drawn_members, group_of, GroupPosition, LayerGroup};
 use lumit_core::model::{
     BlendMode, Composition, Document, Layer, LayerKind, LinearColour, ProjectItem, Switches,
     TransformGroup,
@@ -116,15 +116,37 @@ fn repeated_group_copy_undo_keeps_the_inverse_bounded() {
     let group = group_of_ids("Band", &ids[1..3]);
     let id = group.id;
     apply(&mut doc, &Op::GroupLayers { comp, index: 0, group }).unwrap();
-    doc.comp_mut(comp).unwrap().layers[1].switches.locked = true;
+    let position = |parent, index| GroupPosition { parent: Some(parent), index };
+    let mut child = group_of_ids("Detail", &[]);
+    let child_id = child.id;
+    child.position = Some(position(id, 0));
+    apply(&mut doc, &Op::GroupLayers { comp, index: 1, group: child }).unwrap();
+    apply(&mut doc, &Op::MoveGroupEntries {
+        comp, entries: vec![ids[1]], position: position(child_id, 0),
+    }).unwrap();
+    let mut empty = group_of_ids("Empty", &[]);
+    empty.position = Some(position(child_id, 1));
+    apply(&mut doc, &Op::GroupLayers { comp, index: 2, group: empty }).unwrap();
+    let source_layer = &mut doc.comp_mut(comp).unwrap().layers[1];
+    source_layer.parent = Some(ids[0]);
+    source_layer.switches.locked = true;
     let before = doc.clone();
-    let (_, mut copy) = GroupOrder::duplicate_group(doc.comp(comp).unwrap(), id).unwrap();
+    let (copy_id, mut copy) = GroupOrder::duplicate_group(doc.comp(comp).unwrap(), id).unwrap();
     let size = serde_json::to_vec(&copy).unwrap().len();
     for _ in 0..100 {
         let inverse = apply(&mut doc, &copy).unwrap();
         let c = doc.comp(comp).unwrap();
         assert_eq!(c.layers.len(), 6);
         assert_eq!(c.layers.iter().filter(|l| l.switches.locked).count(), 2);
+        let order = GroupOrder::read(c).unwrap();
+        let child_copy = order.siblings(Some(copy_id)).unwrap()[0];
+        let children = order.siblings(Some(child_copy)).unwrap();
+        assert_eq!(children.len(), 2);
+        assert_ne!(children[0], ids[1]);
+        assert!(order.siblings(Some(children[1])).unwrap().is_empty());
+        let layer_copy = c.layers.iter().find(|l| l.id == children[0]).unwrap();
+        assert_eq!(layer_copy.parent, Some(ids[0]));
+        assert!(layer_copy.switches.locked);
         copy = apply(&mut doc, &inverse).unwrap();
         assert_eq!(doc, before);
         assert_eq!(serde_json::to_vec(&copy).unwrap().len(), size);
