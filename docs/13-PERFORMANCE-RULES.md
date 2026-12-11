@@ -173,3 +173,20 @@ with Undo when an edit caused it. Export draws it anyway.
   reference hardware. `rebuild_budget_test.dart` pins rebuild and paint counts per
   gesture.
 - B8, B9, B10 and B32 are manual checks before a release.
+
+## 8. Checking Viewer memory on Windows
+
+Reopen the same project in one process. Present the same frames at the same
+Viewer resolution in each cycle. Record dedicated memory after the project has
+closed and GPU work has settled. Keep peak memory while playing separate from
+memory held between projects.
+
+On Windows, corroborate the per-process `GPU Process Memory\Dedicated Usage`
+counter with the adapter's total dedicated usage and local `CurrentUsage`
+from `IDXGIAdapter3::QueryVideoMemoryInfo` in the same process. Record the
+renderer allocator's live textures and buffers when isolating a resource.
+Microsoft documents [false leak readings from the per-process counter][gpu-counter-kb].
+Confirm that the growth persists in the corroborating measurements before
+changing the lifetime of a shared texture.
+
+[gpu-counter-kb]: https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/gpu-process-memory-counters-report-wrong-value
