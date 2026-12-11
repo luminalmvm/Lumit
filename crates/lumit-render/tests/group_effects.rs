@@ -527,7 +527,15 @@ fn pass_through_multiply_and_mattes_match_the_export() {
     let bg = rgb(&preview, width, 59, 33);
     let multiplied = rgb(&preview, width, 15, 15);
     assert!(multiplied[0] < bg[0]);
-    assert_ne!(multiplied, rgb(&isolated, width, 15, 15));
+    let on_clear = rgb(&isolated, width, 15, 15);
+    assert_ne!(multiplied, on_clear);
+    assert!(on_clear[0] > bg[0]);
+    for mode in [BlendMode::Screen, BlendMode::Overlay, BlendMode::Normal] {
+        let mut scene = (*composite).clone();
+        scene.comp_mut(id).unwrap().layers[1].blend = mode;
+        let (pixels, ..) = r.render_preview(&Arc::new(scene), id, 0, Quality::default(), 1.0).unwrap();
+        assert_eq!(rgb(&pixels, width, 15, 15), on_clear);
+    }
     assert_eq!(rgb(&preview, width, 7, 15), bg);
     assert_ne!(rgb(&preview, width, 45, 15), bg);
     assert_eq!(rgb(&preview, width, 37, 15), bg);
@@ -646,20 +654,20 @@ fn a_header_with_no_live_effects_changes_nothing_at_all() {
 #[test]
 fn a_live_group_is_the_precompose_it_claims_to_be() {
     let mk_items = |doc: &mut Document| -> (Uuid, Uuid) {
-        let (grey, white) = (Uuid::now_v7(), Uuid::now_v7());
+        let (grey, backdrop) = (Uuid::now_v7(), Uuid::now_v7());
         doc.items
             .push(solid(grey, "grey", [0.5, 0.5, 0.5, 1.0], 24, 24));
         doc.items
-            .push(solid(white, "white", [1.0, 1.0, 1.0, 1.0], COMP, COMP));
-        (grey, white)
+            .push(solid(backdrop, "backdrop", [0.5, 0.5, 0.5, 1.0], COMP, COMP));
+        (grey, backdrop)
     };
     let fx = || vec![effect("blur", &[("radius", 5.0)])];
 
     let mut doc_g = Document::new();
-    let (grey, white) = mk_items(&mut doc_g);
+    let (grey, backdrop) = mk_items(&mut doc_g);
     let mut member = placed("member", grey, 20.0, 20.0);
     member.blend = BlendMode::Multiply;
-    let plate = layer("plate", LayerKind::Solid { def: white });
+    let plate = layer("plate", LayerKind::Solid { def: backdrop });
     let g = group(&[member.id], fx());
     let comp_g = comp_of("grouped", vec![member, plate], vec![g]);
     let comp_g_id = comp_g.id;
@@ -667,7 +675,7 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
     let doc_g = Arc::new(doc_g);
 
     let mut doc_p = Document::new();
-    let (grey, white) = mk_items(&mut doc_p);
+    let (grey, backdrop) = mk_items(&mut doc_p);
     let mut member = placed("member", grey, 20.0, 20.0);
     member.blend = BlendMode::Multiply;
     let nested = comp_of("packed", vec![member], Vec::new());
@@ -675,7 +683,7 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
     doc_p.items.push(ProjectItem::Composition(nested.into()));
     let mut pre = layer("pre", LayerKind::Precomp { comp: nested_id });
     pre.effects = fx();
-    let plate = layer("plate", LayerKind::Solid { def: white });
+    let plate = layer("plate", LayerKind::Solid { def: backdrop });
     let comp_p = comp_of("parent", vec![pre, plate], Vec::new());
     let comp_p_id = comp_p.id;
     doc_p.items.push(ProjectItem::Composition(comp_p.into()));
@@ -695,10 +703,10 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
         );
     }
     let mut doc_u = Document::new();
-    let (grey, white) = mk_items(&mut doc_u);
+    let (grey, backdrop) = mk_items(&mut doc_u);
     let mut member = placed("member", grey, 20.0, 20.0);
     member.blend = BlendMode::Multiply;
-    let plate = layer("plate", LayerKind::Solid { def: white });
+    let plate = layer("plate", LayerKind::Solid { def: backdrop });
     let comp_u = comp_of("ungrouped", vec![member, plate], Vec::new());
     let comp_u_id = comp_u.id;
     doc_u.items.push(ProjectItem::Composition(comp_u.into()));
@@ -706,12 +714,11 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
     let (g, ..) = r.render_rgba(&doc_g, comp_g_id, 0, 1.0).unwrap();
     let centre = rgb(&u, w, 32, 32);
     assert!(
-        centre[0] < 200,
+        centre[0].abs_diff(137) <= 1,
         "ungrouped, Multiply must darken the plate: {centre:?}"
     );
-    assert_ne!(
-        rgb(&g, w, 32, 32),
-        centre,
+    assert!(
+        rgb(&g, w, 32, 32)[0].abs_diff(188) <= 1,
         "grouped with a live header, the member composites in isolation (§3)"
     );
 }
