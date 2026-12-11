@@ -3126,9 +3126,9 @@ fn build_viewer_renderer(
     // the frame rather than inside it: picking a lens shows the lens
     // before it and swaps the new one in when the optics are done, instead of
     // stopping the picture for about half a second. The exporter builds its
-    // own renderer and never asks for this, so an export still bakes exactly
-    // and is bit-for-bit what it was.
+    // own renderer and keeps its synchronous bake.
     renderer.set_deferred_flare_bakes(true);
+    renderer.copy_viewer_readbacks_in_background();
     renderer.file_repeated_effect_outputs(true);
     // A frame that can never fit the memory budget is not drawn here but
     // said ([`over_budget::tell`]). An export draws it anyway.

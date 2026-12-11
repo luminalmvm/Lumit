@@ -44,6 +44,8 @@ use uuid::Uuid;
 mod budget;
 mod copies;
 mod crop;
+mod demotions;
+use demotions::Demotion;
 mod export_reads;
 mod faults;
 mod group_retime;
@@ -181,6 +183,7 @@ pub struct HeadlessRenderer {
     /// demotion ladder (docs/06 §5.3). Bounded by
     /// [`MAX_DEMOTIONS_IN_FLIGHT`]; drained by [`Self::poll_demotions`].
     demotions: Vec<Demotion>,
+    demotion_copies: demotions::Copies,
     /// Read-backs the card refused (see [`Self::poll_demotions`]): the frames
     /// that left VRAM and reached no lower tier. A count, because a test that
     /// asserts every evicted frame is held somewhere has to be able to tell a
@@ -545,19 +548,6 @@ const MAX_DEMOTIONS_IN_FLIGHT: usize = 4;
 /// time, and the texture of the frame before it is usually free again.
 const MAX_POOLED_TEXTURES: usize = 4;
 
-struct Demotion {
-    key: u128,
-    bgra: bool,
-    cost_ms: u32,
-    provenance: FrameProvenance,
-    pending: lumit_gpu::PendingReadback,
-    /// True when the frame is still on the card and this is a *copy* for the
-    /// tiers below, not a frame on its way out ([`HeadlessRenderer::start_backup`]).
-    /// The frame is then marked as held below when the copy lands, so a later
-    /// eviction does not read the same pixels a second time.
-    backup: bool,
-}
-
 pub struct DemotedFrame {
     /// The frame's content hash: the same name every tier files it under, which
     /// is what lets a frame come back up without anyone knowing where it went.
@@ -784,6 +774,7 @@ impl HeadlessRenderer {
                 lru
             },
             demotions: Vec::new(),
+            demotion_copies: demotions::Copies::default(),
             demotions_failed: 0,
             demotions_dropped: 0,
             upload_pool: Vec::new(),
@@ -2169,6 +2160,8 @@ impl HeadlessRenderer {
                         provenance: evicted.provenance,
                         pending: parts.colour.start_readback8(&self.gpu, &evicted.texture),
                         backup: false,
+                        #[cfg(windows)]
+                        copying: None,
                     });
                 }
             } else {
@@ -2248,6 +2241,8 @@ impl HeadlessRenderer {
             provenance: held.provenance,
             pending: parts.colour.start_readback8(&self.gpu, &held.texture),
             backup: true,
+            #[cfg(windows)]
+            copying: None,
         });
         true
     }
@@ -2273,49 +2268,6 @@ impl HeadlessRenderer {
                 && t.usage().contains(wgpu::TextureUsages::COPY_DST)
         })?;
         Some(self.upload_pool.swap_remove(at))
-    }
-
-    /// Collect any demotion read-backs the graphics card has finished — the
-    /// frames that just left VRAM, ready for the RAM and disk tiers.
-    ///
-    /// Called once per worker loop turn. Cheap when nothing is in flight (an
-    /// empty vector), and it never waits: a read-back still running is simply
-    /// asked again next turn. A failed one is dropped without a word beyond the
-    /// count — the frame is re-rendered if it is wanted, which is what a cache
-    /// miss always costs.
-    pub fn poll_demotions(&mut self) -> Vec<DemotedFrame> {
-        let mut done = Vec::new();
-        let mut still_running = Vec::with_capacity(self.demotions.len());
-        for mut demotion in std::mem::take(&mut self.demotions) {
-            let (width, height) = demotion.pending.size();
-            match demotion.pending.poll(&self.gpu) {
-                None => still_running.push(demotion),
-                Some(Ok(rgba)) => {
-                    // A backup's frame is still on the card. Mark it as held
-                    // below now the copy is made, so the day it *is* pushed out
-                    // it goes quietly instead of being read a second time.
-                    if demotion.backup {
-                        if let Some(held) =
-                            self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))
-                        {
-                            held.from_lower_tier = true;
-                        }
-                    }
-                    done.push(DemotedFrame {
-                        key: demotion.key,
-                        width,
-                        height,
-                        rgba,
-                        bgra: demotion.bgra,
-                        cost_ms: demotion.cost_ms,
-                        provenance: demotion.provenance,
-                    });
-                }
-                Some(Err(_)) => self.demotions_failed += 1,
-            }
-        }
-        self.demotions = still_running;
-        done
     }
 
     #[must_use]
@@ -5789,6 +5741,7 @@ pub(crate) mod tests {
         let (store, comp_id) = doc_with_solid(LinearColour([1.0, 0.0, 0.0, 1.0]), 8, 8);
         let mut doc = (*store.snapshot()).clone();
         let q = crate::plan::Quality::default();
+        r.copy_viewer_readbacks_in_background();
         r.set_frame_texture_budget(8 * 8 * 4 + 64);
         r.render_prepared(
             &std::sync::Arc::new(doc.clone()),
@@ -5802,7 +5755,7 @@ pub(crate) mod tests {
         let first = r
             .frame_key(&std::sync::Arc::new(doc.clone()), comp_id, 0, q)
             .expect("a solid-only comp is nameable");
-        assert!(r.has_frame_texture(first, false));
+        let (_, _, expected) = r.read_back_frame_texture(first, false).expect("reference pixels");
 
         // A different picture of the same frame — a dimmed solid — so the name
         // differs and the first entry is evicted rather than replaced.
@@ -5831,7 +5784,7 @@ pub(crate) mod tests {
         assert_eq!(demoted.len(), 1, "the evicted frame came back down");
         assert_eq!(demoted[0].key, first, "under the name it was held by");
         assert_eq!((demoted[0].width, demoted[0].height), (8, 8));
-        assert_eq!(demoted[0].rgba.len(), 8 * 8 * 4, "a whole frame of bytes");
+        assert_eq!(demoted[0].rgba, expected, "the demotion preserves the pixels");
 
         let back = r
             .upload_frame_texture(demoted[0].promotion())
