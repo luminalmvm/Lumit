@@ -46,6 +46,7 @@ mod copies;
 mod crop;
 mod export_reads;
 mod faults;
+mod group_retime;
 mod reuse;
 mod routes;
 mod shed;
@@ -3147,11 +3148,13 @@ impl AudioJobsBuilder {
             }
             return;
         }
+        let group_buses = group_retime::GroupBuses::new(comp, base_s);
         // At the comp being mixed, routing and solo are the desk's.
         if strip.is_none() && !self.fold {
             for layer in &comp.layers {
+                let (chain, span) = group_buses.for_layer(layer.id, carriers, window);
                 self.walk_layer(
-                    doc, comp, layer, false, base_s, window, carriers, strip, visited, jobs,
+                    doc, comp, layer, false, base_s, span, &chain, strip, visited, jobs,
                 );
             }
             return;
@@ -3166,8 +3169,9 @@ impl AudioJobsBuilder {
         for layer in &comp.layers {
             let from = jobs.len();
             let any_solo = any_solo && !routes::feeds_solo(&buses, layer);
+            let (chain, span) = group_buses.for_layer(layer.id, carriers, window);
             self.walk_layer(
-                doc, comp, layer, any_solo, base_s, window, carriers, strip, visited, jobs,
+                doc, comp, layer, any_solo, base_s, span, &chain, strip, visited, jobs,
             );
             routes::route(
                 &buses,
@@ -3272,6 +3276,7 @@ impl AudioJobsBuilder {
                 let retime = retime.map(|retime| {
                     Arc::new(crate::mix::jobs::BusRetime {
                         retime,
+                        separate_strips: false,
                         zero_s: offset_s,
                         span: (in_s, out_s),
                     })
@@ -3542,6 +3547,7 @@ impl AudioJobsBuilder {
                 let retime = retime.map(|retime| {
                     Arc::new(crate::mix::jobs::BusRetime {
                         retime,
+                        separate_strips: false,
                         zero_s: nested_s,
                         span: (clip_in, clip_out),
                     })

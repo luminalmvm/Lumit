@@ -71,9 +71,13 @@ pub(super) fn comp_guards(op: &Op) -> Option<Uuid> {
         | Op::SetLayerInterpolation { comp, .. }
         | Op::GroupLayers { comp, .. }
         | Op::UngroupLayers { comp, .. }
+        | Op::MoveGroupEntries { comp, .. }
+        | Op::SetGroupOrder { comp, .. }
         | Op::SetGroupName { comp, .. }
         | Op::SetGroupLabel { comp, .. }
-        | Op::SetGroupEffects { comp, .. } => Some(*comp),
+        | Op::SetGroupEffects { comp, .. }
+        | Op::SetGroupPassThrough { comp, .. }
+        | Op::SetGroupRetime { comp, .. } => Some(*comp),
         _ => None,
     }
 }

@@ -815,7 +815,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           ]);
           // After the write, not before: setting the selection notifies the
           // listener that clears this, so the order is what leaves it set.
-          _selectedGroup = g.id;
           // The header is now the Effect controls panel's subject —
           // after setSelection for the same clears-then-sets reason above.
           ui.selectedGroupHeader.value = g.id;
@@ -847,10 +846,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           _foldedGroups.remove(g.id.toString());
           ui.model.refresh();
         },
-        // The heavy fold, from the light one's own menu: the group's members
-        // handed to the precompose dialogue that already existed, so there is
-        // one implementation of "pack these into a comp" rather than a
-        // group-shaped copy of one.
         onPrecompose: (g) {
           final byId = {
             for (final e in ui.model.layers) e.layer.internallayerId: e.layer,
@@ -866,8 +861,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             selectedLayers: layers,
             ui: ui,
             workspace: ui.workspace,
-            // Named so the engine carries the header's effect stack onto the
-            // new Precomp layer and retires the emptied band.
             group: g.id,
           );
         },
@@ -1311,7 +1304,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final out = <(double, double)>[];
     var y = 0.0;
     for (final (i, row) in rows.indexed) {
-      if (picked.contains('${row.entry.layer.internallayerId}')) {
+      if (row.bodyDrawn && picked.contains(row.id)) {
         final top = y + (shifts[i] ?? 0);
         out.add((top, top + row.rowHeight));
       }
@@ -1979,10 +1972,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     var y = 0.0;
     for (final row in _shownRows) {
       if (row.id == id) {
-        final top = y +
-            (row.groupHeader == null
-                ? 0
-                : row.rowHeight * (1 + row.drawnGroupRows.length));
+        final top = y;
         final view = _vOutline.position;
         final bottom = view.pixels + view.viewportDimension;
         final to = top < view.pixels
@@ -2338,6 +2328,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // the ambiguity this clears.
     _primary = _ui!.selectedLayer.value?.internallayerId;
     _ui!.selectedLayer.addListener(_onPrimaryChanged);
+    _ui!.selectedGroupHeader.addListener(_onGroupSelectionChanged);
     _ui!.selectedLayers.addListener(_onLayerSelectionChanged);
     // Switching measuring off takes the render-time column away entirely, and
     // the outline is that much narrower for it — a layout change, so the panel
@@ -2538,19 +2529,18 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Ctrl+click adding a second layer, a Viewer marquee. The rows still have to
   /// hear it, and the primary's listener above cannot say so.
   void _onLayerSelectionChanged() {
-    // Whatever changed the selection, the band a group header chose is no
-    // longer what is chosen — a header click sets it back right after this
-    // fires, which is the one road that keeps it.
-    _selectedGroup = null;
     if (mounted) _publishRowSelection();
   }
 
-  /// The group whose header made the current selection, or null when
-  /// anything else has chosen since. What `Enter` renames when it is set: the
-  /// band itself, through the same [_renameRequest] road a layer's rename
-  /// takes — "we must be able to change its name the same as any
-  /// other" (owner, 2026-08-31).
-  UuidValue? _selectedGroup;
+  void _onGroupSelectionChanged() {
+    final id = _ui?.selectedGroupHeader.value;
+    if (id == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _ui?.selectedGroupHeader.value == id) {
+        _scrollToLayer(id.toString());
+      }
+    });
+  }
 
   void _dropLayerLocalSelection() {
     _selectedProperties.clear();
@@ -2566,8 +2556,26 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// again when the panel goes.
   LumitUiState? _ui;
 
+  GraphChannel? _selectedGroupRetime(LumitUiState ui) {
+    final id = ui.selectedGroupHeader.value;
+    final comp = ui.selectedComp;
+    if (id == null || comp == null) return null;
+    final group = ui.model.groups.where((group) => group.id == id).firstOrNull;
+    final curve = group?.retime;
+    if (group == null || curve == null) return null;
+    final carrier = group.members.isEmpty
+        ? ui.model.layers.firstOrNull : ui.model.byId(group.members.first);
+    if (carrier == null) return null;
+    final path = '$id/retime';
+    return GraphChannel(path: path, id: path, label: '${group.name} · ${l10n.retime}',
+      colourIndex: 0, scalar: curve, entry: carrier, retime: true,
+      groupRetime: (comp, id),
+    );
+  }
+
   List<GraphChannel> _channelsNow() {
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     return graphChannels(
         layers: ui.model.layers, selected: _selectedProperties);
   }
@@ -2611,8 +2619,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   ///
   /// Re-resolved rather than remembered: an edit replaces a property's whole
   /// animation, so a channel held across one carries the curve as it was.
-  List<GraphChannel> _selectionChannels(LumitUiState ui) =>
-      graphChannels(layers: ui.model.layers, selected: _selectionPaths());
+  List<GraphChannel> _selectionChannels(LumitUiState ui) {
+    if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
+    return graphChannels(layers: ui.model.layers, selected: _selectionPaths());
+  }
 
   /// The channels a **key command** acts on: the rows the key selection sits
   /// on where there is one, and the picked properties otherwise.
@@ -2633,6 +2643,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// always resolved it this way ([_selectionChannels]); Copy and Paste
   /// now do too, which is why they behave the way the rest of the strip does.
   List<GraphChannel> _commandChannels(LumitUiState ui) {
+    if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     final paths = _selectionPaths();
     if (paths.isEmpty) return _channelsNow();
     return graphChannels(layers: ui.model.layers, selected: paths);
@@ -3362,7 +3373,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // itself, through the same request road (the owner's "the same as any
       // other"). Checked against the model so a group that has since been
       // ungrouped falls through to the layer below.
-      final group = _selectedGroup;
+      final group = ui.selectedGroupHeader.value;
       if (group != null && ui.model.groups.any((g) => g.id == group)) {
         _renameRequest.value = group;
         return true;
@@ -3934,6 +3945,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _ui?.model.removeListener(_followRetime);
     _ui?.selectedLayers.removeListener(_followRetime);
     _ui?.selectedLayer.removeListener(_onPrimaryChanged);
+    _ui?.selectedGroupHeader.removeListener(_onGroupSelectionChanged);
     _ui?.selectedLayers.removeListener(_onLayerSelectionChanged);
     _ui?.renderTimings.removeListener(_onTimingsChanged);
     _ui?.revealPropertyRequest.removeListener(_onRevealRequested);
@@ -4198,6 +4210,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   List<GraphChannel> _shownChannels(
       LumitUiState ui, List<GraphChannel> picked) {
+    final group = _selectedGroupRetime(ui);
+    if (group != null && _graphScope != GraphScope.comp) {
+      _graphLayerFallback = false;
+      return [group];
+    }
     // With nothing picked, a selected layer's animated curves rather than an
     // empty plot; while retiming, the empty plot offers Retime instead.
     final scope = _graphScope == GraphScope.selected &&
@@ -4229,7 +4246,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         }
       }
     }
-    return graphChannels(layers: ui.model.layers, selected: paths.toList());
+    return [if (group != null) group,
+      ...graphChannels(layers: ui.model.layers, selected: paths.toList())];
   }
 
   void _pickGraphProperty(String path) {
@@ -4455,11 +4473,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// [density] is handed in rather than read from a context: this is geometry,
   /// called from a drop callback, and the panel already has the theme in hand
   /// where the gesture is wired up.
-  int _dropIndex(LumitUiState ui, List<BridgeLayerEntry> layers,
+  int _dropIndex(LumitUiState ui, List<LayerRow> rows,
       List<double> heights, Offset global, DensityTokens density) {
     final slot = _dropSlot(heights, global, density);
-    if (slot >= layers.length) return ui.model.layers.length;
-    final id = layers[slot].layer.internallayerId;
+    if (slot >= rows.length) return ui.model.layers.length;
+    final row = rows[slot];
+    if (row.groupHeader case final header?) return header.group.stackIndex;
+    final id = row.entry.layer.internallayerId;
     final at = ui.model.layers.indexWhere((e) => e.layer.internallayerId == id);
     return at < 0 ? 0 : at;
   }
@@ -4604,7 +4624,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     } catch (_) {}
   }
 
-  BridgeLayerEntry? _layerUnder(List<BridgeLayerEntry> layers,
+  BridgeLayerEntry? _layerUnder(List<LayerRow> rows,
       List<double> heights, Offset global, DensityTokens density) {
     final box = _dropArea.currentContext?.findRenderObject();
     if (box is! RenderBox) return null;
@@ -4614,9 +4634,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         (_vLane.hasClients ? _vLane.offset : 0);
     if (y < 0) return null;
     var bottom = 0.0;
-    for (var i = 0; i < layers.length && i < heights.length; i++) {
+    for (var i = 0; i < rows.length; i++) {
       bottom += heights[i];
-      if (y < bottom) return layers[i];
+      if (y < bottom) return rows[i].bodyDrawn ? rows[i].entry : null;
     }
     return null;
   }
@@ -4653,7 +4673,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         (_builds, ui.model.stackStamp, width, Object.hashAll(heights));
     return [
       for (final r in rows)
-        (epoch, r.entry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader,
+        (epoch, r.layerEntry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader, r.depth,
             r.sequenceExtra, r.captions, r.hasAudio, r.hasPicture, r.rowHeight),
     ];
   }
@@ -4666,7 +4686,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         axis.width, axis.inset, Object.hashAll(heights));
     return [
       for (final r in rows)
-        (epoch, r.entry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader,
+        (epoch, r.layerEntry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader, r.depth,
             r.sequenceExtra, r.captions, r.rowHeight,
             _barBounds[r.id]?.minIn, _barBounds[r.id]?.maxOut,
             _flowParams[r.id]),
@@ -4855,7 +4875,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // **One answer for both views**: the graph's own filtered outline is gone
     // and its outline is the Layers outline, identical — so there is no second
     // row model to keep in step with this one.
-    final rows = layerRows(
+    final stackLayers = ui.model.layers;
+    final depths = <String, int>{};
+    var depth = 0;
+    if (folds.depthChanges.isNotEmpty) {
+      for (final (index, entry) in stackLayers.indexed) {
+        depth += folds.depthChanges[index] ?? 0;
+        if (depth != 0) depths[entry.layer.internallayerId.toString()] = depth;
+      }
+    }
+    final layerBlocks = layerRows(
         layers: layers,
         open: _open,
         rowHeight: t.density.laneRow,
@@ -4874,9 +4903,31 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         reveal: _animatedOnly ? everyLayerKeyframed : _revealed,
         revealShut: _revealShut,
         revealPicked: _revealPicked,
-        groupHeaders: folds.headers,
+        depths: depths,
         compWidth: _revealCompWidth,
         compHeight: _revealCompHeight);
+    final List<LayerRow> rows;
+    if (folds.headers.isEmpty) {
+      rows = layerBlocks;
+    } else {
+      final byId = {for (final row in layerBlocks) row.id: row};
+      rows = [
+        for (var i = 0; i <= stackLayers.length; i++) ...[
+          for (final header in folds.headers[i] ?? const <GroupHeader>[])
+            LayerRow.group(
+              header: header,
+              layerEntry: header.group.members.isEmpty ? null : stackLayers[i],
+              rowHeight: t.density.laneRow,
+              groupFoldRows: header.fxOpen && header.group.members.isNotEmpty
+                  ? groupHeaderFoldRows(group: header.group, open: _open)
+                  : const [],
+            ),
+          if (i < stackLayers.length)
+            if (byId[stackLayers[i].layer.internallayerId.toString()] case final row?)
+              row,
+        ],
+      ];
+    }
     if (_foldToShow case final path?) {
       _foldToShow = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4976,7 +5027,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 details.data is TemplateDragData,
             onMove: (details) {
               final over = HardwareKeyboard.instance.isAltPressed
-                  ? _layerUnder(layers, blockHeights, details.offset, t.density)
+                  ? _layerUnder(rows, blockHeights, details.offset, t.density)
                   : null;
               final id = over?.layer.internallayerId.toString();
               if (id != _replacing) {
@@ -5015,7 +5066,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               _dropCompFrames = null;
               if (HardwareKeyboard.instance.isAltPressed) {
                 final over = _layerUnder(
-                    layers, blockHeights, details.offset, t.density);
+                    rows, blockHeights, details.offset, t.density);
                 final item = switch (details.data) {
                   FootageDragData(:final footage) =>
                     ItemReference.footage(footage.first),
@@ -5041,7 +5092,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               // between two layers means "here", and a stack that ignores it
               // has to be re-sorted by hand after every drop.
               final at = _dropIndex(
-                  ui, layers, blockHeights, details.offset, t.density);
+                  ui, rows, blockHeights, details.offset, t.density);
               switch (details.data) {
                 case FootageDragData(:final footage):
                   final placed = comp.addFootageLayers(
@@ -5237,7 +5288,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                       fit: StackFit.expand,
                                       children: [
                                         half,
-                                        if (ui.model.layers.isEmpty)
+                                        if (rows.isEmpty)
                                           Positioned(
                                             top: t.density.navigatorBand +
                                                 t.density.ruler,
@@ -6226,7 +6277,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             height: 10,
             bars: [
               for (final row in rows)
-                (
+                if (row.bodyDrawn) (
                   row.entry.info.inFrame.toInt(),
                   row.entry.info.outFrame.toInt()
                 ),

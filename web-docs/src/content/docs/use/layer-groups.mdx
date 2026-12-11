@@ -19,6 +19,9 @@ right-click menu. The group is named **Group**.
 A selection that is not one unbroken run of the stack is **refused**, and so is one holding
 a layer that is already in a group.
 
+Choose **Layer ▸ New ▸ Group** to make an empty group. It appears above the selected
+row at the same level, or at the top of the Timeline when no row is selected.
+
 ## The header row
 
 <Shot file="layer-groups-header.webp" caption="A group of three layers under its header, with the group's bar in the lanes." eager/>
@@ -45,25 +48,59 @@ Right-click the header or the bar for **Rename group**, **Select all**, **Ungrou
 
 - **Layer ▸ Ungroup**, `Ctrl+Shift+G`, or **Ungroup** on the header's right-click menu
   removes every group the selection touches. The layers stay where they are.
-- A layer dragged out of the group's run in the stack is drawn outside the group. Dragged
-  back into the run, it is in the group again.
+- Select several layers and drag any selected name to move them together, in stack order.
+- Drag a layer or a group to the centre of a group header to put it inside, including
+  when the target is closed. Drop at a header's top or bottom edge to place it beside
+  that group. A group's name is its drag handle.
+- **Move to group** and **Move out of group** on the row menu give the same edit without
+  dragging. Moving out places the entry just below its former group, at the enclosing
+  level. Each move is one undo step.
+- An empty group stays in the Timeline and can receive layers or other groups later.
 
-**Precompose group** opens the Precompose dialogue on the group's layers. The group's
-effects move onto the new Precomp layer and the group is removed. See
-[Compositions](/use/compositions/#nest-one-composition-in-another).
+## Precompose a group
+
+**Precompose group** moves the group, any nested groups and their layers into a comp
+with the same duration. Open the Precomp to edit the same Retime curves, effects and
+layer styles. The conversion is one undo step.
+
+For supported parent and matte links that cross the boundary, Lumit asks before making
+hidden copies on the side that needs them. Each copy keeps the source's settings at the
+time of conversion and can be edited independently. Lumit declines conversions that
+would change the result, for example when a Pass Through member uses Multiply against
+layers outside, or a copied matte would lose an active group Retime.
+
+See [Compositions](/use/compositions/#nest-one-composition-in-another).
 
 ## Effects on a group
 
 Click a group's header and [Effect controls](/panels/effect-controls/) shows the group's
 own effect stack. Add an effect there, or drag one onto the panel from Effects & presets.
 
-A group with effects renders its layers together, on their own, and runs the effects on
-that one picture. A [driver](/effects/#drivers) is **refused**.
+Choose **Pass Through** or **Composite** in Effect controls or the group row's menu.
+New groups start in **Pass Through**. Its effects and styles apply to each member's
+picture while the members still blend with layers outside the group. The effect menu
+shows the compatible effects. **Composite** blends the members together and applies
+the stack to their combined picture. Existing groups retain their composite behaviour.
+
+Open **Styles** in Effect controls to add a [layer style](/use/layer-styles/). In
+**Composite**, **Stroke** follows the joined outline of the members. Layers can still
+reference a matte in either direction across the group boundary.
 
 The header carries an **fx** mark while the group has effects. Press it to open the
 effects' rows and keyframes under the header.
 
 <Shot file="layer-groups-folded.webp" caption="A folded group with its fx mark pressed, and its Glow under the header." />
+
+## Retime a group
+
+Choose **Retime** on the group row or in its Effect controls. The curve starts
+at normal speed. Edit the source time in seconds and use the key controls at
+the playhead, or select the group and open **Graph** to edit the Value or Speed
+curve. Matching source times on consecutive keys hold the picture.
+Decreasing source times play it backwards. The same curve drives the group's sound.
+
+Nested groups read their parent's time before applying their own curve. A matte
+outside the group follows its own timeline. Choose **Retime** again to restore normal speed.
 
 ## Related
 

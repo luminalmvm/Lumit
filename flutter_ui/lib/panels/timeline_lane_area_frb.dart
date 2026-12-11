@@ -124,7 +124,7 @@ List<SnapTarget> timelineSnapTargets({
   required double fps,
 }) =>
     snapTargetsOf(
-      layers: [for (final row in rows) row.entry],
+      layers: [for (final row in rows) if (row.bodyDrawn) row.entry],
       compMarkers: markersOf(comp),
       keyRows: [
         // A group header's own rows are places to land like any

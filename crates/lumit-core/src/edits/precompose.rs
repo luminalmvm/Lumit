@@ -1,0 +1,351 @@
+use lumit_core::model::{Layer, LayerKind, ProjectItem};
+use lumit_core::ops::{AutoFolderKind, Op};
+use lumit_core::time::CompTime;
+use uuid::Uuid;
+
+use super::{
+    base_layer, centred_transform, ensure_auto_folder_ops, file_into_folder_op, link_copies,
+    precompose_group::GroupPack, solo_on_arrival, LinkCopies, Precompose,
+};
+
+pub(super) fn precompose_ops(
+    doc: &lumit_core::model::Document,
+    comp: &lumit_core::model::Composition,
+    asked: Precompose<'_>,
+) -> Result<(Vec<Op>, Uuid), lumit_core::ops::OpError> {
+    use lumit_core::model::{Composition, MotionBlur};
+    use lumit_core::ops::OpError;
+
+    let Precompose {
+        layers: layer_ids,
+        name,
+        leave_attributes,
+        adjust_duration,
+        group,
+        source_length,
+    } = asked;
+
+    let mut group = group.map(|id| GroupPack::new(comp, id)).transpose()?;
+    let leave_attributes = leave_attributes && group.is_none();
+    let adjust_duration = adjust_duration && group.is_none();
+
+    // Read in stack order, not selection order, so the packed comp holds
+    // the layers the way the timeline showed them. What is actually packed
+    // is what was actually found: an id belonging to some other comp would
+    // otherwise fail the batch on its way through `RemoveLayer` and lose
+    // the whole precompose with it.
+    let packed: Vec<Layer> = comp
+        .layers
+        .iter()
+        .filter(|layer| {
+            group.as_ref().map_or_else(
+                || layer_ids.contains(&layer.id),
+                |pack| pack.contains(&layer.id),
+            )
+        })
+        .cloned()
+        .collect();
+    if packed.is_empty() {
+        return Err(OpError::UnknownLayer);
+    }
+    // Leaving the attributes behind means there is one layer for them to
+    // act on. Asked for a stack, the dialogue offers Move instead, and the
+    // engine refuses rather than picking a layer for the user.
+    if leave_attributes && packed.len() > 1 {
+        return Err(OpError::UnknownLayer);
+    }
+
+    // Every packed layer sits at or below this index, so the slot is still
+    // a valid one once the batch's removals have run.
+    let index = comp
+        .layers
+        .iter()
+        .position(|l| packed.iter().any(|p| p.id == l.id))
+        .unwrap_or(0);
+
+    // The selection's own span, and the shift that brings it back to zero
+    // inside the new comp. Without `adjust_duration` the shift is nothing
+    // and the span is the whole comp, which is what leaves timing alone.
+    let min_in = packed
+        .iter()
+        .map(|l| l.in_point)
+        .min()
+        .unwrap_or(CompTime::ZERO);
+    let max_out = packed
+        .iter()
+        .map(|l| l.out_point)
+        .max()
+        .unwrap_or(CompTime(comp.duration.0));
+    let span = max_out.delta(min_in).map_err(|_| OpError::InvalidSpan)?;
+    let (duration, shift, precomp_in, precomp_out) =
+        if adjust_duration && !span.0.is_zero() && !span.0.is_negative() {
+            (span, min_in, min_in, max_out)
+        } else {
+            (
+                comp.duration,
+                CompTime::ZERO,
+                CompTime::ZERO,
+                CompTime(comp.duration.0),
+            )
+        };
+    // Time moves as a whole: a layer's in point, out point and start
+    // offset all step back by the same amount, so a packed layer plays the
+    // same footage at the same moment of the Precomp layer as before.
+    let shift_back = |t: CompTime| -> Result<CompTime, OpError> {
+        t.sub_dur(lumit_core::time::Duration(shift.0))
+            .map_err(|_| OpError::InvalidSpan)
+    };
+
+    let name = if name.trim().is_empty() {
+        let existing = doc
+            .items
+            .iter()
+            .filter(|i| matches!(i, ProjectItem::Composition(c) if c.name.starts_with("Pre-comp ")))
+            .count();
+        format!("Pre-comp {}", existing + 1)
+    } else {
+        name.trim().to_string()
+    };
+
+    // A retimed layer that leaves its attributes behind leaves its Retime
+    // too, and its place in time goes with that: the Retime reads the
+    // layer's own clock, so the Precomp layer has to keep that clock. The
+    // layer inside then starts at nought and runs the whole of the new
+    // comp, which is made long enough to hold all of its source.
+    let retimed = leave_attributes && packed.iter().any(|l| l.retime.is_some());
+    let duration = if retimed {
+        let source = packed.first().and_then(source_length);
+        duration.max(source.unwrap_or(duration))
+    } else {
+        duration
+    };
+
+    let mut inner_layers = Vec::with_capacity(packed.len());
+    for src in &packed {
+        let mut layer = src.clone();
+        if leave_attributes {
+            // An id of its own. The Precomp layer takes this one's, and
+            // with it everything in the comp that points here: a child, a
+            // matte, an effect's layer row.
+            layer.id = Uuid::now_v7();
+            // Stripped back to its source: the attributes are staying
+            // behind on the Precomp layer, and a copy on both would apply
+            // each of them twice.
+            layer.transform = centred_transform(
+                f64::from(comp.width),
+                f64::from(comp.height),
+                comp.width,
+                comp.height,
+            );
+            layer.effects.clear();
+            layer.masks.clear();
+            layer.retime = None;
+            layer.blend = Default::default();
+            layer.switches = Default::default();
+            layer.parent = None;
+            layer.matte = None;
+        }
+        if retimed {
+            layer.in_point = CompTime::ZERO;
+            layer.out_point = CompTime(duration.0);
+            layer.start_offset = CompTime::ZERO;
+        } else {
+            layer.in_point = shift_back(src.in_point)?;
+            layer.out_point = shift_back(src.out_point)?;
+            layer.start_offset = shift_back(src.start_offset)?;
+        }
+        inner_layers.push(layer);
+    }
+
+    let ids: Vec<Uuid> = packed.iter().map(|l| l.id).collect();
+    let copies = if leave_attributes {
+        LinkCopies::default()
+    } else {
+        link_copies(&comp.layers, &ids)
+    };
+    if let Some(pack) = &group {
+        pack.validate(comp, &copies)?;
+    }
+    for layer in &mut inner_layers {
+        if let Some(copy) = layer.parent.and_then(|p| copies.inside_ids.get(&p)) {
+            layer.parent = Some(*copy);
+        }
+        if let Some(matte) = &mut layer.matte {
+            if let Some(copy) = copies.inside_ids.get(&matte.layer) {
+                matte.layer = *copy;
+            }
+        }
+    }
+    for copy in &copies.inside {
+        let mut copy = copy.clone();
+        copy.in_point = shift_back(copy.in_point)?;
+        copy.out_point = shift_back(copy.out_point)?;
+        copy.start_offset = shift_back(copy.start_offset)?;
+        inner_layers.push(copy);
+    }
+
+    let inner = Composition {
+        graph: None,
+        master_volume_db: 0.0,
+        master_keys: None,
+        master_automation: Default::default(),
+        loudness_target: None,
+        lighting: Default::default(),
+        blending: group
+            .as_ref()
+            .map_or_else(Default::default, |_| comp.blending),
+        sound_mix: false,
+        groups: group.as_ref().map_or_else(Vec::new, GroupPack::groups),
+        beat_grid: None,
+        id: Uuid::now_v7(),
+        name: name.clone(),
+        width: comp.width,
+        height: comp.height,
+        frame_rate: comp.frame_rate,
+        duration,
+        background: comp.background,
+        work_area: None,
+        layers: inner_layers,
+        // The comp's markers go in with the layers. They are part
+        // of how the work is laid out, and a packed section that loses its
+        // cues has lost the map to itself. Shifted with everything else
+        // when `adjust_duration` moves time back to zero, and any that fall
+        // outside the new comp's span are left behind rather than parked
+        // where nothing can reach them.
+        markers: comp
+            .markers
+            .iter()
+            .filter_map(|m| {
+                let time = shift_back(m.time).ok()?;
+                (!time.0.is_negative() && time.0 <= duration.0).then(|| {
+                    lumit_core::markers::Marker {
+                        id: Uuid::now_v7(),
+                        time,
+                        ..m.clone()
+                    }
+                })
+            })
+            .collect(),
+        motion_blur: MotionBlur::default(),
+        extra: serde_json::Map::new(),
+    };
+    let inner_id = inner.id;
+
+    // Comps auto-file into the Compositions folder, however they are made —
+    // a precomp that landed at the project root would be the one comp the
+    // habit missed.
+    let (folder, mut ops) = ensure_auto_folder_ops(doc, AutoFolderKind::Compositions);
+    let queued = ops
+        .iter()
+        .filter(|o| matches!(o, Op::AddItem { .. }))
+        .count();
+    ops.push(Op::AddItem {
+        index: doc.items.len() + queued,
+        item: Box::new(ProjectItem::Composition(inner.into())),
+    });
+    ops.push(file_into_folder_op(doc, folder, inner_id));
+
+    if let Some(pack) = &mut group {
+        pack.dissolve(comp.id, &mut ops)?;
+    }
+    for layer in &packed {
+        ops.push(Op::RemoveLayer {
+            comp: comp.id,
+            layer: layer.id,
+        });
+    }
+
+    let mut layer = base_layer(
+        name,
+        LayerKind::Precomp { comp: inner_id },
+        precomp_out.0,
+        if leave_attributes {
+            packed[0].transform.clone()
+        } else {
+            centred_transform(
+                f64::from(comp.width),
+                f64::from(comp.height),
+                comp.width,
+                comp.height,
+            )
+        },
+    );
+    layer.in_point = precomp_in;
+    layer.out_point = precomp_out;
+    // Inner time zero is the moment the new comp starts in this one, so a
+    // trimmed comp needs the offset to line the two up; an untrimmed one
+    // starts at zero and needs none.
+    layer.start_offset = shift;
+    if leave_attributes {
+        let src = &packed[0];
+        layer.effects = src.effects.clone();
+        layer.masks = src.masks.clone();
+        layer.retime = src.retime.clone();
+        layer.blend = src.blend;
+        layer.switches = src.switches;
+        layer.id = src.id;
+        layer.parent = src.parent;
+        layer.matte = src.matte;
+        if retimed {
+            layer.in_point = src.in_point;
+            layer.out_point = src.out_point;
+            layer.start_offset = src.start_offset;
+        }
+    }
+    // Asked of the layers that are staying: the soloed ones being packed
+    // away are about to leave, and a Precomp layer soloed on their account
+    // would isolate itself against a comp that has no solo left.
+    solo_on_arrival(
+        &mut layer,
+        comp.layers
+            .iter()
+            .filter(|l| !packed.iter().any(|p| p.id == l.id)),
+    );
+    let layer_id = layer.id;
+    ops.push(Op::AddLayer {
+        comp: comp.id,
+        index,
+        layer: Box::new(layer),
+    });
+
+    // The copies left behind go to the bottom of the stack, and what
+    // pointed at a packed layer points at its copy.
+    let bottom = comp.layers.len() - packed.len() + 1;
+    let group_order = group
+        .map(|pack| pack.finish(comp.id, layer_id, &copies.outside))
+        .transpose()?;
+    for (n, copy) in copies.outside.into_iter().enumerate() {
+        ops.push(Op::AddLayer {
+            comp: comp.id,
+            index: bottom + n,
+            layer: Box::new(copy),
+        });
+    }
+    for layer in comp.layers.iter().filter(|l| !ids.contains(&l.id)) {
+        if let Some(copy) = layer.parent.and_then(|p| copies.outside_ids.get(&p)) {
+            ops.push(Op::SetLayerParent {
+                comp: comp.id,
+                layer: layer.id,
+                parent: Some(*copy),
+            });
+        }
+        if let Some(matte) = &layer.matte {
+            if let Some(copy) = copies.outside_ids.get(&matte.layer) {
+                ops.push(Op::SetLayerMatte {
+                    comp: comp.id,
+                    layer: layer.id,
+                    matte: Some(lumit_core::model::MatteRef {
+                        layer: *copy,
+                        ..*matte
+                    }),
+                });
+            }
+        }
+        // Captions made from a packed layer now hear it through the Precomp.
+        ops.extend(lumit_core::captions::repointed(
+            comp.id, layer, &ids, layer_id,
+        ));
+    }
+    ops.extend(group_order);
+    Ok((ops, layer_id))
+}

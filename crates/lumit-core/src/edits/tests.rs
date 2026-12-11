@@ -473,6 +473,9 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
         id: Uuid::now_v7(),
         name: "G".into(),
         label: 0,
+        position: None,
+        pass_through: false,
+        retime: None,
         members: Vec::new(),
         effects: vec![bound(d)],
     });

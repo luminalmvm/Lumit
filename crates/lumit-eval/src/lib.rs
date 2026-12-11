@@ -427,6 +427,7 @@ fn feed_comp(
     // crossing `t` changes no key, and soloing the only contributing layer
     // (same picture) keeps its cached frames valid.
     let any_solo = lumit_core::model::any_picture_solo(comp);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     for layer in &comp.layers {
         // An Audio layer is sound and nothing else, so it is skipped
         // BEFORE the switch gate above rather than after it. That order is the
@@ -437,7 +438,7 @@ fn feed_comp(
         if layer.audio_only {
             continue;
         }
-        let in_span = t >= layer.in_point.0.to_f64() && t < layer.out_point.0.to_f64();
+        let in_span = clocks.in_span(layer, t);
         // `out_unwired` sits with the visibility switch on purpose: a
         // layer whose Layer out is unplugged draws nothing, so like a hidden one
         // it is fed to this key not at all - which is what makes unplugging it
@@ -452,13 +453,13 @@ fn feed_comp(
         if matches!(layer.kind, LayerKind::Camera { .. }) {
             continue; // folded in through camera_pose above
         }
-        let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        let lt = clocks.local_time(layer, t);
         // As the build draws it: a Sequence layer wearing its clip's effects
         // and blend mode, so a change to either retires the frame.
         let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         moments::feed_own_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
         let layer = worn.as_ref().unwrap_or(layer);
-        feed_layer(h, doc, comp, layer, t, lt, quality, stamper, visited)?;
+        feed_layer_clocked(h, doc, comp, layer, t, lt, quality, stamper, visited, &clocks)?;
     }
     // **Live group headers** (docs/impl/group-effects.md §4). A group
     // whose header stack has an enabled instance and whose drawn run is
@@ -468,24 +469,18 @@ fn feed_comp(
     // the stack itself, fed exactly as a layer's effects feed (resolved
     // values at comp time, live instances only). A group that is not live
     // feeds nothing, so every key ever made holds bit-for-bit.
-    let stack_ids: Vec<Uuid> = comp.layers.iter().map(|l| l.id).collect();
-    for g in &comp.groups {
-        if !lumit_core::group::header_live(g) {
-            continue;
-        }
-        let run = lumit_core::group::drawn_members(&stack_ids, g);
-        if run.is_empty() {
-            continue;
-        }
+    for (span, g) in lumit_core::group::order::GroupOrder::live_spans(comp) {
         h.update(b"group-fx/");
+        if g.pass_through {
+            h.update(b"pass-through/");
+        }
         // The run feeds by stack POSITION, never by id — identity never feeds
         // a key (a duplicated comp shares its original's cache). The span's
         // start and length say exactly which of the drawn rows the header's
         // stack reaches, and they move the moment a member drifts out of the
         // run or back in.
-        let start = stack_ids.iter().position(|id| Some(id) == run.first());
-        h.update(&(start.unwrap_or(0) as u32).to_le_bytes());
-        h.update(&(run.len() as u32).to_le_bytes());
+        h.update(&(span.start as u32).to_le_bytes());
+        h.update(&((span.end - span.start) as u32).to_le_bytes());
         feed_effect_stack(
             h, true, &g.effects, None, comp, doc, t, t, quality, stamper, visited, true,
         )?;
@@ -1650,6 +1645,24 @@ fn feed_layer(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let lt = if clocks.groups(layer.id).is_empty() { lt } else { clocks.local_time(layer, t) };
+    feed_layer_clocked(h, doc, comp, layer, t, lt, quality, stamper, visited, &clocks)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn feed_layer_clocked(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: &lumit_core::model::Layer,
+    t: f64,
+    lt: f64,
+    quality: Quality,
+    stamper: &dyn SourceStamper,
+    visited: &mut Vec<Uuid>,
+    clocks: &lumit_core::group::retime::GroupClocks<'_>,
+) -> Option<()> {
     h.update(b"layer/");
     feed_source(h, doc, comp, layer, lt, t, quality, stamper, visited)?;
 
@@ -1657,7 +1670,7 @@ fn feed_layer(
         document: doc.clone(),
         comp: Some(comp.id),
         layer: Some(layer.id),
-        comp_time: t,
+        comp_time: clocks.comp_time(layer.id, t),
         current_depth: 0,
         inputs: None,
     });
@@ -1838,9 +1851,9 @@ fn feed_layer(
             .into_iter()
             .enumerate()
         {
-            let llt = lumit_core::time::layer_time(tau, layer.start_offset.0);
+            let llt = clocks.local_time(layer, tau);
             h.update(&(i as u32).to_le_bytes());
-            feed_layer(h, doc, comp, &above, tau, llt, quality, stamper, visited)?;
+            feed_layer_clocked(h, doc, comp, &above, tau, llt, quality, stamper, visited, clocks)?;
         }
     }
     if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, layer.switches.fx) {
@@ -1923,8 +1936,8 @@ fn feed_layer(
                         && !(any_solo && !l.switches.solo)
                         && !matches!(l.kind, LayerKind::Camera { .. })
                 }) {
-                    let llt = lumit_core::time::layer_time(tau, l.start_offset.0);
-                    feed_layer(h, doc, comp, l, tau, llt, quality, stamper, visited)?;
+                    let llt = clocks.local_time(l, tau);
+                    feed_layer_clocked(h, doc, comp, l, tau, llt, quality, stamper, visited, clocks)?;
                 }
             }
         } else if let LayerKind::Precomp { comp: nested_id } = &layer.kind {
@@ -2131,7 +2144,7 @@ fn feed_layer(
                     // discriminant joins the key (replacing the older bool byte).
                     mr.source.key_byte(),
                 ]);
-                let mlt = lumit_core::time::layer_time(t, src.start_offset.0);
+                let mlt = clocks.local_time(src, t);
                 feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
                 let mtr = &src.transform;
                 for v in [

@@ -6,6 +6,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
+import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import 'effect_param_row_frb.dart';
@@ -122,6 +123,7 @@ class GraphChannel {
   /// True for the layer's Retime channel, which is neither a transform
   /// property nor an effect parameter but reads and writes like both.
   final bool retime;
+  final (CompositionReference, UuidValue)? groupRetime;
 
   /// True for the layer's Volume channel, in dB, written back through
   /// `setVolumeDb` the way the Retime goes through its own setter.
@@ -199,6 +201,7 @@ class GraphChannel {
     this.param,
     this.linkedParam,
     this.retime = false,
+    this.groupRetime,
     this.volume = false,
     this.text,
     this.mask,

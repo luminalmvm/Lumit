@@ -891,6 +891,9 @@ class _LayerBlockState extends State<LayerBlock> {
   }
 }
 
+Widget _dropLayer(CompositionReference comp, LayerRow row, bool grouped, Widget child) =>
+    grouped ? TimelineEntryDrop(comp: comp, id: row.entry.layer.internallayerId, child: child) : child;
+
 class Outline extends StatelessWidget {
   final CompositionReference comp;
 
@@ -989,7 +992,8 @@ class Outline extends StatelessWidget {
     final eyeX = switchesStart(groupOrder, widths);
     // The rows on screen, which is what a drag and a multi-row command act
     // on.
-    final layers = [for (final row in rows) row.entry];
+    final layers = [for (final row in rows) if (row.bodyDrawn) row.entry];
+    final grouped = layers.length != rows.length;
     final numbers = {
       for (var i = 0; i < stack.length; i++)
         stack[i].layer.internallayerId.toString(): i + 1,
@@ -1017,7 +1021,7 @@ class Outline extends StatelessWidget {
         child: LayerBlock(
           selection: selection,
           layerId: rows[i].id,
-          onEffectDropped: (data) =>
+          onEffectDropped: !rows[i].bodyDrawn ? null : (data) =>
               data.landOn(rows[i].entry.layer,
                   atFrame: Provider.of<LumitUiState>(context, listen: false)
                       .playheadFrame
@@ -1025,19 +1029,17 @@ class Outline extends StatelessWidget {
           builder: (context, mine) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // The group's header row, when this layer is the topmost member
-              // of one — drawn *inside* the carrier's block, which is
-              // why the row list is still one entry per layer and every drag
-              // and window below it kept its shape.
               if (rows[i].groupHeader != null)
-                GroupOutlineRow(
+                TimelineEntryDrop(
+                  comp: comp, id: rows[i].groupHeader!.group.id, group: true,
+                  child: GroupOutlineRow(
                   key: ValueKey<String>('tl-group-${rows[i].groupHeader!.id}'),
                   header: rows[i].groupHeader!,
                   groupOrder: groupOrder,
                   widths: widths,
                   actions: groupActions,
                   renameRequest: renameRequest,
-                ),
+                )),
               // The header's own effect lanes, under the header and
               // above the carrier's body — the same FoldRow the layer fold
               // draws, with the carrier's layer as the write road (the engine
@@ -1075,7 +1077,7 @@ class Outline extends StatelessWidget {
               // A shut fold draws the header and nothing else: the carrier's
               // own row is one of the rows the fold hid.
               if (rows[i].bodyDrawn)
-                OutlineRow(
+                _dropLayer(comp, rows[i], grouped, OutlineRow(
                   key: ValueKey<String>('tl-row-${rows[i].id}'),
                   comp: comp,
                   entry: rows[i].entry,
@@ -1092,6 +1094,8 @@ class Outline extends StatelessWidget {
                   matteToggles: matteToggles,
                   index: i,
                   count: rows.length,
+                  groupDrag: grouped,
+                  depth: rows[i].depth,
                   selected: mine.selected,
                   highlighted: mine.highlighted,
                   others: mine.others,
@@ -1104,7 +1108,7 @@ class Outline extends StatelessWidget {
                   layerDrag: layerDrag,
                   renameRequest: renameRequest,
                   blockHeights: blockHeights,
-                ),
+                )),
               // The room the lanes draw an open sequence view in. The
               // outline has nothing to put here — the clips and their envelope are
               // the lane's to draw — but it must leave exactly the same gap, or

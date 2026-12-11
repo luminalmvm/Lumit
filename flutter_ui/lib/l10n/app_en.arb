@@ -10108,6 +10108,18 @@
     "description": "Pre-compose option: make the new composition exactly as long as what went into it."
   },
   "precomposeFailed": "Those layers could not be precomposed.",
+  "precomposeGroupFailed": "This group cannot be precomposed safely. Check blend modes, 3D and adjustment layers, and links across the group.",
+  "@precomposeGroupFailed": {
+    "description": "Reason summary when preserving a group through precompose is unsupported"
+  },
+  "precomposeGroupKeepsTiming": "The group and its settings move into a comp with the same duration.",
+  "@precomposeGroupKeepsTiming": {
+    "description": "Precompose group behaviour in the dialog"
+  },
+  "precomposeGroupLinksQuestion": "Duplicate the linked layers? The copies keep their current settings and can be edited independently.",
+  "@precomposeGroupLinksQuestion": {
+    "description": "Confirmation before copying layers linked across a group precompose boundary"
+  },
   "@precomposeFailed": {
     "description": "Shown when pre-composing did not work."
   },
@@ -21277,6 +21289,34 @@
   "tipGroupLocked": "Group locked",
   "@tipGroupLocked": {
     "description": "Tooltip on the padlock switch on a layer group's header row in the Timeline. A locked layer cannot be edited or moved; pressing this sets every layer in the group at once."
+  },
+  "moveToGroup": "Move to group",
+  "@moveToGroup": {
+    "description": "Opens the list of groups that can receive the selection."
+  },
+  "moveOutOfGroup": "Move out of group",
+  "@moveOutOfGroup": {
+    "description": "Moves an entry out of its group to the enclosing level."
+  },
+  "groupMoveRefused": "The selection cannot be moved there.",
+  "groupPassThrough": "Pass Through",
+  "groupRetimeRefused": "The group Retime could not be updated.",
+  "@groupRetimeRefused": {
+    "description": "Notice after a group Retime curve is rejected"
+  },
+  "@groupPassThrough": {
+    "description": "Group compositing mode that applies effects to each layer"
+  },
+  "groupComposite": "Composite",
+  "@groupComposite": {
+    "description": "Group compositing mode that applies effects to the combined picture"
+  },
+  "groupEffectRefused": "This effect requires Composite mode.",
+  "@groupEffectRefused": {
+    "description": "Notice after attempting to add an unsupported effect to a Pass Through group"
+  },
+  "@groupMoveRefused": {
+    "description": "Notice after the engine refuses a layer group move."
   },
   "menuGroupLayers": "Group layers",
   "@menuGroupLayers": {

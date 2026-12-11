@@ -890,6 +890,9 @@ fn a_node_graph_plans_the_footage_its_boxes_read() {
         id: Uuid::now_v7(),
         name: "band".into(),
         label: 0,
+        position: None,
+        pass_through: false,
+        retime: None,
         members: vec![member_id],
         effects: vec![header],
     }];

@@ -101,6 +101,9 @@ fn group_of_ids(name: &str, members: &[Uuid]) -> Box<LayerGroup> {
         id: Uuid::now_v7(),
         name: name.into(),
         label: 0,
+        position: None,
+        pass_through: false,
+        retime: None,
         members: members.to_vec(),
         effects: Vec::new(),
     })

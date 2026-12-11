@@ -1757,6 +1757,8 @@ List<MenuSection> lumitMenus(
             // A new layer lands directly above the selected one, and at the
             // top of the stack when nothing is selected ([newLayerFrb]).
             MenuEntry.submenu(l10n.menuNew, [
+              MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
+                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group'))),
               newRow(l10n.menuSolidEllipsis, 'layer.new.solid'),
               newRow(l10n.menuText, 'layer.new.text'),
               newRow(l10n.menuCamera, 'layer.new.camera'),
@@ -2824,6 +2826,16 @@ LayerReference? insertEmptyLayer(
 Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
     CompositionReference comp, String action) async {
   final app = context.read<LumitState>();
+  if (action == 'layer.new.group') {
+    final selected = ui.selectedGroupHeader.value;
+    final before = ui.model.groups.any((group) => group.id == selected)
+        ? selected : ui.selectedLayer.value?.internallayerId;
+    final id = comp.createLayerGroup(name: l10n.groupDefaultName, before: before);
+    ui.model.refresh();
+    ui.clearSelection();
+    ui.selectedGroupHeader.value = id;
+    return;
+  }
   final row = newLayerRow(ui, comp);
   final asks = action == 'layer.new.solid' || action == 'layer.new.light.point';
   final made = asks

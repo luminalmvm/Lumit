@@ -185,6 +185,12 @@ pub struct BridgeLayerEntry {
 pub struct BridgeLayerGroup {
     pub id: Uuid,
     pub name: String,
+    pub parent: Option<Uuid>,
+    pub stack_index: u32,
+    pub depth: u32,
+    pub pass_through: bool,
+    pub can_pass_through: bool,
+    pub retime: Option<crate::api::effect::BridgeScalar>,
     /// Index into the theme's label palette, like a layer's own.
     pub label: u8,
     /// The layers the header actually spans, topmost first. Empty for a group
@@ -220,6 +226,15 @@ pub enum BridgeGroupSwitch {
     Audible,
     Solo,
     Locked,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeGroupDrop {
+    Before,
+    Inside,
+    After,
+    Outside,
 }
 
 /// The comp read model: what one `get_model` crossing carries. Dart
@@ -1289,12 +1304,8 @@ impl CompositionReference {
     /// its parent chain ([`crate::edits::link_copies`]), so the picture does
     /// not change. [`Self::precompose_splits_links`] says beforehand whether
     /// there will be any.
-    /// `group` names the layer group being pre-composed, when the command came
-    /// from a group header's *Pre-compose group*: the header's
-    /// effect stack moves onto the new Precomp layer — where it means exactly
-    /// what it meant, because a live group renders as that precompose already —
-    /// and the emptied band is ungrouped in the same batch, so one undo puts
-    /// the band, its wardrobe and the layers all back.
+    /// `group` moves the group and its descendants with their settings
+    /// into a composition of the same duration.
     #[frb(sync)]
     pub fn precompose(
         &self,
@@ -2881,6 +2892,9 @@ impl CompositionReference {
             id: Uuid::now_v7(),
             name,
             label: 0,
+            position: None,
+            pass_through: true,
+            retime: None,
             members: layer_ids,
             effects: Vec::new(),
         };
@@ -2895,6 +2909,44 @@ impl CompositionReference {
             })
             .map_err(BridgeError::OpError)?;
         Ok(id)
+    }
+
+    #[frb(sync)]
+    pub fn create_layer_group(
+        &self,
+        name: String,
+        before: Option<Uuid>,
+    ) -> Result<Uuid, BridgeError> {
+        let project = self.project()?;
+        let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        let snapshot = project.store.snapshot();
+        let comp = snapshot
+            .comp(self.id)
+            .ok_or(BridgeError::OpError(lumit_core::ops::OpError::UnknownComp))?;
+        let (id, op) = groups::create_group(comp, before, name).map_err(BridgeError::OpError)?;
+        project.store.commit(op).map_err(BridgeError::OpError)?;
+        Ok(id)
+    }
+
+    #[frb(sync)]
+    pub fn move_group_entries(
+        &self,
+        entries: Vec<Uuid>,
+        target: Uuid,
+        drop: BridgeGroupDrop,
+    ) -> Result<(), BridgeError> {
+        let project = self.project()?;
+        let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        let snapshot = project.store.snapshot();
+        let comp = snapshot
+            .comp(self.id)
+            .ok_or(BridgeError::OpError(lumit_core::ops::OpError::UnknownComp))?;
+        if let Some(op) =
+            groups::move_group_entries(comp, entries, target, drop).map_err(BridgeError::OpError)?
+        {
+            project.store.commit(op).map_err(BridgeError::OpError)?;
+        }
+        Ok(())
     }
 
     /// Take a group's fold away. Every layer it held stays exactly where and
@@ -3284,6 +3336,12 @@ impl CompositionReference {
         {
             return Err(BridgeError::UnknownEffectName);
         }
+        let is_style = lumit_core::fx::styles::style_index(&name).is_some();
+        if is_style && (lumit_core::fx::styles::UNRENDERED.contains(&name.as_str())
+            || g.effects.iter().any(|effect| effect.effect.match_name == name))
+        {
+            return Err(BridgeError::UnknownEffectName);
+        }
         let mut instance = lumit_core::fx::builtins::instantiate_for_raster(
             &name,
             f64::from(comp.width),
@@ -3301,6 +3359,45 @@ impl CompositionReference {
                 group,
                 effects,
             })
+            .map_err(BridgeError::OpError)?;
+        Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn set_group_pass_through(&self, group: Uuid, enabled: bool) -> Result<(), BridgeError> {
+        let comp = self.composition()?;
+        let g = comp.groups.iter().find(|g| g.id == group)
+            .ok_or(BridgeError::OpError(lumit_core::ops::OpError::UnknownGroup))?;
+        if g.pass_through == enabled {
+            return Ok(());
+        }
+        let proj = self.project()?;
+        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
+        proj.store.commit(lumit_core::ops::Op::SetGroupPassThrough {
+            comp: self.id, group, enabled,
+        }).map_err(BridgeError::OpError)?;
+        Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn group_effect_supports_pass_through(name: String) -> bool {
+        lumit_core::group::supports_pass_through(&name)
+    }
+
+    #[frb(sync)]
+    pub fn set_group_retime(
+        &self, group: Uuid, enabled: bool, value: Option<crate::api::effect::BridgeScalar>,
+    ) -> Result<(), BridgeError> {
+        let comp = self.composition()?;
+        let clock = lumit_core::time::Rational::ZERO;
+        let mut retime = enabled.then(|| lumit_core::model::Layer::identity_retime(clock, comp.duration.0));
+        if let (Some(scalar), Some(curve)) = (value, &mut retime) {
+            let animation = scalar.animation_at(clock)?;
+            scalar.put(curve, animation, clock);
+        }
+        let project = self.project()?;
+        let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        project.store.commit(lumit_core::ops::Op::SetGroupRetime { comp: self.id, group, retime })
             .map_err(BridgeError::OpError)?;
         Ok(())
     }
@@ -3323,21 +3420,16 @@ impl CompositionReference {
         on: bool,
     ) -> Result<(), BridgeError> {
         let comp = self.composition()?;
-        let stack: Vec<Uuid> = comp.layers.iter().map(|l| l.id).collect();
-        let Some(g) = comp.groups.iter().find(|g| g.id == group) else {
-            return Err(BridgeError::OpError(lumit_core::ops::OpError::UnknownGroup));
-        };
-        let members = lumit_core::group::drawn_members(&stack, g);
+        let members = lumit_core::group::order::GroupOrder::layer_members(&comp, group)
+            .map_err(BridgeError::OpError)?;
         let switch = match switch {
             BridgeGroupSwitch::Visible => BridgeLayerSwitch::Visible,
             BridgeGroupSwitch::Audible => BridgeLayerSwitch::Audible,
             BridgeGroupSwitch::Solo => BridgeLayerSwitch::Solo,
             BridgeGroupSwitch::Locked => BridgeLayerSwitch::Locked,
         };
-        let ops: Vec<lumit_core::ops::Op> = comp
-            .layers
+        let ops: Vec<lumit_core::ops::Op> = members
             .iter()
-            .filter(|l| members.contains(&l.id))
             .filter_map(|l| switches::layer_switch_op(self.id, l, switch, on))
             .collect();
         if ops.is_empty() {
@@ -3491,16 +3583,9 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn shift_group(&self, group: Uuid, delta: i64) -> Result<(), BridgeError> {
         let comp = self.composition()?;
-        let stack: Vec<Uuid> = comp.layers.iter().map(|l| l.id).collect();
-        let Some(g) = comp.groups.iter().find(|g| g.id == group) else {
-            return Err(BridgeError::OpError(lumit_core::ops::OpError::UnknownGroup));
-        };
-        let members = lumit_core::group::drawn_members(&stack, g);
-        let moving: Vec<&lumit_core::model::Layer> = comp
-            .layers
-            .iter()
-            .filter(|l| members.contains(&l.id))
-            .collect();
+        let members = lumit_core::group::order::GroupOrder::layer_members(&comp, group)
+            .map_err(BridgeError::OpError)?;
+        let moving: Vec<_> = members.iter().collect();
         self.commit_slide(&comp, &moving, delta, 0)
     }
 
