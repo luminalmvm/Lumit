@@ -21298,6 +21298,10 @@
   "@moveOutOfGroup": {
     "description": "Moves an entry out of its group to the enclosing level."
   },
+  "groupDuplicateRefused": "The group could not be duplicated.",
+  "@groupDuplicateRefused": {
+    "description": "Notice after a group copy fails"
+  },
   "groupMoveRefused": "The selection cannot be moved there.",
   "groupPassThrough": "Pass Through",
   "groupRetimeRefused": "The group Retime could not be updated.",

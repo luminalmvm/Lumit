@@ -129,6 +129,12 @@ import 'text_animator_rows_frb.dart'
         removeTextAnimatorValue,
         removeTextAnimators;
 
+bool _canInsertAsset(Object data) =>
+    data is FootageDragData ||
+    data is CompDragData ||
+    data is SolidDragData ||
+    data is TemplateDragData;
+
 class TimelinePanelFrb extends StatefulWidget {
   const TimelinePanelFrb({super.key});
 
@@ -5020,12 +5026,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           // `Object` with a filter, because a DragTarget accepts exactly one
           // payload type and this drop honestly takes two.
           child: DragTarget<Object>(
-            onWillAcceptWithDetails: (details) =>
-                details.data is FootageDragData ||
-                details.data is CompDragData ||
-                details.data is SolidDragData ||
-                details.data is TemplateDragData,
+            onWillAcceptWithDetails: (details) => _canInsertAsset(details.data),
             onMove: (details) {
+              if (!_canInsertAsset(details.data)) return;
               final over = HardwareKeyboard.instance.isAltPressed
                   ? _layerUnder(rows, blockHeights, details.offset, t.density)
                   : null;

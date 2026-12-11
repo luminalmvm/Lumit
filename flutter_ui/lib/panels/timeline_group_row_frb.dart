@@ -8,7 +8,7 @@ import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
-import '../shell/menu_bar_frb.dart' show MenuEntry;
+import '../shell/menu_bar_frb.dart' show MenuEntry, duplicateGroupFrb;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -589,7 +589,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         // rows has an opinion about.
         _ => (false, null, null, null),
       };
-      if (sw == null || !shown.contains(which)) {
+      if (sw == null || !shown.contains(which) || _group.members.isEmpty) {
         return SizedBox(width: switchCellWidth, height: t.density.laneRow);
       }
       return LumitTooltip(
@@ -683,6 +683,10 @@ Future<void> showGroupMenuFrb(
             onPressed: () => close('rename'),
             child: MenuLabel(l10n.menuRenameGroup, action: 'layer.rename')),
       MenuRow(
+          key: const ValueKey('tl-group-menu-duplicate'),
+          onPressed: () => close('duplicate'),
+          child: MenuLabel(l10n.menuDuplicate, action: 'layer.duplicate')),
+      MenuRow(
           key: const ValueKey('tl-group-menu-select'),
           onPressed: () => close('select'),
           child: Text(l10n.menuSelectAll)),
@@ -708,6 +712,7 @@ Future<void> showGroupMenuFrb(
           child: MenuLabel(l10n.menuUngroup, action: 'layer.ungroup')),
       MenuRow(
           key: const ValueKey('tl-group-menu-precompose'),
+          enabled: group.members.isNotEmpty,
           onPressed: () => close('precompose'),
           child: MenuLabel(l10n.menuPrecomposeGroup,
               action: 'layer.precompose')),
@@ -722,6 +727,8 @@ Future<void> showGroupMenuFrb(
   switch (picked) {
     case 'rename':
       onRename?.call();
+    case 'duplicate':
+      duplicateGroupFrb(context.read<LumitState>(), ui, group.id);
     case 'select':
       actions.onSelect(group);
     case 'ungroup':

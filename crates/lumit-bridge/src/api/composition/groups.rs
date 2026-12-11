@@ -18,9 +18,6 @@ pub(super) fn read_groups(comp: &Composition) -> Vec<BridgeLayerGroup> {
             let g = groups.get(&span.id)?;
             let held = comp.layers.get(span.start..span.end)?;
             let members: Vec<Uuid> = held.iter().map(|layer| layer.id).collect();
-            // An empty group answers a zero span and switch faces that are all
-            // on: it draws no row at all, so nothing reads either, and "all of
-            // nothing is on" is the honest answer to an `all()` over none.
             Some(BridgeLayerGroup {
                 id: g.id,
                 name: g.name.clone(),
@@ -46,8 +43,8 @@ pub(super) fn read_groups(comp: &Composition) -> Vec<BridgeLayerGroup> {
                     .unwrap_or(0),
                 visible: held.iter().all(|l| l.switches.visible),
                 audible: held.iter().all(|l| l.switches.audible),
-                solo: held.iter().all(|l| l.switches.solo),
-                locked: held.iter().all(|l| l.switches.locked),
+                solo: !held.is_empty() && held.iter().all(|l| l.switches.solo),
+                locked: !held.is_empty() && held.iter().all(|l| l.switches.locked),
                 members,
                 // Resolve time is comp time: a group has no start
                 // offset, so the listing's offset is zero.

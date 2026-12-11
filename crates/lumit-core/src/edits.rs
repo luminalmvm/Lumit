@@ -594,6 +594,15 @@ pub fn nested_comps(
 /// wire, a box's place) follows it to the new id. What they name outside
 /// keeps pointing where it did. The comps' own ids are left alone.
 pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
+    let mut values: Vec<_> = comps.iter().map(serde_json::to_value).collect::<Result<_, _>>().ok()?;
+    refresh_ids(&mut values, comps.iter().map(|comp| comp.id));
+    for (comp, value) in comps.iter_mut().zip(values) {
+        *comp = serde_json::from_value(value).ok()?;
+    }
+    Some(())
+}
+
+pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<Item = Uuid>) {
     use serde_json::Value;
     use std::collections::HashMap;
 
@@ -651,21 +660,14 @@ pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
         }
     }
 
-    let values: Vec<Value> = comps
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<_, _>>()
-        .ok()?;
     let mut fresh = HashMap::new();
     values.iter().for_each(|v| collect(v, &mut fresh));
-    for comp in comps.iter() {
-        fresh.remove(&comp.id.to_string());
+    for id in keep {
+        fresh.remove(&id.to_string());
     }
-    for (comp, mut value) in comps.iter_mut().zip(values) {
-        repoint(&mut value, &fresh);
-        *comp = serde_json::from_value(value).ok()?;
+    for value in values {
+        repoint(value, &fresh);
     }
-    Some(())
 }
 
 #[derive(Debug, Clone, PartialEq)]

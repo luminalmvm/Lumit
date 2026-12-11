@@ -1979,6 +1979,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceDuplicate(
           that: this, separate: separate);
 
+  UuidValue duplicateLayerGroup({required UuidValue group}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceDuplicateLayerGroup(
+              that: this, group: group);
+
   /// How many frames the comp is long at its own rate — the Timeline's axis,
   /// and one past the last frame the transport can reach.
   ///

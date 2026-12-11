@@ -136,6 +136,81 @@ impl GroupOrder {
             .collect()
     }
 
+    pub fn duplicate_group(
+        comp: &Composition,
+        id: Uuid,
+    ) -> Result<(Uuid, crate::ops::Op), OpError> {
+        use crate::ops::Op;
+        let mut order = Self::read(comp)?;
+        let at = order.position(id).ok_or(OpError::UnknownGroup)?;
+        let (_, spans) = order.flatten(comp)?;
+        let first = spans
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or(OpError::UnknownGroup)?;
+        let root = spans[first];
+        let originals = comp
+            .layers
+            .get(root.start..root.end)
+            .ok_or(OpError::InvalidGroup)?;
+        let by_id: HashMap<_, _> = comp.groups.iter().map(|g| (g.id, g)).collect();
+        let groups: Vec<_> = std::iter::once(&root)
+            .chain(
+                spans[first + 1..]
+                    .iter()
+                    .take_while(|s| s.depth > root.depth),
+            )
+            .map(|s| by_id.get(&s.id).copied().ok_or(OpError::InvalidGroup))
+            .collect::<Result<_, _>>()?;
+        let mut value =
+            serde_json::to_value((originals, &groups)).map_err(|_| OpError::InvalidGroup)?;
+        crate::edits::refresh_ids(std::slice::from_mut(&mut value), std::iter::empty());
+        let (layers, mut copies): (Vec<Layer>, Vec<LayerGroup>) =
+            serde_json::from_value(value).map_err(|_| OpError::InvalidGroup)?;
+        let ids: HashMap<_, _> = originals
+            .iter()
+            .map(|l| l.id)
+            .zip(layers.iter().map(|l| l.id))
+            .chain(groups.iter().map(|g| g.id).zip(copies.iter().map(|g| g.id)))
+            .collect();
+        let copy = copies.first_mut().ok_or(OpError::InvalidGroup)?;
+        let new_id = copy.id;
+        copy.name.push_str(" copy");
+        order.insert(at, &[new_id])?;
+        let mut ops = Vec::with_capacity(layers.len() + copies.len() + 1);
+        for (i, layer) in layers.into_iter().enumerate() {
+            ops.push(Op::AddLayer {
+                comp: comp.id,
+                index: comp.layers.len() + i,
+                layer: Box::new(layer),
+            });
+        }
+        for (i, (original, mut group)) in groups.iter().zip(copies).enumerate() {
+            let children = order
+                .siblings(Some(original.id))
+                .ok_or(OpError::InvalidGroup)?
+                .iter()
+                .map(|child| ids.get(child).copied().ok_or(OpError::InvalidGroup))
+                .collect::<Result<Vec<_>, _>>()?;
+            order.children.insert(group.id, children);
+            group.members.clear();
+            group.position = Some(GroupPosition {
+                parent: None,
+                index: 0,
+            });
+            ops.push(Op::GroupLayers {
+                comp: comp.id,
+                index: comp.groups.len() + i,
+                group: Box::new(group),
+            });
+        }
+        ops.push(Op::SetGroupOrder {
+            comp: comp.id,
+            order: Box::new(order),
+        });
+        Ok((new_id, Op::Batch { ops }))
+    }
+
     pub fn layer_members(comp: &Composition, id: Uuid) -> Result<&[Layer], OpError> {
         let Some(span) = Self::spans(comp)?.into_iter().find(|span| span.id == id) else {
             return Err(OpError::UnknownGroup);

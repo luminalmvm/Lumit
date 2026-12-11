@@ -2912,6 +2912,18 @@ impl CompositionReference {
     }
 
     #[frb(sync)]
+    pub fn duplicate_layer_group(&self, group: Uuid) -> Result<Uuid, BridgeError> {
+        let project = self.project()?;
+        let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        let snapshot = project.store.snapshot();
+        let comp = snapshot.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let (id, op) = lumit_core::group::order::GroupOrder::duplicate_group(comp, group)
+            .map_err(BridgeError::OpError)?;
+        project.store.commit(op).map_err(BridgeError::OpError)?;
+        Ok(id)
+    }
+
+    #[frb(sync)]
     pub fn create_layer_group(
         &self,
         name: String,
