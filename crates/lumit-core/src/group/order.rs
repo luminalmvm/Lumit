@@ -177,14 +177,27 @@ impl GroupOrder {
         let new_id = copy.id;
         copy.name.push_str(" copy");
         order.insert(at, &[new_id])?;
-        let mut ops = Vec::with_capacity(layers.len() + copies.len() + 1);
-        for (i, layer) in layers.into_iter().enumerate() {
-            ops.push(Op::AddLayer {
+        let mut ops = Vec::with_capacity(copies.len() + 2);
+        let mut append = Vec::with_capacity(layers.len());
+        let mut locks = Vec::new();
+        for (i, mut layer) in layers.into_iter().enumerate() {
+            if std::mem::take(&mut layer.switches.locked) {
+                locks.push(Op::SetLayerLocked {
+                    comp: comp.id,
+                    layer: layer.id,
+                    locked: true,
+                });
+            }
+            append.push(Op::AddLayer {
                 comp: comp.id,
                 index: comp.layers.len() + i,
                 layer: Box::new(layer),
             });
         }
+        if !append.is_empty() {
+            ops.push(Op::Batch { ops: append });
+        }
+        ops.extend(locks);
         for (i, (original, mut group)) in groups.iter().zip(copies).enumerate() {
             let children = order
                 .siblings(Some(original.id))

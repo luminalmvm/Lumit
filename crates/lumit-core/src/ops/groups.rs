@@ -36,6 +36,7 @@ pub(super) fn dissolve(comp: &mut Composition, id: Uuid) -> Result<Op, OpError> 
         .position(|g| g.id == id)
         .ok_or(OpError::UnknownGroup)?;
     let before = GroupOrder::read(comp)?;
+    let empty = before.siblings(Some(id)).is_some_and(<[_]>::is_empty);
     let mut after = before.clone();
     let position = after.dissolve(id)?;
     let mut group = comp.groups.remove(index);
@@ -45,15 +46,16 @@ pub(super) fn dissolve(comp: &mut Composition, id: Uuid) -> Result<Op, OpError> 
     }
     group.members.clear();
     group.position = Some(position);
+    let create = Op::GroupLayers {
+        comp: comp.id,
+        index,
+        group: Box::new(group),
+    };
+    if empty {
+        return Ok(create);
+    }
     Ok(Op::Batch {
-        ops: vec![
-            Op::GroupLayers {
-                comp: comp.id,
-                index,
-                group: Box::new(group),
-            },
-            restore(comp.id, before),
-        ],
+        ops: vec![create, restore(comp.id, before)],
     })
 }
 
@@ -80,6 +82,77 @@ fn restore(comp: Uuid, order: GroupOrder) -> Op {
         comp,
         order: Box::new(order),
     }
+}
+
+pub(super) fn tail_batch(doc: &mut crate::model::Document, ops: &[Op]) -> Option<Op> {
+    let (id, adding) = match ops.first()? {
+        Op::AddLayer { comp, .. } => (*comp, true),
+        Op::RemoveLayer { comp, .. } => (*comp, false),
+        _ => return None,
+    };
+    let comp = doc.comp_mut(id)?;
+    if comp.graph.is_some()
+        || comp.groups.is_empty()
+        || comp.groups.iter().any(|g| g.position.is_none())
+    {
+        return None;
+    }
+    let order = GroupOrder::read(comp).ok()?;
+    let mut inverse = Vec::with_capacity(ops.len());
+    if adding {
+        let mut known: std::collections::HashSet<_> = comp
+            .layers
+            .iter()
+            .map(|l| l.id)
+            .chain(comp.groups.iter().map(|g| g.id))
+            .collect();
+        for (i, op) in ops.iter().enumerate() {
+            let Op::AddLayer {
+                comp: owner,
+                index,
+                layer,
+            } = op
+            else {
+                return None;
+            };
+            if *owner != id
+                || *index != comp.layers.len() + i
+                || layer.out_point <= layer.in_point
+                || !known.insert(layer.id)
+            {
+                return None;
+            }
+            inverse.push(Op::RemoveLayer {
+                comp: id,
+                layer: layer.id,
+            });
+        }
+        comp.layers.extend(ops.iter().filter_map(|op| match op {
+            Op::AddLayer { layer, .. } => Some((**layer).clone()),
+            _ => None,
+        }));
+        inverse.reverse();
+    } else {
+        let start = comp.layers.len().checked_sub(ops.len())?;
+        let root = order.siblings(None)?;
+        let tail = root.get(root.len().checked_sub(ops.len())?..)?;
+        for ((entry, layer), op) in tail.iter().zip(&comp.layers[start..]).zip(ops.iter().rev()) {
+            if layer.switches.locked
+                || *entry != layer.id
+                || !matches!(op, Op::RemoveLayer { comp: owner, layer: key } if *owner == id && *key == layer.id)
+            {
+                return None;
+            }
+        }
+        for (i, layer) in comp.layers.drain(start..).enumerate() {
+            inverse.push(Op::AddLayer {
+                comp: id,
+                index: start + i,
+                layer: Box::new(layer),
+            });
+        }
+    }
+    Some(Op::Batch { ops: inverse })
 }
 
 pub(super) fn add_layer(

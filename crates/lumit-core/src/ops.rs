@@ -2591,6 +2591,9 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             })
         }
         Op::Batch { ops } => {
+            if let Some(inverse) = groups::tail_batch(doc, ops) {
+                return Ok(inverse);
+            }
             let mut inverses = Vec::with_capacity(ops.len());
             for member in ops {
                 match apply(doc, member) {

@@ -110,6 +110,28 @@ fn group_of_ids(name: &str, members: &[Uuid]) -> Box<LayerGroup> {
 }
 
 #[test]
+fn repeated_group_copy_undo_keeps_the_inverse_bounded() {
+    use lumit_core::{group::order::GroupOrder, ops::apply};
+    let (mut doc, comp, ids) = doc_with_four();
+    let group = group_of_ids("Band", &ids[1..3]);
+    let id = group.id;
+    apply(&mut doc, &Op::GroupLayers { comp, index: 0, group }).unwrap();
+    doc.comp_mut(comp).unwrap().layers[1].switches.locked = true;
+    let before = doc.clone();
+    let (_, mut copy) = GroupOrder::duplicate_group(doc.comp(comp).unwrap(), id).unwrap();
+    let size = serde_json::to_vec(&copy).unwrap().len();
+    for _ in 0..100 {
+        let inverse = apply(&mut doc, &copy).unwrap();
+        let c = doc.comp(comp).unwrap();
+        assert_eq!(c.layers.len(), 6);
+        assert_eq!(c.layers.iter().filter(|l| l.switches.locked).count(), 2);
+        copy = apply(&mut doc, &inverse).unwrap();
+        assert_eq!(doc, before);
+        assert_eq!(serde_json::to_vec(&copy).unwrap().len(), size);
+    }
+}
+
+#[test]
 fn grouping_folds_a_run_and_undo_puts_it_back() {
     let (doc, comp, ids) = doc_with_four();
     let store = DocumentStore::new(doc);
