@@ -538,3 +538,58 @@ fn the_clf_specification_test_files_pass() {
         }
     }
 }
+
+const TWO_REFERENCES: &str = r#"
+ocio_profile_version: 2
+roles:
+  scene_linear: lin
+  default: lin
+default_view_transform: standard
+displays:
+  video:
+    - !<View> {name: Standard, view_transform: standard, display_colorspace: video}
+colorspaces:
+  - !<ColorSpace>
+    name: ap0
+  - !<ColorSpace>
+    name: lin
+    from_scene_reference: !<GroupTransform>
+      children:
+        - !<ColorSpaceTransform> {src: ap0, dst: xyz}
+        - !<MatrixTransform> {matrix: [2, -0.5, -0.5, 0, -0.5, 2, -0.5, 0, 0, 0, 1, 0, 0, 0, 0, 1]}
+view_transforms:
+  - !<ViewTransform>
+    name: standard
+    from_scene_reference: !<MatrixTransform> {matrix: [0.5, 0.25, 0.25, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1]}
+display_colorspaces:
+  - !<ColorSpace>
+    name: xyz
+  - !<ColorSpace>
+    name: video
+    from_display_reference: !<GroupTransform>
+      children:
+        - !<ColorSpaceTransform> {src: xyz, dst: lin}
+        - !<ExponentTransform> {value: [2, 2, 2, 1], direction: inverse}
+"#;
+
+#[test]
+fn a_scene_space_reaches_a_display_space_through_the_default_view() {
+    let config = lumit_colour::config::Config::parse(std::path::Path::new("."), TWO_REFERENCES)
+        .expect("parses");
+    let loaded = LoadedConfig::new(config);
+    let rgb = [0.2, 0.4, 0.1];
+    let check = |chain: Chain, want: [f32; 3]| {
+        let got = chain.eval(rgb);
+        assert!(
+            got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-5),
+            "{got:?} vs {want:?}"
+        );
+    };
+    let edge = |from, to| loaded.space_to_space(from, to).expect("resolves");
+    check(edge("ap0", "lin"), [0.15, 0.5875, 0.2]);
+    check(edge("ap0", "video"), [0.387_299, 0.766_486, 0.447_214]);
+    check(
+        loaded.display_view("video", "Standard").expect("resolves"),
+        [0.447_214, 0.632_457, 0.316_229],
+    );
+}
