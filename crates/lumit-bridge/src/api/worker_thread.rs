@@ -22,6 +22,8 @@ use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed
 #[cfg(target_arch = "wasm32")]
 use web::{sample_pixels, trace_scope};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod adaptive_preview;
 mod cut;
 mod dropper;
 mod frame_watch;
@@ -806,12 +808,17 @@ const MAX_UNPARKED: usize = 32;
 /// disk→RAM→VRAM ahead of the playhead").
 #[frb(ignore)]
 fn collect_disk_loads(state: &mut WorkerState) {
-    // While playing, one a turn. A queue of them taken in one go was tens of
-    // milliseconds of uploads between two pictures, and the rest are collected
-    // a turn later all the same.
-    let most = if card_backed_up(&state.renderer) {
-        // Left in the queue until the card can take them without losing
-        // what they push off it.
+    let present_due = state.playback.as_ref().is_some_and(|playback| {
+        matches!(playback.mode, BridgePlaybackMode::Adaptive)
+            && playback.pre_rolled
+            && playback.ring.front().is_some_and(|(frame, _)| {
+                let room = std::time::Duration::from_secs_f64(0.75 / playback.fps);
+                playback
+                    .wait_until_present(&[*frame])
+                    .is_none_or(|wait| wait < room)
+            })
+    });
+    let most = if present_due || card_backed_up(&state.renderer) {
         0
     } else if state.playback.is_some() {
         1
@@ -1383,7 +1390,6 @@ fn card_backed_up(renderer: &lumit_render::headless::HeadlessRenderer) -> bool {
     !renderer.frame_texture_fits(one) && renderer.demotions_saturated()
 }
 
-/// Whether any tier holds the frame named `key`: the card, memory or disk.
 #[frb(ignore)]
 fn held_in_a_tier(
     renderer: &lumit_render::headless::HeadlessRenderer,
@@ -1420,12 +1426,6 @@ fn still_quality(scale: f32) -> lumit_render::plan::Quality {
     quality_for(scale)
 }
 
-/// The quality one **playback** frame is made and named under: the run's scale,
-/// coarsened by the adaptive tier when the run is Adaptive.
-///
-/// `tier` is passed rather than read so the trade is visible at the call site,
-/// where the cost it explains is measured — and so the distinction from
-/// [`still_quality`] can be tested without a global.
 #[frb(ignore)]
 fn playback_quality(
     scale: f32,
@@ -3824,17 +3824,8 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             // BGRA on the Windows shared-texture path (ANGLE only opens BGRA
             // surfaces); RGBA everywhere else.
             let bgra = zero_copy_wants_bgra();
-            // The config the document names, before a single frame is named under
-            // it: the colour choice folds into every frame's key (§5.5), so a
-            // name worked out against a stale config would be one the render is
-            // about to disagree with. Cheap when nothing changed — one file read
-            // and a hash comparison — and the reason a config edited on disk
-            // retires the frames it made.
             state.renderer.sync_colour(&document);
-            // Adaptive steps down so that a frame costs less to composite. One
-            // already held at the Viewer's own size costs nothing at all, so it
-            // is shown as it is. Without this a span cached at Full was
-            // composited again, smaller, whenever the tier had stepped down.
+            #[cfg(target_arch = "wasm32")]
             let quality = if matches!(playback.mode, BridgePlaybackMode::Adaptive) && tier > 1 {
                 let own = quality_for(playback.scale);
                 let (next, view) = (
@@ -3916,6 +3907,20 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             }
             if let Some(position) = playback.advance() {
                 let frame = playback.source_frame(position);
+                #[cfg(not(target_arch = "wasm32"))]
+                let (quality, observed_tier) =
+                    if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
+                        adaptive_preview::ready_quality(
+                            state, &document, frame, quality, tier, bgra,
+                        )
+                    } else {
+                        (quality, tier)
+                    };
+                #[cfg(target_arch = "wasm32")]
+                let observed_tier = tier;
+                let Some(playback) = &mut state.playback else {
+                    return;
+                };
                 if position > playback.last && playback.source_frame(position - 1) >= frame {
                     playback.prefetched_to = None;
                     playback.cut_ahead_to = None;
@@ -3976,11 +3981,6 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                             .prefetch_wants(&document, comp_id, future, quality);
                         state.prefetcher.request(wants);
                     }
-                    // And climb the tiers for the coming frames at the same
-                    // time: a frame held in memory goes up to the card now, a
-                    // parked one is asked for now — a read off disk takes a
-                    // turn or two of the loop, thus a frame asked for when it
-                    // is shown always comes too late and is composited again.
                     if let Some(key) = name {
                         let provenance = lumit_render::headless::FrameProvenance {
                             comp: comp_id,
@@ -4121,7 +4121,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                             crate::realtime::observe(
                                 playback.observed_cost(cost),
                                 playback.fps,
-                                crate::realtime::tier_scale(tier),
+                                crate::realtime::tier_scale(observed_tier),
                             );
                         }
                     }
