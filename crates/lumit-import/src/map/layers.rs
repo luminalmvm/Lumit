@@ -195,9 +195,6 @@ pub(crate) fn map_layer(
         }
         origins.insert(id, (x, y));
     }
-    if let LayerKind::Shape { contents } = &kind {
-        super::shapes::follow(contents, &mut transform);
-    }
     let styles = super::styles::styles(conv, &path, props, &transform);
     // After Effects' own label when the file has one (its None stays none),
     // else the colour Lumit gives a new layer of this kind.
