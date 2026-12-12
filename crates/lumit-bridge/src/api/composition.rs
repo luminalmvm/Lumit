@@ -2464,9 +2464,7 @@ impl CompositionReference {
     /// 1 for its own: the Viewer's playback speed. Every frame is shown, and
     /// the sound is slowed with its pitch kept.
     ///
-    /// `until` is the frame the leg ends on, the end of the work area going
-    /// forwards and its start going back. Nothing past it is composited.
-    /// `None` runs to the end of the composition.
+    /// `until` ends the leg at the work area's boundary.
     #[allow(clippy::too_many_arguments)]
     #[frb(sync)]
     pub fn play(
@@ -2479,6 +2477,7 @@ impl CompositionReference {
         speed: u32,
         slow: u32,
         until: Option<u64>,
+        loop_from: Option<u64>,
     ) -> Result<(), BridgeError> {
         // The mix plays forwards at the comp's rate only. A reversed or fast
         // leg is heard through the jog instead, its pitch following, and the
@@ -2520,6 +2519,7 @@ impl CompositionReference {
                 speed,
                 slow,
                 until,
+                loop_from,
                 audio,
                 view,
             },

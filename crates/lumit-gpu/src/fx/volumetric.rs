@@ -223,10 +223,13 @@ pub(super) struct HazeFx {
     boxes_layout: wgpu::BindGroupLayout,
     lit_layout: wgpu::BindGroupLayout,
     lit: wgpu::ComputePipeline,
+    noise_wrap: wgpu::Sampler,
+}
+
+struct HazeTextures {
     no_box: wgpu::TextureView,
     takes_all: wgpu::TextureView,
     noise: wgpu::TextureView,
-    noise_wrap: wgpu::Sampler,
 }
 
 /// The passes, compiled on the pool with the rest of the engine but never
@@ -234,26 +237,36 @@ pub(super) struct HazeFx {
 pub(super) struct HazeSlot {
     compiling: std::sync::Mutex<Option<crate::compiling::Compiling<HazeFx>>>,
     ready: std::sync::OnceLock<HazeFx>,
+    textures: std::sync::OnceLock<HazeTextures>,
 }
 
 impl HazeSlot {
     pub(super) fn start(ctx: &GpuContext) -> Self {
         let device = ctx.device.clone();
-        let queue = ctx.queue.clone();
         let working = ctx.working();
         Self {
             compiling: std::sync::Mutex::new(Some(crate::compiling::Compiling::start(move || {
-                HazeFx::new(&device, &queue, working)
+                HazeFx::new(&device, working)
             }))),
             ready: std::sync::OnceLock::new(),
+            textures: std::sync::OnceLock::new(),
         }
+    }
+
+    pub(super) fn drop_textures(&mut self) {
+        self.textures.take();
+    }
+
+    fn textures(&self, ctx: &GpuContext) -> &HazeTextures {
+        self.textures
+            .get_or_init(|| HazeTextures::new(&ctx.device, &ctx.queue))
     }
 
     fn get(&self, ctx: &GpuContext) -> &HazeFx {
         self.ready.get_or_init(|| {
             let started = self.compiling.lock().ok().and_then(|mut c| c.take());
             started.map_or_else(
-                || HazeFx::new(&ctx.device, &ctx.queue, ctx.working()),
+                || HazeFx::new(&ctx.device, ctx.working()),
                 crate::compiling::Compiling::wait,
             )
         })
@@ -261,7 +274,7 @@ impl HazeSlot {
 }
 
 impl HazeFx {
-    fn new(device: &wgpu::Device, queue: &wgpu::Queue, working: wgpu::TextureFormat) -> Self {
+    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -409,6 +422,22 @@ impl HazeFx {
             apply_layout,
             boxes_layout,
             lit_layout,
+            noise_wrap: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("fx-haze-noise-wrap"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                address_mode_w: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+        }
+    }
+}
+
+impl HazeTextures {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self {
             no_box: device
                 .create_texture(&field_descriptor("fx-haze-no-box", [1; 3]))
                 .create_view(&Default::default()),
@@ -437,15 +466,6 @@ impl HazeFx {
                     )
                     .create_view(&Default::default())
             },
-            noise_wrap: device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("fx-haze-noise-wrap"),
-                address_mode_u: wgpu::AddressMode::Repeat,
-                address_mode_v: wgpu::AddressMode::Repeat,
-                address_mode_w: wgpu::AddressMode::Repeat,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
             takes_all: device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some("fx-haze-takes-all"),
@@ -570,6 +590,7 @@ impl FxEngine {
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         let fx = self.haze.get(ctx);
+        let textures = self.haze.textures(ctx);
         let step = march_step(op);
         let (w, h) = (depth.width().div_ceil(step), depth.height().div_ceil(step));
         let volumes = &op.volumes[..op.volumes.len().min(MAX_VOLUMES)];
@@ -658,7 +679,7 @@ impl FxEngine {
             .iter()
             .map(|v| v.fields.create_view(&Default::default()))
             .collect();
-        let field_view = |k: usize| fields.get(k).unwrap_or(&fx.no_box);
+        let field_view = |k: usize| fields.get(k).unwrap_or(&textures.no_box);
         let lit: Vec<wgpu::Texture> = volumes
             .iter()
             .map(|v| {
@@ -749,7 +770,7 @@ impl FxEngine {
                 })
             })
             .collect();
-        let lit_view = |k: usize| lit_views.get(k).unwrap_or(&fx.no_box);
+        let lit_view = |k: usize| lit_views.get(k).unwrap_or(&textures.no_box);
         let no_shadow = op
             .no_shadow
             .as_ref()
@@ -770,8 +791,8 @@ impl FxEngine {
                 view_entry(6, lit_view(1)),
                 view_entry(7, lit_view(2)),
                 view_entry(8, lit_view(3)),
-                view_entry(9, no_shadow.as_ref().unwrap_or(&fx.takes_all)),
-                view_entry(13, &fx.noise),
+                view_entry(9, no_shadow.as_ref().unwrap_or(&textures.takes_all)),
+                view_entry(13, &textures.noise),
                 wgpu::BindGroupEntry {
                     binding: 14,
                     resource: wgpu::BindingResource::Sampler(&fx.noise_wrap),

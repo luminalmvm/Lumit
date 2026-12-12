@@ -2825,9 +2825,7 @@ class CompositionReference {
   /// 1 for its own: the Viewer's playback speed. Every frame is shown, and
   /// the sound is slowed with its pitch kept.
   ///
-  /// `until` is the frame the leg ends on, the end of the work area going
-  /// forwards and its start going back. Nothing past it is composited.
-  /// `None` runs to the end of the composition.
+  /// `until` ends the leg at the work area's boundary.
   void play(
           {required int from,
           required double scale,
@@ -2836,7 +2834,8 @@ class CompositionReference {
           required bool reverse,
           required int speed,
           required int slow,
-          int? until}) =>
+          int? until,
+          int? loopFrom}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferencePlay(
           that: this,
           from: from,
@@ -2846,7 +2845,8 @@ class CompositionReference {
           reverse: reverse,
           speed: speed,
           slow: slow,
-          until: until);
+          until: until,
+          loopFrom: loopFrom);
 
   /// The preview tier adaptive playback has settled on: 1 Full, 2 Half,
   /// 3 Third, 4 Quarter. Shown beside the mode so "why is it soft?" has an

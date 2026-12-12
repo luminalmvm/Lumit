@@ -1329,7 +1329,8 @@ abstract class BridgeLibApi extends BaseApi {
       required bool reverse,
       required int speed,
       required int slow,
-      int? until});
+      int? until,
+      int? loopFrom});
 
   int crateApiCompositionCompositionReferencePlaybackTier(
       {required CompositionReference that});
@@ -12596,7 +12597,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required bool reverse,
       required int speed,
       required int slow,
-      int? until}) {
+      int? until,
+      int? loopFrom}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -12609,6 +12611,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_u_32(speed, serializer);
         sse_encode_u_32(slow, serializer);
         sse_encode_opt_CastedPrimitive_u_64(until, serializer);
+        sse_encode_opt_CastedPrimitive_u_64(loopFrom, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 272)!;
       },
       codec: SseCodec(
@@ -12617,7 +12620,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiCompositionCompositionReferencePlayConstMeta,
-      argValues: [that, from, scale, mode, view, reverse, speed, slow, until],
+      argValues: [
+        that,
+        from,
+        scale,
+        mode,
+        view,
+        reverse,
+        speed,
+        slow,
+        until,
+        loopFrom
+      ],
       apiImpl: this,
     ));
   }
@@ -12634,7 +12648,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           "reverse",
           "speed",
           "slow",
-          "until"
+          "until",
+          "loopFrom"
         ],
       );
 

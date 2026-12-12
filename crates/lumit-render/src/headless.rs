@@ -704,15 +704,14 @@ impl HeadlessRenderer {
     }
 
     /// The device and engines back out of a renderer, for the next one.
-    /// `None` when a render unwound and left the engines behind (see
-    /// `parts`), and the next renderer then builds its own.
     #[must_use]
     pub fn into_engines(self) -> Option<lumit_gpu::SharedGpu> {
         let Self {
             gpu, parts, scope, ..
         } = self;
         let mut parts = parts?;
-        let fx = parts.fx.remove(&lumit_gpu::WORKING_FORMAT)?;
+        let mut fx = parts.fx.remove(&lumit_gpu::WORKING_FORMAT)?;
+        fx.drop_project_textures();
         parts.compositor.drop_attachment();
         Some(lumit_gpu::SharedGpu {
             ctx: gpu,

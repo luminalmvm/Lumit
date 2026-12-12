@@ -10416,6 +10416,7 @@ fn wire__crate__api__composition__composition_reference_play_impl(
             let api_speed = <u32>::sse_decode(&mut deserializer);
             let api_slow = <u32>::sse_decode(&mut deserializer);
             let api_until = <Option<u64>>::sse_decode(&mut deserializer);
+            let api_loop_from = <Option<u64>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::composition::CompositionReference::play(
@@ -10428,6 +10429,7 @@ fn wire__crate__api__composition__composition_reference_play_impl(
                     api_speed,
                     api_slow,
                     api_until,
+                    api_loop_from,
                 )?;
                 Ok(output_ok)
             })())
