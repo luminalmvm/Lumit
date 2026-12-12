@@ -74,6 +74,7 @@ impl BridgePuppetPin {
             } else {
                 lumit_core::puppet::DEFAULT_EXTENT
             },
+            rest: None,
             extra: serde_json::Map::new(),
         })
     }
