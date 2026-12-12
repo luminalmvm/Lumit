@@ -1538,6 +1538,9 @@ pub fn start(
     std::thread::spawn(move || {
         crate::model::stop_reads_with(Arc::clone(&flag));
         let opened = AtomicBool::new(false);
+        if let Some(dir) = out_path.parent() {
+            let _ = lumit_ingress::files::create_dir_all(dir);
+        }
         let mut sidecars = Vec::new();
         let mut beside = Vec::new();
         // The caption files go beside the file, and go first: one that
