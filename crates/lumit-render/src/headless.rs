@@ -5754,7 +5754,9 @@ pub(crate) mod tests {
         let first = r
             .frame_key(&std::sync::Arc::new(doc.clone()), comp_id, 0, q)
             .expect("a solid-only comp is nameable");
-        let (_, _, expected) = r.read_back_frame_texture(first, false).expect("reference pixels");
+        let (_, _, expected) = r
+            .read_back_frame_texture(first, false)
+            .expect("reference pixels");
 
         // A different picture of the same frame — a dimmed solid — so the name
         // differs and the first entry is evicted rather than replaced.
@@ -5783,7 +5785,10 @@ pub(crate) mod tests {
         assert_eq!(demoted.len(), 1, "the evicted frame came back down");
         assert_eq!(demoted[0].key, first, "under the name it was held by");
         assert_eq!((demoted[0].width, demoted[0].height), (8, 8));
-        assert_eq!(demoted[0].rgba, expected, "the demotion preserves the pixels");
+        assert_eq!(
+            demoted[0].rgba, expected,
+            "the demotion preserves the pixels"
+        );
 
         let back = r
             .upload_frame_texture(demoted[0].promotion())

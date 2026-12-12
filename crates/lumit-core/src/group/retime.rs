@@ -13,8 +13,12 @@ pub struct GroupClocks<'a> {
 
 impl<'a> GroupClocks<'a> {
     pub fn new(comp: &'a Composition) -> Self {
-        let retimed: HashMap<_, _> = comp.groups.iter().filter(|group| active(group))
-            .map(|group| (group.id, group)).collect();
+        let retimed: HashMap<_, _> = comp
+            .groups
+            .iter()
+            .filter(|group| active(group))
+            .map(|group| (group.id, group))
+            .collect();
         let mut clocks = Self::default();
         if retimed.is_empty() {
             return clocks;
@@ -34,7 +38,9 @@ impl<'a> GroupClocks<'a> {
     }
 
     pub fn comp_time(&self, layer: Uuid, time: f64) -> f64 {
-        self.groups(layer).iter().filter_map(|group| group.retime.as_ref())
+        self.groups(layer)
+            .iter()
+            .filter_map(|group| group.retime.as_ref())
             .fold(time, |time, curve| curve.value_at(time))
     }
 
@@ -49,15 +55,20 @@ impl<'a> GroupClocks<'a> {
 }
 
 pub fn active(group: &LayerGroup) -> bool {
-    group.retime.as_ref().is_some_and(|curve| !Layer::is_identity_retime(curve))
+    group
+        .retime
+        .as_ref()
+        .is_some_and(|curve| !Layer::is_identity_retime(curve))
 }
 
 pub(crate) fn valid(curve: &Property) -> bool {
     match &curve.animation {
         Animation::Static(value) => value.is_finite(),
-        Animation::Keyframed(keys) => !keys.is_empty()
-            && keys.iter().all(|key| key.value.is_finite())
-            && keys.windows(2).all(|pair| pair[0].time < pair[1].time),
+        Animation::Keyframed(keys) => {
+            !keys.is_empty()
+                && keys.iter().all(|key| key.value.is_finite())
+                && keys.windows(2).all(|pair| pair[0].time < pair[1].time)
+        }
         Animation::Expression(_) => false,
     }
 }

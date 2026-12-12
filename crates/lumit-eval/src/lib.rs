@@ -459,7 +459,9 @@ fn feed_comp(
         let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         moments::feed_own_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
         let layer = worn.as_ref().unwrap_or(layer);
-        feed_layer_clocked(h, doc, comp, layer, t, lt, quality, stamper, visited, &clocks)?;
+        feed_layer_clocked(
+            h, doc, comp, layer, t, lt, quality, stamper, visited, &clocks,
+        )?;
     }
     // **Live group headers** (docs/impl/group-effects.md §4). A group
     // whose header stack has an enabled instance and whose drawn run is
@@ -1646,8 +1648,14 @@ fn feed_layer(
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
-    let lt = if clocks.groups(layer.id).is_empty() { lt } else { clocks.local_time(layer, t) };
-    feed_layer_clocked(h, doc, comp, layer, t, lt, quality, stamper, visited, &clocks)
+    let lt = if clocks.groups(layer.id).is_empty() {
+        lt
+    } else {
+        clocks.local_time(layer, t)
+    };
+    feed_layer_clocked(
+        h, doc, comp, layer, t, lt, quality, stamper, visited, &clocks,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1853,7 +1861,9 @@ fn feed_layer_clocked(
         {
             let llt = clocks.local_time(layer, tau);
             h.update(&(i as u32).to_le_bytes());
-            feed_layer_clocked(h, doc, comp, &above, tau, llt, quality, stamper, visited, clocks)?;
+            feed_layer_clocked(
+                h, doc, comp, &above, tau, llt, quality, stamper, visited, clocks,
+            )?;
         }
     }
     if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, layer.switches.fx) {
@@ -1937,7 +1947,9 @@ fn feed_layer_clocked(
                         && !matches!(l.kind, LayerKind::Camera { .. })
                 }) {
                     let llt = clocks.local_time(l, tau);
-                    feed_layer_clocked(h, doc, comp, l, tau, llt, quality, stamper, visited, clocks)?;
+                    feed_layer_clocked(
+                        h, doc, comp, l, tau, llt, quality, stamper, visited, clocks,
+                    )?;
                 }
             }
         } else if let LayerKind::Precomp { comp: nested_id } = &layer.kind {

@@ -594,7 +594,11 @@ pub fn nested_comps(
 /// wire, a box's place) follows it to the new id. What they name outside
 /// keeps pointing where it did. The comps' own ids are left alone.
 pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
-    let mut values: Vec<_> = comps.iter().map(serde_json::to_value).collect::<Result<_, _>>().ok()?;
+    let mut values: Vec<_> = comps
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<_, _>>()
+        .ok()?;
     refresh_ids(&mut values, comps.iter().map(|comp| comp.id));
     for (comp, value) in comps.iter_mut().zip(values) {
         *comp = serde_json::from_value(value).ok()?;

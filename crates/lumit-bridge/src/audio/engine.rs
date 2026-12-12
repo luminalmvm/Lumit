@@ -211,10 +211,6 @@ pub(super) fn clock_for(timeline: bool) -> (f64, bool, bool) {
     if answer.1 {
         automation::sample(&mut st, answer.0);
     }
-    // The engine plays silence where a block was not decoded in time and
-    // counts the frames. Said here, once per shortfall, because this is the
-    // one place that already looks at the engine every tick: nothing is
-    // written unless the count has moved.
     if starved != st.starved {
         let rate = match &st.device {
             Device::Ready { rate, .. } => f64::from(*rate),

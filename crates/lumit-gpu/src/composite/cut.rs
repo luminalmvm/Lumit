@@ -452,7 +452,10 @@ impl Compositor {
         // A holdout's plate is another, copied as its run starts.
         let blend_at = |i: usize| {
             let blend = layers[i].blend;
-            if i == 0 && seed.is_none() && background == [0.0; 4] && cut_of(i).is_none()
+            if i == 0
+                && seed.is_none()
+                && background == [0.0; 4]
+                && cut_of(i).is_none()
                 && matches!(blend, Blend::Multiply | Blend::Screen | Blend::Overlay)
             {
                 Blend::Normal

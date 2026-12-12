@@ -212,7 +212,12 @@ fn assert_export_matches_preview(doc: Arc<Document>, comp: Uuid, preview: &[u8])
     assert_export_frame_matches_preview(doc, comp, 0, preview);
 }
 
-fn assert_export_frame_matches_preview(doc: Arc<Document>, comp: Uuid, frame: usize, preview: &[u8]) {
+fn assert_export_frame_matches_preview(
+    doc: Arc<Document>,
+    comp: Uuid,
+    frame: usize,
+    preview: &[u8],
+) {
     use lumit_media::encode::ImageFormat;
     use lumit_render::export::format::ExportFormat;
     use lumit_render::export::{self, ExportEvent, ExportSpec};
@@ -264,10 +269,17 @@ fn assert_export_frame_matches_preview(doc: Arc<Document>, comp: Uuid, frame: us
 fn time_curve(points: &[(i64, f64)]) -> lumit_core::anim::Property {
     use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
     Property {
-        animation: Animation::Keyframed(points.iter().map(|&(time, value)| Keyframe {
-            time: Rational::new(time, 1).unwrap(), value,
-            interp_in: SideInterp::Linear, interp_out: SideInterp::Linear,
-        }).collect()),
+        animation: Animation::Keyframed(
+            points
+                .iter()
+                .map(|&(time, value)| Keyframe {
+                    time: Rational::new(time, 1).unwrap(),
+                    value,
+                    interp_in: SideInterp::Linear,
+                    interp_out: SideInterp::Linear,
+                })
+                .collect(),
+        ),
         ..Property::zero()
     }
 }
@@ -286,14 +298,28 @@ fn nested_group_ramp_hold_and_reverse_keep_the_external_matte_on_its_clock() {
     matte.switches.visible = false;
     matte.transform.position_x = time_curve(&[(0, 4.0), (5, 24.0)]);
     subject.matte = Some(MatteRef {
-        layer: matte.id, channel: MatteChannel::Alpha, inverted: false,
+        layer: matte.id,
+        channel: MatteChannel::Alpha,
+        inverted: false,
         source: LayerInputSource::None,
     });
     let mut outer = group(&[], vec![]);
-    outer.position = Some(GroupPosition { parent: None, index: 0 });
-    outer.retime = Some(time_curve(&[(0, 0.0), (1, 1.0), (2, 3.0), (3, 3.0), (4, 1.0)]));
+    outer.position = Some(GroupPosition {
+        parent: None,
+        index: 0,
+    });
+    outer.retime = Some(time_curve(&[
+        (0, 0.0),
+        (1, 1.0),
+        (2, 3.0),
+        (3, 3.0),
+        (4, 1.0),
+    ]));
     let mut inner = group(&[subject.id], vec![]);
-    inner.position = Some(GroupPosition { parent: Some(outer.id), index: 0 });
+    inner.position = Some(GroupPosition {
+        parent: Some(outer.id),
+        index: 0,
+    });
     inner.retime = Some(time_curve(&[(0, 0.0), (4, 2.0)]));
     let comp = comp_of("Nested retime", vec![subject, matte], vec![outer, inner]);
     let id = comp.id;
@@ -304,17 +330,29 @@ fn nested_group_ramp_hold_and_reverse_keep_the_external_matte_on_its_clock() {
         return;
     };
     let mut exported = None;
-    for (frame, subject_x, matte_x) in [(90, 10.0, 10.0), (120, 15.0, 12.0),
-        (150, 15.0, 14.0), (180, 15.0, 16.0), (210, 10.0, 18.0), (0, 0.0, 4.0)] {
+    for (frame, subject_x, matte_x) in [
+        (90, 10.0, 10.0),
+        (120, 15.0, 12.0),
+        (150, 15.0, 14.0),
+        (180, 15.0, 16.0),
+        (210, 10.0, 18.0),
+        (0, 0.0, 4.0),
+    ] {
         let mut reference = Document::clone(&doc);
         let comp = reference.comp_mut(id).unwrap();
         comp.groups.clear();
         comp.layers[0].transform.position_x = Property::fixed(subject_x);
         comp.layers[1].transform.position_x = Property::fixed(matte_x);
-        let (actual, ..) = r.render_preview(&doc, id, frame, Quality::default(), 1.0).unwrap();
-        let (expected, ..) = r.render_preview(&Arc::new(reference), id, frame, Quality::default(), 1.0).unwrap();
+        let (actual, ..) = r
+            .render_preview(&doc, id, frame, Quality::default(), 1.0)
+            .unwrap();
+        let (expected, ..) = r
+            .render_preview(&Arc::new(reference), id, frame, Quality::default(), 1.0)
+            .unwrap();
         assert_eq!(actual, expected, "frame {frame}");
-        if frame == 210 { exported = Some(actual); }
+        if frame == 210 {
+            exported = Some(actual);
+        }
     }
     drop(r);
     assert_export_frame_matches_preview(doc, id, 210, &exported.unwrap());
@@ -332,21 +370,41 @@ fn the_live_group_mix_and_viewer_keep_the_flash_and_tone_in_sync() {
     for item in &mut doc.items {
         if let ProjectItem::Footage(footage) = item {
             let media = &mut footage.media;
-            media.absolute_path = path.parent().unwrap().join(&media.relative_path)
-                .to_str().unwrap().to_owned();
+            media.absolute_path = path
+                .parent()
+                .unwrap()
+                .join(&media.relative_path)
+                .to_str()
+                .unwrap()
+                .to_owned();
         }
     }
     let doc = Arc::new(doc);
-    let comp = doc.items.iter().find_map(|item| match item {
-        ProjectItem::Composition(comp) => Some(comp.as_ref()),
-        _ => None,
-    }).unwrap();
+    let comp = doc
+        .items
+        .iter()
+        .find_map(|item| match item {
+            ProjectItem::Composition(comp) => Some(comp.as_ref()),
+            _ => None,
+        })
+        .unwrap();
     let jobs = AudioJobsBuilder::new().audio_jobs(&doc, comp);
     assert_eq!(jobs.len(), 1);
     let rate = 48_000;
-    let (plan, _) = graph::build_graph(&doc, comp, jobs,
+    let (plan, _) = graph::build_graph(
+        &doc,
+        comp,
+        jobs,
         &|job| Some(lumit_audio::stream::pool().source(&job.sound, rate)),
-        rate, 5.0, &mut RackBakes::default(), None, false, &AtomicBool::new(false), None).unwrap();
+        rate,
+        5.0,
+        &mut RackBakes::default(),
+        None,
+        false,
+        &AtomicBool::new(false),
+        None,
+    )
+    .unwrap();
     let audio = render::render(Arc::new(plan), rate, true, &mut |_| {});
     let Ok(mut viewer) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
@@ -357,25 +415,48 @@ fn the_live_group_mix_and_viewer_keep_the_flash_and_tone_in_sync() {
         let expected = frame as f64 / 60.0;
         let first = ((expected - 0.02) * f64::from(rate)) as usize;
         let last = ((expected + 0.02) * f64::from(rate)) as usize;
-        let (energy, moment) = audio.chunks_exact(2).enumerate().take(last).skip(first)
+        let (energy, moment) = audio
+            .chunks_exact(2)
+            .enumerate()
+            .take(last)
+            .skip(first)
             .map(|(index, sample)| (index, f64::from(sample[0]).powi(2)))
-            .fold((0.0, 0.0), |(energy, moment), (index, power)|
-                (energy + power, moment + index as f64 * power));
+            .fold((0.0, 0.0), |(energy, moment), (index, power)| {
+                (energy + power, moment + index as f64 * power)
+            });
         assert!(energy > 1.0, "silence around frame {frame}");
         let heard = moment / energy / f64::from(rate);
-        assert!((heard - expected).abs() <= 0.5 / 60.0, "{heard} vs {expected}");
-        let (rgba, width, _) = viewer.render_preview(&doc, comp.id, frame,
-            Quality::default(), 1.0).unwrap();
-        let (count, sum) = rgba.chunks_exact(4).enumerate().filter(|(_, px)| px[0] > 220)
-            .fold((0usize, 0usize), |(count, sum), (index, _)|
-                (count + 1, sum + index % width as usize));
+        assert!(
+            (heard - expected).abs() <= 0.5 / 60.0,
+            "{heard} vs {expected}"
+        );
+        let (rgba, width, _) = viewer
+            .render_preview(&doc, comp.id, frame, Quality::default(), 1.0)
+            .unwrap();
+        let (count, sum) = rgba
+            .chunks_exact(4)
+            .enumerate()
+            .filter(|(_, px)| px[0] > 220)
+            .fold((0usize, 0usize), |(count, sum), (index, _)| {
+                (count + 1, sum + index % width as usize)
+            });
         assert!(count > 5_000, "missing flash at {frame}");
         centres.push(sum as f64 / count as f64);
     }
-    assert!(centres[1] - centres[0] > 90.0, "the external matte should have moved");
+    assert!(
+        centres[1] - centres[0] > 90.0,
+        "the external matte should have moved"
+    );
     for frame in [120, 150, 180] {
-        let (rgba, ..) = viewer.render_preview(&doc, comp.id, frame, Quality::default(), 1.0).unwrap();
-        assert!(rgba.chunks_exact(4).filter(|px| (85..=155).contains(&px[0])).count() > 5_000);
+        let (rgba, ..) = viewer
+            .render_preview(&doc, comp.id, frame, Quality::default(), 1.0)
+            .unwrap();
+        assert!(
+            rgba.chunks_exact(4)
+                .filter(|px| (85..=155).contains(&px[0]))
+                .count()
+                > 5_000
+        );
     }
 }
 
@@ -388,37 +469,65 @@ fn precompose_keeps_group_processing_mattes_and_history() {
 
     let mut doc = Document::new();
     let def = Uuid::now_v7();
-    doc.items.push(solid(def, "plate", [0.25, 0.25, 0.25, 1.0], 24, 24));
+    doc.items
+        .push(solid(def, "plate", [0.25, 0.25, 0.25, 1.0], 24, 24));
     let mut matte = placed("Outside matte", def, 4.0, 5.0);
     matte.switches.visible = false;
     matte.transform.position_x = time_curve(&[(0, 4.0), (5, 28.0)]);
     let mut picture = placed("Picture", def, 8.0, 5.0);
     picture.transform.position_x = time_curve(&[(0, 8.0), (5, 33.0)]);
-    picture.matte = Some(MatteRef { layer: matte.id, channel: MatteChannel::Alpha,
-        inverted: false, source: LayerInputSource::None });
-    let mut outer = group(&[], vec![effect("exposure", &[("stops", 1.0)]),
-        effect("style_stroke", &[("size", 3.0)])]);
-    outer.position = Some(GroupPosition { parent: None, index: 1 });
+    picture.matte = Some(MatteRef {
+        layer: matte.id,
+        channel: MatteChannel::Alpha,
+        inverted: false,
+        source: LayerInputSource::None,
+    });
+    let mut outer = group(
+        &[],
+        vec![
+            effect("exposure", &[("stops", 1.0)]),
+            effect("style_stroke", &[("size", 3.0)]),
+        ],
+    );
+    outer.position = Some(GroupPosition {
+        parent: None,
+        index: 1,
+    });
     outer.retime = Some(time_curve(&[(0, 0.0), (2, 3.0), (3, 3.0), (4, 1.0)]));
     let mut inner = group(&[picture.id], vec![]);
-    inner.position = Some(GroupPosition { parent: Some(outer.id), index: 0 });
+    inner.position = Some(GroupPosition {
+        parent: Some(outer.id),
+        index: 0,
+    });
     inner.retime = Some(time_curve(&[(0, 0.0), (5, 2.5)]));
     let original = comp_of("Precompose group", vec![matte, picture], vec![outer, inner]);
     let comp_id = original.id;
     let group_id = original.groups[0].id;
     let matte_id = original.layers[0].id;
-    doc.items.push(ProjectItem::Composition(original.clone().into()));
+    doc.items
+        .push(ProjectItem::Composition(original.clone().into()));
     let store = DocumentStore::new(doc.clone());
-    let (ops, precomp) = precompose_ops(&doc, &original, Precompose {
-        layers: &[], name: "Packed group".into(), leave_attributes: true,
-        adjust_duration: true, group: Some(group_id), source_length: &|_| None,
-    }).unwrap();
+    let (ops, precomp) = precompose_ops(
+        &doc,
+        &original,
+        Precompose {
+            layers: &[],
+            name: "Packed group".into(),
+            leave_attributes: true,
+            adjust_duration: true,
+            group: Some(group_id),
+            source_length: &|_| None,
+        },
+    )
+    .unwrap();
     let converted = store.commit(Op::Batch { ops }).unwrap();
     let parent = converted.comp(comp_id).unwrap();
     assert!(parent.groups.is_empty());
     assert_eq!(parent.layers[0].id, matte_id);
     assert_eq!(parent.layers[1].id, precomp);
-    let LayerKind::Precomp { comp: packed_id } = parent.layers[1].kind else { unreachable!() };
+    let LayerKind::Precomp { comp: packed_id } = parent.layers[1].kind else {
+        unreachable!()
+    };
     let packed = converted.comp(packed_id).unwrap();
     assert_eq!(packed.duration, original.duration);
     assert_eq!(packed.groups[0].effects, original.groups[0].effects);
@@ -443,10 +552,16 @@ fn precompose_keeps_group_processing_mattes_and_history() {
     let before = Arc::new(doc);
     let mut output = None;
     for frame in [210, 0, 150, 90, 195, 120, 180] {
-        let (old, ..) = viewer.render_preview(&before, comp_id, frame, Quality::default(), 1.0).unwrap();
-        let (new, ..) = viewer.render_preview(&reopened, comp_id, frame, Quality::default(), 1.0).unwrap();
+        let (old, ..) = viewer
+            .render_preview(&before, comp_id, frame, Quality::default(), 1.0)
+            .unwrap();
+        let (new, ..) = viewer
+            .render_preview(&reopened, comp_id, frame, Quality::default(), 1.0)
+            .unwrap();
         assert_eq!(new, old, "frame {frame}");
-        if frame == 210 { output = Some(new); }
+        if frame == 210 {
+            output = Some(new);
+        }
     }
     drop(viewer);
     assert_export_frame_matches_preview(reopened, comp_id, 210, &output.unwrap());
@@ -500,12 +615,23 @@ fn pass_through_multiply_and_mattes_match_the_export() {
     let precompose = |doc: &Document| {
         use lumit_core::edits::{precompose_ops, Precompose};
         let comp = doc.comp(id).unwrap();
-        precompose_ops(doc, comp, Precompose {
-            layers: &[], name: "Packed mattes".into(), leave_attributes: false,
-            adjust_duration: false, group: Some(comp.groups[0].id), source_length: &|_| None,
-        })
+        precompose_ops(
+            doc,
+            comp,
+            Precompose {
+                layers: &[],
+                name: "Packed mattes".into(),
+                leave_attributes: false,
+                adjust_duration: false,
+                group: Some(comp.groups[0].id),
+                source_length: &|_| None,
+            },
+        )
     };
-    assert!(matches!(precompose(&doc), Err(lumit_core::ops::OpError::InvalidGroup)));
+    assert!(matches!(
+        precompose(&doc),
+        Err(lumit_core::ops::OpError::InvalidGroup)
+    ));
     let mut packed = composite.clone();
     let (ops, _) = precompose(&packed).unwrap();
     lumit_core::ops::apply(&mut packed, &lumit_core::ops::Op::Batch { ops }).unwrap();
@@ -522,7 +648,9 @@ fn pass_through_multiply_and_mattes_match_the_export() {
     let (isolated, ..) = r
         .render_preview(&composite, id, 0, Quality::default(), 1.0)
         .unwrap();
-    let (converted, ..) = r.render_preview(&Arc::new(packed), id, 0, Quality::default(), 1.0).unwrap();
+    let (converted, ..) = r
+        .render_preview(&Arc::new(packed), id, 0, Quality::default(), 1.0)
+        .unwrap();
     assert_eq!(converted, isolated);
     let bg = rgb(&preview, width, 59, 33);
     let multiplied = rgb(&preview, width, 15, 15);
@@ -533,7 +661,9 @@ fn pass_through_multiply_and_mattes_match_the_export() {
     for mode in [BlendMode::Screen, BlendMode::Overlay, BlendMode::Normal] {
         let mut scene = (*composite).clone();
         scene.comp_mut(id).unwrap().layers[1].blend = mode;
-        let (pixels, ..) = r.render_preview(&Arc::new(scene), id, 0, Quality::default(), 1.0).unwrap();
+        let (pixels, ..) = r
+            .render_preview(&Arc::new(scene), id, 0, Quality::default(), 1.0)
+            .unwrap();
         assert_eq!(rgb(&pixels, width, 15, 15), on_clear);
     }
     assert_eq!(rgb(&preview, width, 7, 15), bg);
@@ -657,8 +787,13 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
         let (grey, backdrop) = (Uuid::now_v7(), Uuid::now_v7());
         doc.items
             .push(solid(grey, "grey", [0.5, 0.5, 0.5, 1.0], 24, 24));
-        doc.items
-            .push(solid(backdrop, "backdrop", [0.5, 0.5, 0.5, 1.0], COMP, COMP));
+        doc.items.push(solid(
+            backdrop,
+            "backdrop",
+            [0.5, 0.5, 0.5, 1.0],
+            COMP,
+            COMP,
+        ));
         (grey, backdrop)
     };
     let fx = || vec![effect("blur", &[("radius", 5.0)])];

@@ -25,8 +25,12 @@ pub(super) fn read_groups(comp: &Composition) -> Vec<BridgeLayerGroup> {
                 stack_index: span.start as u32,
                 depth: span.depth as u32,
                 pass_through: g.pass_through,
-                retime: g.retime.as_ref().map(|curve| crate::api::effect::BridgeScalar::read_at(
-                    curve, lumit_core::time::Rational::ZERO)),
+                retime: g.retime.as_ref().map(|curve| {
+                    crate::api::effect::BridgeScalar::read_at(
+                        curve,
+                        lumit_core::time::Rational::ZERO,
+                    )
+                }),
                 can_pass_through: g.effects.iter().all(|effect| {
                     lumit_core::group::supports_pass_through(&effect.effect.match_name)
                 }),

@@ -326,8 +326,9 @@ pub fn resolve_stack_temporal_named(
     markers: &MarkerContext,
     context: Arc<ExpressionContext>,
 ) -> (Vec<Uuid>, ResolvedStack) {
-    resolve_effects_temporal_named(effects, drivers, sample_lt, frame_lt, diag_px,
-        px_scale, markers, context)
+    resolve_effects_temporal_named(
+        effects, drivers, sample_lt, frame_lt, diag_px, px_scale, markers, context,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

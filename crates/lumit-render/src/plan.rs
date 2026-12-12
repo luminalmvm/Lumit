@@ -430,11 +430,9 @@ pub fn collect_comp_jobs(
     // cut, which is the neighbour a temporal effect above the two reads. It
     // is planned all the same, or that neighbour is drawn without it.
     let moment_in_span = |idx: usize, l: &lumit_core::model::Layer| {
-        layer_moments.get(idx).is_some_and(|moments| {
-            moments
-                .iter()
-                .any(|tau| clocks.in_span(l, *tau))
-        })
+        layer_moments
+            .get(idx)
+            .is_some_and(|moments| moments.iter().any(|tau| clocks.in_span(l, *tau)))
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
@@ -453,11 +451,7 @@ pub fn collect_comp_jobs(
             continue;
         }
         // As the build draws it, so a layer a clip's effect reads is decoded.
-        let worn = lumit_core::sequence::transition::read_at(
-            doc,
-            l,
-            clocks.local_time(l, t),
-        );
+        let worn = lumit_core::sequence::transition::read_at(doc, l, clocks.local_time(l, t));
         let l = worn.as_ref().unwrap_or(l);
         if l.switches.visible
             && (in_span(l) || moment_in_span(idx, l))

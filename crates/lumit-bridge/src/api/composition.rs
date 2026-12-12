@@ -3349,8 +3349,11 @@ impl CompositionReference {
             return Err(BridgeError::UnknownEffectName);
         }
         let is_style = lumit_core::fx::styles::style_index(&name).is_some();
-        if is_style && (lumit_core::fx::styles::UNRENDERED.contains(&name.as_str())
-            || g.effects.iter().any(|effect| effect.effect.match_name == name))
+        if is_style
+            && (lumit_core::fx::styles::UNRENDERED.contains(&name.as_str())
+                || g.effects
+                    .iter()
+                    .any(|effect| effect.effect.match_name == name))
         {
             return Err(BridgeError::UnknownEffectName);
         }
@@ -3378,16 +3381,23 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn set_group_pass_through(&self, group: Uuid, enabled: bool) -> Result<(), BridgeError> {
         let comp = self.composition()?;
-        let g = comp.groups.iter().find(|g| g.id == group)
+        let g = comp
+            .groups
+            .iter()
+            .find(|g| g.id == group)
             .ok_or(BridgeError::OpError(lumit_core::ops::OpError::UnknownGroup))?;
         if g.pass_through == enabled {
             return Ok(());
         }
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store.commit(lumit_core::ops::Op::SetGroupPassThrough {
-            comp: self.id, group, enabled,
-        }).map_err(BridgeError::OpError)?;
+        proj.store
+            .commit(lumit_core::ops::Op::SetGroupPassThrough {
+                comp: self.id,
+                group,
+                enabled,
+            })
+            .map_err(BridgeError::OpError)?;
         Ok(())
     }
 
@@ -3398,18 +3408,28 @@ impl CompositionReference {
 
     #[frb(sync)]
     pub fn set_group_retime(
-        &self, group: Uuid, enabled: bool, value: Option<crate::api::effect::BridgeScalar>,
+        &self,
+        group: Uuid,
+        enabled: bool,
+        value: Option<crate::api::effect::BridgeScalar>,
     ) -> Result<(), BridgeError> {
         let comp = self.composition()?;
         let clock = lumit_core::time::Rational::ZERO;
-        let mut retime = enabled.then(|| lumit_core::model::Layer::identity_retime(clock, comp.duration.0));
+        let mut retime =
+            enabled.then(|| lumit_core::model::Layer::identity_retime(clock, comp.duration.0));
         if let (Some(scalar), Some(curve)) = (value, &mut retime) {
             let animation = scalar.animation_at(clock)?;
             scalar.put(curve, animation, clock);
         }
         let project = self.project()?;
         let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
-        project.store.commit(lumit_core::ops::Op::SetGroupRetime { comp: self.id, group, retime })
+        project
+            .store
+            .commit(lumit_core::ops::Op::SetGroupRetime {
+                comp: self.id,
+                group,
+                retime,
+            })
             .map_err(BridgeError::OpError)?;
         Ok(())
     }

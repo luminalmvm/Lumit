@@ -98,8 +98,10 @@ impl Manifest {
         }) {
             manifest.min_reader = "0.4.0".into();
         }
-        if doc.items.iter().any(|item| matches!(item, ProjectItem::Composition(comp)
-            if comp.groups.iter().any(|group| group.retime.is_some()))) {
+        if doc.items.iter().any(|item| {
+            matches!(item, ProjectItem::Composition(comp)
+            if comp.groups.iter().any(|group| group.retime.is_some()))
+        }) {
             manifest.min_reader = SCHEMA_VERSION.into();
         }
         manifest

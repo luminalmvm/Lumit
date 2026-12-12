@@ -115,18 +115,51 @@ fn repeated_group_copy_undo_keeps_the_inverse_bounded() {
     let (mut doc, comp, ids) = doc_with_four();
     let group = group_of_ids("Band", &ids[1..3]);
     let id = group.id;
-    apply(&mut doc, &Op::GroupLayers { comp, index: 0, group }).unwrap();
-    let position = |parent, index| GroupPosition { parent: Some(parent), index };
+    apply(
+        &mut doc,
+        &Op::GroupLayers {
+            comp,
+            index: 0,
+            group,
+        },
+    )
+    .unwrap();
+    let position = |parent, index| GroupPosition {
+        parent: Some(parent),
+        index,
+    };
     let mut child = group_of_ids("Detail", &[]);
     let child_id = child.id;
     child.position = Some(position(id, 0));
-    apply(&mut doc, &Op::GroupLayers { comp, index: 1, group: child }).unwrap();
-    apply(&mut doc, &Op::MoveGroupEntries {
-        comp, entries: vec![ids[1]], position: position(child_id, 0),
-    }).unwrap();
+    apply(
+        &mut doc,
+        &Op::GroupLayers {
+            comp,
+            index: 1,
+            group: child,
+        },
+    )
+    .unwrap();
+    apply(
+        &mut doc,
+        &Op::MoveGroupEntries {
+            comp,
+            entries: vec![ids[1]],
+            position: position(child_id, 0),
+        },
+    )
+    .unwrap();
     let mut empty = group_of_ids("Empty", &[]);
     empty.position = Some(position(child_id, 1));
-    apply(&mut doc, &Op::GroupLayers { comp, index: 2, group: empty }).unwrap();
+    apply(
+        &mut doc,
+        &Op::GroupLayers {
+            comp,
+            index: 2,
+            group: empty,
+        },
+    )
+    .unwrap();
     let source_layer = &mut doc.comp_mut(comp).unwrap().layers[1];
     source_layer.parent = Some(ids[0]);
     source_layer.switches.locked = true;

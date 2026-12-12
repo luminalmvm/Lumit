@@ -132,7 +132,10 @@ fn runs_at(
         let Some(mark) = bus_mark(carrier) else {
             continue;
         };
-        let strip = carrier.retime.as_ref().is_some_and(|bus| bus.separate_strips)
+        let strip = carrier
+            .retime
+            .as_ref()
+            .is_some_and(|bus| bus.separate_strips)
             .then_some(job.layer);
         let key = (at, mark, strip);
         if summed.contains(&key) {
