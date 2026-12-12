@@ -243,6 +243,9 @@ class MainFlutterWindow: NSWindow {
     case "adopt":
       if let floating = floating, let handle = handle {
         floating.level = args["onTop"] as? Bool == true ? .floating : .normal
+        if let width = args["minWidth"] as? Int, let height = args["minHeight"] as? Int {
+          floating.contentMinSize = NSSize(width: width, height: height)
+        }
         // It can sit beside this window when this one is full screen.
         floating.collectionBehavior.insert(.fullScreenAuxiliary)
         if adopted[handle] == nil {
