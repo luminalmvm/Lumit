@@ -1,5 +1,6 @@
 use crate::instance::HostError;
 use crate::ipc::proto::EditorPlacement;
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
@@ -9,6 +10,10 @@ use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::HiDpi::{
+    AdjustWindowRectExForDpi, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const CLASS: &[u16] = &[
@@ -16,7 +21,14 @@ const CLASS: &[u16] = &[
 ];
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
 
-pub struct EditorWindow(isize);
+pub struct EditorWindow {
+    handle: isize,
+    dpi: Cell<u32>,
+}
+
+pub fn enable_per_monitor_dpi() {
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
 
 unsafe extern "system" fn window_proc(
     window: HWND,
@@ -24,7 +36,22 @@ unsafe extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if message == WM_CLOSE {
+    if message == WM_DPICHANGED {
+        if let Some(rect) = unsafe { (lparam as *const RECT).as_ref() } {
+            unsafe {
+                SetWindowPos(
+                    window,
+                    null_mut(),
+                    rect.left,
+                    rect.top,
+                    rect.right.saturating_sub(rect.left),
+                    rect.bottom.saturating_sub(rect.top),
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+        0
+    } else if message == WM_CLOSE {
         unsafe {
             let owner = GetWindow(window, GW_OWNER);
             let focused = GetForegroundWindow() == window;
@@ -81,16 +108,28 @@ impl EditorWindow {
         if window.is_null() {
             Err(HostError::EditorUnavailable)
         } else {
-            Ok(Self(window as isize))
+            let editor = Self {
+                handle: window as isize,
+                dpi: Cell::new(0),
+            };
+            editor.place(placement.origin);
+            Ok(editor)
         }
     }
 
     pub fn handle(&self) -> *mut c_void {
-        self.0 as HWND
+        self.handle as HWND
     }
 
     pub fn resize(&self, width: i32, height: i32) -> bool {
-        resize(self.0, width, height)
+        resize(self.handle, width, height)
+    }
+
+    pub(crate) fn sync_scale(&self, apply: impl FnOnce(f64)) {
+        let dpi = unsafe { GetDpiForWindow(self.handle()) };
+        if dpi != 0 && self.dpi.replace(dpi) != dpi {
+            apply(f64::from(dpi) / 96.0);
+        }
     }
 
     pub fn show(&self) {
@@ -171,10 +210,13 @@ pub(crate) fn resize(handle: isize, width: i32, height: i32) -> bool {
         right: width,
         bottom: height,
     };
+    let window = handle as HWND;
     unsafe {
-        AdjustWindowRectEx(&mut rect, STYLE, 0, WS_EX_TOOLWINDOW) != 0
+        let dpi = GetDpiForWindow(window);
+        dpi != 0
+            && AdjustWindowRectExForDpi(&mut rect, STYLE, 0, WS_EX_TOOLWINDOW, dpi) != 0
             && SetWindowPos(
-                handle as HWND,
+                window,
                 null_mut(),
                 0,
                 0,

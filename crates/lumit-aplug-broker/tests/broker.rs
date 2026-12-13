@@ -138,6 +138,8 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
     unsafe extern "system" {
         fn FindWindowW(class: *const u16, title: *const u16) -> *mut std::ffi::c_void;
         fn GetWindow(window: *mut std::ffi::c_void, command: u32) -> *mut std::ffi::c_void;
+        fn GetWindowDpiAwarenessContext(window: *mut std::ffi::c_void) -> isize;
+        fn AreDpiAwarenessContextsEqual(left: isize, right: isize) -> i32;
     }
 
     let root = tempfile::tempdir().expect("a scratch directory");
@@ -170,6 +172,8 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
     let window = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
     assert!(!window.is_null());
     assert_eq!(unsafe { GetWindow(window, 4) } as usize as u64, placement.owner);
+    let dpi_context = unsafe { GetWindowDpiAwarenessContext(window) };
+    assert_ne!(unsafe { AreDpiAwarenessContextsEqual(dpi_context, -4) }, 0);
     broker.process(instance, &input, &mut output, &original, 512, margin).expect("editing mix");
     let BrokerMessage::EditorStatus(edit) = broker.read_editor(instance, false).expect("open editor status") else {
         panic!("missing editor status");

@@ -153,8 +153,9 @@ impl AnyInstance {
 
     #[cfg(windows)]
     pub(crate) fn editor_tick(&mut self) {
-        if let Self::Clap(plugin) = self {
-            plugin.editor_tick();
+        match self {
+            Self::Clap(plugin) => plugin.editor_tick(),
+            Self::Vst3(plugin) => plugin.editor_tick(),
         }
     }
 

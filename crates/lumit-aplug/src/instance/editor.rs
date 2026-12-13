@@ -124,6 +124,23 @@ pub(super) struct Editor {
     plugin: *const clap_plugin,
 }
 
+impl Editor {
+    fn sync_scale(&self) {
+        self.window.sync_scale(|factor| {
+            if let Some(scale) = self.gui.set_scale {
+                unsafe { scale(self.plugin, factor) };
+            }
+            let (mut width, mut height) = (640, 480);
+            if let Some(size) = self.gui.get_size {
+                unsafe { size(self.plugin, &mut width, &mut height) };
+            }
+            if let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) {
+                self.window.resize(width, height);
+            }
+        });
+    }
+}
+
 impl Drop for Editor {
     fn drop(&mut self) {
         unsafe {
@@ -165,6 +182,7 @@ impl Instance {
             gui,
             plugin: self.plugin,
         };
+        editor.sync_scale();
         let parent = clap_window {
             api,
             specific: clap_window_handle {
@@ -174,11 +192,6 @@ impl Instance {
         if !unsafe { set_parent(self.plugin, &parent) } {
             return Err(HostError::EditorUnavailable);
         }
-        let (mut width, mut height) = (640, 480);
-        if let Some(size) = gui.get_size {
-            unsafe { size(self.plugin, &mut width, &mut height) };
-        }
-        editor.window.resize(width as i32, height as i32);
         editor.window.place(placement.origin);
         if !unsafe { show(self.plugin) } {
             return Err(HostError::EditorUnavailable);
@@ -199,6 +212,9 @@ impl Instance {
     }
 
     pub(crate) fn editor_tick(&mut self) {
+        if let Some(editor) = &self.editor {
+            editor.sync_scale();
+        }
         if self
             .host
             .flags()

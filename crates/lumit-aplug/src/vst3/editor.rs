@@ -3,7 +3,7 @@ use crate::win_editor::{resize, EditorWindow};
 use vst3::Steinberg::Vst::{IEditControllerTrait, ViewType};
 use vst3::Steinberg::{
     kInvalidArgument, kPlatformTypeHWND, kResultOk, IPlugFrame, IPlugFrameTrait, IPlugView,
-    IPlugViewTrait, ViewRect,
+    IPlugViewContentScaleSupport, IPlugViewContentScaleSupportTrait, IPlugViewTrait, ViewRect,
 };
 use vst3::{Class, ComPtr, ComWrapper};
 
@@ -36,6 +36,25 @@ pub(super) struct Editor {
     view: ComPtr<IPlugView>,
     window: EditorWindow,
     _frame: ComWrapper<Frame>,
+}
+
+fn sync_scale(window: &EditorWindow, view: &ComPtr<IPlugView>) {
+    window.sync_scale(|factor| {
+        if let Some(scaled) = view.cast::<IPlugViewContentScaleSupport>() {
+            unsafe { scaled.setContentScaleFactor(factor as f32) };
+        }
+        let mut size = ViewRect {
+            left: 0,
+            top: 0,
+            right: 640,
+            bottom: 480,
+        };
+        unsafe { view.getSize(&mut size) };
+        window.resize(
+            size.right.saturating_sub(size.left),
+            size.bottom.saturating_sub(size.top),
+        );
+    });
 }
 
 impl Drop for Editor {
@@ -112,20 +131,8 @@ impl Vst3Instance {
         let com = frame
             .to_com_ptr::<IPlugFrame>()
             .ok_or(HostError::EditorUnavailable)?;
-        let mut size = ViewRect {
-            left: 0,
-            top: 0,
-            right: 640,
-            bottom: 480,
-        };
-        unsafe {
-            view.getSize(&mut size);
-            view.setFrame(com.as_ptr());
-        }
-        window.resize(
-            size.right.saturating_sub(size.left),
-            size.bottom.saturating_sub(size.top),
-        );
+        unsafe { view.setFrame(com.as_ptr()) };
+        sync_scale(&window, &view);
         if unsafe { view.attached(window.handle(), kPlatformTypeHWND) } != kResultOk {
             unsafe { view.setFrame(std::ptr::null_mut()) };
             return Err(HostError::EditorUnavailable);
@@ -138,6 +145,12 @@ impl Vst3Instance {
             _frame: frame,
         });
         Ok(())
+    }
+
+    pub(crate) fn editor_tick(&self) {
+        if let Some(editor) = &self.editor {
+            sync_scale(&editor.window, &editor.view);
+        }
     }
 
     pub(crate) fn editor_visible(&self) -> bool {
