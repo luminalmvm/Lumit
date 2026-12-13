@@ -284,21 +284,6 @@ String? expressionFault(
         held: held,
         row: row);
 
-Float64List sampleScalarRangeWithContext(
-        {required BridgeScalar scalar,
-        required LayerReference layer,
-        required BridgeRational start,
-        required BridgeRational end,
-        required int samples,
-        BridgeExpressionRow? row}) =>
-    BridgeLib.instance.api.crateApiEffectSampleScalarRangeWithContext(
-        scalar: scalar,
-        layer: layer,
-        start: start,
-        end: end,
-        samples: samples,
-        row: row);
-
 /// Every parameter `effect` declares, in schema order — what the panel draws a
 /// row per.
 ///

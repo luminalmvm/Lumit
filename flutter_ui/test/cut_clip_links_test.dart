@@ -12,20 +12,21 @@ ClipLinks index(List<Set<String>> groups) {
 }
 
 void main() {
-  test('a grouped picture brings linked sound through two memberships', () {
+  test('linked selection follows every group from either side', () {
     final links = index([
       {'picture', 'sound'},
       {'picture', 'title'},
       {'title', 'linked title'},
-      {'linked title', 'outside'},
+      {'linked title', 'cue'},
     ]);
-    expect(links.expand(['sound']).toList(), ['sound', 'picture', 'title']);
+    expect(links.expand(['sound']).toList(),
+        ['sound', 'picture', 'title', 'linked title', 'cue']);
     expect(links.expand(['picture']).toList(),
-        ['picture', 'sound', 'title', 'linked title']);
+        ['picture', 'sound', 'title', 'linked title', 'cue']);
     expect(links.expand(['sound'], visible: (id) => id != 'picture'), {'sound'});
     expect(links.expand(['unlinked']), {'unlinked'});
     expect(links.expand(['sound', 'title']),
-        {'sound', 'picture', 'title', 'linked title', 'outside'});
+        {'sound', 'picture', 'title', 'linked title', 'cue'});
     links.remove('picture');
     expect(links.expand(['sound']), {'sound'});
   });

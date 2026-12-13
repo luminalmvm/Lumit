@@ -51,7 +51,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1426014987;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1973004957;
 
 // Section: executor
 
@@ -39341,6 +39341,57 @@ fn wire__crate__api__colour_expression__sample_colour_with_context_impl(
         },
     )
 }
+fn wire__crate__api__effect__samples__sample_graph_curve_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sample_graph_curve",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_scalar = <crate::api::effect::BridgeScalar>::sse_decode(&mut deserializer);
+            let api_layer = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
+            let api_start = <crate::api::effect::BridgeRational>::sse_decode(&mut deserializer);
+            let api_end = <crate::api::effect::BridgeRational>::sse_decode(&mut deserializer);
+            let api_intervals = <u32>::sse_decode(&mut deserializer);
+            let api_row =
+                <Option<crate::api::effect::BridgeExpressionRow>>::sse_decode(&mut deserializer);
+            let api_placement =
+                <Option<(crate::api::layer::LayerReference, uuid::Uuid)>>::sse_decode(
+                    &mut deserializer,
+                );
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, BridgeError>((move || {
+                    let output_ok = crate::api::effect::samples::sample_graph_curve(
+                        api_scalar,
+                        api_layer,
+                        api_start,
+                        api_end,
+                        api_intervals,
+                        api_row,
+                        api_placement,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__effect__sample_scalar_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -39368,50 +39419,6 @@ fn wire__crate__api__effect__sample_scalar_impl(
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Result::<_, ()>::Ok(crate::api::effect::sample_scalar(api_scalar, api_time))?;
-                Ok(output_ok)
-            })())
-        },
-    )
-}
-fn wire__crate__api__effect__sample_scalar_range_with_context_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "sample_scalar_range_with_context",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_scalar = <crate::api::effect::BridgeScalar>::sse_decode(&mut deserializer);
-            let api_layer = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
-            let api_start = <crate::api::effect::BridgeRational>::sse_decode(&mut deserializer);
-            let api_end = <crate::api::effect::BridgeRational>::sse_decode(&mut deserializer);
-            let api_samples = <i64>::sse_decode(&mut deserializer);
-            let api_row =
-                <Option<crate::api::effect::BridgeExpressionRow>>::sse_decode(&mut deserializer);
-            deserializer.end();
-            transform_result_sse::<_, ()>((move || {
-                let output_ok =
-                    Result::<_, ()>::Ok(crate::api::effect::sample_scalar_range_with_context(
-                        api_scalar,
-                        api_layer,
-                        api_start,
-                        api_end,
-                        api_samples,
-                        api_row,
-                    ))?;
                 Ok(output_ok)
             })())
         },
@@ -52257,12 +52264,14 @@ impl SseDecode for crate::api::layer::editorial_clips::BridgeSourceVisit {
         let mut var_source = <crate::api::effect::BridgeRational>::sse_decode(deserializer);
         let mut var_first = <crate::api::effect::BridgeRational>::sse_decode(deserializer);
         let mut var_last = <crate::api::effect::BridgeRational>::sse_decode(deserializer);
+        let mut var_endExclusive = <bool>::sse_decode(deserializer);
         let mut var_speedIn = <f64>::sse_decode(deserializer);
         let mut var_speedOut = <f64>::sse_decode(deserializer);
         return crate::api::layer::editorial_clips::BridgeSourceVisit {
             source: var_source,
             first: var_first,
             last: var_last,
+            end_exclusive: var_endExclusive,
             speed_in: var_speedIn,
             speed_out: var_speedOut,
         };
@@ -58357,6 +58366,19 @@ impl SseDecode for Option<(f64, u32)> {
     }
 }
 
+impl SseDecode for Option<(crate::api::layer::LayerReference, uuid::Uuid)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <(crate::api::layer::LayerReference, uuid::Uuid)>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<(uuid::Uuid, i64)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -58749,6 +58771,15 @@ impl SseDecode for (f64, u32) {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_field0 = <f64>::sse_decode(deserializer);
         let mut var_field1 = <u32>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode for (crate::api::layer::LayerReference, uuid::Uuid) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <crate::api::layer::LayerReference>::sse_decode(deserializer);
+        let mut var_field1 = <uuid::Uuid>::sse_decode(deserializer);
         return (var_field0, var_field1);
     }
 }
@@ -59778,6 +59809,12 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         1096 => wire__crate__api__denoise__repair_view_impl(port, ptr, rust_vec_len, data_len),
         1097 => wire__crate__api__effect__rescan_plugins_impl(port, ptr, rust_vec_len, data_len),
+        1109 => wire__crate__api__effect__samples__sample_graph_curve_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         1114 => wire__crate__api__flare__save_flare_impl(port, ptr, rust_vec_len, data_len),
         1115 => wire__crate__api__lens__save_user_lens_impl(port, ptr, rust_vec_len, data_len),
         1118 => wire__crate__api__audio_plugins__set_audio_plugin_enabled_impl(
@@ -60789,8 +60826,7 @@ fn pde_ffi_dispatcher_sync_impl(
 1106 => wire__crate__api__roto__roto_source_frame_impl(ptr, rust_vec_len, data_len),
 1107 => wire__crate__api__roto__roto_status_impl(ptr, rust_vec_len, data_len),
 1108 => wire__crate__api__colour_expression__sample_colour_with_context_impl(ptr, rust_vec_len, data_len),
-1109 => wire__crate__api__effect__sample_scalar_impl(ptr, rust_vec_len, data_len),
-1110 => wire__crate__api__effect__sample_scalar_range_with_context_impl(ptr, rust_vec_len, data_len),
+1110 => wire__crate__api__effect__sample_scalar_impl(ptr, rust_vec_len, data_len),
 1111 => wire__crate__api__effect__sample_scalar_with_context_impl(ptr, rust_vec_len, data_len),
 1112 => wire__crate__api__effect__sample_scalars_impl(ptr, rust_vec_len, data_len),
 1113 => wire__crate__api__effect__sample_scalars_and_turns_impl(ptr, rust_vec_len, data_len),
@@ -72765,6 +72801,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::editorial_clips::Bridg
             self.source.into_into_dart().into_dart(),
             self.first.into_into_dart().into_dart(),
             self.last.into_into_dart().into_dart(),
+            self.end_exclusive.into_into_dart().into_dart(),
             self.speed_in.into_into_dart().into_dart(),
             self.speed_out.into_into_dart().into_dart(),
         ]
@@ -82775,6 +82812,7 @@ impl SseEncode for crate::api::layer::editorial_clips::BridgeSourceVisit {
         <crate::api::effect::BridgeRational>::sse_encode(self.source, serializer);
         <crate::api::effect::BridgeRational>::sse_encode(self.first, serializer);
         <crate::api::effect::BridgeRational>::sse_encode(self.last, serializer);
+        <bool>::sse_encode(self.end_exclusive, serializer);
         <f64>::sse_encode(self.speed_in, serializer);
         <f64>::sse_encode(self.speed_out, serializer);
     }
@@ -87421,6 +87459,16 @@ impl SseEncode for Option<(f64, u32)> {
     }
 }
 
+impl SseEncode for Option<(crate::api::layer::LayerReference, uuid::Uuid)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(crate::api::layer::LayerReference, uuid::Uuid)>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<(uuid::Uuid, i64)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -87757,6 +87805,14 @@ impl SseEncode for (f64, u32) {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <f64>::sse_encode(self.0, serializer);
         <u32>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode for (crate::api::layer::LayerReference, uuid::Uuid) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::layer::LayerReference>::sse_encode(self.0, serializer);
+        <uuid::Uuid>::sse_encode(self.1, serializer);
     }
 }
 

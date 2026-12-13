@@ -28,7 +28,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/state/comp_model.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
@@ -51,6 +50,7 @@ import 'timeline_key_lane_frb.dart'
     show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
 import 'timeline_snap.dart';
 import 'graph_channels.dart';
+import 'graph_samples.dart';
 import 'graph_clipboard.dart';
 import 'graph_edits.dart';
 import 'graph_key_fields.dart';
@@ -536,6 +536,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   String? _keyTapId;
 
   final PreviewThrottle _preview = PreviewThrottle();
+  late final _samples = GraphSamples(() {
+    if (mounted) setState(() {});
+  });
 
   @override
   void initState() {
@@ -624,6 +627,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.hScroll?.removeListener(_scrolled);
     _preview.cancel();
     _escape.dispose();
+    _samples.clear();
     super.dispose();
   }
 
@@ -837,14 +841,15 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           ];
           return [
             ...shown,
-            for (final t in [t0, t1])
-              BridgeKeyframe(
-                time: timeOfSubframe(
-                    t * widget.fps, widget.fpsNum, widget.fpsDen),
-                value: evaluateKeys(keys, t),
-                interpIn: const BridgeSideInterp.linear(),
-                interpOut: const BridgeSideInterp.linear(),
-              ),
+            if (!channel.followsRetime && !channel.needsSamples)
+              for (final t in [t0, t1])
+                BridgeKeyframe(
+                  time: timeOfSubframe(
+                      t * widget.fps, widget.fpsNum, widget.fpsDen),
+                  value: evaluateKeys(keys, t),
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear(),
+                ),
           ];
         }(),
     ];
@@ -878,7 +883,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       !(widget.picked?.contains(channel.path) ?? true);
 
   (double, double) _fitRange([(double, double)? window]) {
-    final keys = _channelKeysWithin(window ?? _visibleSeconds);
+    window ??= _visibleSeconds;
+    final keys = _channelKeysWithin(window);
+    Iterable<double> samples() => _channels
+        .expand((channel) => _samples.values(channel, lensOf(channel), window));
     // Only shapes on screen means only speeds on screen.
     final allPaths = _channels.isNotEmpty &&
         _channels.every((c) => c.isPath);
@@ -888,13 +896,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         [
           for (final c in _channels)
             if (c.isStatic) c.staticValue,
+          ...samples(),
         ],
       );
     }
     if (widget.lens == GraphLens.acceleration) {
-      return fitAccelerationRange(_channelKeys);
+      return fitAccelerationRange(_channelKeys, samples: samples());
     }
-    if (!_anyEnvelope) return fitSpeedRange(keys);
+    if (!_anyEnvelope) return fitSpeedRange(keys, samples: samples());
     // An envelope brings its own floor and ceiling (100% down to −25%), which
     // the ordinary speed fit has no business inventing. Any other channel
     // selected alongside is framed as before and the two ranges are unioned —
@@ -1199,20 +1208,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               seconds > rationalSeconds(keys.last.time))) {
         continue;
       }
-      final double drawn;
-      if (lensOf(channel) == GraphLens.value) {
-        drawn = channel.isStatic
-            ? channel.staticValue
-            : evaluateKeys(keys, seconds);
-      } else if (widget.lens == GraphLens.acceleration) {
-        drawn = channel.isStatic ? 0 : evaluateKeysAcceleration(keys, seconds);
-      } else {
-        drawn = channel.isStatic
-            ? 0
-            : isEnvelope(channel)
-                ? envelopeSpeedAt(keys, seconds)
-                : evaluateKeysSpeed(keys, seconds);
-      }
+      final read = _samples.curve(channel, keys, lensOf(channel),
+          envelope: isEnvelope(channel));
+      if (read == null) continue;
+      final drawn = read(seconds);
       final d = (_yOf(drawn, range, height) - local.dy).abs();
       if (d < best) {
         best = d;
@@ -1275,11 +1274,15 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
     // On a curve the span is cut in two where the key goes, so the curve
     // keeps its course through the new key instead of being bent by it.
-    final next = channel.isStatic
-        ? [...keys, keyframeAmong(keys, time, channel.staticValue)]
-        : keysWithKeyOnCurve(keys, time);
-    commitChannelEdits({channel: BridgeScalar.keyframed(next)});
-    widget.onChanged();
+    if (plantKeyOnChannels(
+        channels: [channel],
+        frame: frame,
+        fps: widget.fps,
+        fpsNum: widget.fpsNum,
+        fpsDen: widget.fpsDen,
+        animateStatic: true)) {
+      widget.onChanged();
+    }
   }
 
   /// Take one key off [channel], keeping every other key exactly as it is.
@@ -2870,8 +2873,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         fps: widget.fps,
                         range: range,
                         palette: t.curve,
-                        comp: Provider.of<LumitUiState>(context, listen: false)
-                            .model,
+                        samples: _samples.visible(
+                          _channels,
+                          context.read<LumitUiState>().model.heldRevision,
+                          _secondsOfX(_viewportLeft),
+                          _secondsOfX(_viewportLeft +
+                              _viewportWidth(constraints.maxWidth)),
+                          _viewportWidth(constraints.maxWidth),
+                        ),
                         grid: t.hairline,
                         // The axis numbers are numbers, so they are set in the
                         // mono face at 9, the smallest type the editor uses.
@@ -3685,33 +3694,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 const double graphGutterWidth = 34;
 
 /// The grid, the value-axis labels, and every channel's curve.
-/// An expression's curve across a span, held until the document or the span
-/// moves, so a scroll repainting the graph asks the engine nothing.
-List<double> _expressionCurve(GraphChannel channel, BridgeRational start,
-    BridgeRational end, int samples, int? revision) {
-  if (_curvesRevision != revision || _curves.length >= 64) {
-    _curves.clear();
-    _curvesRevision = revision;
-  }
-  final layer = channel.entry.layer;
-  return _curves[(
-    channel.scalar,
-    layer.internallayerId,
-    channel.expressionRow,
-    start,
-    end,
-  )] ??= sampleScalarRangeWithContext(
-      scalar: channel.scalar,
-      layer: layer,
-      start: start,
-      end: end,
-      samples: samples,
-      row: channel.expressionRow);
-}
-
-final Map<Object, List<double>> _curves = {};
-int? _curvesRevision;
-
 class _GraphPainter extends CustomPainter {
   final List<GraphChannel> channels;
 
@@ -3726,7 +3708,7 @@ class _GraphPainter extends CustomPainter {
   final List<Color> palette;
   final Color grid;
   final TextStyle label;
-  final CompModel comp;
+  final GraphSamples samples;
 
   /// Where the viewport's left edge sits in the canvas's own coordinates.
   ///
@@ -3769,7 +3751,7 @@ class _GraphPainter extends CustomPainter {
     required this.palette,
     required this.grid,
     required this.label,
-    required this.comp,
+    required this.samples,
     required this.viewportLeft,
     required this.viewportWidth,
     required this.gutterFill,
@@ -3790,6 +3772,11 @@ class _GraphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final bounds = canvas.getLocalClipBounds().intersect(Offset.zero & size);
+    if (bounds.isEmpty) return;
+    final left = math.max(bounds.left, viewportLeft - viewportWidth);
+    final right = math.min(bounds.right, viewportLeft + 2 * viewportWidth);
+    if (right <= left) return;
     if (channels.isNotEmpty) _paintGrid(canvas, size);
     _paintGuides(canvas, size);
     final f = fps <= 0 ? 1.0 : fps;
@@ -3812,74 +3799,30 @@ class _GraphPainter extends CustomPainter {
         ..strokeWidth = lit == channel.id ? 2.2 : 1.4
         ..style = PaintingStyle.stroke;
 
-      if (channel.scalar is! BridgeScalar_Expression) {
-        if (channel.isStatic || keys.isEmpty) {
-          // A static property is a flat line of its value (a flat 0 as speed).
-          final y = _yOf(
-              chLens == GraphLens.value ? channel.staticValue : 0, range, size);
-          _flat(canvas, y, size, paint, dashed[c]);
-          continue;
-        }
-        if (keys.length == 1) {
-          final y = _yOf(
-              chLens == GraphLens.value ? keys.first.value : 0, range, size);
-          _flat(canvas, y, size, paint, dashed[c]);
-          continue;
-        }
+      final read = samples.curve(channel, keys, chLens, envelope: envelope);
+      if (read == null) continue;
+      if (!channel.needsSamples && !channel.followsRetime && keys.length < 2) {
+        final value = keys.isEmpty ? channel.staticValue : keys.first.value;
+        final y = _yOf(chLens == GraphLens.value ? value : 0, range, size);
+        _flat(canvas, y, size, paint, dashed[c]);
+        continue;
       }
-
       final path = Path();
       const step = 2.5;
       var first = true;
-      if (channel.scalar case BridgeScalar_Expression _) {
-        // An expression has no keys to walk, so the curve is sampled from the
-        // engine across the visible span — the same evaluator the renderer
-        // uses, so the drawn line matches the motion that will be rendered.
-        final startSeconds = axis.frameAtExact(0) / f;
-        final endSeconds = axis.frameAtExact(size.width) / f;
-        final start = timeOfSubframe(
-            startSeconds * f, comp.fpsExact.$1, comp.fpsExact.$2);
-        final end =
-            timeOfSubframe(endSeconds * f, comp.fpsExact.$1, comp.fpsExact.$2);
-
-        const samples = 500;
-        final result =
-            _expressionCurve(channel, start, end, samples, comp.heldRevision);
-
-        for (var i = 0; i < result.length; i++) {
-          final x = size.width * (i.toDouble() / samples.toDouble());
-          final point = Offset(x, _yOf(result[i], range, size));
-          if (first || (dashed[c] && (point.dx / 6).floor().isOdd)) {
-            path.moveTo(point.dx, point.dy);
-            first = false;
-          } else {
-            path.lineTo(point.dx, point.dy);
-          }
-        }
-      } else {
-        // An envelope has nothing to say past its own ends, where a flat tail
-        // at nought would read as a freeze that is not there.
-        final from = envelope ? axis.xOf(keyFrame(keys.first, f)) : 0.0;
-        final to = envelope ? axis.xOf(keyFrame(keys.last, f)) : size.width;
-        for (var x = from; x <= to; x += step) {
-          final seconds = axis.frameAtExact(x) / f;
-          // The line is held inside the parameter's hard range (M28's
-          // leftover, [GraphChannel.drawnValueAt]). Unbounded channels — a
-          // transform, a mask value, the Retime — clamp nothing.
-          final v = switch (chLens) {
-            GraphLens.value => channel.drawnValueAt(keys, seconds),
-            GraphLens.speed => envelope
-                ? envelopeSpeedAt(keys, seconds)
-                : evaluateKeysSpeed(keys, seconds),
-            GraphLens.acceleration => evaluateKeysAcceleration(keys, seconds),
-          };
-          final point = Offset(x, _yOf(v, range, size));
-          if (first || (dashed[c] && (point.dx / 6).floor().isOdd)) {
-            path.moveTo(point.dx, point.dy);
-            first = false;
-          } else {
-            path.lineTo(point.dx, point.dy);
-          }
+      final limited = envelope && keys.isNotEmpty;
+      final from =
+          limited ? math.max(left, axis.xOf(keyFrame(keys.first, f))) : left;
+      final to =
+          limited ? math.min(right, axis.xOf(keyFrame(keys.last, f))) : right;
+      for (var x = from; x <= to; x += step) {
+        final seconds = axis.frameAtExact(x) / f;
+        final point = Offset(x, _yOf(read(seconds), range, size));
+        if (first || (dashed[c] && (x / 6).floor().isOdd)) {
+          path.moveTo(x, point.dy);
+          first = false;
+        } else {
+          path.lineTo(x, point.dy);
         }
       }
       canvas.drawPath(path, paint);
@@ -3894,9 +3837,9 @@ class _GraphPainter extends CustomPainter {
         for (final later in channel.staggerCopies) {
           final copy = Path();
           var start = true;
-          for (var x = 0.0; x <= size.width; x += step) {
+          for (var x = left; x <= right; x += step) {
             final seconds = axis.frameAtExact(x) / f - later;
-            final y = _yOf(channel.drawnValueAt(keys, seconds), range, size);
+            final y = _yOf(read(seconds), range, size);
             start ? copy.moveTo(x, y) : copy.lineTo(x, y);
             start = false;
           }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -8,6 +9,7 @@ import 'package:lumit_flutter/panels/clip_artwork_controls.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/panels/graph_samples.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/properties_panel_frb.dart';
@@ -27,8 +29,18 @@ import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart'
-    show BridgeBrushShape, BridgeLayerSwitch, BridgePaintMode, BridgePuppet, BridgePuppetPin,
-        BridgePuppetPinKind, BridgeSpan, BridgeStroke, BridgeStrokePoint, BridgeVertex;
+    show
+        BridgeBrushShape,
+        BridgeLayerSwitch,
+        BridgePaintMode,
+        BridgePuppet,
+        BridgePuppetPin,
+        BridgePuppetPinKind,
+        BridgeSpan,
+        BridgeStroke,
+        BridgeStrokePoint,
+        BridgeTransformProp,
+        BridgeVertex;
 import 'package:lumit_flutter/src/rust/api/project.dart' show compsInFile;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeShapeEntryKind_Item;
 import 'package:lumit_flutter/src/rust/api/solid.dart' show SolidReference;
@@ -738,36 +750,164 @@ void main() {
         interpIn: const BridgeSideInterp.linear(),
         interpOut: const BridgeSideInterp.linear());
     }
-    expect(ui.writeClipCurves([
-      BridgeClipCurve(clip: left, value: BridgeScalar.keyframed([
-        point(0,0),point(8,16),point(20,16),point(28,0),
-      ])),
-    ]), isTrue);
+
+    expect(
+        ui.writeClipCurves([
+          BridgeClipCurve(
+              clip: left,
+              value: BridgeScalar.keyframed([
+                point(0, 0),
+                point(8, 16),
+                point(20, 16),
+                point(28, 0),
+              ])),
+        ]),
+        isTrue);
     ui.model.refresh();
     await tester.pumpAndSettle();
-    final repeated = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
-        .channels.singleWhere((curve) => curve.path == property);
-    expect(repeated.keys.map((k) => comp.frameAtTime(time: k.time)), [16,36]);
+    final repeated = tester
+        .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels
+        .singleWhere((curve) => curve.path == property);
+    expect(repeated.keys.map((k) => comp.frameAtTime(time: k.time)), [16, 36]);
     final placement = repeated.artwork!.target;
-    expect(placement.programmeFrame(8,34), 36);
-    expect(placement.programmeFrame(8,19), 16);
-    expect(placement.programmeFrame(16,26), 26);
+    expect(placement.programmeFrame(8, 34), 36);
+    expect(placement.programmeFrame(8, 19), 16);
+    expect(placement.programmeFrame(16, 26), 26);
     expect(placement.sourceFrame(36), 8);
-    commitChannelEdits({repeated:BridgeScalar.keyframed([
-      repeated.keys.first,
-      BridgeKeyframe(time:comp.timeOfFrame(frame:35), value:123,
-        interpIn:const BridgeSideInterp.bezier(BridgeBezierSide(speed:12,influence:0.4)),
-        interpOut:const BridgeSideInterp.bezier(BridgeBezierSide(speed:-4,influence:0.25))),
-    ])});
-    final updated = (leftLayer.getTransform().scaleX as BridgeScalar_Keyframed).field0.single;
-    expect(updated.time,clock.timeOfFrame(frame:10));
-    expect((updated.interpIn as BridgeSideInterp_Bezier).field0.speed,closeTo(2,1e-8));
-    expect((updated.interpOut as BridgeSideInterp_Bezier).field0.speed,closeTo(-6,1e-8));
-    expect((updated.interpOut as BridgeSideInterp_Bezier).field0.influence,.4);
-    expect(updated.value,123);
-    expect(edited.getTransform(),otherHalf);
+    commitChannelEdits({
+      repeated: BridgeScalar.keyframed([
+        repeated.keys.first,
+        BridgeKeyframe(
+            time: comp.timeOfFrame(frame: 35),
+            value: 123,
+            interpIn: const BridgeSideInterp.bezier(
+                BridgeBezierSide(speed: 12, influence: 0.4)),
+            interpOut: const BridgeSideInterp.bezier(
+                BridgeBezierSide(speed: -4, influence: 0.25))),
+      ])
+    });
+    final updated = (leftLayer.getTransform().scaleX as BridgeScalar_Keyframed)
+        .field0
+        .single;
+    expect(updated.time, clock.timeOfFrame(frame: 10));
+    expect((updated.interpIn as BridgeSideInterp_Bezier).field0.speed,
+        closeTo(2, 1e-8));
+    expect((updated.interpOut as BridgeSideInterp_Bezier).field0.speed,
+        closeTo(-6, 1e-8));
+    expect((updated.interpOut as BridgeSideInterp_Bezier).field0.influence, .4);
+    expect(updated.value, 123);
+    expect(edited.getTransform(), otherHalf);
     project.undo();
     expect(leftLayer.getTransform().scaleX, original);
+
+    BridgeKeyframe scale(int frame, double value) => BridgeKeyframe(
+        time: clock.timeOfFrame(frame: frame),
+        value: value,
+        interpIn: const BridgeSideInterp.linear(),
+        interpOut: const BridgeSideInterp.linear());
+    final slope = BridgeScalar.keyframed([scale(0, 100), scale(24, 172)]);
+    leftLayer.setTransform(prop: BridgeTransformProp.scaleX, value: slope);
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    final ramp = tester
+        .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels
+        .singleWhere((curve) => curve.path == property);
+    double at(int frame) {
+      final t = comp.timeOfFrame(frame: frame);
+      return ramp.drawnValueAt(ramp.keys, t.num / t.den);
+    }
+
+    expect(at(16), closeTo(124, 1e-6));
+    expect(at(24), closeTo(148, 1e-6));
+    expect(at(36), closeTo(124, 1e-6));
+    final graph = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb));
+    bool plant(int frame) => plantKeyOnChannels(
+          channels: [ramp],
+          frame: frame.toDouble(),
+          fps: graph.fps,
+          fpsNum: graph.fpsNum,
+          fpsDen: graph.fpsDen,
+        );
+    expect(plant(16), isTrue);
+    final inserted =
+        (leftLayer.getTransform().scaleX as BridgeScalar_Keyframed).field0;
+    expect(inserted.map((k) => k.time),
+        [scale(0, 100).time, scale(8, 124).time, scale(24, 172).time]);
+    expect(inserted[1].value, closeTo(124, 1e-6));
+    expect(inserted[2].value, 172);
+    project.undo();
+    expect(leftLayer.getTransform().scaleX, slope);
+    leftLayer.setTransform(
+        prop: BridgeTransformProp.scaleX,
+        value: BridgeScalar.expression('100.0 + time * ${graph.fps}',
+            BridgeExpressionLanguage.rhai, null));
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    final expression = tester
+        .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels
+        .singleWhere((curve) => curve.path == property);
+    expect(expression.needsSamples, isTrue);
+    await tester.runAsync(() async {
+      final loaded = Completer<void>();
+      final samples = GraphSamples(loaded.complete);
+      samples.visible([expression], ui.model.heldRevision, 12 / graph.fps,
+          40 / graph.fps, 112);
+      await loaded.future.timeout(const Duration(seconds: 10));
+      final read = samples.curve(expression, expression.keys, GraphLens.value)!;
+      expect(read(16 / graph.fps), closeTo(108, 1e-5));
+      expect(read(24 / graph.fps), closeTo(116, 1e-5));
+      expect(read(36 / graph.fps), closeTo(108, 1e-5));
+      samples.clear();
+    });
+    final held =
+        BridgeScalar.keyframed([scale(8, 123), scale(16, 140), scale(24, 175)]);
+    leftLayer.setTransform(prop: BridgeTransformProp.scaleX, value: held);
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    expect(
+        ui.writeClipCurves([
+          BridgeClipCurve(
+              clip: left,
+              value: BridgeScalar.keyframed([
+                BridgeKeyframe(
+                    time: point(0, 8).time,
+                    value: point(0, 8).value,
+                    interpIn: const BridgeSideInterp.linear(),
+                    interpOut: const BridgeSideInterp.hold()),
+                point(12, 16),
+                point(28, 24)
+              ])),
+        ]),
+        isTrue);
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    final jumped = tester
+        .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels
+        .singleWhere((curve) => curve.path == property);
+    expect(jumped.keys.map((k) => k.value), [123, 140, 175]);
+    expect(jumped.keys.first.interpOut, const BridgeSideInterp.hold());
+    final onHold = jumped.curve(jumped.keys, GraphLens.value);
+    expect(onHold(23 / graph.fps), closeTo(123, 1e-6));
+    expect(onHold(24 / graph.fps), closeTo(140, 1e-6));
+    expect(
+        commitChannelEdits({
+          jumped: BridgeScalar.keyframed([
+            jumped.keys.first,
+            jumped.keys[1],
+            scale(40, 181),
+          ])
+        }),
+        isTrue);
+    final changed =
+        (leftLayer.getTransform().scaleX as BridgeScalar_Keyframed).field0;
+    expect(changed.map((k) => k.value), [123, 140, 181]);
+    expect(jumped.artwork!.target.programmeFrame(8, 31), 23);
+    project.undo();
+    expect(leftLayer.getTransform().scaleX,held);
   });
 
   testWidgets('a shape control on Cut edits only the chosen half after a split',

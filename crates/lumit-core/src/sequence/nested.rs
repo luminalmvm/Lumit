@@ -37,6 +37,15 @@ pub struct NestedClock {
     template: Option<Timing>,
 }
 
+fn frame_before(rate: FrameRate, t: Rational) -> Option<i64> {
+    let frame = rate.frame_at(CompTime(t));
+    Some(if rate.time_of_frame(frame).ok()?.0 < t {
+        frame
+    } else {
+        frame.saturating_sub(1)
+    })
+}
+
 impl NestedClock {
     pub fn new(
         host: &Composition,
@@ -45,13 +54,7 @@ impl NestedClock {
         source: &Composition,
     ) -> Option<Self> {
         let rate = source.frame_rate;
-        let full = rate.frame_at(CompTime(source.duration.0));
-        let end = rate.time_of_frame(full).ok()?;
-        let last = if end.0 < source.duration.0 {
-            full
-        } else {
-            full.saturating_sub(1)
-        };
+        let last = frame_before(rate, source.duration.0)?;
         Some(Self {
             clip: clip.clone(),
             offset: layer.start_offset.0,
@@ -103,7 +106,20 @@ impl NestedClock {
                 .ok()?;
             let mut nearest = None;
             for visit in clip.source_visits(&[source])? {
-                let t = now.clamp(visit.first, visit.last);
+                let mut t = now.clamp(visit.first, visit.last);
+                if visit.end_exclusive && t == visit.last {
+                    let prior = frame_before(self.host, start.checked_add(t).ok()?)?;
+                    t = self
+                        .host
+                        .time_of_frame(prior)
+                        .ok()?
+                        .0
+                        .checked_sub(start)
+                        .ok()?;
+                    if t < visit.first {
+                        continue;
+                    }
+                }
                 let distance = now.max(t).checked_sub(now.min(t)).ok()?;
                 if nearest.is_none_or(|(best, _)| distance < best) {
                     nearest = Some((distance, t));
@@ -116,7 +132,7 @@ impl NestedClock {
             source.checked_sub(clip.source_in).ok()?
         };
         let a = self.host.frame_at(CompTime(start));
-        let b = self.host.frame_at(CompTime(end)).saturating_sub(1).max(a);
+        let b = frame_before(self.host, end)?.max(a);
         Some(
             self.host
                 .frame_at(CompTime(start.checked_add(local).ok()?))

@@ -159,13 +159,15 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
 /// its own row alone: the expression editor's, whose keys or number take the
 /// expression off.
 bool commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
-    {bool replace = false, PropertyChanges? changes}) {
+    {bool replace = false, PropertyChanges? changes, bool sourceKeys = false}) {
   if (edits.isEmpty) return false;
   final first = edits.keys.first;
   final scope = first.scope ?? first.artwork?.target.scope;
   if (changes == null) {
-    return PropertyChanges.run(first.entry.layer,
-        (draft) => commitChannelEdits(edits, replace: replace, changes: draft),
+    return PropertyChanges.run(
+        first.entry.layer,
+        (draft) => commitChannelEdits(edits,
+            replace: replace, changes: draft, sourceKeys: sourceKeys),
         scope: scope);
   }
   final ordinary = <GraphChannel, BridgeScalar>{};
@@ -173,7 +175,8 @@ bool commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   final artwork = <ArtworkEditTarget, Map<GraphChannel, BridgeScalar>>{};
   for (final MapEntry(key: channel, value: scalar) in edits.entries) {
     if (channel.artwork case (target: final target, source: final source)) {
-      (artwork[target] ??= {})[source] = target.onSourceClock(scalar,source.scalar);
+      (artwork[target] ??= {})[source] =
+          sourceKeys ? scalar : target.onSourceClock(scalar, source.scalar);
     } else if (channel.retime && channel.clip != null) {
       timing.add(localCurve(
           (entry: channel.entry, clip: channel.clip!),
@@ -709,20 +712,25 @@ bool plantKeyOnChannels({
   required double fps,
   required int fpsNum,
   required int fpsDen,
+  bool animateStatic = false,
 }) {
-  final seconds = frame / (fps <= 0 ? 1 : fps);
+  final time = timeOfSubframe(frame, fpsNum, fpsDen);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     if (channel.isPath) continue;
-    final keys = channel.keys;
-    if (keys.isEmpty) continue;
-    if (keys.any((k) => keyFrame(k, fps).round() == frame.round())) continue;
-    edits[channel] = BridgeScalar.keyframed(withKeyAt(
-        keys, frame, evaluateKeys(keys, seconds), fps, fpsNum, fpsDen));
+    final native = channel.artwork?.source ?? channel;
+    final keys = native.keys;
+    if (keys.isEmpty && !(animateStatic && native.isStatic)) continue;
+    if (channel.keys.any((k) => keyFrame(k, fps).round() == frame.round())) {
+      continue;
+    }
+    final at = channel.artwork?.target.clock.sourceTime(time) ?? time;
+    if (keys.any((k) => k.time == at)) continue;
+    edits[channel] = BridgeScalar.keyframed(native.isStatic
+        ? [keyframeAmong(keys, at, native.staticValue)]
+        : keysWithKeyOnCurve(keys, at));
   }
-  if (edits.isEmpty) return false;
-  commitChannelEdits(edits);
-  return true;
+  return commitChannelEdits(edits, sourceKeys: true);
 }
 
 /// Remove every key in [selectedKeys] from [channels] — the graph's Delete and

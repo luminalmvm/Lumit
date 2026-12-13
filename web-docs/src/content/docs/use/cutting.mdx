@@ -150,7 +150,9 @@ including its shapes, groups and modifiers. Use **Transform** under the clip's c
 to animate its artwork. The Viewer handles edit that same Transform. Select an animated
 property to work on its curve in the graph editor. Its keys follow the source through
 speed changes. On a reverse pass they appear in reverse order. When a frame plays
-twice, changing its source key updates both appearances.
+twice, changing its source key updates both appearances. If a freeze ends with
+a jump, the key at that cut belongs to the new frame. The last frozen frame
+is immediately before it.
 **Properties** and **Effect controls**
 show the same artwork sections as the compositing layer. Effects added to the clip
 appear under **Clip effects**. New and existing title and shape clips take their
@@ -688,8 +690,10 @@ track's envelope cannot be dragged, and a property driven by an expression has n
 ## Groups
 
 `Ctrl`+`G`, or **Group** on a clip's menu, puts the selected clips in a group. While
-**Linked** is on, selecting one clip in a group selects the rest, so they move, trim, cut and
-delete together. A cut through a group leaves two groups, one each side. `Ctrl`+`Shift`+`G`,
+**Linked** is on, selection follows both groups and links. For example, if you
+group a title with a shot, clicking the linked sound selects the picture and the
+title too. The selection moves, trims, cuts and deletes together.
+A cut through a group leaves two groups, one each side. `Ctrl`+`Shift`+`G`,
 or **Ungroup**, takes the selected clips out of their group. A copy of a clip is outside the
 original's group.
 

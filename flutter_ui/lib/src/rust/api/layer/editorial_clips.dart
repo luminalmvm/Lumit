@@ -27,6 +27,7 @@ class BridgeSourceVisit {
   final BridgeRational source;
   final BridgeRational first;
   final BridgeRational last;
+  final bool endExclusive;
   final double speedIn;
   final double speedOut;
 
@@ -34,6 +35,7 @@ class BridgeSourceVisit {
     required this.source,
     required this.first,
     required this.last,
+    required this.endExclusive,
     required this.speedIn,
     required this.speedOut,
   });
@@ -43,6 +45,7 @@ class BridgeSourceVisit {
       source.hashCode ^
       first.hashCode ^
       last.hashCode ^
+      endExclusive.hashCode ^
       speedIn.hashCode ^
       speedOut.hashCode;
 
@@ -54,6 +57,7 @@ class BridgeSourceVisit {
           source == other.source &&
           first == other.first &&
           last == other.last &&
+          endExclusive == other.endExclusive &&
           speedIn == other.speedIn &&
           speedOut == other.speedOut;
 }

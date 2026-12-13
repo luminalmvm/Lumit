@@ -33,6 +33,7 @@ import 'api/denoise.dart';
 import 'api/drive.dart';
 import 'api/effect.dart';
 import 'api/effect/dynamic_side.dart';
+import 'api/effect/samples.dart';
 import 'api/effect_colour_pairs.dart';
 import 'api/effect_presets.dart';
 import 'api/export.dart';
@@ -177,7 +178,7 @@ class BridgeLib
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -1426014987;
+  int get rustContentHash => -1973004957;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -4493,16 +4494,17 @@ abstract class BridgeLibApi extends BaseApi {
       required UuidValue effect,
       required String param});
 
-  double crateApiEffectSampleScalar(
-      {required BridgeScalar scalar, required BridgeRational time});
-
-  Float64List crateApiEffectSampleScalarRangeWithContext(
+  Future<Float64List> crateApiEffectSamplesSampleGraphCurve(
       {required BridgeScalar scalar,
       required LayerReference layer,
       required BridgeRational start,
       required BridgeRational end,
-      required int samples,
-      BridgeExpressionRow? row});
+      required int intervals,
+      BridgeExpressionRow? row,
+      (LayerReference, UuidValue)? placement});
+
+  double crateApiEffectSampleScalar(
+      {required BridgeScalar scalar, required BridgeRational time});
 
   double crateApiEffectSampleScalarWithContext(
       {required BridgeScalar scalar,
@@ -36908,6 +36910,54 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
+  Future<Float64List> crateApiEffectSamplesSampleGraphCurve(
+      {required BridgeScalar scalar,
+      required LayerReference layer,
+      required BridgeRational start,
+      required BridgeRational end,
+      required int intervals,
+      BridgeExpressionRow? row,
+      (LayerReference, UuidValue)? placement}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_box_autoadd_bridge_scalar(scalar, serializer);
+        sse_encode_box_autoadd_layer_reference(layer, serializer);
+        sse_encode_box_autoadd_bridge_rational(start, serializer);
+        sse_encode_box_autoadd_bridge_rational(end, serializer);
+        sse_encode_u_32(intervals, serializer);
+        sse_encode_opt_box_autoadd_bridge_expression_row(row, serializer);
+        sse_encode_opt_box_autoadd_record_layer_reference_uuid(
+            placement, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 1109, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_prim_f_64_strict,
+        decodeErrorData:
+            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
+      ),
+      constMeta: kCrateApiEffectSamplesSampleGraphCurveConstMeta,
+      argValues: [scalar, layer, start, end, intervals, row, placement],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiEffectSamplesSampleGraphCurveConstMeta =>
+      const TaskConstMeta(
+        debugName: "sample_graph_curve",
+        argNames: [
+          "scalar",
+          "layer",
+          "start",
+          "end",
+          "intervals",
+          "row",
+          "placement"
+        ],
+      );
+
+  @override
   double crateApiEffectSampleScalar(
       {required BridgeScalar scalar, required BridgeRational time}) {
     return handler.executeSync(SyncTask(
@@ -36915,7 +36965,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_bridge_scalar(scalar, serializer);
         sse_encode_box_autoadd_bridge_rational(time, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1109)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1110)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_f_64,
@@ -36930,41 +36980,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiEffectSampleScalarConstMeta => const TaskConstMeta(
         debugName: "sample_scalar",
         argNames: ["scalar", "time"],
-      );
-
-  @override
-  Float64List crateApiEffectSampleScalarRangeWithContext(
-      {required BridgeScalar scalar,
-      required LayerReference layer,
-      required BridgeRational start,
-      required BridgeRational end,
-      required int samples,
-      BridgeExpressionRow? row}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
-        final serializer = SseSerializer(generalizedFrbRustBinding);
-        sse_encode_box_autoadd_bridge_scalar(scalar, serializer);
-        sse_encode_box_autoadd_layer_reference(layer, serializer);
-        sse_encode_box_autoadd_bridge_rational(start, serializer);
-        sse_encode_box_autoadd_bridge_rational(end, serializer);
-        sse_encode_CastedPrimitive_i_64(samples, serializer);
-        sse_encode_opt_box_autoadd_bridge_expression_row(row, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1110)!;
-      },
-      codec: SseCodec(
-        decodeSuccessData: sse_decode_list_prim_f_64_strict,
-        decodeErrorData: null,
-      ),
-      constMeta: kCrateApiEffectSampleScalarRangeWithContextConstMeta,
-      argValues: [scalar, layer, start, end, samples, row],
-      apiImpl: this,
-    ));
-  }
-
-  TaskConstMeta get kCrateApiEffectSampleScalarRangeWithContextConstMeta =>
-      const TaskConstMeta(
-        debugName: "sample_scalar_range_with_context",
-        argNames: ["scalar", "layer", "start", "end", "samples", "row"],
       );
 
   @override
@@ -40952,6 +40967,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   (double, int) dco_decode_box_autoadd_record_f_64_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as (double, int);
+  }
+
+  @protected
+  (LayerReference, UuidValue)
+      dco_decode_box_autoadd_record_layer_reference_uuid(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as (LayerReference, UuidValue);
   }
 
   @protected
@@ -47757,14 +47779,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeSourceVisit dco_decode_bridge_source_visit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return BridgeSourceVisit(
       source: dco_decode_bridge_rational(arr[0]),
       first: dco_decode_bridge_rational(arr[1]),
       last: dco_decode_bridge_rational(arr[2]),
-      speedIn: dco_decode_f_64(arr[3]),
-      speedOut: dco_decode_f_64(arr[4]),
+      endExclusive: dco_decode_bool(arr[3]),
+      speedIn: dco_decode_f_64(arr[4]),
+      speedOut: dco_decode_f_64(arr[5]),
     );
   }
 
@@ -51284,6 +51307,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (LayerReference, UuidValue)?
+      dco_decode_opt_box_autoadd_record_layer_reference_uuid(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_record_layer_reference_uuid(raw);
+  }
+
+  @protected
   (
     UuidValue,
     int
@@ -51583,6 +51615,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     return (
       dco_decode_f_64(arr[0]),
       dco_decode_u_32(arr[1]),
+    );
+  }
+
+  @protected
+  (LayerReference, UuidValue) dco_decode_record_layer_reference_uuid(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_layer_reference(arr[0]),
+      dco_decode_Uuid(arr[1]),
     );
   }
 
@@ -53453,6 +53499,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_record_f_64_u_32(deserializer));
+  }
+
+  @protected
+  (LayerReference, UuidValue)
+      sse_decode_box_autoadd_record_layer_reference_uuid(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_record_layer_reference_uuid(deserializer));
   }
 
   @protected
@@ -60696,12 +60750,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_source = sse_decode_bridge_rational(deserializer);
     var var_first = sse_decode_bridge_rational(deserializer);
     var var_last = sse_decode_bridge_rational(deserializer);
+    var var_endExclusive = sse_decode_bool(deserializer);
     var var_speedIn = sse_decode_f_64(deserializer);
     var var_speedOut = sse_decode_f_64(deserializer);
     return BridgeSourceVisit(
         source: var_source,
         first: var_first,
         last: var_last,
+        endExclusive: var_endExclusive,
         speedIn: var_speedIn,
         speedOut: var_speedOut);
   }
@@ -66093,6 +66149,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (LayerReference, UuidValue)?
+      sse_decode_opt_box_autoadd_record_layer_reference_uuid(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_record_layer_reference_uuid(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   (UuidValue, int)?
       sse_decode_opt_box_autoadd_record_uuid_casted_primitive_i_64(
           SseDeserializer deserializer) {
@@ -66454,6 +66523,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_f_64(deserializer);
     var var_field1 = sse_decode_u_32(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (LayerReference, UuidValue) sse_decode_record_layer_reference_uuid(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_layer_reference(deserializer);
+    var var_field1 = sse_decode_Uuid(deserializer);
     return (var_field0, var_field1);
   }
 
@@ -68411,6 +68489,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       (double, int) self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_record_f_64_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_record_layer_reference_uuid(
+      (LayerReference, UuidValue) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_record_layer_reference_uuid(self, serializer);
   }
 
   @protected
@@ -73988,6 +74073,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_rational(self.source, serializer);
     sse_encode_bridge_rational(self.first, serializer);
     sse_encode_bridge_rational(self.last, serializer);
+    sse_encode_bool(self.endExclusive, serializer);
     sse_encode_f_64(self.speedIn, serializer);
     sse_encode_f_64(self.speedOut, serializer);
   }
@@ -78306,6 +78392,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_record_layer_reference_uuid(
+      (LayerReference, UuidValue)? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_record_layer_reference_uuid(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_record_uuid_casted_primitive_i_64(
       (UuidValue, int)? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -78630,6 +78727,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_f_64(self.$1, serializer);
     sse_encode_u_32(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_layer_reference_uuid(
+      (LayerReference, UuidValue) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_layer_reference(self.$1, serializer);
+    sse_encode_Uuid(self.$2, serializer);
   }
 
   @protected

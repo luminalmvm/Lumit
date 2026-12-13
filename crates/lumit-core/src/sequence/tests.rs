@@ -885,6 +885,30 @@ fn source_keys_survive_a_round_trip_and_a_hold_across_a_split() {
     assert_eq!((visits[0].speed_in, visits[0].speed_out), (2., 2.));
     assert_eq!((visits[1].speed_in, visits[1].speed_out), (2., -2.));
     assert_eq!((visits[2].speed_in, visits[2].speed_out), (-2., -2.));
+    assert!(visits.iter().all(|v| !v.end_exclusive));
+    let mut jump = placed.clone();
+    let mut curve = jump.effective_retime();
+    curve.animation = Animation::Keyframed(vec![
+        Keyframe {
+            interp_out: SideInterp::Hold,
+            ..zero
+        },
+        peak,
+    ]);
+    placement::set_retime_map(&mut jump, curve).unwrap();
+    let visits = jump
+        .source_visits(&[Rational::ZERO, rat(1, 1), rat(2, 1)])
+        .unwrap();
+    assert_eq!(
+        visits
+            .iter()
+            .map(|v| (v.source, v.first, v.last, v.end_exclusive))
+            .collect::<Vec<_>>(),
+        [
+            (rat(0, 1), rat(0, 1), rat(1, 1), true),
+            (rat(2, 1), rat(1, 1), rat(3, 1), false)
+        ]
+    );
     let (a, b) = placed.cut(rat(17, 2)).unwrap();
     for piece in [a, b] {
         let visit = piece.source_visits(&[rat(1, 1)]).unwrap();

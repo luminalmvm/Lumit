@@ -1,5 +1,6 @@
 
 import '../state/text_documents.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeSelectorKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -292,6 +293,42 @@ class GraphChannel {
     return value;
   }
 
+  bool get followsRetime => artwork?.target.clip.retimed == true;
+
+  bool get needsSamples =>
+      scalar is BridgeScalar_Expression ||
+      (!isStatic && artwork?.target.clip.retime is BridgeScalar_Expression);
+
+  double Function(double) curve(List<BridgeKeyframe> shown, GraphLens lens) {
+    if (isStatic) return (_) => lens == GraphLens.value ? staticValue : 0;
+    final clock = artwork?.target.clock;
+    final display = clock?.display;
+    if (clock != null &&
+        display != null &&
+        followsRetime &&
+        listEquals(shown, keys)) {
+      final original = artwork!.source.keys;
+      return (t) {
+        final along = (t - clock.first).clamp(0.0, clock.duration);
+        final source = display.time(along);
+        if (lens == GraphLens.value) {
+          return clampToBounds(evaluateKeys(original, source));
+        }
+        if (along == 0 || along == clock.duration) return 0.0;
+        final (rate, change) = display.derivatives(along);
+        final speed = evaluateKeysSpeed(original, source);
+        if (lens == GraphLens.speed) return speed * rate;
+        return evaluateKeysAcceleration(original, source) * rate * rate +
+            speed * change;
+      };
+    }
+    return switch (lens) {
+      GraphLens.value => (t) => clampToBounds(evaluateKeys(shown, t)),
+      GraphLens.speed => (t) => evaluateKeysSpeed(shown, t),
+      GraphLens.acceleration => (t) => evaluateKeysAcceleration(shown, t),
+    };
+  }
+
   /// The curve's value at `t` seconds as the pane should **draw** it: the
   /// engine's own evaluation, held inside the hard range.
   ///
@@ -302,10 +339,8 @@ class GraphChannel {
   /// hard range MUST NOT be exceeded, so a line drawn outside one is drawing a
   /// value that does not exist.
   double drawnValueAt(List<BridgeKeyframe> keys, double t) =>
-      clampToBounds(evaluateKeys(keys, t));
+      curve(keys, GraphLens.value)(t);
 
-  /// Its keys: the curve's, or those kept under its expression, which every
-  /// key command edits as it does a curve's ([keptUnderExpression]).
   List<BridgeKeyframe> get keys => keysOfScalar(scalar) ?? const [];
   bool get isStatic => scalar is BridgeScalar_Static;
   double get staticValue => switch (scalar) {

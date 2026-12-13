@@ -1028,16 +1028,20 @@ const double maxInfluence = 10.0;
 /// The same framing for the speed lens: every span side's speed at its keys,
 /// plus dense samples of the derivative (a bezier span's speed peaks between
 /// keys), padded 15% and always including 0 so the axis has its floor.
-(double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels) =>
-    _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed);
+(double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels,
+        {Iterable<double> samples = const []}) =>
+    _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed, samples);
 
-(double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels) =>
-    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration);
+(double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels,
+        {Iterable<double> samples = const []}) =>
+    _fitRate(
+        channels, sideAccelerationAtKey, evaluateKeysAcceleration, samples);
 
 (double, double) _fitRate(
   List<List<BridgeKeyframe>> channels,
   double Function(List<BridgeKeyframe>, int, {required bool isOut}) atKey,
   double Function(List<BridgeKeyframe>, double) along,
+  Iterable<double> samples,
 ) {
   var lo = 0.0, hi = 0.0;
   void grow(double v) {
@@ -1045,6 +1049,9 @@ const double maxInfluence = 10.0;
     if (v > hi) hi = v;
   }
 
+  for (final v in samples) {
+    grow(v);
+  }
   for (final keys in channels) {
     for (var i = 0; i < keys.length; i++) {
       grow(atKey(keys, i, isOut: true));

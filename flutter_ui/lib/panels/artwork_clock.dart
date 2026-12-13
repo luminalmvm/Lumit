@@ -3,7 +3,8 @@ import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/layer/editorial_clips.dart';
 import 'clip_curve_clock.dart';
-import 'graph_maths.dart' show keysInTimeOrder;
+import 'clip_source_time.dart';
+import 'graph_maths.dart' show keysInTimeOrder, rationalSeconds;
 import 'layer_fold_frb.dart' show layerKeys;
 
 typedef _Visit = ({
@@ -92,7 +93,7 @@ class ArtworkClock {
         after: hold ? 0.0 : v.speedOut,
         hold: hold
       ));
-      if (hold) {
+      if (hold && !v.endExclusive) {
         list.add((
           time: addCurveTime(start, v.last),
           before: 0.0,
@@ -103,17 +104,33 @@ class ArtworkClock {
     }
   }
 
+  Map<BridgeRational, (_Visit, BridgeKeyframe)> _visible(
+          Iterable<BridgeKeyframe> keys) =>
+      {
+        for (final key in keys)
+          for (final visit in _visits[key.time] ?? const <_Visit>[])
+            visit.time: (visit, key),
+      };
+
+  late final display = ClipSourceTime.keyed(clip);
+  late final first = rationalSeconds(start);
+  late final duration = rationalSeconds(clip.placeDuration);
+
+  BridgeRational sourceTime(BridgeRational time) {
+    if (!clip.retimed) return addCurveTime(time, _offset, subtract: true);
+    final local = addCurveTime(time, start, subtract: true);
+    return clip.sourceMap!.clock.sourceSamples(local: [local]).single.source;
+  }
+
   BridgeScalar project(BridgeScalar scalar) {
     if (!clip.retimed) return shiftCurveClock(scalar, _offset);
     final keys = _keys(scalar);
     if (keys == null) return scalar;
-    final projected = <BridgeRational, BridgeKeyframe>{};
-    for (final k in keys) {
-      for (final v in _visits[k.time] ?? const <_Visit>[]) {
-        projected[v.time] = _map(k, v);
-      }
-    }
-    return _replace(scalar, keysInTimeOrder(projected.values.toList()));
+    return _replace(
+        scalar,
+        keysInTimeOrder([
+          for (final (visit, key) in _visible(keys).values) _map(key, visit),
+        ]));
   }
 
   BridgeScalar restore(BridgeScalar scalar, BridgeScalar old) {
@@ -123,26 +140,18 @@ class ArtworkClock {
     final incoming = {
       for (final k in edited ?? const <BridgeKeyframe>[]) k.time: k
     };
-    final preserved = <BridgeRational, BridgeKeyframe>{};
+    final original = _keys(old) ?? const <BridgeKeyframe>[];
+    final preserved = {for (final key in original) key.time: key};
     final changes =
-        <BridgeRational, (_Visit, BridgeKeyframe, BridgeKeyframe)>{};
-    for (final k in _keys(old) ?? const <BridgeKeyframe>[]) {
-      final visits = _visits[k.time] ?? const <_Visit>[];
-      var changed = false;
-      for (final visit in visits) {
-        final next = incoming[visit.time];
-        final was = _map(k, visit);
-        if (next == was) {
-          incoming.remove(visit.time);
-        } else {
-          changed = true;
-          if (next != null) changes[visit.time] = (visit, k, was);
-        }
-      }
-      if (!changed) preserved[k.time] = k;
+        <(_Visit, BridgeKeyframe, BridgeKeyframe, BridgeKeyframe)>[];
+    for (final (visit, key) in _visible(original).values) {
+      final next = incoming.remove(visit.time);
+      final was = _map(key, visit);
+      if (next == was) continue;
+      preserved.remove(key.time);
+      if (next != null) changes.add((visit, key, was, next));
     }
-    final added =
-        incoming.values.where((k) => !changes.containsKey(k.time)).toList();
+    final added = incoming.values.toList();
     final samples = added.isEmpty
         ? const <BridgeSourceVisit>[]
         : clip.sourceMap!.clock.sourceSamples(local: [
@@ -153,9 +162,7 @@ class ArtworkClock {
       preserved[point.source] =
           _sourceKey(k, point.source, point.speedIn, point.speedOut);
     }
-    for (final entry in changes.entries) {
-      final (visit, k, previous) = entry.value;
-      final now = incoming[entry.key]!;
+    for (final (visit, k, previous, now) in changes) {
       preserved[k.time] = _sourceKey(now, k.time, visit.before, visit.after,
           old: preserved[k.time] ?? k, projected: previous);
     }

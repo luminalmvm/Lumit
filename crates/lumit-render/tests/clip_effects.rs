@@ -423,17 +423,17 @@ fn a_clips_effects_and_blend_reach_that_clip_alone() {
     assert_eq!(centre(&moved, comp, 90), cyan);
     assert_eq!(centre(&indexed, comp, 30), cyan);
 
-    let (bypassed, comp) = two_clips(|c| {
+    let (bypassed, bypassed_comp) = two_clips(|c| {
         c.effects
             .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
         c.fx = false;
     });
-    assert_eq!(centre(&bypassed, comp, 30), red);
+    assert_eq!(centre(&bypassed, bypassed_comp, 30), red);
 
-    let (multiplied, comp) = two_clips(|c| c.blend = Some(BlendMode::Multiply));
-    let dark = centre(&multiplied, comp, 30);
+    let (multiplied, blend_comp) = two_clips(|c| c.blend = Some(BlendMode::Multiply));
+    let dark = centre(&multiplied, blend_comp, 30);
     assert!(dark[0] < red[0] - 20, "red times grey is darker: {dark:?}");
-    assert_eq!(centre(&multiplied, comp, 90), red);
+    assert_eq!(centre(&multiplied, blend_comp, 90), red);
     check_matte(&mut r, &inverted, comp);
 }
 

@@ -312,6 +312,7 @@ pub struct BridgeSourceVisit {
     pub source: BridgeRational,
     pub first: BridgeRational,
     pub last: BridgeRational,
+    pub end_exclusive: bool,
     pub speed_in: f64,
     pub speed_out: f64,
 }
@@ -322,6 +323,7 @@ impl From<lumit_core::sequence::clock::SourceVisit> for BridgeSourceVisit {
             source: rational_of(visit.source),
             first: rational_of(visit.first),
             last: rational_of(visit.last),
+            end_exclusive: visit.end_exclusive,
             speed_in: visit.speed_in,
             speed_out: visit.speed_out,
         }

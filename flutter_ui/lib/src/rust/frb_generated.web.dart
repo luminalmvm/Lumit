@@ -36,6 +36,7 @@ import 'api/denoise.dart';
 import 'api/drive.dart';
 import 'api/effect.dart';
 import 'api/effect/dynamic_side.dart';
+import 'api/effect/samples.dart';
 import 'api/effect_colour_pairs.dart';
 import 'api/effect_presets.dart';
 import 'api/export.dart';
@@ -1007,6 +1008,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, int) dco_decode_box_autoadd_record_f_64_u_32(dynamic raw);
+
+  @protected
+  (LayerReference, UuidValue)
+      dco_decode_box_autoadd_record_layer_reference_uuid(dynamic raw);
 
   @protected
   (int, int) dco_decode_box_autoadd_record_u_32_u_32(dynamic raw);
@@ -3705,6 +3710,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   (double, int)? dco_decode_opt_box_autoadd_record_f_64_u_32(dynamic raw);
 
   @protected
+  (LayerReference, UuidValue)?
+      dco_decode_opt_box_autoadd_record_layer_reference_uuid(dynamic raw);
+
+  @protected
   (UuidValue, int)?
       dco_decode_opt_box_autoadd_record_uuid_casted_primitive_i_64(dynamic raw);
 
@@ -3823,6 +3832,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, int) dco_decode_record_f_64_u_32(dynamic raw);
+
+  @protected
+  (LayerReference, UuidValue) dco_decode_record_layer_reference_uuid(
+      dynamic raw);
 
   @protected
   (String, String) dco_decode_record_string_string(dynamic raw);
@@ -4814,6 +4827,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   (double, int) sse_decode_box_autoadd_record_f_64_u_32(
       SseDeserializer deserializer);
+
+  @protected
+  (LayerReference, UuidValue)
+      sse_decode_box_autoadd_record_layer_reference_uuid(
+          SseDeserializer deserializer);
 
   @protected
   (int, int) sse_decode_box_autoadd_record_u_32_u_32(
@@ -7994,6 +8012,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  (LayerReference, UuidValue)?
+      sse_decode_opt_box_autoadd_record_layer_reference_uuid(
+          SseDeserializer deserializer);
+
+  @protected
   (UuidValue, int)?
       sse_decode_opt_box_autoadd_record_uuid_casted_primitive_i_64(
           SseDeserializer deserializer);
@@ -8124,6 +8147,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, int) sse_decode_record_f_64_u_32(SseDeserializer deserializer);
+
+  @protected
+  (LayerReference, UuidValue) sse_decode_record_layer_reference_uuid(
+      SseDeserializer deserializer);
 
   @protected
   (String, String) sse_decode_record_string_string(
@@ -9121,6 +9148,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_record_f_64_u_32(
       (double, int) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_record_layer_reference_uuid(
+      (LayerReference, UuidValue) self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_record_u_32_u_32(
@@ -12518,6 +12549,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       (double, int)? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_record_layer_reference_uuid(
+      (LayerReference, UuidValue)? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_record_uuid_casted_primitive_i_64(
       (UuidValue, int)? self, SseSerializer serializer);
 
@@ -12645,6 +12680,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_record_f_64_u_32(
       (double, int) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_layer_reference_uuid(
+      (LayerReference, UuidValue) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_string_string(

@@ -454,7 +454,7 @@ List<LayerRow> layerRows({
   Set<UuidValue> audioOnly = const {},
   Map<String, double> sequenceExtra = const {},
   ({LayerReference layer, UuidValue clip})? selectedClip,
-  Map<String, List<BridgeClip>>? cutClips,
+  Map<String, List<BridgeClip>> cutClips = const {},
   ClipArtworkBinding? Function(BridgeLayerEntry, BridgeClip)? clipArtwork,
   Map<String, ClipRevealRows> cutClipReveal = const {},
   bool cutLayout = false,
@@ -483,7 +483,7 @@ List<LayerRow> layerRows({
         : (entry.cutInfo?.clips ?? entry.info.clips).where((c) => c.id == clipId).firstOrNull;
     final paths = filter != null ? everyFoldPath : open;
     final layerOpen = filter != null || open.contains(id);
-    final clips = cutClips == null || !cutLayout && !sequenceExtra.containsKey(id)
+    final clips = !cutLayout && !sequenceExtra.containsKey(id)
         ? const <BridgeClip>[]
         : [
             ...?cutClips[id],
@@ -535,7 +535,7 @@ List<LayerRow> layerRows({
       }
     }
     built.addAll([
-      if (cutClips == null || layerOpen)
+      if (layerOpen)
         ...layerFoldRows(
         entry: entry,
         open: paths,

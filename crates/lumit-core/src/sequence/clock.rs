@@ -118,6 +118,7 @@ pub struct SourceVisit {
     pub source: Rational,
     pub first: Rational,
     pub last: Rational,
+    pub end_exclusive: bool,
     pub speed_in: f64,
     pub speed_out: f64,
 }
@@ -158,6 +159,7 @@ impl Clip {
             source,
             first: local,
             last: local,
+            end_exclusive: false,
             speed_in,
             speed_out,
         })
@@ -213,19 +215,24 @@ impl Clip {
                     let local = self.crossing(a, b, from, to, key)?;
                     (local, local)
                 };
+                let end_exclusive = blank && from != to && key == from;
                 let (speed_in, mut speed_out) = self.source_slopes(first);
-                if first != last {
+                if end_exclusive {
+                    speed_out = 0.0;
+                } else if first != last {
                     speed_out = self.source_slopes(last).1;
                 }
                 let entries = visits.entry(key).or_default();
                 if let Some(prev) = entries.last_mut().filter(|v| v.last == first) {
                     prev.last = last;
+                    prev.end_exclusive = end_exclusive;
                     prev.speed_out = speed_out;
                 } else {
                     entries.push(SourceVisit {
                         source: key,
                         first,
                         last,
+                        end_exclusive,
                         speed_in,
                         speed_out,
                     });

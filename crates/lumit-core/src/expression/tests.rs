@@ -597,15 +597,13 @@ fn value_is_what_the_property_held_before_its_expression() {
             js,
             "value + 5",
             Some(&*on_rig(&rig, 0.0)),
-            0.0,
-            1.0,
-            3,
+            [0.0, 1.0, 0.0],
             None
         ),
         [35.0, 35.0, 35.0]
     );
-    assert!(evaluate_range(js, "value +", None, 0.0, 1.0, 3, None).is_empty());
-    assert!(evaluate_range(Language::Rhai, "time +", None, 0.0, 1.0, 3, None).is_empty());
+    assert!(evaluate_range(js, "value +", None, [0.0, 1.0, 0.0], None).is_empty());
+    assert!(evaluate_range(Language::Rhai, "time +", None, [0.0, 1.0, 0.0], None).is_empty());
 }
 
 #[test]

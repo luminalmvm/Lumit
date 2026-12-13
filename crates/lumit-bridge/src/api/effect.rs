@@ -1019,60 +1019,7 @@ pub(crate) fn document_for(layer: &LayerReference) -> Option<Arc<lumit_core::mod
     Some(state.store.snapshot())
 }
 
-#[frb(sync)]
-pub fn sample_scalar_range_with_context(
-    scalar: BridgeScalar,
-    layer: LayerReference,
-    start: BridgeRational,
-    end: BridgeRational,
-    samples: i64,
-    row: Option<BridgeExpressionRow>,
-) -> Vec<f64> {
-    match scalar {
-        BridgeScalar::Expression(expr, language, _) => {
-            let Some(doc) = document_for(&layer) else {
-                return Vec::new();
-            };
-
-            let start = Rational::new(start.num, start.den)
-                .unwrap_or(Rational::ZERO)
-                .to_f64();
-
-            let end = Rational::new(end.num, end.den)
-                .unwrap_or(Rational::ZERO)
-                .to_f64();
-
-            let context = ExpressionContext {
-                document: doc.clone(),
-                comp: Some(layer.comp_id),
-                layer: Some(layer.layer_id),
-                comp_time: 0.0, // this time will be overwritten internally,
-                current_depth: 0,
-                inputs: None,
-            };
-            // The whole curve shares what one frame of a render may spend, so
-            // a loop that never ends costs one repaint a fixed amount.
-            lumit_core::expression::within_steps(
-                lumit_core::expression::INTERFACE_STEPS.saturating_mul(20),
-                || {
-                    lumit_core::expression::evaluate_range(
-                        language.read(),
-                        &expr,
-                        Some(&context),
-                        start,
-                        end,
-                        samples,
-                        row.as_ref().map(BridgeExpressionRow::core),
-                    )
-                },
-            )
-        }
-        // Only an expression needs sampling by evaluation. A static value is
-        // flat and a keyframed one is drawn from its keys, both of which the
-        // graph editor already has without asking the engine.
-        _ => Vec::new(),
-    }
-}
+pub mod samples;
 
 /// One declared parameter of an effect, as the panel needs to *draw* it:
 /// what to call it, what kind of control it is, and the range or option list

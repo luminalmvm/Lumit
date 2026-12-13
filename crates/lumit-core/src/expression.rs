@@ -647,14 +647,12 @@ pub fn evaluate_range(
     language: Language,
     expression: &str,
     context: Option<&ExpressionContext>,
-    start: f64,
-    end: f64,
-    samples: i64,
+    times: impl IntoIterator<Item = f64>,
     row: Option<Row<'_>>,
 ) -> Vec<f64> {
     // A curve is a few hundred samples. More than a screen is wide draws
     // nothing new, and the number comes from outside.
-    let samples = samples.clamp(0, 8192);
+    let samples = times.into_iter().take(8192);
     let slot = context.map_or_else(Slot::default, |c| match row {
         Some(row) => slot_of_row(c, row, None),
         None => slot_on_layer(c, expression),
@@ -667,11 +665,10 @@ pub fn evaluate_range(
             Some(row) => own_of_row(c, row),
             None => own_on_layer(c, expression),
         });
-        let delta = (end - start) / (samples as f64);
-        return (0..samples)
-            .map(|i| {
+        return samples
+            .map(|time| {
                 let mut at = context.cloned().unwrap_or_else(ExpressionContext::detached);
-                at.comp_time = start + (delta * (i as f64));
+                at.comp_time = time;
                 javascript_owned(expression, Some(&at), slot, own.clone())
             })
             .collect();
@@ -681,14 +678,13 @@ pub fn evaluate_range(
             return Vec::new();
         };
 
-        let delta = (end - start) / (samples as f64);
-        (0..samples)
-            .map(|i| {
+        samples
+            .map(|time| {
                 let mut scope = Scope::new();
                 let mut ctx = context.cloned();
 
                 if let Some(ctx) = ctx.as_mut() {
-                    ctx.comp_time = start + (delta * (i as f64));
+                    ctx.comp_time = time;
                     apply_context_to_scope(&mut scope, ctx);
                 }
 
