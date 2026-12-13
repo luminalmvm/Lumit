@@ -12,8 +12,6 @@ void main() {
     });
 
     expect(reads, 0, reason: 'nothing is read before the menu asks');
-    // A redraw looks at the row's children and at whether it is enabled,
-    // and an open menu redraws at every row the pointer crosses.
     for (var redraw = 0; redraw < 10; redraw++) {
       expect(row.children.length, 2);
       expect(row.enabled, isTrue);
