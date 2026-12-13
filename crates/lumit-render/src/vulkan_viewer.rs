@@ -33,12 +33,34 @@ struct Published {
 }
 
 pub struct StagedFrame {
+    mailbox: Weak<Mailbox>,
     token: u64,
     frame: Arc<Published>,
     complete: Arc<AtomicBool>,
 }
 
 impl StagedFrame {
+    pub fn publish(self) -> Result<u64, String> {
+        let mailbox = self.mailbox.upgrade().ok_or("viewer no longer exists")?;
+        let mut state = mailbox
+            .state
+            .lock()
+            .map_err(|_| "viewer mailbox unavailable")?;
+        if state
+            .latest
+            .as_ref()
+            .is_some_and(|latest| latest.ready >= self.frame.ready)
+        {
+            return Err("a newer picture is already published".into());
+        }
+        let ready = self.frame.ready;
+        let previous = state.latest.replace(self.frame);
+        drop(state);
+        mark("publish", self.token, ready, 0);
+        drop(previous);
+        Ok(self.token)
+    }
+
     pub fn is_ready(&self) -> bool {
         self.complete.load(Ordering::Acquire)
     }
@@ -368,6 +390,7 @@ impl Viewer {
         readers.0.retain(|p| p.strong_count() != 0);
         readers.0.push(Arc::downgrade(&frame));
         Ok(StagedFrame {
+            mailbox: Arc::downgrade(&self.mailbox),
             token: self.token,
             frame,
             complete,
@@ -378,24 +401,7 @@ impl Viewer {
         if staged.token != self.token {
             return Err("staged picture belongs to an earlier viewer".into());
         }
-        let mut state = self
-            .mailbox
-            .state
-            .lock()
-            .map_err(|_| "viewer mailbox unavailable")?;
-        if state
-            .latest
-            .as_ref()
-            .is_some_and(|latest| latest.ready >= staged.frame.ready)
-        {
-            return Err("a newer picture is already published".into());
-        }
-        let ready = staged.frame.ready;
-        let previous = state.latest.replace(staged.frame);
-        drop(state);
-        mark("publish", self.token, ready, 0);
-        drop(previous);
-        Ok(self.token)
+        staged.publish()
     }
 }
 

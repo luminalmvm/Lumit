@@ -20,12 +20,9 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
     }
 
     if let Some(playback) = &mut state.playback {
-        let queued: Vec<u64> = playback.ready_frames().collect();
-        if let Some(chosen) = playback.present_choice(&queued) {
-            let Some((frame, prepared)) = playback.ring.drain(..=chosen).last() else {
-                return;
-            };
-            let now = web_time::Instant::now();
+        if let Some(shown) = playback.show_next(&mut state.renderer, stream) {
+            let frame = shown.frame;
+            let now = shown.at;
             playback.last_presented = Some(now);
 
             let late = playback
@@ -45,20 +42,15 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             state.fill_exhausted = false;
 
             if matches!(playback.mode, BridgePlaybackMode::EveryFrame) && !playback.reverse {
-                chase_audio(playback, frame, late);
+                chase_audio(playback, frame, late, shown.audio);
             }
-            let present_started = web_time::Instant::now();
 
             let period = 1.0 / playback.fps.max(1.0);
             let room = (playback.ring.len() * 2 >= playback.capacity())
                 .then(|| period * 1.5 - late.map_or(0.0, |l| l.as_secs_f64()))
                 .filter(|room| *room > period);
             let program = playback.comp.id;
-            prepared.present(&mut state.renderer, frame, stream, playback.view);
-
-            playback
-                .present_costs
-                .push(present_started.elapsed().as_secs_f64());
+            playback.present_costs.push(shown.cost);
 
             item::follow(state, stream, program, frame, room);
             let waiting = std::mem::take(&mut state.scope_waiting);
@@ -82,13 +74,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
         return;
     };
 
-    let due_soon = matches!(playback.mode, BridgePlaybackMode::EveryFrame)
-        && playback.next_present_due.is_some_and(|due| {
-            let remaining = due.saturating_duration_since(web_time::Instant::now());
-            playback.costs.would_delay_picture(remaining, playback.fps)
-        })
-        && playback.ready_frames().next().is_some();
-    if !due_soon && playback.ring.len() < playback.capacity() {
+    if playback.ring.len() < playback.capacity() {
         let (document, revision) = {
             let Ok(document) = state.project.state() else {
                 return;
@@ -101,10 +87,12 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
 
         if revision != playback.revision {
             playback.revision = revision;
+            frame_trace::mark("play_edit", playback.session, revision, playback.next);
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             state.renderer.prepare_project_pipelines(&document);
-            if let Some(stale) = playback.ring.get(1).map(|(frame, _)| *frame) {
-                playback.ring.truncate(1);
+            let keep = playback.committed_pictures().max(1);
+            if let Some(stale) = playback.ring.get(keep).map(|(frame, _)| *frame) {
+                playback.ring.truncate(keep);
                 playback.next = stale;
                 playback.ended = false;
             }
@@ -412,6 +400,17 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
         }
     }
 
+    if playback.committed_pictures() > 0 {
+        let wait = playback
+            .next_present_due
+            .map(|due| due.saturating_duration_since(web_time::Instant::now()))
+            .unwrap_or_default();
+        crate::turns::pause(wait.clamp(
+            std::time::Duration::from_micros(250),
+            std::time::Duration::from_millis(4),
+        ));
+        return;
+    }
     let queued: Vec<u64> = playback.ready_frames().collect();
     if let Some(wait) = playback.wait_until_present(&queued) {
         const SPIN: std::time::Duration = std::time::Duration::from_millis(2);
@@ -548,6 +547,8 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
 
         next_present_due: state.present_due.take(),
         ring: std::collections::VecDeque::new(),
+        #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+        presenter: None,
         revision,
         costs: crate::playback::CostWindow::default(),
         prefetched_to: None,
@@ -564,4 +565,22 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
 
     crate::realtime::reset();
     Ok(())
+}
+
+impl Playback {
+    pub(super) fn report_pace(&mut self) {
+        const PACE_REPORT_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+        if self.pace_reported.elapsed() < PACE_REPORT_EVERY {
+            return;
+        }
+        self.pace_reported = web_time::Instant::now();
+        let ms = |cost: Option<f64>| cost.map_or(0.0, |secs| secs * 1000.0);
+        note!(
+            "Playback pace: present p95 {:.2} ms, render p95 {:.2} ms, ring {}, budget {:.2} ms",
+            ms(self.present_costs.p95()),
+            ms(self.costs.p95()),
+            self.ring.len(),
+            1000.0 / self.fps.max(1.0),
+        );
+    }
 }

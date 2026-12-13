@@ -131,4 +131,17 @@ and cannot report when the monitor displayed it. Repainting an old image
 does not count twice. The interval calculation excludes pauses between runs
 and shuttle speeds above one. The first picture after a seek can be a
 temporary image. The requested picture is timed separately. Frames prepared
-ahead of a stop may never be shown. Discard any run reporting lost events.
+ahead of a stop may never be shown. The report counts published playback
+images without a presentation separately. It flags when the same Viewer
+instead showed a requested still at the same frame number, as can happen
+on stopping. This checks the frame number and does not compare pixels.
+When the playback worker notices a new document revision, the report times
+the first accepted picture prepared from that point. Repeated edits can
+supersede each other. The measurement starts when the worker notices the
+edit, so it excludes input latency. Discard any run reporting lost events.
+
+For GPU timings, build with the additional `lumit-gpu/gpu-trace` feature
+and set `LUMIT_GPU_TRACE` to the number of initial frames to inspect, up to 16.
+The trace includes model and shadow passes, CPU preparation and allocations.
+The model phase includes uploads. Use the individual upload times to tell
+first use from steady drawing.

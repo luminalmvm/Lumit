@@ -11,6 +11,16 @@ pub(crate) struct Transport {
     now: u64,
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub(crate) fn playing_seconds(comp: Uuid) -> Option<f64> {
+    let st = super::AUDIO.get()?.try_lock().ok()?;
+    if st.loaded_comp != Some(comp) {
+        return None;
+    }
+    let (seconds, playing) = super::heard(&st)?;
+    playing.then_some(seconds)
+}
+
 pub(crate) fn for_mix(doc: Uuid, comp: Uuid) -> Option<Transport> {
     #[cfg(windows)]
     let now = lumit_audio::transport::now();

@@ -464,11 +464,12 @@ impl MeshFx {
         (width, height): (u32, u32),
         lights: Vec<LightingLight>,
     ) -> ShadowMaps {
+        let _prepare = GpuContext::trace_cpu_phase("shadow maps");
         let layers = views.len() as u32;
         ctx.charge_vram(
             crate::texture_bytes(DEPTH, width, height).saturating_mul(u64::from(layers)),
         );
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("shadow-maps"),
             size: wgpu::Extent3d {
                 width,
@@ -554,6 +555,7 @@ impl MeshFx {
         let as_drawn = lights
             .is_empty()
             .then(|| self.shadow_pipeline(&ctx.device, true));
+        let _draw = ctx.trace_span("shadow maps");
         let mut encoder = ctx.encoder("shadow-maps");
         for k in 0..layers {
             let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {

@@ -14,8 +14,9 @@ def report(path, fps):
     requests, kind, slot, submitted = {}, {}, {}, {}
     shown, useful, exact = set(), set(), set()
     acquired, previous, swap = {}, {}, set()
-    runs, started, published = {}, {}, {}
+    runs, started, published, edits = {}, {}, {}, {}
     shown_plays = 0
+    latest, replaced = {}, {}
     cadence, skipped, intervals = Counter(), Counter(), Counter()
     counts, moved, reasons = Counter(), Counter(), Counter()
     measures = defaultdict(list)
@@ -36,6 +37,8 @@ def report(path, fps):
                 lost += a
             elif name == "play_start":
                 runs[request] = at, c
+        elif name == "play_edit":
+            edits[a] = at
             elif name == "request":
                 if request in requests and at < previous_time:
                     raise ValueError("This file contains multiple runs. Use a fresh trace path.")
@@ -52,6 +55,14 @@ def report(path, fps):
                 submitted[key] = request, kind.get(request), at
             elif name == "publish":
                 published[key] = at
+                old = latest.get(a)
+                latest[a] = key
+                if old in submitted and old not in shown and key in submitted:
+                    earlier, before, _ = submitted[old]
+                    later, after, _ = submitted[key]
+                    if (before == "play" and after == "requested_picture"
+                            and slot.get(earlier, ())[:2] == slot.get(later, ())[:2]):
+                        replaced[old] = key
             elif name == "acquire":
                 acquired.setdefault(key, at)
             elif name == "present" and key not in shown:
@@ -72,6 +83,8 @@ def report(path, fps):
                     measures["playback preparation to present"].append(elapsed)
                     shown_plays += 1
                     frame, view, run = slot[owner]
+                    if run in edits and requests[owner] >= edits[run]:
+                        measures["observed edit to present"].append(at - edits.pop(run))
                     previous_key = run, view
                     if run and run in runs and run not in started:
                         measures["play command to first present"].append(at - runs[run][0])
@@ -123,6 +136,13 @@ def report(path, fps):
     print(f"{counts['request']} scrub requests, {counts['scrub']} started, {len(exact)} requested pictures presented")
     print(f"{len(started)} of {len(runs)} playback starts reached presentation")
     print(f"{counts['play']} playback frames begun, {shown_plays} shown, {len(shown)} distinct images shown in all modes")
+    if counts["play"]:
+        unseen = {key for key in published if key not in shown and key in submitted
+                  and submitted[key][1] == "play"}
+        missed = sum(key not in acquired for key in unseen)
+        still = sum(replaced.get(key) in shown for key in unseen)
+        print(f"{len(unseen)} published playback images never shown, {missed} never acquired, "
+              f"{still} replaced by a still at the same frame")
     for direction, elapsed in cadence.items():
         if elapsed > 0:
             n = len(measures[f"{direction} playback interval"])

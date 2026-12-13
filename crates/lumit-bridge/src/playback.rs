@@ -91,11 +91,6 @@ impl CostWindow {
     pub(crate) fn p95(&self) -> Option<f64> {
         self.recent
     }
-
-    pub(crate) fn would_delay_picture(&self, remaining: std::time::Duration, fps: f64) -> bool {
-        self.recent
-            .is_some_and(|cost| remaining.as_secs_f64() < cost.min(0.5 / fps.max(1.0)))
-    }
 }
 
 /// How many frames ahead of the clock the scheduler renders — the ring

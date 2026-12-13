@@ -1947,7 +1947,8 @@ class LumitUiState extends ChangeNotifier {
     }
     // A backwards shuttle stops at the start of its span rather than turning.
     if (_shuttle < 0 && frame <= _clockEnd) {
-      scrubTo(_clockEnd);
+      playheadFrame.value = _clockEnd;
+      stopPlayback(restorePlayhead: false);
       return;
     }
     _clockAnchor = (frame: frame, micros: _clockWatch.elapsedMicroseconds);

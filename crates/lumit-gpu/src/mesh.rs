@@ -227,7 +227,7 @@ impl Scratch {
     ) -> Self {
         use wgpu::TextureUsages as U;
         let make = |label, format, usage| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width: w,
@@ -453,6 +453,7 @@ impl MeshFx {
         if let Some(model) = kept {
             return Ok(model);
         }
+        let _upload = GpuContext::trace_cpu_phase("model upload");
         let model = Arc::new(GpuModel::upload(ctx, self, scene)?);
         if let Ok(mut models) = self.models.lock() {
             models.push((Arc::downgrade(scene), Arc::clone(&model)));
@@ -477,7 +478,7 @@ impl MeshFx {
             crate::texture_bytes(format, tw, th).saturating_mul(u64::from(samples))
         };
         let texture = |label, format, samples: u32, usage| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width: tw,
@@ -758,6 +759,7 @@ impl MeshFx {
                 pass.draw_indexed(lines, base, 0..places.len() as u32);
             }
         };
+        let _draw = ctx.trace_span("model");
         let mut encoder = ctx.encoder("mesh");
         for (k, these) in draws.iter().enumerate() {
             draw_parts(&mut mesh_pass(&mut encoder, "mesh"), these, k, false);
@@ -846,6 +848,7 @@ impl FxEngine {
         view: &ModelView<'_>,
     ) -> Result<ModelPicture, MeshError> {
         let fx = self.mesh.get_or_init(|| MeshFx::new(ctx));
+        let _prepare = GpuContext::trace_cpu_phase("model");
         let model = fx.model_for(ctx, scene)?;
         if view.display.draws_wires() && model.edges.get().is_none() {
             if let Some(edges) = display::edges(ctx, scene) {

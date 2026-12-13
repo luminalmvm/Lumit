@@ -28,6 +28,8 @@ mod dropper;
 mod frame_watch;
 mod item;
 mod over_budget;
+#[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+mod paced;
 mod panics;
 mod playback_picture;
 mod playback_schedule;
@@ -2019,6 +2021,8 @@ struct Playback {
     next_present_due: Option<web_time::Instant>,
     /// Frames rendered ahead of the clock, oldest first, waiting to be shown.
     ring: std::collections::VecDeque<(u64, playback_picture::PlaybackPicture)>,
+    #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+    presenter: Option<paced::Presenter>,
     /// The document revision the ring and the sound were made from. An edit
     /// moves the store's past it, which is how the run hears about one.
     revision: u64,
@@ -2087,30 +2091,6 @@ impl Playback {
     fn settle_audio(&mut self) {
         const SETTLE: std::time::Duration = std::time::Duration::from_millis(100);
         self.audio_settles = Some(web_time::Instant::now() + SETTLE);
-    }
-
-    /// Print where a playback frame's time is going, at most every couple of
-    /// seconds — the stopwatch docs/TODO.md's "measure first" asks for before
-    /// the shared-texture present is rebuilt around GPU-side sync. The present
-    /// number is the one that decides it: it is the copy PLUS the full-queue
-    /// wait (`Maintain::Wait`) plus native presentation, so a present p95 of a
-    /// fraction of a millisecond says the rebuild would buy nothing, and one
-    /// of several says it is the next job. One line per interval is far below
-    /// the console traffic the worker already allows itself for errors.
-    fn report_pace(&mut self) {
-        const PACE_REPORT_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
-        if self.pace_reported.elapsed() < PACE_REPORT_EVERY {
-            return;
-        }
-        self.pace_reported = web_time::Instant::now();
-        let ms = |cost: Option<f64>| cost.map_or(0.0, |secs| secs * 1000.0);
-        note!(
-            "Playback pace: present p95 {:.2} ms, render p95 {:.2} ms, ring {}, budget {:.2} ms",
-            ms(self.present_costs.p95()),
-            ms(self.costs.p95()),
-            self.ring.len(),
-            1000.0 / self.fps.max(1.0),
-        );
     }
 
     /// Where playback has actually got to, in seconds.
@@ -2451,7 +2431,12 @@ fn clock_seconds() -> Option<f64> {
 /// `late` is how long after it was due this picture went out, `None` for the
 /// first of a run.
 #[frb(ignore)]
-fn chase_audio(playback: &mut Playback, frame: u64, late: Option<std::time::Duration>) {
+fn chase_audio(
+    playback: &mut Playback,
+    frame: u64,
+    late: Option<std::time::Duration>,
+    clock: Option<f64>,
+) {
     let fps = playback.fps.max(1.0);
     let period = std::time::Duration::from_secs_f64(1.0 / fps);
     let on_time = late.is_none_or(|late| late <= on_time_slack(period));
@@ -2465,7 +2450,9 @@ fn chase_audio(playback: &mut Playback, frame: u64, late: Option<std::time::Dura
     let settling = playback
         .audio_settles
         .is_some_and(|at| web_time::Instant::now() < at);
-    let lead = sound_lead(frame, fps, playback.slow).filter(|_| !settling);
+    let lead = clock
+        .filter(|_| !settling)
+        .map(|sound| sound * f64::from(playback.slow) - frame as f64 / fps);
     let slack = sync_slack(period).as_secs_f64();
     match audio_chase(
         playback.audio_held_for_picture,
@@ -2489,14 +2476,6 @@ fn chase_audio(playback: &mut Playback, frame: u64, late: Option<std::time::Dura
         }
         AudioChase::Leave => {}
     }
-}
-
-/// How far the sound is in front of the picture showing `frame`, in seconds
-/// of a leg played `slow` times slower than the comp, and behind it when
-/// negative. `None` when no sound is running.
-#[frb(ignore)]
-fn sound_lead(frame: u64, fps: f64, slow: u32) -> Option<f64> {
-    clock_seconds().map(|sound| sound * f64::from(slow) - frame as f64 / fps)
 }
 
 /// What to do with the sound this frame.
@@ -5214,6 +5193,8 @@ mod tests {
             last_presented: None,
             next_present_due: None,
             ring: std::collections::VecDeque::new(),
+            #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+            presenter: None,
             revision: 0,
             costs: crate::playback::CostWindow::default(),
             prefetched_to: None,
