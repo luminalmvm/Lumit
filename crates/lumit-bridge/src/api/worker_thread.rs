@@ -903,7 +903,13 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
     // named the way that view's are, under its look.
     let view = state.serve_active();
     let camera = state.camera_views.get(&view).copied();
-    let document = viewed_kept(&mut state.viewed, state.prefix, camera, revision, document);
+    let document = viewed_kept(
+        &mut state.viewed,
+        state.prefix.clone(),
+        camera,
+        revision,
+        document,
+    );
     let (ram_entries, disk_entries) = (crate::framecache::stats().2 as u64, state.disk.stats().1);
     let fingerprint = BarFingerprint {
         comp: comp_id,
@@ -1549,7 +1555,7 @@ fn republish(
     drop(project);
     // The chip is part of what the Viewer is showing, so the republish shows it
     // too — otherwise a finished bake quietly put the full stack back.
-    let document = viewed_through(state.prefix, state.camera_view(), document);
+    let document = viewed_through(state.prefix.clone(), state.camera_view(), document);
     publish_frame(
         state,
         comp_ref.id,
@@ -1616,7 +1622,13 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     // that is the cut picture — a fill under the other name would be work
     // nothing ever reads back.
     let view = state.camera_view();
-    let document = viewed_kept(&mut state.viewed, state.prefix, view, revision, document);
+    let document = viewed_kept(
+        &mut state.viewed,
+        state.prefix.clone(),
+        view,
+        revision,
+        document,
+    );
     let Some(comp) = document.comp(comp_ref.id) else {
         state.fill_exhausted = true;
         return;
@@ -3800,7 +3812,7 @@ fn render_comp(
         state.last_shown = Some((req.view, req.comp.clone(), req.frame, req.scale));
         state.fill_exhausted = false;
         set_prefix(state, req.prefix);
-        state.prefix
+        state.prefix.clone()
     } else {
         state.beside_shown.retain(|shown| shown.0 != req.view);
         let shown = (req.view, req.comp.clone(), req.frame, req.scale);
@@ -3966,7 +3978,7 @@ fn render_comp_with_preview(
         return publish_preview(state, stream, &req.comp, req.frame, req.scale, document);
     };
     let comp = document
-        .comp_mut(req.layer.map_or(req.comp.id, |l| l.comp_id))
+        .comp_mut(layer_ref.comp_id)
         .ok_or(BridgeError::InvalidComp)?;
 
     let index = comp
@@ -4177,7 +4189,7 @@ fn publish_preview(
     // A drag is in the active view, whichever pane rendered last.
     state.serve_active();
     let document = viewed_through(
-        state.prefix,
+        state.prefix.clone(),
         state.camera_view(),
         std::sync::Arc::new(document),
     );

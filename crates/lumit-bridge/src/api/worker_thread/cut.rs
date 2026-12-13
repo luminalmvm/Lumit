@@ -71,7 +71,7 @@ fn cut_to_prefix(
     // shader as for the shader's own chip, and then the shader's Result reads
     // that box instead. Its graph is part of the frame key, so the copy names
     // its own frame.
-    let (comp, layer, effect) = match (prefix.graph, prefix.layer) {
+    let (comp, layer, effect) = match (prefix.graph, prefix.layer.as_ref()) {
         (Some(point), _) => (point.comp, None, point.node),
         (None, Some(layer)) => (layer.comp_id, Some(layer.layer_id), prefix.effect?),
         (None, None) => return cut,
@@ -131,7 +131,7 @@ fn cut_stack(
         copy.comp_mut(point.comp)?.graph = Some(graph);
         return Some(std::sync::Arc::new(copy));
     }
-    let layer_ref = prefix.layer?;
+    let layer_ref = prefix.layer.as_ref()?;
     let comp = layer_ref.comp_id;
     let layer = document
         .comp(comp)?

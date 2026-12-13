@@ -156,7 +156,7 @@ pub(super) fn frame(
     let scale = state.resolve_scales.get(&id).copied().unwrap_or(1.0);
     let view = state.serve_active();
     look_at(state, view);
-    let document = viewed_through(state.prefix, state.camera_view(), document);
+    let document = viewed_through(state.prefix.clone(), state.camera_view(), document);
     state.last_shown = Some((
         view,
         CompositionReference {

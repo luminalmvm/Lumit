@@ -33,14 +33,14 @@ pub(super) fn viewed_kept(
         return document;
     }
     if let Some(at) = kept.iter().position(|was| {
-        (was.revision, was.prefix, was.view, was.row) == (revision, prefix, view, row)
+        (was.revision, &was.prefix, was.view, was.row) == (revision, &prefix, view, row)
     }) {
         let was = kept.remove(at);
         let document = was.document.clone();
         kept.insert(0, was);
         return document;
     }
-    let document = viewed_through(prefix, view, document);
+    let document = viewed_through(prefix.clone(), view, document);
     // A copy of an older revision is never asked for again.
     kept.retain(|was| was.revision == revision);
     kept.insert(

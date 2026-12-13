@@ -107,7 +107,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
         if playback.has_more() {
             let document = viewed_kept(
                 &mut state.viewed,
-                state.prefix,
+                state.prefix.clone(),
                 state.camera_views.get(&playback.view).copied(),
                 revision,
                 document,
@@ -431,7 +431,7 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         document.store.snapshot_and_revision()
     };
 
-    let document = viewed_through(state.prefix, state.camera_view(), document);
+    let document = viewed_through(state.prefix.clone(), state.camera_view(), document);
     let comp = document.comp(req.comp.id).ok_or(BridgeError::InvalidComp)?;
     let comp_id = req.comp.id;
     let fps = comp.frame_rate.fps();
