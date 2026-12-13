@@ -340,6 +340,17 @@ void main() {
         .onChanged(1280);
     await tester.pumpAndSettle();
     expect(asset.getDefinition().width, 1280);
+    final oldLayer = track.getTransform();
+    final field = find.byKey(const ValueKey('tf-scaleX'));
+    await tester.ensureVisible(field);
+    tester.widget<DragValueField>(field).onChanged(123);
+    await tester.pumpAndSettle();
+    final transform = track.getClipEffects(clip: solid.clip, onCompClock: true).single;
+    expect(transform.getValue(id: 'scale_x'),
+        const BridgeEffectValue.float(BridgeScalar.static_(123)));
+    expect(track.getTransform(), oldLayer);
+    expect(track.getClipEffects(clip: title.clip, onCompClock: false), isEmpty);
+    project.undo();
     project.undo();
     expect(asset.getDefinition().width, 1920);
     project.undo();

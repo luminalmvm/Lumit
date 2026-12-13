@@ -1229,10 +1229,11 @@ class FoldRow extends StatelessWidget {
             ),
           ),
         ),
-      FoldTransformRow(:final group, :final transform) => TransformRowFrb(
+      FoldTransformRow(:final group, :final transform, :final solidClip) => TransformRowFrb(
           comp: comp,
           layer: layer,
           artwork: artwork,
+          solidClip: solidClip,
           transform: transform,
           group: group,
           playheadFrame: playheadFrame,

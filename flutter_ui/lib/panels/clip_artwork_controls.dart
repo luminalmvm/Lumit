@@ -12,12 +12,14 @@ import '../state/timeline_columns.dart';
 import '../widgets/controls.dart' show HouseButton, ThemeScope;
 import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
+import 'effect_controls_panel_frb.dart' show TransformCard;
 import 'layer_fold_frb.dart'
     show everyFoldPath, foldRowPath,
         LayerFoldRow, layerFoldRows, RevealFilter, revealFoldRows,
         withHeadingsShut;
 import 'properties_panel_frb.dart' show LayerPropertySections;
 import 'source_rows_frb.dart';
+import 'solid_clip_transform.dart';
 import 'timeline_layer_rows_frb.dart' show FoldRow;
 
 class ClipArtworkControls extends StatefulWidget {
@@ -66,11 +68,13 @@ List<LayerFoldRow> artworkTimelineRows(ArtworkEditTarget target,
 class _ClipArtworkControlsState extends State<ClipArtworkControls> {
   ClipArtworkBinding? _held;
   (SolidReference, BridgeSolidDef)? _solid;
+  SolidClipTransform? _solidTransform;
   bool _queued = false;
   bool _measureQueued = false;
   List<LayerFoldRow> _visibleReveal = const [];
   LumitUiState? _ui;
   bool _solidOpen = true;
+  bool _transformOpen = true;
   final _revealShut = <String>{};
   ClipArtworkBinding? _laidOutArtwork;
   List<LayerFoldRow>? _laidOutReveal;
@@ -107,7 +111,9 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     if (oldWidget.comp != widget.comp || oldWidget.clip.id != widget.clip.id) {
       _held = null;
       _solid = null;
+      _solidTransform = null;
       _solidOpen = true;
+      _transformOpen = true;
       _schedule();
     }
     if (oldWidget.revealed == null || widget.revealed == null) {
@@ -125,11 +131,25 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
         final solid = SolidReference(internalproject: widget.comp.internalproject,
             internalid: widget.clip.source);
         BridgeSolidDef? definition;
+        SolidClipTransform? transform;
         try {
           definition = solid.getDefinition();
+          if (widget.onLayout == null) {
+            final clip = widget.clip;
+            final placement = (entry: widget.row, clip: clip);
+            final fallback = clip.transformEffect != null ? null : widget.row.layer
+                .getClipEffects(clip: clip.id, onCompClock: false, includeTransform: true)
+                .where((fx) => fx.id() == clip.id).firstOrNull?.getInfo();
+            transform = SolidClipTransform.read(placement, fallback);
+          }
         } catch (_) {}
         final next = definition == null ? null : (solid, definition);
-        if (next != _solid) setState(() => _solid = next);
+        if (next != _solid || transform?.effect != _solidTransform?.effect) {
+          setState(() {
+            _solid = next;
+            _solidTransform = transform;
+          });
+        }
         return;
       }
       ClipArtworkBinding? next;
@@ -212,11 +232,33 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     }
 
     if (_solid case (final solid, final definition)) {
+      final ui = context.read<LumitUiState>();
       return IgnorePointer(
         ignoring: widget.row.info.switches.locked,
-        child: SolidSourceSection(solid: solid, definition: definition,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_solidTransform case final transform?) TransformCard(
+            solidClip: transform,
+            layer: widget.row.layer,
+            comp: widget.comp,
+            transform: transform.value,
+            threeD: false,
+            axisModes: transform.modes,
+            kind: BridgeLayerKind.solid,
+            twoNode: false,
+            light: null,
+            acceptsLights: false,
+            material: null,
+            corrected: false,
+            playheadFrame: ui.playheadFrame.value,
+            onSeek: ui.scrubTo,
+            onChanged: changed,
+            open: _transformOpen,
+            onToggle: () => setState(() => _transformOpen = !_transformOpen),
+          ),
+          SolidSourceSection(solid: solid, definition: definition,
             scope: 'c:${widget.clip.id}/source', onChanged: changed,
             open: _solidOpen, onToggle: () => setState(() => _solidOpen = !_solidOpen)),
+        ]),
       );
     }
     if (artwork == null && widget.clip.sourceIsAdjustment &&

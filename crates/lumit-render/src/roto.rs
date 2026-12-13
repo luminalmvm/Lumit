@@ -1567,27 +1567,31 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         })
     };
     let stroked = |fx: &EffectInstance| !fx.roto.as_ref().is_none_or(RotoBlock::is_empty);
+    let append = |out: &mut Vec<_>, media, effects: &[EffectInstance]| {
+        if let Some((path, fingerprint)) = source_of(media) {
+            out.extend(lumit_core::roto::brushes(effects).filter(|fx| stroked(fx))
+                .filter_map(|fx| job_for(fx, path.clone(), &fingerprint, false)));
+        }
+    };
     let mut out = Vec::new();
     for item in &doc.items {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
         for layer in &comp.layers {
-            if let LayerKind::Precomp { comp: nested } = layer.kind {
-                let found = lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx));
-                out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
-                continue;
-            }
-            let LayerKind::Footage { item: media, .. } = layer.kind else {
-                continue;
-            };
-            let Some((path, fingerprint)) = source_of(media) else {
-                continue;
-            };
-            for fx in lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx)) {
-                if let Some(job) = job_for(fx, path.clone(), &fingerprint, false) {
-                    out.push(job);
+            match &layer.kind {
+                LayerKind::Precomp { comp } => out.extend(
+                    lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx))
+                        .map(|fx| warm_job_for_comp(fx, *comp))),
+                LayerKind::Footage { item } => append(&mut out, *item, &layer.effects),
+                LayerKind::Sequence { clips } => {
+                    for clip in clips {
+                        if let lumit_core::sequence::ClipSource::Footage(media) = clip.source {
+                            append(&mut out, media, &clip.effects);
+                        }
+                    }
                 }
+                _ => {}
             }
         }
         for (fx, _, media) in comp.graph.iter().flat_map(|g| g.analysis_boxes()) {

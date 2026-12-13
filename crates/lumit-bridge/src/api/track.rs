@@ -378,6 +378,9 @@ pub fn fire_effect_action(
     if let Some(pressed) = crate::api::denoise::try_press(&layer, effect, &param, frame) {
         return pressed;
     }
+    if let Some(pressed) = crate::api::roto::clip::try_press(&layer, effect, &param) {
+        return pressed;
+    }
     let item = layer.item()?;
     let fx = item
         .effects

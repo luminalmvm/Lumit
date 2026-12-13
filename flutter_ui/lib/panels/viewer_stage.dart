@@ -260,11 +260,11 @@ class ViewerStage extends StatelessWidget {
   /// effect with its values — so the overlay's target costs no bridge call, and
   /// the first enabled instance wins because a second Roto brush on one layer is
   /// two mattes and the scribble has to belong to one of them.
-  RotoTarget? _roto() {
+  RotoTarget? _roto({BridgeClip? clip}) {
     final picked = uiState.selectedLayerIds;
     for (final entry in uiState.model.heldLayers) {
       if (!picked.contains(entry.layer.internallayerId)) continue;
-      for (final fx in entry.info.effects) {
+      for (final fx in clip?.effects ?? entry.info.effects) {
         if (fx.name != 'roto_brush' || !fx.enabled) continue;
         var view = 0;
         var seed = 0;
@@ -1142,13 +1142,31 @@ class ViewerStage extends StatelessWidget {
                       // does not rebuild this panel by itself.
                       ValueListenableBuilder<int>(
                         valueListenable: uiState.playheadFrame,
-                        builder: (context, frame, _) => ViewerRotoLayer(
+                        builder: (context, frame, _) {
+                          final active = uiState.tools.tool.group == ToolGroup.roto;
+                          final pick = active && clipRows.isNotEmpty
+                              ? selectedViewerClip(uiState) : null;
+                          final entry = pick == null ? null : uiState.model
+                              .byId(pick.layer.internallayerId);
+                          final clip = (entry?.cutInfo?.clips ?? entry?.info.clips)
+                              ?.where((c) => c.id == pick?.clip &&
+                                  !c.sourceIsComp && !c.sourceIsSolid &&
+                                  !c.sourceIsAdjustment &&
+                                  frame >= c.startFrame && frame < c.endFrame)
+                              .firstOrNull;
+                          final row = clip == null ? null : allBoxes
+                              .where((b) => b.layer == pick!.layer).firstOrNull;
+                          final clipMap = row == null ? null : footagePlacementMap(
+                              row.map, clip!, (frame - clip.startFrame) / uiState.model.fps);
+                          return ViewerRotoLayer(
                           active: uiState.tools.tool.group == ToolGroup.roto,
                           tool: uiState.tools.tool,
                           state: state,
                           uiState: uiState,
-                          boxes: boxes,
-                          target: clipRows.isEmpty ? _roto() : null,
+                          boxes: clipRows.isEmpty ? boxes : [if (row != null) row],
+                          target: clipRows.isEmpty || row != null ? _roto(clip: clip) : null,
+                          clip: row == null ? null : clip?.id,
+                          clipMap: clipMap,
                           graph: clipRows.isEmpty && uiState.model.heldIsNodeGraph ? comp : null,
                           graphBox: uiState.compGraphNode.value?.id,
                           origin: fitted.topLeft,
@@ -1161,7 +1179,8 @@ class ViewerStage extends StatelessWidget {
                           revision: uiState.model.heldRevision,
                           generation: uiState.solveLanded.value,
                           onChanged: onChanged,
-                        ),
+                        );
+                        },
                       ),
                       ViewerPuppetLayer(
                         active: uiState.tools.tool.group == ToolGroup.puppet,

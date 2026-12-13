@@ -45,6 +45,7 @@ import 'graph_panel.dart' show DrivenParam;
 import 'light_rows_frb.dart';
 import 'model_fold_rows.dart';
 import 'shape_entries.dart';
+import 'solid_clip_transform.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar, withKeys;
@@ -101,7 +102,8 @@ final class FoldGroupRow extends LayerFoldRow {
 final class FoldTransformRow extends LayerFoldRow {
   final TransformGroup group;
   final BridgeTransform transform;
-  const FoldTransformRow(this.group, this.transform, {required int depth})
+  final SolidClipTransform? solidClip;
+  const FoldTransformRow(this.group, this.transform, {required int depth, this.solidClip})
       : super(depth);
 }
 
@@ -2433,7 +2435,7 @@ bool moveLaneKeys({
   List<BridgeKeyframe>? moved(List<BridgeKeyframe> keys) => movedBy(times, keys);
 
   switch (row) {
-    case FoldTransformRow(:final group, :final transform):
+    case FoldTransformRow(:final group, :final transform, :final solidClip):
       final rowKeys = laneKeysOf(row);
       if (times.keys.any((i) => i < 0 || i >= rowKeys.length)) return false;
       final props = <BridgeTransformProp>[];
@@ -2456,7 +2458,11 @@ bool moveLaneKeys({
         values.add(withKeys(scalar, next, 0));
       }
       if (props.isEmpty) return false;
-      entry.layer.setTransforms(props: props, values: values);
+      if (solidClip == null) {
+        entry.layer.setTransforms(props: props, values: values);
+      } else {
+        solidClip.write(props, values);
+      }
       return true;
 
     case FoldEffectParamRow(
@@ -2721,7 +2727,9 @@ bool moveLaneKeys({
 /// `startsWith` is the whole of the "is this my ancestor" test.
 String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldGroupRow(:final path) => path,
-      FoldTransformRow(:final group) => transformGroupPath(layerId, group),
+      FoldTransformRow(:final group, :final solidClip) => solidClip == null
+          ? transformGroupPath(layerId, group)
+          : '${effectPath(clipFoldPrefix(solidClip.clip), '${solidClip.effect.id}')}/${solidTransformParams[group.axes.first.prop]}',
       // A group header's row roots under the group's own prefix, whichever
       // layer's block it is drawn inside, and a clip's under the clip's own,
       // inside the block of the row it is laid on - neither a group id nor a
@@ -3049,7 +3057,19 @@ List<LayerFoldRow> clipFoldRows({
     final openTransform = open.contains(transformPath);
     final transform = clip.effects.where((effect) => effect.id == clip.transformEffect).firstOrNull
         ?? (openTransform ? defaultTransform?.call(placement.entry, clip) : null);
-    if (transform != null) {
+    if (clip.sourceIsSolid) {
+      rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection,
+          open: openTransform, depth: 2));
+      final solid = openTransform ? SolidClipTransform.read(placement, transform) : null;
+      if (solid != null) {
+        final value = solid.value;
+        rows.addAll([
+          for (final group in transformGroups(
+              threeD: false, modes: solid.modes, kind: BridgeLayerKind.solid))
+            FoldTransformRow(group, value, depth: 3, solidClip: solid),
+        ]);
+      }
+    } else if (transform != null) {
       appendEffect(transform, 2, label: nativeArtwork ? l10n.cutPanCropTitle : null);
     } else {
       rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection, open: openTransform, depth: 2));

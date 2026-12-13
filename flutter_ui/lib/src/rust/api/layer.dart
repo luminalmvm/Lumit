@@ -3431,6 +3431,36 @@ class LayerReference {
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceClipHasPicture(that: this, clip: clip);
 
+  UuidValue clipRotoFirstStroke(
+          {required UuidValue clip,
+          required List<double> points,
+          required double radius,
+          required BridgeRotoStrokeKind kind,
+          required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceClipRotoFirstStroke(
+          that: this,
+          clip: clip,
+          points: points,
+          radius: radius,
+          kind: kind,
+          frame: frame);
+
+  bool clipRotoSolveFrame(
+          {required UuidValue clip,
+          required UuidValue effect,
+          required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceClipRotoSolveFrame(
+          that: this, clip: clip, effect: effect, frame: frame);
+
+  int clipRotoSourceFrame({required UuidValue clip, required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceClipRotoSourceFrame(
+          that: this, clip: clip, frame: frame);
+
+  BridgeRotoStatus clipRotoStatus(
+          {required UuidValue clip, required UuidValue effect}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceClipRotoStatus(
+          that: this, clip: clip, effect: effect);
+
   /// A thumbnail of the **first frame this clip shows**.
   ///
   /// Not the file's first frame: a clip after a cut starts part way in, and

@@ -82,6 +82,7 @@ import 'planar_track_display_frb.dart';
 import 'stabilise_display_frb.dart';
 import 'levels_display_frb.dart';
 import 'roto_display_frb.dart';
+import 'solid_clip_transform.dart';
 import 'flare_window.dart';
 import 'lens_window.dart';
 import 'lfx_interface_panel.dart';
@@ -1155,6 +1156,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           _groupHeading(context, 'clip-effects', l10n.clipEffectsHeading),
                           if (_isOpen('clip-effects'))
                             for (var i = 0; i < stack.length; i++)
+                              if (!clip.sourceIsSolid || stack[i].id != clip.transformEffect)
                               _clipEffectCard(context, ui, comp, layer, clipId, stack[i], i,
                                   changed, stack: stack),
                         ],
@@ -2974,6 +2976,7 @@ class _EffectSection extends StatelessWidget {
     Widget? displayAt(int at) => customEffectDisplay(
           info.name,
           effectId: id,
+          clip: clip,
           values: {
             for (final p in info.values) p.id: stagedValue(id, p.id) ?? p.value,
           },
@@ -3810,6 +3813,7 @@ class _SwapPairState extends State<_SwapPair> {
 class TransformCard extends StatelessWidget {
   final LayerReference layer;
   final ClipArtworkBinding? artwork;
+  final SolidClipTransform? solidClip;
   final CompositionReference comp;
   final BridgeTransform transform;
   final bool threeD;
@@ -3839,6 +3843,7 @@ class TransformCard extends StatelessWidget {
     super.key,
     required this.layer,
     this.artwork,
+    this.solidClip,
     required this.comp,
     required this.transform,
     required this.threeD,
@@ -3870,6 +3875,7 @@ class TransformCard extends StatelessWidget {
       comp: comp,
       layer: layer,
       artwork: artwork,
+      solidClip: solidClip,
       transform: transform,
       threeD: threeD,
       kind: kind,
@@ -3889,7 +3895,7 @@ class TransformCard extends StatelessWidget {
         title: title,
         open: open || needle.isNotEmpty,
         onToggle: onToggle,
-        onContextMenu: artwork != null ? null : (at) =>
+        onContextMenu: artwork != null || solidClip != null ? null : (at) =>
             showTransformMenu(context, at, layer, onChanged: onChanged),
         // A solve-linked camera says so where its numbers are, because that is
         // where the surprise would otherwise be: the rows below are still
@@ -3970,6 +3976,7 @@ bool _namesALayer(BridgeEffectValue? value) =>
 Widget? customEffectDisplay(
   String matchName, {
   required UuidValue effectId,
+  UuidValue? clip,
   required Map<String, BridgeEffectValue> values,
   required CompositionReference comp,
   required LayerReference layer,
@@ -4047,6 +4054,7 @@ Widget? customEffectDisplay(
       'roto_brush' => RotoDisplayFrb(
           key: ValueKey<String>('fx-roto-display-$effectId'),
           layer: layer,
+          clip: clip,
           effectId: effectId,
           playheadFrame: playheadFrame,
           onChanged: onChanged,

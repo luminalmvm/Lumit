@@ -60,6 +60,7 @@ class ViewerClipTools extends StatelessWidget {
               clip.sourceIsAdjustment ||
               clip.angle != null ||
               row?.info.switches.locked == true ||
+              (group == ToolGroup.roto && !clip.sourceIsComp) ||
               (!transform && clip.sourceIsSolid) ||
               (group == ToolGroup.type && !clip.sourceIsComp)) {
             return const SizedBox.shrink();

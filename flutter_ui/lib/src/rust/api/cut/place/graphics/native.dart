@@ -15,7 +15,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'native.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `artwork_content`, `into_layer`, `is_artwork`
+// These functions are ignored because they are not marked as `pub`: `artwork_content`, `artwork_source_ops`, `into_layer`, `is_artwork`
 
 @freezed
 sealed class BridgeArtwork with _$BridgeArtwork {

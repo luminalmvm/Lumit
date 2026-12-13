@@ -92,7 +92,7 @@ class ViewerArtwork {
   }
 }
 
-ViewerLayerMap? _effectMap(
+ViewerLayerMap? clipPlacementMap(
     BridgeEffectInstanceInfo effect, double Function() time) {
   if (effect.name != 'transform') return null;
   final values = {
@@ -132,6 +132,27 @@ ViewerLayerMap? _effectMap(
       rotationDegrees: values['rotation']!,
       origin: Offset.zero,
       viewScale: 1);
+}
+
+ViewerLayerMap footagePlacementMap(
+    ViewerLayerMap row, BridgeClip clip, double seconds) {
+  if (!clip.fx || row.projected || clip.transformEffect == null) return row;
+  final effect = clip.effects.where((fx) =>
+      fx.id == clip.transformEffect && fx.enabled).firstOrNull;
+  final transform = effect == null ? null : clipPlacementMap(effect, () => seconds);
+  if (transform == null) return row;
+  Offset mapped(double x, double y) {
+    final p = transform.toScreen(x, y);
+    return (row.toScreen(p.dx, p.dy) - row.origin) / row.viewScale;
+  }
+  final origin = mapped(0, 0);
+  final x = mapped(1, 0) - origin;
+  final y = mapped(0, 1) - origin;
+  return ViewerLayerMap(
+    px: 0, py: 0, ax: 0, ay: 0, sx: 1, sy: 1, sin: 0, cos: 1,
+    origin: row.origin, viewScale: row.viewScale,
+    parent: (a: x.dx, b: x.dy, c: y.dx, d: y.dy, e: origin.dx, f: origin.dy),
+  );
 }
 
 class ViewerArtworkReader extends StatefulWidget {
@@ -234,7 +255,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
               late final seconds = rationalSeconds(addCurveTime(
                   artwork.host.timeOfFrame(frame: frame), artwork.programmeStart,
                   subtract: true));
-              placement = _effectMap(transform, () => seconds);
+              placement = clipPlacementMap(transform, () => seconds);
             }
           }
         } catch (_) {}

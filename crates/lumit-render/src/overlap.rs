@@ -284,6 +284,7 @@ pub(crate) fn mixed(
             gain,
             (lt, frame_lt),
             context,
+            run,
         ),
         _ => {
             let own = apart.map(|(_, clips, _)| clips);
@@ -360,6 +361,7 @@ pub(crate) fn wiped(
     u: f64,
     (lt, frame_lt): (f64, f64),
     context: Arc<ExpressionContext>,
+    mut prepare: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
     let (going, coming) = (whole(layer, going, lt), whole(layer, coming, lt));
     let natural = coming.1;
@@ -386,9 +388,13 @@ pub(crate) fn wiped(
     }
     let diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
     let markers = MarkerContext::for_layer(comp, layer);
-    let run = |draw: &mut CompLayerDraw, stack: &[EffectInstance]| {
+    let mut run = |draw: &mut CompLayerDraw, stack: Vec<EffectInstance>, clip: &Clip| {
+        let mut own = layer.clone();
+        own.effects = stack;
+        own.styles.clear();
+        prepare(&own, clip, draw);
         let (fx_ids, fx) = lumit_core::fx::resolved::resolve_stack_temporal_named(
-            stack,
+            &own.effects,
             &Default::default(),
             lt,
             frame_lt,
@@ -401,9 +407,9 @@ pub(crate) fn wiped(
         draw.fx_ids = fx_ids;
     };
     let mut coming = part(layer, coming, natural);
-    run(&mut coming, &come);
+    run(&mut coming, come, incoming);
     let mut going = part(layer, going, natural);
-    run(&mut going, &gone);
+    run(&mut going, gone, outgoing);
     let draws = match transition::share(effect, u) {
         Some(here) => {
             going.opacity = ((1.0 - here) * 100.0) as f32;
