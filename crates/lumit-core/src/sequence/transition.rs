@@ -846,13 +846,17 @@ pub fn stack_of(doc: &Document, layer: &Layer, clip: &Clip) -> Vec<EffectInstanc
 
 #[must_use]
 pub fn read_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    let mut worn = crate::grade::groups::worn_at(doc, layer, lt);
     let (LayerKind::Sequence { clips }, false) = (&layer.kind, layer.audio_only) else {
-        return worn;
+        return crate::grade::groups::worn_at(doc, layer, lt);
     };
+    read_for_picture(doc, layer, super::shown_at(clips, lt))
+}
+
+pub fn read_for_picture(doc: &Document, layer: &Layer, picture: Shown<'_>) -> Option<Layer> {
+    let mut worn = crate::grade::groups::worn_for_picture(doc, layer, picture);
     if let Shown::Two {
         outgoing, incoming, ..
-    } = super::shown_at(clips, lt)
+    } = picture
     {
         if incoming.drawn_transition().is_none() && drawn_apart(doc, layer, outgoing, incoming) {
             let stacks = [outgoing, incoming].map(|c| stack_of(doc, layer, c));

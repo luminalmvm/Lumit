@@ -10,7 +10,7 @@ fn first_frame_at_or_after(rate: FrameRate, at: CompTime) -> Option<u64> {
 impl HeadlessRenderer {
     pub fn prefetch_wants(
         &mut self,
-        doc: &Document,
+        doc: &Arc<Document>,
         comp_id: Uuid,
         frame: u64,
         quality: Quality,
@@ -20,8 +20,8 @@ impl HeadlessRenderer {
     }
 
     fn prefetch_plan(
-        &self,
-        doc: &Document,
+        &mut self,
+        doc: &Arc<Document>,
         comp_id: Uuid,
         frame: u64,
         quality: Quality,
@@ -31,8 +31,10 @@ impl HeadlessRenderer {
         };
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
-        plan_comp_frame(
+        let sequences = self.sequences.for_document(doc, self.gpu.ledger());
+        crate::plan::plan_with_sequences(
             doc,
+            None,
             comp,
             t,
             quality,
@@ -40,6 +42,8 @@ impl HeadlessRenderer {
                 doc,
                 probes: &self.probes,
             },
+            None,
+            sequences,
         )
     }
 
@@ -138,9 +142,28 @@ impl HeadlessRenderer {
         };
         let fps = comp.frame_rate.fps().max(1.0);
         let further = through.saturating_add(fps.round() as u64);
+        let sequences = self
+            .sequences
+            .for_document(doc, self.gpu.ledger())
+            .and_then(|plan| plan.for_comp(comp));
+        let sequence_rate = if comp.frame_rate.num() < comp.frame_rate.den() {
+            FrameRate::new(1, 1).unwrap_or(comp.frame_rate)
+        } else {
+            comp.frame_rate
+        };
+        let at = |frame| sequence_rate.time_of_frame(i64::try_from(frame).ok()?).ok();
+        let window = at(after).zip(at(further));
         let mut starts: Vec<u64> = Vec::new();
         let mut coming: Vec<&FootageItem> = Vec::new();
-        for layer in comp.layers.iter().filter(|l| !l.audio_only) {
+        for (number, layer) in comp
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| !l.audio_only)
+        {
+            if crate::cancel::requested() {
+                return Vec::new();
+            }
             let LayerKind::Sequence { clips } = &layer.kind else {
                 if layer.switches.visible
                     && first_frame_at_or_after(comp.frame_rate, layer.in_point)
@@ -158,13 +181,43 @@ impl HeadlessRenderer {
                 }
                 continue;
             };
-            let offset = layer.start_offset.0.to_f64();
-            for clip in clips {
-                let first = ((clip.place_start.to_f64() + offset) * fps - 1e-6).ceil();
-                if first > after as f64 && first <= through as f64 {
-                    starts.push(first as u64);
+            let offset = layer.start_offset.0;
+            let in_layer = window.and_then(|(first, last)| {
+                first
+                    .0
+                    .checked_sub(offset)
+                    .ok()
+                    .zip(last.0.checked_sub(offset).ok())
+            });
+            let index = sequences.as_ref().and_then(|plan| plan.index(number));
+            let (mut indexed, mut complete);
+            let candidates: &mut dyn Iterator<Item = &lumit_core::sequence::Clip> =
+                match index.zip(in_layer) {
+                    Some((index, (first, last))) => {
+                        indexed = index.starting_in(first, last).filter_map(|i| clips.get(i));
+                        &mut indexed
+                    }
+                    None => {
+                        complete = clips.iter();
+                        &mut complete
+                    }
+                };
+            for clip in candidates {
+                if crate::cancel::requested() {
+                    return Vec::new();
                 }
-                if first > after as f64 && first <= further as f64 {
+                let Some(first) = clip
+                    .place_start
+                    .checked_add(offset)
+                    .ok()
+                    .and_then(|at| first_frame_at_or_after(sequence_rate, CompTime(at)))
+                else {
+                    continue;
+                };
+                if first > after && first <= through {
+                    starts.push(first);
+                }
+                if first > after && first <= further {
                     let items = match clip.source {
                         lumit_core::sequence::ClipSource::Footage(item) => vec![item],
                         lumit_core::sequence::ClipSource::Comp(nested) => {

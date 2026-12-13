@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod clip_opacity;
+pub mod picture_index;
 mod freeze_auto;
 mod nested;
 pub mod placement;
@@ -1381,10 +1382,15 @@ pub enum Shown<'a> {
 
 pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
     let mut live = clips.iter().filter(|c| c.contains(lt));
-    let Some(first) = live.next() else {
+    shown(clips, lt, [live.next(), live.next()])
+}
+
+fn shown<'a>(clips: &'a [Clip], lt: f64, live: [Option<&'a Clip>; 2]) -> Shown<'a> {
+    let [first, second] = live;
+    let Some(first) = first else {
         return Shown::Nothing;
     };
-    let Some(second) = live.next() else {
+    let Some(second) = second else {
         return Shown::One {
             clip: first,
             gain: lone_gain(clips, first, lt) * clip_opacity::opaque(first),

@@ -1,4 +1,4 @@
-use super::{Clip, ClipSource, Shown, shown_at, transition};
+use super::{shown_at, transition, Clip, ClipSource, Shown};
 use crate::model::{EffectInstance, Layer, LayerKind};
 
 pub fn adjustment_gain(layer: &Layer, lt: f64) -> Option<f32> {
@@ -13,13 +13,18 @@ pub fn adjustment_gain(layer: &Layer, lt: f64) -> Option<f32> {
 
 #[must_use]
 pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    let LayerKind::Sequence { clips } = &layer.kind else {
+    let (LayerKind::Sequence { clips }, false) = (&layer.kind, layer.audio_only) else {
         return None;
     };
-    if layer.audio_only {
-        return None;
-    }
-    let (shares, lead): (Vec<(&Clip, f64)>, &Clip) = match shown_at(clips, lt) {
+    worn_for_picture(doc, layer, shown_at(clips, lt))
+}
+
+pub(crate) fn worn_for_picture(
+    doc: &crate::model::Document,
+    layer: &Layer,
+    picture: Shown<'_>,
+) -> Option<Layer> {
+    let (shares, lead): (Vec<(&Clip, f64)>, &Clip) = match picture {
         Shown::Nothing => return None,
         Shown::One { clip, .. } => (vec![(clip, 1.0)], clip),
         Shown::Two {

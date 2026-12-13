@@ -62,6 +62,19 @@ impl GradeGroup {
 #[must_use]
 pub fn worn_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
     let worn = crate::sequence::effect_stack::worn_at(doc, layer, lt);
+    expand_worn(doc, layer, worn)
+}
+
+pub fn worn_for_picture(
+    doc: &Document,
+    layer: &Layer,
+    picture: crate::sequence::Shown<'_>,
+) -> Option<Layer> {
+    let worn = crate::sequence::effect_stack::worn_for_picture(doc, layer, picture);
+    expand_worn(doc, layer, worn)
+}
+
+fn expand_worn(doc: &Document, layer: &Layer, worn: Option<Layer>) -> Option<Layer> {
     let drawn = worn.as_ref().unwrap_or(layer);
     if !drawn.effects.iter().any(is_reference) {
         return worn;

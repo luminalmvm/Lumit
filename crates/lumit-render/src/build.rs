@@ -1393,24 +1393,12 @@ pub fn build_comp_draws(
 }
 
 /// Build a comp's draw list at sample comp time `t_comp`, resolving each layer's
-/// effects at `t_comp` **except** those flagged `sample_temporally == false`,
-/// which resolve at the true frame time `frame_t` instead (docs/impl/
-/// temporal-rerender.md §5). For an ordinary render `frame_t == t_comp`, so the
-/// two times coincide and nothing changes; only a held/sub-frame temporal
-/// re-render (Posterize time, accumulation motion blur) passes a `frame_t` that
-/// differs, letting a costly/stochastic effect stay pinned to the playhead while
-/// the rest of the scene is sampled. `frame_t` threads through nested Precomps
-/// (each layer's own `start_offset` subtracted) so the flag is honoured at every
-/// depth.
+/// effects at `t_comp` except those flagged `sample_temporally == false`, which
+/// resolve at the true frame time `frame_t` instead.
 ///
-/// `keys` names each non-collapsed Precomp's frame so the realiser can
-/// serve it from the nested-frame store; `None` leaves every nested draw
-/// unnamed, which realises it every time.
-///
-/// `spliced` says this comp is being spliced into its parent by a collapsed
-/// Precomp layer (docs/06 §1.4): its layers are not clipped to its own
-/// rectangle, so a layer that covers *this* comp's frame proves nothing about
-/// the parent's, and the occlusion cull is switched off.
+/// `keys` names each non-collapsed Precomp's frame so the realiser can serve it
+/// from the nested-frame store. A spliced comp has occlusion culling switched
+/// off, since its layers are not clipped to its own rectangle.
 #[allow(clippy::too_many_arguments)]
 pub fn build_comp_draws_at(
     doc: &Arc<lumit_core::model::Document>,
@@ -1422,6 +1410,23 @@ pub fn build_comp_draws_at(
     keys: Option<&dyn crate::cache::NestedKeyer>,
     spliced: bool,
 ) -> Vec<CompLayerDraw> {
+    build_comp_draws_with_sequences(
+        doc, comp, t_comp, frame_t, pixels_by_layer, visited, keys, spliced, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_comp_draws_with_sequences(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    t_comp: f64,
+    frame_t: f64,
+    pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
+    visited: &mut Vec<Uuid>,
+    keys: Option<&dyn crate::cache::NestedKeyer>,
+    spliced: bool,
+    sequences: Option<crate::sequence_plan::SequencePlan<'_>>,
+) -> Vec<CompLayerDraw> {
     comp_walk(
         doc,
         comp,
@@ -1431,7 +1436,10 @@ pub fn build_comp_draws_at(
         visited,
         keys,
         spliced,
-        Walk::PLAIN,
+        Walk {
+            sequences,
+            ..Walk::PLAIN
+        },
         None,
     )
 }
@@ -1495,10 +1503,7 @@ pub fn late_clone_pictures(
         true,
         Walk {
             clone: spec.clone,
-            values: &[],
-            rebuild: false,
-            seen_through: None,
-            magnified: 1.0,
+            ..Walk::PLAIN
         },
         Some(&mut probe),
     );
@@ -1544,6 +1549,7 @@ fn comp_walk(
         rebuild: with.rebuild,
         seen_through: Some(seen),
         magnified: with.magnified,
+        sequences: with.sequences,
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
     // copy is never named and never served from the nested store.
@@ -3170,11 +3176,8 @@ fn comp_walk(
                             None,
                             true,
                             Walk {
-                                clone: clone_number,
-                                values: &[],
-                                rebuild: with.rebuild,
                                 seen_through: None,
-                                magnified: with.magnified,
+                                ..inner
                             },
                             Some(&mut probe),
                         );
@@ -3593,6 +3596,7 @@ fn comp_walk(
     // An Environment light's picture is drawn for it, shown or not. A collapsed
     // precomp's own Environment light lights nothing, so its picture just goes.
     let surround = comp.environment_source(t_comp).filter(|_| !spliced);
+    let sequences = with.sequences.and_then(|plan| plan.for_comp(comp));
     let mut draws: Vec<CompLayerDraw> = Vec::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
@@ -3646,9 +3650,17 @@ fn comp_walk(
             continue;
         }
         let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
-        // A Sequence layer wears the effects and blend mode of the clip it is
-        // showing, so everything below reads the one stack.
-        let worn = lumit_core::grade::groups::worn_at(doc, layer, lt);
+        let sequence_index = sequences.as_ref().and_then(|plan| plan.index(idx));
+        let placement = match &layer.kind {
+            LayerKind::Sequence { clips } => {
+                Some(crate::sequence_plan::shown(sequence_index, clips, lt))
+            }
+            _ => None,
+        };
+        let worn = match placement {
+            Some(picture) => lumit_core::grade::groups::worn_for_picture(doc, layer, picture),
+            None => lumit_core::grade::groups::worn_at(doc, layer, lt),
+        };
         let layer = worn.as_ref().unwrap_or(layer);
         // The true frame time in this layer's own time base, for effects a
         // held/sub-frame re-render must not re-sample (docs/impl/
@@ -3877,16 +3889,12 @@ fn comp_walk(
                 }
             }
         }
-        let comp_clips = match &layer.kind {
-            LayerKind::Sequence { clips } if !adjusts => {
-                let shown = lumit_core::sequence::shown_at(clips, lt);
-                if let lumit_core::sequence::Shown::Two { opacity, .. } = shown {
-                    clip_share = opacity as f32;
-                }
-                crate::overlap::drawn(doc, layer, shown).then_some(shown)
+        let comp_clips = placement.filter(|_| !adjusts).filter(|&shown| {
+            if let lumit_core::sequence::Shown::Two { opacity, .. } = shown {
+                clip_share = opacity as f32;
             }
-            _ => None,
-        };
+            crate::overlap::drawn(doc, layer, shown)
+        });
 
         let (source, natural) = match lumit_core::sequence::placement::drawn_kind(layer, lt)
             .as_ref()
@@ -4063,7 +4071,9 @@ fn comp_walk(
                 let lt_at = |o: i32| lumit_core::time::layer_time(at(o), layer.start_offset.0);
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
-                        let names = |o| match lumit_core::sequence::shown_at(clips, lt_at(o)) {
+                        let names = |o| match crate::sequence_plan::shown(
+                            sequence_index, clips, lt_at(o)
+                        ) {
                             Shown::One { clip: c, gain: g } if c.id == clip.id && g == gain => {
                                 Some(clip.nested_time(&nested, lt_at(o)))
                             }
@@ -4085,7 +4095,7 @@ fn comp_walk(
                             })
                             .and_then(|(_, p)| p.as_deref());
                         let mut then = |clip: &Clip| picture(clip, (lt, at(o)), lp, true);
-                        let shown = lumit_core::sequence::shown_at(clips, lt);
+                        let shown = crate::sequence_plan::shown(sequence_index, clips, lt);
                         let seen = match shown {
                             Shown::Nothing => None,
                             Shown::One { clip, gain } if plays(clip) => {
@@ -5925,10 +5935,8 @@ impl GraphLower<'_> {
                         false,
                         Walk {
                             clone: self.clone,
-                            values: &[],
-                            rebuild: false,
-                            seen_through: None,
                             magnified: self.magnified,
+                            ..Walk::PLAIN
                         },
                         None,
                     ),
@@ -6010,10 +6018,8 @@ impl GraphLower<'_> {
             false,
             Walk {
                 clone: self.clone,
-                values: &[],
-                rebuild: false,
-                seen_through: None,
                 magnified: self.magnified,
+                ..Walk::PLAIN
             },
             None,
         );
@@ -6540,10 +6546,8 @@ fn below_draws_cloned(
         false,
         Walk {
             clone,
-            values: &[],
             rebuild: true,
-            seen_through: None,
-            magnified: 1.0,
+            ..Walk::PLAIN
         },
         None,
     );

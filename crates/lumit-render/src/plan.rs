@@ -23,6 +23,7 @@
 
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
+use crate::sequence_plan::SequencePlan;
 use crate::source::SourceProbes;
 use lumit_core::fx::temporal::{flow_fields_on, FlowWant};
 use lumit_core::model::{Composition, Document, LayerKind};
@@ -221,6 +222,7 @@ pub struct PlanContext<'a> {
     pub(crate) seen_through: Option<crate::build::raster_scale::Seen>,
     pub(crate) magnified: f32,
     pub(crate) chain: &'a [f32],
+    pub(crate) sequences: Option<SequencePlan<'a>>,
 }
 
 /// The neighbour frames a Precomp or adjustment layer's stack reads at layer
@@ -555,14 +557,23 @@ pub fn collect_comp_jobs(
     // layer's footage is wanted at by the adjustments above it, in comp
     // frames. Empty everywhere in an ordinary comp.
     let shutter_offsets = lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, t);
+    let sequences = ctx.sequences.and_then(|plan| plan.for_comp(comp));
     for (idx, layer) in comp.layers.iter().enumerate() {
         if !wanted.contains(&layer.id) || !(in_span(layer) || moment_in_span(idx, layer)) {
             continue;
         }
         let lt = lumit_core::time::layer_time(sample_times[idx], layer.start_offset.0);
-        // As the build draws it, so a clip's temporal effect is planned its
-        // neighbours.
-        let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
+        let index = sequences.as_ref().and_then(|plan| plan.index(idx));
+        let placement = match &layer.kind {
+            LayerKind::Sequence { clips } if !layer.audio_only => {
+                Some(crate::sequence_plan::shown(index, clips, lt))
+            }
+            _ => None,
+        };
+        let worn = match placement {
+            Some(picture) => lumit_core::sequence::transition::read_for_picture(doc, layer, picture),
+            None => lumit_core::sequence::transition::read_at(doc, layer, lt),
+        };
         let layer = worn.as_ref().unwrap_or(layer);
         let needs_host = crate::build::needs_host_pixels(layer);
         match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
@@ -693,9 +704,8 @@ pub fn collect_comp_jobs(
                         }
                     }
                 };
-                let clip_job = |lt: f64, pick: Option<&Interpolation>| {
-                    shown_job(lumit_core::sequence::shown_at(clips, lt), lt, pick)
-                };
+                let shown_at = |lt| crate::sequence_plan::shown(index, clips, lt);
+                let clip_job = |lt, pick| shown_job(shown_at(lt), lt, pick);
                 let whole = Some(&Interpolation::Nearest);
                 let lt_of = |tau: f64| lumit_core::time::layer_time(tau, layer.start_offset.0);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
@@ -708,8 +718,8 @@ pub fn collect_comp_jobs(
                 let mut moments: Vec<_> = shutter
                     .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
                     .collect();
-                let shown = lumit_core::sequence::shown_at(clips, lt);
-                let seen = lumit_core::grade::groups::worn_at(doc, &comp.layers[idx], lt);
+                let shown = placement.unwrap_or_else(|| shown_at(lt));
+                let seen = lumit_core::grade::groups::worn_for_picture(doc, &comp.layers[idx], shown);
                 let seen = seen.as_ref().unwrap_or(&comp.layers[idx]);
                 let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
                 let drawn_now = drawn && sample_times[idx] == t;
@@ -731,7 +741,7 @@ pub fn collect_comp_jobs(
                         .map(|(o, _)| t + f64::from(o) * comp_dt);
                     own.collect::<Vec<f64>>()
                 };
-                let showing = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
+                let placements = |shown| match shown {
                     Shown::Nothing => [None, None],
                     Shown::One { clip, .. } => [Some(clip), None],
                     Shown::Two {
@@ -739,9 +749,9 @@ pub fn collect_comp_jobs(
                     } => [Some(outgoing), Some(incoming)],
                 };
                 let taus: Vec<f64> = moments.iter().map(|&(_, tau, _)| tau).collect();
-                let at_moments = taus.iter().flat_map(|&tau| showing(lt_of(tau)));
+                let at_moments = taus.iter().flat_map(|&tau| placements(shown_at(lt_of(tau))));
                 let mut planned = Vec::new();
-                for clip in showing(lt).into_iter().chain(at_moments).flatten() {
+                for clip in placements(shown).into_iter().chain(at_moments).flatten() {
                     if !planned.contains(&clip.id) {
                         planned.push(clip.id);
                         let times = (t, sample_times[idx], comp_dt);
@@ -1408,7 +1418,7 @@ pub fn plan_comp_frame(
     quality: Quality,
     probes: &dyn SourceProbes,
 ) -> Vec<CompJob> {
-    planned(doc, None, comp, t, quality, probes, None)
+    plan_with_sequences(doc, None, comp, t, quality, probes, None, None)
 }
 
 /// [`plan_comp_frame`] for the document as the renderer shares it, with the
@@ -1423,10 +1433,11 @@ pub fn plan_comp_frame_held(
     probes: &dyn SourceProbes,
     held: Option<HeldNested<'_>>,
 ) -> Vec<CompJob> {
-    planned(doc, Some(doc), comp, t, quality, probes, held)
+    plan_with_sequences(doc, Some(doc), comp, t, quality, probes, held, None)
 }
 
-fn planned(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plan_with_sequences(
     doc: &Document,
     shared: Option<&std::sync::Arc<Document>>,
     comp: &Composition,
@@ -1434,6 +1445,7 @@ fn planned(
     quality: Quality,
     probes: &dyn SourceProbes,
     held: Option<HeldNested<'_>>,
+    sequences: Option<SequencePlan<'_>>,
 ) -> Vec<CompJob> {
     let ctx = PlanContext {
         doc,
@@ -1444,6 +1456,7 @@ fn planned(
         seen_through: None,
         magnified: 1.0,
         chain: &[],
+        sequences,
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

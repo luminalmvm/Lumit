@@ -151,6 +151,7 @@ pub struct HeadlessRenderer {
     /// Media metadata shared by frame naming and decode planning.
     probes: RefCell<Probes>,
     probe_ahead: Option<ProbeAhead>,
+    sequences: crate::sequence_plan::SequencePlans,
     #[cfg(not(target_arch = "wasm32"))]
     graphics_ahead: Option<prepare_graphics::GraphicsAhead>,
     /// The audio-jobs walk with its has-audio probe cache, so building the
@@ -734,6 +735,7 @@ impl HeadlessRenderer {
             scope,
             probes: RefCell::default(),
             probe_ahead: None,
+            sequences: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             graphics_ahead: None,
             audio_jobs: AudioJobsBuilder::new(),
@@ -1298,6 +1300,7 @@ impl HeadlessRenderer {
         let (cw, ch) = (comp.width, comp.height);
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
+        let sequences = self.sequences.for_document(doc, self.gpu.ledger());
 
         let watcher = self.profiler_for(comp_id, frame);
         // The nested-frame store: what the builder names each Precomp
@@ -1344,7 +1347,7 @@ impl HeadlessRenderer {
             }
             let held: Option<crate::plan::HeldNested<'_>> =
                 if watcher.is_none() { Some(&held) } else { None };
-            crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)
+            crate::plan::plan_with_sequences(doc, Some(doc), comp, t, quality, &probes, held, sequences)
         };
         if let Some(w) = &watcher {
             w.planned();
@@ -1486,7 +1489,7 @@ impl HeadlessRenderer {
             if let Some(w) = &watcher {
                 w.building();
             }
-            let draws = crate::build::build_comp_draws_at(
+            let draws = crate::build::build_comp_draws_with_sequences(
                 doc,
                 comp,
                 t,
@@ -1495,6 +1498,7 @@ impl HeadlessRenderer {
                 &mut vec![comp.id],
                 Some(&keys),
                 false,
+                sequences,
             );
             // Asked to stop during the walk: the list may be short a layer, so
             // it is never composited.

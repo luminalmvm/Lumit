@@ -128,13 +128,7 @@ pub(super) fn wrap(
             visited,
             None,
             false,
-            Walk {
-                clone: with.clone,
-                values: with.values,
-                rebuild,
-                seen_through: with.seen_through,
-                magnified: with.magnified,
-            },
+            Walk { rebuild, ..*with },
             None,
         )
     };
