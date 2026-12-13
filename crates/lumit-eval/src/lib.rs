@@ -3285,8 +3285,8 @@ mod tests {
     /// frame of it is served from the first.
     #[test]
     fn a_layer_on_a_hidden_solved_camera_is_named_by_the_solve() {
-        use lumit_core::model::{CameraOptions, CameraPose};
         use lumit_core::track::{CameraSolveStore, SolvedRange};
+        use lumit_core::{camera_options::CameraOptions, model::CameraPose};
         struct Drifting;
         impl CameraSolveStore for Drifting {
             fn solved_range(&self, _media: Uuid) -> Option<SolvedRange> {
@@ -4060,7 +4060,7 @@ mod tests {
             zoom: Property::fixed(1000.0),
             solve_link: None,
             correction_base: None,
-            options: Box::new(lumit_core::model::CameraOptions::fresh(
+            options: Box::new(lumit_core::camera_options::CameraOptions::fresh(
                 1000.0,
                 (0.0, 0.0, 0.0),
             )),

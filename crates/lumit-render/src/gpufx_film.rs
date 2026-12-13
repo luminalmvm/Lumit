@@ -51,8 +51,11 @@ fn op<'a>(f: &'a FilmFrame, w: u32, h: u32) -> FilmOp<'a> {
         slope: k.slope,
         grain: k.grain,
         grain_colour: k.grain_colour,
+        grain_x: k.grain_x,
         seed: k.seed,
         tick: k.tick,
+        dust: k.dust,
+        dust_depth: k.dust_depth,
         print_gain: k.print_gain,
         print_gamma: k.print_gamma,
         scan_low: k.scan_low,
@@ -171,6 +174,14 @@ mod tests {
                 },
             ),
             ("slide", Declared { stock: 16, ..base }),
+            (
+                "squeeze and dust",
+                Declared {
+                    squeeze: 1.5,
+                    dust: 100.0,
+                    ..base
+                },
+            ),
             (
                 "own colour",
                 Declared {

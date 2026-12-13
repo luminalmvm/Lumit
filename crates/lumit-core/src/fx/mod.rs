@@ -17,9 +17,10 @@ pub mod follow;
 pub mod labels;
 pub mod lens;
 pub mod lens_blur;
+pub mod lens_fan;
 pub mod lens_flare;
 /// The bundled lens prescription library: 1303 .lens files as
-/// embedded text, generated from the FlareSim / PhotonsToPhotos collection.
+/// embedded text, generated from the PhotonsToPhotos collection.
 pub mod lens_library;
 pub mod lfx;
 pub mod markers;
@@ -27,6 +28,7 @@ pub mod maths;
 pub mod moments;
 pub mod names;
 pub mod noise;
+pub mod optics;
 pub mod params;
 pub mod points;
 pub mod presets;

@@ -2029,6 +2029,53 @@
           "hard_min": 0.0
         },
         {
+          "id": "red_bias",
+          "label": "Red bias",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0
+        },
+        {
+          "id": "blue_bias",
+          "label": "Blue bias",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0
+        },
+        {
+          "id": "falloff",
+          "label": "Falloff",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.25,
+          "slider_max": 4.0,
+          "hard_min": 0.1,
+          "hard_max": 8.0
+        },
+        {
+          "id": "centre",
+          "label": "Clean centre",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 90.0,
+          "hard_min": 0.0,
+          "hard_max": 95.0
+        },
+        {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "channel_colour_1",
           "label": "Colour 1",
           "kind": "colour",
@@ -2708,6 +2755,25 @@
       "category_slug": "colour",
       "params": [
         {
+          "id": "model",
+          "label": "Model",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Classic",
+            "Lens"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "amount",
           "label": "Amount",
           "kind": "float",
@@ -2759,6 +2825,83 @@
           "slider_min": 0.2,
           "slider_max": 4.0,
           "hard_min": 0.05
+        },
+        {
+          "id": "natural",
+          "label": "Natural",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 2.0
+        },
+        {
+          "id": "falloff",
+          "label": "Falloff",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.36,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "aspect",
+          "label": "Aspect",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.5,
+          "slider_max": 2.0,
+          "hard_min": 0.1,
+          "hard_max": 4.0
+        },
+        {
+          "id": "clip",
+          "label": "Clip",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "clip_radius",
+          "label": "Clip radius",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.9,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "clip_centre",
+          "label": "Clip centre",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.7,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "fstop",
+          "label": "F-stop",
+          "kind": "float",
+          "unit": "raw",
+          "default": 2.8,
+          "slider_min": 0.95,
+          "slider_max": 22.0,
+          "hard_min": 0.5,
+          "hard_max": 64.0
         },
         {
           "id": "mix",
@@ -2837,7 +2980,44 @@
           "dividers_after": []
         }
       ],
-      "groups": [],
+      "groups": [
+        {
+          "label": "",
+          "params": [
+            "amount",
+            "radius",
+            "softness",
+            "roundness",
+            "ramp"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "model",
+            "values": [
+              0
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "natural",
+            "falloff",
+            "aspect",
+            "clip",
+            "clip_radius",
+            "clip_centre",
+            "fstop"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "model",
+            "values": [
+              1
+            ]
+          }
+        }
+      ],
       "matte_role": "strength"
     },
     {
@@ -4428,6 +4608,21 @@
           "self_default": false
         },
         {
+          "id": "depth_is",
+          "label": "Depth is",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Auto",
+            "Metres",
+            "White far",
+            "White near",
+            "1 over distance"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "depth_channel",
           "label": "Depth channel",
           "kind": "choice",
@@ -4471,6 +4666,26 @@
           "slider_max": 1024.0,
           "hard_min": 3.0,
           "hard_max": 16384.0
+        },
+        {
+          "id": "quality",
+          "label": "Quality",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Full",
+            "Half",
+            "Draft"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "lens_model",
@@ -4555,6 +4770,16 @@
           "slider_max": 2160.0
         },
         {
+          "id": "focus_range",
+          "label": "Focus range (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
           "id": "sensor",
           "label": "Sensor",
           "kind": "choice",
@@ -4578,6 +4803,61 @@
           "slider_max": 4.0,
           "hard_min": 0.0,
           "hard_max": 16.0
+        },
+        {
+          "id": "near_blur",
+          "label": "Near blur",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 4.0,
+          "hard_min": 0.0,
+          "hard_max": 16.0
+        },
+        {
+          "id": "far_blur",
+          "label": "Far blur",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 4.0,
+          "hard_min": 0.0,
+          "hard_max": 16.0
+        },
+        {
+          "id": "max_blur",
+          "label": "Max blur",
+          "kind": "float",
+          "unit": "px",
+          "default": 256.0,
+          "slider_min": 1.0,
+          "slider_max": 256.0,
+          "hard_min": 0.0,
+          "hard_max": 256.0
+        },
+        {
+          "id": "field_curvature",
+          "label": "Field curvature",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -4.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "miniature",
+          "label": "Miniature scale",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 50.0,
+          "hard_min": 0.01,
+          "hard_max": 1000.0
         },
         {
           "id": "fringing",
@@ -4624,12 +4904,153 @@
           "hard_max": 1.0
         },
         {
+          "id": "round_stops",
+          "label": "Round for (stops)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 8.0,
+          "hard_min": 0.0,
+          "hard_max": 16.0
+        },
+        {
           "id": "rotation",
           "label": "Rotation",
           "kind": "angle",
           "unit": "degrees",
           "default": 0.0,
           "dial_step": 15.0
+        },
+        {
+          "id": "shape",
+          "label": "Shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Iris",
+            "Round",
+            "Star"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "aperture",
+          "label": "Aperture",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "wear",
+          "label": "Wear",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "obstruction",
+          "label": "Obstruction",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 0.9,
+          "hard_min": 0.0,
+          "hard_max": 0.95
+        },
+        {
+          "id": "rim",
+          "label": "Rim",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "onion_strength",
+          "label": "Onion strength",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 2.0
+        },
+        {
+          "id": "onion_count",
+          "label": "Onion count",
+          "kind": "int",
+          "unit": "raw",
+          "default": 8,
+          "slider_min": 1.0,
+          "slider_max": 24.0,
+          "hard_min": 1.0,
+          "hard_max": 64.0
+        },
+        {
+          "id": "interior_dust",
+          "label": "Interior dust",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "fibres",
+          "label": "Fibres",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "cats_eye",
+          "label": "Cat's eye",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "squeeze",
+          "label": "Squeeze",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 2.0,
+          "hard_min": 1.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "hood",
+          "label": "Hood",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 2.0
         },
         {
           "id": "threshold",
@@ -4671,6 +5092,44 @@
           "slider_min": 1.0,
           "slider_max": 1000.0,
           "hard_min": 0.02
+        },
+        {
+          "id": "depth_from_point",
+          "label": "Measured from the camera point",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "edge_fix",
+          "label": "Edge fix",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 32.0,
+          "hard_min": 0.0,
+          "hard_max": 32.0
+        },
+        {
+          "id": "edge_mode",
+          "label": "Edge mode",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Depth and colour",
+            "Depth only",
+            "Grow"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "despeckle",
+          "label": "Despeckle",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "display",
@@ -4774,7 +5233,20 @@
           "params": [
             "blades",
             "roundness",
-            "rotation"
+            "round_stops",
+            "rotation",
+            "shape",
+            "aperture",
+            "wear",
+            "obstruction",
+            "rim",
+            "onion_strength",
+            "onion_count",
+            "interior_dust",
+            "fibres",
+            "cats_eye",
+            "squeeze",
+            "hood"
           ],
           "collapsed": true
         },
@@ -4790,7 +5262,17 @@
           "label": "Depth map",
           "params": [
             "near_m",
-            "far_m"
+            "far_m",
+            "depth_from_point"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Depth repair",
+          "params": [
+            "edge_fix",
+            "edge_mode",
+            "despeckle"
           ],
           "collapsed": true
         }
@@ -4830,6 +5312,73 @@
           "cond": "layer_set"
         },
         {
+          "param": "depth_is",
+          "on": "depth",
+          "cond": "layer_set"
+        },
+        {
+          "param": "depth_invert",
+          "on": "depth_is",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "depth_from_point",
+          "on": "depth",
+          "cond": "layer_set"
+        },
+        {
+          "param": "edge_fix",
+          "on": "depth",
+          "cond": "layer_set"
+        },
+        {
+          "param": "edge_mode",
+          "on": "depth",
+          "cond": "layer_set"
+        },
+        {
+          "param": "despeckle",
+          "on": "depth",
+          "cond": "layer_set"
+        },
+        {
+          "param": "focus_range",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "near_blur",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "far_blur",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "max_blur",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "field_curvature",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "miniature",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
           "param": "rays",
           "on": "method",
           "cond": "choice_is",
@@ -4837,6 +5386,84 @@
         },
         {
           "param": "size",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "quality",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "shape",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "aperture",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "wear",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "obstruction",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "rim",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "onion_strength",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "onion_count",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "interior_dust",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "fibres",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "cats_eye",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "squeeze",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "hood",
           "on": "method",
           "cond": "choice_is",
           "value": 0
@@ -5833,6 +6460,1171 @@
         "meaning": "gates which pixels may seed the halo, before the bright pass: light only escapes from where the matte is bright, but it still spills outward across dark matte — which fading the finished glow cannot do"
       },
       "matte_role": "own"
+    },
+    {
+      "slug": "lens-scatter",
+      "match_name": "lens_scatter",
+      "label": "Lens scatter",
+      "version": 1,
+      "category": "Stylise",
+      "category_slug": "stylise",
+      "params": [
+        {
+          "id": "amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "light_stops",
+          "label": "Brightness",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 6.0,
+          "hard_min": 0.0,
+          "hard_max": 16.0
+        },
+        {
+          "id": "threshold",
+          "label": "Threshold",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 4.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "knee",
+          "label": "Knee",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "response",
+          "label": "Response",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.25,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "glow",
+          "label": "Glow",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.25,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "glow_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "px",
+          "default": 4.0,
+          "slider_min": 0.0,
+          "slider_max": 64.0,
+          "hard_min": 0.0,
+          "hard_max": 4096.0
+        },
+        {
+          "id": "glow_falloff",
+          "label": "Falloff",
+          "kind": "float",
+          "unit": "raw",
+          "default": 2.0,
+          "slider_min": 0.5,
+          "slider_max": 6.0,
+          "hard_min": 0.1,
+          "hard_max": 16.0
+        },
+        {
+          "id": "glow_reach",
+          "label": "Reach",
+          "kind": "float",
+          "unit": "percent",
+          "default": 25.0,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "squeeze",
+          "label": "Squeeze",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 2.0,
+          "hard_min": 1.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "glow_core",
+          "label": "Core",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "glow_wing",
+          "label": "Wing",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "glow_spread",
+          "label": "Spread",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -4.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "filter",
+          "label": "Filter",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "filter_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "px",
+          "default": 8.0,
+          "slider_min": 0.0,
+          "slider_max": 64.0,
+          "hard_min": 0.0,
+          "hard_max": 4096.0
+        },
+        {
+          "id": "filter_falloff",
+          "label": "Falloff",
+          "kind": "float",
+          "unit": "raw",
+          "default": 3.0,
+          "slider_min": 0.5,
+          "slider_max": 6.0,
+          "hard_min": 0.1,
+          "hard_max": 16.0
+        },
+        {
+          "id": "filter_tint",
+          "label": "Tint",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "streak",
+          "label": "Streak",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "streak_length",
+          "label": "Length",
+          "kind": "float",
+          "unit": "percent",
+          "default": 30.0,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "streak_falloff",
+          "label": "Falloff",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.5,
+          "slider_max": 4.0,
+          "hard_min": 0.5,
+          "hard_max": 16.0
+        },
+        {
+          "id": "streak_thickness",
+          "label": "Thickness",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 16.0,
+          "hard_min": 0.0,
+          "hard_max": 64.0
+        },
+        {
+          "id": "streak_count",
+          "label": "Count",
+          "kind": "int",
+          "unit": "raw",
+          "default": 2,
+          "slider_min": 1.0,
+          "slider_max": 6.0,
+          "hard_min": 1.0,
+          "hard_max": 6.0
+        },
+        {
+          "id": "streak_direction",
+          "label": "Direction",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Fixed",
+            "Radial",
+            "Tangential"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "streak_angle",
+          "label": "Angle",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "streak_tint",
+          "label": "Tint",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "streak_rainbow",
+          "label": "Rainbow",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "map",
+          "label": "Map",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "None",
+            "Five blades",
+            "Six blades",
+            "Nine blades",
+            "Sunburst",
+            "Smudged",
+            "Haze",
+            "Diffusion filter",
+            "Cross screen",
+            "Oval",
+            "Oval with streak",
+            "From layer"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "map_layer",
+          "label": "Map layer",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "map_amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "map_quality",
+          "label": "Quality",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Quarter",
+            "Half",
+            "Full"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "map_core",
+          "label": "Skip core",
+          "kind": "float",
+          "unit": "px",
+          "default": 4.0,
+          "slider_min": 0.0,
+          "slider_max": 32.0,
+          "hard_min": 0.0,
+          "hard_max": 1024.0
+        },
+        {
+          "id": "map_scale",
+          "label": "Scale",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.1,
+          "slider_max": 4.0,
+          "hard_min": 0.01,
+          "hard_max": 16.0
+        },
+        {
+          "id": "map_rotation",
+          "label": "Rotation",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "map_squeeze",
+          "label": "Squeeze",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.5,
+          "slider_max": 2.0,
+          "hard_min": 0.25,
+          "hard_max": 4.0
+        },
+        {
+          "id": "fireflies",
+          "label": "Fireflies",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "display",
+          "label": "Display",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Result",
+            "Scatter only"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Light",
+          "params": [
+            "light_stops",
+            "threshold",
+            "knee",
+            "response"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Glow",
+          "params": [
+            "glow",
+            "glow_size",
+            "glow_falloff",
+            "glow_reach",
+            "squeeze",
+            "glow_core",
+            "glow_wing",
+            "glow_spread"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Filter",
+          "params": [
+            "filter",
+            "filter_size",
+            "filter_falloff",
+            "filter_tint"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Streaks",
+          "params": [
+            "streak",
+            "streak_length",
+            "streak_falloff",
+            "streak_thickness",
+            "streak_count",
+            "streak_direction",
+            "streak_angle",
+            "streak_tint",
+            "streak_rainbow"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Lens map",
+          "params": [
+            "map",
+            "map_layer",
+            "map_amount",
+            "map_quality",
+            "map_core",
+            "map_scale",
+            "map_rotation",
+            "map_squeeze"
+          ],
+          "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "streak_angle",
+          "on": "streak_direction",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "map_layer",
+          "on": "map",
+          "cond": "choice_is",
+          "value": 11
+        },
+        {
+          "param": "map_amount",
+          "on": "map",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "map_quality",
+          "on": "map",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "map_core",
+          "on": "map",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "map_scale",
+          "on": "map",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "map_rotation",
+          "on": "map",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "map_squeeze",
+          "on": "map",
+          "cond": "choice_is_not",
+          "value": 0
+        }
+      ],
+      "matte": {
+        "param": "matte",
+        "meaning": "gates which pixels may scatter, before the light is measured: light only leaves from where the matte is bright, but it still lands across dark matte"
+      },
+      "matte_role": "own"
+    },
+    {
+      "slug": "lens-aberrations",
+      "match_name": "lens_aberrations",
+      "label": "Lens aberrations",
+      "version": 1,
+      "category": "Blur & sharpen",
+      "category_slug": "blur-sharpen",
+      "params": [
+        {
+          "id": "spherical",
+          "label": "Spherical",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.2,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "spherical_split",
+          "label": "Spherical split",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "coma",
+          "label": "Coma",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "coma_direction",
+          "label": "Coma direction",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Outward",
+            "Inward"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "astigmatism",
+          "label": "Astigmatism",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.3,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "astigmatism_axis",
+          "label": "Astigmatism axis",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Radial",
+            "Tangential"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "field_curvature",
+          "label": "Field curvature",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "px",
+          "default": 6.0,
+          "slider_min": 0.0,
+          "slider_max": 16.0,
+          "hard_min": 0.0,
+          "hard_max": 32.0
+        },
+        {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "fstop",
+          "label": "F-stop",
+          "kind": "float",
+          "unit": "raw",
+          "default": 2.8,
+          "slider_min": 0.95,
+          "slider_max": 22.0,
+          "hard_min": 0.5,
+          "hard_max": 64.0
+        },
+        {
+          "id": "squeeze",
+          "label": "Squeeze",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 2.0,
+          "hard_min": 0.25,
+          "hard_max": 4.0
+        },
+        {
+          "id": "samples",
+          "label": "Samples",
+          "kind": "float",
+          "unit": "raw",
+          "default": 24.0,
+          "slider_min": 16.0,
+          "slider_max": 48.0,
+          "hard_min": 1.0,
+          "hard_max": 48.0
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "matte_role": "strength"
+    },
+    {
+      "slug": "camera-sensor",
+      "match_name": "camera_sensor",
+      "label": "Camera sensor",
+      "version": 1,
+      "category": "Stylise",
+      "category_slug": "stylise",
+      "params": [
+        {
+          "id": "body",
+          "label": "Body",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Large cinema",
+            "Large cinema, new",
+            "Compact cinema",
+            "Full-frame mirrorless",
+            "Phone",
+            "Action camera",
+            "Early digital",
+            "Webcam"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "exposure",
+          "label": "Exposure",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -4.0,
+          "slider_max": 4.0,
+          "hard_min": -16.0,
+          "hard_max": 16.0
+        },
+        {
+          "id": "temperature",
+          "label": "Temperature",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -150.0,
+          "slider_max": 150.0,
+          "hard_min": -200.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "tint",
+          "label": "Tint",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -150.0,
+          "slider_max": 150.0,
+          "hard_min": -200.0,
+          "hard_max": 200.0
+        },
+        {
+          "id": "iso",
+          "label": "ISO",
+          "kind": "float",
+          "unit": "raw",
+          "default": 800.0,
+          "slider_min": 100.0,
+          "slider_max": 12800.0,
+          "hard_min": 25.0,
+          "hard_max": 102400.0
+        },
+        {
+          "id": "clip",
+          "label": "Clip",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "The body's",
+            "Off",
+            "Custom"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "headroom",
+          "label": "Headroom",
+          "kind": "float",
+          "unit": "raw",
+          "default": 6.0,
+          "slider_min": 1.0,
+          "slider_max": 12.0,
+          "hard_min": 0.0,
+          "hard_max": 20.0
+        },
+        {
+          "id": "hue_path",
+          "label": "Hue path",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "purity",
+          "label": "Purity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "noise",
+          "label": "Noise",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "noise_size",
+          "label": "Noise size",
+          "kind": "float",
+          "unit": "px",
+          "default": 1.0,
+          "slider_min": 0.5,
+          "slider_max": 8.0,
+          "hard_min": 0.25
+        },
+        {
+          "id": "chroma_noise",
+          "label": "Chroma noise",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "chroma_size",
+          "label": "Chroma size",
+          "kind": "float",
+          "unit": "px",
+          "default": 2.0,
+          "slider_min": 0.5,
+          "slider_max": 8.0,
+          "hard_min": 0.25
+        },
+        {
+          "id": "low_pass",
+          "label": "Low-pass",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "debayer",
+          "label": "Debayer",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "debayer_model",
+          "label": "Debayer model",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "The body's",
+            "Gradient corrected",
+            "Bilinear",
+            "Nearest"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "dust",
+          "label": "Dust",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "fstop",
+          "label": "F-stop",
+          "kind": "float",
+          "unit": "raw",
+          "default": 5.6,
+          "slider_min": 1.0,
+          "slider_max": 22.0,
+          "hard_min": 0.5,
+          "hard_max": 64.0
+        },
+        {
+          "id": "animate",
+          "label": "Animate",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "matte_role": "strength"
     },
     {
       "slug": "light-leak",
@@ -8372,6 +10164,25 @@
       "category_slug": "distortion",
       "params": [
         {
+          "id": "model",
+          "label": "Model",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Field of view",
+            "Coefficients"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "fov",
           "label": "Field of view",
           "kind": "float",
@@ -8381,13 +10192,6 @@
           "slider_max": 160.0,
           "hard_min": 0.0,
           "hard_max": 179.0
-        },
-        {
-          "id": "reverse",
-          "label": "Reverse",
-          "kind": "bool",
-          "unit": "raw",
-          "default": false
         },
         {
           "id": "orientation",
@@ -8401,6 +10205,13 @@
             "Diagonal"
           ],
           "dividers_after": []
+        },
+        {
+          "id": "reverse",
+          "label": "Reverse",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "centre_x",
@@ -8432,6 +10243,169 @@
             "Mirror repeat"
           ],
           "dividers_after": []
+        },
+        {
+          "id": "k1",
+          "label": "Distortion",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -0.5,
+          "slider_max": 0.5,
+          "hard_min": -2.0,
+          "hard_max": 2.0
+        },
+        {
+          "id": "k2",
+          "label": "Quartic",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -0.2,
+          "slider_max": 0.2,
+          "hard_min": -2.0,
+          "hard_max": 2.0
+        },
+        {
+          "id": "k3",
+          "label": "Sixth order",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -0.1,
+          "slider_max": 0.1,
+          "hard_min": -2.0,
+          "hard_max": 2.0
+        },
+        {
+          "id": "p1",
+          "label": "Decentring 1",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -0.02,
+          "slider_max": 0.02,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "p2",
+          "label": "Decentring 2",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -0.02,
+          "slider_max": 0.02,
+          "hard_min": -1.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "normalise",
+          "label": "Normalise by",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Half width",
+            "Half diagonal"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "squeeze",
+          "label": "Squeeze",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 2.0,
+          "hard_min": 1.0,
+          "hard_max": 4.0
+        },
+        {
+          "id": "independent_vertical",
+          "label": "Independent vertical",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "k1_vertical",
+          "label": "Vertical distortion",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -0.5,
+          "slider_max": 0.5,
+          "hard_min": -2.0,
+          "hard_max": 2.0
+        },
+        {
+          "id": "fill_frame",
+          "label": "Fill frame",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "fill_trim",
+          "label": "Fill trim",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.5,
+          "slider_max": 2.0,
+          "hard_min": 0.1,
+          "hard_max": 10.0
+        },
+        {
+          "id": "breathing",
+          "label": "Breathing",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0,
+          "hard_min": -10.0,
+          "hard_max": 10.0
+        },
+        {
+          "id": "focus_m",
+          "label": "Focus distance (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 3.0,
+          "slider_min": 0.3,
+          "slider_max": 100.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "reference_m",
+          "label": "Reference focus (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 3.0,
+          "slider_min": 0.3,
+          "slider_max": 100.0,
+          "hard_min": 0.05
+        },
+        {
+          "id": "focal_mm",
+          "label": "Focal length (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 50.0,
+          "slider_min": 8.0,
+          "slider_max": 300.0,
+          "hard_min": 1.0,
+          "hard_max": 2000.0
+        },
+        {
+          "id": "stabilise",
+          "label": "Stabilise",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "mix",
@@ -8510,7 +10484,76 @@
           "dividers_after": []
         }
       ],
-      "groups": [],
+      "groups": [
+        {
+          "label": "",
+          "params": [
+            "fov",
+            "orientation"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "model",
+            "values": [
+              0
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "k1",
+            "k2",
+            "k3",
+            "p1",
+            "p2",
+            "normalise",
+            "squeeze",
+            "independent_vertical",
+            "k1_vertical",
+            "fill_frame",
+            "fill_trim"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "model",
+            "values": [
+              1
+            ]
+          }
+        },
+        {
+          "label": "Breathing",
+          "params": [
+            "breathing",
+            "focus_m",
+            "reference_m",
+            "focal_mm",
+            "stabilise"
+          ],
+          "collapsed": true,
+          "visible_when": {
+            "param": "model",
+            "values": [
+              1
+            ]
+          }
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "k1_vertical",
+          "on": "independent_vertical",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "fill_trim",
+          "on": "fill_frame",
+          "cond": "bool_is",
+          "value": true
+        }
+      ],
       "matte": {
         "param": "matte",
         "meaning": "scales the distortion per pixel, read where the pixel lands: white bends at the full Field of view, grey less, black not at all"
@@ -34389,6 +36432,13 @@
           "hard_min": 0.0
         },
         {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "lens_model",
           "label": "Lens",
           "kind": "choice",
@@ -34508,11 +36558,121 @@
           "hard_max": 1.0
         },
         {
+          "id": "round_stops",
+          "label": "Round for (stops)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 8.0,
+          "hard_min": 0.0,
+          "hard_max": 16.0
+        },
+        {
           "id": "aperture_softness",
           "label": "Softness",
           "kind": "float",
           "unit": "raw",
           "default": 0.05,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "shape",
+          "label": "Shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Iris",
+            "Round",
+            "Star"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "aperture",
+          "label": "Aperture",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "wear",
+          "label": "Wear",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "body",
+          "label": "Body",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Lens only",
+            "Digital",
+            "Film"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sensor_ghosts",
+          "label": "Sensor ghosts",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 2.0
+        },
+        {
+          "id": "interior_dust",
+          "label": "Interior dust",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "fibres",
+          "label": "Fibres",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "sensor_dust",
+          "label": "Sensor dust",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "dust_strength",
+          "label": "Dust strength",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,
@@ -34929,6 +37089,20 @@
           "hard_min": 0.0
         },
         {
+          "id": "ghost_tint",
+          "label": "Ghost tint",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
           "id": "ghost_softness",
           "label": "Ghost softness",
           "kind": "float",
@@ -34993,6 +37167,97 @@
           "hard_max": 20.0
         },
         {
+          "id": "glare",
+          "label": "Glare",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 4.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "rings",
+          "label": "Rings",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 4.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "ring_size",
+          "label": "Ring size",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 2.0,
+          "slider_min": 0.5,
+          "slider_max": 10.0,
+          "hard_min": 0.05,
+          "hard_max": 45.0
+        },
+        {
+          "id": "barrel",
+          "label": "Barrel",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 4.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "barrel_type",
+          "label": "Barrel type",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Drawn",
+            "Traced"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "edge_bloom",
+          "label": "Edge bloom",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 4.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "sensor_edge_left",
+          "label": "Left edge",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "sensor_edge_right",
+          "label": "Right edge",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "sensor_edge_top",
+          "label": "Top edge",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "sensor_edge_bottom",
+          "label": "Bottom edge",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
           "id": "source_type",
           "label": "Source",
           "kind": "choice",
@@ -35004,6 +37269,20 @@
             "Lights"
           ],
           "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": true
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "light_tint",
@@ -35027,18 +37306,15 @@
           "default": true
         },
         {
-          "id": "matte",
-          "label": "Matte",
-          "kind": "layer",
+          "id": "max_lights",
+          "label": "Max lights",
+          "kind": "int",
           "unit": "raw",
-          "self_default": true
-        },
-        {
-          "id": "matte_invert",
-          "label": "Invert",
-          "kind": "bool",
-          "unit": "raw",
-          "default": false
+          "default": 16,
+          "slider_min": 1.0,
+          "slider_max": 16.0,
+          "hard_min": 1.0,
+          "hard_max": 16.0
         },
         {
           "id": "threshold",
@@ -35076,6 +37352,24 @@
           "slider_min": 1.0,
           "slider_max": 1000.0,
           "hard_min": 0.01
+        },
+        {
+          "id": "hood",
+          "label": "Hood",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "matte_hides",
+          "label": "Matte hides lights",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "quality",
@@ -35137,7 +37431,13 @@
             "aperture_rotation",
             "coating",
             "roundness",
-            "aperture_softness"
+            "round_stops",
+            "aperture_softness",
+            "shape",
+            "aperture",
+            "wear",
+            "body",
+            "sensor_ghosts"
           ],
           "collapsed": true
         },
@@ -35305,6 +37605,7 @@
           "label": "Flare options",
           "params": [
             "ghost_intensity",
+            "ghost_tint",
             "ghost_softness",
             "max_ghosts",
             "detail",
@@ -35315,9 +37616,44 @@
           "collapsed": true
         },
         {
+          "label": "Dust",
+          "params": [
+            "interior_dust",
+            "fibres",
+            "sensor_dust",
+            "dust_strength"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Glare and bloom",
+          "params": [
+            "glare",
+            "rings",
+            "ring_size",
+            "barrel",
+            "barrel_type",
+            "edge_bloom",
+            "sensor_edge_left",
+            "sensor_edge_right",
+            "sensor_edge_top",
+            "sensor_edge_bottom"
+          ],
+          "collapsed": true
+        },
+        {
           "label": "",
           "params": [
-            "use_source_colour"
+            "matte",
+            "matte_invert"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "",
+          "params": [
+            "use_source_colour",
+            "max_lights"
           ],
           "collapsed": false,
           "visible_when": {
@@ -35331,8 +37667,6 @@
         {
           "label": "",
           "params": [
-            "matte",
-            "matte_invert",
             "threshold",
             "threshold_softness"
           ],
@@ -35347,7 +37681,9 @@
         {
           "label": "",
           "params": [
-            "light_distance_m"
+            "light_distance_m",
+            "hood",
+            "matte_hides"
           ],
           "collapsed": false,
           "visible_when": {
@@ -35364,6 +37700,37 @@
           "param": "light_distance_m",
           "on": "depth_m",
           "cond": "layer_set"
+        },
+        {
+          "param": "matte",
+          "on": "source_type",
+          "cond": "or",
+          "value": {
+            "cond": "choice_is",
+            "or": "matte_hides",
+            "value": 1
+          }
+        },
+        {
+          "param": "sensor_ghosts",
+          "on": "body",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "barrel_type",
+          "on": "barrel",
+          "cond": "not_nought"
+        },
+        {
+          "param": "matte_invert",
+          "on": "source_type",
+          "cond": "or",
+          "value": {
+            "cond": "choice_is",
+            "or": "matte_hides",
+            "value": 1
+          }
         }
       ],
       "matte": {
@@ -35389,6 +37756,13 @@
           "slider_min": 0.0,
           "slider_max": 2.0,
           "hard_min": 0.0
+        },
+        {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "fstop",
@@ -35432,6 +37806,24 @@
           "slider_max": 1.0,
           "hard_min": -2.0,
           "hard_max": 2.0
+        },
+        {
+          "id": "distance_mm",
+          "label": "Distance (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 150.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "pattern",
+          "label": "Pattern",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
         },
         {
           "id": "dust",
@@ -35732,6 +38124,7 @@
         {
           "label": "Dirt",
           "params": [
+            "pattern",
             "dust",
             "grit",
             "hairs",
@@ -35821,6 +38214,13 @@
           ]
         },
         {
+          "id": "ignore_camera",
+          "label": "Ignore camera lens",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "format",
           "label": "Format",
           "kind": "choice",
@@ -35835,6 +38235,17 @@
             "65 mm"
           ],
           "dividers_after": []
+        },
+        {
+          "id": "squeeze",
+          "label": "Squeeze",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 2.0,
+          "hard_min": 1.0,
+          "hard_max": 2.0
         },
         {
           "id": "exposure",
@@ -35857,6 +38268,17 @@
           "slider_max": 6.0,
           "hard_min": 0.0,
           "hard_max": 12.0
+        },
+        {
+          "id": "dust",
+          "label": "Dust",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "colour",

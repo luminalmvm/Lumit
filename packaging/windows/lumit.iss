@@ -77,6 +77,8 @@ Type: files; Name: "{app}\lumit_flutter.exe"
 ; place of the new one. The C++ runtime is the exception, and [Files] puts it
 ; straight back (build-installer.ps1 says why).
 Type: files; Name: "{app}\*.dll"
+; Last release's shader cache, which this one's replaces.
+Type: filesandordirs; Name: "{app}\data\shaders"
 ; An OFX plugin's own log, which the plugin brokers used to let land here.
 Type: files; Name: "{app}\ofxTestLog.txt"
 ; Files the last update had to move aside (MoveAside below), once nothing
