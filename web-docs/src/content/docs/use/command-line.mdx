@@ -39,7 +39,9 @@ lumit-cli export <project.lum or template.lumt> [--comp <name>]... [--all-comps]
 
 - **--comp**: a composition, by name or id. Needed when the project has more than one.
   Repeat it for more.
-- **--all-comps**: every composition in the project. Not with **--comp**.
+- **--all-comps** exports every composition shown in Project. A clip’s own titles
+  and shapes appear in the picture they belong to. Leave out **--comp** when
+  using this option.
 - **--preset**: a saved export preset, by the name the **Export** window shows. A name that
   is not a preset stops the export and lists the presets.
 - **--range**: the first and last frame to export, such as `0-119`. A first frame past the

@@ -676,15 +676,7 @@ fn exact(t: Rational) -> Value {
 }
 
 fn find_comp<'a>(doc: &'a Document, key: &str) -> Result<&'a Composition, ScriptError> {
-    Uuid::try_parse(key)
-        .ok()
-        .and_then(|id| doc.comp(id))
-        .or_else(|| {
-            doc.items.iter().find_map(|item| match item {
-                ProjectItem::Composition(c) if c.name == key => Some(c),
-                _ => None,
-            })
-        })
+    doc.project_composition(key)
         .ok_or_else(|| ScriptError::NotFound(format!("There is no comp called \"{key}\".")))
 }
 
@@ -791,15 +783,10 @@ fn layer_now(store: &DocumentStore, comp: Uuid, id: Uuid) -> Result<Value, Scrip
 fn project_info(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError> {
     let store = host.store();
     let doc = store.snapshot();
-    let comps = doc
-        .items
-        .iter()
-        .filter(|i| matches!(i, ProjectItem::Composition(_)))
-        .count();
     Ok(json!({
         "path": host.path(),
-        "items": doc.items.len(),
-        "comps": comps,
+        "items": doc.project_items().count(),
+        "comps": doc.project_compositions().count(),
         "can_undo": store.can_undo(),
         "can_redo": store.can_redo(),
     }))

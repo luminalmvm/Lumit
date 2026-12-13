@@ -659,12 +659,8 @@ pub fn comp_duration(
 /// neither reads as the other's.
 pub fn next_comp_name(doc: &lumit_core::model::Document, node_graph: bool) -> String {
     let existing = doc
-        .items
-        .iter()
-        .filter(|i| match i {
-            ProjectItem::Composition(c) => c.graph.is_some() == node_graph,
-            _ => false,
-        })
+        .project_compositions()
+        .filter(|c| c.graph.is_some() == node_graph)
         .count();
     if node_graph {
         format!("Node graph {}", existing + 1)

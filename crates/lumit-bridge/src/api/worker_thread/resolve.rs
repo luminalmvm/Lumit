@@ -101,17 +101,10 @@ pub(super) fn frame(
 ) -> Result<Preview, String> {
     let (document, revision) =
         presentation::current(&state.project).ok_or("The Lumit project closed.")?;
+    let id = uuid::Uuid::try_parse(name).ok();
     let matches: Vec<_> = document
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            lumit_core::model::ProjectItem::Composition(c)
-                if c.id.to_string() == name || c.name == name =>
-            {
-                Some(c)
-            }
-            _ => None,
-        })
+        .project_compositions()
+        .filter(|c| Some(c.id) == id || c.name == name)
         .collect();
     let [comp] = matches.as_slice() else {
         return Err("Choose one uniquely named Lumit composition.".into());
@@ -260,15 +253,13 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
                 .ok_or_else(|| std::io::Error::other("Project closed."))?;
             let mut payload = Vec::new();
             let mut count = 0;
-            for item in &document.items {
-                if let lumit_core::model::ProjectItem::Composition(comp) = item {
-                    payload.extend_from_slice(comp.id.to_string().as_bytes());
-                    payload.extend_from_slice(&(comp.name.len() as u32).to_le_bytes());
-                    payload.extend_from_slice(comp.name.as_bytes());
-                    count += 1;
-                    if payload.len() > 1 << 20 {
-                        return Err(std::io::Error::other("Composition list is too large."));
-                    }
+            for comp in document.project_compositions() {
+                payload.extend_from_slice(comp.id.to_string().as_bytes());
+                payload.extend_from_slice(&(comp.name.len() as u32).to_le_bytes());
+                payload.extend_from_slice(comp.name.as_bytes());
+                count += 1;
+                if payload.len() > 1 << 20 {
+                    return Err(std::io::Error::other("Composition list is too large."));
                 }
             }
             for value in [

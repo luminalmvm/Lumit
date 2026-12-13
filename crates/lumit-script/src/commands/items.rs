@@ -13,10 +13,9 @@ use crate::{Host, ScriptError};
 
 fn find_item<'a>(doc: &'a Document, key: &str) -> Result<&'a ProjectItem, ScriptError> {
     let id = Uuid::try_parse(key).ok();
-    doc.items
-        .iter()
+    doc.project_items()
         .find(|i| Some(i.id()) == id)
-        .or_else(|| doc.items.iter().find(|i| i.name() == key))
+        .or_else(|| doc.project_items().find(|i| i.name() == key))
         .ok_or_else(|| {
             ScriptError::NotFound(format!("There is nothing called \"{key}\" in the project."))
         })
@@ -81,7 +80,10 @@ fn item_json(host: &dyn Host, doc: &Document, item: &ProjectItem) -> Value {
 
 pub(super) fn item_list(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
-    let items: Vec<Value> = doc.items.iter().map(|i| item_json(host, &doc, i)).collect();
+    let items: Vec<Value> = doc
+        .project_items()
+        .map(|i| item_json(host, &doc, i))
+        .collect();
     Ok(json!({ "items": items }))
 }
 

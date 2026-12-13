@@ -4,10 +4,11 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct Restore(Arc<str>);
 
-pub fn prepare(doc: &mut Document) -> Result<Restore, ProjectError> {
-    let unused = lumit_core::sequence::ownership::unused_artwork(doc);
+pub fn snapshot(document: &Document, dir: &Path) -> Result<(Document, Restore), ProjectError> {
+    let mut doc = rebase_for_save(document, dir);
+    let unused = lumit_core::sequence::ownership::unused_artwork(&doc);
     if unused.is_empty() {
-        return Ok(Restore::default());
+        return Ok((doc, Restore::default()));
     }
     let mut ops = Vec::new();
     let mut extra = Vec::new();
@@ -42,7 +43,7 @@ pub fn prepare(doc: &mut Document) -> Result<Restore, ProjectError> {
     ops.extend(extra);
     let mut prefix = serde_json::to_string(&Op::Batch { ops })?;
     prefix.push('\n');
-    Ok(Restore(prefix.into()))
+    Ok((doc, Restore(prefix.into())))
 }
 
 impl JournalFile {

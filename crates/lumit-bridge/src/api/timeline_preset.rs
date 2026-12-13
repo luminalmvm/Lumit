@@ -16,7 +16,7 @@ pub struct BridgeCompositionKind {
 }
 
 fn next_name(doc: &Document) -> String {
-    let names: HashSet<_> = doc.items.iter().map(ProjectItem::name).collect();
+    let names: HashSet<_> = doc.project_items().map(ProjectItem::name).collect();
     let mut number = 1;
     loop {
         let name = format!("Timeline {number}");
@@ -37,16 +37,12 @@ impl ProjectReference {
             .store
             .snapshot();
         Ok(doc
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some(BridgeCompositionKind {
-                    id: c.id,
-                    timeline: c.is_timeline(),
-                    node_graph: c.graph.is_some(),
-                    multicam: c.is_multicam(),
-                }),
-                _ => None,
+            .project_compositions()
+            .map(|c| BridgeCompositionKind {
+                id: c.id,
+                timeline: c.is_timeline(),
+                node_graph: c.graph.is_some(),
+                multicam: c.is_multicam(),
             })
             .collect())
     }

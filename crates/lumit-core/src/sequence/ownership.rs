@@ -9,6 +9,44 @@ pub fn is_artwork(comp: &Composition) -> bool {
     comp.extra.get(ARTWORK).and_then(|v| v.as_bool()) == Some(true)
 }
 
+impl ProjectItem {
+    pub fn is_private_artwork(&self) -> bool {
+        matches!(self, Self::Composition(c) if is_artwork(c))
+    }
+}
+
+impl Document {
+    pub fn project_items(&self) -> impl Iterator<Item = &ProjectItem> {
+        self.items.iter().filter(|item| !item.is_private_artwork())
+    }
+
+    pub fn project_roots(&self) -> impl Iterator<Item = &ProjectItem> {
+        let mut filed = HashSet::new();
+        for item in &self.items {
+            if let ProjectItem::Folder(folder) = item {
+                filed.extend(folder.children.iter().copied());
+            }
+        }
+        self.project_items()
+            .filter(move |item| !filed.contains(&item.id()))
+    }
+
+    pub fn project_compositions(&self) -> impl Iterator<Item = &Composition> {
+        self.project_items().filter_map(|item| match item {
+            ProjectItem::Composition(comp) => Some(comp),
+            _ => None,
+        })
+    }
+
+    pub fn project_composition(&self, key: &str) -> Option<&Composition> {
+        Uuid::try_parse(key)
+            .ok()
+            .and_then(|id| self.comp(id))
+            .filter(|c| !is_artwork(c))
+            .or_else(|| self.project_compositions().find(|c| c.name == key))
+    }
+}
+
 impl Clip {
     pub fn component_link(&self) -> Option<Uuid> {
         self.link.filter(|_| !self.linked_by_user)

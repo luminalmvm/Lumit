@@ -60,11 +60,10 @@ fn picture(host: &dyn Host, doc: &Document, key: &str) -> Result<Picture, Script
     let shows =
         |i: &&ProjectItem| matches!(i, ProjectItem::Footage(_) | ProjectItem::Composition(_));
     let item = doc
-        .items
-        .iter()
+        .project_items()
         .filter(shows)
         .find(|i| Some(i.id()) == id)
-        .or_else(|| doc.items.iter().filter(shows).find(|i| i.name() == key))
+        .or_else(|| doc.project_items().filter(shows).find(|i| i.name() == key))
         .ok_or_else(|| {
             ScriptError::NotFound(format!("There is no footage or comp called \"{key}\"."))
         })?;
@@ -670,12 +669,7 @@ pub(super) fn data_export(
         Some(key) => {
             let id = Uuid::try_parse(key).ok();
             let found = doc
-                .items
-                .iter()
-                .filter_map(|item| match item {
-                    ProjectItem::Composition(c) => Some(c),
-                    _ => None,
-                })
+                .project_compositions()
                 .flat_map(|c| c.layers.iter().map(move |l| (c, l)))
                 .filter(|(_, l)| Some(l.id) == id || l.name == *key)
                 .find_map(|(c, l)| {

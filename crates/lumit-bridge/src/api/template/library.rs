@@ -578,12 +578,9 @@ pub(crate) fn save_to_library(
 /// `id`, or any version of it with `version` as `None`.
 #[frb(ignore)]
 pub(crate) fn in_project(doc: &Document, id: Uuid, version: Option<u32>) -> Option<Uuid> {
-    doc.items.iter().find_map(|item| match item {
-        ProjectItem::Composition(c) => {
-            let t = c.template()?;
-            (t.library == Some(id) && version.is_none_or(|v| t.version == v)).then_some(c.id)
-        }
-        _ => None,
+    doc.project_compositions().find_map(|c| {
+        let t = c.template()?;
+        (t.library == Some(id) && version.is_none_or(|v| t.version == v)).then_some(c.id)
     })
 }
 
@@ -652,25 +649,21 @@ impl ProjectReference {
             .snapshot();
         let library = list_templates();
         Ok(doc
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                ProjectItem::Composition(c) => {
-                    let t = c.template()?;
-                    let id = t.library?;
-                    let latest = library
-                        .iter()
-                        .filter(|l| l.id == id)
-                        .max_by_key(|l| l.version)?;
-                    (latest.version > t.version).then(|| BridgeTemplateUpdate {
-                        comp: c.id,
-                        name: c.name.clone(),
-                        version: t.version,
-                        latest: latest.version,
-                        path: latest.path.clone(),
-                    })
-                }
-                _ => None,
+            .project_compositions()
+            .filter_map(|c| {
+                let t = c.template()?;
+                let id = t.library?;
+                let latest = library
+                    .iter()
+                    .filter(|l| l.id == id)
+                    .max_by_key(|l| l.version)?;
+                (latest.version > t.version).then(|| BridgeTemplateUpdate {
+                    comp: c.id,
+                    name: c.name.clone(),
+                    version: t.version,
+                    latest: latest.version,
+                    path: latest.path.clone(),
+                })
             })
             .collect())
     }
@@ -784,6 +777,9 @@ pub(crate) fn brought(
         let Op::AddItem { item, .. } = op else {
             continue;
         };
+        if item.is_private_artwork() {
+            continue;
+        }
         match &**item {
             ProjectItem::Composition(c) => comps.push(c.id),
             ProjectItem::Solid(s) => solids.push(s.id),

@@ -4605,10 +4605,10 @@ impl Document {
         let Some(centre) = self.comp(id) else {
             return CompFlow::default();
         };
-        let others = || self.comps().filter(move |c| c.id != id);
+        let others = || self.project_compositions().filter(move |c| c.id != id);
         let link = |c: &Composition, upstream: bool| CompLink {
             id: c.id,
-            more: self.comps().any(|other| {
+            more: self.project_compositions().any(|other| {
                 other.id != c.id
                     && if upstream {
                         comp_places(other, c.id)
@@ -4632,17 +4632,7 @@ impl Document {
     /// Ids that sit at the Project panel root: every item not referenced as
     /// any folder's child (missing children are ignored, never an error).
     pub fn root_items(&self) -> Vec<Uuid> {
-        let mut in_folder = std::collections::HashSet::new();
-        for item in &self.items {
-            if let ProjectItem::Folder(f) = item {
-                in_folder.extend(f.children.iter().copied());
-            }
-        }
-        self.items
-            .iter()
-            .map(|i| i.id())
-            .filter(|id| !in_folder.contains(id))
-            .collect()
+        self.project_roots().map(ProjectItem::id).collect()
     }
 }
 

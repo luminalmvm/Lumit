@@ -125,7 +125,7 @@ impl ItemReference {
             let doc = p.store.snapshot();
             let mut copier = Copier {
                 doc: &doc,
-                names: doc.items.iter().map(|i| i.name().to_owned()).collect(),
+                names: doc.project_items().map(|i| i.name().to_owned()).collect(),
                 seen: Vec::new(),
                 made: Vec::new(),
                 after: Vec::new(),
@@ -377,7 +377,11 @@ impl Copier<'_> {
             return None;
         }
         self.seen.push(id);
-        let mut item = self.doc.item(id)?.clone();
+        let mut item = self
+            .doc
+            .item(id)
+            .filter(|i| !i.is_private_artwork())?
+            .clone();
         let copy = Uuid::now_v7();
         match &mut item {
             ProjectItem::Footage(f) => f.id = copy,

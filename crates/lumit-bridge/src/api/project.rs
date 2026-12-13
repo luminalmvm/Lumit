@@ -131,7 +131,7 @@ pub struct BridgeFileComp {
 /// Not `#[frb(sync)]`: it reads and parses a whole file.
 pub fn comps_in_file(path: String) -> Option<Vec<BridgeFileComp>> {
     let (doc, _) = lumit_project::open(std::path::Path::new(&path)).ok()?;
-    Some(doc.items.iter().filter_map(BridgeFileComp::of).collect())
+    Some(doc.project_compositions().map(BridgeFileComp::of).collect())
 }
 
 #[derive(Debug, Clone)]
@@ -245,26 +245,8 @@ impl ProjectReference {
 
         let snapshot = s.store.snapshot();
 
-        // The panel's ROOTS only — items no folder lists. `Document::items` is the
-        // flat set of every item in the project, so returning it whole made a
-        // filed item appear twice: once at the top level and again under its
-        // folder, because the panel recurses through
-        // `FolderReference::get_children`. Nesting is that method's job; this one
-        // answers "what does the tree start from".
-        let filed: std::collections::HashSet<Uuid> = snapshot
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                lumit_core::model::ProjectItem::Folder(f) => Some(f.children.iter().copied()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-
         Ok(snapshot
-            .items
-            .iter()
-            .filter(|i| !filed.contains(&i.id()) && !matches!(i, lumit_core::model::ProjectItem::Composition(comp) if lumit_core::sequence::ownership::is_artwork(comp)))
+            .project_roots()
             .map(|i| item_reference(self.id, i))
             .collect())
     }
@@ -881,6 +863,9 @@ impl ProjectReference {
                 let Op::AddItem { item, .. } = op else {
                     continue;
                 };
+                if item.is_private_artwork() {
+                    continue;
+                }
                 match &**item {
                     ProjectItem::Composition(comp) => filed[0].1.push(comp.id),
                     ProjectItem::Solid(solid) => filed[1].1.push(solid.id),
@@ -1166,9 +1151,8 @@ impl ProjectReference {
         // would share its journal.
         let claim = crate::claim::take(&target).map_err(|_| BridgeError::WriteFailed)?;
         let dir = target.parent().unwrap_or_else(|| std::path::Path::new(""));
-        let mut doc = lumit_project::rebase_for_save(&document, dir);
-        let restore =
-            lumit_project::publication::prepare(&mut doc).map_err(|_| BridgeError::WriteFailed)?;
+        let (doc, restore) = lumit_project::publication::snapshot(&document, dir)
+            .map_err(|_| BridgeError::WriteFailed)?;
         let is_footage = |doc: &lumit_core::model::Document, id: Uuid| {
             matches!(
                 doc.item(id),

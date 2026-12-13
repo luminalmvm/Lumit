@@ -325,6 +325,32 @@ fn deleted_artwork_leaves_the_saved_file_but_undo_and_recovery_keep_it(
         project.save(path.to_string_lossy().into_owned())?;
         let (doc, _) = lumit_project::open(&path)?;
         assert_eq!(doc.comp(id).is_some(), remaining, "delete {n}");
+        if remaining {
+            let other = LumitBridgeState::new_project(None)?;
+            let brought = other
+                .bring_comps(
+                    path.to_string_lossy().into_owned(),
+                    vec![edit.id()],
+                    false,
+                    String::new(),
+                )?
+                .ok_or("import failed")?;
+            let imported = brought.first().ok_or("lost composition")?;
+            let layers = imported.get_layers()?;
+            let copy = row_clips(layers.first().ok_or("lost layer")?)[0]
+                .source
+                .id();
+            assert_ne!(copy, id);
+            assert_eq!(other.composition_kinds()?.len(), 1);
+            let target = dir.path().join("imported.lum");
+            other.save(target.to_string_lossy().into_owned())?;
+            other.close()?;
+            let (reopened, _) = lumit_project::open(&target)?;
+            assert_eq!(reopened.project_compositions().count(), 1);
+            assert!(reopened.comp(copy).is_some());
+            assert!(reopened.item_is_used(copy));
+            assert!(serde_json::to_string(&reopened)?.contains("Removed text"));
+        }
     }
     let (mut saved, _) = lumit_project::open(&path)?;
     assert!(!serde_json::to_string(&saved)?.contains("Removed text"));
