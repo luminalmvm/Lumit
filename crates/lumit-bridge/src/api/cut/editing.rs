@@ -140,28 +140,18 @@ impl<'a> Edit<'a> {
             .flat_map(|r| &self.rows[*r].clips)
             .filter(|c| inside(c));
         let cut = self.chosen(&under.map(|c| c.id).collect::<Vec<_>>(), linked)?;
-        let mut count = 0;
-        for (r, row) in self.rows.iter_mut().enumerate() {
-            if row.locked || (!linked && !rows.contains(&r)) {
-                continue;
-            }
-            let mut next = Vec::with_capacity(row.clips.len() + 1);
-            for c in &row.clips {
-                if inside(c) && cut.contains(&c.id) {
-                    row.exclude_from_ripple = false;
-                    let (left, right) = self
-                        .divisions
-                        .split(c, at)
-                        .ok_or(BridgeCutResult::Uncuttable)?;
-                    next.extend([left, right]);
-                    count += 1;
-                } else {
-                    next.push(c.clone());
-                }
-            }
-            row.clips = next.into();
-        }
-        Ok(count)
+        let cut: std::collections::HashSet<_> = cut.into_iter().collect();
+        Ok(self.cut_picked(at, |_, clip| cut.contains(&clip.id))?.len())
+    }
+
+    pub(super) fn cut_picked(
+        &mut self,
+        at: Rational,
+        picks: impl Fn(usize, &Clip) -> bool,
+    ) -> Cut<Vec<(Uuid, Uuid)>> {
+        self.divisions
+            .split_at(&mut self.rows, at, picks)
+            .ok_or(BridgeCutResult::Uncuttable.into())
     }
 
     pub(super) fn hear(&mut self, r: usize) {

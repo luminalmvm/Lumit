@@ -170,7 +170,7 @@ impl Divisions {
         }
     }
 
-    pub fn split(&mut self, clip: &Clip, at: crate::time::Rational) -> Option<(Clip, Clip)> {
+    fn split(&mut self, clip: &Clip, at: crate::time::Rational) -> Option<(Clip, Clip)> {
         let (mut left, mut right) = clip.halves(at)?;
         let prior = (clip.link, clip.group);
         self.copies
@@ -182,6 +182,40 @@ impl Divisions {
         }
         self.copies.push(copy.coupled(prior, &right));
         Some((left, right))
+    }
+
+    pub fn split_at(
+        &mut self,
+        rows: &mut [super::edit::Row],
+        at: crate::time::Rational,
+        picks: impl Fn(usize, &Clip) -> bool,
+    ) -> Option<Vec<(Uuid, Uuid)>> {
+        let mut pieces = Vec::new();
+        let mut heads = HashMap::new();
+        let mut tails = HashMap::new();
+        let mut changes = Vec::new();
+        for (r, row) in rows.iter().enumerate() {
+            for (i, clip) in row.clips.iter().enumerate() {
+                if clip.place_start >= at || clip.place_end() <= at || !picks(r, clip) {
+                    continue;
+                }
+                let (left, right) = self.split(clip, at)?;
+                heads.insert(clip.id, left.id);
+                tails.insert(clip.id, right.id);
+                changes.push((clip.id, right.id));
+                pieces.push((r, i, left, right));
+            }
+        }
+        for (r, i, mut left, mut right) in pieces.into_iter().rev() {
+            if changes.len() > 1 {
+                crate::edits::identity::connect_clip(&mut left, &heads);
+                crate::edits::identity::connect_clip(&mut right, &tails);
+            }
+            let row = &mut rows[r];
+            row.exclude_from_ripple = false;
+            row.clips.splice(i..=i, [left, right]);
+        }
+        Some(changes)
     }
 
     pub fn duplicate<'a>(&mut self, clips: impl Iterator<Item = &'a mut Clip>) {

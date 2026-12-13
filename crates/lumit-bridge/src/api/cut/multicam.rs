@@ -171,9 +171,9 @@ impl Edit<'_> {
             clip.place_start < *at && *at < clip.place_end()
         });
         let Some(at) = at else {
-            let whole = self.rows.iter_mut().flat_map(|row| &mut row.clips);
-            for clip in whole.filter(|clip| switching.contains(&clip.id)) {
-                clip.angle = Some(angle);
+            for id in switching {
+                let (r, c) = self.find(id)?;
+                self.rows[r].clips[c].angle = Some(angle);
             }
             return Ok(());
         };
@@ -184,34 +184,6 @@ impl Edit<'_> {
             }
         }
         Ok(())
-    }
-
-    /// Cut each clip `at` falls inside that `picks` chooses, by its row and
-    /// itself, as [`Self::razor`] does: the later pieces of a group make a
-    /// group of their own. Answers each clip cut with its later piece.
-    fn cut_picked(
-        &mut self,
-        at: Rational,
-        picks: impl Fn(usize, &Clip) -> bool,
-    ) -> Cut<Vec<(Uuid, Uuid)>> {
-        let mut cut = Vec::new();
-        for (r, row) in self.rows.iter_mut().enumerate() {
-            let mut next = Vec::with_capacity(row.clips.len() + 1);
-            for clip in &row.clips {
-                if !(clip.place_start < at && at < clip.place_end() && picks(r, clip)) {
-                    next.push(clip.clone());
-                    continue;
-                }
-                let (left, right) = self
-                    .divisions
-                    .split(clip, at)
-                    .ok_or(BridgeCutResult::Uncuttable)?;
-                cut.push((clip.id, right.id));
-                next.extend([left, right]);
-            }
-            row.clips = next.into();
-        }
-        Ok(cut)
     }
 
     /// Cut the multicam clip under `at_frame` there and switch the piece
