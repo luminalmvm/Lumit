@@ -92,10 +92,49 @@ impl NestedClock {
     }
 
     pub fn programme_frame(&self, frame: i64, focus: i64) -> Option<i64> {
+        let source = self.source.time_of_frame(frame).ok()?.0;
+        let visits = if self.clip.retime.is_some() {
+            self.clip.source_visits(&[source])?
+        } else {
+            Vec::new()
+        };
+        self.closest(source, focus, visits)
+    }
+
+    pub fn expression_window(
+        &self,
+        frame: i64,
+        focus: i64,
+        offset: u64,
+        size: u32,
+    ) -> Option<(Option<i64>, bool)> {
+        let grid = super::clock::scan::Grid::new(&self.clip, self.host, self.offset)?;
+        let centre = focus.clamp(grid.first, grid.end - 1);
+        if offset == 0 && self.source_frame(centre)? == frame {
+            return Some((Some(centre), true));
+        }
+        let offset = i64::try_from(offset).ok()?;
+        let limit = offset.saturating_add(i64::from(size.max(1)));
+        let source = self.source.time_of_frame(frame).ok()?.0;
+        let first = centre.saturating_sub(limit).max(grid.first);
+        let last = centre.saturating_add(limit).min(grid.end);
+        let mut visits =
+            grid.window(&self.clip, &[source], first, centre.saturating_sub(offset))?;
+        visits.extend(grid.window(&self.clip, &[source], centre.saturating_add(offset), last)?);
+        let found = self.closest(source, focus, visits);
+        let done = found.is_some() || (first == grid.first && last == grid.end);
+        Some((found, done))
+    }
+
+    fn closest(
+        &self,
+        source: Rational,
+        focus: i64,
+        visits: Vec<super::clock::SourceVisit>,
+    ) -> Option<i64> {
         let clip = &self.clip;
         let start = self.offset.checked_add(clip.place_start).ok()?;
         let end = start.checked_add(clip.place_duration).ok()?;
-        let source = self.source.time_of_frame(frame).ok()?.0;
         let local = if clip.retime.is_some() {
             let now = self
                 .host
@@ -105,7 +144,7 @@ impl NestedClock {
                 .checked_sub(start)
                 .ok()?;
             let mut nearest = None;
-            for visit in clip.source_visits(&[source])? {
+            for visit in visits {
                 let mut t = now.clamp(visit.first, visit.last);
                 if visit.end_exclusive && t == visit.last {
                     let prior = frame_before(self.host, start.checked_add(t).ok()?)?;

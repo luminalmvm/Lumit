@@ -1,3 +1,5 @@
+pub mod scan;
+
 use super::{Animation, Clip, Rational, SideInterp};
 use crate::anim::{span_cubic, Keyframe};
 
@@ -42,11 +44,7 @@ fn cubic_turns(keys: &[Keyframe], index: usize, out: &mut Vec<Rational>) {
 
 impl Clip {
     pub fn source_bounds(&self) -> Option<(Rational, Rational)> {
-        if self
-            .retime
-            .as_ref()
-            .is_some_and(|p| matches!(p.animation, Animation::Expression(_)))
-        {
+        if self.expression_timing() {
             return None;
         }
         let start = self.source_at(self.place_start)?;
@@ -165,33 +163,40 @@ impl Clip {
         })
     }
 
+    pub fn expression_timing(&self) -> bool {
+        matches!(
+            self.retime.as_ref().map(|p| &p.animation),
+            Some(Animation::Expression(_))
+        )
+    }
+
     pub fn source_visits(&self, requested: &[Rational]) -> Option<Vec<SourceVisit>> {
+        if self.expression_timing() {
+            return None;
+        }
         let mut keys = requested.to_vec();
         keys.sort_unstable();
         keys.dedup();
+        let mut split = self.source_turns();
+        split.push(self.place_duration);
+        self.visits_between(&keys, Rational::ZERO, split.into_iter().map(Some))
+    }
+
+    fn visits_between(
+        &self,
+        keys: &[Rational],
+        mut a: Rational,
+        split: impl Iterator<Item = Option<Rational>>,
+    ) -> Option<Vec<SourceVisit>> {
         let mut result = Vec::new();
         if keys.is_empty() || self.place_duration <= Rational::ZERO {
             return Some(result);
         }
-        let mut split = self.source_turns();
-        if matches!(
-            self.retime.as_ref().map(|p| &p.animation),
-            Some(Animation::Expression(_))
-        ) {
-            for i in 1..=512_i64 {
-                split.push(
-                    self.place_duration
-                        .checked_mul(Rational::new(i, 513).ok()?)
-                        .ok()?,
-                );
-            }
-        }
-        split.push(self.place_duration);
         let at = |t: Rational| self.source_at(self.place_start.checked_add(t).ok()?);
-        let mut a = Rational::ZERO;
         let mut from = at(a)?;
         let mut visits = std::collections::BTreeMap::<Rational, Vec<SourceVisit>>::new();
         for b in split {
+            let b = b?;
             let to = at(b)?;
             let blank = self.retime.as_ref().is_some_and(|p| {
                 let Animation::Keyframed(keys) = &p.animation else {
@@ -212,7 +217,9 @@ impl Clip {
                         continue;
                     }
                 } else {
-                    let local = self.crossing(a, b, from, to, key)?;
+                    let Some(local) = self.crossing(a, b, from, to, key) else {
+                        continue;
+                    };
                     (local, local)
                 };
                 let end_exclusive = blank && from != to && key == from;
@@ -294,6 +301,13 @@ impl Clip {
                 lo = mid;
             } else {
                 hi = mid;
+            }
+        }
+        if self.expression_timing() {
+            let close = |t| (super::placement::mapped_time(map, t) - key.to_f64()).abs();
+            let limit = 1.0 / Rational::FLICK_DEN as f64 + f64::EPSILON * key.to_f64().abs() * 16.0;
+            if close(lo).min(close(hi)) > limit {
+                return None;
             }
         }
         Rational::from_f64_on_grid((lo + hi) * 0.5, Rational::FLICK_DEN).ok()

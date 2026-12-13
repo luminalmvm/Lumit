@@ -919,3 +919,43 @@ fn source_keys_survive_a_round_trip_and_a_hold_across_a_split() {
         );
     }
 }
+
+#[test]
+fn a_single_frame_expression_turn_is_editable_across_search_windows(
+) -> Result<(), crate::time::TimeError> {
+    let mut placed = clip(Uuid::now_v7(), 0, 20);
+    let rate = crate::time::FrameRate::new(60, 1)?;
+    let mut curve = placed.effective_retime();
+    curve.animation = Animation::Expression("1.0 - (time - 5.0) * (time - 5.0) * 3600.0".into());
+    placement::set_retime_map(&mut placed, curve.clone())?;
+    let collect = |clip, keys| {
+        let mut scan = clock::scan::KeyScan::new(clip, keys, rate, rat(1, 60))?;
+        let mut all = Vec::new();
+        loop {
+            let page = scan.advance(100)?;
+            all.extend(page.visits);
+            if page.completed == page.total {
+                return Some(all);
+            }
+        }
+    };
+    let visits = collect(placed.clone(), vec![rat(1, 1), rat(0, 1)]).unwrap_or_default();
+    assert_eq!(
+        visits.iter().map(|v| v.first).collect::<Vec<_>>(),
+        [rat(299, 60), rat(5, 1), rat(301, 60)]
+    );
+    curve.animation = Animation::Expression("if time < 5.0 { 0.0 } else { 2.0 }".into());
+    placement::set_retime_map(&mut placed, curve)?;
+    let visits = collect(placed, vec![rat(0, 1), rat(1, 1), rat(2, 1)]).unwrap_or_default();
+    assert_eq!(
+        visits
+            .iter()
+            .map(|v| (v.source, v.first, v.last))
+            .collect::<Vec<_>>(),
+        [
+            (rat(0, 1), rat(0, 1), rat(299, 60)),
+            (rat(2, 1), rat(5, 1), rat(20, 1))
+        ]
+    );
+    Ok(())
+}
