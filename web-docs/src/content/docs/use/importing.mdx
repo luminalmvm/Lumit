@@ -137,9 +137,9 @@ Importing an `.ai` asks how it comes in, in the **Import as** menu:
 
 | Import as | What you get |
 |---|---|
-| **Layers** | One layer per top-level layer, drawn exactly as in Illustrator. |
-| **Layers and sublayers** (the default) | Each top-level layer becomes a composition of its sublayers, each drawn whole with its groups, exactly as in Illustrator. |
-| **Layers, sublayers and groups** | Each top-level layer becomes a composition of its sublayers, and each sublayer of its groups and Live Paint groups, drawn exactly as in Illustrator. |
+| **Layers** | One layer per top-level layer. |
+| **Layers and sublayers** (the default) | Each top-level layer becomes a composition of its sublayers, each drawn whole with its groups. |
+| **Layers, sublayers and groups** | Each top-level layer becomes a composition of its sublayers, and each sublayer of its groups and Live Paint groups. |
 | **Shapes** | A shape layer for each path, in compositions for its layers, groups and Live Paint groups. Live effects and some appearances are simplified. |
 
 With **Layers**, an `.ai` with two or more top-level layers imports as a composition the
@@ -170,7 +170,8 @@ Paint group as **Live Paint**. Each path is a shape layer of its own, named **Pa
 **Path 2** (**Compound path** for one of several parts), where its art was, with its fill,
 stroke and blend mode. A Live Paint group holds a shape layer for each face and edge it
 paints, which is what Illustrator's **Expand** would give. A compound path whose parts
-are listed with the hole first still fills, as Illustrator fills it.
+are listed with the hole first still fills. A layer whose paths can't be read comes in as
+footage, as with **Layers**.
 
 An `.ai` with two or more artboards imports as one composition per artboard, named like
 `logo artboard 2`, in a folder named after the file.
