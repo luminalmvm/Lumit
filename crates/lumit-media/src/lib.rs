@@ -30,6 +30,8 @@ use sequence::MediaSource;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
+    #[error("cancelled")]
+    Cancelled,
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("ffmpeg: {0}")]

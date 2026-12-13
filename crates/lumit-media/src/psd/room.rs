@@ -1,26 +1,42 @@
+use std::cell::Cell;
+use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use super::{Channel, PsdDocument, PsdLayer};
+use crate::MediaError;
+
+thread_local! {
+    static STOP: Cell<Option<fn() -> bool>> = const { Cell::new(None) };
+}
+
+pub fn stop_when(check: Option<fn() -> bool>) -> Option<fn() -> bool> {
+    STOP.with(|stop| stop.replace(check))
+}
 
 const READ_ROOM: u64 = 2 << 30;
 
 struct Queue {
     taken: u64,
     tickets: u64,
-    served: u64,
+    waiting: VecDeque<u64>,
 }
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     taken: 0,
     tickets: 0,
-    served: 0,
+    waiting: VecDeque::new(),
 });
 static ROOM_FREED: Condvar = Condvar::new();
 
 pub(super) struct Room(u64);
 
 impl Room {
-    pub(super) fn for_read(doc: &PsdDocument, index: usize, base: Option<usize>) -> Self {
+    pub(super) fn for_read(
+        doc: &PsdDocument,
+        index: usize,
+        base: Option<usize>,
+    ) -> Result<Self, MediaError> {
         let sample = doc.sample() as u64;
         let frame = u64::from(doc.width) * u64::from(doc.height) * 4 * sample;
         let floats = if sample == 2 { frame * 2 } else { 0 };
@@ -35,21 +51,36 @@ impl Room {
         Self::take(frame.saturating_add(floats.max(base_frame.saturating_add(plane))))
     }
 
-    fn take(bytes: u64) -> Self {
+    fn take(bytes: u64) -> Result<Self, MediaError> {
+        let room = lumit_budget::process::process_budgets()
+            .map_or(READ_ROOM, |(_, ram)| READ_ROOM.min(ram / 4));
         let mut queue = QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
         let ticket = queue.tickets;
         queue.tickets += 1;
-        while queue.served != ticket
-            || (queue.taken > 0 && queue.taken.saturating_add(bytes) > READ_ROOM)
-        {
+        queue.waiting.push_back(ticket);
+        loop {
+            drop(queue);
+            let cancelled = STOP.with(|stop| stop.get().is_some_and(|check| check()));
+            queue = QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
+            if cancelled {
+                queue.waiting.retain(|&t| t != ticket);
+                ROOM_FREED.notify_all();
+                return Err(MediaError::Cancelled);
+            }
+            if queue.waiting.front() == Some(&ticket)
+                && (queue.taken == 0 || queue.taken.saturating_add(bytes) <= room)
+            {
+                break;
+            }
             queue = ROOM_FREED
-                .wait(queue)
-                .unwrap_or_else(PoisonError::into_inner);
+                .wait_timeout(queue, Duration::from_millis(50))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         }
-        queue.served += 1;
+        queue.waiting.pop_front();
         queue.taken = queue.taken.saturating_add(bytes);
         ROOM_FREED.notify_all();
-        Self(bytes)
+        Ok(Self(bytes))
     }
 }
 
@@ -77,10 +108,10 @@ mod tests {
 
     #[test]
     fn a_read_waits_for_room_and_a_big_one_goes_ahead_alone() {
-        let big = Room::take(READ_ROOM * 3);
+        let big = Room::take(READ_ROOM * 3).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let waiting = std::thread::spawn(move || {
-            let room = Room::take(1);
+            let room = Room::take(1).unwrap();
             tx.send(()).unwrap();
             drop(room);
         });

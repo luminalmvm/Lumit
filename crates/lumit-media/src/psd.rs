@@ -33,7 +33,7 @@ use outline::{vector_outline, Mask, VectorMask};
 mod ids;
 pub mod outline;
 mod pixels;
-mod room;
+pub mod room;
 use pixels::layer_rgba;
 
 /// What one read may spend. A picture's worth of bytes, and room for more
@@ -251,7 +251,7 @@ fn read_layer_from<R: Read + Seek>(
     let index = doc.place_of((place, id));
     let bakes_clip = !matted && doc.layers.get(index).is_some_and(PsdLayer::bakes_clip);
     let base = bakes_clip.then(|| clip_base(&doc, index)).flatten();
-    let _room = room::Room::for_read(&doc, index, base);
+    let _room = room::Room::for_read(&doc, index, base)?;
     let mut rgba = layer_rgba(&doc, r, &mut budget, index)?;
 
     let sample = doc.sample();
