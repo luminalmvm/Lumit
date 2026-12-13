@@ -68,7 +68,7 @@ import 'vector.dart';
 import 'wire_tie.dart';
 import 'wireframes.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `graph_of`, `insert_row`, `place_footage`, `project`, `read`, `to_engine`
+// These functions are ignored because they are not marked as `pub`: `bridge_marker`, `colour_view_pair`, `commit`, `composition`, `core_marker`, `core_markers`, `document`, `insert_row`, `project`, `read`, `to_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -3152,14 +3152,6 @@ class CompositionReference {
           view: view,
           active: active);
 
-  /// Ask for `frame` with one clip's retime replaced — the live envelope
-  /// drag, which never touches the document.
-  ///
-  /// A retime decides *which frame of the source* is decoded, so unlike a
-  /// transform it cannot be previewed by re-compositing pixels that are
-  /// already in hand: the provisional map has to reach the render plan, and
-  /// it does that by riding along with the request and being patched onto a
-  /// clone.
   void renderFrameWithClipRetime(
           {required int frame,
           required double scale,
@@ -3175,15 +3167,6 @@ class CompositionReference {
               clip: clip,
               retime: retime);
 
-  /// Ask for `frame` with `layer`'s **driver graph nodes** replaced by
-  /// `drivers` — the live drag on a driver's number, which never touches the
-  /// document.
-  ///
-  /// The stack's twin, one function up, and for the same reason: a driver's
-  /// value is one op per drag and not one per tick, so the picture is kept in
-  /// step by previewing rather than by writing. Only the graph's *nodes* are
-  /// substituted — its wires, layout and badges are the document's, and a
-  /// drag on a number changes none of them.
   void renderFrameWithDriverPreview(
           {required int frame,
           required double scale,
@@ -3210,8 +3193,6 @@ class CompositionReference {
               instances: instances,
               within: within);
 
-  /// Ask for `frame` with `layer`'s masks replaced by `masks` — the mask's
-  /// half of the two calls above.
   void renderFrameWithMaskPreview(
           {required int frame,
           required double scale,
@@ -3225,16 +3206,6 @@ class CompositionReference {
               layer: layer,
               masks: masks);
 
-  /// Ask for `frame` with `layer`'s paint replaced by `strokes` — the same
-  /// live path as the three above, for a stroke being dragged in the Timeline.
-  ///
-  /// A stroke's opacity is committed once, on release, so the drag is one undo
-  /// step. Without a preview that also meant the picture did not move
-  /// until the button came up, which is the wrong half of the trade: a value
-  /// you drag has to show what it is doing. The whole list rides along rather
-  /// than one stroke's opacity, because paint is stored and committed as a
-  /// whole list, and a preview that took a different shape from the op would
-  /// be a second way to describe the same thing.
   void renderFrameWithPaintPreview(
           {required int frame,
           required double scale,
@@ -3248,8 +3219,6 @@ class CompositionReference {
               layer: layer,
               strokes: strokes);
 
-  /// Ask for `frame` with `layer`'s effect stack replaced by `effects` — the
-  /// live drag path, which never touches the document.
   void renderFrameWithPreview(
           {required int frame,
           required double scale,
@@ -3263,18 +3232,6 @@ class CompositionReference {
               layer: layer,
               effects: effects);
 
-  /// Ask for `frame` with one layer's Retime map replaced — the live graph
-  /// drag on the Retime channel, which never touches the document.
-  ///
-  /// The same reason as [`Self::render_frame_with_clip_retime`] one function
-  /// up, for the layer's own map rather than a clip's: a retime
-  /// decides *which frame of the source* is decoded, so it cannot be
-  /// previewed by re-compositing pixels already in hand. Without it the
-  /// picture does not move until the key is let go, which is the one edit
-  /// where watching it matters most.
-  ///
-  /// `retime` arrives on the comp clock like every keyframed value that
-  /// crosses the seam; the worker returns it to the layer's own.
   void renderFrameWithRetime(
           {required int frame,
           required double scale,
@@ -3288,13 +3245,6 @@ class CompositionReference {
               layer: layer,
               retime: retime);
 
-  /// Ask for `frame` with `layer`'s art replaced by `contents` — the shape
-  /// layer's half of the call above.
-  ///
-  /// `transform` is for the one caller that needs both at once: a point drag
-  /// that moves the art's bounding box has to move the layer with it, or the
-  /// preview shows the untouched art sliding and the commit puts it back.
-  /// Every other caller passes `None`.
   void renderFrameWithShapePreview(
           {required int frame,
           required double scale,
@@ -3325,13 +3275,6 @@ class CompositionReference {
               colour: colour,
               allLayers: allLayers);
 
-  /// Ask for `frame` with `layer`'s text document replaced by `document` —
-  /// the same live path as the two above, for the Type tool.
-  ///
-  /// Typing is the one edit where the provisional value changes many times a
-  /// second and the document must *not*: a `set_text` per keystroke would be
-  /// an undo step per keystroke. So the tool previews as it types and writes
-  /// once, when the edit ends.
   void renderFrameWithTextPreview(
           {required int frame,
           required double scale,
@@ -3345,9 +3288,6 @@ class CompositionReference {
               layer: layer,
               document: document);
 
-  /// Ask for `frame` with `layer`'s transform replaced by `transform` — the
-  /// same live-drag path as [`Self::render_frame_with_preview`], for the
-  /// Transform rows. Never touches the document.
   void renderFrameWithTransformPreview(
           {required int frame,
           required double scale,

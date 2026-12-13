@@ -10,7 +10,7 @@ use crate::api::{
     assets::{linear_of, BridgeColourRgba, BridgeSolidDef},
     composition::CompositionReference,
     layer::LayerReference,
-    worker_thread::{RenderCompRequestWithPreview, WorkerRequest},
+    worker_thread::{preview::RenderCompRequestWithPreview, WorkerRequest},
     BridgeError,
 };
 
