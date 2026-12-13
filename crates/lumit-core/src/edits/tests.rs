@@ -689,8 +689,13 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
 fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     let mut doc = Document::new();
     let c = add_comp(&mut doc, CompSettings::default());
-    let mut a = spanned("a", 0, 4);
+    let mut a = spanned("a", 2, 6);
+    a.start_offset = CompTime(rat(1, 1));
     a.transform.rotation = Property::fixed(30.0);
+    a.transform.position_x.animation = Animation::Keyframed(vec![key(1), key(3)]);
+    a.volume_db.animation = a.transform.position_x.animation.clone();
+    a.markers
+        .push(crate::markers::Marker::user(Uuid::now_v7(), rat(1, 1)));
     let b = spanned("b", 0, 4);
     doc.comp_mut(c).unwrap().layers = vec![a.clone(), b.clone()];
 
@@ -736,6 +741,10 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     assert_eq!(id, a.id);
     let pre = comp(&doc, c).layers.iter().find(|l| l.id == id).unwrap();
     assert_eq!(value(&pre.transform.rotation), 30.0);
+    let at = 3.0 - pre.start_offset.0.to_f64();
+    assert_eq!(pre.transform.position_x.value_at(at), 2.0);
+    assert_eq!(pre.volume_db.value_at(at), 2.0);
+    assert_eq!(pre.markers[0].time.0, rat(2, 1));
     let LayerKind::Precomp { comp: inner } = pre.kind else {
         panic!("a Precomp layer");
     };

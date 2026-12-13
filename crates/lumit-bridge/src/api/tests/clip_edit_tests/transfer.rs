@@ -101,6 +101,13 @@ fn independent_bumper_lifts_animated_words_at_double_speed_without_changing_the_
             },
         ]),
     )?;
+    let mut cue = lumit_core::markers::Marker::user(uuid::Uuid::now_v7(), Rational::new(2, 1)?);
+    cue.duration = Some(Rational::new(1, 2)?);
+    title.commit(lumit_core::ops::Op::SetLayerMarkers {
+        comp: source.id(),
+        layer: title.id(),
+        markers: vec![cue],
+    })?;
     let host = project.new_composition("Programme".into(), Some(settings(30, 400, 240, 12)))?;
     assert_eq!(
         host.cut_place_comp(None, &source, 0)?,
@@ -171,6 +178,9 @@ fn independent_bumper_lifts_animated_words_at_double_speed_without_changing_the_
     assert_eq!(clock.map(before.out_point.0), Some(raised.out_point.0));
     assert_eq!(raised.id, before.id);
     let at = clock.map(Rational::new(2, 1)?).ok_or("two seconds")?;
+    let cue = raised.markers.first().ok_or("moved cue")?;
+    assert_eq!(raised.start_offset.0.checked_add(cue.time.0)?, at);
+    assert_eq!(cue.duration, Some(Rational::new(1, 4)?));
     assert_eq!(
         lifted.frame,
         Some(

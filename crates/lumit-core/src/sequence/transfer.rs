@@ -67,6 +67,9 @@ impl Clock {
     }
 
     fn property(self, property: &mut Property) -> Option<()> {
+        if self.scale == Rational::ONE {
+            return crate::preset::shift_property(property, self.target);
+        }
         match &mut property.animation {
             Animation::Keyframed(keys) => {
                 *keys = crate::retime::stretch_keys(keys, Rational::ZERO, self.scale)?;
@@ -114,28 +117,51 @@ impl Clock {
         layer.in_point = CompTime(self.map(layer.in_point.0)?);
         layer.out_point = CompTime(self.map(layer.out_point.0)?);
         layer.start_offset = CompTime(self.map(layer.start_offset.0)?);
-        for marker in &mut layer.markers {
-            marker.time = CompTime(self.map(marker.time.0)?);
-            if let Some(d) = &mut marker.duration {
-                *d = self.duration(*d)?;
-            }
-        }
         if self.scale == Rational::ONE {
             return Some(layer);
         }
+        let local = Self {
+            origin: Rational::ZERO,
+            target: Rational::ZERO,
+            scale: self.scale,
+        };
         match &mut layer.kind {
             LayerKind::Sequence { clips } => {
                 for clip in clips {
-                    self.clip(clip)?;
+                    local.clip(clip)?;
                 }
             }
-            LayerKind::Text { document } => self.text(document)?,
-            LayerKind::Shape { contents } => self.shapes(contents)?,
+            LayerKind::Text { document } => local.text(document)?,
+            LayerKind::Shape { contents } => local.shapes(contents)?,
             LayerKind::Null
             | LayerKind::Solid { .. }
             | LayerKind::Precomp { .. }
             | LayerKind::Footage { .. } => {}
             _ => return None,
+        }
+        local.attributes(&mut layer)?;
+        Some(layer)
+    }
+
+    pub(crate) fn keep_attribute_times(layer: &mut Layer, previous: CompTime) -> Option<()> {
+        let shift = previous.0.checked_sub(layer.start_offset.0).ok()?;
+        if shift.is_zero() {
+            return Some(());
+        }
+        Self {
+            origin: Rational::ZERO,
+            target: shift,
+            scale: Rational::ONE,
+        }
+        .attributes(layer)
+    }
+
+    fn attributes(self, layer: &mut Layer) -> Option<()> {
+        for marker in &mut layer.markers {
+            marker.time = CompTime(self.map(marker.time.0)?);
+            if let Some(d) = &mut marker.duration {
+                *d = self.duration(*d)?;
+            }
         }
         if let Some(retime) = &mut layer.retime {
             self.property(retime)?;
@@ -173,7 +199,7 @@ impl Clock {
             self.property(&mut stroke.end)?;
         }
         if let Some(block) = &mut layer.puppet {
-            block.reference_time = self.duration(block.reference_time)?;
+            block.reference_time = self.map(block.reference_time)?;
             for pin in &mut block.pins {
                 for p in [
                     &mut pin.x,
@@ -186,6 +212,6 @@ impl Clock {
                 }
             }
         }
-        Some(layer)
+        Some(())
     }
 }

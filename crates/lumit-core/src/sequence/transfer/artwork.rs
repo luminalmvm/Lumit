@@ -20,7 +20,7 @@ impl Clock {
 
     pub(super) fn paths(self, keys: &mut [crate::mask::PathKeyframe]) -> Option<()> {
         for key in keys {
-            key.time = self.duration(key.time)?;
+            key.time = self.map(key.time)?;
         }
         Some(())
     }

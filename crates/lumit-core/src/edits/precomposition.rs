@@ -109,6 +109,9 @@ pub(super) fn build(
                 comp.height,
             );
             layer.effects.clear();
+            layer.styles.clear();
+            layer.grade_versions = None;
+            layer.markers.clear();
             layer.masks.clear();
             layer.retime = None;
             layer.blend = Default::default();
@@ -240,6 +243,9 @@ pub(super) fn build(
     if leave_attributes {
         let src = &packed[0];
         layer.effects = src.effects.clone();
+        layer.styles = src.styles.clone();
+        layer.grade_versions = src.grade_versions.clone();
+        layer.markers = src.markers.clone();
         layer.graph = src.graph.clone();
         layer.volume_db = src.volume_db.clone();
         layer.pan = src.pan.clone();
@@ -257,6 +263,8 @@ pub(super) fn build(
             layer.out_point = src.out_point;
             layer.start_offset = src.start_offset;
         }
+        crate::sequence::transfer::Clock::keep_attribute_times(&mut layer, src.start_offset)
+            .ok_or(OpError::InvalidSpan)?;
     }
     if let Some(g) = &carried {
         layer.effects.extend(g.effects.iter().cloned());

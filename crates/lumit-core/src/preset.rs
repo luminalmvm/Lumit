@@ -145,15 +145,28 @@ pub fn shift_keys(effects: &mut [EffectInstance], delta: crate::time::Rational) 
     }
     for param in effects.iter_mut().flat_map(|e| &mut e.params) {
         param.for_each_property_mut(|property| {
-            if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
-                for key in keys.iter_mut() {
-                    if let Ok(moved) = key.time.checked_add(delta) {
-                        key.time = moved;
-                    }
-                }
-            }
+            let _ = shift_property(property, delta);
         });
     }
+}
+
+pub(crate) fn shift_property(
+    property: &mut crate::anim::Property,
+    delta: crate::time::Rational,
+) -> Option<()> {
+    let move_keys = |keys: &mut [crate::anim::Keyframe]| {
+        for key in keys {
+            key.time = key.time.checked_add(delta).ok()?;
+        }
+        Some(())
+    };
+    if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
+        move_keys(keys)?;
+    } else if let Some(mut keys) = property.keys_under_expression() {
+        move_keys(&mut keys)?;
+        property.set_keys_under_expression(&keys);
+    }
+    Some(())
 }
 
 /// One preset shown in the Effects & Presets browser (docs/07-UI-SPEC.md §7):
