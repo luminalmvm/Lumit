@@ -1,4 +1,4 @@
-use crate::{nanos, ClockHandle, Shared};
+use crate::{ClockHandle, Shared};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -121,7 +121,9 @@ pub struct Playhead {
 }
 
 pub fn now() -> u64 {
-    nanos()
+    static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
+    let start = START.get_or_init(web_time::Instant::now);
+    u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX)
 }
 
 impl ClockHandle {

@@ -25,6 +25,7 @@ use lumit_media::audio::AudioBuffer;
 use parking_lot::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use transport::now as nanos;
 
 pub mod beat;
 pub mod block;
@@ -193,12 +194,6 @@ const FILL_REST: std::time::Duration = std::time::Duration::from_millis(40);
 /// looks, and long enough that an export reading through the same pool does
 /// not push the playhead's own blocks out.
 const FILL_HOLD_MS: u64 = 2_000;
-
-fn nanos() -> u64 {
-    static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
-    let start = START.get_or_init(web_time::Instant::now);
-    u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX)
-}
 
 /// How many frames a scrub burst takes to fade in, and again to fade out. A
 /// burst starts and stops wherever the playhead happens to be, which is
