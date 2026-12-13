@@ -368,6 +368,9 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
                 None => vec![(name, contents)],
             };
             pieces.retain(|(_, c)| !c.is_empty());
+            let mask_points: usize = masks.iter().map(|m| m.path.vertices.len()).sum();
+            cx.budget
+                .take_work((mask_points as u64).saturating_mul(pieces.len() as u64))?;
             if pieces.is_empty() && !masks.is_empty() && pictures.is_empty() {
                 cx.left_out(&place, "Clip path");
             }

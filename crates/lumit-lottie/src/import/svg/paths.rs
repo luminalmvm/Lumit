@@ -209,6 +209,9 @@ pub(super) fn path_shapes(
         Err(_) => vec![(0..pieces.len()).collect()],
     };
     let count = groups.len();
+    let clip_points = clip.map_or(0, |c| c.vertices.len()) as u64;
+    cx.budget
+        .take_work(clip_points.saturating_mul(count as u64))?;
     let mut shapes = Vec::with_capacity(count);
     for (n, group) in groups.into_iter().enumerate() {
         let label = shape_label(&name, n, count);
