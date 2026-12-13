@@ -10,13 +10,12 @@ use lumit_core::model::{
     TransformGroup,
 };
 use lumit_core::shape::modifier::{ShapeEntry, ShapeGroup};
-use lumit_core::time::{Duration, Rational};
+use lumit_core::time::Rational;
 use lumit_import::report::{ItemPath, Outcome, Reason, ReportRow};
 use lumit_ingress::{Budget, IngressError};
 use uuid::Uuid;
 
 use super::layers::shift;
-use super::read::Clock;
 use super::{Imported, LIMITS};
 use crate::LottieError;
 use clips::{clip_masks, inner_clip};
@@ -29,9 +28,6 @@ mod paths;
 mod pictures;
 #[cfg(test)]
 mod tests;
-
-const SECONDS: i64 = 10;
-const FPS: f64 = 30.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SvgLayers {
@@ -72,8 +68,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         .map(|s| s.to_string_lossy().into_owned())
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| String::from("SVG"));
-    let clock = Clock::of(FPS).ok_or(LottieError::NotSvg)?;
-    let length = Rational::new(SECONDS, 1).map_err(|_| LottieError::NotSvg)?;
+    let settings = lumit_core::edits::CompSettings::default();
     let size = tree.size();
     let width = dimension(size.width());
     let height = dimension(size.height());
@@ -87,7 +82,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         folder: beside.join(format!("{stem} images")),
         labels,
         comp: ItemPath::item(&stem),
-        length,
+        length: settings.duration.0,
         layers: 0,
         pictures: 0,
         layers_per: layers,
@@ -136,8 +131,8 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         name: stem.clone(),
         width,
         height,
-        frame_rate: clock.rate,
-        duration: Duration(length),
+        frame_rate: settings.frame_rate,
+        duration: settings.duration,
         background: LinearColour::BLACK,
         work_area: None,
         layers: built,
