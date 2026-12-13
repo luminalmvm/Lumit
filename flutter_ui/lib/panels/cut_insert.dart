@@ -1,6 +1,3 @@
-// A title or a solid put down from the Cut timeline: an ordinary layer of its
-// own, five seconds long, at the frame asked for.
-
 import 'dart:io';
 import 'dart:math' show max;
 
@@ -15,12 +12,11 @@ import '../l10n/strings.dart';
 import '../shell/layer_settings_frb.dart' show newSolidFrb;
 import '../state/dock.dart';
 import '../state/copies.dart';
-import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../widgets/controls.dart';
 import 'layer_fold_frb.dart';
 import 'template_place.dart' show bringTemplate;
-import 'viewer_type.dart' show textAnchor, viewerTypeEditRequest;
+import 'viewer_type.dart' show viewerTypeEditRequest;
 
 const int _insertSeconds = 5;
 
@@ -51,52 +47,6 @@ void _place(CompositionReference comp, LayerReference layer, int frame) {
       motionBlurLimit: settings.motionBlurLimit,
     ),
   );
-}
-
-/// A Text layer reading the composition's name, in the middle of the frame, at
-/// [frame], above row [row]. One undo step. The Text panel comes to the front
-/// and the words open for typing in the Viewer, all of them picked, so a first
-/// key replaces them.
-///
-/// With a graphics template chosen for it (**Use for Insert title**), that
-/// template goes down as a clip instead, its first words ready to type.
-void insertTitle(BuildContext context, LumitUiState ui,
-    CompositionReference comp, int frame, int? row) {
-  final app = Provider.of<LumitState>(context, listen: false);
-  if (ui.isCutEditing || ui.workspace.titleTemplate.isNotEmpty) {
-    insertCutGraphic(app, ui, comp, frame, row, BridgeGraphic.title);
-    return;
-  }
-  final settings = comp.getSettings();
-  LayerReference? made;
-  asOneUndoStep(app.project, () {
-    try {
-      final layer = comp.addTextLayer(row: row);
-      final document = layer.getText()?.copyWith(text: settings.name);
-      if (document != null) {
-        final anchor = textAnchor(document);
-        layer.setTextPlaced(
-          document: document,
-          anchorX: anchor.dx,
-          anchorY: anchor.dy,
-          positionX: settings.width / 2,
-          positionY: settings.height / 2,
-        );
-        layer.rename(name: settings.name);
-      }
-      _place(comp, layer, frame);
-      made = layer;
-    } catch (_) {}
-  });
-  final layer = made;
-  if (layer == null) return;
-  ui.setSelection([layer]);
-  app.notifyDocumentChanged();
-  ui.model.refresh();
-  setPanelVisible(ui.split, Panel.text, true);
-  activatePanelTab(ui.split, Panel.text);
-  ui.workspace.touch();
-  openTypeEdit(ui, layer);
 }
 
 Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
@@ -185,7 +135,6 @@ List<Widget> cutInsertRows(
           close();
           insertCutGraphic(context.read<LumitState>(), ui, comp, frame, row,
               BridgeGraphic.title);
-          onDone();
         },
         child: MenuLabel(l10n.insertTitle, action: 'cut.insert.title'),
       ),

@@ -748,7 +748,7 @@ Future<void> showProjectMenuFrb({
           final frame = ui.selectedComp == field0 ? ui.playheadFrame.value : 0;
           app.notifyDocumentChanged();
           ui.setSelectedComp(timeline, atFrame: frame);
-          ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+          ui.revealPanel(Panel.cutTimeline);
           onLocalEdit();
         } catch (_) {
           app.postNotice(l10n.cutTimelineFailed, error: true);

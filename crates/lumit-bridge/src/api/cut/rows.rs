@@ -1,0 +1,51 @@
+use super::*;
+
+impl Row {
+    pub(super) fn of(layer: &Layer) -> Cut<Option<Row>> {
+        let LayerKind::Sequence { clips } = &layer.kind else {
+            return Ok(None);
+        };
+        let offset = layer.start_offset.0;
+        let mut clips = clips.clone();
+        for c in &mut clips {
+            c.place_start = c.place_start.checked_add(offset)?;
+        }
+        Ok(Some(Row {
+            id: layer.id,
+            audio_only: layer.audio_only,
+            locked: layer.switches.locked,
+            exclude_from_ripple: layer.switches.exclude_from_ripple,
+            audible: layer.switches.audible,
+            offset,
+            clips,
+            fresh: None,
+            at: 0,
+        }))
+    }
+}
+
+impl<'a> Edit<'a> {
+    pub(super) fn open(of: &'a CompositionReference) -> Cut<Self> {
+        let comp = of.composition()?;
+        Self::from_comp(of, comp)
+    }
+
+    pub(super) fn from_comp(of: &'a CompositionReference, mut comp: Composition) -> Cut<Self> {
+        let mut rows = Vec::new();
+        for layer in &mut comp.layers {
+            if let Some(projected) = crate::editorial_placement::layer(layer)? {
+                *layer = projected;
+            }
+            rows.extend(Row::of(layer)?);
+        }
+        Ok(Edit {
+            of,
+            comp,
+            rows,
+            carried: Vec::new(),
+            first: Vec::new(),
+            gone: Vec::new(),
+            arriving: None,
+        })
+    }
+}

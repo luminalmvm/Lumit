@@ -2109,9 +2109,7 @@ pub fn any_picture_solo(comp: &Composition) -> bool {
 /// Which moment of `nested` a Precomp `layer` shows at layer-local time `lt`
 /// (docs/impl/node-graph-comp.md §5.6, docs/04-RETIMING.md §11).
 ///
-/// The one place a nested comp's clock is mapped, so the draw builder, the
-/// decode planner and the frame key can never disagree about which frame of a
-/// retimed Precomp is on screen.
+/// The draw builder, decode planner and frame key use this clock.
 ///
 /// **Overrun holds the boundary frame.** A map that runs past the nested comp
 /// is clamped to that comp's last frame rather than to its duration, which is
@@ -2120,12 +2118,12 @@ pub fn any_picture_solo(comp: &Composition) -> bool {
 /// nothing past the nested duration.
 #[must_use]
 pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
+    if let Some(clip) = crate::sequence::placement::collapsed(layer, lt) {
+        return clip.nested_time(nested, lt);
+    }
     let last = (nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0)).max(0.0);
     if layer.retime.is_none() {
-        // A template with an intro or an outro fits the layer's span: its
-        // ends keep their speed and the stretch between them takes what is
-        // left. Retime on the layer is the more exact instruction, and
-        // turns this off.
+        // A template fits its intro and outro to the layer's span.
         let Some(timing) = nested.template_timing() else {
             return lt;
         };
@@ -2174,12 +2172,13 @@ pub enum CollapseState {
 /// apply to the composite beneath it *within its own comp*, and splicing
 /// would hand it the whole parent stack instead).
 pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64) -> CollapseState {
-    let LayerKind::Precomp { comp: nested_id } = &layer.kind else {
-        return CollapseState::Off;
-    };
     if !layer.switches.collapse {
         return CollapseState::Off;
     }
+    let kind = crate::sequence::placement::drawn_kind(layer, lt);
+    let LayerKind::Precomp { comp: nested_id } = kind.as_ref() else {
+        return CollapseState::Off;
+    };
     let inner_forces = doc.comp(*nested_id).is_some_and(|nested| {
         // A node graph draw needs its own intermediate for the clipping a
         // collapse would skip, so a placed graph never splices

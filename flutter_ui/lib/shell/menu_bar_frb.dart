@@ -32,6 +32,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart'
     show
         cacheStats,
@@ -121,7 +123,7 @@ import 'cache_confirm_frb.dart';
 import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
 import '../panels/cut_insert.dart'
-    show cutInsertRows, insertSolid, insertTitle, openTypeEdit;
+    show cutInsertRows, insertCutGraphic, insertSolid, openTypeEdit;
 import 'light_settings_dialog.dart';
 import 'menu_animation_frb.dart';
 import 'menu_layer_frb.dart';
@@ -1577,25 +1579,16 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
-              // The Cut ground's two: five seconds from the playhead. Only
-              // where the comp has clips, as beside Text and Solid they read
-              // as the same thing twice. Without their chord, which only the
-              // Cut timeline hears.
-              if (ui.model.layers.any((e) => e.info.clips.isNotEmpty)) ...[
+              if (comp != null && !ui.model.isNodeGraph) ...[
                 MenuEntry.divider(),
-                MenuEntry(
-                    l10n.insertTitle,
-                    comp == null
-                        ? null
-                        : () => insertTitle(context, ui, comp,
-                            ui.playheadFrame.value, row(comp))),
+                MenuEntry(l10n.insertTitle, () => insertCutGraphic(app, ui,
+                    comp, ui.playheadFrame.value, row(comp), BridgeGraphic.title)),
+                MenuEntry(l10n.cutInsertRectangle, () => insertCutGraphic(app, ui,
+                    comp, ui.playheadFrame.value, row(comp), BridgeGraphic.rectangle)),
                 MenuEntry(
                     l10n.insertSolid,
-                    comp == null
-                        ? null
-                        : () => insertSolid(
-                            context, comp, ui.playheadFrame.value, row(comp),
-                            onDone: app.notifyDocumentChanged)),
+                    () => insertSolid(context, comp, ui.playheadFrame.value,
+                        row(comp), onDone: app.notifyDocumentChanged)),
               ],
             ]),
             MenuEntry(l10n.menuLayerSettings,
@@ -1619,7 +1612,13 @@ List<MenuSection> lumitMenus(
             MenuEntry.submenu(l10n.menuAudio, [
               MenuEntry(
                 l10n.menuDetachAudio,
-                _detachable(layer)
+                comp != null && ui.selectedCutPlacements.isNotEmpty
+                    ? () {
+                        final result = comp.cutDetachAudio(clips: ui.selectedCutPlacements);
+                        ui.reportCut(result);
+                        if (result == BridgeCutResult.done) app.notifyDocumentChanged();
+                      }
+                    : _detachable(layer)
                     ? onLayer((l) async {
                         try {
                           await l.detachAudio();
@@ -1804,12 +1803,13 @@ List<MenuSection> lumitMenus(
             // it — the menu says so by greying out rather than by failing.
             MenuEntry(
                 l10n.menuPreCompose,
-                comp == null || layers.isEmpty
+                comp == null || (layers.isEmpty && ui.selectedCutPlacements.isEmpty)
                     ? null
                     : () => showPrecomposeDialogFrb(
                           context: context,
                           comp: comp,
                           selectedLayers: layers,
+                          selectedClips: ui.selectedCutPlacements,
                           ui: ui,
                           workspace: ui.workspace,
                         ),

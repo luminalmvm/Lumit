@@ -8,6 +8,12 @@
 
 A title or rectangle placed in Cut is an editable clip. Open its node graph to see the result against the programme, or open Audio to move the cue driving its effect. Returning to Cut restores the selected placement. Focus selected layers narrows the rows in Cut and Audio while keeping the programme picture and mix.
 
+Precompose a bumper or drag that bumper from Project and Cut offers the same clip edits.
+Shorten one use, split it, or open either piece at the frame it shows. Editing the
+shared composition updates both uses. A saved Precomp layer can be opened or selected
+on Cut without changing the document. Its first clip edit and any change to how the
+placement is stored share one undo step.
+
 Clips can move into and out of a uniquely used shot with matching timing and geometry. Nesting preserves supported matte, parent and fixed post-fader bus connections. Lumit explains a connection or timing map it cannot carry before making the edit. The implementation and review table below also records the wider programme qualification still to do.
 
 ## What changes when the editor needs more room
@@ -34,13 +40,66 @@ Start editing by dropping footage, placing sound or making a graphic. **New time
 
 Opening another workspace carries the current selection and time. It never implicitly wraps a shot, converts a graph into layers, or writes a second copy of the edit. The editor chooses when several elements should become one source. A timeline starting preset is cheap to change later. A second project-item type with its own time, undo and export rules would put that decision into every future feature and every project file.
 
-| What the editor selects | What an edit affects |
-| --- | --- |
-| A clip | This use of the source. Framing, opacity, effects, sound gain, timing and exposed graphics controls belong here. |
-| A track header in Cut | The corresponding layer and its whole output. A track effect can span many shots. |
-| A composition opened as a source | Its contents, wherever that composition is used. Show its name and number of uses here. Offer **Make independent** on the placement when only one use should change. |
-
 Two speakers can use the same lower third with different names. The editor changes each name in Cut. A designer opens the shared composition to change the entrance animation for both. One speaker can have a bespoke animation by making that placement independent. Lumit's existing graphics template controls already express the difference between the shared design and a value set on one placement. [Graphics templates](../web-docs/src/content/docs/use/graphics-templates.mdx)
+
+### What owns an edit
+
+| Target | What it owns | Example |
+| --- | --- | --- |
+| Source item | Shared contents and their native clock. A composition can contain layers, a node graph or a mix. | Animate a pyramid inside a bumper. Every use of that bumper plays the revised animation. |
+| Placement | One use in a parent composition. It has a stable identity, a time range in the parent and a mapping to source time. It owns its trims, speed, fades, clip effects, gain and exposed control overrides. | Split the bumper and move the second half later. The two pieces open the same source at different frames. |
+| Layer | A row in the parent. It owns its stack position, lock, visibility, layer effects, layer animation, matte and routing. A Sequence layer can hold many placements. | A blur applied to a picture layer affects each shot that passes through it. A blur applied to one clip travels with that clip. |
+| Connection | A relation with named endpoints. Link membership relates placements, a matte or parent relates layers, and a send connects audio outputs. | Cutting linked picture and dialogue respects Linked. Moving a music clip leaves bus automation on its bus. |
+| Workspace | A view of the document and its current editing target. Focus, zoom and panel arrangement are view state. | Opening Nodes on the bumper shows its graph. Returning to Cut restores the occurrence and programme time. |
+
+The clip body selects a placement. A row header selects the layer. Opening a composition
+selects its contents through the particular placement used to enter it. A command receives
+that target explicitly. A clip selection must never silently widen to every clip on its
+row. Naming the two boundaries also makes **Make independent** precise. It copies the
+shared source for this placement while keeping its position and trim. When opening a shared
+composition, show its name and how many placements use it.
+
+### One set of Cut operations
+
+Cut asks the engine for the placements in the open composition. Project drops, in-place
+precomposition, nesting a selection, and reopening an older project can all produce a
+placement of the same source. The hit test, selection, context menu, keyboard shortcuts,
+drag preview and committed edit use the same clip identity and timing. A colour or the
+command that created the placement cannot choose an editing path.
+
+For each new source or entry point, establish three things before adding a gesture:
+
+1. Identify the source, the placement and the owner of each editable property. Identify
+   which other uses should change. A title's words may be a per-placement template control
+   while its entrance animation lives in the shared design.
+2. Use the existing placement edits for move, trim, split, ripple, copy and paste. Decide
+   source-specific operations separately. A still has no recorded audio to detach. A
+   camera controls how a scene is seen. Neither fact changes how an ordinary placed
+   picture clip is selected or moved.
+3. Exercise two creation paths against the same source and editing commands. Compare the
+   surviving frames or samples, the source opened at the playhead, untouched siblings,
+   undo and save/reopen. Opening a page, selecting and cancelling a preview must leave
+   document history untouched. A refused edit must preserve the whole selection.
+
+| Editing target | What the editor can do in the local build |
+| --- | --- |
+| Footage, solid or composition placed on a layer | On Cut, select and trim its occurrence. Audio reads the same sound placement. A source at its original speed keeps its clip identity when its first edit is undone. |
+| Title, shape or template | Insert a title or rectangle in any layer composition and adjust this copy's controls. Text and paths drawn directly on a layer keep their original properties. Their bars support move, trim and split on Cut. |
+| Picture with sound | Select the clip to detach its audio or select the header to detach the whole layer. Cut and Audio honour the same Linked switch. Layer gain, routing and automation survive moving or deleting the last clip. |
+| Graph | Open a clip's graph effect to edit it against the programme in the current layout. Place the same graph from Project to give its output its own trim and effects. |
+| Camera, light, null, adjustment or bus | A scene layer has a timing bar on Cut. An adjustment covers its span. A bus represents a mix destination across the programme. Its header selects the bus for routing and mix edits. |
+
+Native footage with a layer Retime keeps that map on its layer. Giving an existing
+time map per-clip edits requires matching its picture and sound throughout the map,
+including expressions and changes of direction.
+
+| Editor's action | Shared behaviour | What depends on the source or target |
+| --- | --- | --- |
+| Trim, split, move or ripple a placed shot, title, graphic or sound | Edit the selected placement in programme time. Carry clip effects, overrides and linked members according to the operation. Undo restores one edit. | Recorded media has finite source handles. A generator can supply more material. A stretch changes the mapping to source time. |
+| Open the shot under the playhead | Enter through that occurrence and remember the way back. Splitting a use preserves its source identity on both pieces. | Open footage in Source, a composition in its contents, and a multicam shot in its angle view. |
+| Open an effect in Nodes | Keep the surrounding picture and the identity of the selected effect. | The target can be a clip effect, a layer effect or a composition's own graph. Dropping a graph as a picture is a separate placement action. |
+| Move a sound cue, then adjust the mix | Clip gain and clip automation follow the cue. Layer and bus automation keep their positions on the programme clock. | Link membership, routing, sends and sidechain inputs have explicit endpoints. Nesting must preserve them or identify the connection that prevents the edit. |
+| Nest selected material | Replace exactly the selection with one live source at the same time and stack position. Keep the outer programme on screen unless the editor opens the child. | A layer selection can include its entire contents. A clip selection can include only part of that layer. |
 
 ### Keeping the same target across tools
 

@@ -28,6 +28,7 @@ use uuid::Uuid;
 mod clip_opacity;
 mod freeze_auto;
 mod nested;
+pub mod placement;
 mod speed;
 pub mod spoken;
 pub mod takes;
@@ -272,43 +273,6 @@ pub struct Clip {
 }
 
 impl Clip {
-    pub fn new(
-        source: ClipSource,
-        source_in: Rational,
-        source_out: Rational,
-        place_start: Rational,
-        place_duration: Rational,
-    ) -> Self {
-        Self {
-            id: Uuid::now_v7(),
-            source,
-            angle: None,
-            source_in,
-            source_out,
-            place_start,
-            place_duration,
-            retime: None,
-            interpolation: Interpolation::default(),
-            fade_in: Fade::default(),
-            fade_out: Fade::default(),
-            effects: Vec::new(),
-            inputs: None,
-            grade_versions: None,
-            fx: true,
-            gain_db: 0.0,
-            link: None,
-            audio_streams: crate::model::AudioStreams::default(),
-            audible: true,
-            blend: None,
-            label: None,
-            group: None,
-            opacity: 1.0,
-            takes: Vec::new(),
-            transition: None,
-            extra: serde_json::Map::new(),
-        }
-    }
-
     /// The effect the overlap at this clip's start draws as, or `None` for the
     /// dissolve, which is also what a bypassed one draws as.
     pub fn drawn_transition(&self) -> Option<&EffectInstance> {
@@ -587,7 +551,7 @@ impl Clip {
     pub fn source_time(&self, lt: f64) -> f64 {
         let clip_time = lt - self.place_start.to_f64();
         match &self.retime {
-            Some(map) => map.value_at(clip_time),
+            Some(map) => placement::mapped_time(map, clip_time),
             None => self.source_in.to_f64() + clip_time,
         }
     }
@@ -602,7 +566,15 @@ impl Clip {
     /// avoids `f64::clamp`'s panic on a NaN map (engine crates never panic).
     pub fn held_source_time(&self, lt: f64) -> f64 {
         let (a, b) = (self.source_in.to_f64(), self.source_out.to_f64());
-        self.source_time(lt).max(a.min(b)).min(a.max(b))
+        let time = self.source_time(lt);
+        if self
+            .retime
+            .as_ref()
+            .is_some_and(placement::composition_bounded)
+        {
+            return time;
+        }
+        time.max(a.min(b)).min(a.max(b))
     }
 
     /// Which moment of `nested` a clip that plays it shows at layer time
@@ -625,7 +597,15 @@ impl Clip {
         let shown = match &self.retime {
             None => self.source_in.checked_add(tau).ok()?,
             Some(map) => {
-                Rational::from_f64_on_grid(map.value_at(tau.to_f64()), Rational::FLICK_DEN).ok()?
+                let time = Rational::from_f64_on_grid(
+                    placement::mapped_time(map, tau.to_f64()),
+                    Rational::FLICK_DEN,
+                )
+                .ok()?;
+                if placement::composition_bounded(map) {
+                    return Some(time);
+                }
+                time
             }
         };
         let (a, b) = (self.source_in, self.source_out);

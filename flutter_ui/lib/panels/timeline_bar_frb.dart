@@ -218,7 +218,11 @@ int clampBarDelta({
   required int inFrame,
   required int outFrame,
   required BarBounds bounds,
+  int? earliestFrame,
 }) {
+  if (earliestFrame != null && grab != BarGrab.trimOut) {
+    delta = max(delta, min(0, earliestFrame - inFrame));
+  }
   switch (grab) {
     case BarGrab.move:
       return delta;
@@ -334,6 +338,7 @@ class Bar extends StatefulWidget {
   final ValueNotifier<BarDragPreview?> dragPreview;
 
   final BarBounds bounds;
+  final int? earliestFrame;
 
   /// Whether this layer is in the selection. The bar is the only mark a
   /// selected layer has on the lane side, and with several chosen at once
@@ -387,6 +392,7 @@ class Bar extends StatefulWidget {
     required this.onChanged,
     required this.dragPreview,
     required this.bounds,
+    this.earliestFrame,
     this.summaryKeys = const [],
     required this.fps,
     this.snapTargets = const [],
@@ -883,6 +889,7 @@ class _BarState extends State<Bar> {
                               inFrame: inFrame,
                               outFrame: outFrame,
                               bounds: _stretch ? BarBounds.free : widget.bounds,
+                              earliestFrame: widget.earliestFrame,
                             );
                             // The selection's wall: the earliest bar
                             // in the set meeting comp zero stops all of them,
@@ -1259,6 +1266,7 @@ class _BarState extends State<Bar> {
             inFrame: inFrame,
             outFrame: outFrame,
             bounds: _stretch ? BarBounds.free : widget.bounds,
+            earliestFrame: widget.earliestFrame,
           );
     if (moving != null && !_fanned) delta = max(delta, -moving.minIn);
     final stretch = _stretch;

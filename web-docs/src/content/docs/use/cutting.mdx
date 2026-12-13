@@ -26,10 +26,13 @@ the same composition opens in the [Timeline](/panels/timeline/) and the
 - A picture track is a [Sequence layer](/use/sequence-layers/). Picture tracks stand above
   the dividing line, and the top one wins the picture.
 - A sound track is an audio-only Sequence layer. Sound tracks stand below the line.
-- Any other layer with a picture draws as one plain bar on a track of its own. A Camera, a
-  Light and a Null have no track here, and stay in the Timeline.
-- A footage layer with sound also draws its sound on a track below the line. Both tracks are
-  the same layer.
+- Footage at its original speed, a solid and a nested composition each have a clip you
+  can trim or split, including when you placed the source in another workspace.
+- Text or shapes drawn directly in the composition have layer bars. Drag the middle to move
+  one, drag its ends to trim it or use Razor to split it. Its paths, effects and keyframes
+  stay on the layer. Cameras, lights, nulls and adjustment layers also have timing bars.
+- Footage with an existing layer Retime keeps its layer bar. Its timing map remains available
+  in Retime.
 - A [Bus layer](/use/mixing/#buses) is a bus track, below the sound tracks, with the bus
   glyph before its name. Its bar draws the mix routed into it. A clip let go on a bus track
   is **refused**, and the status line says *Clips don't go on a bus track.*
@@ -85,7 +88,7 @@ The ground menu also offers **Insert solid**, **Insert audio layer**, **Insert b
 
 <Shot file="use-cutting-ground-menu.webp" caption="The menu on the empty ground under the tracks." />
 
-Double-clicking the bar of a Precomp layer opens its composition.
+Double-click a composition clip to open its source at the frame shown in the programme.
 
 ## The source view
 
@@ -135,8 +138,8 @@ clip instead of the composition: `Space` plays it, `Page Up` and `Page Down` or 
 and `Ctrl+→` step a frame, `Shift+Page Up` and `Shift+Page Down` step ten, and `Home` and
 `End` go to its start and end.
 
-Choosing any workspace other than Cut takes the source view away. **One view** in the Viewer
-keeps the composition.
+A loaded source and its marks stay beside the programme when you switch workspaces.
+Choose **One view** in the Viewer to give the programme the whole pane.
 
 Footage dragged from the Project panel onto a track makes a clip where it is dropped.
 Dropped on empty ground it makes a new track, named for its kind: **Picture 1**, **Sound 1**
@@ -206,7 +209,7 @@ tool before on release.
 | Tool | Key | What a drag does |
 | --- | --- | --- |
 | **Select** | `V` | Moves clips in time and between tracks. Drag an edge to trim or `Ctrl`+drag it to stretch. |
-| **Razor** | `C` | A click cuts the clip under the pointer. On a footage layer's plain bar, or its sound track, the click makes the layer a Sequence layer and cuts it, as one undo step. A footage layer with a Retime is not cut. `Shift`+click cuts every track but the plain bars. |
+| **Razor** | Unassigned | A click on a source placement splits the clip. A click on a native layer bar splits the layer and preserves its animation. `Shift`+click cuts every track but the plain bars. |
 | **Ripple** | `B` | An edge trims, or with `Ctrl` stretches, and everything after the clip follows. |
 | **Roll** | `N` | An edit point moves: one clip trims as the next extends. |
 | **Slip** | `Y` | The clip shows earlier or later source, keeping its place and length. |
@@ -215,9 +218,9 @@ tool before on release.
 Pressing `B` during an edge drag with **Select** turns the ripple on for that drag, and
 releasing it turns it off.
 
-With **Select**, drag either edge of a Precomp layer's bar to trim its placement,
-or drag its middle to move it in time. A trim can reveal more of the source composition
-up to its ends. To play a five-second animation over eight seconds, hold `Ctrl` and
+With **Select**, drag either edge of a composition clip to trim its placement,
+or drag its middle to move it in time. Drag a trimmed edge back out to reveal the
+rest of the animation. To play a five-second animation over eight seconds, hold `Ctrl` and
 drag its right edge to the new end. This changes the speed of that placement alone.
 
 While an edge is dragged the Viewer shows the frame at the edge, the clip draws a faint
@@ -530,13 +533,22 @@ to return. Focus changes the view without adding an undo step.
 On a picture clip, **Add node graph to clip** opens a graph with the incoming picture
 wired to Output. Add an effect between the two and watch it on the finished shot.
 An **Audio level** node can listen to a layer or a particular sound clip in the edit.
-Choose **Return to Cut** to pick up the same clip at the same programme frame. Reopen
+Choose **Return to edit** to pick up the same clip at the same programme frame. Reopen
 the graph from the clip’s **Effect controls** to keep working on it. When a selected
 clip has one graph, switching to **Nodes** opens that graph with the programme
 in the Viewer. With several graph effects, use **Open graph** on the one you
 want in Effect Controls.
 
 ## Clips as compositions
+
+A composition you precompose in place appears on Cut as the same kind of clip as a
+composition dragged in from Project. You can split it, move it between picture layers,
+ripple delete it or edit its speed. Each placement has its own timing. Opening either
+half of a split takes you into the same editable source composition.
+
+On Cut, **Layer → Precompose** packs the selected clips into a composition at their
+original position. With **Linked** on, their linked sound comes with them. Other clips
+on the same layer stay in the programme.
 
 **New composition from clip** on a clip's menu turns the clip's footage into a composition and
 opens it. The clip plays that composition from then on, showing what it showed. Its linked
@@ -547,8 +559,8 @@ occurrence. **Make independent** gives this placement its own copy of the source
 composition. Its trim, words, effects and timing stay on the clip.
 
 To start an edit around a composition you already made, right-click it in the Project
-panel and choose **Create timeline from composition**. The first clip plays the original
-composition and follows its changes.
+panel and choose **Create timeline from composition**. The Cut timeline opens in your
+current workspace. Its first clip plays the original composition and follows its changes.
 
 With more than one clip picked, the row reads **New composition from selection**. The clips
 move into a new composition as long as their span, on the same tracks with their effects, fades

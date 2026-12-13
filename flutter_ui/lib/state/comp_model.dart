@@ -23,6 +23,7 @@ import 'package:uuid/uuid.dart';
 class CompModel extends ChangeNotifier {
   CompositionReference? _comp;
   BridgeCompModel? _model;
+  List<BridgeLayerEntry>? _cutLayers;
 
   /// The engine revision [_model] was read at, or null before the first read.
   /// Comparing it per read is what makes every rebuild honest: a widget that
@@ -49,7 +50,12 @@ class CompModel extends ChangeNotifier {
   /// comp is fronted (panels then show their placeholder anyway).
   List<BridgeLayerEntry> get layers {
     _freshen();
-    return _model?.layers ?? const [];
+    return heldLayers;
+  }
+
+  List<BridgeLayerEntry> get cutLayers {
+    _freshen();
+    return heldCutLayers;
   }
 
   /// The comp's **layer groups**, already resolved by the engine to the
@@ -130,6 +136,7 @@ class CompModel extends ChangeNotifier {
   /// has just *committed* an edit and wants to read it back keeps the checking
   /// getters above.
   List<BridgeLayerEntry> get heldLayers => _model?.layers ?? const [];
+  List<BridgeLayerEntry> get heldCutLayers => _cutLayers ?? heldLayers;
   int? get heldRevision => _revision;
 
   /// The comp's rate from the copy in hand, on the same terms — what turns a
@@ -204,6 +211,7 @@ class CompModel extends ChangeNotifier {
     final comp = _comp;
     if (comp == null) {
       _model = null;
+      _cutLayers = null;
       return;
     }
     // Between frames there is no timestamp to group by — and a read there is
@@ -219,7 +227,17 @@ class CompModel extends ChangeNotifier {
       if (revision == _revision && _model != null) return;
       // Asked before the model is, so a read landing between the two is seen.
       final reads = modelReads();
-      _model = comp.getModel();
+      final next = comp.getModel();
+      _model = next;
+      _cutLayers = next.layers.any((entry) => entry.cutInfo != null)
+          ? [
+              for (final entry in next.layers)
+                if (entry.cutInfo case final info?)
+                  BridgeLayerEntry(layer: entry.layer, info: info)
+                else
+                  entry,
+            ]
+          : null;
       _revision = revision;
       _whileReading(reads);
     } catch (_) {
@@ -228,6 +246,7 @@ class CompModel extends ChangeNotifier {
       // too, so `refreshIfMoved` tells its listeners and the shell can front
       // a comp that is still there.
       _model = null;
+      _cutLayers = null;
       _revision = null;
     }
   }
@@ -255,8 +274,8 @@ class CompModel extends ChangeNotifier {
     super.dispose();
   }
 
-  BridgeLayerEntry? byId(UuidValue id) {
-    for (final entry in layers) {
+  BridgeLayerEntry? byId(UuidValue id, {bool placement = false}) {
+    for (final entry in placement ? cutLayers : layers) {
       if (entry.layer.internallayerId == id) return entry;
     }
     return null;

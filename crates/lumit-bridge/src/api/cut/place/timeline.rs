@@ -3,6 +3,31 @@ use lumit_core::model::Document;
 
 impl CompositionReference {
     #[frb(sync)]
+    pub fn cut_move_to_new_sound_layer(
+        &self,
+        clip: Uuid,
+        by_frames: i64,
+        linked: bool,
+        how: BridgeCutMove,
+    ) -> Result<BridgeCutResult, BridgeError> {
+        cut(self, |mut edit| {
+            let (r, _) = edit.find(clip)?;
+            if !edit.rows[r].audio_only {
+                return Err(BridgeCutResult::WrongLayer.into());
+            }
+            let row = edit.add_row(
+                None,
+                true,
+                f64::from(edit.comp.width),
+                f64::from(edit.comp.height),
+            );
+            let target = LayerReference::new(self.project_id(), edit.comp.id, edit.rows[row].id);
+            edit.move_by(&[], clip, by_frames, Some(target), linked, false, how)?
+                .commit()
+        })
+    }
+
+    #[frb(sync)]
     pub fn cut_make_independent(&self, clip: Uuid) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |mut edit| {
             let (r, c) = edit.find(clip)?;
@@ -102,13 +127,7 @@ fn nested_frame(
         .iter()
         .find(|l| l.id == layer)
         .ok_or(BridgeError::InvalidLayer)?;
-    let LayerKind::Sequence { clips } = &row.kind else {
-        return Err(BridgeError::NotSequence);
-    };
-    let clip = clips
-        .iter()
-        .find(|c| c.id == clip)
-        .ok_or(BridgeError::InvalidItem)?;
+    let clip = crate::editorial_placement::find(row, clip)?;
     let ClipSource::Comp(id) = clip.source else {
         return Err(BridgeError::InvalidComp);
     };

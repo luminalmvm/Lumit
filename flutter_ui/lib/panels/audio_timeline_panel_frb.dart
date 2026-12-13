@@ -388,7 +388,12 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (track != null) ui.setSelection([track.entry.layer]);
     ui.cutClip.value = null;
     ui.clipGraph.value = null;
-    ui.cutClips.value = const [];
+    ui.cutClips.value = [
+      for (final row in _lastTracks)
+        if (row.entry.info.kind == BridgeLayerKind.sequence)
+          for (final clip in row.entry.info.clips)
+            if (ids.contains(clip.id.toString())) (layer: row.entry.layer, clip: clip.id),
+    ];
     ui.timelineClipIds.value = ids;
   }
 
@@ -461,6 +466,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final comp = ui.selectedComp;
     final action = ui.keymap.actionFor(BridgeKeyContext.cut, event);
     switch (action) {
+      case 'cut.linked.toggle':
+        ui.cutLinked.value = !ui.cutLinked.value;
+        return true;
       case 'cut.envelope.volume' || 'cut.envelope.pan':
         _toggleEnvelope(
             action == 'cut.envelope.volume' ? BandKind.volume : BandKind.pan,
@@ -630,27 +638,15 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             if (_pickedClips.contains(clip.id.toString())) (track, clip),
       ];
 
-  /// Clips deleted as one undo step, and a row with them when they were the
-  /// last ones there: an empty row is a silent bar with nothing on it to take
-  /// hold of.
+  bool get _linked => _ui?.cutLinked.value ?? true;
+
   void _deleteClips(List<(AudioTrackRow, BridgeClip)> clips) {
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      for (final track in {for (final (track, _) in clips) track}) {
-        final going = [
-          for (final (on, clip) in clips)
-            if (identical(on, track)) clip,
-        ];
-        if (going.length == track.entry.info.clips.length) {
-          track.entry.layer.delete();
-          continue;
-        }
-        for (final clip in going) {
-          track.entry.layer.deleteClip(clip: clip.id);
-        }
-      }
-    });
-    _selectClips(const {});
-    _afterWrite();
+    final comp = _ui?.selectedComp;
+    if (comp == null || clips.isEmpty) return;
+    final result = _cut(() => comp.cutDelete(
+        clips: [for (final (_, clip) in clips) clip.id], ripple: false, linked: _linked));
+    if (result == BridgeCutResult.done) _selectClips(const {});
+    _afterCut(result);
   }
 
   /// The clips a clip menu acts on: everything picked when the clip is among
@@ -670,7 +666,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (ui == null || comp == null) return false;
     final ids = [for (final (_, clip) in _pickedOnTracks()) clip.id];
     if (ids.isEmpty) return false;
-    final result = _cut(() => comp.cutCopy(clips: ids, linked: false));
+    final result = _cut(() => comp.cutCopy(clips: ids, linked: _linked));
     ui.reportCut(result);
     if (result != BridgeCutResult.done) return false;
     _copiedClips = true;
@@ -1261,7 +1257,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // Which layers are tracks, and which of them are read-only picture rows.
     // The same rule the layer Timeline reads from the other side.
     final view = timelineViewLayers(
-      layers: ui.model.layers,
+      layers: ui.model.cutLayers,
       audioTimeline: true,
       mixOpen: true,
       hasAudio: _hasAudio,
@@ -1887,6 +1883,11 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       position: at,
       width: 180,
       rows: (close) => [
+        MenuRow(onPressed: () {
+          close(null);
+          final linked = _ui!.cutLinked;
+          linked.value = !linked.value;
+        }, child: MenuLabel(l10n.cutLinked, ticked: _linked)),
         if (tracks.isNotEmpty) _laneSubmenu(tracks, () => close(null)),
         MenuRow(
           key: const ValueKey<String>('atl-menu-reset-heights'),
@@ -2003,7 +2004,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// conversion and the edit go in one undo group: one Ctrl+Z puts the layer
   /// back as it was.
   void _commitClipEdit(AudioTrackRow track, AudioClipEdit edit) {
-    final layer = track.entry.layer;
     final at = _pointOnLanes(edit.at);
     final index = at == null ? null : audioTrackAt(_lastTracks, at.dy);
     final onward = index == null || _lastTracks[index].id == track.id
@@ -2022,50 +2022,30 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         !toNewTrack) {
       return;
     }
-    asOneUndoStep(
-      Provider.of<LumitState>(context, listen: false).project,
-      () {
-        var clip = edit.clip;
-        if (clip == null) {
-          if (!_makeSequenced(layer)) return;
-          final made = layer.getClips();
-          if (made.isEmpty) return;
-          clip = made.first;
-        }
-        switch (edit.grab) {
-          case BarGrab.move:
-            final to = clip.startFrame + edit.shift;
-            final fps = _ui?.model.fps ?? 0;
-            final ticks = fps > 0 ? (edit.sub / fps * 48000).round() : 0;
-            if (onward != null || toNewTrack) {
-              layer.moveClip(
-                  clip: clip.id, target: onward, toFrame: to, overlap: true);
-              // On to another track and between two frames: the move puts it
-              // on the frame, and the part of a frame follows on its new
-              // layer, inside the same undo step.
-              if (onward != null && ticks != 0) {
-                onward.slideClip(
-                    clip: clip.id, toFrame: to, overlap: true, nudgeTicks: ticks);
-              }
-            } else if (edit.shift != 0 || ticks != 0) {
-              layer.slideClip(
-                  clip: clip.id, toFrame: to, overlap: true, nudgeTicks: ticks);
-            }
-          case BarGrab.trimIn || BarGrab.trimOut:
-            final into = edit.grab == BarGrab.trimIn;
-            final start = clip.startFrame + (into ? edit.shift : 0);
-            final end = clip.endFrame + (into ? 0 : edit.shift);
-            if (edit.stretch) {
-              layer.stretchClip(
-                  clip: clip.id, startFrame: start, endFrame: end);
-            } else {
-              layer.trimClip(
-                  clip: clip.id, startFrame: start, endFrame: end);
-            }
-        }
-      },
-    );
-    _afterWrite();
+    final ui = _ui!;
+    final comp = ui.selectedComp;
+    final clip = edit.clip;
+    if (comp == null || clip == null) return;
+    if (!ui.timelineClipIds.value.contains(clip.id.toString())) {
+      ui.selectTimelineClip(track.entry.layer, clip.id);
+    }
+    final into = edit.grab == BarGrab.trimIn;
+    final start = clip.startFrame + (into ? edit.shift : 0);
+    final end = clip.endFrame + (into ? 0 : edit.shift);
+    if (edit.grab == BarGrab.move) {
+      final fps = ui.model.fps;
+      final move = BridgeCutMove(overlap: true, ripple: false,
+          nudgeTicks: fps > 0 ? (edit.sub / fps * 48000).round() : 0);
+      _afterCut(_cut(() => toNewTrack
+          ? comp.cutMoveToNewSoundLayer(clip: clip.id, byFrames: edit.shift, linked: _linked, how: move)
+          : comp.cutMove(clips: [clip.id], grabbed: clip.id, target: onward,
+              byFrames: edit.shift, linked: _linked, how: move)));
+      return;
+    }
+    _afterCut(_cut(() => edit.stretch
+        ? comp.cutStretch(clip: clip.id, startFrame: start, endFrame: end, ripple: false, linked: _linked)
+        : comp.cutTrim(clip: clip.id, startFrame: start, endFrame: end,
+            ripple: false, linked: _linked, overlap: true)));
   }
 
   Future<void> _addTrackEffect(AudioTrackRow track, BuildContext at) async {
@@ -2670,13 +2650,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                   () => _showClipEffects(ui, layer, clip), close),
             ],
             if (ui.hasTimelineParent)
-              row('move-out', l10n.cutMoveToParent, () => ui.transferTimelineClips(ids, linked: false), close),
+              row('move-out', l10n.cutMoveToParent, () => ui.transferTimelineClips(ids, linked: _linked), close),
             row('focus', l10n.cutFocusLayers, () => ui.focusTimelineLayers(ids, layer: layer), close),
             if ((picked?.length ?? 0) > 1)
               row('fold', l10n.cutNewCompositionFromSelection, () {
                 CompositionReference? made;
                 try {
-                  made = ui.foldTimelineSelection(comp, ids, linked: false);
+                  made = ui.foldTimelineSelection(comp, ids, linked: _linked);
                 } catch (_) {
                   made = null;
                 }
@@ -2792,21 +2772,16 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   }
 
   void _splitAtPlayhead(LumitUiState ui) {
-    final tracks = [for (final t in _lastTracks) if (!t.dimmed) t];
+    final tracks = [for (final t in _lastTracks) if (!t.dimmed || t.entry.info.clips.isNotEmpty) t];
     final holding = {for (final (track, _) in _pickedOnTracks()) track};
     final picked = holding.isNotEmpty
         ? holding
         : tracks.where(
             (t) => ui.selectedLayerIds.contains(t.entry.layer.internallayerId));
-    final made = razorCut(
-        razorTargets(
-          [for (final t in picked.isEmpty ? tracks : picked) t.entry],
-          ui.playheadFrame.value,
-          clicked: null,
-          allLayers: true,
-        ),
-        ui.playheadFrame.value);
-    if (made.cut) _afterWrite();
+    _splitAudioTargets(razorTargets(
+      [for (final t in picked.isEmpty ? tracks : picked) t.entry],
+      ui.playheadFrame.value, clicked: null, allLayers: true,
+    ), ui.playheadFrame.value);
   }
 
   void _rippleDeletePicked(LumitUiState ui) {
@@ -2814,7 +2789,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (comp == null) return;
     final ids = [for (final (_, clip) in _pickedOnTracks()) clip.id];
     _afterCut(
-        _cut(() => comp.cutDelete(clips: ids, ripple: true, linked: false)));
+        _cut(() => comp.cutDelete(clips: ids, ripple: true, linked: _linked)));
     _selectClips(const {});
   }
 
@@ -2829,7 +2804,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               track.entry.info.clips,
           ]),
           target: null,
-          linked: false,
+          linked: _linked,
           how: BridgeCutMove(
             overlap: _ui?.workspace.interface.cutAutoCrossfade ?? false,
             ripple: false,
@@ -2851,15 +2826,17 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       List<(AudioTrackRow, BridgeClip)> picked, int playhead,
       {required bool start, required bool ripple}) {
     var result = BridgeCutResult.nothing;
+    final links = <UuidValue>{};
     asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
       for (final (_, clip) in picked) {
+        if (_linked && clip.link != null && !links.add(clip.link!)) continue;
         if (clip.startFrame >= playhead || playhead >= clip.endFrame) continue;
         result = _cut(() => comp.cutTrim(
               clip: clip.id,
               startFrame: start ? playhead : clip.startFrame,
               endFrame: start ? clip.endFrame : playhead,
               ripple: ripple,
-              linked: false,
+              linked: _linked,
               overlap: _ui?.workspace.interface.cutAutoCrossfade ?? false,
               transition: null,
             ));
@@ -2875,12 +2852,24 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       clicked: clicked,
       allLayers: HardwareKeyboard.instance.isShiftPressed,
     );
-    final made = razorCut(targets, frame);
-    if (!made.cut) return;
-    // The half after the cut is the one you go on working with, so the cut
-    // hands the selection to it, as the layer Timeline's razor does.
-    if (made.halves.isNotEmpty) _ui?.setSelection(made.halves);
-    _afterWrite();
+    _splitAudioTargets(targets, frame);
+  }
+
+  void _splitAudioTargets(List<BridgeLayerEntry> targets, int frame) {
+    final comp = _ui?.selectedComp;
+    if (comp == null || targets.isEmpty) return;
+    final placed = [for (final t in targets) if (t.info.clips.isNotEmpty) t.layer];
+    final native = [for (final t in targets) if (t.info.clips.isEmpty && t.info.kind != BridgeLayerKind.bus && !t.info.switches.locked) t];
+    asOneUndoStep(context.read<LumitState>().project, () {
+      if (placed.isNotEmpty) {
+        final result = _cut(() => comp.cutRazor(layers: placed, atFrame: frame, linked: _linked));
+        _afterCut(result);
+        if (result != BridgeCutResult.done) return;
+      }
+      final made = razorCut(native, frame);
+      if (made.halves.isNotEmpty) _ui?.setSelection(made.halves);
+      if (made.cut) _afterWrite();
+    });
   }
 
   Widget _laneHalf(
@@ -3218,7 +3207,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           SizedBox(
             height: track.laneHeight,
             child: dimmedIf(
-                track.dimmed,
+                track.dimmed && track.entry.info.clips.isEmpty,
                 _trackLane(t, track,
                     axis: axis,
                     snap: snap,

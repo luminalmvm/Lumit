@@ -3924,7 +3924,7 @@ fn comp_walk_sources(
             _ => None,
         };
 
-        let (source, natural) = match &layer.kind {
+        let (source, natural) = match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             LayerKind::Sequence { clips } if comp_clips.is_some() => {
                 use lumit_core::sequence::{transition, Clip, ClipSource, Shown};
                 let (outgoing_id, apart) = match comp_clips {

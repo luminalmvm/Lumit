@@ -176,7 +176,7 @@ typedef RetimeClip = ({LayerReference layer, BridgeClip clip});
 List<RetimeClip> retimeClips(LumitUiState ui) {
   final out = <RetimeClip>[];
   for (final pick in ui.cutClips.value) {
-    final entry = ui.model.byId(pick.layer.internallayerId);
+    final entry = ui.model.byId(pick.layer.internallayerId, placement: true);
     if (entry == null || entry.info.switches.locked) continue;
     for (final clip in entry.info.clips) {
       if (clip.id == pick.clip) out.add((layer: pick.layer, clip: clip));

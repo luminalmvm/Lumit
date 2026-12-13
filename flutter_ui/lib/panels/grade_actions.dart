@@ -52,7 +52,7 @@ List<BridgeEffectInstance> shotHandles(GradeShot shot) => shot.clip == null
     : shot.layer.getClipEffects(clip: shot.clip!, onCompClock: true);
 
 String gradeShotName(LumitUiState ui, GradeShot shot) {
-  final info = ui.model.byId(shot.layer.internallayerId)?.info;
+  final info = ui.model.byId(shot.layer.internallayerId, placement: shot.clip != null)?.info;
   if (info == null) return '';
   for (final c in info.clips) {
     if (c.id == shot.clip) return c.sourceName;

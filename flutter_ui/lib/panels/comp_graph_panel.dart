@@ -2576,12 +2576,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           children: [
             if (_ui?.clipGraph.value != null)
               GestureDetector(
-                onTap: () {
-                  final ui = _ui!;
-                  ui.clipGraph.value = null;
-                  ui.compGraphNode.value = null;
-                  ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
-                },
+                onTap: _ui?.leaveClipGraph,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(end: 10),
                   child: Text(l10n.cutReturnToTimeline, style: t.body),

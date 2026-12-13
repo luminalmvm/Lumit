@@ -4571,12 +4571,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     );
   }
 
-  void _addAt(CompositionReference comp, int frame,
+  LayerReference? _addAt(CompositionReference comp, int frame,
       LayerReference Function() make) {
+    LayerReference? placed;
     try {
-      asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-          () => startLayersAt(comp, [make()], frame));
+      asOneUndoStep(context.read<LumitState>().project, () {
+        final layer = make();
+        startLayersAt(comp, [layer], frame);
+        placed = layer;
+      });
     } catch (_) {}
+    return placed;
   }
 
   BridgeLayerEntry? _layerUnder(List<BridgeLayerEntry> layers,
@@ -4973,6 +4978,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               // has to be re-sorted by hand after every drop.
               final at = _dropIndex(
                   ui, layers, blockHeights, details.offset, t.density);
+              final inserted = <LayerReference>[];
               switch (details.data) {
                 case FootageDragData(:final footage):
                   final placed = comp.addFootageLayers(
@@ -4983,13 +4989,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       endToEnd: !HardwareKeyboard.instance.isShiftPressed,
                       lightNames: modelLightNames(),
                       startFrame: frame);
+                  inserted.addAll(placed);
                   showDroppedModelSettingsFrb(context, placed);
                 case CompDragData(comp: final dropped):
-                  _addAt(comp, frame,
-                      () => comp.addPrecompLayer(comp: dropped, row: at));
+                  final layer = _addAt(comp, frame, () => comp.addPrecompLayer(comp: dropped, row: at));
+                  if (layer != null) inserted.add(layer);
                 case SolidDragData(:final solid):
-                  _addAt(comp, frame,
-                      () => comp.addSolidItemLayer(solid: solid, row: at));
+                  final layer = _addAt(comp, frame, () => comp.addSolidItemLayer(solid: solid, row: at));
+                  if (layer != null) inserted.add(layer);
                 case TemplateDragData(:final path):
                   placeTemplateInTimeline(
                       Provider.of<LumitState>(context, listen: false),
@@ -5000,6 +5007,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       atFrame: frame);
               }
               ui.model.refresh();
+              ui.selectPlacedLayers(inserted);
             },
             builder: (context, candidate, _) => Container(
               key: _dropArea,

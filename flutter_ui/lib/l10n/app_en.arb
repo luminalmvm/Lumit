@@ -14324,7 +14324,7 @@
   "@insertVideoLayer": {
     "description": "Cut timeline, right-click on the empty ground below the rows: adds an empty Sequence layer for picture clips."
   },
-  "cutReturnToTimeline": "Return to Cut",
+  "cutReturnToTimeline": "Return to edit",
   "@cutReturnToTimeline": {
     "description": "Leave the selected clip's graph and return to the timeline."
   },

@@ -768,6 +768,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeEnabledCond dco_decode_box_bridge_enabled_cond(dynamic raw);
 
   @protected
+  BridgeLayerInfo dco_decode_box_bridge_layer_info(dynamic raw);
+
+  @protected
   BridgeAddon dco_decode_bridge_addon(dynamic raw);
 
   @protected
@@ -3236,6 +3239,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   WebFileStat? dco_decode_opt_box_autoadd_web_file_stat(dynamic raw);
 
   @protected
+  BridgeLayerInfo? dco_decode_opt_box_bridge_layer_info(dynamic raw);
+
+  @protected
   F64Array2? dco_decode_opt_f_64_array_2(dynamic raw);
 
   @protected
@@ -4081,6 +4087,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeEnabledCond sse_decode_box_bridge_enabled_cond(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeLayerInfo sse_decode_box_bridge_layer_info(
       SseDeserializer deserializer);
 
   @protected
@@ -6989,6 +6999,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeLayerInfo? sse_decode_opt_box_bridge_layer_info(
+      SseDeserializer deserializer);
+
+  @protected
   F64Array2? sse_decode_opt_f_64_array_2(SseDeserializer deserializer);
 
   @protected
@@ -7851,6 +7865,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_bridge_enabled_cond(
       BridgeEnabledCond self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_bridge_layer_info(
+      BridgeLayerInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_addon(BridgeAddon self, SseSerializer serializer);
@@ -10966,6 +10984,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_web_file_stat(
       WebFileStat? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_bridge_layer_info(
+      BridgeLayerInfo? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_f_64_array_2(F64Array2? self, SseSerializer serializer);

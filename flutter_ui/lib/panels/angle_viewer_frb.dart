@@ -255,11 +255,9 @@ class _AngleStageFrbState extends State<AngleStageFrb>
       } else if (keys.isShiftPressed) {
         final comp = ui.selectedComp;
         if (comp == null) return;
-        if (ui.isCutEditing) {
-          if (ui.activeCutTimeSelection case final range?) {
-            ui.multicam.paint(angle.id, range.start, range.end);
-          }
-        } else {
+        if (ui.activeCutTimeSelection case final range?) {
+          ui.multicam.paint(angle.id, range.start, range.end);
+        } else if (!ui.isCutEditing) {
           final work = workAreaFrames(comp);
           ui.multicam.paint(angle.id, work.start, work.end);
         }

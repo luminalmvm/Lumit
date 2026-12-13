@@ -3,6 +3,7 @@ mod dirs;
 pub mod fixtures;
 pub mod library_home;
 mod open_claim;
+mod placement_ids;
 pub mod pack;
 pub mod plugins;
 pub mod template_file;
@@ -598,13 +599,7 @@ pub fn migrate(value: serde_json::Value, schema_version: &str) -> serde_json::Va
 /// schema it was written at. Doing it again changes nothing.
 pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
     for item in &doc.items {
-        if let lumit_core::model::ProjectItem::Composition(comp) = item {
-            // A composition's size decides every raster allocation made for it,
-            // and it arrives as two plain integers out of the file's JSON. A
-            // comp declared four billion on a side is a number somebody can
-            // type into a document with a text editor, and everything
-            // downstream would then multiply by it.
-            //
+        if let ProjectItem::Composition(comp) = item {
             // Refused at the door rather than clamped: a project silently opened
             // at a different size than it says would export at that size too,
             // which is a wrong picture delivered quietly — the one failure this
@@ -618,6 +613,7 @@ pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
             }
         }
     }
+    placement_ids::repair(doc);
     lumit_core::fx::builtins::migrate_document(doc);
     Ok(())
 }

@@ -32,6 +32,7 @@ use crate::api::{
 };
 
 mod attributes;
+mod rows;
 pub(crate) mod fold;
 pub(crate) mod freeze;
 pub(crate) mod join;
@@ -285,31 +286,6 @@ struct Row {
     at: usize,
 }
 
-impl Row {
-    /// A Sequence layer as a row, or `None` for a layer of any other kind.
-    fn of(layer: &Layer) -> Cut<Option<Row>> {
-        let LayerKind::Sequence { clips } = &layer.kind else {
-            return Ok(None);
-        };
-        let offset = layer.start_offset.0;
-        let mut clips = clips.clone();
-        for c in &mut clips {
-            c.place_start = c.place_start.checked_add(offset)?;
-        }
-        Ok(Some(Row {
-            id: layer.id,
-            audio_only: layer.audio_only,
-            locked: layer.switches.locked,
-            exclude_from_ripple: layer.switches.exclude_from_ripple,
-            audible: layer.switches.audible,
-            offset,
-            clips,
-            fresh: None,
-            at: 0,
-        }))
-    }
-}
-
 /// An edit in progress: the composition as it was read, and its rows as they
 /// will be written. Nothing reaches the document until [`Edit::commit`].
 ///
@@ -458,27 +434,6 @@ fn retrimmed(clip: &Clip, by_start: Rational, by_end: Rational, ripple: bool) ->
 }
 
 impl<'a> Edit<'a> {
-    fn open(of: &'a CompositionReference) -> Cut<Self> {
-        let comp = of.composition()?;
-        Self::from_comp(of, comp)
-    }
-
-    fn from_comp(of: &'a CompositionReference, comp: Composition) -> Cut<Self> {
-        let mut rows = Vec::new();
-        for layer in &comp.layers {
-            rows.extend(Row::of(layer)?);
-        }
-        Ok(Edit {
-            of,
-            comp,
-            rows,
-            carried: Vec::new(),
-            first: Vec::new(),
-            gone: Vec::new(),
-            arriving: None,
-        })
-    }
-
     /// The comp time of a frame, or the length of that many frames.
     fn time(&self, frame: i64) -> Cut<Rational> {
         Ok(self.comp.frame_rate.time_of_frame(frame)?.0)
@@ -606,8 +561,11 @@ impl<'a> Edit<'a> {
     fn land(&mut self, clips: Vec<(usize, Clip)>, overlap: bool) -> Cut {
         for (landing, clip) in &clips {
             let row = &mut self.rows[*landing];
+            if overlap && row.audio_only {
+                continue;
+            }
             if overlap {
-                // A row shows two clips at most at any moment, so a clip may
+                // A picture row shows two clips at most at any moment, so a clip may
                 // cross one end of a neighbour and never cover or sit inside
                 // one, and never reach a third.
                 let (start, end) = (clip.place_start, clip.place_end());
@@ -704,14 +662,24 @@ impl<'a> Edit<'a> {
             if self.gone.contains(&row.id) {
                 continue;
             }
-            // A clip's place is layer time and cannot go negative, so a clip
-            // put before the layer's own zero takes the zero back with it, as
-            // `LayerReference::slide_clip` does.
-            let first = row.clips.iter().map(|c| c.place_start).min();
-            let offset = first.map_or(row.offset, |first| first.min(row.offset));
             let mut clips = row.clips;
-            for c in &mut clips {
-                c.place_start = c.place_start.checked_sub(offset)?;
+            for clip in &mut clips {
+                clip.place_start = clip.place_start.checked_sub(row.offset)?;
+            }
+            if let Some(original) = self.comp.layers.iter().find(|layer| layer.id == row.id) {
+                if row.audible && !original.switches.audible {
+                    ops.push(Op::SetLayerAudible { comp, layer: row.id, audible: true });
+                }
+                if matches!(&original.kind, LayerKind::Sequence { clips: was } if *was == clips) {
+                    continue;
+                }
+            }
+            let mut offset = row.offset;
+            if let Some(first) = clips.iter().map(|clip| clip.place_start).min().filter(|t| t.is_negative()) {
+                offset = offset.checked_add(first)?;
+                for clip in &mut clips {
+                    clip.place_start = clip.place_start.checked_sub(first)?;
+                }
             }
             if let Some(mut layer) = row.fresh {
                 if let Some((start, end)) = sequence::clips_span(&clips) {
@@ -722,28 +690,8 @@ impl<'a> Edit<'a> {
                 added.push((row.at, layer));
                 continue;
             }
-            // A row this edit has made heard.
-            let quiet = self
-                .comp
-                .layers
-                .iter()
-                .any(|l| l.id == row.id && !l.switches.audible);
-            if row.audible && quiet {
-                ops.push(Op::SetLayerAudible {
-                    comp,
-                    layer: row.id,
-                    audible: true,
-                });
-            }
-            let unchanged = self.comp.layers.iter().any(|l| {
-                l.id == row.id
-                    && l.start_offset.0 == offset
-                    && matches!(&l.kind, LayerKind::Sequence { clips: was } if *was == clips)
-            });
-            if !unchanged {
-                let layer = LayerReference::new(project, comp, row.id);
-                ops.extend(layer.clip_ops(clips, CompTime(offset))?);
-            }
+            let layer = LayerReference::new(project, comp, row.id);
+            ops.extend(layer.clip_ops(clips, CompTime(offset))?);
         }
         for layer in &self.comp.layers {
             if self.carried.contains(&layer.id) {
@@ -1956,15 +1904,7 @@ impl CompositionReference {
         let at = comp.frame_rate.time_of_frame(frame);
         let at = at.map_err(|_| BridgeError::InvalidTime)?.0;
         // Through a dissolve, the incoming clip is the one on top.
-        let under = |l: &Layer| {
-            let LayerKind::Sequence { clips } = &l.kind else {
-                return None;
-            };
-            let local = at.checked_sub(l.start_offset.0).ok()?;
-            let there = |c: &&Clip| c.place_start <= local && local < c.place_end();
-            let clip = clips.iter().filter(there).max_by_key(|c| c.place_start)?;
-            lumit_core::multicam::footage_at(&doc, clip, local)
-        };
+        let under = |l: &Layer| crate::editorial_placement::footage_at(&doc, l, at);
         let found = match layer {
             Some(layer) => comp
                 .layers

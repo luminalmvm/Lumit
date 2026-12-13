@@ -19,6 +19,7 @@ use crate::api::{
 };
 use map_ends::{map_end_value, map_start_value};
 
+mod editorial_clips;
 pub mod clip_peaks;
 mod duplicate;
 mod map_ends;
@@ -4209,7 +4210,7 @@ impl LayerReference {
     /// row simply has none.
     #[frb(sync)]
     pub fn get_clips(&self) -> Result<Vec<BridgeClip>, BridgeError> {
-        let layer = self.item()?;
+        let layer = self.editorial_layer()?;
         let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
             return Ok(Vec::new());
         };
@@ -4233,15 +4234,7 @@ impl LayerReference {
     /// what it plays follows from the map.
     #[frb(sync)]
     pub fn set_clip_retime(&self, clip: Uuid, value: BridgeScalar) -> Result<(), BridgeError> {
-        let layer = self.item()?;
-        let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
-            return Err(BridgeError::NotSequence);
-        };
-        let index = clips
-            .iter()
-            .position(|c| c.id == clip)
-            .ok_or(BridgeError::InvalidLayer)?;
-        let mut clips = clips.clone();
+        let (mut clips, index) = self.clips_and_index(clip)?;
         // Clip time, so no layer offset is applied on the way in.
         let map = lumit_core::anim::Property {
             animation: value.animation_at(lumit_core::time::Rational::ZERO)?,
@@ -4369,7 +4362,7 @@ impl LayerReference {
         at_frame: i64,
         overlap: bool,
     ) -> Result<(), BridgeError> {
-        let layer = self.item()?;
+        let layer = self.editorial_layer()?;
         let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
             return Err(BridgeError::NotSequence);
         };
@@ -4441,7 +4434,7 @@ impl LayerReference {
 
         match target {
             Some(target) => {
-                let onto = target.item()?;
+                let onto = target.editorial_layer()?;
                 let lumit_core::model::LayerKind::Sequence { clips: theirs } = &onto.kind else {
                     return Err(BridgeError::NotSequence);
                 };
@@ -4667,46 +4660,6 @@ impl LayerReference {
         })
     }
 
-    /// Look up the selected clip in the immutable snapshot. Waveform and film
-    /// reads can run several times per viewport without copying the entire edit.
-    #[frb(ignore)]
-    fn clip_in<'a>(
-        &self,
-        doc: &'a lumit_core::model::Document,
-        id: Uuid,
-    ) -> Result<&'a lumit_core::sequence::Clip, BridgeError> {
-        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
-        let layer = comp
-            .layers
-            .iter()
-            .find(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-        let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
-            return Err(BridgeError::NotSequence);
-        };
-        clips
-            .iter()
-            .find(|clip| clip.id == id)
-            .ok_or(BridgeError::InvalidLayer)
-    }
-
-    /// This layer's clips and the index of `clip` among them.
-    #[frb(ignore)]
-    pub(crate) fn clips_and_index(
-        &self,
-        clip: Uuid,
-    ) -> Result<(Vec<lumit_core::sequence::Clip>, usize), BridgeError> {
-        let layer = self.item()?;
-        let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
-            return Err(BridgeError::NotSequence);
-        };
-        let index = clips
-            .iter()
-            .position(|c| c.id == clip)
-            .ok_or(BridgeError::InvalidLayer)?;
-        Ok((clips.clone(), index))
-    }
-
     /// A thumbnail of the **first frame this clip shows**.
     ///
     /// Not the file's first frame: a clip after a cut starts part way in, and
@@ -4735,7 +4688,7 @@ impl LayerReference {
         let (item, opens_at) = match clip.source {
             lumit_core::sequence::ClipSource::Footage(item) => (item, clip.source_time(lt)),
             // The head of a clip is the first picture it has.
-            _ => match crate::api::multicam::wave::shown(self, clip, lt, along.is_none())? {
+            _ => match crate::api::multicam::wave::shown(self, &clip, lt, along.is_none())? {
                 Some(shown) => shown,
                 None => return Ok(None),
             },
@@ -4874,7 +4827,7 @@ impl LayerReference {
     /// eye the two always drift.
     #[frb(sync)]
     pub fn copy_sequence_shape(&self, clip: Option<Uuid>) -> Result<String, BridgeError> {
-        let layer = self.item()?;
+        let layer = self.editorial_layer()?;
         let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
             return Err(BridgeError::NotSequence);
         };
@@ -4897,7 +4850,7 @@ impl LayerReference {
     /// a row that runs past its media.
     #[frb(sync)]
     pub fn paste_sequence_shape(&self, text: String) -> Result<(), BridgeError> {
-        let layer = self.item()?;
+        let layer = self.editorial_layer()?;
         let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
             return Err(BridgeError::NotSequence);
         };
@@ -5166,7 +5119,7 @@ impl LayerReference {
         ),
         BridgeError,
     > {
-        let layer = self.item()?;
+        let layer = self.editorial_layer()?;
         let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
             return Err(BridgeError::NotSequence);
         };
@@ -5221,57 +5174,6 @@ impl LayerReference {
             return self.commit(ops.remove(0));
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
-    }
-
-    /// The ops [`Self::commit_clips_with_offset`] commits: the clip write, and
-    /// the span that follows it when the row's extent has moved.
-    ///
-    /// Handed back rather than committed so a move **across two rows** can be
-    /// one `Batch` and therefore one undo step, with both rows' clips and both
-    /// rows' bars inside it.
-    #[frb(ignore)]
-    pub(crate) fn clip_ops(
-        &self,
-        clips: Vec<lumit_core::sequence::Clip>,
-        start_offset: lumit_core::time::CompTime,
-    ) -> Result<Vec<lumit_core::ops::Op>, BridgeError> {
-        // The bar as it stands, read where it is: the layer is not copied
-        // out, and the clips go into the op without being copied either.
-        let doc = self.document()?;
-        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
-        let layer = comp.layers.iter().find(|l| l.id == self.layer_id);
-        let was = layer
-            .map(|l| (l.in_point.0, l.out_point.0))
-            .ok_or(BridgeError::InvalidLayer)?;
-        // Clip places are in layer time; a span is in comp time, and the two
-        // differ by the layer's own zero.
-        let span = lumit_core::sequence::clips_span(&clips);
-        let set_clips = lumit_core::ops::Op::SetSequenceClips {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            clips,
-        };
-        let Some((start, end)) = span else {
-            return Ok(vec![set_clips]);
-        };
-        let offset = start_offset.0;
-        let (Ok(in_point), Ok(out_point)) = (offset.checked_add(start), offset.checked_add(end))
-        else {
-            return Ok(vec![set_clips]);
-        };
-        if (in_point, out_point) == was {
-            return Ok(vec![set_clips]);
-        }
-        Ok(vec![
-            set_clips,
-            lumit_core::ops::Op::SetLayerSpan {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                in_point: lumit_core::time::CompTime(in_point),
-                out_point: lumit_core::time::CompTime(out_point),
-                start_offset,
-            },
-        ])
     }
 
     /// The project item this layer draws from, when it has one.
@@ -5694,51 +5596,7 @@ impl LayerReference {
     }
 
     pub fn detach_audio(&self) -> Result<LayerReference, BridgeError> {
-        let mut sound = self.item()?;
-        if sound.audio_only {
-            return Err(BridgeError::NoAudio);
-        }
-        let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
-        let snapshot = {
-            let proj = self.project()?;
-            let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            proj.store.snapshot()
-        };
-        if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(&snapshot, &sound) {
-            return Err(BridgeError::NoAudio);
-        }
-
-        sound.id = Uuid::now_v7();
-        sound.audio_only = true;
-        // **The effect ids are kept, unlike a duplicate's.** They are named
-        // within their own layer — including by this layer's driver graph,
-        // whose `NodeRef::Effect` wires are what drive an audio insert's
-        // parameters — so minting fresh ones here would cut those wires and the
-        // sibling would not sound like what it was detached from.
-        let new_id = sound.id;
-
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                // Directly below the original, where the eye looks for it.
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index: index + 1,
-                    layer: Box::new(sound),
-                },
-                lumit_core::ops::Op::SetLayerAudible {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    audible: false,
-                },
-            ],
-        })?;
-        Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
+        self.detach_layer_audio()
     }
 
     /// Commit `op` against this layer's project.
@@ -6025,9 +5883,9 @@ impl LayerReference {
         // A multicam clip's wave is its angle's files', one after another.
         if let (lumit_core::sequence::ClipSource::Comp(_), Some(_)) = (clip.source, clip.angle) {
             let (a, b) = (start_seconds, end_seconds);
-            return crate::api::multicam::wave::of(self, clip, a, b, buckets, multiwave, stereo);
+            return crate::api::multicam::wave::of(self, &clip, a, b, buckets, multiwave, stereo);
         }
-        self.footage_peaks(clip, start_seconds, end_seconds, buckets, multiwave, stereo)
+        self.footage_peaks(&clip, start_seconds, end_seconds, buckets, multiwave, stereo)
     }
 
     /// One Sequence clip's audio as a **spectrogram** - the twin of
@@ -7386,12 +7244,7 @@ impl LayerReference {
         use lumit_core::sequence::ClipSource;
         let comp = self.composition()?;
         let own = (f64::from(comp.width), f64::from(comp.height));
-        let source = match &self.item()?.kind {
-            lumit_core::model::LayerKind::Sequence { clips } => {
-                clips.iter().find(|c| c.id == clip).map(|c| c.source)
-            }
-            _ => None,
-        };
+        let source = Some(self.clip_in(self.document()?.as_ref(), clip)?.source);
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let doc = state.store.snapshot();
@@ -7928,55 +7781,13 @@ pub struct BridgeRevealGroups {
 /// converting one would take its sound away.
 #[frb(ignore)]
 pub(crate) fn sequenced(layer: &Layer) -> Result<Layer, BridgeError> {
-    use lumit_core::model::LayerKind;
-    use lumit_core::sequence::{Clip, ClipSource};
-
-    let LayerKind::Footage { item } = &layer.kind else {
+    if !matches!(layer.kind, lumit_core::model::LayerKind::Footage { .. }) {
         return Err(BridgeError::NotFootage);
-    };
+    }
     if layer.retime.is_some() {
         return Err(BridgeError::RetimedLayer);
     }
-    // The layer's own span length is the fallback when the media has not
-    // probed; a quarter-second floor keeps a clip from being unclickable.
-    let span = (layer.out_point.0.to_f64() - layer.in_point.0.to_f64()).max(0.04);
-    let duration =
-        Rational::from_f64_on_grid(span, Rational::FLICK_DEN).unwrap_or(layer.out_point.0);
-
-    // Where the layer starts showing, on its own clock. A footage layer
-    // shows the source moment that far past its zero, so the clip is
-    // placed there and trimmed there and the two read the same source at
-    // the same moment. Never negative: a clip's place cannot be.
-    let local = layer
-        .in_point
-        .0
-        .checked_sub(layer.start_offset.0)
-        .unwrap_or(Rational::ZERO);
-    let local = if local.is_negative() {
-        Rational::ZERO
-    } else {
-        local
-    };
-    let source_out = local.checked_add(duration).unwrap_or(duration);
-
-    // Not retimed by construction: a retimed layer is refused above, and
-    // `convert_from_sequenced` still brings a clip's own map back the other
-    // way.
-    let mut clip = Clip::new(
-        ClipSource::Footage(*item),
-        local,
-        source_out,
-        local,
-        duration,
-    );
-    clip.interpolation = layer.interpolation.clone();
-    // The choice of audio streams moves onto the clip, which is where a
-    // Sequence layer keeps one.
-    clip.audio_streams = layer.audio_streams.clone();
-    let mut converted = layer.clone();
-    converted.audio_streams = Default::default();
-    converted.kind = LayerKind::Sequence { clips: vec![clip] };
-    Ok(converted)
+    crate::editorial_placement::layer(layer)?.ok_or(BridgeError::NotConvertible)
 }
 
 /// The row after a clip has been put down on it.

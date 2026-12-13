@@ -64,6 +64,10 @@ composites over it.
 | **Projected from** | A material row naming the Camera layer whose view lays its Base colour layer on a Model layer, in place of the model's uvs. Never *camera mapping* |
 | **3D shape** | A cube, sphere, cylinder, cone, torus, plane or pyramid Lumit makes itself, in the comp's 3D space. Its **Geometry options** are its size and key like any row, and its **Surface** is a material. `LayerKind::Mesh` in code |
 
+- **Source** is the footage item, solid or composition a clip plays. Two placements can share it.
+- **Placement** is one use of a source in its parent composition. Its position, source range and
+  speed belong to that use. Cut presents a composition placement as a clip, including a
+  placement stored as a Precomp layer. The layer remains addressable in compositing.
 - **Clip**: an entry inside a Sequence layer, and only there. Two clips may overlap, never
   three. On a picture layer the overlap is a **dissolve**: the later clip comes in as the
   earlier goes out, through the later clip's fade-in shape, for as long as they overlap. On

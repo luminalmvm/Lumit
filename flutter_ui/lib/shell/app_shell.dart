@@ -1261,13 +1261,14 @@ class _LumitAppViewState extends State<LumitAppView> {
         // Ctrl+Shift+C asks before it packs (docs/07 §13.4): the dialogue is
         // where the two questions live, and the engine call is one line of it.
         final layers = ui.selectedLayers.value;
-        if (comp == null || layers.isEmpty) {
+        if (comp == null || (layers.isEmpty && ui.selectedCutPlacements.isEmpty)) {
           handled = false;
         } else {
           showPrecomposeDialogFrb(
             context: context,
             comp: comp,
             selectedLayers: layers,
+            selectedClips: ui.selectedCutPlacements,
             ui: ui,
             workspace: ui.workspace,
           );

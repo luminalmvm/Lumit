@@ -14,6 +14,7 @@ use uuid::Uuid;
 mod folders;
 mod guards;
 mod locks;
+mod layer_kind;
 mod mixer;
 mod reshape;
 mod switches;
@@ -1621,35 +1622,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 clips: previous,
             })
         }
-        Op::SetLayerKind { comp, layer, kind } => {
-            use crate::model::LayerKind;
-            // Both ends have to be one of the pair, and they are checked before
-            // anything is written: a refused op leaves the document untouched.
-            let convertible =
-                |k: &LayerKind| matches!(k, LayerKind::Solid { .. } | LayerKind::Adjustment);
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let same_model = matches!(
-                (&**kind, &l.kind),
-                (LayerKind::Model { item: a, .. }, LayerKind::Model { item: b, .. }) if a == b
-            );
-            if !same_model
-                && !(convertible(kind) && convertible(&l.kind))
-                && !(kind.has_source() && l.kind.has_source())
-            {
-                return Err(OpError::KindNotConvertible);
-            }
-            let previous = std::mem::replace(&mut l.kind, (**kind).clone());
-            Ok(Op::SetLayerKind {
-                comp: *comp,
-                layer: *layer,
-                kind: Box::new(previous),
-            })
-        }
+        Op::SetLayerKind { comp, layer, kind } => layer_kind::set(doc, *comp, *layer, kind),
         Op::SetLayerAdjustment {
             comp,
             layer,

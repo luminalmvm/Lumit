@@ -564,7 +564,7 @@ pub fn collect_comp_jobs(
         // neighbours.
         let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         let layer = worn.as_ref().unwrap_or(layer);
-        match &layer.kind {
+        match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             // No footage source to decode (an adjustment layer processes
             // the composite below; solids/text/cameras rasterise elsewhere).
             LayerKind::Solid { .. }

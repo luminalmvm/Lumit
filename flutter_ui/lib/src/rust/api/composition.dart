@@ -384,14 +384,16 @@ enum BridgeGroupSwitch {
 class BridgeLayerEntry {
   final LayerReference layer;
   final BridgeLayerInfo info;
+  final BridgeLayerInfo? cutInfo;
 
   const BridgeLayerEntry({
     required this.layer,
     required this.info,
+    this.cutInfo,
   });
 
   @override
-  int get hashCode => layer.hashCode ^ info.hashCode;
+  int get hashCode => layer.hashCode ^ info.hashCode ^ cutInfo.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -399,7 +401,8 @@ class BridgeLayerEntry {
       other is BridgeLayerEntry &&
           runtimeType == other.runtimeType &&
           layer == other.layer &&
-          info == other.info;
+          info == other.info &&
+          cutInfo == other.cutInfo;
 }
 
 /// One **layer group** as the Timeline draws it: the header row's
@@ -1404,6 +1407,19 @@ class CompositionReference {
               linked: linked,
               frame: frame);
 
+  BridgeCutResult cutMoveToNewSoundLayer(
+          {required UuidValue clip,
+          required int byFrames,
+          required bool linked,
+          required BridgeCutMove how}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutMoveToNewSoundLayer(
+              that: this,
+              clip: clip,
+              byFrames: byFrames,
+              linked: linked,
+              how: how);
+
   int cutNestedFrame(
           {required UuidValue layer,
           required UuidValue clip,
@@ -2258,12 +2274,6 @@ class CompositionReference {
         that: this,
       );
 
-  /// The whole comp as the panels draw it, in ONE crossing: every
-  /// layer's handle and its full [`BridgeLayerInfo`] (switches, blend, span
-  /// as frames, transform, every effect's every value), plus the comp's
-  /// length. This is the Dart read model's refresh: read once per document
-  /// change, never per widget rebuild — so selecting a layer, or any other
-  /// pure-interface change, costs zero bridge calls.
   BridgeCompModel getModel() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceGetModel(
         that: this,

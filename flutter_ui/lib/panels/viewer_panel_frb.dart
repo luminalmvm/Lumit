@@ -907,10 +907,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
 
         return DragTarget<Object>(
           onWillAcceptWithDetails: (details) =>
-              ui.workspace.activePreset != WorkspacePreset.cut &&
-              (details.data is FootageDragData ||
-                  details.data is CompDragData ||
-                  details.data is SolidDragData),
+              details.data is FootageDragData ||
+              details.data is CompDragData ||
+              details.data is SolidDragData,
           onAcceptWithDetails: (details) {
             final box = context.findRenderObject();
             final at = box is! RenderBox || canvas != null
@@ -1250,6 +1249,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       // A comp cannot hold itself. The engine refuses and nothing is placed.
     }
     ui.model.refresh();
+    ui.selectPlacedLayers(placed);
     showDroppedModelSettingsFrb(context, placed);
   }
 
@@ -2113,10 +2113,10 @@ class _SourceBarState extends State<SourceBar>
                       action: 'cut.replace'),
                   const SizedBox(width: viewerHeaderGap),
                   button('fit', l10n.sourceFitToFill,
-                      ui.isCutEditing
+                      ui.activeCutTimeSelection != null || ui.isCutEditing
                           ? l10n.sourceFitToFillSelectionTip
                           : l10n.sourceFitToFillTip,
-                      (ui.isCutEditing ? canFit(ui) : _canFit)
+                      (ui.activeCutTimeSelection != null || (!ui.isCutEditing && _canFit))
                           ? () => ui.fitSource(view)
                           : null,
                       action: 'cut.fit.fill'),

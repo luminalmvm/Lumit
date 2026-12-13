@@ -21,7 +21,9 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
     show clipFillAlpha, TimelineRuler;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
-import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane;
+import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
+import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane, WorkspacePreset;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -83,6 +85,10 @@ class _Calls extends BaseHandler {
   /// The calls that put a clip somewhere else. A drag is allowed one of these,
   /// on release (docs/impl/audio-timeline.md §6, plan 11).
   static const _writes = {
+    'composition_reference_cut_move',
+    'composition_reference_cut_move_to_new_sound_layer',
+    'composition_reference_cut_trim',
+    'composition_reference_cut_stretch',
     'layer_reference_slide_clip',
     'layer_reference_move_clip',
     'layer_reference_trim_clip',
@@ -182,8 +188,10 @@ void main() {
             .height,
         lessThan(20),
         reason: 'the chip is one line of text tall, not the whole track');
-    expect(find.byKey(ValueKey<String>('atl-wave-${p.music}')), findsOneWidget,
-        reason: 'an unconverted Audio layer draws its own wave on the lane');
+    final placement = p.comp.getLayers()
+        .firstWhere((layer) => layer.internallayerId.toString() == p.music)
+        .getClips().single;
+    expect(find.byKey(ValueKey<String>('atl-clip-${placement.id}')), findsOneWidget);
 
     expect(find.byKey(ValueKey<String>('atl-row-${p.nested}')), findsOneWidget,
         reason: 'a precomp that sounds is listed');
@@ -336,6 +344,73 @@ void main() {
     return (ui: p.uiState, top: layers.first, bottom: layers.last, wav: wav);
   }
 
+  testWidgets('a source and its marks stay beside the programme across workspaces', (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final project = session.state.project!;
+    final clip = project.importFootage(path: _toneWavFile());
+    final programme = project.newComposition(name: 'Programme');
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    ui.setSelectedComp(programme);
+    ui.openFootageView(clip);
+    final source = ui.sourceView!;
+    source.sourceFrame = 2;
+    ui.markSource(source, markIn: true);
+    source.sourceFrame = 6;
+    ui.markSource(source, markIn: false);
+    final history = project.historyEntries().length;
+    for (final page in [WorkspacePreset.cut, WorkspacePreset.nodes, WorkspacePreset.audio, WorkspacePreset.edit]) {
+      ui.workspace.applyWorkspacePreset(page);
+      expect(ui.sourceView?.itemId, clip.internalid.toString());
+      expect((ui.sourceView?.sourceIn, ui.sourceView?.sourceOut, ui.sourceView?.sourceFrame), (2, 6, 6));
+      expect(ui.selectedComp, programme);
+    }
+    expect(project.historyEntries().length, history);
+  });
+
+  testWidgets('an Audio razor follows the shared Linked switch', (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final project = session.state.project!;
+    final audio = project.importFootage(path: _toneWavFile());
+    final angles = project.newComposition(name: 'Angles');
+    angles.cutInsertGraphic(graphic: BridgeGraphic.rectangle, name: 'Frame', startFrame: 0, endFrame: 20);
+    angles.addFootageLayer(footage: audio, asSequence: false);
+    angles.getLayers().firstWhere((r) => r.getKind() == BridgeLayerKind.audio).convertToSequenced();
+    angles.setMulticam(on_: true);
+    final scene = project.newComposition(name: 'Programme');
+    expect(scene.cutPlaceComp(comp: angles, atFrame: 0), BridgeCutResult.done);
+    final rows = scene.getLayers();
+    final sound = rows.firstWhere((r) => r.getKind() == BridgeLayerKind.audio);
+    final picture = rows.firstWhere((r) => r.getKind() == BridgeLayerKind.sequence);
+    final start = sound.getClips().single;
+    expect(start.link, isNotNull);
+    expect(start.link, picture.getClips().single.link);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.audio);
+    ui.setSelectedComp(scene);
+    ui.model.refresh();
+    await tester.pumpWidget(hostPanel(child: const AudioTimelinePanelFrb(),
+        state: session.state, uiState: ui));
+    await settleFrb(tester, minRounds: 3);
+    Future<void> cut(int frame) async {
+      final item = sound.getClips().first;
+      final box = tester.getRect(find.byKey(ValueKey('atl-clip-${item.id}')));
+      final where = Offset(box.left + box.width * frame / (item.endFrame - item.startFrame), box.bottom - 6);
+      ui.tools.select(ToolMode.razor);
+      await tester.pump();
+      await tester.tapAt(where);
+      await settleFrb(tester, minRounds: 3);
+    }
+    await cut(start.endFrame ~/ 2);
+    expect(sound.getClips(), hasLength(2));
+    expect(picture.getClips().map((c) => (c.startFrame, c.endFrame, c.link)),
+        sound.getClips().map((c) => (c.startFrame, c.endFrame, c.link)));
+    ui.cutLinked.value = false;
+    await cut(sound.getClips().first.endFrame ~/ 2);
+    expect(sound.getClips(), hasLength(3));
+    expect(picture.getClips(), hasLength(2));
+  });
+
   testWidgets('scrolling fetches the newly visible part of an audio clip',
       (tester) async {
     final session = await mountClips(tester);
@@ -360,6 +435,44 @@ void main() {
     expect(coversTarget(), isTrue);
   });
 
+  test('a placed sound keeps its identity through gain, split, undo and detaching a sequence', () async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final audio = project.importFootage(path: _toneWavFile());
+    final comp = project.newComposition(name: 'Programme');
+    comp.addFootageLayer(footage: audio, asSequence: false);
+    final native = comp.getLayers().single;
+    final placed = native.getClips().single;
+    expect(placed.source, audio.internalid);
+    expect(comp.cutMatchFrame(layer: native, frame: 2)?.footage, audio);
+    native.setClipGain(clip: placed.id, db: -6);
+    expect(native.getClips().single.id, placed.id);
+    expect(native.getClips().single.gainDb, -6);
+    project.undo();
+    expect(native.getClips().single.id, placed.id);
+    expect(native.getClips().single.gainDb, 0);
+    expect(comp.getModel().layers.single.cutInfo, isNotNull);
+    native.cutClipAt(frame: 3);
+    final parts = native.getClips();
+    expect(parts, hasLength(2));
+    expect(parts.map((c) => c.source).toSet(), {audio.internalid});
+    final source = project.newComposition(name: 'Mix');
+    final picture = source.addSequenceLayer();
+    source.cutPlaceComp(target: picture, comp: comp, atFrame: 0);
+    final original = picture.getClips().single;
+    final detached = await picture.detachAudio();
+    final sound = detached.getClips().single;
+    expect(sound.id, isNot(original.id));
+    expect(sound.source, original.source);
+    detached.setClipGain(clip: sound.id, db: -9);
+    expect(picture.getClips().single.gainDb, 0);
+    expect(detached.getClips().single.gainDb, -9);
+    project.undo();
+    project.undo();
+    expect(source.getLayers(), [picture]);
+    expect(picture.getClips().single.id, original.id);
+  });
+
   testWidgets('Cut builds the sound of an audio layer placed on another page',
       (tester) async {
     final p = freshProject();
@@ -367,7 +480,9 @@ void main() {
     final audio = project.importFootage(path: _toneWavFile());
     final scene = project.newComposition(name: 'Audio');
     scene.addFootageLayer(footage: audio, asSequence: false);
-    final id = scene.getLayers().single.internallayerId.toString();
+    final row = scene.getLayers().single;
+    final id = row.internallayerId.toString();
+    final clip = row.getClips().single.id.toString();
     p.uiState.setSelectedComp(scene);
     p.uiState.model.refresh();
     await tester.pumpWidget(hostPanel(
@@ -376,7 +491,7 @@ void main() {
     bool hasWave() => tester.widgetList<CustomPaint>(find.byType(CustomPaint))
         .map((paint) => paint.painter)
         .whereType<CutTrackPainter>()
-        .any((painter) => painter.track.id == id && painter.sourceWaves.hasSound(id));
+        .any((painter) => painter.track.id == id && painter.sourceWaves.hasSound(clip));
     await settleFrb(tester, until: hasWave);
     expect(hasWave(), isTrue);
   });
@@ -683,8 +798,10 @@ void main() {
     await gesture.up();
     await settleFrb(tester, minRounds: 4);
 
-    expect(p.ui.model.layers.length, 1,
-        reason: 'the clip left its row, and the emptied row went with it');
+    expect(p.top.getClips(), isEmpty);
+    expect(p.ui.cutClip.value, (layer: p.bottom, clip: clip.id));
+    expect(p.ui.model.layers.length, 2,
+        reason: 'moving the last clip keeps its layer and its mix');
     expect(p.bottom.getClips().length, 2,
         reason: 'and landed on the one below, over what was already there');
   });
@@ -748,9 +865,9 @@ void main() {
     await tester.pump();
     expect(p.ui.deleteClaim?.call() ?? false, isTrue);
     await settleFrb(tester, minRounds: 2);
-    expect(p.ui.model.layers.length, 1,
-        reason: 'the picked clip goes when this panel holds the keys, and '
-            'its row with it, as it was the only clip there');
+    expect(p.top.getClips(), isEmpty);
+    expect(p.ui.model.layers.length, 2,
+        reason: 'the empty layer keeps its mixing controls');
   });
 
   group('Budgets', () {

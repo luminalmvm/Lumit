@@ -10,10 +10,7 @@ import 'package:lumit_flutter/src/rust/api/template/library.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
-import '../shell/menu_bar_frb.dart' show newLayerRow;
 import '../shell/settings_account.dart' show askBefore;
-import '../state/dock.dart';
-import '../state/template_library.dart';
 import 'layer_fold_frb.dart' show startLayersAt;
 
 /// Bring the library template at [path] into the open project, filed in the
@@ -54,7 +51,7 @@ Future<void> placeTemplateInTimeline(LumitState app, LumitUiState ui,
   project.beginUndoGroup();
   try {
     final template = await bringTemplate(app, path);
-    if (template == null) return;
+    if (template == null || app.project != project || ui.selectedComp != comp) return;
     final layer = comp.addPrecompLayer(comp: template, row: row);
     made = layer;
     if (atFrame != null) startLayersAt(comp, [layer], atFrame);
@@ -66,7 +63,7 @@ Future<void> placeTemplateInTimeline(LumitState app, LumitUiState ui,
   }
   app.notifyDocumentChanged();
   ui.model.refresh();
-  if (made case final layer?) ui.setSelection([layer]);
+  if (made case final layer?) ui.selectPlacedLayers([layer]);
 }
 
 /// The template at [path] as one clip in [comp] at [frame], on [target] or a
@@ -82,7 +79,7 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
   project.beginUndoGroup();
   try {
     final template = await bringTemplate(app, path);
-    if (template == null) return null;
+    if (template == null || app.project != project || ui.selectedComp != comp) return null;
     final before = {
       for (final clip in target?.getClips() ?? const <BridgeClip>[]) clip.id,
     };
@@ -91,11 +88,10 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
       final layer = target ?? comp.getLayers().first;
       final clip = layer
           .getClips()
-          .where((c) => !before.contains(c.id))
+          .where((c) => c.source == template.internalid && c.startFrame == frame && !before.contains(c.id))
           .firstOrNull;
       if (clip != null) {
         made = (layer: layer, clip: clip.id);
-
       }
     }
   } catch (_) {
@@ -118,12 +114,10 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
 LayerReference? _pictureTrack(LumitUiState ui) {
   final picked = ui.cutClip.value?.layer ?? ui.selectedLayer.value;
   if (picked == null) return null;
-  final entry = ui.model.byId(picked.internallayerId);
+  final entry = ui.model.byId(picked.internallayerId, placement: true);
   return entry?.info.kind == BridgeLayerKind.sequence ? picked : null;
 }
 
-/// Double-click, `Enter` or **Place** on a tile: at the playhead, in
-/// whichever of the Timeline and the Cut timeline had the keys last.
 Future<void> placeTemplateAtPlayhead(
     LumitState app, LumitUiState ui, String path) async {
   final comp = ui.selectedComp;
@@ -132,13 +126,8 @@ Future<void> placeTemplateAtPlayhead(
     return;
   }
   final frame = ui.playheadFrame.value;
-  if (TemplateUpdates.of(app, ui).lastTimeline == Panel.cutTimeline) {
-    await placeTemplateInCut(app, ui, comp, path,
-        target: _pictureTrack(ui), frame: frame);
-  } else {
-    await placeTemplateInTimeline(app, ui, comp, path,
-        row: newLayerRow(ui, comp), atFrame: frame);
-  }
+  await placeTemplateInCut(app, ui, comp, path,
+      target: _pictureTrack(ui), frame: frame);
 }
 
 String _stem(String path) {

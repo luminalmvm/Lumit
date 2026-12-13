@@ -189,7 +189,7 @@ List<CutTrack> cutTimelineTracks(List<BridgeLayerEntry> layers,
   final buses = <CutTrack>[];
   if (anyOrder) {
     final all = <CutTrack>[];
-    for (final entry in layers.where(_cuttable)) {
+    for (final entry in layers) {
       final info = entry.info;
       final id = entry.layer.internallayerId.toString();
       final clips = [...info.clips]
@@ -210,7 +210,7 @@ List<CutTrack> cutTimelineTracks(List<BridgeLayerEntry> layers,
     }
     return all;
   }
-  for (final entry in layers.where(_cuttable)) {
+  for (final entry in layers) {
     final info = entry.info;
     final id = entry.layer.internallayerId.toString();
     final clips = [...info.clips]
@@ -324,14 +324,6 @@ int cutDuplicateFrames(
   return clear ? span : last - from;
 }
 
-bool _cuttable(BridgeLayerEntry entry) => switch (entry.info.kind) {
-      BridgeLayerKind.camera ||
-      BridgeLayerKind.light ||
-      BridgeLayerKind.nullLayer =>
-        false,
-      _ => true,
-    };
-
 int cutPictureCount(List<CutTrack> tracks) {
   final at = tracks.indexWhere((track) => track.below);
   return at < 0 ? tracks.length : at;
@@ -416,17 +408,6 @@ const double cutTrackMaxScale = 4;
 (double, double) cutClipBox(TimelineAxis axis, num start, num end) {
   final left = axis.xOf(start);
   return (left, (axis.xOf(end) - left).clamp(2.0, double.infinity));
-}
-
-BarGrab? cutPrecompGrabAt(CutTrack? track, TimelineAxis axis, double x) {
-  if (track == null || track.kind != CutTrackKind.plain ||
-      track.entry.info.kind != BridgeLayerKind.precomp ||
-      track.entry.info.switches.locked) {
-    return null;
-  }
-  final info = track.entry.info;
-  final (left, width) = cutClipBox(axis, info.inFrame, info.outFrame);
-  return x < left || x > left + width ? null : barGrabAt(x - left, width);
 }
 
 /// Which clip a press at [x] takes hold of, and what of it, or null on empty

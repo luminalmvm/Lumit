@@ -19,6 +19,7 @@ use crate::api::{
     BridgeError,
 };
 
+mod timeline_model;
 pub(crate) mod duplicate;
 mod graph_preview;
 mod groups;
@@ -171,6 +172,7 @@ pub struct BridgeCompFlowLink {
 pub struct BridgeLayerEntry {
     pub layer: LayerReference,
     pub info: crate::api::layer::BridgeLayerInfo,
+    pub cut_info: Option<Box<crate::api::layer::BridgeLayerInfo>>,
 }
 
 /// One **layer group** as the Timeline draws it: the header row's
@@ -633,65 +635,6 @@ impl CompositionReference {
         let proj = self.project()?;
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         Ok(proj.store.revision())
-    }
-
-    /// The whole comp as the panels draw it, in ONE crossing: every
-    /// layer's handle and its full [`BridgeLayerInfo`] (switches, blend, span
-    /// as frames, transform, every effect's every value), plus the comp's
-    /// length. This is the Dart read model's refresh: read once per document
-    /// change, never per widget rebuild — so selecting a layer, or any other
-    /// pure-interface change, costs zero bridge calls.
-    #[frb(sync)]
-    pub fn get_model(&self) -> Result<BridgeCompModel, BridgeError> {
-        let proj = self.project()?;
-        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
-        let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.id) else {
-            return Err(BridgeError::InvalidComp);
-        };
-        Ok(BridgeCompModel {
-            duration_frames: comp
-                .frame_rate
-                .frame_at(lumit_core::time::CompTime(comp.duration.0)),
-            fps: comp.frame_rate.fps(),
-            fps_num: comp.frame_rate.num(),
-            fps_den: comp.frame_rate.den(),
-            start_frame: comp.frame_rate.frame_at(comp.start_timecode()),
-            motion_blur_enabled: comp.motion_blur.enabled,
-            background: comp.background.0,
-            is_node_graph: comp.graph.is_some(),
-            graph_boxes: comp
-                .graph
-                .iter()
-                .flat_map(|graph| graph.nodes.iter())
-                .filter_map(|node| match node {
-                    lumit_core::comp_graph::GraphNode::Fx(instance) => Some(instance),
-                    _ => None,
-                })
-                .map(|instance| {
-                    crate::api::effect::read_instance_info(
-                        &crate::api::effect::with_live_inputs(instance, &doc),
-                        lumit_core::time::Rational::ZERO,
-                        false,
-                    )
-                })
-                .collect(),
-            layers: comp
-                .layers
-                .iter()
-                .map(|layer| BridgeLayerEntry {
-                    layer: LayerReference::new(self.project, self.id, layer.id),
-                    info: crate::api::layer::read_layer_info(
-                        self.project,
-                        &state,
-                        &doc,
-                        comp,
-                        layer,
-                    ),
-                })
-                .collect(),
-            groups: groups::read_groups(comp),
-        })
     }
 
     /// Apply the Composition settings dialog, as one undo step.

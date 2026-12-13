@@ -11,7 +11,7 @@ import 'dart:convert';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
-    show ValueListenable, kIsWeb, listEquals, mapEquals;
+    show ValueListenable, kIsWeb, listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
@@ -694,6 +694,14 @@ class LumitUiState extends ChangeNotifier {
   void frontPanel(Panel panel) {
     if (!panelVisible(split, panel)) return;
     if (activatePanelTab(split, panel)) workspace.touch();
+  }
+
+  void revealPanel(Panel panel) {
+    if (!panelVisible(split, panel)) {
+      setPanelVisible(split, panel, true);
+      workspace.touch();
+    }
+    frontPanel(panel);
   }
 
   /// Bumped when `Ctrl+F` asks the focused panel to put the cursor in its
@@ -2471,10 +2479,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void setSelection(List<LayerReference> layers) {
-    final clipLayer = cutClip.value?.layer;
-    if (clipLayer != null && (layers.length != 1 || layers.first != clipLayer)) {
-      clearTimelineClips();
-    }
+    clearTimelineClips();
     selectedLayers.value = List.unmodifiable(layers);
     selectedLayer.value = layers.isEmpty ? null : layers.first;
     // An effect belongs to a layer, so picking a different layer cannot leave
@@ -2842,16 +2847,10 @@ class LumitUiState extends ChangeNotifier {
   void _dropVanishedFromSelection() {
     final pick = cutClip.value;
     if (pick != null && model.heldRevision != null) {
-      final row = model.heldLayers.where((e) => e.layer == pick.layer).firstOrNull;
+      final row = model.heldCutLayers.where((e) => e.layer == pick.layer).firstOrNull;
       final clip = row?.info.clips.where((c) => c.id == pick.clip).firstOrNull;
       if (clip == null) {
-        if (panelVisible(split, Panel.cutTimeline)) {
-          cutClip.value = null;
-          clipGraph.value = null;
-          cutClips.value = const [];
-        } else {
-          clearTimelineClips();
-        }
+        _reconcileTimelineClips(pick);
       } else if (clipGraph.value case final graph?) {
         _nodeOffset = row?.info.span.startOffset;
         if (!clip.effects.any((e) => e.nodeGraphComp == graph.internalid)) {
@@ -2864,6 +2863,9 @@ class LumitUiState extends ChangeNotifier {
         }
       }
     }
+    if (model.heldRevision != null && timelineClipIds.value.length > 1) {
+      _reconcileTimelineClips(cutClip.value);
+    }
     final held = selectedLayers.value;
     if (held.isEmpty) return;
     final live = model.heldLayers;
@@ -2875,6 +2877,38 @@ class LumitUiState extends ChangeNotifier {
     ];
     if (kept.length == held.length) return;
     setSelection(kept);
+  }
+
+  void _reconcileTimelineClips(({LayerReference layer, UuidValue clip})? primary) {
+    final ids = timelineClipIds.value;
+    final live = [
+      for (final entry in model.heldCutLayers)
+        for (final clip in entry.info.clips)
+          if (ids.contains(clip.id.toString())) (entry: entry, clip: clip),
+    ];
+    if (live.isEmpty) {
+      clearTimelineClips();
+      return;
+    }
+    final pick = live.where((p) => p.clip.id == primary?.clip).firstOrNull ??
+        (live.length == 1 ? live.first : null);
+    if (pick != null && cutClip.value != (layer: pick.entry.layer, clip: pick.clip.id)) {
+      final graph = clipGraph.value;
+      selectTimelineClip(pick.entry.layer, pick.clip.id);
+      if (graph != null && pick.clip.effects.any((e) => e.nodeGraphComp == graph.internalid)) {
+        _focusClipGraph(pick.entry.layer, graph);
+      }
+    } else if (primary != null && pick == null) {
+      cutClip.value = null;
+      clipGraph.value = null;
+    }
+    final kept = {for (final p in live) p.clip.id.toString()};
+    if (!setEquals(timelineClipIds.value, kept)) timelineClipIds.value = kept;
+    final pictures = [
+      for (final p in live)
+        if (p.entry.info.kind == BridgeLayerKind.sequence) (layer: p.entry.layer, clip: p.clip.id),
+    ];
+    if (!listEquals(cutClips.value, pictures)) cutClips.value = pictures;
   }
 
   void _syncSelection() {
@@ -3908,7 +3942,7 @@ class LumitUiState extends ChangeNotifier {
       final visit = _timelineVisits.remove(reference);
       if (visit != null && visit.ids.isNotEmpty) {
         final live = {
-          for (final entry in model.layers)
+          for (final entry in model.cutLayers)
             for (final clip in entry.info.clips)
               if (visit.ids.contains(clip.id.toString())) clip.id.toString(): entry.layer,
         };
@@ -3958,7 +3992,7 @@ class LumitUiState extends ChangeNotifier {
   /// so the panels that follow the active view stay where they were: looking
   /// at a clip is not leaving the shot you are working on.
   void openFootageView(FootageReference footage) {
-    if (workspace.activePreset == WorkspacePreset.cut) showSourceView();
+    showSourceView();
     final into = _viewForOpening(prefer: ViewMode.footage);
     if (into == null) return;
     into.mode = ViewMode.footage;
@@ -4151,18 +4185,13 @@ class LumitUiState extends ChangeNotifier {
   bool get hasSourceView =>
       views.views.any((view) => view.mode == ViewMode.footage);
 
-  bool get canOpenInSource =>
-      hasSourceView ||
-      (workspace.activePreset == WorkspacePreset.cut && currentViewerPane != null);
+  bool get canOpenInSource => hasSourceView || currentViewerPane != null;
 
-  /// The Cut workspace has a source side in its Viewer and the others do not,
-  /// which a dock tree cannot say. So choosing Cut puts one there, and choosing
-  /// any other workspace, one of the user's own included, takes it away.
   void _onPresetApplied() {
     if (workspace.activePreset == WorkspacePreset.nodes && clipGraph.value == null) {
       final pick = cutClip.value;
       if (pick != null && timelineClipIds.value.length == 1) {
-        final row = model.byId(pick.layer.internallayerId);
+        final row = model.byId(pick.layer.internallayerId, placement: true);
         final clip = row?.info.clips.where((c) => c.id == pick.clip).firstOrNull;
         final graphs = clip?.effects.map((e) => e.nodeGraphComp).nonNulls.toSet();
         if (graphs != null && graphs.length == 1) {
@@ -4176,7 +4205,7 @@ class LumitUiState extends ChangeNotifier {
       return;
     }
     final source = sourceView;
-    if (source == null) return;
+    if (source == null || source.itemId != null) return;
     for (final entry in views.paneViews.entries) {
       if (!entry.value.contains(source.id) || entry.value.length != 2) continue;
       views.setLayout(entry.key, ViewLayout.one);
@@ -4347,9 +4376,12 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<({LayerReference layer, UuidValue clip})?> cutClip =
       ValueNotifier(null);
 
-  CompositionReference? foldTimelineSelection(CompositionReference comp, List<UuidValue> clips, {required bool linked}) {
+  List<UuidValue> get selectedCutPlacements =>
+      [for (final id in timelineClipIds.value) UuidValue.fromString(id)];
+
+  CompositionReference? foldTimelineSelection(CompositionReference comp, List<UuidValue> clips, {required bool linked, String? name}) {
     final outcome = comp.cutFoldSelection(clips: clips, linked: linked,
-        name: l10n.cutSelectionCompName(comp.getSettings().name));
+        name: name ?? l10n.cutSelectionCompName(comp.getSettings().name));
     return _compositionEditResult(outcome);
   }
 
@@ -4400,10 +4432,40 @@ class LumitUiState extends ChangeNotifier {
     playheadFrame.value = _nodeTime(frame, toParent: true).clamp(0, end > 0 ? end - 1 : 0);
   }
 
+  DockSplit? _addedGraphTo;
+  PaneId? _graphReturnPane;
+
   void editClipGraph(LayerReference layer, UuidValue clip, CompositionReference graph) {
+    if (activePanel != Panel.graph) _graphReturnPane = activePane.value;
     selectTimelineClip(layer, clip);
     _focusClipGraph(layer, graph);
-    workspace.applyWorkspacePreset(WorkspacePreset.nodes);
+    if (!panelVisible(split, Panel.graph)) {
+      _addedGraphTo = split;
+    }
+    revealPanel(Panel.graph);
+  }
+
+  void leaveClipGraph() {
+    clipGraph.value = null;
+    compGraphNode.value = null;
+    if (identical(_addedGraphTo, split) && panelVisible(split, Panel.graph)) {
+      setPanelVisible(split, Panel.graph, false);
+      workspace.touch();
+    }
+    _addedGraphTo = null;
+    final back = _graphReturnPane;
+    _graphReturnPane = null;
+    if (back != null && panesIn(split).contains(back)) {
+      activePane.value = back;
+      frontPanel(back.panel);
+      return;
+    }
+    for (final panel in [Panel.effectControls, Panel.cutTimeline, Panel.timeline, Panel.audioTimeline]) {
+      if (panelVisible(split, panel)) {
+        frontPanel(panel);
+        return;
+      }
+    }
   }
 
   void _focusClipGraph(LayerReference layer, CompositionReference graph) {
@@ -4442,7 +4504,7 @@ class LumitUiState extends ChangeNotifier {
     model.refresh();
     final selected = clips.toSet();
     final placed = [
-      for (final entry in model.heldLayers)
+      for (final entry in model.heldCutLayers)
         for (final c in entry.info.clips)
           if (selected.contains(c.id)) (entry.layer, c.id),
     ];
@@ -4457,7 +4519,7 @@ class LumitUiState extends ChangeNotifier {
     final ids = clips.toSet();
     focusedTimelineLayers.value = {
       layer.internallayerId,
-      for (final entry in model.heldLayers)
+      for (final entry in model.heldCutLayers)
         if (entry.info.clips.any((clip) => ids.contains(clip.id))) entry.layer.internallayerId,
     };
   }
@@ -4483,13 +4545,34 @@ class LumitUiState extends ChangeNotifier {
     if (timelineClipIds.value.isNotEmpty) timelineClipIds.value = const {};
   }
 
+  void selectPlacedLayers(List<LayerReference> layers) {
+    if (layers.isEmpty) return;
+    setSelection(layers);
+    final placed = [
+      for (final layer in layers)
+        if (model.byId(layer.internallayerId, placement: true) case final entry?)
+          if (entry.info.clips.singleOrNull case final clip?) (entry: entry, clip: clip),
+    ];
+    if (placed.length != layers.length) return;
+    if (placed.length == 1) {
+      selectTimelineClip(placed.first.entry.layer, placed.first.clip.id);
+      return;
+    }
+    cutClips.value = [
+      for (final p in placed)
+        if (p.entry.info.kind == BridgeLayerKind.sequence) (layer: p.entry.layer, clip: p.clip.id),
+    ];
+    timelineClipIds.value = {for (final p in placed) p.clip.id.toString()};
+  }
+
   void selectTimelineClip(LayerReference layer, UuidValue clip) {
     if (selectedLayer.value != layer) setSelection([layer]);
     cutOverlap.value = null;
     if (cutClip.value?.clip != clip) clipGraph.value = null;
     final target = (layer: layer, clip: clip);
     cutClip.value = target;
-    final picture = model.byId(layer.internallayerId)?.info.kind == BridgeLayerKind.sequence;
+    final picture = model.byId(layer.internallayerId, placement: true)?.info.kind ==
+        BridgeLayerKind.sequence;
     if (picture) {
       if (cutClips.value.length != 1 || cutClips.value.first != target) {
         cutClips.value = [target];
@@ -4546,7 +4629,7 @@ class LumitUiState extends ChangeNotifier {
 
   ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
     final selection = cutTimeSelection.value;
-    if (!isCutEditing || selection?.comp != selectedComp?.internalid) {
+    if (selection?.comp != selectedComp?.internalid) {
       return null;
     }
     if (selection == null) return null;
@@ -4563,7 +4646,8 @@ class LumitUiState extends ChangeNotifier {
     comp: () => _selectedComp,
     playhead: () => playheadFrame.value,
     destinationEnd: (comp) {
-      if (isCutEditing) return activeCutTimeSelection?.end;
+      final region = activeCutTimeSelection;
+      if (region != null || isCutEditing) return region?.end;
       try {
         final work = comp.getWorkArea();
         return work == null ? null : comp.frameAtTime(time: work.outPoint);

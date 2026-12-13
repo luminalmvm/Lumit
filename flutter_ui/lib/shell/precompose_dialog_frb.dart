@@ -41,8 +41,9 @@ Future<void> showPrecomposeDialogFrb({
   required LumitUiState ui,
   required Workspace workspace,
   UuidValue? group,
+  List<UuidValue> selectedClips = const [],
 }) async {
-  if (selectedLayers.isEmpty) return;
+  if (selectedLayers.isEmpty && selectedClips.isEmpty) return;
   final project = Provider.of<LumitState>(context, listen: false).project;
 
   // The same layer twice is a selection quirk, not two layers: it would make
@@ -53,17 +54,43 @@ Future<void> showPrecomposeDialogFrb({
       if (seen.add(l.internallayerId)) l,
   ];
 
+  final parentName = comp.getSettings().name;
+  final defaultName = selectedClips.isEmpty
+      ? '${layers.first.getName()} Comp'
+      : l10n.cutSelectionCompName(parentName);
   await showLumitModal<void>(
     context: context,
     id: 'precompose',
     builder: (close) => _PrecomposeBody(
-      parentCompName: comp.getSettings().name,
-      selectedCount: layers.length,
-      defaultName: '${layers.first.getName()} Comp',
+      parentCompName: parentName,
+      selectedCount:
+          selectedClips.isEmpty ? layers.length : selectedClips.length,
+      clips: selectedClips.isNotEmpty,
+      defaultName: defaultName,
       initialMoveAttributes: workspace.precomposeMoveAttributes,
       initialAdjustDuration: workspace.precomposeAdjustDuration,
       initialOpenNewComp: workspace.precomposeOpenNewComp,
       onConfirm: (name, moveAttributes, adjustDuration, openNewComp) async {
+        if (selectedClips.isNotEmpty) {
+          final made = ui.foldTimelineSelection(comp, selectedClips,
+              linked: ui.cutLinked.value, name: name);
+          if (made == null) return l10n.precomposeFailed;
+          ui.model.refresh();
+          for (final row in ui.model.cutLayers) {
+            final clip = row.info.clips
+                .where((c) => c.source == made.internalid)
+                .firstOrNull;
+            if (clip == null) continue;
+            ui.selectTimelineClip(row.layer, clip.id);
+            if (openNewComp) {
+              ui.openTimelineSource(comp, row.layer, clip.id, made);
+            }
+            break;
+          }
+          context.read<LumitState>().notifyDocumentChanged();
+          close(null);
+          return null;
+        }
         final ids = [for (final l in layers) l.internallayerId];
         final leave = !moveAttributes && layers.length == 1;
         // A parent or matte that would cross the new comp's edge: the engine
@@ -106,12 +133,20 @@ Future<void> showPrecomposeDialogFrb({
         }
         ui.setSelection([precomp]);
         ui.model.refresh();
+        final placement = ui.model
+            .byId(precomp.internallayerId, placement: true)
+            ?.info.clips.singleOrNull;
+        if (placement != null) ui.selectTimelineClip(precomp, placement.id);
         if (openNewComp) {
           if (precomp.getSourceItem()
               case ItemReference_Composition(
                 :final field0,
               )) {
-            ui.setSelectedComp(field0);
+            if (placement == null) {
+              ui.setSelectedComp(field0);
+            } else {
+              ui.openTimelineSource(comp, precomp, placement.id, field0);
+            }
           }
         }
         close(null);
@@ -135,6 +170,7 @@ typedef _Confirm = Future<String?> Function(
 class _PrecomposeBody extends StatefulWidget {
   final String parentCompName;
   final int selectedCount;
+  final bool clips;
   final String defaultName;
   final bool initialMoveAttributes;
   final bool initialAdjustDuration;
@@ -145,6 +181,7 @@ class _PrecomposeBody extends StatefulWidget {
   const _PrecomposeBody({
     required this.parentCompName,
     required this.selectedCount,
+    required this.clips,
     required this.defaultName,
     required this.initialMoveAttributes,
     required this.initialAdjustDuration,
@@ -224,32 +261,34 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
                   labelColumn: 60,
                 ),
                 const SizedBox(height: 8),
-                _choice(
-                  t,
-                  key: 'precompose-leave',
-                  selected: !_moveAttributes,
-                  enabled: _single,
-                  onPick: () => setState(() => _moveAttributes = false),
-                  label: l10n.precomposeLeave(widget.parentCompName),
-                ),
-                const SizedBox(height: 8),
-                _choice(
-                  t,
-                  key: 'precompose-move',
-                  selected: _moveAttributes,
-                  enabled: true,
-                  onPick: () => setState(() => _moveAttributes = true),
-                  label: l10n.precomposeMove,
-                ),
-                const SizedBox(height: 12),
-                _check(
-                  t,
-                  key: 'precompose-adjust-duration',
-                  value: _adjustDuration,
-                  onChanged: (v) => setState(() => _adjustDuration = v),
-                  label: l10n.precomposeAdjustDuration,
-                ),
-                const SizedBox(height: 8),
+                if (!widget.clips) ...[
+                  _choice(
+                    t,
+                    key: 'precompose-leave',
+                    selected: !_moveAttributes,
+                    enabled: _single,
+                    onPick: () => setState(() => _moveAttributes = false),
+                    label: l10n.precomposeLeave(widget.parentCompName),
+                  ),
+                  const SizedBox(height: 8),
+                  _choice(
+                    t,
+                    key: 'precompose-move',
+                    selected: _moveAttributes,
+                    enabled: true,
+                    onPick: () => setState(() => _moveAttributes = true),
+                    label: l10n.precomposeMove,
+                  ),
+                  const SizedBox(height: 12),
+                  _check(
+                    t,
+                    key: 'precompose-adjust-duration',
+                    value: _adjustDuration,
+                    onChanged: (v) => setState(() => _adjustDuration = v),
+                    label: l10n.precomposeAdjustDuration,
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 _check(
                   t,
                   key: 'precompose-open-new-comp',

@@ -92,8 +92,6 @@ class CutTrackPainter extends CustomPainter {
   /// an answer.
   final Set<String> selected;
   final Set<String> Function() currentSelection;
-  final ({String id, int start, int end})? Function() precompSpan;
-  final bool selectedPrecomp;
   final ValueListenable<CutDrag?> drag;
   final ValueListenable<CutHover?> hover;
 
@@ -139,8 +137,6 @@ class CutTrackPainter extends CustomPainter {
     required this.hScroll,
     required this.selected,
     required this.currentSelection,
-    required this.precompSpan,
-    required this.selectedPrecomp,
     required this.drag,
     required this.hover,
     required this.overClip,
@@ -549,11 +545,6 @@ class CutTrackPainter extends CustomPainter {
     final bus = track.bus;
     var start = bus ? 0 : info.inFrame.toInt();
     var end = bus ? axis.frames : info.outFrame.toInt();
-    final placement = precompSpan();
-    if (placement != null && placement.id == track.id) {
-      start = placement.start;
-      end = placement.end;
-    }
     final ripple = locked || bus ? 0 : cutRippleOf(held);
     if (ripple != 0 && start >= held!.rippleFrom!) {
       start += ripple;
@@ -562,11 +553,7 @@ class CutTrackPainter extends CustomPainter {
     final (left, width) = cutClipBox(axis, start, end);
     final box =
         Rect.fromLTWH(left, cutClipInset, width, size.height - cutClipInset * 2);
-    _fill(canvas, box, colours.label, picked: selectedPrecomp);
-    final mark = hover.value;
-    if (mark != null && mark.clips.contains(track.id)) {
-      _hoverEdge(canvas, box, mark, colours.label);
-    }
+    _fill(canvas, box, colours.label, picked: false);
     // A layer's own sound row: its wave under its name. The peaks are on the
     // layer's clock, which starts where its source does. A bus's mix is on
     // the comp's.
@@ -1050,7 +1037,6 @@ class CutTrackPainter extends CustomPainter {
       old.axis.width != axis.width ||
       old.fps != fps ||
       old.selected != selected ||
-      old.selectedPrecomp != selectedPrecomp ||
       old.soundOnPicture != soundOnPicture ||
       old.compGlyph != compGlyph ||
       old.handles != handles ||

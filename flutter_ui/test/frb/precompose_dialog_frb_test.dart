@@ -15,6 +15,8 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/workspace.dart';
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/src/rust/api/cut.dart';
 
 import 'frb_test_support.dart';
 
@@ -97,5 +99,69 @@ void main() {
     expect(precomp.getEffects().length, 1, reason: 'the effect stayed behind');
     expect(sourceComp(precomp).getLayers().single.getEffects(), isEmpty,
         reason: 'and did not travel too, which would apply it twice');
+  });
+  testWidgets(
+      'Cut precomposes only the selected clip and undo restores its neighbours',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Programme');
+    final source = project.newComposition(name: 'Scene');
+    final solid = source.addSolidLayer();
+    final row = comp.addSequenceLayer();
+    final step = source.durationFrames();
+    for (final at in [0, step, step * 2]) {
+      expect(comp.cutPlaceComp(comp: source, target: row, atFrame: at),
+          BridgeCutResult.done);
+    }
+    List<BridgeClip> inTimelineOrder() => [...row.getClips()]
+      ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+    final before = inTimelineOrder();
+    Object timing(BridgeClip c) =>
+        (c.id, c.source, c.startFrame, c.endFrame, c.sourceIn, c.sourceOut);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.setSelectedComp(comp);
+    ui.selectTimelineClip(row, before[1].id);
+    await tester.pumpWidget(hostPanel(
+      state: session.state,
+      uiState: ui,
+      child: Builder(
+          builder: (context) => GestureDetector(
+                key: const ValueKey('open'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showPrecomposeDialogFrb(
+                    context: context,
+                    comp: comp,
+                    selectedLayers: [row],
+                    selectedClips: ui.selectedCutPlacements,
+                    ui: ui,
+                    workspace: ui.workspace),
+                child: const SizedBox(width: 200, height: 40),
+              )),
+    ));
+    final history = project.historyEntries().length;
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('precompose-name')), 'Bumper');
+    await tester.tap(find.byKey(const ValueKey('precompose-confirm')));
+    await tester.pumpAndSettle();
+    final clips = inTimelineOrder();
+    expect(clips, hasLength(3));
+    expect(timing(clips.first), timing(before.first));
+    expect(timing(clips.last), timing(before.last));
+    expect(clips[1].startFrame, step);
+    expect(clips[1].endFrame, step * 2);
+    expect(ui.cutClip.value?.clip, clips[1].id);
+    final nested = comp.cutClipToComposition(clip: clips[1].id)!;
+    expect(nested.getSettings().name, 'Bumper');
+    expect(
+        nested.getLayers().single.getClips().single.source, source.internalid);
+    expect(source.getLayers().single, solid);
+    expect(project.historyEntries(), hasLength(history + 1));
+    project.undo();
+    expect(inTimelineOrder().map(timing), before.map(timing));
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

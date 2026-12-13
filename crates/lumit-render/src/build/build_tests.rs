@@ -102,21 +102,25 @@ fn footage_geometry_uses_native_size_not_decoded_size() {
     let mut map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     map.insert(layer.id, &lp);
     let doc = Document::new();
-    let mut visited = vec![comp.id];
-    let draws = build_comp_draws(
-        &std::sync::Arc::new(doc.clone()),
-        &comp,
-        0.0,
-        &map,
-        &mut visited,
-    );
-
-    assert_eq!(draws.len(), 1);
-    assert_eq!(draws[0].natural_size, (1920.0, 1080.0));
-    match &draws[0].source {
-        DrawSource::Pixels { tex_w, tex_h, .. } => assert_eq!((*tex_w, *tex_h), (480, 270)),
-        _ => panic!("expected a pixel source for a footage layer"),
-    }
+    let doc = std::sync::Arc::new(doc);
+    let mut comp = comp;
+    let compare = |comp: &Composition| {
+        let draws = build_comp_draws(&doc, comp, 0.0, &map, &mut vec![comp.id]);
+        assert_eq!(draws.len(), 1);
+        let draw = &draws[0];
+        assert_eq!(draw.natural_size, (1920.0, 1080.0));
+        match &draw.source {
+            DrawSource::Pixels { tex_w, tex_h, rgba, .. } => {
+                assert_eq!((*tex_w, *tex_h), (480, 270));
+                assert!(std::sync::Arc::ptr_eq(rgba, &lp.rgba));
+            }
+            _ => panic!("expected a pixel source for footage"),
+        }
+        (draw.position, draw.scale, draw.anchor)
+    };
+    let before = compare(&comp);
+    comp.layers[0] = lumit_core::sequence::placement::as_sequence(&layer).unwrap().unwrap();
+    assert_eq!(compare(&comp), before);
 }
 
 #[test]
@@ -267,6 +271,69 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
         0.0,
     );
     assert_eq!(draws[0].pre, Some(expect));
+
+    let mut cut = parent.clone();
+    cut.layers[0] = lumit_core::sequence::placement::as_sequence(&pre_layer)
+        .expect("valid span")
+        .expect("composition placement");
+    let LayerKind::Sequence { clips } = &mut cut.layers[0].kind else {
+        unreachable!()
+    };
+    let mid = clips[0]
+        .place_duration
+        .checked_div(Rational::new(2, 1).unwrap())
+        .unwrap();
+    let (left, right) = clips[0].cut(mid).expect("split");
+    *clips = vec![left, right];
+    for at in [0.0, mid.to_f64()] {
+        let shots = build_comp_draws(
+            &std::sync::Arc::new(doc.clone()),
+            &cut,
+            at,
+            &map,
+            &mut vec![cut.id],
+        );
+        assert_eq!(shots.len(), 1);
+        assert!(matches!(shots[0].source, DrawSource::Pixels { .. }));
+        assert_eq!(shots[0].pre, Some(expect));
+        assert_eq!(shots[0].natural_size, draws[0].natural_size);
+    }
+
+    let mut timed = pre_layer.clone();
+    let seconds = |value| Rational::new(value, 1).unwrap();
+    timed.start_offset = CompTime(seconds(2));
+    timed.in_point = CompTime(seconds(3));
+    timed.out_point = CompTime(seconds(7));
+    let nested = doc.comp(nested_id).unwrap();
+    let mut bounce = lumit_core::anim::Property::zero();
+    bounce.animation = lumit_core::anim::Animation::Keyframed(
+        [(1, 0.0), (3, 4.0), (5, 0.0)]
+            .into_iter()
+            .map(|(at, value)| lumit_core::anim::Keyframe {
+                time: seconds(at),
+                value,
+                interp_in: lumit_core::anim::SideInterp::Linear,
+                interp_out: lumit_core::anim::SideInterp::Linear,
+            })
+            .collect(),
+    );
+    let mut expression = lumit_core::anim::Property::zero();
+    expression.animation = lumit_core::anim::Animation::Expression("time".into());
+    for property in [bounce, expression] {
+        timed.retime = Some(property);
+        let placement = lumit_core::sequence::placement::from_layer(&timed)
+            .unwrap()
+            .unwrap();
+        let split = placement.cut(seconds(2));
+        for local in [1.0, 2.0, 3.0, 4.0] {
+            let at = lumit_core::model::nested_source_time(&timed, nested, local);
+            assert_eq!(placement.nested_time(nested, local), at);
+            if let Some((a, b)) = &split {
+                let piece = if a.contains(local) { a } else { b };
+                assert_eq!(piece.nested_time(nested, local), at);
+            }
+        }
+    }
 
     // Switch off → the Nested intermediate as before, no pre. The
     // intermediate clears to nothing, never to the nested comp's own

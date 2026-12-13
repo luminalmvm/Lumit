@@ -100,6 +100,9 @@ pub fn for_layer(
     comp_time: f64,
     drivers: Option<&crate::fx::drivers::ResolvedDrivers>,
 ) -> Option<Arc<Document>> {
+    if let Some(clip) = crate::sequence::placement::collapsed(layer, lt) {
+        return for_clip(doc, owner, layer, clip, lt, comp_time);
+    }
     let inst = layer.graph_inputs.as_ref()?;
     let LayerKind::Precomp { comp: nested } = &layer.kind else {
         return None;

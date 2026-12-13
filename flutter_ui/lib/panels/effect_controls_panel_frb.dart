@@ -941,7 +941,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     return ListenableBuilder(
       listenable: ui.model,
       builder: (context, _) {
-        final entry = ui.model.byId(layer.internallayerId);
+        final entry = ui.model.byId(layer.internallayerId, placement: true);
         BridgeClip? clip;
         for (final c in entry?.info.clips ?? const <BridgeClip>[]) {
           if (c.id == clipId) clip = c;
@@ -1040,7 +1040,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     return ListenableBuilder(
       listenable: ui.model,
       builder: (context, _) {
-        final entry = ui.model.byId(layer.internallayerId);
+        final entry = ui.model.byId(layer.internallayerId, placement: true);
         BridgeClip? clip;
         for (final c in entry?.info.clips ?? const <BridgeClip>[]) {
           if (c.id == clipId) clip = c;
@@ -1170,7 +1170,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final out = <CopyTarget>[];
     for (final pick in picks) {
       BridgeCopy? copy;
-      for (final c in ui.model.byId(pick.layer.internallayerId)?.info.clips ??
+      for (final c in ui.model.byId(pick.layer.internallayerId, placement: true)?.info.clips ??
           const <BridgeClip>[]) {
         if (c.id == pick.clip) copy = c.copy;
       }

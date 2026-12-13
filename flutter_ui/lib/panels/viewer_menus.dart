@@ -318,7 +318,7 @@ List<Widget> viewerTransportRows(
         action: 'playback.comp.start'),
     if (!ui.isCutEditing || selection != null)
       viewerRow(
-          ui.isCutEditing
+          selection != null
               ? l10n.viewerMenuSelectionStart
               : l10n.viewerMenuWorkAreaStart,
           () => onSeek(workEdge(true)), close,
@@ -329,7 +329,7 @@ List<Widget> viewerTransportRows(
         action: 'playback.frame.next'),
     if (!ui.isCutEditing || selection != null)
       viewerRow(
-          ui.isCutEditing
+          selection != null
               ? l10n.viewerMenuSelectionEnd
               : l10n.viewerMenuWorkAreaEnd,
           () => onSeek(workEdge(false)), close,
@@ -876,9 +876,8 @@ bool canReplace(LumitUiState ui) =>
     ui.selectedComp != null && ui.cutClip.value != null;
 
 /// Whether Fit to fill has a destination in the current workspace.
-bool canFit(LumitUiState ui) => ui.isCutEditing
-    ? ui.activeCutTimeSelection != null
-    : ui.selectedComp?.getWorkArea() != null;
+bool canFit(LumitUiState ui) => ui.activeCutTimeSelection != null ||
+    (!ui.isCutEditing && ui.selectedComp?.getWorkArea() != null);
 
 List<Widget> viewerSourceRows(
   LumitUiState ui,
