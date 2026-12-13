@@ -738,6 +738,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSideInterp dco_decode_box_autoadd_bridge_side_interp(dynamic raw);
 
   @protected
+  BridgeSidechainMonitor dco_decode_box_autoadd_bridge_sidechain_monitor(
+      dynamic raw);
+
+  @protected
   BridgeSidechainOptions dco_decode_box_autoadd_bridge_sidechain_options(
       dynamic raw);
 
@@ -2134,6 +2138,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSidechainAssignment dco_decode_bridge_sidechain_assignment(dynamic raw);
 
   @protected
+  BridgeSidechainMonitor dco_decode_bridge_sidechain_monitor(dynamic raw);
+
+  @protected
   BridgeSidechainOptions dco_decode_bridge_sidechain_options(dynamic raw);
 
   @protected
@@ -3323,6 +3330,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeSidechainMonitor? dco_decode_opt_box_autoadd_bridge_sidechain_monitor(
+      dynamic raw);
+
+  @protected
   BridgeSidechainOptions? dco_decode_opt_box_autoadd_bridge_sidechain_options(
       dynamic raw);
 
@@ -4192,6 +4203,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeSideInterp sse_decode_box_autoadd_bridge_side_interp(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeSidechainMonitor sse_decode_box_autoadd_bridge_sidechain_monitor(
       SseDeserializer deserializer);
 
   @protected
@@ -5820,6 +5835,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeSidechainMonitor sse_decode_bridge_sidechain_monitor(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSidechainOptions sse_decode_bridge_sidechain_options(
       SseDeserializer deserializer);
 
@@ -7244,6 +7263,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeSidechainMonitor? sse_decode_opt_box_autoadd_bridge_sidechain_monitor(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSidechainOptions? sse_decode_opt_box_autoadd_bridge_sidechain_options(
       SseDeserializer deserializer);
 
@@ -8142,6 +8165,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_side_interp(
       BridgeSideInterp self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_sidechain_monitor(
+      BridgeSidechainMonitor self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_sidechain_options(
@@ -9940,6 +9967,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSidechainAssignment self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_sidechain_monitor(
+      BridgeSidechainMonitor self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_sidechain_options(
       BridgeSidechainOptions self, SseSerializer serializer);
 
@@ -11403,6 +11434,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_share_versions(
       BridgeShareVersions? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_sidechain_monitor(
+      BridgeSidechainMonitor? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_sidechain_options(

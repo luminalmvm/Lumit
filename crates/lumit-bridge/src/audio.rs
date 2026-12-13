@@ -136,6 +136,7 @@ struct AudioState {
     device_gen: u64,
     loaded_comp: Option<Uuid>,
     loaded_sig: Option<u64>,
+    silent_mix: Option<(Uuid, std::sync::Weak<Document>)>,
     sidechain_monitor: Option<(Uuid, lumit_audio::block::ListenSidechain)>,
     /// The transport intent (Dart's play/pause), applied to a fresh load when
     /// it installs.
@@ -212,6 +213,7 @@ impl AudioState {
             device_gen: 0,
             loaded_comp: None,
             loaded_sig: None,
+            silent_mix: None,
             sidechain_monitor: None,
             playing: false,
             muted: false,
@@ -466,9 +468,9 @@ fn forget(st: &mut AudioState) {
     st.loaded_comp = None;
     st.loaded_sig = None;
     st.loaded_plan = None;
+    st.silent_mix = None;
     master_peaks::retain(None);
-    st.sidechain_monitor = None;
-    send(st, Cmd::ListenSidechain(None));
+    clear_sidechain_monitor(st);
 }
 
 /// Where the sound is heard now, in comp seconds, and whether it is playing.
@@ -531,20 +533,47 @@ pub(crate) fn finish_effect_preview(comp: Uuid, effect: Uuid, doc: Option<Arc<Do
     }
 }
 
-pub(crate) fn is_listening_sidechain(comp: Uuid, effect: Uuid) -> bool {
-    lock().sidechain_monitor.is_some_and(|(of, monitor)| of == comp && monitor.effect == effect.as_u128())
+pub(crate) fn monitored_sidechain(comp: Uuid) -> Option<Uuid> {
+    let (_, monitor) = lock().sidechain_monitor.filter(|(of, _)| *of == comp)?;
+    Some(Uuid::from_u128(monitor.effect))
 }
 
-pub(crate) fn listen_sidechain(comp: Uuid, effect: Uuid, mono: bool, on: bool, doc: Arc<Document>) {
-    let mut st = lock();
-    let monitor = on.then_some(lumit_audio::block::ListenSidechain { effect: effect.as_u128(), mono });
-    if !on && st.sidechain_monitor.is_none_or(|(of, current)| of != comp || current.effect != effect.as_u128()) {
-        return;
+pub(crate) fn sidechain_route(
+    comp: &lumit_core::model::Composition,
+    effect: Uuid,
+) -> Option<(&lumit_core::model::Layer, &lumit_core::model::EffectInstance, &lumit_core::model::Layer)> {
+    let (layer, instance) = comp.layers.iter().find_map(|layer| {
+        let instance = layer.effects.iter().find(|fx| fx.id == effect && fx.enabled)?;
+        Some((layer, instance))
+    })?;
+    let source = layer.audio_routes.sidechain_for(effect)?;
+    let source = comp.layers.iter().find(|layer| layer.id == source && layer.audio_only)?;
+    Some((layer, instance, source))
+}
+
+fn clear_sidechain_monitor(st: &mut AudioState) {
+    if st.sidechain_monitor.take().is_some() {
+        send(st, Cmd::ListenSidechain(None));
     }
-    st.sidechain_monitor = monitor.map(|monitor| (comp, monitor));
-    if st.loaded_comp == Some(comp) || !on {
-        send(&st, Cmd::ListenSidechain(monitor));
+}
+
+pub(crate) fn stop_sidechain(comp: Uuid, effect: Option<Uuid>) {
+    let mut st = lock();
+    if st.sidechain_monitor.is_some_and(|(of, current)| {
+        of == comp && effect.is_none_or(|id| id.as_u128() == current.effect)
+    }) {
+        clear_sidechain_monitor(&mut st);
+    }
+}
+
+pub(crate) fn listen_sidechain(comp: Uuid, effect: Uuid, mono: bool, doc: Arc<Document>) {
+    let mut st = lock();
+    let monitor = lumit_audio::block::ListenSidechain { effect: effect.as_u128(), mono };
+    st.sidechain_monitor = Some((comp, monitor));
+    if st.loaded_comp == Some(comp) {
+        send(&st, Cmd::ListenSidechain(Some(monitor)));
     } else {
+        send(&st, Cmd::ListenSidechain(None));
         kick_prepare(&mut st, comp, doc);
     }
 }

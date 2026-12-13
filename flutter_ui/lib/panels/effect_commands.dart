@@ -666,6 +666,7 @@ Widget audioSidechainMenu({
   required VoidCallback onChanged,
 }) {
     final app = context.read<LumitState>();
+    final ui = context.read<LumitUiState>();
     return SubmenuRow(
       key: ValueKey('fx-menu-sidechain-$effect'),
       closeParent: close,
@@ -678,6 +679,7 @@ Widget audioSidechainMenu({
                 dismiss();
                 try {
                   layer.setAudioSidechain(effect: effect, source: id);
+                  ui.sidechainMonitorChanged.value++;
                   comp.audioPrepare();
                   onChanged();
                   app.notifyDocumentChanged();
@@ -702,6 +704,7 @@ Widget audioSidechainMenu({
                       dismiss();
                       try {
                         layer.listenAudioSidechain(effect: effect, listen: !options.listening);
+                        ui.sidechainMonitorChanged.value++;
                       } catch (_) {
                         app.postNotice(l10n.audioSidechainRefused, error: true);
                       }

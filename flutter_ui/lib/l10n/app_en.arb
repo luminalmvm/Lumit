@@ -36003,6 +36003,22 @@
   "@audioSidechain": {"description": "Effect menu to choose another sound layer or bus for the plugin's extra input."},
   "listenToSidechain": "Listen",
   "@listenToSidechain": {"description": "Toggle auditioning the sidechain signal in the audio monitor."},
+  "statusSidechainListening": "Listening to sidechain · {source}",
+  "@statusSidechainListening": {
+    "description": "Status while auditioning only a sidechain input.",
+    "placeholders": {"source": {"type": "String"}}
+  },
+  "statusSidechainRoute": "{source} → {effect} on {layer}",
+  "@statusSidechainRoute": {
+    "description": "Tooltip showing the source and destination of the sidechain being auditioned.",
+    "placeholders": {
+      "source": {"type": "String"},
+      "effect": {"type": "String"},
+      "layer": {"type": "String"}
+    }
+  },
+  "statusReturnToMix": "Return to mix",
+  "@statusReturnToMix": {"description": "Stop auditioning the sidechain and hear the full mix again."},
   "audioSidechainRefused": "Couldn't connect this sidechain",
   "@audioSidechainRefused": {"description": "Notice when the plugin sidechain route is unavailable or would feed back."},
   "audioPluginWindow": "Open plugin editor",

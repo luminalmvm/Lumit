@@ -871,6 +871,8 @@ class LumitUiState extends ChangeNotifier {
 
   void requestTogglePlay() => togglePlayRequest.value++;
 
+  final sidechainMonitorChanged = ValueNotifier<int>(0);
+
   /// Look for a newer Lumit on launch, if that is switched on and it has been
   /// a day since the last look.
   ///
@@ -3813,6 +3815,7 @@ class LumitUiState extends ChangeNotifier {
   @override
   void dispose() {
     audioPluginEditors.dispose();
+    sidechainMonitorChanged.dispose();
     microphone.dispose();
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
@@ -3991,6 +3994,7 @@ class LumitUiState extends ChangeNotifier {
     }
     if (moved) {
       final old = _selectedComp;
+      old?.audioStopSidechainMonitor();
       if (old != null && reference?.internalproject == old.internalproject) {
         _timelineVisits[old] = (ids: timelineClipIds.value, primary: cutClip.value);
         if (focusedTimelineLayers.value.isNotEmpty) _timelineFocusVisits[old] = focusedTimelineLayers.value;

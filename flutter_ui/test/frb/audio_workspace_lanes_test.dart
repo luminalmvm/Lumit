@@ -166,7 +166,19 @@ void main() {
     final level = layer.getInfo().sends.single.level as BridgeScalar_Keyframed;
     expect(comp.frameAtTime(time: level.field0.single.time), target);
 
-
+    final mute = find.byKey(ValueKey('ctl-audible-${layer.internallayerId}'));
+    await tester.tap(mute);
+    await tester.pump();
+    final busAfterMute = await tester.runAsync(() => comp.audioMixPeaks(
+          startSeconds: 0,
+          endSeconds: 0.5,
+          buckets: 32,
+          bus: bus.internallayerId,
+        ));
+    expect(busAfterMute!.values.every((peak) => peak == 0), isTrue);
+    await waitForWave(() => energy() == 0);
+    expect(painter()?.columns?.value, isNotNull);
+    expect(energy(), 0);
     await settleFrb(tester);
     await tester.pumpWidget(const SizedBox.shrink());
   });

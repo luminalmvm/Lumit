@@ -168,20 +168,13 @@ impl CompositionReference {
     /// draws: every layer through its fader, the master and the limiter, the
     /// sound that actually leaves the machine.
     ///
-    /// Answered off the mix the engine is holding, so it is exact for the
-    /// comp being played and costs no second mixer. Each ask reads what is
-    /// loaded and then asks for a prepare, which the signature turns into
-    /// nothing when the comp sounds as it did: reading first is the whole
-    /// trick, because a prepare marks the worker busy before it has anything
-    /// to show and the row would never see an answer otherwise. Where the mix
-    /// is not loaded at all - nothing prepared yet, another comp in the
-    /// engine, no device - the answer is **empty** and the row asks again
-    /// shortly. One band, like a plain wave: the stack's filters want the
-    /// samples, and a mix keeps none.
+    /// Reads the prepared mix for this document snapshot. A silent mix has
+    /// zero peaks. A mix still being prepared returns an empty response so
+    /// the waveform can retry without keeping peaks from the previous edit.
     ///
     /// With `bus`, a Bus layer's lane instead: what is routed to it through
     /// each source's fader and send level, before its own rack and fader.
-    /// Empty when that bus is not in the mix.
+    /// Empty when that bus no longer exists.
     ///
     /// Not `#[frb(sync)]`: a wide window walks a fair stretch of the plan.
     pub fn audio_mix_peaks(
@@ -198,13 +191,14 @@ impl CompositionReference {
             let buckets = buckets.min(crate::api::layer::MAX_PEAK_BUCKETS);
             let peaks = crate::audio::mix_peaks::mix_peaks(
                 self.id,
+                &document,
                 bus,
                 start_seconds,
                 end_seconds,
                 buckets as usize,
                 expected_stamp.as_deref(),
             ).map_err(|_| BridgeError::ReadFailed)?;
-            if expected_stamp.is_none() {
+            if peaks.is_none() && expected_stamp.is_none() {
                 crate::audio::prepare(self.id, document);
             }
             if let Some((values, duration_seconds, end_seconds)) = peaks {

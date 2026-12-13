@@ -933,20 +933,13 @@ class CompositionReference {
   /// draws: every layer through its fader, the master and the limiter, the
   /// sound that actually leaves the machine.
   ///
-  /// Answered off the mix the engine is holding, so it is exact for the
-  /// comp being played and costs no second mixer. Each ask reads what is
-  /// loaded and then asks for a prepare, which the signature turns into
-  /// nothing when the comp sounds as it did: reading first is the whole
-  /// trick, because a prepare marks the worker busy before it has anything
-  /// to show and the row would never see an answer otherwise. Where the mix
-  /// is not loaded at all - nothing prepared yet, another comp in the
-  /// engine, no device - the answer is **empty** and the row asks again
-  /// shortly. One band, like a plain wave: the stack's filters want the
-  /// samples, and a mix keeps none.
+  /// Reads the prepared mix for this document snapshot. A silent mix has
+  /// zero peaks. A mix still being prepared returns an empty response so
+  /// the waveform can retry without keeping peaks from the previous edit.
   ///
   /// With `bus`, a Bus layer's lane instead: what is routed to it through
   /// each source's fader and send level, before its own rack and fader.
-  /// Empty when that bus is not in the mix.
+  /// Empty when that bus no longer exists.
   ///
   /// Not `#[frb(sync)]`: a wide window walks a fair stretch of the plan.
   Future<BridgeAudioPeaks> audioMixPeaks(
@@ -1011,8 +1004,18 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioScrub(
           that: this, frame: frame);
 
+  BridgeSidechainMonitor? audioSidechainMonitor() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioSidechainMonitor(
+        that: this,
+      );
+
   List<BridgeSidechainAssignment> audioSidechains() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAudioSidechains(
+        that: this,
+      );
+
+  void audioStopSidechainMonitor() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioStopSidechainMonitor(
         that: this,
       );
 

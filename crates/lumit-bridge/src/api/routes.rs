@@ -34,6 +34,14 @@ pub struct BridgeSidechainAssignment {
     pub source: String,
 }
 
+#[frb(non_opaque)]
+pub struct BridgeSidechainMonitor {
+    pub source: String,
+    pub layer: String,
+    pub effect_label: String,
+    pub custom_name: Option<String>,
+}
+
 /// One send: the bus, how much goes to it in dB, whether it is taken
 /// before the layer's Volume and Pan, and whether it is muted.
 #[frb(non_opaque)]
@@ -63,6 +71,39 @@ pub(crate) fn bridge_sends(layer: &lumit_core::model::Layer) -> Vec<BridgeSend> 
 }
 
 impl CompositionReference {
+    #[frb(sync)]
+    pub fn audio_sidechain_monitor(&self) -> Result<Option<BridgeSidechainMonitor>, BridgeError> {
+        #[cfg(feature = "media")]
+        {
+            let Some(effect) = crate::audio::monitored_sidechain(self.id) else {
+                return Ok(None);
+            };
+            let doc = self.document()?;
+            let Some((layer, instance, source)) = doc.comp(self.id)
+                .and_then(|comp| crate::audio::sidechain_route(comp, effect))
+            else {
+                crate::audio::stop_sidechain(self.id, Some(effect));
+                return Ok(None);
+            };
+            let name = &instance.effect.match_name;
+            Ok(Some(BridgeSidechainMonitor {
+                source: source.name.clone(),
+                layer: layer.name.clone(),
+                effect_label: lumit_core::fx::builtins::schema(name)
+                    .map_or_else(|| name.clone(), |schema| schema.label.to_owned()),
+                custom_name: instance.custom_name.clone(),
+            }))
+        }
+        #[cfg(not(feature = "media"))]
+        Ok(None)
+    }
+
+    #[frb(sync)]
+    pub fn audio_stop_sidechain_monitor(&self) {
+        #[cfg(feature = "media")]
+        crate::audio::stop_sidechain(self.id, None);
+    }
+
     #[frb(sync)]
     pub fn audio_sidechains(&self) -> Result<Vec<BridgeSidechainAssignment>, BridgeError> {
         let comp = self.composition()?;
@@ -128,7 +169,8 @@ impl LayerReference {
                 }
             }).collect();
         #[cfg(feature = "media")]
-        let listening = crate::audio::is_listening_sidechain(self.comp_id, effect);
+        let listening = crate::audio::monitored_sidechain(self.comp_id) == Some(effect)
+            && crate::audio::sidechain_route(&comp, effect).is_some();
         #[cfg(not(feature = "media"))]
         let listening = false;
         Ok(Some(BridgeSidechainOptions { port: port.to_owned(), selected, listening, sources }))
@@ -136,15 +178,23 @@ impl LayerReference {
 
     #[frb(sync)]
     pub fn listen_audio_sidechain(&self, effect: Uuid, listen: bool) -> Result<(), BridgeError> {
-        let layer = self.item()?;
-        let (_, channels) = sidechain_port(&layer, effect).ok_or(BridgeError::InvalidEffect)?;
-        if listen && layer.audio_routes.sidechain_for(effect).is_none() {
-            return Err(BridgeError::InvalidEffect);
+        if !listen {
+            #[cfg(feature = "media")]
+            crate::audio::stop_sidechain(self.comp_id, Some(effect));
+            return Ok(());
         }
+        let doc = self.document()?;
         #[cfg(feature = "media")]
-        crate::audio::listen_sidechain(self.comp_id, effect, channels == 1, listen, self.document()?);
+        {
+            let (layer, _, _) = doc.comp(self.comp_id)
+                .and_then(|comp| crate::audio::sidechain_route(comp, effect))
+                .filter(|(layer, _, _)| layer.id == self.layer_id)
+                .ok_or(BridgeError::InvalidEffect)?;
+            let (_, channels) = sidechain_port(layer, effect).ok_or(BridgeError::InvalidEffect)?;
+            crate::audio::listen_sidechain(self.comp_id, effect, channels == 1, doc);
+        }
         #[cfg(not(feature = "media"))]
-        let _ = channels;
+        let _ = doc;
         Ok(())
     }
 

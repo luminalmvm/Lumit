@@ -24,10 +24,12 @@ import 'package:lumit_flutter/src/rust/api/effect.dart' show pluginMessages;
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
+import 'package:lumit_flutter/src/rust/api/routes.dart' show BridgeSidechainMonitor;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart';
+import '../l10n/engine_labels.dart' show engineLabel;
 import '../l10n/strings.dart';
 import '../panels/audio_meters_feed.dart' show amplitudeDb;
 import '../theme/theme.dart';
@@ -159,6 +161,11 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
     statusLineExportStarted.addListener(_tick);
     proxyJobChanged.addListener(_tick);
     _ui.playing.addListener(_tick);
+    _ui.sidechainMonitorChanged.addListener(_monitorChanged);
+    _ui.model.addListener(_monitorModelChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _monitorChanged();
+    });
     // A frame banked or delivered outside playback — the idle fill, a scrub —
     // moves the meter too, coalesced to one repaint per half second.
     _ui.cacheChanged.addListener(_bumped);
@@ -181,6 +188,7 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
     _proxy = (widget.proxyPollFn ?? proxyPoll)();
     _sent = _sentUnderWay();
     _outputPeakDb = _readOutputPeak();
+    if (_sidechainMonitor != null) _sidechainMonitor = _readSidechainMonitor();
     _sayWhatThePluginsSaid();
     _syncTimer();
     if (mounted) setState(() {});
@@ -261,7 +269,8 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
     if (_export is BridgeExportState_Running ||
         _proxy is BridgeProxyState_Running ||
         _sent.isNotEmpty ||
-        _ui.playing.value) {
+        _ui.playing.value ||
+        _sidechainMonitor != null) {
       _timer ??=
           Timer.periodic(const Duration(milliseconds: 500), (_) => _tick());
     } else {
@@ -276,6 +285,29 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
   /// the same lock-free tap the meters read (docs/09 §3.1), so an idle strip
   /// keeps costing nothing.
   double? _outputPeakDb;
+  BridgeSidechainMonitor? _sidechainMonitor;
+
+  BridgeSidechainMonitor? _readSidechainMonitor() {
+    try {
+      return _ui.selectedComp?.audioSidechainMonitor();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _monitorChanged() {
+    final monitor = _readSidechainMonitor();
+    if (monitor == _sidechainMonitor) return;
+    setState(() => _sidechainMonitor = monitor);
+    _syncTimer();
+  }
+
+  void _monitorModelChanged() {
+    if (_sidechainMonitor == null) return;
+    scheduleMicrotask(() {
+      if (mounted && _sidechainMonitor != null) _monitorChanged();
+    });
+  }
 
   double? _readOutputPeak() {
     if (!_ui.playing.value) return null;
@@ -332,6 +364,8 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
     proxyJobChanged.removeListener(_tick);
     _app.transcription.progress.removeListener(_heard);
     _ui.playing.removeListener(_tick);
+    _ui.sidechainMonitorChanged.removeListener(_monitorChanged);
+    _ui.model.removeListener(_monitorModelChanged);
     _ui.cacheChanged.removeListener(_bumped);
     _ui.frameArrived.removeListener(_bumped);
     _ui.multicam.working.removeListener(_bumped);
@@ -439,7 +473,8 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
           // more, so the two fit side by side on an ordinary window.
           ConstrainedBox(
             constraints: BoxConstraints(
-                maxWidth: width * (_shownSent == null ? 0.5 : 0.6)),
+                maxWidth: width *
+                    (_sidechainMonitor != null ? 0.28 : _shownSent == null ? 0.5 : 0.6)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -451,24 +486,74 @@ class _StatusLineFrbState extends State<StatusLineFrb> {
                 ..._job(t, _multicamSection(t)),
                 ..._job(t, _proxySection(t)),
                 ..._job(t, _exportSection(t)),
-                if (_outputPeakDb case final db?) ...[
-                  const SizedBox(width: 8),
-                  _bubble(
-                    t,
-                    Text(
-                      l10n.statusOutputPeak(db.toStringAsFixed(1)),
-                      key: const ValueKey('status-output-peak'),
-                      style: t.small.copyWith(color: t.textMuted),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
+          if (_sidechainMonitor case final monitor?) ...[
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: math.min(380.0, width * 0.4)),
+              child: _sidechainMark(t, monitor),
+            ),
+          ],
+          if (_outputPeakDb case final db?) ...[
+            const SizedBox(width: 8),
+            _bubble(
+              t,
+              Text(
+                l10n.statusOutputPeak(db.toStringAsFixed(1)),
+                key: const ValueKey('status-output-peak'),
+                style: t.small.copyWith(color: t.textMuted),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
+
+  Widget _sidechainMark(LumitTheme t, BridgeSidechainMonitor monitor) =>
+      LumitTooltip(
+        message: l10n.statusSidechainRoute(
+          monitor.source,
+          monitor.customName ?? engineLabel(monitor.effectLabel),
+          monitor.layer,
+        ),
+        maxWidth: 360,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: t.accent.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    l10n.statusSidechainListening(monitor.source),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.small.copyWith(color: t.textPrimary),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                HouseButton(
+                  small: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  onPressed: () {
+                    _ui.selectedComp?.audioStopSidechainMonitor();
+                    _monitorChanged();
+                  },
+                  child: Text(l10n.statusReturnToMix,
+                      style: TextStyle(fontSize: t.small.fontSize)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 
   /// The strip's row: the readouts, then the armed tool's hint.
   ///

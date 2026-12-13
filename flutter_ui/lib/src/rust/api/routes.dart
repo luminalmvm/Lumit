@@ -63,6 +63,37 @@ class BridgeSidechainAssignment {
           source == other.source;
 }
 
+class BridgeSidechainMonitor {
+  final String source;
+  final String layer;
+  final String effectLabel;
+  final String? customName;
+
+  const BridgeSidechainMonitor({
+    required this.source,
+    required this.layer,
+    required this.effectLabel,
+    this.customName,
+  });
+
+  @override
+  int get hashCode =>
+      source.hashCode ^
+      layer.hashCode ^
+      effectLabel.hashCode ^
+      customName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSidechainMonitor &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          layer == other.layer &&
+          effectLabel == other.effectLabel &&
+          customName == other.customName;
+}
+
 class BridgeSidechainOptions {
   final String port;
   final UuidValue? selected;

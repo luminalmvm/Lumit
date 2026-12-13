@@ -1,7 +1,7 @@
 use super::signature::{desk_signature, jobs_signature};
 use super::{
-    automation, engine, ensure_device, forget, lock, master_peaks, mix_peaks, rack_stamp, send,
-    AudioState, Cmd, Loaded,
+    automation, clear_sidechain_monitor, engine, ensure_device, forget, lock, master_peaks,
+    mix_peaks, rack_stamp, send, sidechain_route, AudioState, Cmd, Loaded,
 };
 use lumit_core::model::Document;
 use lumit_render::mix::graph::{build_graph, GraphPrev};
@@ -104,6 +104,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
             forget(&mut st);
             st.bakes.clear_clip_analysis();
         }
+        st.silent_mix = Some((comp, Arc::downgrade(doc)));
         return;
     }
     let sig = jobs_signature(&jobs, duration_s, c.master_volume_db)
@@ -211,22 +212,10 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         effect_preview,
         doc: Some(Arc::clone(doc)),
     };
-    if st.sidechain_monitor.is_some_and(|(of, monitor)| {
-        of == comp
-            && !c.layers.iter().any(|layer| {
-                layer
-                    .audio_routes
-                    .sidechains
-                    .iter()
-                    .any(|route| route.effect.as_u128() == monitor.effect)
-                    && layer
-                        .effects
-                        .iter()
-                        .any(|effect| effect.id.as_u128() == monitor.effect && effect.enabled)
-            })
+    if st.pending_prepare.is_none() && st.sidechain_monitor.is_some_and(|(of, monitor)| {
+        of == comp && sidechain_route(c, Uuid::from_u128(monitor.effect)).is_none()
     }) {
-        st.sidechain_monitor = None;
-        let _ = tx.send(Cmd::ListenSidechain(None));
+        clear_sidechain_monitor(&mut st);
     }
     if st.loaded_comp == Some(comp) {
         // Held faders carry over here, where the plan is installed, so one
