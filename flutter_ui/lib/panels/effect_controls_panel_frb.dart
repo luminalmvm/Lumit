@@ -1407,7 +1407,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           }
           ui.model.refreshIfMoved();
         }
-        final styles = {for (final style in offeredStyles()) style.name: style.label};
+        final styles = {for (final style in offeredStyles()) style.name: engineLabel(style.label)};
         final worn = {for (final fx in g.effects) if (styles.containsKey(fx.name)) fx.name};
         final effects = g.effects.where((fx) => !worn.contains(fx.name)).toList();
 
@@ -1416,7 +1416,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           if (layer != null) return _groupEffectCard(context, ui, comp, layer, g, index);
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Text(engineLabel(styles[fx.name] ?? fx.name),
+            child: Text(styles[fx.name] ?? effectLabelOf(fx.name),
                 style: ThemeScope.of(context).theme.body),
           );
         }
