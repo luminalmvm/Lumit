@@ -101,6 +101,19 @@ impl PlacementClock {
     pub fn programme_frame(&self, frame: i64, focus: i64) -> Option<i64> {
         self.clock.programme_frame(frame, focus)
     }
+
+    pub fn expression_frame(
+        &self,
+        frame: i64,
+        focus: i64,
+        offset: u64,
+    ) -> Result<(Option<i64>, Option<u64>), BridgeError> {
+        let (found, done) = self
+            .clock
+            .expression_window(frame, focus, offset, 128)
+            .ok_or(BridgeError::InvalidTime)?;
+        Ok((found, if done { None } else { offset.checked_add(128) }))
+    }
 }
 
 pub(super) fn nested(

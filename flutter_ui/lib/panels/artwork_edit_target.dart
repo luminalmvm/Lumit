@@ -1,3 +1,6 @@
+import 'dart:async';
+import '../src/rust/api.dart' show BridgeError;
+import '../state/layer_edits.dart' show reportEditFailure;
 import 'package:flutter/foundation.dart';
 import '../src/rust/api/cut/place/timeline.dart' show PlacementClock;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -85,6 +88,31 @@ class ArtworkEditTarget {
   int? programmeFrame(int frame, int focus) =>
       _timing.programmeFrame(frame: frame, focus: focus);
 
+  Future<void> seek(int frame, void Function(int) apply) async {
+    final serial = ++_targets._seek;
+    final focus = _targets.programme.value;
+    if (clip.retime is! BridgeScalar_Expression) {
+      if (programmeFrame(frame, focus) case final at?) apply(at);
+      return;
+    }
+    bool live() => _targets._seek == serial && _targets.programme.value == focus &&
+        _targets.held(host, scope.model, selection) == this &&
+        scope.model.holds(host, scope.revision!);
+    int? offset = 0;
+    try {
+      while (offset != null && live()) {
+        final (at, more) = await _timing.expressionFrame(frame: frame, focus: focus, offset: offset);
+        if (at != null && live()) {
+          apply(at);
+          return;
+        }
+        offset = more;
+      }
+    } on BridgeError catch (error) {
+      if (live()) reportEditFailure(scope.app, error);
+    }
+  }
+
   BridgeScalar onProgrammeClock(BridgeScalar scalar) => clock.project(scalar);
 
   BridgeScalar onSourceClock(BridgeScalar scalar, BridgeScalar original) =>
@@ -131,6 +159,7 @@ class ArtworkEditTarget {
 class ArtworkEditTargets {
   final PropertyScope Function(int) scopeAt;
 
+  int _seek = 0;
   final ValueListenable<int> programme;
   ArtworkEditTargets(this.scopeAt, this.programme);
 
@@ -206,6 +235,18 @@ class ArtworkEditTargets {
         internalproject: layer.internalprojectId,
         internalid: layer.internalcompId);
     final start = addCurveTime(row.info.span.startOffset, clip.placeStart);
+    final clock = ArtworkClock(clip, start, content);
+    if (clock.searching) {
+      bool live() => model.holds(host, read.revision) &&
+          _targets[pick]?.clock == clock;
+      scheduleMicrotask(() async {
+        try {
+          await clock.search(live, () => model.animationReady(host, read.revision));
+        } on BridgeError catch (error) {
+          if (live()) reportEditFailure(scopeAt(read.revision).app, error);
+        }
+      });
+    }
     return ArtworkEditTarget._(
       targets: this,
       host: host,
@@ -218,7 +259,7 @@ class ArtworkEditTargets {
       scope: scopeAt(read.revision),
       shared: read.shared,
       programmeStart: start,
-      clock: ArtworkClock(clip, start, content),
+      clock: clock,
     );
   }
 }

@@ -191,6 +191,13 @@ class CompModel extends ChangeNotifier {
   /// already refuses to throw), and this is how they find out for free.
   bool get compGone => _comp != null && _model == null;
 
+  bool holds(CompositionReference comp, int revision) =>
+      _comp == comp && _revision == revision;
+
+  void animationReady(CompositionReference comp, int revision) {
+    if (holds(comp, revision)) notifyListeners();
+  }
+
   int? _firstFrame;
 
   void bind(CompositionReference? comp) {
@@ -386,6 +393,8 @@ class CompModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _comp = null;
+    _revision = null;
     _controls.clear();
     media.clear();
     _reading?.cancel();

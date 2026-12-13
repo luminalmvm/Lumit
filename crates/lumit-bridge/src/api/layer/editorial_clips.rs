@@ -59,76 +59,12 @@ impl LayerReference {
             .iter()
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
-        let was = (layer.in_point.0, layer.out_point.0, layer.start_offset);
-        let span = lumit_core::sequence::clips_span(&clips);
-        use lumit_core::model::LayerKind;
-        use lumit_core::ops::Op;
-        let mut ops = Vec::new();
-        if !matches!(layer.kind, LayerKind::Sequence { .. }) {
-            if lumit_core::sequence::placement::from_layer(layer)
-                .map_err(|_| BridgeError::InvalidTime)?
-                .is_none()
-            {
-                return Err(BridgeError::NotSequence);
+        lumit_core::sequence::edit::row_ops(comp.id, layer, clips, start_offset).map_err(|why| {
+            match why {
+                lumit_core::sequence::edit::EditError::Time(_) => BridgeError::InvalidTime,
+                _ => BridgeError::NotSequence,
             }
-            if layer.audio_streams != Default::default() {
-                ops.push(Op::SetLayerAudioStreams {
-                    comp: comp.id,
-                    layer: layer.id,
-                    streams: Default::default(),
-                });
-            }
-            if layer.retime.is_some() {
-                ops.push(Op::SetRetimeProperty {
-                    comp: comp.id,
-                    layer: layer.id,
-                    retime: None,
-                });
-            }
-            if layer.graph_inputs.is_some() {
-                ops.push(Op::SetLayerGraphInputs {
-                    comp: comp.id,
-                    layer: layer.id,
-                    inputs: None,
-                });
-            }
-            ops.push(Op::SetLayerKind {
-                comp: comp.id,
-                layer: layer.id,
-                kind: Box::new(LayerKind::Sequence {
-                    clips: clips.into(),
-                }),
-            });
-        } else {
-            if let LayerKind::Sequence { clips: old } = &layer.kind {
-                if let Some(edit) = lumit_core::ops::sequence::Splice::between(old, clips) {
-                    ops.push(Op::SpliceSequence {
-                        comp: comp.id,
-                        layer: layer.id,
-                        edit,
-                    });
-                }
-            }
-        }
-        if let Some((start, end)) = span {
-            let at = |t| {
-                start_offset
-                    .0
-                    .checked_add(t)
-                    .map_err(|_| BridgeError::InvalidTime)
-            };
-            let (start, end) = (at(start)?, at(end)?);
-            if (start, end, start_offset) != was {
-                ops.push(Op::SetLayerSpan {
-                    comp: comp.id,
-                    layer: layer.id,
-                    in_point: lumit_core::time::CompTime(start),
-                    out_point: lumit_core::time::CompTime(end),
-                    start_offset,
-                });
-            }
-        }
-        Ok(ops)
+        })
     }
 
     #[frb(ignore)]
@@ -211,7 +147,11 @@ pub(super) fn bridge_clip<'a>(
         id: clip.id,
         component_link: clip.component_link(),
         source_map: clip.retime.as_ref().map(|map| BridgeSourceMap {
-            clock: ClipClock { clip: clip.clone() },
+            clock: ClipClock {
+                clip: clip.clone(),
+                rate: comp.frame_rate,
+                offset: layer.start_offset.0,
+            },
             unclamped: lumit_core::sequence::placement::uses_source_clock(map),
             turns: clip.source_turns().into_iter().map(rational_of).collect(),
         }),
@@ -334,9 +274,43 @@ impl From<lumit_core::sequence::clock::SourceVisit> for BridgeSourceVisit {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClipClock {
     clip: lumit_core::sequence::Clip,
+    rate: lumit_core::time::FrameRate,
+    offset: lumit_core::time::Rational,
+}
+
+#[frb(opaque)]
+pub struct SourceKeySearch {
+    scan: lumit_core::sequence::clock::scan::KeyScan,
+}
+
+impl SourceKeySearch {
+    pub fn read_page(&mut self) -> Result<(Vec<BridgeSourceVisit>, u64, u64), BridgeError> {
+        let page = self.scan.advance(256).ok_or(BridgeError::InvalidTime)?;
+        Ok((
+            page.visits.into_iter().map(Into::into).collect(),
+            page.completed,
+            page.total,
+        ))
+    }
 }
 
 impl ClipClock {
+    #[frb(sync)]
+    pub fn search_keys(&self, times: Vec<BridgeRational>) -> Result<SourceKeySearch, BridgeError> {
+        let keys = times
+            .into_iter()
+            .map(comp_time)
+            .collect::<Result<Vec<_>, _>>()?;
+        let scan = lumit_core::sequence::clock::scan::KeyScan::new(
+            self.clip.clone(),
+            keys,
+            self.rate,
+            self.offset,
+        )
+        .ok_or(BridgeError::InvalidTime)?;
+        Ok(SourceKeySearch { scan })
+    }
+
     #[frb(sync)]
     pub fn project_keys(
         &self,

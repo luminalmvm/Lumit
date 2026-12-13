@@ -607,6 +607,12 @@ half of the picture.
 
 ## Speed
 
+When a Retime expression changes direction, Lumit checks each frame of the
+containing composition for visits to the artwork’s keys. On long clips the keys
+can take a moment to appear. A jump past a key does not count as a visit.
+The graph shows a source key again each time the shot returns to it. Editing
+one occurrence changes the source key for all of its visits in that clip.
+
 Each picture clip carries its speed as a line across it, in per cent, which is edited where it
 lies. The **Speed** switch on the strip, `Shift`+`E`, shows the lines on every clip. It is
 off to begin with. **Retime ▸ Speed envelope** on a clip shows or hides its own line.

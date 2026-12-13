@@ -1,3 +1,5 @@
+import '../src/rust/api/layer/editorial_clips.dart' show BridgeSourceVisit;
+import '../state/property_changes.dart' show PropertyChanges;
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
@@ -77,13 +79,41 @@ class ArtworkClock {
   final BridgeRational _offset;
   final Map<BridgeRational, List<_Visit>> _visits = {};
 
+  final List<BridgeRational> _pending = [];
+  bool get searching => _pending.isNotEmpty;
+
   ArtworkClock(this.clip, this.start, BridgeLayerEntry source)
       : _offset = addCurveTime(start, clip.sourceIn, subtract: true) {
     if (!clip.retimed) return;
-    final keys = layerKeys(entry: source);
+    final keys = {for (final k in layerKeys(entry: source)) k.time}.toList();
     if (keys.isEmpty) return;
-    final visits = clip.sourceMap!.clock
-        .projectKeys(times: [for (final k in keys) k.time]);
+    if (clip.retime is BridgeScalar_Expression) {
+      _pending.addAll(keys);
+    } else {
+      _include(clip.sourceMap!.clock.projectKeys(times: keys));
+    }
+  }
+
+  Future<void> search(bool Function() live, void Function() ready) async {
+    if (!searching || !live()) return;
+    final scan = clip.sourceMap!.clock.searchKeys(times: _pending);
+    try {
+      while (live()) {
+        final (visits, completed, total) = await scan.readPage();
+        if (!live()) return;
+        _include(visits);
+        if (completed == total) {
+          _pending.clear();
+          ready();
+          return;
+        }
+      }
+    } finally {
+      scan.dispose();
+    }
+  }
+
+  void _include(List<BridgeSourceVisit> visits) {
     for (final v in visits) {
       final list = _visits[v.source] ??= [];
       final hold = v.last != v.first;
@@ -106,7 +136,7 @@ class ArtworkClock {
 
   Map<BridgeRational, (_Visit, BridgeKeyframe)> _visible(
           Iterable<BridgeKeyframe> keys) =>
-      {
+      searching ? {} : {
         for (final key in keys)
           for (final visit in _visits[key.time] ?? const <_Visit>[])
             visit.time: (visit, key),
@@ -145,6 +175,7 @@ class ArtworkClock {
   List<BridgeKeyframe> restoredKeys(
       List<BridgeKeyframe> edited, List<BridgeKeyframe> original,
       {ClipSourceTime? preview}) {
+    if (searching) PropertyChanges.refuse();
     final incoming = {for (final k in edited) _normalTime(k.time): k};
     final preserved = {for (final key in original) key.time: key};
     final changes =

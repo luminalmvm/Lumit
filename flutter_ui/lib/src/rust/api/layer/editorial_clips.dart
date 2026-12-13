@@ -15,12 +15,19 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 abstract class ClipClock implements RustOpaqueInterface {
   List<BridgeSourceVisit> projectKeys({required List<BridgeRational> times});
 
+  SourceKeySearch searchKeys({required List<BridgeRational> times});
+
   List<BridgeSourceVisit> sourceSamples({required List<BridgeRational> local});
 
   Future<Float64List> sourceWindow(
       {required BridgeRational start,
       required BridgeRational end,
       required int intervals});
+}
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SourceKeySearch>>
+abstract class SourceKeySearch implements RustOpaqueInterface {
+  Future<(List<BridgeSourceVisit>, int, int)> readPage();
 }
 
 class BridgeSourceVisit {

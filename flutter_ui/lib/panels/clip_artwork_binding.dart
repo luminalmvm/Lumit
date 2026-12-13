@@ -67,10 +67,7 @@ class ClipArtworkBinding {
   }
 
   void seek(int frame) {
-    if (placement.programmeFrame(frame, ui.playheadFrame.value)
-        case final programme?) {
-      ui.scrubTo(programme);
-    }
+    placement.seek(frame, ui.scrubTo);
   }
 
   void edit(void Function(LayerReference) write) {
