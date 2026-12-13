@@ -40,6 +40,12 @@ class BridgeClipCurve {
 sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
   const BridgeSelectionEdit._();
 
+  const factory BridgeSelectionEdit.replace({
+    required UuidValue clip,
+    required UuidValue footage,
+    required BridgeRational sourceIn,
+    required bool linked,
+  }) = BridgeSelectionEdit_Replace;
   const factory BridgeSelectionEdit.makeIndependent({
     required UuidValue clip,
   }) = BridgeSelectionEdit_MakeIndependent;

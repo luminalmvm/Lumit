@@ -74,22 +74,6 @@ impl CompositionReference {
         cut::freeze::freeze_clip(self, clip, at_frame, hold_frames, linked)
     }
 
-    /// **Replace**: put the source from `source_in` over `clip`, which keeps
-    /// its row, its place and its length, as Overwrite would over that span.
-    /// `Limit` when the file runs out first.
-    #[frb(sync)]
-    pub fn cut_replace(
-        &self,
-        clip: Uuid,
-        footage: &FootageReference,
-        source_in: BridgeRational,
-        linked: bool,
-        arrival: Option<BridgeStreamsArrival>,
-    ) -> Result<BridgeCutResult, BridgeError> {
-        let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
-        cut::place::replace_clip(self, clip, footage, source_in, linked, arrival)
-    }
-
     /// **Fit to fill**: put the source from `source_in` to `source_out` over
     /// the destination span at whatever speed fills it, as Overwrite would, on
     /// `target` as [`Self::cut_place`] takes it. Defaults to the work area when the caller provides no span.

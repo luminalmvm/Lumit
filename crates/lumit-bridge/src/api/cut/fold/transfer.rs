@@ -75,6 +75,7 @@ struct Crossing<'a> {
     source: &'a Edit<'a>,
     target: &'a Composition,
     selected: HashSet<Uuid>,
+    native: HashSet<Uuid>,
     into: bool,
     wrap_row: usize,
     wrapper: &'a Clip,
@@ -163,6 +164,27 @@ fn sound_placement<'a>(
 }
 
 impl Crossing<'_> {
+    fn parent(&self, t: Rational) -> Result<Rational, BridgeFoldIssue> {
+        if self.into {
+            Ok(t)
+        } else {
+            self.shift(t)
+        }
+    }
+
+    fn shift(&self, t: Rational) -> Result<Rational, BridgeFoldIssue> {
+        t.checked_add(self.delta)
+            .map_err(|_| BridgeFoldIssue::OccurrenceTiming)
+    }
+
+    fn move_layer(&self, layer: &Layer) -> Result<Layer, BridgeFoldIssue> {
+        let mut out = layer.clone();
+        out.in_point = CompTime(self.shift(layer.in_point.0)?);
+        out.out_point = CompTime(self.shift(layer.out_point.0)?);
+        out.start_offset = CompTime(self.shift(layer.start_offset.0)?);
+        Ok(out)
+    }
+
     fn ops(&self) -> Steps {
         use BridgeFoldIssue::{LayerLink, LayerOrder, OccurrenceTiming, PlacementEffects};
         let edit = self.source;
@@ -172,25 +194,27 @@ impl Crossing<'_> {
             .iter()
             .filter(|r| r.clips.iter().any(|c| self.selected.contains(&c.id)))
             .map(|r| r.id)
+            .chain(self.native.iter().copied())
             .collect();
         let mut span: Option<(Rational, Rational)> = None;
+        let mut include = |start: Rational, end: Rational| {
+            span = Some(span.map_or((start, end), |(lo, hi)| (lo.min(start), hi.max(end))));
+        };
+        for layer in comp.layers.iter().filter(|l| self.native.contains(&l.id)) {
+            let (start, end) = (layer.in_point.0, layer.out_point.0);
+            contains(self.wrapper, self.parent(start)?, self.parent(end)?)?;
+            include(start, end);
+        }
         for row in &edit.rows {
             for c in row.clips.iter().filter(|c| self.selected.contains(&c.id)) {
                 let (start, end) = (c.place_start, c.place_end());
-                span = Some(span.map_or((start, end), |(lo, hi)| (lo.min(start), hi.max(end))));
-                let parent = |t: Rational| {
-                    if self.into {
-                        Ok(t)
-                    } else {
-                        t.checked_add(self.delta).map_err(|_| OccurrenceTiming)
-                    }
-                };
+                include(start, end);
                 if !row.audio_only {
-                    contains(self.wrapper, parent(start)?, parent(end)?)?;
+                    contains(self.wrapper, self.parent(start)?, self.parent(end)?)?;
                 }
                 if !silent_source(self.doc, c) {
                     let sound = self.sound.ok_or(BridgeFoldIssue::SoundRouting)?;
-                    contains(sound, parent(start)?, parent(end)?)?;
+                    contains(sound, self.parent(start)?, self.parent(end)?)?;
                 }
             }
         }
@@ -227,9 +251,6 @@ impl Crossing<'_> {
             if !rows.contains(&layer.id) {
                 continue;
             }
-            let LayerKind::Sequence { clips } = &layer.kind else {
-                return Err(LayerLink);
-            };
             if !layer.audio_only {
                 let between = if self.into {
                     if index >= self.wrap_row {
@@ -239,13 +260,34 @@ impl Crossing<'_> {
                 } else {
                     &comp.layers[..index]
                 };
-                if between
-                    .iter()
-                    .any(|l| visible_during(edit, l, from, to, &self.selected))
-                {
+                if between.iter().any(|l| {
+                    !self.native.contains(&l.id)
+                        && visible_during(edit, l, from, to, &self.selected)
+                }) {
                     return Err(LayerOrder);
                 }
             }
+            let native = self
+                .doc
+                .comp(comp.id)
+                .and_then(|c| c.layers.get(index))
+                .filter(|l| l.id == layer.id)
+                .ok_or(LayerLink)?;
+            if !matches!(native.kind, LayerKind::Sequence { .. }) {
+                if matches!(native.kind,LayerKind::Precomp {comp: id} if contains_source(self.doc,id,self.target.id))
+                {
+                    return Err(LayerLink);
+                }
+                moved.push(self.move_layer(native)?);
+                ops.push(Op::RemoveLayer {
+                    comp: comp.id,
+                    layer: layer.id,
+                });
+                continue;
+            }
+            let LayerKind::Sequence { clips } = &layer.kind else {
+                return Err(LayerLink);
+            };
             let (take, stay): (Vec<_>, Vec<_>) = clips
                 .iter()
                 .cloned()
@@ -279,11 +321,7 @@ impl Crossing<'_> {
                         .map_err(|_| OccurrenceTiming)?,
                 );
             }
-            let offset = layer
-                .start_offset
-                .0
-                .checked_add(self.delta)
-                .map_err(|_| OccurrenceTiming)?;
+            let offset = self.shift(layer.start_offset.0)?;
             let (lo, hi) = sequence::clips_span(&take).ok_or(OccurrenceTiming)?;
             out.in_point = CompTime(lo.checked_add(offset).map_err(|_| OccurrenceTiming)?);
             out.out_point = CompTime(hi.checked_add(offset).map_err(|_| OccurrenceTiming)?);
@@ -292,11 +330,48 @@ impl Crossing<'_> {
             moved.push(out);
         }
         let at = if self.into { 0 } else { self.wrap_row };
+        let carried: HashSet<_> = moved.iter().map(|l| l.id).collect();
+        let mut groups = Vec::new();
+        for group in comp
+            .groups
+            .iter()
+            .filter(|g| g.members.iter().any(|id| carried.contains(id)))
+        {
+            if !group.members.iter().all(|id| carried.contains(id)) {
+                return Err(BridgeFoldIssue::Group);
+            }
+            groups.push(Op::UngroupLayers {
+                comp: comp.id,
+                group: group.id,
+            });
+        }
+        if at > 0
+            && self.target.groups.iter().any(|g| {
+                g.members.contains(&self.target.layers[at - 1].id)
+                    && g.members.contains(&self.target.layers[at].id)
+            })
+        {
+            return Err(BridgeFoldIssue::Group);
+        }
+        groups.append(&mut ops);
+        let mut ops = groups;
         for (i, layer) in moved.into_iter().enumerate() {
             ops.push(Op::AddLayer {
                 comp: self.target.id,
                 index: at + i,
                 layer: Box::new(layer),
+            });
+        }
+        for (i, group) in comp
+            .groups
+            .iter()
+            .filter(|g| g.members.iter().any(|id| carried.contains(id)))
+            .enumerate()
+        {
+            ops.push(Op::GroupLayers {
+                comp: self.target.id,
+                index: self.target.groups.len() + i,
+                group: Box::new(group.clone()),
             });
         }
         Ok(ops)
@@ -319,6 +394,7 @@ impl CompositionReference {
         &self,
         occurrence: Uuid,
         clips: Vec<Uuid>,
+        layers: Option<Vec<Uuid>>,
         into: bool,
         linked: bool,
         frame: i64,
@@ -419,7 +495,31 @@ impl CompositionReference {
                     wrapper.place_start.checked_sub(wrapper.source_in)?,
                 )
             };
-            let selected: HashSet<_> = source.chosen(&clips, linked)?.into_iter().collect();
+            let mut picked = clips;
+            let mut native = HashSet::new();
+            for id in layers.into_iter().flatten() {
+                let row = source
+                    .comp
+                    .layers
+                    .iter()
+                    .find(|l| l.id == id)
+                    .ok_or(BridgeCutResult::Stale)?;
+                if row.switches.locked {
+                    return Err(BridgeCutResult::Locked.into());
+                }
+                match &row.kind {
+                    LayerKind::Text { .. } | LayerKind::Shape { .. } | LayerKind::Null
+                        if !row.audio_only =>
+                    {
+                        native.insert(id);
+                    }
+                    LayerKind::Sequence { clips } if !clips.is_empty() => {
+                        picked.extend(clips.iter().map(|c| c.id))
+                    }
+                    _ => return Err(BridgeCutResult::WrongLayer.into()),
+                }
+            }
+            let selected: HashSet<_> = source.chosen(&picked, linked)?.into_iter().collect();
             let mut needs_sound = false;
             for row in &source.rows {
                 for clip in row.clips.iter().filter(|c| selected.contains(&c.id)) {
@@ -452,6 +552,7 @@ impl CompositionReference {
                 source,
                 target: &target.comp,
                 selected,
+                native,
                 into,
                 wrap_row: rank,
                 wrapper,

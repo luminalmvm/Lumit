@@ -579,7 +579,7 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo(
     row.set_clip_fade(occurrence, Some(fade(2.0)), Some(fade(0.25)))
         .expect("fade at each edge");
     let crossed = edit
-        .cut_move_across_composition(occurrence, vec![title.clip], true, true, 44)
+        .cut_move_across_composition(occurrence, vec![title.clip], None, true, true, 44)
         .expect("check overlapping fade");
     assert_eq!(crossed.issue, Some(BridgeFoldIssue::PlacementEffects));
     row.set_clip_fade(occurrence, Some(fade(0.0)), None)
@@ -595,7 +595,7 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo(
     let before = pixels();
     let clips = row_clips(&title.layer);
     let opened = edit
-        .cut_move_across_composition(occurrence, vec![title.clip], true, true, 44)
+        .cut_move_across_composition(occurrence, vec![title.clip], None, true, true, 44)
         .expect("move in");
     assert_eq!(opened.issue, None);
     assert_eq!(opened.frame, Some(32));
@@ -634,7 +634,7 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo(
         inside.item().expect("row").start_offset
     );
     let lifted = edit
-        .cut_move_across_composition(occurrence, vec![title.clip], false, true, 32)
+        .cut_move_across_composition(occurrence, vec![title.clip], None, false, true, 32)
         .expect("move out");
     assert_eq!(lifted.issue, None);
     assert_eq!(lifted.frame, Some(44));
@@ -652,7 +652,7 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo(
         .cut_timeline_from_source("Another edit".into())
         .expect("second use");
     let refused = edit
-        .cut_move_across_composition(occurrence, vec![title.clip], true, false, 44)
+        .cut_move_across_composition(occurrence, vec![title.clip], None, true, false, 44)
         .expect("refused");
     assert_eq!(refused.issue, Some(BridgeFoldIssue::SharedSource));
     assert_eq!(row_clips(&title.layer), clips);

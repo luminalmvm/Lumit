@@ -97,6 +97,52 @@ Future<void> showLayerMenuFrb(
 /// then arranging and appearance, with Delete last. A row that could never
 /// apply to this layer is left out; one that could with another selection is
 /// greyed.
+List<MenuEntry> _compositionMoves(
+  LumitUiState ui,
+  List<BridgeLayerEntry> entries,
+) {
+  const movable = {
+    BridgeLayerKind.footage,
+    BridgeLayerKind.solid,
+    BridgeLayerKind.precomp,
+    BridgeLayerKind.text,
+    BridgeLayerKind.shape,
+    BridgeLayerKind.sequence,
+    BridgeLayerKind.nullLayer,
+    BridgeLayerKind.audio,
+  };
+  if (entries.isEmpty || entries.any((e) => !movable.contains(e.info.kind))) {
+    return const [];
+  }
+  final ids = [for (final entry in entries) entry.layer.internallayerId];
+  final locked = entries.any((e) => e.info.switches.locked);
+  final at = ui.playheadFrame.value;
+  final destinations = [
+    for (final entry in ui.model.heldCutLayers)
+      if (entry.info.kind != BridgeLayerKind.audio &&
+          !ids.contains(entry.layer.internallayerId))
+        for (final clip in entry.info.clips)
+          if (clip.sourceIsComp && clip.artworkLabel == null && clip.angle == null &&
+              at >= clip.startFrame && at < clip.endFrame)
+            MenuEntry(
+              clip.sourceName == entry.info.name
+                  ? clip.sourceName
+                  : '${clip.sourceName} · ${entry.info.name}',
+              locked || entry.info.switches.locked
+                  ? null
+                  : () => ui.transferTimelineSelection(
+                      layers: ids, into: clip.id, linked: ui.linkedForEdit),
+            ),
+  ];
+  return [
+    if (ui.hasTimelineParent)
+      MenuEntry(l10n.cutMoveToParent, locked ? null : () =>
+          ui.transferTimelineSelection(layers: ids, linked: ui.linkedForEdit)),
+    if (destinations.isNotEmpty)
+      MenuEntry.submenu(l10n.cutMoveIntoComposition, destinations),
+  ];
+}
+
 List<MenuEntry> layerMenuEntries(
   BuildContext context,
   LumitState app,
@@ -319,6 +365,7 @@ List<MenuEntry> layerMenuEntries(
               workspace: ui.workspace,
             )),
         action: 'layer.precompose'),
+    ..._compositionMoves(ui, entries),
     if (many) MenuEntry(l10n.menuStaggerLayers, () => showStaggerPanel(ui)),
     if (many) transitionMenu(app, comp, entries),
     if (source != null)

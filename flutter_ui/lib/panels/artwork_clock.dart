@@ -3,7 +3,7 @@ import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/layer/editorial_clips.dart';
 import 'clip_curve_clock.dart';
-import 'graph_maths.dart' show keysInTimeOrder, rationalSeconds;
+import 'graph_maths.dart' show keysInTimeOrder;
 import 'layer_fold_frb.dart' show layerKeys;
 
 typedef _Visit = ({
@@ -101,29 +101,6 @@ class ArtworkClock {
         ));
       }
     }
-  }
-
-  BridgeRational? nearest(BridgeRational source, BridgeRational focus) {
-    if (!clip.retimed) return addCurveTime(source, _offset);
-    BridgeRational? nearest;
-    var distance = double.infinity;
-    for (final BridgeSourceVisit v
-        in clip.sourceMap!.clock.projectKeys(times: [source])) {
-      final a = addCurveTime(start, v.first);
-      final b = addCurveTime(start, v.last);
-      final now = rationalSeconds(focus);
-      final t = now < rationalSeconds(a)
-          ? a
-          : now > rationalSeconds(b)
-              ? b
-              : focus;
-      final d = (rationalSeconds(t) - now).abs();
-      if (d < distance) {
-        nearest = t;
-        distance = d;
-      }
-    }
-    return nearest;
   }
 
   BridgeScalar project(BridgeScalar scalar) {

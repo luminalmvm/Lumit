@@ -51,6 +51,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult maybeMap<TResult extends Object?>({
+    TResult Function(BridgeSelectionEdit_Replace value)? replace,
     TResult Function(BridgeSelectionEdit_MakeIndependent value)?
         makeIndependent,
     TResult Function(BridgeSelectionEdit_Group value)? group,
@@ -62,6 +63,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_Replace() when replace != null:
+        return replace(_that);
       case BridgeSelectionEdit_MakeIndependent() when makeIndependent != null:
         return makeIndependent(_that);
       case BridgeSelectionEdit_Group() when group != null:
@@ -94,6 +97,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult map<TResult extends Object?>({
+    required TResult Function(BridgeSelectionEdit_Replace value) replace,
     required TResult Function(BridgeSelectionEdit_MakeIndependent value)
         makeIndependent,
     required TResult Function(BridgeSelectionEdit_Group value) group,
@@ -104,6 +108,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_Replace():
+        return replace(_that);
       case BridgeSelectionEdit_MakeIndependent():
         return makeIndependent(_that);
       case BridgeSelectionEdit_Group():
@@ -133,6 +139,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult? mapOrNull<TResult extends Object?>({
+    TResult? Function(BridgeSelectionEdit_Replace value)? replace,
     TResult? Function(BridgeSelectionEdit_MakeIndependent value)?
         makeIndependent,
     TResult? Function(BridgeSelectionEdit_Group value)? group,
@@ -143,6 +150,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_Replace() when replace != null:
+        return replace(_that);
       case BridgeSelectionEdit_MakeIndependent() when makeIndependent != null:
         return makeIndependent(_that);
       case BridgeSelectionEdit_Group() when group != null:
@@ -174,6 +183,9 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>({
+    TResult Function(UuidValue clip, UuidValue footage, BridgeRational sourceIn,
+            bool linked)?
+        replace,
     TResult Function(UuidValue clip)? makeIndependent,
     TResult Function(List<UuidValue> clips, bool join)? group,
     TResult Function(List<UuidValue> clips, int? index)? blend,
@@ -188,6 +200,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_Replace() when replace != null:
+        return replace(_that.clip, _that.footage, _that.sourceIn, _that.linked);
       case BridgeSelectionEdit_MakeIndependent() when makeIndependent != null:
         return makeIndependent(_that.clip);
       case BridgeSelectionEdit_Group() when group != null:
@@ -222,6 +236,9 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult when<TResult extends Object?>({
+    required TResult Function(UuidValue clip, UuidValue footage,
+            BridgeRational sourceIn, bool linked)
+        replace,
     required TResult Function(UuidValue clip) makeIndependent,
     required TResult Function(List<UuidValue> clips, bool join) group,
     required TResult Function(List<UuidValue> clips, int? index) blend,
@@ -235,6 +252,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_Replace():
+        return replace(_that.clip, _that.footage, _that.sourceIn, _that.linked);
       case BridgeSelectionEdit_MakeIndependent():
         return makeIndependent(_that.clip);
       case BridgeSelectionEdit_Group():
@@ -266,6 +285,9 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>({
+    TResult? Function(UuidValue clip, UuidValue footage,
+            BridgeRational sourceIn, bool linked)?
+        replace,
     TResult? Function(UuidValue clip)? makeIndependent,
     TResult? Function(List<UuidValue> clips, bool join)? group,
     TResult? Function(List<UuidValue> clips, int? index)? blend,
@@ -279,6 +301,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_Replace() when replace != null:
+        return replace(_that.clip, _that.footage, _that.sourceIn, _that.linked);
       case BridgeSelectionEdit_MakeIndependent() when makeIndependent != null:
         return makeIndependent(_that.clip);
       case BridgeSelectionEdit_Group() when group != null:
@@ -296,6 +320,103 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case _:
         return null;
     }
+  }
+}
+
+/// @nodoc
+
+class BridgeSelectionEdit_Replace extends BridgeSelectionEdit {
+  const BridgeSelectionEdit_Replace(
+      {required this.clip,
+      required this.footage,
+      required this.sourceIn,
+      required this.linked})
+      : super._();
+
+  final UuidValue clip;
+  final UuidValue footage;
+  final BridgeRational sourceIn;
+  final bool linked;
+
+  /// Create a copy of BridgeSelectionEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeSelectionEdit_ReplaceCopyWith<BridgeSelectionEdit_Replace>
+      get copyWith => _$BridgeSelectionEdit_ReplaceCopyWithImpl<
+          BridgeSelectionEdit_Replace>(this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeSelectionEdit_Replace &&
+            (identical(other.clip, clip) || other.clip == clip) &&
+            (identical(other.footage, footage) || other.footage == footage) &&
+            (identical(other.sourceIn, sourceIn) ||
+                other.sourceIn == sourceIn) &&
+            (identical(other.linked, linked) || other.linked == linked));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, clip, footage, sourceIn, linked);
+
+  @override
+  String toString() {
+    return 'BridgeSelectionEdit.replace(clip: $clip, footage: $footage, sourceIn: $sourceIn, linked: $linked)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeSelectionEdit_ReplaceCopyWith<$Res>
+    implements $BridgeSelectionEditCopyWith<$Res> {
+  factory $BridgeSelectionEdit_ReplaceCopyWith(
+          BridgeSelectionEdit_Replace value,
+          $Res Function(BridgeSelectionEdit_Replace) _then) =
+      _$BridgeSelectionEdit_ReplaceCopyWithImpl;
+  @useResult
+  $Res call(
+      {UuidValue clip,
+      UuidValue footage,
+      BridgeRational sourceIn,
+      bool linked});
+}
+
+/// @nodoc
+class _$BridgeSelectionEdit_ReplaceCopyWithImpl<$Res>
+    implements $BridgeSelectionEdit_ReplaceCopyWith<$Res> {
+  _$BridgeSelectionEdit_ReplaceCopyWithImpl(this._self, this._then);
+
+  final BridgeSelectionEdit_Replace _self;
+  final $Res Function(BridgeSelectionEdit_Replace) _then;
+
+  /// Create a copy of BridgeSelectionEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? clip = null,
+    Object? footage = null,
+    Object? sourceIn = null,
+    Object? linked = null,
+  }) {
+    return _then(BridgeSelectionEdit_Replace(
+      clip: null == clip
+          ? _self.clip
+          : clip // ignore: cast_nullable_to_non_nullable
+              as UuidValue,
+      footage: null == footage
+          ? _self.footage
+          : footage // ignore: cast_nullable_to_non_nullable
+              as UuidValue,
+      sourceIn: null == sourceIn
+          ? _self.sourceIn
+          : sourceIn // ignore: cast_nullable_to_non_nullable
+              as BridgeRational,
+      linked: null == linked
+          ? _self.linked
+          : linked // ignore: cast_nullable_to_non_nullable
+              as bool,
+    ));
   }
 }
 

@@ -112,6 +112,7 @@ enum BridgeCutResult {
   /// The layer cannot take the clip: a picture on a sound layer, or sound
   /// on a picture layer.
   wrongLayer,
+  missingStreams,
   stale,
   ;
 }

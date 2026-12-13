@@ -73,7 +73,7 @@ pub(super) fn issue(
                 continue;
             }
             let overlaps = edit.rows.iter().find(|r| r.id == layer.id).map_or_else(
-                || layer.in_point.0 < to && layer.out_point.0 > from,
+                || !layers.contains(&layer.id) && layer.in_point.0 < to && layer.out_point.0 > from,
                 |r| {
                     r.clips
                         .iter()

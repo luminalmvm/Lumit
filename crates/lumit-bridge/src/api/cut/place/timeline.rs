@@ -78,17 +78,37 @@ impl CompositionReference {
         clip: Uuid,
         frame: i64,
     ) -> Result<i64, BridgeError> {
-        nested_frame(self.document()?.as_ref(), self.id(), layer, clip, frame)
+        nested(self.document()?.as_ref(), self.id(), layer, clip)?
+            .1
+            .source_frame(frame)
     }
 }
 
-fn nested_frame(
+#[frb(opaque)]
+pub struct PlacementClock {
+    clock: lumit_core::sequence::nested::NestedClock,
+}
+
+impl PlacementClock {
+    #[frb(sync)]
+    pub fn source_frame(&self, frame: i64) -> Result<i64, BridgeError> {
+        self.clock
+            .source_frame(frame)
+            .ok_or(BridgeError::InvalidTime)
+    }
+
+    #[frb(sync)]
+    pub fn programme_frame(&self, frame: i64, focus: i64) -> Option<i64> {
+        self.clock.programme_frame(frame, focus)
+    }
+}
+
+pub(super) fn nested(
     doc: &Document,
     host: Uuid,
     layer: Uuid,
     clip: Uuid,
-    frame: i64,
-) -> Result<i64, BridgeError> {
+) -> Result<(&Composition, PlacementClock), BridgeError> {
     let host = doc.comp(host).ok_or(BridgeError::InvalidComp)?;
     let row = host
         .layers
@@ -96,37 +116,13 @@ fn nested_frame(
         .find(|l| l.id == layer)
         .ok_or(BridgeError::InvalidLayer)?;
     let clip = crate::editorial_placement::find(row, clip)?;
-    let Some(id) = clip.artwork_source() else {
-        return Err(BridgeError::InvalidComp);
-    };
-    let inner = doc.comp(id).ok_or(BridgeError::InvalidComp)?;
-    let at = host
-        .frame_rate
-        .time_of_frame(frame)
-        .and_then(|at| at.0.checked_sub(row.start_offset.0))
-        .map_err(|_| BridgeError::InvalidTime)?;
-    let at = if at >= clip.place_start && at < clip.place_end() {
-        at
-    } else {
-        clip.place_start
-    };
-    let source = if inner.template_timing().is_some() && clip.retime.is_none() {
-        Rational::from_f64_on_grid(clip.nested_time(inner, at.to_f64()), Rational::FLICK_DEN)
-            .map_err(|_| BridgeError::InvalidTime)?
-    } else {
-        clip.source_at(at).ok_or(BridgeError::InvalidTime)?
-    };
-    let rate = inner.frame_rate;
-    let full = rate.frame_at(CompTime(inner.duration.0));
-    let end = rate
-        .time_of_frame(full)
-        .map_err(|_| BridgeError::InvalidTime)?;
-    let last = if end.0 < inner.duration.0 {
-        full
-    } else {
-        full.saturating_sub(1)
-    };
-    Ok(rate.frame_at(CompTime(source)).clamp(0, last.max(0)))
+    let inner = clip
+        .artwork_source()
+        .and_then(|id| doc.comp(id))
+        .ok_or(BridgeError::InvalidComp)?;
+    let clock = lumit_core::sequence::nested::NestedClock::new(host, row, &clip, inner)
+        .ok_or(BridgeError::InvalidTime)?;
+    Ok((inner, PlacementClock { clock }))
 }
 
 impl Edit<'_> {

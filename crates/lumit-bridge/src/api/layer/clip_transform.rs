@@ -1,15 +1,8 @@
 use super::*;
 use lumit_core::sequence::ClipSource;
 
-const INTRINSIC: &str = "clip_transform";
-
 pub(crate) fn is_intrinsic(effect: &EffectInstance) -> bool {
-    effect.effect.match_name == "transform"
-        && effect
-            .extra
-            .get(INTRINSIC)
-            .and_then(serde_json::Value::as_bool)
-            == Some(true)
+    lumit_core::sequence::effect_stack::is_intrinsic(effect)
 }
 
 use crate::api::assets::BridgeSolidDef;
@@ -119,10 +112,13 @@ pub(super) fn solid(doc: &Document, layer: &Layer, clip: &Clip) -> Option<Bridge
     })
 }
 
-fn new_intrinsic(clip: Uuid, width: f64, height: f64) -> Option<EffectInstance> {
+pub(crate) fn new_intrinsic(clip: Uuid, width: f64, height: f64) -> Option<EffectInstance> {
     let mut effect = lumit_core::fx::builtins::instantiate_for_raster("transform", width, height)?;
     effect.id = clip;
-    effect.extra.insert(INTRINSIC.to_owned(), true.into());
+    effect.extra.insert(
+        lumit_core::sequence::effect_stack::PLACEMENT.to_owned(),
+        true.into(),
+    );
     Some(effect)
 }
 

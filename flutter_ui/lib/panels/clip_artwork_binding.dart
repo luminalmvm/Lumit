@@ -29,7 +29,7 @@ class ClipArtworkBinding {
       ClipArtworkBinding(
         placement: placement,
         ui: ui,
-        playhead: _ArtworkPlayhead(ui.playheadFrame, placement.sourceFrame),
+        playhead: placement.playhead,
       );
 
   CompositionReference get host => placement.host;
@@ -119,32 +119,4 @@ class ClipArtworkBinding {
       ]),
     );
   }
-}
-
-class _ArtworkPlayhead implements ValueListenable<int> {
-  final ValueListenable<int> programme;
-  final int Function(int) map;
-  int? _programmeFrame;
-  int _sourceFrame = 0;
-
-  _ArtworkPlayhead(this.programme, this.map);
-
-  @override
-  int get value {
-    final frame = programme.value;
-    if (_programmeFrame != frame) {
-      _programmeFrame = frame;
-      try {
-        _sourceFrame = map(frame);
-      } catch (_) {}
-    }
-    return _sourceFrame;
-  }
-
-  @override
-  void addListener(VoidCallback listener) => programme.addListener(listener);
-
-  @override
-  void removeListener(VoidCallback listener) =>
-      programme.removeListener(listener);
 }

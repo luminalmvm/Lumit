@@ -23,6 +23,7 @@ pub(crate) fn track_name<'a>(names: impl IntoIterator<Item = &'a str>, audio_onl
 }
 
 fn picture_fit(
+    clip: Uuid,
     source: (f64, f64),
     canvas: (f64, f64),
     row_anchor: (f64, f64),
@@ -32,7 +33,7 @@ fn picture_fit(
     if (scale - 100.0).abs() < f64::EPSILON && centre == row_anchor {
         return None;
     }
-    let mut effect = lumit_core::fx::builtins::instantiate("transform")?;
+    let mut effect = crate::api::layer::clip_transform::new_intrinsic(clip, source.0, source.1)?;
     for (id, value) in [
         ("anchor_x", centre.0),
         ("anchor_y", centre.1),
@@ -54,7 +55,8 @@ fn picture_fit(
 fn fitting_2k_uses_a_uniform_scale_and_the_track_anchor() {
     let canvas = (1920.0, 1080.0);
     for row_x in [960.0, 1024.0] {
-        let effect = picture_fit((2048.0, 1080.0), canvas, (row_x, 540.0)).expect("fit");
+        let effect =
+            picture_fit(Uuid::now_v7(), (2048.0, 1080.0), canvas, (row_x, 540.0)).expect("fit");
         for (name, value) in [
             ("anchor_x", 1024.0),
             ("position_x", row_x),
@@ -67,10 +69,133 @@ fn fitting_2k_uses_a_uniform_scale_and_the_track_anchor() {
             );
         }
     }
-    assert!(picture_fit(canvas, canvas, (960.0, 540.0)).is_none());
+    assert!(picture_fit(Uuid::now_v7(), canvas, canvas, (960.0, 540.0)).is_none());
+}
+
+#[frb(ignore)]
+#[derive(Clone, Copy)]
+pub(super) enum Arrival {
+    Replace(Rational),
+    Take,
 }
 
 impl Edit<'_> {
+    fn fit_picture(&self, row: usize, clip: &mut Clip, size: (f64, f64)) -> Cut {
+        let row = &self.rows[row];
+        let layer = row
+            .fresh
+            .as_ref()
+            .or_else(|| self.comp.layers.iter().find(|layer| layer.id == row.id))
+            .ok_or(BridgeError::InvalidLayer)?;
+        let local = clip.place_start.checked_sub(row.offset)?.to_f64();
+        let anchor = (
+            layer.transform.anchor_x.value_at(local),
+            layer.transform.anchor_y.value_at(local),
+        );
+        let canvas = (f64::from(self.comp.width), f64::from(self.comp.height));
+        if let Some(fit) = picture_fit(clip.id, size, canvas, anchor) {
+            clip.effects.insert(0, fit);
+        }
+        Ok(())
+    }
+
+    pub(super) fn replace(
+        &mut self,
+        focused: (usize, usize),
+        targets: &[(usize, usize)],
+        item: Uuid,
+        arrival: Arrival,
+    ) -> Cut {
+        let doc = self.base.as_ref().ok_or(BridgeError::InvalidComp)?;
+        let file = self
+            .of
+            .project()?
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .path
+            .clone();
+        let Some(ProjectItem::Footage(footage)) = doc.item(item) else {
+            return Err(BridgeError::InvalidItem.into());
+        };
+        let source = Source::footage(file.as_deref(), footage);
+        let marked = match arrival {
+            Arrival::Replace(start) => start,
+            Arrival::Take => doc
+                .footage_trims
+                .get(&item)
+                .and_then(|t| t.in_point)
+                .unwrap_or(Rational::ZERO),
+        };
+        let first = |(r, c): (usize, usize)| {
+            self.rows[r].clips[c]
+                .source_bounds()
+                .map(|span| span.0)
+                .ok_or(BridgeCutResult::Uncuttable)
+        };
+        let mut start = first(focused)?;
+        if marked.is_zero() {
+            for &target in targets {
+                start = start.min(first(target)?);
+            }
+        }
+        let shift = marked.checked_sub(start)?;
+        for &(r, c) in targets {
+            let row = &self.rows[r];
+            if row.locked {
+                return Err(Stop::Locked(row.id));
+            }
+            let old = &row.clips[c];
+            if old.source == ClipSource::Adjustment || old.angle.is_some() || old.inputs.is_some() {
+                return Err(BridgeCutResult::WrongLayer.into());
+            }
+            let next = match arrival {
+                Arrival::Replace(_) => old.replace_source(ClipSource::Footage(item), shift),
+                Arrival::Take => {
+                    old.with_take(ClipSource::Footage(item), old.source_in.checked_add(shift)?)
+                }
+            }
+            .ok_or(BridgeCutResult::Limit)?;
+            let next = self.placed_source(r, next, &source)?;
+            self.rows[r].clips[c] = next;
+        }
+        Ok(())
+    }
+
+    pub(super) fn placed_source(&self, r: usize, mut clip: Clip, source: &Source<'_>) -> Cut<Clip> {
+        let row = &self.rows[r];
+        if row.audio_only {
+            let streams = source.streams().len();
+            if !source.accepts_sound()
+                || (streams > 0
+                    && clip
+                        .audio_streams
+                        .places()
+                        .iter()
+                        .any(|&i| i as usize >= streams))
+            {
+                return Err(BridgeCutResult::MissingStreams.into());
+            }
+        } else if !source.picture() {
+            return Err(BridgeCutResult::MissingStreams.into());
+        }
+        let (first, last) = clip.source_bounds().ok_or(BridgeCutResult::Uncuttable)?;
+        if first.is_negative()
+            || !source.still() && source.duration.is_some_and(|length| last > length)
+        {
+            return Err(BridgeCutResult::Limit.into());
+        }
+        if !row.audio_only
+            && !clip
+                .effects
+                .iter()
+                .any(|e| e.effect.match_name == "transform")
+        {
+            let (_, width, height) = source.span_and_size(&self.comp);
+            self.fit_picture(r, &mut clip, (width, height))?;
+        }
+        Ok(clip)
+    }
+
     /// What a new row is called: Picture or Sound, and the first number no
     /// layer in the composition, or made by this edit, already has with it.
     pub(super) fn row_name(&self, audio_only: bool) -> String {
@@ -135,7 +260,7 @@ impl Edit<'_> {
         span: Option<(Rational, Rational)>,
     ) -> Cut {
         self.place_only(
-            target, footage, source_in, source_out, at_frame, insert, linked, arrival, span, None,
+            target, footage, source_in, source_out, at_frame, insert, linked, arrival, span,
         )?;
         self.commit()
     }
@@ -153,7 +278,6 @@ impl Edit<'_> {
         linked: bool,
         arrival: BridgeStreamsArrival,
         span: Option<(Rational, Rational)>,
-        replace_one: Option<(Uuid, Option<Uuid>)>,
     ) -> Cut {
         let source_in = Rational::new(source_in.num, source_in.den)?;
         let source_out = Rational::new(source_out.num, source_out.den)?;
@@ -201,9 +325,6 @@ impl Edit<'_> {
 
         // Dropped on a sound row, a file gives its sound and nothing else.
         let onto_sound = target.is_some_and(|r| self.rows[r].audio_only);
-        if replace_one.is_some() && !onto_sound && !picture {
-            return Err(BridgeCutResult::WrongLayer.into());
-        }
         let picture_row = match target {
             _ if !picture || onto_sound => None,
             Some(r) => Some(r),
@@ -214,11 +335,7 @@ impl Edit<'_> {
                 f64::from(self.comp.height),
             )),
         };
-        let on_sound_rows: &[AudioStreams] = match (sound, replace_one, onto_sound) {
-            (true, None, _) => &sounds,
-            (true, Some(_), true) => &sounds[..sounds.len().min(1)],
-            _ => &[],
-        };
+        let on_sound_rows: &[AudioStreams] = if sound { &sounds } else { &[] };
         // A row there already for each, where one will do, and `None` where
         // one has to be made.
         let mut landings: Vec<Option<usize>> = Vec::with_capacity(on_sound_rows.len());
@@ -282,33 +399,13 @@ impl Edit<'_> {
             if fills != length {
                 clip = clip.stretched(at, end).ok_or(BridgeCutResult::Limit)?;
             }
-            clip.link = replace_one.map_or(link, |(_, link)| link);
+            clip.link = link;
             clip.audio_streams = plays;
             clip.audible = picture_row != Some(r);
             if picture_row == Some(r) {
-                let row = &self.rows[r];
-                let layer = row
-                    .fresh
-                    .as_ref()
-                    .or_else(|| self.comp.layers.iter().find(|layer| layer.id == row.id));
-                if let Some(layer) = layer {
-                    let local = at.checked_sub(row.offset)?.to_f64();
-                    let anchor = (
-                        layer.transform.anchor_x.value_at(local),
-                        layer.transform.anchor_y.value_at(local),
-                    );
-                    clip.effects.extend(picture_fit(
-                        (width, height),
-                        (f64::from(self.comp.width), f64::from(self.comp.height)),
-                        anchor,
-                    ));
-                }
+                self.fit_picture(r, &mut clip, (width, height))?;
             }
             let row = &mut self.rows[r];
-            if let Some((id, _)) = replace_one {
-                row.clips.retain(|c| c.id != id);
-                clip.id = id;
-            }
             let dropped = clip.id;
             row.clips.push(clip);
             row.clips = self.divisions.overwrite(&row.clips, dropped).into();
@@ -441,48 +538,6 @@ impl Edit<'_> {
         self.commit()
     }
 
-    /// **Replace**: the source from `source_in` over `clip`, which keeps its
-    /// row, its place and its length. `Limit` when the file runs out first.
-    pub(super) fn replace(
-        mut self,
-        clip: Uuid,
-        footage: &FootageReference,
-        source_in: BridgeRational,
-        linked: bool,
-        arrival: BridgeStreamsArrival,
-    ) -> Cut {
-        let (r, c) = self.find(clip)?;
-        let old = &self.rows[r].clips[c];
-        let (row, at, length) = (self.rows[r].id, old.place_start, old.place_duration);
-        let replace_one = (!linked || old.link.is_none()).then_some((clip, old.link));
-        let out = Rational::new(source_in.num, source_in.den)?.checked_add(length)?;
-        if self.media_length(footage)?.is_some_and(|media| out > media) {
-            return Err(BridgeCutResult::Limit.into());
-        }
-        let source_out = BridgeRational {
-            num: out.num(),
-            den: out.den(),
-        };
-        let span = Some((at, at.checked_add(length)?));
-        let (insert, at_frame) = (false, 0);
-        self.place_only(
-            Some(row),
-            footage,
-            source_in,
-            source_out,
-            at_frame,
-            insert,
-            linked,
-            arrival,
-            span,
-            replace_one,
-        )?;
-        self.commit()
-    }
-
-    /// **Fit to fill**: the source from `source_in` to `source_out` over a
-    /// destination span, at whatever speed fills it, overwriting what is there.
-    /// The work area supplies the span when no destination is passed.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn fit_to_fill(
         self,
@@ -517,37 +572,6 @@ impl Edit<'_> {
             Some((start, end)),
         )
     }
-
-    /// How long `footage` runs, or `None` for a still or a file that has not
-    /// been read, which run as long as they are asked.
-    fn media_length(&self, footage: &FootageReference) -> Cut<Option<Rational>> {
-        let proj = self.of.project()?;
-        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
-        let file = state.path.clone();
-        drop(state);
-        let source = Source::read(file.as_deref(), &doc, ClipSource::Footage(footage.id()));
-        Ok(if source.still() {
-            None
-        } else {
-            source.duration
-        })
-    }
-}
-
-/// [`Edit::replace`] as one edit on `of`.
-#[frb(ignore)]
-pub(crate) fn replace_clip(
-    of: &CompositionReference,
-    clip: Uuid,
-    footage: &FootageReference,
-    source_in: BridgeRational,
-    linked: bool,
-    arrival: BridgeStreamsArrival,
-) -> Result<BridgeCutResult, BridgeError> {
-    cut(of, |edit| {
-        edit.replace(clip, footage, source_in, linked, arrival)
-    })
 }
 
 /// [`Edit::fit_to_fill`] as one edit on `of`.

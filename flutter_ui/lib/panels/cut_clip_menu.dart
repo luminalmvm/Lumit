@@ -1007,11 +1007,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               () => ui.focusTimelineLayers(pickedClipIds(), layer: track.entry.layer)),
           if (!one && clip.sourceIsComp && clip.angle == null)
             _cell(close, 'ctl-menu-move-inside', l10n.cutMoveIntoShot, () =>
-                ui.transferTimelineClips(pickedClipIds().where((id) => id != clip.id).toList(),
+                ui.transferTimelineSelection(clips: pickedClipIds().where((id) => id != clip.id).toList(),
                     into: clip.id, linked: _linked)),
           if (ui.hasTimelineParent)
             _cell(close, 'ctl-menu-move-out', l10n.cutMoveToParent, () =>
-                ui.transferTimelineClips(pickedClipIds(), linked: _linked)),
+                ui.transferTimelineSelection(clips: pickedClipIds(), linked: _linked)),
           if (!one)
             _cell(close, 'ctl-menu-fold', l10n.cutNewCompositionFromSelection,
                 () => _foldPicked(ui, comp))

@@ -1,3 +1,4 @@
+use super::super::timeline::{nested, PlacementClock};
 use super::*;
 use crate::api::assets::BridgeTextDocument;
 use crate::api::composition::BridgeLayerEntry;
@@ -185,7 +186,11 @@ impl CompositionReference {
         if revision.is_some_and(|r| r != at) {
             return Ok(None);
         }
-        let Some((comp, content)) = self.artwork_in(&doc, layer, clip)? else {
+        let (comp, clock) = match nested(&doc, self.id(), layer, clip) {
+            Err(BridgeError::InvalidComp) => return Ok(None),
+            other => other?,
+        };
+        let Some(content) = artwork_content(comp) else {
             return Ok(None);
         };
         let info = crate::api::layer::read::info(
@@ -205,6 +210,7 @@ impl CompositionReference {
             source: BridgeCompSettings::read(comp),
             shared: count_uses(&doc, comp.id, true, 2) > 1,
             revision: at,
+            clock,
         }))
     }
 
@@ -227,6 +233,7 @@ pub struct BridgeArtworkRead {
     pub source: BridgeCompSettings,
     pub shared: bool,
     pub revision: u64,
+    pub clock: PlacementClock,
 }
 
 impl PropertyEdit {
@@ -261,7 +268,28 @@ impl PropertyEdit {
         if row.switches.locked {
             return Err(BridgeError::OpError(lumit_core::ops::OpError::LayerLocked));
         }
+        let key = expected
+            .filter(|old| old.project_id() == project)
+            .map(|old| crate::api::layer::property_edit::ArtworkKey {
+                host: host.id(),
+                layer,
+                clip,
+                source: old.comp_id(),
+                content: old.id(),
+            });
         let selected = host.artwork_in(&doc, layer, clip)?;
+        if let Some(key) = key {
+            if let Some(copy) = self.artwork_copy(key, None)? {
+                if selected.is_some_and(|(c, l)| {
+                    copy.content.comp_id() == c.id
+                        && copy.content.id() == l.id
+                        && !l.switches.locked
+                }) {
+                    return Ok(Some(copy));
+                }
+                return Err(BridgeError::StaleEdit);
+            }
+        }
         if let Some((comp, content)) = selected {
             if expected.is_some_and(|old| {
                 old.project_id() != project || old.comp_id() != comp.id || old.id() != content.id
@@ -303,14 +331,19 @@ impl PropertyEdit {
         let (source, content) = host
             .artwork_in(&after, layer, clip)?
             .ok_or(BridgeError::InvalidLayer)?;
-        Ok(Some(BridgeArtworkEdit {
+        let copy = BridgeArtworkEdit {
             content: LayerReference::new(project, source.id, content.id),
             ids: ids.into_iter().collect(),
-        }))
+        };
+        if let Some(key) = key {
+            self.artwork_copy(key, Some(copy.clone()))?;
+        }
+        Ok(Some(copy))
     }
 }
 
 #[frb(non_opaque)]
+#[derive(Clone)]
 pub struct BridgeArtworkEdit {
     pub content: LayerReference,
     pub ids: Vec<(Uuid, Uuid)>,

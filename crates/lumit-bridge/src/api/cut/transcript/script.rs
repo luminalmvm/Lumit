@@ -181,7 +181,6 @@ impl Edit<'_> {
                 true,
                 BridgeStreamsArrival::First,
                 Some((at, until)),
-                None,
             )?;
             for row in &mut self.rows {
                 for clip in row.clips.iter_mut().filter(|c| !before.contains(&c.id)) {

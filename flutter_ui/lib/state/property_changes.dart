@@ -33,6 +33,10 @@ class PropertyChanges {
 
   PropertyChanges._(this.draft);
 
+  final _onDiscard = <void Function()>[];
+
+  void onDiscard(void Function() restore) => _onDiscard.add(restore);
+
   LayerReference bind(LayerReference live) => live._withEdit(draft);
 
   static Never refuse() => throw const _Refused();
@@ -43,16 +47,23 @@ class PropertyChanges {
     final project = ProjectReference(internalid: layer.internalprojectId);
     try {
       final draft = project.beginPropertyEdit(revision: scope?.revision);
+      final changes = PropertyChanges._(draft);
+      var published = false;
       try {
-        if (!edit(PropertyChanges._(draft))) {
+        if (!edit(changes)) {
           draft.cancel();
           return false;
         }
-        final changed = draft.finish();
-        if (changed) scope?.model.refreshIfMoved();
-        return changed;
+        published = draft.finish();
+        if (published) scope?.model.refreshIfMoved();
+        return published;
       } finally {
         draft.pending.dispose();
+        if (!published) {
+          for (final restore in changes._onDiscard.reversed) {
+            restore();
+          }
+        }
       }
     } on _Refused {
       app?.postNotice(l10n.layerEditRefused);

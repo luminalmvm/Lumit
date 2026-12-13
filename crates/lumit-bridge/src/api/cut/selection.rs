@@ -9,6 +9,12 @@ pub struct BridgeClipCurve {
 
 #[frb(non_opaque)]
 pub enum BridgeSelectionEdit {
+    Replace {
+        clip: Uuid,
+        footage: Uuid,
+        source_in: BridgeRational,
+        linked: bool,
+    },
     MakeIndependent {
         clip: Uuid,
     },
@@ -109,7 +115,7 @@ impl Edit<'_> {
     fn apply_selection(&mut self, action: BridgeSelectionEdit) -> Cut {
         use BridgeSelectionEdit::*;
         let requested = match &action {
-            MakeIndependent { clip } => vec![*clip],
+            MakeIndependent { clip } | Replace { clip, .. } => vec![*clip],
             Group { clips, .. }
             | Blend { clips, .. }
             | Speed { clips, .. }
@@ -121,7 +127,10 @@ impl Edit<'_> {
         }
         let linked = matches!(
             action,
-            Curves { linked: true, .. } | Speed { linked: true, .. } | Stretch { linked: true, .. }
+            Replace { linked: true, .. }
+                | Curves { linked: true, .. }
+                | Speed { linked: true, .. }
+                | Stretch { linked: true, .. }
         );
         let targets = if linked {
             sequence::selection::components(self.rows.iter().flat_map(|row| &row.clips), &requested)
@@ -160,6 +169,22 @@ impl Edit<'_> {
         }
         let locate = |id: &Uuid| locations.get(id).copied().ok_or(BridgeCutResult::Stale);
         match action {
+            Replace {
+                clip,
+                footage,
+                source_in,
+                ..
+            } => {
+                let focus = locate(&clip)?;
+                let mut ordered: Vec<_> = locations.into_values().collect();
+                ordered.sort_unstable();
+                self.replace(
+                    focus,
+                    &ordered,
+                    footage,
+                    super::place::Arrival::Replace(Rational::new(source_in.num, source_in.den)?),
+                )?;
+            }
             MakeIndependent { clip } => {
                 self.copy_placement(clip)?;
             }

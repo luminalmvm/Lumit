@@ -70,6 +70,7 @@ enum Source {
 
 /// Everything a window track needs once it is under way.
 struct Plan {
+    base: Arc<Document>,
     job: WindowJob,
     /// The comp frame of each step.
     frames: Vec<i64>,
@@ -93,6 +94,7 @@ impl LayerReference {
         status: StreamSink<BridgeWindowTrackStatus>,
     ) -> Result<(), BridgeError> {
         let Plan {
+            base,
             job,
             frames,
             keys_at,
@@ -138,9 +140,14 @@ impl LayerReference {
                         .flatten();
                     // The start frame alone is no track: nothing is written.
                     let wrote = if done >= 2 {
-                        layer.with_instances(home, |effects| {
-                            write_keys(effects, effect, slot, &keys_at, &run.boxes)
-                        })
+                        layer
+                            .stack_op(&base, home, |effects| {
+                                write_keys(effects, effect, slot, &keys_at, &run.boxes)
+                            })
+                            .and_then(|change| match change {
+                                Some((op, _)) => layer.commit_stack(&base, op),
+                                None => Ok(()),
+                            })
                     } else {
                         Ok(())
                     };
@@ -307,7 +314,7 @@ impl LayerReference {
                 (f64::from(w), f64::from(h))
             }
         };
-        let own = own_pixels(&doc, self.comp_id, self.layer_id, raster);
+        let own = own_pixels(&doc, self.comp_id, self.layer_id, clip, raster);
         let picture = NodeLuma {
             doc: Arc::new(own),
             comp: self.comp_id,
@@ -326,6 +333,7 @@ impl LayerReference {
                 .map(|p| Box::new(p) as Box<dyn LumaFrames>)
         });
         Ok(Plan {
+            base: doc,
             job: WindowJob {
                 effect,
                 open,
@@ -358,12 +366,25 @@ const TRACK_EDGE: u32 = 1280;
 /// `doc` with the shot drawn in its stack's own pixels: the comp the size of
 /// `raster` and the layer unmoved, unparented and flat, so a pixel of the
 /// picture is a pixel of the window's rows.
-fn own_pixels(doc: &Document, comp: Uuid, layer: Uuid, raster: (f64, f64)) -> Document {
+fn own_pixels(
+    doc: &Document,
+    comp: Uuid,
+    layer: Uuid,
+    clip: Option<Uuid>,
+    raster: (f64, f64),
+) -> Document {
     let mut own = doc.clone();
     if let Some(c) = own.comp_mut(comp) {
         c.width = raster.0.round().max(1.0) as u32;
         c.height = raster.1.round().max(1.0) as u32;
         if let Some(l) = c.layers.iter_mut().find(|l| l.id == layer) {
+            if let (Some(id), LayerKind::Sequence { clips }) = (clip, &mut l.kind) {
+                clips.retain(|c| c.id == id);
+                if let Some(c) = clips.first_mut() {
+                    c.effects
+                        .retain(|fx| !lumit_core::sequence::effect_stack::is_intrinsic(fx));
+                }
+            }
             l.transform = TransformGroup::default();
             l.parent = None;
             l.switches.three_d = false;

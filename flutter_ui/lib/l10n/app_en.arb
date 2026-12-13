@@ -10182,6 +10182,10 @@
       "name": { "type": "String" }
     }
   },
+  "cutRefusedStreams": "The new source is missing a picture or sound stream this edit needs.",
+  "@cutRefusedStreams": {
+    "description": "Shown when replacement media cannot supply every selected component of a linked edit."
+  },
   "cutRefusedLocked": "A track this edit needs is locked.",
   "@cutRefusedLocked": {
     "description": "Status-line notice when an edit in the Cut timeline is refused because it needs to change a locked track."
@@ -14550,9 +14554,9 @@
   "@cutFoldKeepOrder": {
     "description": "A selection cannot be nested without changing the order or blending of layers."
   },
-  "cutFoldKeepGroup": "This selection belongs to a group with effects.",
+  "cutFoldKeepGroup": "This move would change a layer group.",
   "@cutFoldKeepGroup": {
-    "description": "A group effect would change if its clips were nested."
+    "description": "A move would split a group or change where its effects apply."
   },
   "cutFocusLayers": "Focus selected layers",
   "@cutFocusLayers": {
@@ -14566,7 +14570,11 @@
   "@cutMoveIntoShot": {
     "description": "Clip menu command on the destination occurrence."
   },
-  "cutMoveToParent": "Move selected clips to parent",
+  "cutMoveIntoComposition": "Move into composition",
+  "@cutMoveIntoComposition": {
+    "description": "Layer menu listing compositions at the playhead which can receive the selection."
+  },
+  "cutMoveToParent": "Move selection to parent",
   "@cutMoveToParent": {
     "description": "Move a selection out through the occurrence it was opened from."
   },

@@ -449,7 +449,6 @@ impl Edit<'_> {
                 linked,
                 arrival,
                 Some((at, until)),
-                None,
             )?;
             if target.is_none() {
                 let fresh = self.rows.get(made..).unwrap_or_default();

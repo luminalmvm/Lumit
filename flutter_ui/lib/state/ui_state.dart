@@ -2206,7 +2206,7 @@ class LumitUiState extends ChangeNotifier {
   /// The fronted comp as the panels draw it — refreshed by one bridge
   /// call when the engine reports a change, read by everything else for free.
   final CompModel model = CompModel();
-  late final artworkTargets = ArtworkEditTargets((revision) => PropertyScope(_app, model, revision, _stageClipCurves));
+  late final artworkTargets = ArtworkEditTargets((revision) => PropertyScope(_app, model, revision, _stageClipCurves), playheadFrame);
 
   ArtworkEditTarget? heldArtwork(String clipId) {
     final pick = cutClip.value;
@@ -3304,6 +3304,7 @@ class LumitUiState extends ChangeNotifier {
     _app.historyMoved.addListener(_onHistory);
     _app.addListener(_sourceMarkers.clear);
     _app.addListener(_followMulticam);
+    playheadFrame.addListener(artworkTargets.followPlayhead);
     playheadFrame.addListener(_followMulticam);
     // A layer that has gone must leave the selection with it. The
     // model is the one place that knows which layers exist, so the pruning
@@ -3810,6 +3811,7 @@ class LumitUiState extends ChangeNotifier {
     _app.historyMoved.removeListener(_onHistory);
     _app.removeListener(_sourceMarkers.clear);
     _app.removeListener(_followMulticam);
+    playheadFrame.removeListener(artworkTargets.followPlayhead);
     playheadFrame.removeListener(_followMulticam);
     workspace.presetApplied.removeListener(_onPresetApplied);
     transcriptSpan.dispose();
@@ -4664,16 +4666,21 @@ class LumitUiState extends ChangeNotifier {
     _refreshTimelinePath(false);
   }
 
-  void transferTimelineClips(List<UuidValue> clips, {UuidValue? into, required bool linked}) {
+  void transferTimelineSelection({
+    List<UuidValue> clips = const [],
+    List<UuidValue> layers = const [],
+    UuidValue? into,
+    required bool linked,
+  }) {
     final source = selectedComp;
     if (source == null) return;
     final parent = _timelinePath.lastOrNull;
     final host = into == null ? parent?.host : source;
     final occurrence = into ?? parent?.clip;
-    if (host == null || occurrence == null || clips.isEmpty) return;
+    if (host == null || occurrence == null || (clips.isEmpty && layers.isEmpty)) return;
     final BridgeCompositionEdit outcome;
     try {
-      outcome = host.cutMoveAcrossComposition(occurrence: occurrence, clips: clips,
+      outcome = host.cutMoveAcrossComposition(occurrence: occurrence, clips: clips, layers: layers,
           into: into != null, linked: linked, frame: playheadFrame.value);
     } catch (_) {
       reportCut(BridgeCutResult.nothing);
@@ -4689,6 +4696,14 @@ class LumitUiState extends ChangeNotifier {
     _app.notifyDocumentChanged();
     setSelectedComp(target, atFrame: outcome.frame, nested: true);
     model.refresh();
+    if (layers.isNotEmpty) {
+      final moved = layers.toSet();
+      setSelection([
+        for (final entry in model.heldLayers)
+          if (moved.contains(entry.layer.internallayerId)) entry.layer,
+      ]);
+      if (clips.isEmpty) return;
+    }
     final selected = clips.toSet();
     final placed = [
       for (final entry in model.heldCutLayers)
@@ -5094,6 +5109,7 @@ class LumitUiState extends ChangeNotifier {
       BridgeCutResult.uncuttable => l10n.cutRefusedUncuttable,
       BridgeCutResult.nothing => l10n.cutRefusedNothing,
       BridgeCutResult.wrongLayer => l10n.cutRefusedWrongLayer,
+      BridgeCutResult.missingStreams => l10n.cutRefusedStreams,
       BridgeCutResult.stale => l10n.cutRefusedStale,
     };
     if (why != null) _app.postNotice(why);
@@ -5152,13 +5168,12 @@ class LumitUiState extends ChangeNotifier {
     final picked = cutClip.value;
     final marked = _marked(view);
     if (comp == null || picked == null || marked == null) return;
-    _sourceEdit(name: 'Replace', () => comp.cutReplace(
-          clip: picked.clip,
-          footage: marked.footage,
-          sourceIn: marked.from,
-          linked: cutLinked.value,
-          arrival: streamsArrival,
-        ));
+    commitClipEdit(BridgeSelectionEdit.replace(
+      clip: picked.clip,
+      footage: marked.footage.internalid,
+      sourceIn: marked.from,
+      linked: carryTiming([picked.clip]),
+    ));
   }
 
   /// Fit the marked source into the active Cut selection or the compositing
@@ -5199,7 +5214,16 @@ class LumitUiState extends ChangeNotifier {
       double seconds})? _marked(ViewerSurface view) {
     final footage = footageOf(view);
     final facts = footage == null ? null : itemFacts(footage);
-    if (footage == null || facts == null || facts.fpsNum <= 0) return null;
+    if (footage == null || facts == null) return null;
+    if (facts.fpsNum <= 0) {
+      if (facts.sampleRate <= 0 || facts.duration.num <= 0) return null;
+      return (
+        footage: footage,
+        from: const BridgeRational(num: 0, den: 1),
+        to: facts.duration,
+        seconds: facts.duration.num / facts.duration.den,
+      );
+    }
     final frames = framesOf(facts);
     final first = (view.sourceIn ?? 0).clamp(0, frames - 1);
     final last = (view.sourceOut ?? frames - 1).clamp(first, frames - 1);
@@ -5261,7 +5285,17 @@ class LumitUiState extends ChangeNotifier {
   /// they were last left, like any other way in.
   void openNestedComp(LayerReference layer, CompositionReference comp) {
     int? at;
-    if (layer.internalcompId == _selectedComp?.internalid) {
+    final host = _selectedComp;
+    if (host != null && layer.internalcompId == host.internalid) {
+      final occurrence = model.heldCutLayers
+          .where((entry) => entry.layer == layer)
+          .expand((entry) => entry.info.clips)
+          .where((clip) => clip.sourceIsComp && clip.source == comp.internalid)
+          .singleOrNull;
+      if (occurrence != null) {
+        openTimelineSource(host, layer, occurrence.id, comp);
+        return;
+      }
       try {
         at = layer.nestedEntryFrame(outerFrame: playheadFrame.value);
       } catch (_) {

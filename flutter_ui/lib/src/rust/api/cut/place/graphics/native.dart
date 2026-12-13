@@ -27,12 +27,14 @@ import '../../../solid.dart';
 import '../../../template.dart';
 import '../../../template/copy.dart';
 import '../../../text_keys.dart';
+import '../timeline.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'native.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `artwork_content`, `artwork_in`, `artwork_source_ops`, `artwork`, `into_layer`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`
 
 @freezed
 sealed class BridgeArtwork with _$BridgeArtwork {
@@ -105,17 +107,23 @@ class BridgeArtworkRead {
   final BridgeCompSettings source;
   final bool shared;
   final int revision;
+  final PlacementClock clock;
 
   const BridgeArtworkRead({
     required this.entry,
     required this.source,
     required this.shared,
     required this.revision,
+    required this.clock,
   });
 
   @override
   int get hashCode =>
-      entry.hashCode ^ source.hashCode ^ shared.hashCode ^ revision.hashCode;
+      entry.hashCode ^
+      source.hashCode ^
+      shared.hashCode ^
+      revision.hashCode ^
+      clock.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -125,7 +133,8 @@ class BridgeArtworkRead {
           entry == other.entry &&
           source == other.source &&
           shared == other.shared &&
-          revision == other.revision;
+          revision == other.revision &&
+          clock == other.clock;
 }
 
 class BridgeArtworkSpan {

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import '../src/rust/api/cut/place/timeline.dart' show PlacementClock;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -38,7 +40,9 @@ class ArtworkEditTarget {
       layer == copy.unbound ? id : idsFor(copy)[id];
   final BridgeRational programmeStart;
   final ArtworkClock clock;
-  (int, int)? _sourceFrame;
+  final PlacementClock _timing;
+  final ValueNotifier<int> _sourceFrame;
+  ValueListenable<int> get playhead => _sourceFrame;
 
   ArtworkEditTarget._({
     required ArtworkEditTargets targets,
@@ -52,7 +56,10 @@ class ArtworkEditTarget {
     required this.scope,
     required this.programmeStart,
     required this.clock,
-  }) : _targets = targets;
+    required PlacementClock timing,
+  })  : _targets = targets,
+        _timing = timing,
+        _sourceFrame = ValueNotifier(timing.sourceFrame(frame: targets.programme.value));
 
   ClipSelection get selection => (layer: owner.layer, clip: clip.id);
   LayerReference get layer => entry.layer;
@@ -71,22 +78,12 @@ class ArtworkEditTarget {
           path.startsWith('$propertyRoot/') ? layerPath(path) : path,
       ];
 
-  int sourceFrame(int frame) {
-    if (_sourceFrame case (final from, final to) when from == frame) return to;
-    final to = host.cutNestedFrame(
-        layer: owner.layer.internallayerId, clip: clip.id, frame: frame);
-    _sourceFrame = (frame, to);
-    return to;
-  }
+  int sourceFrame(int frame) => frame == _targets.programme.value
+      ? _sourceFrame.value
+      : _timing.sourceFrame(frame: frame);
 
-  int? programmeFrame(int frame, int focus) {
-    final time = clock.nearest(
-        source.timeOfFrame(frame: frame), host.timeOfFrame(frame: focus));
-    if (time == null) return null;
-    return host
-        .frameAtTime(time: time)
-        .clamp(clip.startFrame, clip.endFrame - 1);
-  }
+  int? programmeFrame(int frame, int focus) =>
+      _timing.programmeFrame(frame: frame, focus: focus);
 
   BridgeScalar onProgrammeClock(BridgeScalar scalar) => clock.project(scalar);
 
@@ -112,6 +109,14 @@ class ArtworkEditTarget {
       expected: layer,
     );
     if (editable.content != layer) {
+      final previous = _targets._copies[selection];
+      changes.onDiscard(() {
+        if (previous == null) {
+          _targets._copies.remove(selection);
+        } else {
+          _targets._copies[selection] = previous;
+        }
+      });
       _targets._copies[selection] = (
         from: layer,
         to: editable.content,
@@ -126,7 +131,17 @@ class ArtworkEditTarget {
 class ArtworkEditTargets {
   final PropertyScope Function(int) scopeAt;
 
-  ArtworkEditTargets(this.scopeAt);
+  final ValueListenable<int> programme;
+  ArtworkEditTargets(this.scopeAt, this.programme);
+
+  void followPlayhead() {
+    if (_targets.isEmpty) return;
+    final frame = programme.value;
+    for (final target in _targets.values.nonNulls.toList(growable: false)) {
+      if (frame != programme.value) break;
+      target._sourceFrame.value = target._timing.sourceFrame(frame: frame);
+    }
+  }
 
   final _copies = <ClipSelection,
       ({
@@ -199,6 +214,7 @@ class ArtworkEditTargets {
       clip: clip,
       entry: content,
       sourceSettings: read.source,
+      timing: read.clock,
       scope: scopeAt(read.revision),
       shared: read.shared,
       programmeStart: start,

@@ -17,6 +17,7 @@ import 'cut/fold.dart';
 import 'cut/multicam.dart';
 import 'cut/place/graphics.dart';
 import 'cut/place/graphics/native.dart';
+import 'cut/place/timeline.dart';
 import 'cut/recording.dart';
 import 'cut/selection.dart';
 import 'cut/transcript.dart';
@@ -1186,11 +1187,6 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCutAddNodeGraph(
               that: this, clip: clip, name: name);
 
-  /// **Takes.** A clip's takes are numbered with the one it shows as
-  /// nought and the rest in the order T steps through them, as
-  /// `BridgeClip::takes` lists them. A linked clip playing the same media
-  /// takes the same change. Add `footage` to `clip` as a take, from its
-  /// marked In or its start, and show it.
   BridgeCutResult cutAddTake(
           {required UuidValue clip, required FootageReference footage}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutAddTake(
@@ -1261,8 +1257,6 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutDelete(
           that: this, clips: clips, ripple: ripple, linked: linked);
 
-  /// Take away take number `take` of `clip`. Taking away the one shown
-  /// shows the next.
   BridgeCutResult cutDeleteTake({required UuidValue clip, required int take}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutDeleteTake(
@@ -1449,6 +1443,7 @@ class CompositionReference {
   BridgeCompositionEdit cutMoveAcrossComposition(
           {required UuidValue occurrence,
           required List<UuidValue> clips,
+          List<UuidValue>? layers,
           required bool into,
           required bool linked,
           required int frame}) =>
@@ -1457,6 +1452,7 @@ class CompositionReference {
               that: this,
               occurrence: occurrence,
               clips: clips,
+              layers: layers,
               into: into,
               linked: linked,
               frame: frame);
@@ -1482,8 +1478,6 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCutNestedFrame(
               that: this, layer: layer, clip: clip, frame: frame);
 
-  /// Show each clip's next take, or with `back` the one before, round
-  /// from the last to the first. `Nothing` when none holds another.
   BridgeCutResult cutNextTake(
           {required List<UuidValue> clips, required bool back}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutNextTake(
@@ -1735,23 +1729,6 @@ class CompositionReference {
               layers: layers,
               ripple: ripple);
 
-  /// **Replace**: put the source from `source_in` over `clip`, which keeps
-  /// its row, its place and its length, as Overwrite would over that span.
-  /// `Limit` when the file runs out first.
-  BridgeCutResult cutReplace(
-          {required UuidValue clip,
-          required FootageReference footage,
-          required BridgeRational sourceIn,
-          required bool linked,
-          BridgeStreamsArrival? arrival}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutReplace(
-          that: this,
-          clip: clip,
-          footage: footage,
-          sourceIn: sourceIn,
-          linked: linked,
-          arrival: arrival);
-
   /// Insert a clipboard selection at the playhead, splitting every unlocked sequence row.
   BridgeCutPaste cutRipplePaste(
           {required int atFrame, LayerReference? target}) =>
@@ -1789,8 +1766,6 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutSetLink(
           that: this, clips: clips, linked: linked);
 
-  /// Show take number `take` of `clip`. `Nothing` for take nought or one
-  /// it does not hold.
   BridgeCutResult cutSetTake({required UuidValue clip, required int take}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutSetTake(
           that: this, clip: clip, take: take);

@@ -657,21 +657,23 @@ impl CompositionReference {
     /// nothing plays faster.
     #[frb(sync)]
     pub fn set_settings(&self, settings: BridgeCompSettings) -> Result<(), BridgeError> {
-        let comp = self.composition()?;
         let settings = settings.to_engine().ok_or(BridgeError::InvalidFrameRate)?;
-        let ops = lumit_core::edits::comp_settings_ops(&comp, settings);
-
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store.begin_undo_group();
-        let applied = ops.into_iter().try_for_each(|op| {
-            proj.store
-                .commit(op)
-                .map(|_| ())
-                .map_err(BridgeError::OpError)
-        });
-        proj.store.end_undo_group();
-        applied
+        let project = self.project()?;
+        let store = project
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .clone();
+        let doc = store.snapshot();
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let ops = lumit_core::edits::comp_settings_ops(comp, settings);
+        if !store
+            .commit_if_current(&doc, lumit_core::ops::Op::Batch { ops })
+            .map_err(BridgeError::OpError)?
+        {
+            return Err(BridgeError::StaleEdit);
+        }
+        Ok(())
     }
 
     /// This composition's background colour, scene-linear RGBA (docs/07 §2.2

@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::cut::place::graphics::native::BridgeArtworkEdit;
 use crate::api::project::ProjectReference;
 use crate::frb_generated::RustOpaque;
 use lumit_core::model::Document;
@@ -6,10 +7,20 @@ use lumit_core::ops::Op;
 use lumit_core::store::commit::PendingEdit;
 use std::sync::Mutex;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ArtworkKey {
+    pub host: Uuid,
+    pub layer: Uuid,
+    pub clip: Uuid,
+    pub source: Uuid,
+    pub content: Uuid,
+}
+
 struct Change {
     edit: PendingEdit,
     changed: bool,
     audio: bool,
+    copies: std::collections::HashMap<ArtworkKey, BridgeArtworkEdit>,
 }
 
 pub struct PendingProperties {
@@ -57,6 +68,7 @@ impl ProjectReference {
                     edit,
                     changed: false,
                     audio: false,
+                    copies: Default::default(),
                 })),
             }),
         })
@@ -64,6 +76,25 @@ impl ProjectReference {
 }
 
 impl PropertyEdit {
+    #[frb(ignore)]
+    pub(crate) fn artwork_copy(
+        &self,
+        key: ArtworkKey,
+        copied: Option<BridgeArtworkEdit>,
+    ) -> Result<Option<BridgeArtworkEdit>, BridgeError> {
+        let mut current = self
+            .pending
+            .change
+            .lock()
+            .map_err(|_| BridgeError::WriteFailed)?;
+        let change = current.as_mut().ok_or(BridgeError::StaleEdit)?;
+        if let Some(copy) = copied {
+            change.copies.insert(key, copy);
+            return Ok(None);
+        }
+        Ok(change.copies.get(&key).cloned())
+    }
+
     #[frb(ignore)]
     pub(crate) fn snapshot(&self, project: Uuid) -> Result<Arc<Document>, BridgeError> {
         if project != self.pending.project {
