@@ -56,7 +56,7 @@ impl Clip {
             link: None,
             linked_by_user: false,
             audio_streams: crate::model::AudioStreams::default(),
-            audible: true,
+            audible: matches!(source, ClipSource::Footage(_) | ClipSource::Comp(_)),
             blend: None,
             label: None,
             group: None,

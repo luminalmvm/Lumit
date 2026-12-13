@@ -622,6 +622,7 @@ pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<identit
 }
 
 pub mod identity;
+pub mod layers;
 mod routing;
 
 #[derive(Debug, Clone, PartialEq)]

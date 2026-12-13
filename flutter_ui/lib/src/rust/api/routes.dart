@@ -9,7 +9,7 @@ import 'effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bridge_sends`, `commit_audio_routes`, `sidechain_port`
+// These functions are ignored because they are not marked as `pub`: `bridge_sends`, `bus_layer`, `commit_audio_routes`, `sidechain_port`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
 /// One send: the bus, how much goes to it in dB, whether it is taken

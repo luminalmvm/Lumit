@@ -130,33 +130,32 @@ impl CompositionReference {
     /// step.
     #[frb(sync)]
     pub fn add_bus_layer(&self, row: Option<u32>) -> Result<LayerReference, BridgeError> {
-        let comp = self.composition()?;
-        let n = comp.layers.iter().filter(|l| l.is_bus()).count() + 1;
-        let mut layer = crate::edits::base_layer(
-            format!("Bus {n}"),
-            lumit_core::model::LayerKind::Null,
-            comp.duration.0,
-            crate::edits::centred_transform(
-                f64::from(comp.width),
-                f64::from(comp.height),
-                comp.width,
-                comp.height,
-            ),
-        );
-        layer.audio_only = true;
-        let id = layer.id;
-        let state = self.project()?;
-        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
-        state
-            .store
-            .commit(lumit_core::ops::Op::AddLayer {
-                comp: self.id,
-                index: crate::api::composition::insert_row(row, comp.layers.len()),
-                layer: Box::new(layer),
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(LayerReference::new(self.project, self.id, id))
+        self.edit_layers(
+            Vec::new(),
+            crate::api::composition::layer_edit::BridgeLayerEdit::NewBus { row },
+            None,
+        )?
+        .pop()
+        .ok_or(BridgeError::InvalidLayer)
     }
+}
+
+#[frb(ignore)]
+pub(crate) fn bus_layer(comp: &lumit_core::model::Composition) -> lumit_core::model::Layer {
+    let n = comp.layers.iter().filter(|l| l.is_bus()).count() + 1;
+    let mut layer = crate::edits::base_layer(
+        format!("Bus {n}"),
+        lumit_core::model::LayerKind::Null,
+        comp.duration.0,
+        crate::edits::centred_transform(
+            f64::from(comp.width),
+            f64::from(comp.height),
+            comp.width,
+            comp.height,
+        ),
+    );
+    layer.audio_only = true;
+    layer
 }
 
 impl LayerReference {

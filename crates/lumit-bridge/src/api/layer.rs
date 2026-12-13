@@ -1,3 +1,4 @@
+use crate::api::composition::layer_edit::BridgeLayerEdit;
 use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
@@ -19,7 +20,7 @@ use crate::api::{
 };
 
 pub mod clip_peaks;
-pub(crate) mod clip_transform;
+pub mod clip_transform;
 pub mod editorial_clips;
 mod puppet;
 pub(crate) mod read;
@@ -1174,8 +1175,7 @@ pub struct BridgeClip {
     pub source_out: BridgeRational,
     /// Whether the clip plays a composition and not a footage item.
     pub source_is_comp: bool,
-    /// Whether the clip plays a solid: a colour, with no file behind it.
-    pub source_is_solid: bool,
+    pub solid: Option<clip_transform::BridgePlacedSolid>,
     #[frb(default = false)]
     pub source_is_adjustment: bool,
     pub transform_effect: Option<Uuid>,
@@ -1268,6 +1268,7 @@ pub(crate) fn clip_source_duration(
 pub struct BridgeLayerInfo {
     pub name: String,
     pub kind: BridgeLayerKind,
+    pub source_sound: Option<bool>,
     pub switches: BridgeLayerSwitches,
     /// Blend mode as an index into `list_blend_modes`.
     pub blend: u32,
@@ -1380,11 +1381,8 @@ pub struct BridgeLayerInfo {
     /// the bar needs no time↔frame trip to draw one. In the read model because
     /// the Timeline draws them on every rebuild, which is the cost it removes.
     pub markers: Vec<BridgeLayerMarker>,
-    /// Whether optical flow is live on this layer — the switch
-    /// cluster's Flow cell, and what decides whether the fold-out shows a Flow
-    /// group. In the read model because the Timeline draws that cell on every
-    /// rebuild, and asking per row per frame is exactly the cost it removes.
-    pub flow: bool,
+    pub interpolation: Option<crate::api::retime::BridgeRetimeInterp>,
+    pub flow: Option<crate::api::retime::BridgeFlowParams>,
     /// The Flow group's Input rate, the one animatable member —
     /// carried here so its fold-out row can draw its keyframe diamonds without
     /// a call, exactly as the Retime row's scalar is.
@@ -1398,13 +1396,8 @@ pub struct BridgeLayerInfo {
     /// read model rather than as a call, because both rows are rebuilt on every
     /// document revision and a call there is exactly the cost it removes.
     pub track_corrected: bool,
-    /// A Text layer's animator groups, in order; empty on every other
-    /// kind. Carried for the same reason the masks and the strokes are: the
-    /// Timeline draws a row per animator property and the graph editor reads
-    /// its curves from here, and asking per row per frame is exactly the cost
-    /// the read model removes. Edits still go through `set_text`.
-    pub text_animators: Vec<crate::api::assets::BridgeTextAnimator>,
-    pub text_source: Option<crate::api::text_keys::BridgeTextSource>,
+    pub text_source: Option<crate::api::assets::BridgeTextDocument>,
+    pub solid_source: Option<crate::api::assets::BridgeSolidDef>,
     /// The project item this layer is made of, or None for a kind with its
     /// content in the document (Text, Shape, Null, Camera, Adjustment).
     ///
@@ -4798,8 +4791,8 @@ impl LayerReference {
 
     #[frb(sync)]
     pub fn set_label(&self, label: u8) -> Result<(), BridgeError> {
-        let (comp, layer) = (self.comp_id, self.layer_id);
-        self.commit(lumit_core::ops::Op::SetLayerLabel { comp, layer, label })
+        self.edit_layer(BridgeLayerEdit::Label { value: label })
+            .map(|_| ())
     }
 
     /// This layer's own markers (docs/03 §11), drawn on its bar rather than on
@@ -4971,9 +4964,7 @@ impl LayerReference {
     /// Remove this layer from its composition.
     #[frb(sync)]
     pub fn delete(&self) -> Result<(), BridgeError> {
-        let (comp, layer) = (self.comp_id, self.layer_id);
-        self.item()?;
-        self.commit(lumit_core::ops::Op::RemoveLayer { comp, layer })
+        self.edit_layer(BridgeLayerEdit::Remove).map(|_| ())
     }
 
     /// Copy this layer, inserting the copy directly above the original.
@@ -4983,26 +4974,9 @@ impl LayerReference {
     /// a layer ambiguous.
     #[frb(sync)]
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
-        let original = self.item()?;
-        let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
-        let mut copy =
-            lumit_core::edits::identity::layer(&original).ok_or(BridgeError::WriteFailed)?;
-        lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
-        let new_id = copy.id;
-        lumit_render::passes::follow_copy(&*self.document()?, &original, &mut copy);
-
-        self.commit(lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(copy),
-        })?;
-        Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
+        self.edit_layer(BridgeLayerEdit::Duplicate)?
+            .pop()
+            .ok_or(BridgeError::InvalidLayer)
     }
 
     /// **Detach audio**: put this layer's sound on a row of its own.
@@ -5478,27 +5452,6 @@ impl LayerReference {
             let _ = (item, start_seconds, end_seconds, columns);
             Ok(BridgeSpectrogram::empty())
         }
-    }
-
-    /// Whether a clip on this layer plays something with a picture: false
-    /// for a clip of a file with no video stream, which a picture row plays
-    /// as sound. Probing costs an FFmpeg open the first time, so the Cut
-    /// timeline asks once a clip, off the build, and remembers.
-    pub fn clip_has_picture(&self, clip: Uuid) -> Result<bool, BridgeError> {
-        let doc = self.document()?;
-        let clip = self.clip_in(&doc, clip)?;
-        let lumit_core::sequence::ClipSource::Footage(item) = clip.source else {
-            return Ok(true);
-        };
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
-        Ok(match snapshot.item(item) {
-            Some(lumit_core::model::ProjectItem::Footage(footage)) => {
-                crate::api::composition::CompositionReference::has_picture(&proj, footage)
-            }
-            _ => true,
-        })
     }
 
     /// Whether this layer has a picture to sample — the mirror of
@@ -6046,46 +5999,6 @@ impl LayerReference {
         Ok(())
     }
 
-    /// Replace several transform properties at once, as one undoable step.
-    ///
-    /// For a control that acts on a whole row: Position's stopwatch has to key
-    /// x and y together, and two ops would be two undo steps for one click.
-    /// They are separate properties in the model — that is what makes a
-    /// per-axis curve possible — so a batch is how one gesture stays one step.
-    ///
-    /// An empty list is a no-op rather than an empty commit, so a caller need
-    /// not check before calling.
-    #[frb(sync)]
-    pub fn set_transforms(
-        &self,
-        props: Vec<BridgeTransformProp>,
-        values: Vec<BridgeScalar>,
-    ) -> Result<(), BridgeError> {
-        // Two parallel lists rather than a list of pairs: frb has no tuple, and
-        // a struct for two fields used in one place is more ceremony than the
-        // length check it saves.
-        if props.len() != values.len() {
-            return Err(BridgeError::MismatchedTransforms);
-        }
-        if props.is_empty() {
-            return Ok(());
-        }
-        let layer = self.item()?;
-
-        let mut ops = Vec::with_capacity(props.len());
-        for (prop, value) in props.into_iter().zip(values) {
-            ops.extend(self.transform_ops(&layer, prop, &value)?);
-        }
-        // One op stays one op; a batch of one would undo the same but reads
-        // worse in the journal.
-        let op = if ops.len() == 1 {
-            ops.into_iter().next().ok_or(BridgeError::InvalidLayer)?
-        } else {
-            lumit_core::ops::Op::Batch { ops }
-        };
-        self.commit(op)
-    }
-
     /// Replace one transform property's whole animation, as one
     /// [`lumit_core::ops::Op::SetTransformProperty`].
     ///
@@ -6163,54 +6076,6 @@ impl LayerReference {
             language,
             value.keys_under_at(layer.start_offset.0),
         ))
-    }
-
-    /// Set how one two-axis property is shown and edited: combined on
-    /// one row, linked (Scale), or separated onto a row per axis.
-    ///
-    /// **Coming back together merges the axes' keyframes.** A separated pair's
-    /// axes each keep their own keys; put back on one row they share a
-    /// stopwatch and a lane, so every animated axis gains a key wherever any
-    /// other animated axis in the pair has one. The planted keys take the value
-    /// the curve already had and the spans around them are re-described, so the
-    /// picture does not move — and a static axis is left static.
-    ///
-    /// The whole change is one [`lumit_core::ops::Op::Batch`], so it is one undo
-    /// step whatever it had to merge. Separating merges nothing: the axes are
-    /// already stored apart, which is what makes a per-axis curve possible at
-    /// all.
-    #[frb(sync)]
-    pub fn set_axis_mode(
-        &self,
-        pair: BridgeTransformPair,
-        mode: BridgeAxisMode,
-    ) -> Result<(), BridgeError> {
-        let core_pair = pair.core();
-        let mut ops = vec![lumit_core::ops::Op::SetTransformAxisMode {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            pair: core_pair,
-            mode: mode.core(),
-        }];
-        if mode != BridgeAxisMode::Separated {
-            let layer = self.item()?;
-            if layer.transform.axis_modes.get(core_pair) == lumit_core::model::AxisMode::Separated {
-                for (prop, animation) in layer.transform.unified_axes(core_pair) {
-                    ops.push(lumit_core::ops::Op::SetTransformProperty {
-                        comp: self.comp_id,
-                        layer: self.layer_id,
-                        prop,
-                        animation,
-                    });
-                }
-            }
-        }
-        let op = if ops.len() == 1 {
-            ops.into_iter().next().ok_or(BridgeError::InvalidLayer)?
-        } else {
-            lumit_core::ops::Op::Batch { ops }
-        };
-        self.commit(op)
     }
 
     /// This layer's effect stack as staged copies.
@@ -6360,85 +6225,8 @@ impl LayerReference {
     /// with no layout entry). One op either way, so one undo step either way.
     #[frb(sync)]
     pub fn add_effect(&self, name: String) -> Result<(), BridgeError> {
-        // A Merge and a Switch join pictures a graph's wires bring them, and
-        // the bare Node graph effect names no graph, so none of the three can
-        // do anything on a stack. Refused here rather than left out of the
-        // menus alone, so every route in gets the same calm sentence
-        // ([`Self::add_node_graph_effect`] is the Node graph's own door).
-        if lumit_core::fx::builtins::def(&name).is_some_and(|def| {
-            def.schema().category == lumit_core::fx::schema::FxCategory::Compositing
-        }) || name == lumit_core::comp_graph::NODE_GRAPH
-            || name == lumit_core::fx::effects::template::MATCH_NAME
-            || name == lumit_core::fx::effects::grade_group::GRADE_GROUP
-        {
-            return Err(BridgeError::NotAStackEffect);
-        }
-        let (w, h) =
-            crate::api::denoise::seed_size(&*self.document()?, &self.composition()?, &self.item()?);
-        let mut instance =
-            lumit_core::fx::builtins::instantiate_for_raster(&name, f64::from(w), f64::from(h))
-                .ok_or(BridgeError::UnknownEffectName)?;
-        // A `self_default` layer reference starts pointed at the layer the
-        // effect is landing on (docs/impl/layer-input.md): the Lens
-        // flare's Matte source, whose natural reading is "the lights in this
-        // picture" — and on an adjustment layer, the composite below.
-        lumit_core::fx::builtins::point_self_layer_params_at(&mut instance, self.layer_id);
-        // A blur or a glow on a shape or a line of text starts with Repeat
-        // edge pixels off, so it spreads out of the art as it lands.
-        lumit_core::fx::builtins::spread_on_art(&mut instance, &self.item()?.kind);
-        // An Extract channels lands knowing what its layer's file holds, for
-        // the same reason: the useful state is a fact about where it was
-        // dropped, and making the user press Reload before the effect can do
-        // anything would be making them finish the drop themselves.
-        self.seed_extract_channels(&mut instance);
-
-        if lumit_core::fx::catalogue::BUILTIN_DEFS
-            .get(&name)
-            .is_some_and(|def| def.schema().category.is_driver())
-        {
-            let mut graph = self.item()?.graph;
-            graph.nodes.push(instance);
-            let proj = self.project()?;
-            let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-            proj.store
-                .commit(lumit_core::ops::Op::SetLayerGraph {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    graph: Box::new(graph),
-                })
-                .map_err(BridgeError::OpError)?;
-            return Ok(());
-        }
-
-        // A points effect landing below a producer is wired to it in the same
-        // undo step, so the stack works without a trip to the node graph. Its
-        // box starts shut there, the twirl opening it.
-        let layer = self.item()?;
-        let mut effects = layer.effects.clone();
-        let mut graph = layer.graph.clone();
-        let before = effects.clone();
-        effects.push(instance.clone());
-        lumit_core::fx::settle::settle(&before, &mut effects);
-        graph.wire_points_from_above(&effects, instance.id);
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::Batch {
-                ops: vec![
-                    lumit_core::fx::effects::particulate::rows::set_effects(
-                        self.comp_id,
-                        &layer,
-                        effects,
-                    ),
-                    lumit_core::ops::Op::SetLayerGraph {
-                        comp: self.comp_id,
-                        layer: self.layer_id,
-                        graph: Box::new(graph),
-                    },
-                ],
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
+        self.edit_layer(BridgeLayerEdit::Effect { name })
+            .map(|_| ())
     }
 
     /// The OpenEXR this layer's picture comes from, when it comes from one.
@@ -6473,7 +6261,7 @@ impl LayerReference {
     /// an effect with no list shows four None dropdowns, which is the honest
     /// picture of "there is nothing here to extract".
     #[cfg(feature = "media")]
-    fn seed_extract_channels(&self, instance: &mut lumit_core::model::EffectInstance) {
+    pub(crate) fn seed_extract_channels(&self, instance: &mut lumit_core::model::EffectInstance) {
         use lumit_core::fx::effects::extract_channels as ec;
         if instance.effect.match_name != "extract_channels" {
             return;
@@ -6537,7 +6325,7 @@ impl LayerReference {
     /// Extract channels lands with four None dropdowns. The same picture the
     /// effect shows on a layer that is not an OpenEXR.
     #[cfg(not(feature = "media"))]
-    fn seed_extract_channels(&self, _instance: &mut lumit_core::model::EffectInstance) {}
+    pub(crate) fn seed_extract_channels(&self, _instance: &mut lumit_core::model::EffectInstance) {}
 
     /// The Reload channels button in a build with no decoder: nothing to read,
     /// said plainly rather than by doing nothing.

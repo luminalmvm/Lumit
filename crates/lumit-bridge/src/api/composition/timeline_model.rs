@@ -120,3 +120,51 @@ impl CompositionReference {
         })
     }
 }
+
+#[frb(non_opaque)]
+pub struct BridgeSourceSound {
+    pub sounding: Vec<Uuid>,
+    pub audio_only: Vec<Uuid>,
+}
+
+impl CompositionReference {
+    pub fn timeline_sound(&self, layers: Vec<Uuid>) -> Result<BridgeSourceSound, BridgeError> {
+        use lumit_core::{model::LayerKind, sequence::ClipSource};
+        let doc = self.document()?;
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let wanted = layers
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut builder = lumit_render::headless::AudioJobsBuilder::new();
+        let mut sounding = Vec::new();
+        let mut files = std::collections::BTreeSet::new();
+        for layer in comp.layers.iter().filter(|l| wanted.contains(&l.id)) {
+            if !builder.layer_has_audio(&doc, layer) {
+                continue;
+            }
+            sounding.push(layer.id);
+            match &layer.kind {
+                LayerKind::Footage { item } => {
+                    files.insert(*item);
+                }
+                LayerKind::Sequence { clips } => {
+                    files.extend(clips.iter().filter(|c| c.audible).filter_map(
+                        |c| match c.source {
+                            ClipSource::Footage(item) => Some(item),
+                            _ => None,
+                        },
+                    ));
+                }
+                _ => {}
+            }
+        }
+        let audio_only = files
+            .into_iter()
+            .filter(|item| builder.sound_without_picture(&doc, *item))
+            .collect();
+        Ok(BridgeSourceSound {
+            sounding,
+            audio_only,
+        })
+    }
+}

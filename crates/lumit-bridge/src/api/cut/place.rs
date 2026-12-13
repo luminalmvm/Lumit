@@ -1,6 +1,3 @@
-//! Putting things down in the Cut workspace: a stretch of footage, with its
-//! sound on rows of its own, and a whole composition as one clip.
-
 pub mod adjustment;
 pub mod graphics;
 pub mod nodes;
@@ -316,29 +313,16 @@ impl Edit<'_> {
         Ok(())
     }
 
-    /// Put the whole of a composition down at `at_frame` as one clip, its
-    /// sound inside it, on `target` or a new picture Sequence layer at the top.
     pub(super) fn place_comp(
         mut self,
         target: Option<LayerReference>,
         comp: Uuid,
         at_frame: i64,
     ) -> Cut {
-        // A composition cannot play itself.
-        if comp == self.comp.id {
-            return Err(BridgeCutResult::WrongLayer.into());
-        }
-        let (length, width, height, multicam, has_audio) = {
-            let doc = self.of.document()?;
-            let inner = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
-            (
-                inner.duration.0,
-                f64::from(inner.width),
-                f64::from(inner.height),
-                inner.is_multicam(),
-                crate::editorial_placement::composition_has_audio(&doc, &self.comp, inner),
-            )
-        };
+        let doc = self.base.as_ref().ok_or(BridgeError::InvalidComp)?;
+        let inner = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
+        let length = inner.duration.0;
+        let multicam = inner.is_multicam();
         // A multicam comp goes down as its picture and its sound, linked.
         if multicam {
             let target = target.map(|layer| layer.id());
@@ -358,7 +342,21 @@ impl Edit<'_> {
             Some(layer) => Some(self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?),
             None => None,
         };
-        let end = at.checked_add(length)?;
+        let clip = Clip::new(ClipSource::Comp(comp), Rational::ZERO, length, at, length);
+        self.place_components(comp, target, vec![clip])?;
+        self.commit()
+    }
+
+    fn place_components(&mut self, comp: Uuid, target: Option<usize>, clips: Vec<Clip>) -> Cut {
+        let doc = self.base.as_ref().ok_or(BridgeError::InvalidComp)?;
+        if lumit_core::sequence::ownership::contains_source(doc, comp, self.comp.id) {
+            return Err(BridgeCutResult::WrongLayer.into());
+        }
+        let inner = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
+        let (width, height) = (f64::from(inner.width), f64::from(inner.height));
+        let has_audio = crate::editorial_placement::composition_has_audio(doc, &self.comp, inner);
+        let at = clips.first().ok_or(BridgeError::InvalidTime)?.place_start;
+        let end = clips.last().ok_or(BridgeError::InvalidTime)?.place_end();
         let (picture, sound) = if target.is_some_and(|index| self.rows[index].audio_only) {
             if !has_audio {
                 return Err(BridgeCutResult::WrongLayer.into());
@@ -379,17 +377,32 @@ impl Edit<'_> {
         {
             return Err(BridgeCutResult::Locked.into());
         }
-        let link = (picture.is_some() && sound.is_some()).then(Uuid::now_v7);
-        for r in picture.into_iter().chain(sound) {
-            let mut clip = Clip::new(ClipSource::Comp(comp), Rational::ZERO, length, at, length);
-            clip.audible = Some(r) == sound;
-            clip.link = link;
+        let overlaps = picture
+            .into_iter()
+            .chain(sound)
+            .filter(|r| self.rows[*r].clips.iter().any(|c| covers(c, at, end)))
+            .collect::<Vec<_>>();
+        let mut insert = |row: usize, mut clip: Clip| {
+            clip.audible = Some(row) == sound;
             let dropped = clip.id;
-            let row = &mut self.rows[r];
-            row.clips.push(clip);
-            row.clips = self.divisions.overwrite(&row.clips, dropped).into();
+            let clips = &mut self.rows[row].clips;
+            clips.push(clip);
+            if overlaps.contains(&row) {
+                *clips = self.divisions.overwrite(clips, dropped).into();
+            }
+        };
+        for mut clip in clips {
+            if let (Some(_), Some(audio)) = (picture, sound) {
+                clip.link = Some(Uuid::now_v7());
+                let mut mate = clip.clone();
+                mate.renew();
+                insert(audio, mate);
+            }
+            if let Some(row) = picture.or(sound) {
+                insert(row, clip);
+            }
         }
-        self.commit()
+        Ok(())
     }
 
     /// Put one clip of composition `comp` down for each of `copies`, one after
@@ -406,17 +419,10 @@ impl Edit<'_> {
         if comp == self.comp.id || copies.is_empty() {
             return Err(BridgeCutResult::WrongLayer.into());
         }
-        let (length, width, height) = {
-            let doc = self.of.document()?;
-            let inner = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
-            (
-                inner.duration.0,
-                f64::from(inner.width),
-                f64::from(inner.height),
-            )
-        };
+        let doc = self.base.as_ref().ok_or(BridgeError::InvalidComp)?;
+        let length = doc.comp(comp).ok_or(BridgeError::InvalidComp)?.duration.0;
         let mut at = self.time(at_frame.max(0))?;
-        let r = self.add_row(None, false, width, height);
+        let mut clips = Vec::with_capacity(copies.len());
         let fps = self.comp.frame_rate.fps();
         for (inputs, seconds) in copies {
             let long = match seconds {
@@ -425,9 +431,10 @@ impl Edit<'_> {
             };
             let mut clip = Clip::new(ClipSource::Comp(comp), Rational::ZERO, long, at, long);
             clip.inputs = inputs;
-            self.rows[r].clips.push(clip);
+            clips.push(clip);
             at = at.checked_add(long)?;
         }
+        self.place_components(comp, None, clips)?;
         self.commit()
     }
 

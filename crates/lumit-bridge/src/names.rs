@@ -89,19 +89,31 @@ impl NameCache {
         tag: u32,
         compute: impl FnOnce() -> Option<u128>,
     ) -> Option<u128> {
-        if revision != self.revision {
-            self.map.clear();
-            self.revision = revision;
-        }
         if let Some(name) = self.get(revision, view, comp, frame, tag) {
             return Some(name);
         }
         let name = compute()?;
+        self.remember(revision, view, comp, frame, tag, name);
+        Some(name)
+    }
+
+    pub(crate) fn remember(
+        &mut self,
+        revision: u64,
+        view: u32,
+        comp: Uuid,
+        frame: u64,
+        tag: u32,
+        name: u128,
+    ) {
+        if revision != self.revision {
+            self.map.clear();
+            self.revision = revision;
+        }
         if self.map.len() >= MAX_NAMES {
             self.map.clear();
         }
         self.map.insert((view, comp, frame, tag), name);
-        Some(name)
     }
 }
 

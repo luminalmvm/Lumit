@@ -294,7 +294,7 @@ impl Clip {
         data.effects.iter_mut().chain(&mut data.inputs)
     }
 
-    pub(crate) fn renew(&mut self) {
+    pub fn renew(&mut self) {
         self.id = Uuid::now_v7();
         let data = &mut **self;
         for effect in data

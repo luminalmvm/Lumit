@@ -14,6 +14,7 @@ use lumit_core::ops::Op;
 use lumit_core::time::Rational;
 use uuid::Uuid;
 
+use crate::api::composition::layer_edit::BridgeLayerEdit;
 use crate::api::effect::BridgeScalar;
 use crate::api::layer::LayerReference;
 use crate::api::{composition::CompositionReference, BridgeError};
@@ -37,6 +38,16 @@ pub enum BridgeAutomationMode {
     Trim,
 }
 
+impl BridgeAudioChannelLayout {
+    #[frb(ignore)]
+    pub(crate) fn read(self) -> AudioChannelLayout {
+        match self {
+            Self::Mono => AudioChannelLayout::Mono,
+            Self::Stereo => AudioChannelLayout::Stereo,
+        }
+    }
+}
+
 impl BridgeAutomationMode {
     #[frb(ignore)]
     pub(crate) fn of(mode: AutomationMode) -> Self {
@@ -50,7 +61,7 @@ impl BridgeAutomationMode {
     }
 
     #[frb(ignore)]
-    fn read(self) -> AutomationMode {
+    pub(crate) fn read(self) -> AutomationMode {
         match self {
             Self::Read => AutomationMode::Read,
             Self::Touch => AutomationMode::Touch,
@@ -87,7 +98,7 @@ impl BridgeDuck {
     }
 
     #[frb(ignore)]
-    fn read(&self) -> Result<Duck, BridgeError> {
+    pub(crate) fn read(&self) -> Result<Duck, BridgeError> {
         let all = [
             self.depth_db,
             self.threshold_db,
@@ -146,64 +157,28 @@ impl LayerReference {
         &self,
         layout: BridgeAudioChannelLayout,
     ) -> Result<(), BridgeError> {
-        let current = self.item()?;
-        if current.switches.locked || !(current.audio_only || current.is_bus()) {
-            return Err(BridgeError::InvalidLayer);
-        }
-        let layout = match layout {
-            BridgeAudioChannelLayout::Mono => AudioChannelLayout::Mono,
-            BridgeAudioChannelLayout::Stereo => AudioChannelLayout::Stereo,
-        };
-        if current.audio_routes.layout != layout {
-            self.commit_mixer(Op::SetLayerAudioLayout {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                layout,
-            })?;
-        }
-        Ok(())
-    }
-
-    fn commit_mixer(&self, op: Op) -> Result<(), BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store.commit(op).map_err(BridgeError::OpError)?;
-        Ok(())
+        self.edit_layer(BridgeLayerEdit::Channels { layout })
+            .map(|_| ())
     }
 
     /// Set the layer's own level before its rack and Volume, in dB, held to
     /// -60 to +24 as a clip's gain line is.
     #[frb(sync)]
     pub fn set_audio_gain_db(&self, db: f64) -> Result<(), BridgeError> {
-        // Refused rather than written, as a clip's gain is: the save writes a
-        // level that is not a number as null, which the reopen will not take.
-        if !db.is_finite() {
-            return Err(BridgeError::InvalidTime);
-        }
-        self.commit_mixer(Op::SetLayerAudioGain {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            db: gain_in_range(db),
-        })
+        self.edit_layer(BridgeLayerEdit::Gain { db }).map(|_| ())
     }
 
     #[frb(sync)]
     pub fn set_automation_mode(&self, mode: BridgeAutomationMode) -> Result<(), BridgeError> {
-        self.commit_mixer(Op::SetLayerAutomation {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            mode: mode.read(),
-        })
+        self.edit_layer(BridgeLayerEdit::Automation { mode })
+            .map(|_| ())
     }
 
     /// A solo safe layer keeps sounding while another layer is soloed.
     #[frb(sync)]
     pub fn set_solo_safe(&self, enabled: bool) -> Result<(), BridgeError> {
-        self.commit_mixer(Op::SetLayerSoloSafe {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            solo_safe: enabled,
-        })
+        self.edit_layer(BridgeLayerEdit::SoloSafe { enabled })
+            .map(|_| ())
     }
 
     /// Lower this layer behind another layer or a bus, or stop, as one
@@ -211,12 +186,8 @@ impl LayerReference {
     /// round in a circle.
     #[frb(sync)]
     pub fn set_duck(&self, duck: Option<BridgeDuck>) -> Result<(), BridgeError> {
-        let duck = duck.map(|d| d.read()).transpose()?;
-        self.commit_mixer(Op::SetLayerDuck {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            duck,
-        })
+        self.edit_layer(BridgeLayerEdit::Duck { value: duck })
+            .map(|_| ())
     }
 }
 

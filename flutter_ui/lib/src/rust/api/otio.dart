@@ -12,6 +12,9 @@ import 'project.dart';
 
 // These functions are ignored because they are not marked as `pub`: `answer`, `bridge_issues`, `report_progress`, `timeline_path`
 
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OtioTimeline>>
+abstract class OtioTimeline implements RustOpaqueInterface {}
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OtioTransfer>>
 abstract class OtioTransfer implements RustOpaqueInterface {
   void cancel();
@@ -22,15 +25,40 @@ abstract class OtioTransfer implements RustOpaqueInterface {
   factory OtioTransfer() =>
       BridgeLib.instance.api.crateApiOtioOtioTransferNew();
 
+  Future<BridgeOtioExport?> prepareTimeline(
+      {required CompositionReference composition,
+      RustStreamSink<double>? onProgress});
+
   Future<BridgeOtioImport?> readTimeline(
       {required ProjectReference project,
       required String path,
       RustStreamSink<double>? onProgress});
 
-  Future<List<BridgeOtioIssue>?> writeTimeline(
-      {required CompositionReference composition,
+  Future<bool> writeTimeline(
+      {required OtioTimeline timeline,
       required String path,
       RustStreamSink<double>? onProgress});
+}
+
+class BridgeOtioExport {
+  final List<BridgeOtioIssue> issues;
+  final OtioTimeline timeline;
+
+  const BridgeOtioExport({
+    required this.issues,
+    required this.timeline,
+  });
+
+  @override
+  int get hashCode => issues.hashCode ^ timeline.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeOtioExport &&
+          runtimeType == other.runtimeType &&
+          issues == other.issues &&
+          timeline == other.timeline;
 }
 
 class BridgeOtioImport {
@@ -80,5 +108,10 @@ enum BridgeOtioIssueKind {
   feature,
   transition,
   settings,
+  picture,
+  mix,
+  retime,
+  placeholder,
+  omitted,
   ;
 }

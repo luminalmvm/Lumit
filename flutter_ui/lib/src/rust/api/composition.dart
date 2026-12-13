@@ -10,6 +10,7 @@ import 'assets.dart';
 import 'beats.dart';
 import 'captions.dart';
 import 'comp_graph.dart';
+import 'composition/layer_edit.dart';
 import 'composition/timeline_model.dart';
 import 'cut.dart';
 import 'cut/fold.dart';
@@ -32,6 +33,7 @@ import 'graph.dart';
 import 'graph_looks.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer/clip_transform.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
@@ -42,6 +44,7 @@ import 'package:uuid/uuid.dart';
 import 'planes.dart';
 import 'project_item.dart';
 import 'remote.dart';
+import 'retime.dart';
 import 'roto.dart';
 import 'routes.dart';
 import 'shape.dart';
@@ -61,7 +64,7 @@ import 'vector.dart';
 import 'wire_tie.dart';
 import 'wireframes.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `insert_row`, `place_footage`, `project`, `runs_as_video`, `to_engine`
+// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `insert_row`, `place_footage`, `project`, `read`, `runs_as_video`, `to_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -1367,23 +1370,6 @@ class CompositionReference {
               startFrame: startFrame,
               endFrame: endFrame);
 
-  BridgeGraphicPlacement cutInsertGraphic(
-          {required BridgeGraphic graphic,
-          required String name,
-          UuidValue? target,
-          required int startFrame,
-          int? endFrame,
-          UuidValue? template}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceCutInsertGraphic(
-              that: this,
-              graphic: graphic,
-              name: name,
-              target: target,
-              startFrame: startFrame,
-              endFrame: endFrame,
-              template: template);
-
   BridgeGraphicPlacement cutInsertSolid(
           {required BridgeSolidDef definition,
           UuidValue? target,
@@ -1396,6 +1382,12 @@ class CompositionReference {
               target: target,
               startFrame: startFrame,
               endFrame: endFrame);
+
+  BridgeGraphicPlacement cutInsertTemplate(
+          {required UuidValue template, required BridgeArtworkSpan span}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutInsertTemplate(
+              that: this, template: template, span: span);
 
   /// **Join**: wherever two named clips meet and the later carries
   /// straight on from the earlier, they become one clip, as before a cut
@@ -2146,6 +2138,13 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEditArtworkLayer(
               that: this, layer: layer, clip: clip);
+
+  List<LayerReference> editLayers(
+          {required List<UuidValue> layers,
+          required BridgeLayerEdit action,
+          int? revision}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceEditLayers(
+          that: this, layers: layers, action: action, revision: revision);
 
   BridgeCutResult editSelection(
           {required BridgeSelectionEdit action, int? revision}) =>
@@ -3462,14 +3461,16 @@ class CompositionReference {
           {required int frame,
           required double scale,
           required LayerReference layer,
-          required BridgeTransform transform}) =>
+          required BridgeTransform transform,
+          UuidValue? clip}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithTransformPreview(
               that: this,
               frame: frame,
               scale: scale,
               layer: layer,
-              transform: transform);
+              transform: transform,
+              clip: clip);
 
   /// Ask for up to eight scope traces of `frame`, all from the one picture and
   /// each its own reply: 0 luma waveform, 1 RGB waveform, 2 vectorscope, 3 RGB
@@ -4200,6 +4201,11 @@ class CompositionReference {
   BridgeRational timeOfFrame({required int frame}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceTimeOfFrame(
           that: this, frame: frame);
+
+  Future<BridgeSourceSound> timelineSound({required List<UuidValue> layers}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceTimelineSound(
+              that: this, layers: layers);
 
   /// The comp times of the `count` frames running from `first`, in **one**
   /// crossing: the same answers as calling [`Self::time_of_frame`] once per

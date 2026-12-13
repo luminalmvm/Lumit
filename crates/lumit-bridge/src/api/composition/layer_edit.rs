@@ -1,0 +1,386 @@
+use super::CompositionReference;
+use crate::api::layer::{BridgeLayerSwitch, LayerReference};
+use crate::api::mixer::{BridgeAudioChannelLayout, BridgeAutomationMode, BridgeDuck};
+use crate::api::BridgeError;
+use flutter_rust_bridge::frb;
+use lumit_core::edits::layers::{self, RouteEdit, Selection};
+use lumit_core::model::{Composition, Document, Layer, LayerKind};
+use lumit_core::ops::{Op, OpError};
+use lumit_core::sequence::ClipSource;
+use uuid::Uuid;
+
+#[frb(non_opaque)]
+pub enum BridgeLayerEdit {
+    Duplicate,
+    Remove,
+    Paste {
+        documents: Vec<String>,
+        at_frame: Option<i64>,
+    },
+    NewBus {
+        row: Option<u32>,
+    },
+    Effect {
+        name: String,
+    },
+    Label {
+        value: u8,
+    },
+    Switch {
+        which: BridgeLayerSwitch,
+        enabled: bool,
+    },
+    Channels {
+        layout: BridgeAudioChannelLayout,
+    },
+    Automation {
+        mode: BridgeAutomationMode,
+    },
+    SoloSafe {
+        enabled: bool,
+    },
+    Gain {
+        db: f64,
+    },
+    ResetLevel {
+        pan: bool,
+        frame: i64,
+    },
+    Duck {
+        value: Option<BridgeDuck>,
+    },
+    Output {
+        bus: Option<Uuid>,
+    },
+    Send {
+        bus: Uuid,
+        enabled: bool,
+    },
+    MuteSend {
+        bus: Uuid,
+        muted: bool,
+    },
+}
+
+#[frb(non_opaque)]
+pub enum BridgeEditFailure {
+    Stale,
+    Locked,
+    Route,
+    Invalid,
+}
+
+impl BridgeError {
+    #[frb(sync)]
+    pub fn edit_failure(&self) -> BridgeEditFailure {
+        match self {
+            Self::StaleEdit | Self::StaleEffectStack | Self::OpError(OpError::UnknownLayer) => {
+                BridgeEditFailure::Stale
+            }
+            Self::OpError(OpError::LayerLocked) => BridgeEditFailure::Locked,
+            Self::OpError(OpError::InvalidRoute(_)) => BridgeEditFailure::Route,
+            _ => BridgeEditFailure::Invalid,
+        }
+    }
+}
+
+struct Plan<'a> {
+    target: CompositionReference,
+    doc: &'a Document,
+    comp: &'a Composition,
+    ops: Vec<Op>,
+    created: Vec<LayerReference>,
+}
+
+#[derive(serde::Deserialize)]
+struct Copied {
+    comp: Uuid,
+    layer: Layer,
+}
+
+impl Plan<'_> {
+    fn insert(&mut self, layer: Layer, index: usize) {
+        self.created.push(LayerReference::new(
+            self.target.project_id(),
+            self.comp.id,
+            layer.id,
+        ));
+        self.ops.push(Op::AddLayer {
+            comp: self.comp.id,
+            index,
+            layer: Box::new(layer),
+        });
+    }
+
+    fn paste(&mut self, documents: &[String], at_frame: Option<i64>) -> Result<(), BridgeError> {
+        let copied: Vec<Copied> = documents
+            .iter()
+            .map(|text| serde_json::from_str(text).map_err(|_| BridgeError::InvalidItem))
+            .collect::<Result<_, _>>()?;
+        let source = copied.first().ok_or(BridgeError::InvalidItem)?.comp;
+        let cyclic =
+            |id| lumit_core::sequence::ownership::contains_source(self.doc, id, self.comp.id);
+        for item in &copied {
+            if item.comp != source
+                || match &item.layer.kind {
+                    LayerKind::Precomp { comp } => cyclic(*comp),
+                    LayerKind::Sequence { clips } => clips
+                        .iter()
+                        .any(|clip| matches!(clip.source,ClipSource::Comp(comp) if cyclic(comp))),
+                    _ => false,
+                }
+            {
+                return Err(BridgeError::InvalidItem);
+            }
+        }
+        let originals: Vec<_> = copied.iter().map(|c| &c.layer).collect();
+        let at = at_frame
+            .map(|frame| self.comp.frame_rate.time_of_frame(frame.max(0)))
+            .transpose()
+            .map_err(|_| BridgeError::InvalidTime)?;
+        let layers = layers::copies(&originals, self.comp, source == self.comp.id, at)
+            .map_err(BridgeError::OpError)?;
+        for (index, (original, mut layer)) in originals.into_iter().zip(layers).enumerate() {
+            lumit_render::passes::follow_copy(self.doc, original, &mut layer);
+            crate::edits::solo_on_arrival(&mut layer, self.comp.layers.iter());
+            self.insert(layer, index);
+        }
+        Ok(())
+    }
+
+    fn apply(
+        &mut self,
+        selected: Selection<'_>,
+        action: BridgeLayerEdit,
+    ) -> Result<(), BridgeError> {
+        use BridgeLayerEdit::*;
+        let comp = self.comp.id;
+        match action {
+            Paste {
+                documents,
+                at_frame,
+            } => self.paste(&documents, at_frame)?,
+            Duplicate => {
+                let originals: Vec<_> = selected.rows.iter().map(|(_, l)| *l).collect();
+                let copies = layers::copies(&originals, self.comp, true, None)
+                    .map_err(BridgeError::OpError)?;
+                for (offset, ((index, original), mut copy)) in
+                    selected.rows.into_iter().zip(copies).enumerate()
+                {
+                    lumit_render::passes::follow_copy(self.doc, original, &mut copy);
+                    self.insert(copy, index + offset);
+                }
+            }
+            Remove => self.ops = selected.removal(),
+            NewBus { row } => {
+                let bus = crate::api::routes::bus_layer(self.comp);
+                let output = RouteEdit::Output(Some(bus.id));
+                self.insert(bus, super::insert_row(row, self.comp.layers.len()));
+                for (_, l) in selected.rows {
+                    if !l.is_bus() {
+                        self.ops.extend(output.operation(comp, l));
+                    }
+                }
+            }
+            action => {
+                for (_, l) in selected.rows {
+                    if let Some(op) = self.operation(l, &action)? {
+                        self.ops.push(op);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn operation(&self, l: &Layer, action: &BridgeLayerEdit) -> Result<Option<Op>, BridgeError> {
+        use BridgeLayerEdit::*;
+        let comp = self.comp.id;
+        let layer = l.id;
+        Ok(match *action {
+            Effect { ref name } => Some(
+                LayerReference::new(self.target.project_id(), comp, layer)
+                    .add_effect_op(name, self.doc, self.comp, l)?,
+            ),
+            Switch { which, enabled } => {
+                if matches!(which, BridgeLayerSwitch::Adjustment) {
+                    return Err(BridgeError::NotConvertible);
+                }
+                super::switches::layer_switch_op(comp, l, which, enabled)
+            }
+            Label { value } => (l.label != value).then_some(Op::SetLayerLabel {
+                comp,
+                layer,
+                label: value,
+            }),
+            Channels { layout } => {
+                if !(l.audio_only || l.is_bus()) {
+                    return Err(BridgeError::InvalidLayer);
+                }
+                let layout = layout.read();
+                (layout != l.audio_routes.layout).then_some(Op::SetLayerAudioLayout {
+                    comp,
+                    layer,
+                    layout,
+                })
+            }
+            Automation { mode } => {
+                let mode = mode.read();
+                (mode != l.automation).then_some(Op::SetLayerAutomation { comp, layer, mode })
+            }
+            SoloSafe { enabled } => {
+                (l.switches.solo_safe != enabled).then_some(Op::SetLayerSoloSafe {
+                    comp,
+                    layer,
+                    solo_safe: enabled,
+                })
+            }
+            Gain { db } => {
+                if !db.is_finite() {
+                    return Err(BridgeError::InvalidTime);
+                }
+                let db = crate::api::mixer::gain_in_range(db);
+                (l.audio_gain_db != db).then_some(Op::SetLayerAudioGain { comp, layer, db })
+            }
+            ResetLevel { pan, frame } => {
+                layers::reset_level(self.comp, l, pan, frame).map_err(BridgeError::OpError)?
+            }
+            Duck { value } => {
+                let duck = value.map(|d| d.read()).transpose()?;
+                (duck != l.duck).then_some(Op::SetLayerDuck { comp, layer, duck })
+            }
+            Output { bus } => RouteEdit::Output(bus).operation(comp, l),
+            Send { bus, enabled } => RouteEdit::Send { bus, enabled }.operation(comp, l),
+            MuteSend { bus, muted } => RouteEdit::Mute { bus, muted }.operation(comp, l),
+            Paste { .. } | Duplicate | Remove | NewBus { .. } => {
+                return Err(BridgeError::InvalidLayer)
+            }
+        })
+    }
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn edit_layers(
+        &self,
+        layers: Vec<Uuid>,
+        action: BridgeLayerEdit,
+        revision: Option<u64>,
+    ) -> Result<Vec<LayerReference>, BridgeError> {
+        let project = self.project()?;
+        let (doc, at) = project
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .snapshot_and_revision();
+        if revision.is_some_and(|r| r != at) {
+            return Err(BridgeError::StaleEdit);
+        }
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let allow_locked = matches!(
+            action,
+            BridgeLayerEdit::Label { .. }
+                | BridgeLayerEdit::Switch {
+                    which: BridgeLayerSwitch::Locked | BridgeLayerSwitch::Shy,
+                    ..
+                }
+        );
+        let selected =
+            Selection::resolve(comp, &layers, allow_locked).map_err(BridgeError::OpError)?;
+        let mut plan = Plan {
+            target: self.clone(),
+            doc: &doc,
+            comp,
+            ops: Vec::new(),
+            created: Vec::new(),
+        };
+        plan.apply(selected, action)?;
+        if !plan.ops.is_empty() {
+            let op = if plan.ops.len() == 1 {
+                plan.ops.remove(0)
+            } else {
+                Op::Batch { ops: plan.ops }
+            };
+            let current = project
+                .write()
+                .map_err(|_| BridgeError::WriteFailed)?
+                .store
+                .commit_if_current(&doc, op)
+                .map_err(BridgeError::OpError)?;
+            if !current {
+                return Err(BridgeError::StaleEdit);
+            }
+        }
+        Ok(plan.created)
+    }
+}
+
+impl LayerReference {
+    #[frb(ignore)]
+    pub(crate) fn edit_layer(
+        &self,
+        action: BridgeLayerEdit,
+    ) -> Result<Vec<LayerReference>, BridgeError> {
+        CompositionReference::new(self.project_id, self.comp_id).edit_layers(
+            vec![self.layer_id],
+            action,
+            None,
+        )
+    }
+}
+
+impl LayerReference {
+    #[frb(ignore)]
+    fn add_effect_op(
+        &self,
+        name: &str,
+        doc: &Document,
+        composition: &Composition,
+        row: &Layer,
+    ) -> Result<Op, BridgeError> {
+        use lumit_core::fx;
+        if fx::builtins::def(name)
+            .is_some_and(|def| def.schema().category == fx::schema::FxCategory::Compositing)
+            || name == lumit_core::comp_graph::NODE_GRAPH
+            || name == fx::effects::template::MATCH_NAME
+            || name == fx::effects::grade_group::GRADE_GROUP
+        {
+            return Err(BridgeError::NotAStackEffect);
+        }
+        let comp = composition.id;
+        let layer = row.id;
+        let (w, h) = crate::api::denoise::seed_size(doc, composition, row);
+        let mut instance = fx::builtins::instantiate_for_raster(name, f64::from(w), f64::from(h))
+            .ok_or(BridgeError::UnknownEffectName)?;
+        fx::builtins::point_self_layer_params_at(&mut instance, layer);
+        fx::builtins::spread_on_art(&mut instance, &row.kind);
+        self.seed_extract_channels(&mut instance);
+        let mut graph = row.graph.clone();
+        if fx::catalogue::BUILTIN_DEFS
+            .get(name)
+            .is_some_and(|def| def.schema().category.is_driver())
+        {
+            graph.nodes.push(instance);
+            return Ok(Op::SetLayerGraph {
+                comp,
+                layer,
+                graph: Box::new(graph),
+            });
+        }
+        let mut effects = row.effects.clone();
+        let id = instance.id;
+        effects.push(instance);
+        fx::settle::settle(&row.effects, &mut effects);
+        graph.wire_points_from_above(&effects, id);
+        Ok(Op::Batch {
+            ops: vec![
+                fx::effects::particulate::rows::set_effects(comp, row, effects),
+                Op::SetLayerGraph {
+                    comp,
+                    layer,
+                    graph: Box::new(graph),
+                },
+            ],
+        })
+    }
+}

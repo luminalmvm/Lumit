@@ -243,7 +243,7 @@ pub(super) fn bridge_clip(
         source_in: rational_of(clip.source_in),
         source_out: rational_of(clip.source_out),
         source_is_comp: matches!(clip.source, lumit_core::sequence::ClipSource::Comp(_)),
-        source_is_solid: matches!(clip.source, lumit_core::sequence::ClipSource::Solid(_)),
+        solid: clip_transform::solid(doc, layer, clip),
         source_is_adjustment: clip.source == lumit_core::sequence::ClipSource::Adjustment,
         transform_effect: clip
             .effects

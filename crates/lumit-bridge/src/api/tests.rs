@@ -1318,7 +1318,11 @@ fn separating_and_recombining_a_pair_is_one_undo_step_each_way() {
     };
 
     layer
-        .set_axis_mode(BridgeTransformPair::Position, BridgeAxisMode::Separated)
+        .set_axis_mode(
+            BridgeTransformPair::Position,
+            BridgeAxisMode::Separated,
+            None,
+        )
         .expect("separated");
     assert_eq!(
         layer.get_info().expect("info").axis_modes.position,
@@ -1340,7 +1344,11 @@ fn separating_and_recombining_a_pair_is_one_undo_step_each_way() {
         .expect("y keyed");
 
     layer
-        .set_axis_mode(BridgeTransformPair::Position, BridgeAxisMode::Combined)
+        .set_axis_mode(
+            BridgeTransformPair::Position,
+            BridgeAxisMode::Combined,
+            None,
+        )
         .expect("recombined");
 
     let keys = |scalar: &BridgeScalar| match scalar {
@@ -2123,46 +2131,42 @@ fn duplicating_a_layer_gives_it_fresh_ids() {
 /// Converting gives the layer one clip covering its whole span, and it is one
 /// undo step even though the kind change is a remove-then-add pair.
 #[test]
-fn a_footage_layer_converts_to_a_sequence_layer_in_one_step() {
+fn a_footage_layer_converts_to_a_sequence_layer_in_one_step() -> Result<(), BridgeError> {
     use crate::api::layer::BridgeLayerKind;
 
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let comp = project.new_composition("Scene".into(), None).expect("comp");
-    let footage = project
-        .import_footage("C:/clips/shot.mov".into())
-        .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
-        .expect("placed");
-    let layer = comp.get_layers().expect("layers").remove(0);
+    let project = LumitBridgeState::new_project(None)?;
+    let comp = project.new_composition("Scene".into(), None)?;
+    let footage = project.import_footage("C:/clips/shot.mov".into())?;
+    comp.add_footage_layer(&footage, false, None, None)?;
+    let layer = comp.get_layers()?.remove(0);
 
-    assert_eq!(layer.get_kind().expect("kind"), BridgeLayerKind::Footage);
-    assert!(layer.get_clips().expect("clips").is_empty());
+    assert_eq!(layer.get_kind()?, BridgeLayerKind::Footage);
+    let visible = layer.get_clips()?;
+    assert_eq!(visible.len(), 1);
 
-    layer.convert_to_sequenced().expect("converted");
-    let converted = comp.get_layers().expect("layers").remove(0);
+    layer.convert_to_sequenced()?;
+    let converted = comp.get_layers()?.remove(0);
+    assert_eq!(converted.get_kind()?, BridgeLayerKind::Sequence);
     assert_eq!(
-        converted.get_kind().expect("kind"),
-        BridgeLayerKind::Sequence
-    );
-    assert_eq!(
-        converted.get_clips().expect("clips").len(),
+        converted.get_clips()?.len(),
         1,
         "one clip covering the source"
     );
     assert_eq!(
-        comp.get_layers().expect("layers").len(),
+        comp.get_layers()?.len(),
         1,
         "converted in place, not added beside itself"
     );
 
-    project.undo().expect("undone");
+    assert_eq!(visible[0].id, converted.get_clips()?[0].id);
+    project.undo()?;
     assert_eq!(
-        comp.get_layers().expect("layers")[0]
-            .get_kind()
-            .expect("kind"),
+        comp.get_layers()?[0].get_kind()?,
         BridgeLayerKind::Footage,
         "the remove-and-add pair is one undo step"
     );
+    assert_eq!(visible[0].id, layer.get_clips()?[0].id);
+    Ok(())
 }
 
 /// The razor cuts in two without moving anything: a cut that shifted what comes
@@ -3974,6 +3978,7 @@ fn a_camera_carries_its_own_channels_and_a_solid_does_not() {
         .set_transforms(
             vec![BridgeTransformProp::Zoom],
             vec![BridgeScalar::Static(1500.0)],
+            None,
         )
         .expect("a camera takes its own channel");
     assert_eq!(
@@ -3989,6 +3994,7 @@ fn a_camera_carries_its_own_channels_and_a_solid_does_not() {
         solid.set_transforms(
             vec![BridgeTransformProp::Zoom],
             vec![BridgeScalar::Static(1500.0)],
+            None
         ),
         Err(BridgeError::OpError(
             lumit_core::ops::OpError::PropNotOnLayer
@@ -4050,6 +4056,7 @@ fn the_front_view_wireframes_put_a_fresh_cameras_frustum_on_the_comp_corners() {
         [700.0, 400.0, 40.0, 30.0]
             .map(BridgeScalar::Static)
             .to_vec(),
+        None,
     )
     .expect("the null turns");
     let spot = comp.add_light_layer(1, None).expect("a spot");
@@ -4061,6 +4068,7 @@ fn the_front_view_wireframes_put_a_fresh_cameras_frustum_on_the_comp_corners() {
             BridgeTransformProp::PositionZ,
         ],
         [150.0, -80.0, -200.0].map(BridgeScalar::Static).to_vec(),
+        None,
     )
     .expect("the spot moves");
     let doc = comp.document().expect("doc");
@@ -9657,6 +9665,7 @@ fn a_motion_path_is_sampled_by_the_engine_and_lands_on_its_keys() {
                     key(30, 500.0, BridgeSideInterp::Linear),
                 ]),
             ],
+            None,
         )
         .expect("keyed");
 
@@ -9920,6 +9929,7 @@ fn a_transform_expression_keeps_its_language_through_undo() {
                 BridgeExpressionLanguage::Rhai,
                 None,
             )],
+            None,
         )
         .expect("the same row in Rhai");
     assert_eq!(shown(), 3.0);

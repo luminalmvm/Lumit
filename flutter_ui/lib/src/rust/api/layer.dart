@@ -21,6 +21,7 @@ import 'grade_versions.dart';
 import 'graph.dart';
 import 'graph_looks.dart';
 import 'layer/clip_peaks.dart';
+import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
 import 'mixer.dart';
 import 'model.dart';
@@ -532,9 +533,7 @@ class BridgeClip {
 
   /// Whether the clip plays a composition and not a footage item.
   final bool sourceIsComp;
-
-  /// Whether the clip plays a solid: a colour, with no file behind it.
-  final bool sourceIsSolid;
+  final BridgePlacedSolid? solid;
   final bool sourceIsAdjustment;
   final UuidValue? transformEffect;
 
@@ -596,7 +595,7 @@ class BridgeClip {
     required this.sourceIn,
     required this.sourceOut,
     required this.sourceIsComp,
-    required this.sourceIsSolid,
+    this.solid,
     this.sourceIsAdjustment = false,
     this.transformEffect,
     required this.source,
@@ -639,7 +638,7 @@ class BridgeClip {
       sourceIn.hashCode ^
       sourceOut.hashCode ^
       sourceIsComp.hashCode ^
-      sourceIsSolid.hashCode ^
+      solid.hashCode ^
       sourceIsAdjustment.hashCode ^
       transformEffect.hashCode ^
       source.hashCode ^
@@ -684,7 +683,7 @@ class BridgeClip {
           sourceIn == other.sourceIn &&
           sourceOut == other.sourceOut &&
           sourceIsComp == other.sourceIsComp &&
-          sourceIsSolid == other.sourceIsSolid &&
+          solid == other.solid &&
           sourceIsAdjustment == other.sourceIsAdjustment &&
           transformEffect == other.transformEffect &&
           source == other.source &&
@@ -817,6 +816,7 @@ enum BridgeFadeShape {
 class BridgeLayerInfo {
   final String name;
   final BridgeLayerKind kind;
+  final bool? sourceSound;
   final BridgeLayerSwitches switches;
 
   /// Blend mode as an index into `list_blend_modes`.
@@ -956,12 +956,8 @@ class BridgeLayerInfo {
   /// the bar needs no time↔frame trip to draw one. In the read model because
   /// the Timeline draws them on every rebuild, which is the cost it removes.
   final List<BridgeLayerMarker> markers;
-
-  /// Whether optical flow is live on this layer — the switch
-  /// cluster's Flow cell, and what decides whether the fold-out shows a Flow
-  /// group. In the read model because the Timeline draws that cell on every
-  /// rebuild, and asking per row per frame is exactly the cost it removes.
-  final bool flow;
+  final BridgeRetimeInterp? interpolation;
+  final BridgeFlowParams? flow;
 
   /// The Flow group's Input rate, the one animatable member —
   /// carried here so its fold-out row can draw its keyframe diamonds without
@@ -977,14 +973,8 @@ class BridgeLayerInfo {
   /// read model rather than as a call, because both rows are rebuilt on every
   /// document revision and a call there is exactly the cost it removes.
   final bool trackCorrected;
-
-  /// A Text layer's animator groups, in order; empty on every other
-  /// kind. Carried for the same reason the masks and the strokes are: the
-  /// Timeline draws a row per animator property and the graph editor reads
-  /// its curves from here, and asking per row per frame is exactly the cost
-  /// the read model removes. Edits still go through `set_text`.
-  final List<BridgeTextAnimator> textAnimators;
-  final BridgeTextSource? textSource;
+  final BridgeTextDocument? textSource;
+  final BridgeSolidDef? solidSource;
 
   /// The project item this layer is made of, or None for a kind with its
   /// content in the document (Text, Shape, Null, Camera, Adjustment).
@@ -1045,6 +1035,7 @@ class BridgeLayerInfo {
   const BridgeLayerInfo({
     required this.name,
     required this.kind,
+    this.sourceSound,
     required this.switches,
     required this.blend,
     required this.span,
@@ -1078,11 +1069,12 @@ class BridgeLayerInfo {
     this.puppet,
     required this.shapeContents,
     required this.markers,
-    required this.flow,
+    this.interpolation,
+    this.flow,
     required this.flowInputRate,
     required this.trackCorrected,
-    required this.textAnimators,
     this.textSource,
+    this.solidSource,
     this.source,
     this.sourceSize,
     this.sourceFrames,
@@ -1099,6 +1091,7 @@ class BridgeLayerInfo {
   int get hashCode =>
       name.hashCode ^
       kind.hashCode ^
+      sourceSound.hashCode ^
       switches.hashCode ^
       blend.hashCode ^
       span.hashCode ^
@@ -1132,11 +1125,12 @@ class BridgeLayerInfo {
       puppet.hashCode ^
       shapeContents.hashCode ^
       markers.hashCode ^
+      interpolation.hashCode ^
       flow.hashCode ^
       flowInputRate.hashCode ^
       trackCorrected.hashCode ^
-      textAnimators.hashCode ^
       textSource.hashCode ^
+      solidSource.hashCode ^
       source.hashCode ^
       sourceSize.hashCode ^
       sourceFrames.hashCode ^
@@ -1155,6 +1149,7 @@ class BridgeLayerInfo {
           runtimeType == other.runtimeType &&
           name == other.name &&
           kind == other.kind &&
+          sourceSound == other.sourceSound &&
           switches == other.switches &&
           blend == other.blend &&
           span == other.span &&
@@ -1188,11 +1183,12 @@ class BridgeLayerInfo {
           puppet == other.puppet &&
           shapeContents == other.shapeContents &&
           markers == other.markers &&
+          interpolation == other.interpolation &&
           flow == other.flow &&
           flowInputRate == other.flowInputRate &&
           trackCorrected == other.trackCorrected &&
-          textAnimators == other.textAnimators &&
           textSource == other.textSource &&
+          solidSource == other.solidSource &&
           source == other.source &&
           sourceSize == other.sourceSize &&
           sourceFrames == other.sourceFrames &&
@@ -3456,14 +3452,6 @@ class LayerReference {
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceClipAudioStreams(that: this, clip: clip);
 
-  /// Whether a clip on this layer plays something with a picture: false
-  /// for a clip of a file with no video stream, which a picture row plays
-  /// as sound. Probing costs an FFmpeg open the first time, so the Cut
-  /// timeline asks once a clip, off the build, and remembers.
-  Future<bool> clipHasPicture({required UuidValue clip}) =>
-      BridgeLib.instance.api
-          .crateApiLayerLayerReferenceClipHasPicture(that: this, clip: clip);
-
   UuidValue clipRotoFirstStroke(
           {required UuidValue clip,
           required List<double> points,
@@ -3633,13 +3621,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceCreateLayersFromModel(
           that: this, cameraName: cameraName, lightName: lightName);
 
-  /// **Text to points**: a copy of this Type layer beside it, fitted
-  /// with **Emit from image**, so the words become a points stream in the
-  /// shape of themselves.
-  ///
-  /// Fill-sampled rather than walked round the outlines, because that is what
-  /// the points family consumes — see the decision entry. The original is
-  /// kept, as with Text to shapes, and the copy is one `Op`.
   LayerReference createPointsFromText() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceCreatePointsFromText(
         that: this,
@@ -4267,7 +4248,6 @@ class LayerReference {
         that: this,
       );
 
-  /// This layer's text document, or `None` when it is not a text layer.
   BridgeTextDocument? getText() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceGetText(
         that: this,
@@ -4914,24 +4894,12 @@ class LayerReference {
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceSetAutomationMode(that: this, mode: mode);
 
-  /// Set how one two-axis property is shown and edited: combined on
-  /// one row, linked (Scale), or separated onto a row per axis.
-  ///
-  /// **Coming back together merges the axes' keyframes.** A separated pair's
-  /// axes each keep their own keys; put back on one row they share a
-  /// stopwatch and a lane, so every animated axis gains a key wherever any
-  /// other animated axis in the pair has one. The planted keys take the value
-  /// the curve already had and the spans around them are re-described, so the
-  /// picture does not move — and a static axis is left static.
-  ///
-  /// The whole change is one [`lumit_core::ops::Op::Batch`], so it is one undo
-  /// step whatever it had to merge. Separating merges nothing: the axes are
-  /// already stored apart, which is what makes a per-axis curve possible at
-  /// all.
   void setAxisMode(
-          {required BridgeTransformPair pair, required BridgeAxisMode mode}) =>
+          {required BridgeTransformPair pair,
+          required BridgeAxisMode mode,
+          UuidValue? clip}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetAxisMode(
-          that: this, pair: pair, mode: mode);
+          that: this, pair: pair, mode: mode, clip: clip);
 
   void setBlend({required int index}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSetBlend(that: this, index: index);
@@ -5457,25 +5425,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetSwitch(
           that: this, switch_: switch_, on_: on_);
 
-  /// Replace a text layer's document — one op, exactly invertible.
-  ///
-  /// The whole document rather than a field at a time, for the same reason
-  /// every other edit here takes a whole value: retyping a word and changing
-  /// its size is one action to the user and should be one undo step.
-  ///
-  /// **Adding the first animator moves the anchor with it**. An
-  /// animated line is drawn into a box one text size larger a side, with the
-  /// words that far in, so a letter has somewhere to drop in from — and the
-  /// anchor is a fixed coordinate in the layer's own pixels, so without this
-  /// the words would jump by that margin the moment the first animator
-  /// arrived. Removing the last one puts it back. One `Op::Batch`, so it is
-  /// one undo step: the same rule as typing, where committing the document
-  /// and the pivot separately made `Ctrl+Z` undo a pivot nobody had moved.
-  ///
-  /// A change of size, style or paragraph moves the anchor the same way, so
-  /// the first baseline stays where it is on screen, at the side the lines
-  /// line up on. An outline then grows round the letters, and centred text
-  /// that is tracked out grows both ways.
   void setText({required BridgeTextDocument document}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSetText(that: this, document: document);
 
@@ -5485,15 +5434,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetTextKeyAt(
           that: this, frame: frame, text: text);
 
-  /// Replace a text layer's document **and its anchor and position
-  /// together**, as one op.
-  ///
-  /// For the end of a typing session, which is one action to the user and has
-  /// to be one undo step. It is two edits underneath — what the line says, and
-  /// the pivot moving to the middle of the line it turned out to be, with
-  /// Position compensating so the line does not shift — and committing them
-  /// separately made `Ctrl+Z` undo a pivot nobody had moved before it undid
-  /// the typing.
   void setTextPlaced(
           {required BridgeTextDocument document,
           required double anchorX,
@@ -5520,20 +5460,12 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetTransform(
           that: this, prop: prop, value: value);
 
-  /// Replace several transform properties at once, as one undoable step.
-  ///
-  /// For a control that acts on a whole row: Position's stopwatch has to key
-  /// x and y together, and two ops would be two undo steps for one click.
-  /// They are separate properties in the model — that is what makes a
-  /// per-axis curve possible — so a batch is how one gesture stays one step.
-  ///
-  /// An empty list is a no-op rather than an empty commit, so a caller need
-  /// not check before calling.
   void setTransforms(
           {required List<BridgeTransformProp> props,
-          required List<BridgeScalar> values}) =>
+          required List<BridgeScalar> values,
+          UuidValue? clip}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetTransforms(
-          that: this, props: props, values: values);
+          that: this, props: props, values: values, clip: clip);
 
   /// Set the Volume, as one undoable step — the same coarse-grained shape as
   /// a transform property, and for the same invertibility reason.

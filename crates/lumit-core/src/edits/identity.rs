@@ -92,7 +92,11 @@ pub(super) fn compositions(comps: &mut [Composition]) -> Option<Remap> {
 }
 
 pub fn layer(original: &Layer) -> Option<Layer> {
-    let mut value = serde_json::to_value(original).ok()?;
+    layers(&[original])?.pop()
+}
+
+pub fn layers(originals: &[&Layer]) -> Option<Vec<Layer>> {
+    let mut value = serde_json::to_value(originals).ok()?;
     let mut fresh = HashMap::new();
     collect(&value, &mut fresh);
     repoint(&mut value, &fresh);

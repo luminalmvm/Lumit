@@ -76,7 +76,7 @@ impl BridgeArtwork {
     fn into_layer(self, comp: &Composition) -> Result<Layer, BridgeError> {
         Ok(match self {
             Self::Title { name } => crate::api::composition::text::starter(comp, name),
-            Self::Rectangle { name } => super::rectangle(comp, &name).0,
+            Self::Rectangle { name } => super::rectangle(comp, &name),
             Self::Text { document, x, y } => {
                 crate::api::composition::text::at(comp, document, x, y)?
             }
@@ -104,25 +104,11 @@ impl CompositionReference {
                 content,
             });
         };
-        let mut settings = self.get_settings()?;
         let mut made = None;
         let result = cut(self, |mut edit| {
-            if edit.comp.graph.is_some() {
-                return Err(BridgeError::InvalidComp.into());
-            }
-            let at = edit.time(span.start_frame.max(0))?;
-            let end = match span.end_frame {
-                Some(frame) => edit.time(frame)?,
-                None => {
-                    let end = at.checked_add(Rational::new(5, 1)?)?;
-                    edit.time(edit.comp.frame_rate.nearest_frame_at(CompTime(end)))?
-                }
-            };
+            let (at, end) = edit.artwork_span(&span, None)?;
             let length = end.checked_sub(at)?;
-            if length <= Rational::ZERO {
-                return Err(BridgeError::InvalidTime.into());
-            }
-            let doc = self.document()?;
+            let mut settings = BridgeCompSettings::read(&edit.comp);
             let row = edit.overlay_row(span.target, at, end)?;
             let duration = edit.comp.duration.0.max(length);
             settings.duration = BridgeRational {
@@ -132,10 +118,12 @@ impl CompositionReference {
             settings.background = [0.0; 4];
             let content = artwork.into_layer(&edit.comp)?;
             let id = content.id;
-            let (source, ops) = artwork_source_ops(&doc, settings, content, duration)?;
+            let doc = edit.base.as_ref().ok_or(BridgeError::InvalidComp)?;
+            let (source, ops) = artwork_source_ops(doc, settings, content, duration)?;
             let content_ref = LayerReference::new(project, source, id);
             edit.first = ops;
-            let clip = Clip::new(ClipSource::Comp(source), Rational::ZERO, length, at, length);
+            let mut clip = Clip::new(ClipSource::Comp(source), Rational::ZERO, length, at, length);
+            clip.audible = false;
             made = Some(BridgeArtworkPlacement {
                 row: LayerReference::new(project, edit.comp.id, edit.rows[row].id),
                 content: content_ref,

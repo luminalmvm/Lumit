@@ -9,7 +9,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'mixer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit_mixer`, `commit_mixer`, `gain_in_range`, `lines`, `live_snapshot`, `measured`, `mixer_snapshot`, `of`, `of`, `read`, `read`
+// These functions are ignored because they are not marked as `pub`: `commit_mixer`, `gain_in_range`, `lines`, `live_snapshot`, `measured`, `mixer_snapshot`, `of`, `of`, `read`, `read`, `read`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lower behind `behind` with the usual settings, so the interface never

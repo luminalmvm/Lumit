@@ -42,16 +42,8 @@ pub(super) fn plain_row(layer: &Layer, comp: &Composition) -> bool {
     layer.switches.audible && unprocessed_row(layer, comp)
 }
 
-fn unprocessed_row(layer: &Layer, comp: &Composition) -> bool {
-    let placed = crate::edits::centred_transform(
-        f64::from(comp.width),
-        f64::from(comp.height),
-        comp.width,
-        comp.height,
-    );
-    layer.transform == placed
-        && layer.effects.is_empty()
-        && layer.styles.is_empty()
+fn unprocessed_sound(layer: &Layer) -> bool {
+    layer.effects.is_empty()
         && layer.volume_db == lumit_core::anim::Property::zero()
         && layer.pan == lumit_core::anim::Property::zero()
         && layer.audio_gain_db == 0.0
@@ -59,6 +51,21 @@ fn unprocessed_row(layer: &Layer, comp: &Composition) -> bool {
         && layer.duck.is_none()
         && layer.retime.is_none()
         && layer.graph.is_empty()
+}
+
+fn unprocessed_row(layer: &Layer, comp: &Composition) -> bool {
+    if layer.audio_only {
+        return unprocessed_sound(layer);
+    }
+    let placed = crate::edits::centred_transform(
+        f64::from(comp.width),
+        f64::from(comp.height),
+        comp.width,
+        comp.height,
+    );
+    layer.transform == placed
+        && unprocessed_sound(layer)
+        && layer.styles.is_empty()
         && layer.paint.is_empty()
         && layer.puppet.is_none()
         && layer.switches.visible

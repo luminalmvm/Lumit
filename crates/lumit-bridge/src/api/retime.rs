@@ -34,6 +34,17 @@ pub enum BridgeRetimeInterp {
     Flow,
 }
 
+impl BridgeRetimeInterp {
+    #[frb(ignore)]
+    pub(crate) fn read(value: &Interpolation) -> Self {
+        match value {
+            Interpolation::Nearest => Self::Nearest,
+            Interpolation::Blend => Self::Blend,
+            Interpolation::Flow(_) => Self::Flow,
+        }
+    }
+}
+
 /// A footage layer's Flow group (docs/08 §3.1), flat for the bridge.
 ///
 /// Every field is a picture-changing parameter, so every field is part of the
@@ -67,7 +78,8 @@ pub struct BridgeFlowParams {
 }
 
 impl BridgeFlowParams {
-    fn from_core(p: &lumit_core::retime::FlowParams) -> Self {
+    #[frb(ignore)]
+    pub(crate) fn from_core(p: &lumit_core::retime::FlowParams) -> Self {
         Self {
             engine: p.engine.code(),
             resolution: p.resolution.code(),
@@ -120,11 +132,7 @@ impl LayerReference {
     /// the ones it has.
     #[frb(sync)]
     pub fn get_interpolation(&self) -> Result<BridgeRetimeInterp, BridgeError> {
-        Ok(match self.item()?.interpolation {
-            Interpolation::Nearest => BridgeRetimeInterp::Nearest,
-            Interpolation::Blend => BridgeRetimeInterp::Blend,
-            Interpolation::Flow(_) => BridgeRetimeInterp::Flow,
-        })
+        Ok(BridgeRetimeInterp::read(&self.item()?.interpolation))
     }
 
     /// Choose how in-between frames are found. One undo step.

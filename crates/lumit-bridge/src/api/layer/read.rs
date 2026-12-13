@@ -30,6 +30,12 @@ pub(crate) fn info(
     BridgeLayerInfo {
         name: layer.name.clone(),
         kind: bridge_kind(layer),
+        source_sound: match &layer.kind {
+            _ if layer.audio_only || layer.is_bus() => Some(true),
+            K::Footage { .. } | K::Precomp { .. } => None,
+            K::Sequence { clips } if clips.iter().any(|clip| clip.audible) => None,
+            _ => Some(false),
+        },
         switches: bridge_switches(layer),
         blend: lumit_core::model::BlendMode::ALL
             .iter()
@@ -168,10 +174,14 @@ pub(crate) fn info(
             }
             _ => Vec::new(),
         },
-        flow: matches!(
-            layer.interpolation,
-            lumit_core::retime::Interpolation::Flow(_)
-        ),
+        interpolation: matches!(layer.kind, K::Footage { .. } | K::Precomp { .. })
+            .then(|| crate::api::retime::BridgeRetimeInterp::read(&layer.interpolation)),
+        flow: match &layer.interpolation {
+            lumit_core::retime::Interpolation::Flow(p) => {
+                Some(crate::api::retime::BridgeFlowParams::from_core(p))
+            }
+            _ => None,
+        },
         flow_input_rate: BridgeScalar::read_at(
             match &layer.interpolation {
                 lumit_core::retime::Interpolation::Flow(p) => &p.input_fps,
@@ -191,19 +201,15 @@ pub(crate) fn info(
                         } if tracked == layer.id
                     ) && lumit_core::track::has_correction(l)
                 })),
-        text_animators: match &layer.kind {
-            K::Text { document } => document
-                .animators
-                .iter()
-                .map(|a| crate::api::assets::animators::read_animator(a, layer.start_offset.0))
-                .collect(),
-            _ => Vec::new(),
-        },
         text_source: match &layer.kind {
-            K::Text { document } => Some(crate::api::text_keys::source(
+            K::Text { document } => Some(crate::api::assets::BridgeTextDocument::read(
                 document,
                 layer.start_offset.0,
             )),
+            _ => None,
+        },
+        solid_source: match layer.kind {
+            K::Solid { def } => doc.solid(def).map(crate::api::assets::BridgeSolidDef::read),
             _ => None,
         },
         source: source_item.and_then(|id| {

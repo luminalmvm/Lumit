@@ -264,6 +264,7 @@ pub enum BridgeError {
     /// A staged effect stack no longer matches the document's — something else
     /// added, removed or reordered an effect while it was being edited.
     StaleEffectStack,
+    StaleEdit,
     /// The text offered as a keyboard chord is not one — empty, or naming a
     /// modifier this build does not know. Carries the keymap's own words.
     InvalidKeyChord(String),
@@ -411,6 +412,7 @@ impl fmt::Display for BridgeError {
             BridgeError::StaleEffectStack => {
                 write!(f, "The effect stack changed while it was being edited")
             }
+            BridgeError::StaleEdit => write!(f, "The edit has changed"),
             BridgeError::WriteFailed => write!(f, "Write Failed"),
             BridgeError::InvalidWorkerState => write!(f, "Invalid worker state"),
             BridgeError::OpError(op_error) => write!(f, "{}", op_error),

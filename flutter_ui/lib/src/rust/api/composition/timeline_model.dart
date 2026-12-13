@@ -12,11 +12,13 @@ import '../effect/dynamic_side.dart';
 import '../folder.dart';
 import '../footage.dart';
 import '../layer.dart';
+import '../layer/clip_transform.dart';
 import '../mixer.dart';
 import '../model_rows.dart';
 import '../multicam.dart';
 import '../orient.dart';
 import '../project_item.dart';
+import '../retime.dart';
 import '../routes.dart';
 import '../shape.dart';
 import '../solid.dart';
@@ -52,6 +54,27 @@ class BridgeClipChange {
           start == other.start &&
           removed == other.removed &&
           total == other.total;
+}
+
+class BridgeSourceSound {
+  final List<UuidValue> sounding;
+  final List<UuidValue> audioOnly;
+
+  const BridgeSourceSound({
+    required this.sounding,
+    required this.audioOnly,
+  });
+
+  @override
+  int get hashCode => sounding.hashCode ^ audioOnly.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSourceSound &&
+          runtimeType == other.runtimeType &&
+          sounding == other.sounding &&
+          audioOnly == other.audioOnly;
 }
 
 class BridgeTimelineRead {

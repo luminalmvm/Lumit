@@ -63,6 +63,34 @@ fn spoken_row() -> (
     (project, comp, row, footage)
 }
 
+fn spoken_pair() -> Result<
+    (
+        ProjectReference,
+        CompositionReference,
+        LayerReference,
+        FootageReference,
+    ),
+    BridgeError,
+> {
+    let (project, comp, picture, footage) = spoken_row();
+    comp.add_audio_layer(&footage, None)?;
+    let audio = comp
+        .get_layers()?
+        .into_iter()
+        .find(|row| row.id() != picture.id())
+        .ok_or(BridgeError::InvalidLayer)?;
+    audio.convert_to_sequenced()?;
+    let mut heard = clips(&picture);
+    for clip in &mut heard {
+        clip.id = Uuid::now_v7();
+        clip.audible = true;
+    }
+    let ids = vec![clips(&picture)[0].id, heard[0].id];
+    audio.commit_clips(heard)?;
+    assert_eq!(comp.cut_set_link(ids, true)?, BridgeCutResult::Done);
+    Ok((project, comp, audio, footage))
+}
+
 fn clips(row: &LayerReference) -> Vec<Clip> {
     let lumit_core::model::LayerKind::Sequence { mut clips } = row.item().expect("row").kind else {
         panic!("a Sequence layer");
@@ -91,8 +119,8 @@ fn span(from: &BridgeSpoken, to: &BridgeSpoken) -> BridgeFrameSpan {
 /// next word starts on; one undo puts it back. The words taken out show at
 /// the edit point and come back with Restore. A lift leaves the gap.
 #[test]
-fn deleting_words_cuts_their_media_and_restore_puts_it_back() {
-    let (project, comp, row, footage) = spoken_row();
+fn deleting_words_cuts_their_media_and_restore_puts_it_back() -> Result<(), BridgeError> {
+    let (project, comp, row, footage) = spoken_pair()?;
     let read = || comp.cut_transcript(LOOK).expect("read").tokens;
     let tokens = read();
     let rate = comp.composition().expect("comp").frame_rate;
@@ -107,6 +135,19 @@ fn deleting_words_cuts_their_media_and_restore_puts_it_back() {
     assert_eq!(done.expect("removed"), BridgeCutResult::Done);
     let kept = clips(&row);
     assert_eq!(kept.len(), 2);
+    let links = |media: &[Clip]| {
+        media
+            .iter()
+            .map(|c| (c.link, c.place_start, c.place_end()))
+            .collect::<Vec<_>>()
+    };
+    let picture = comp
+        .get_layers()?
+        .into_iter()
+        .find(|r| r.id() != row.id())
+        .ok_or(BridgeError::InvalidLayer)?;
+    assert_ne!(kept[0].link, kept[1].link);
+    assert_eq!(links(&clips(&picture)), links(&kept));
     assert_eq!(kept[0].place_end(), at(went.start_frame));
     assert_eq!(kept[1].place_start, at(went.start_frame), "closed up");
     assert_eq!(
@@ -135,6 +176,7 @@ fn deleting_words_cuts_their_media_and_restore_puts_it_back() {
     let back = read();
     assert!(back.iter().all(|t| t.kind != BridgeSpokenKind::Removed));
     assert_eq!(clips(&row).len(), 4);
+    assert_eq!(links(&clips(&picture)), links(&clips(&row)));
 
     project.undo().expect("undo");
     project.undo().expect("undo");
@@ -144,14 +186,15 @@ fn deleting_words_cuts_their_media_and_restore_puts_it_back() {
     assert_eq!(done.expect("lifted"), BridgeCutResult::Done);
     let lifted = clips(&row);
     assert_eq!(lifted[1].place_start, at(home.end_frame), "the gap stays");
+    Ok(())
 }
 
 /// **Copy, paste and drag.** A copy pasted at a word's edge opens the cut by
 /// its length and plays the copied source there, and a drag without copy
 /// moves the words: the cut keeps its length and says them later.
 #[test]
-fn words_copy_paste_and_drag() {
-    let (project, comp, row, _) = spoken_row();
+fn words_copy_paste_and_drag() -> Result<(), BridgeError> {
+    let (project, comp, row, _) = spoken_pair()?;
     let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
     let rate = comp.composition().expect("comp").frame_rate;
     let at = |frame: i64| rate.time_of_frame(frame).expect("frame").0;
@@ -192,6 +235,7 @@ fn words_copy_paste_and_drag() {
         .any(|c| c.source_in == Rational::ZERO && c.place_start > Rational::ZERO));
     let into = comp.cut_transcript_move(vec![span(&we, &late)], we.end_frame, false);
     assert_eq!(into.expect("answered").result, BridgeCutResult::Nothing);
+    Ok(())
 }
 
 /// **Pauses shorten in their middle, and corrections touch only words.**
@@ -200,8 +244,8 @@ fn words_copy_paste_and_drag() {
 /// over the same stretch; a speaker given to a run lands on those words. The
 /// media is not touched by either, and each is one undo step.
 #[test]
-fn pauses_shorten_and_corrections_keep_the_media() {
-    let (project, comp, row, footage) = spoken_row();
+fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
+    let (project, comp, row, footage) = spoken_pair()?;
     let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
     let pause = tokens
         .iter()
@@ -291,6 +335,7 @@ fn pauses_shorten_and_corrections_keep_the_media() {
         ["We", "went", "home", "very", "late."],
         "one step each"
     );
+    Ok(())
 }
 
 /// **A Footage layer converts when its words are cut.** Its words are heard

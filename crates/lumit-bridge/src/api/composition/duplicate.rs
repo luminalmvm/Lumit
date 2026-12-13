@@ -41,7 +41,6 @@ pub(crate) fn with_ids(
         let mut comp = doc.comp(*id).ok_or(BridgeError::InvalidComp)?.clone();
         let copy = *copies.get(id).ok_or(BridgeError::InvalidComp)?;
         comp.id = copy;
-        comp.extra.remove("cut_graphic");
         if let Some(mut template) = comp.template().map(|t| (*t).clone()) {
             (template.library, template.version, template.saved) = (None, 0, None);
             comp.set_template(Some(&template));

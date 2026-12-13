@@ -19,13 +19,20 @@ fn transparent_placement(wrapper: &Clip) -> bool {
 }
 
 fn silent_source(doc: &Document, clip: &Clip) -> bool {
-    if !clip.effects.is_empty() || clip.transition.is_some() {
+    if !clip.audible {
+        return true;
+    }
+    if clip
+        .effects
+        .iter()
+        .any(|fx| crate::api::effect::is_audio_effect(&fx.effect.match_name))
+    {
         return false;
     }
     match clip.source {
         ClipSource::Solid(_) => true,
         ClipSource::Adjustment => false,
-        ClipSource::Footage(_) => !clip.audible,
+        ClipSource::Footage(_) => false,
         ClipSource::Comp(id) => doc.comp(id).is_some_and(|c| {
             c.graph.is_none()
                 && c.groups.iter().all(|g| g.effects.is_empty())
@@ -71,10 +78,88 @@ struct Crossing<'a> {
     into: bool,
     wrap_row: usize,
     wrapper: &'a Clip,
-    muted: bool,
+    sound: Option<&'a Clip>,
     delta: Rational,
-    from: Rational,
-    to: Rational,
+}
+
+fn contains(wrapper: &Clip, from: Rational, to: Rational) -> Result<(), BridgeFoldIssue> {
+    use BridgeFoldIssue::{OccurrenceTiming, PlacementEffects};
+    if from < wrapper.place_start || to > wrapper.place_end() {
+        return Err(OccurrenceTiming);
+    }
+    let head = wrapper
+        .place_start
+        .checked_add(wrapper.fade_in.seconds)
+        .map_err(|_| OccurrenceTiming)?;
+    let tail = wrapper
+        .place_end()
+        .checked_sub(wrapper.fade_out.seconds)
+        .map_err(|_| OccurrenceTiming)?;
+    if from < head || to > tail {
+        return Err(PlacementEffects);
+    }
+    Ok(())
+}
+
+fn sound_placement<'a>(
+    parent: &'a Edit<'_>,
+    wrapper: &'a Clip,
+    owner: &Layer,
+) -> Result<Option<&'a Clip>, BridgeFoldIssue> {
+    use BridgeFoldIssue::{OccurrenceTiming, PlacementEffects, SoundRouting};
+    if wrapper.audible && owner.switches.audible {
+        return Ok(Some(wrapper));
+    }
+    let mut matched = parent
+        .rows
+        .iter()
+        .filter(|row| row.audio_only)
+        .flat_map(|row| {
+            row.clips
+                .iter()
+                .filter(|c| wrapper.shares_placement(c))
+                .map(move |clip| (row, clip))
+        });
+    let Some((row, sound)) = matched.next() else {
+        return Ok(None);
+    };
+    let layer = parent
+        .comp
+        .layers
+        .iter()
+        .find(|l| l.id == row.id)
+        .ok_or(SoundRouting)?;
+    if matched.next().is_some()
+        || !sound.audible
+        || !layer.switches.audible
+        || !unprocessed_sound(layer)
+    {
+        return Err(SoundRouting);
+    }
+    if !transparent_placement(sound)
+        || row.clips.iter().any(|c| {
+            c.id != sound.id && c.audible && covers(c, sound.place_start, sound.place_end())
+        })
+    {
+        return Err(PlacementEffects);
+    }
+    if sound
+        .source_out
+        .checked_sub(sound.source_in)
+        .map_err(|_| OccurrenceTiming)?
+        != sound.place_duration
+        || sound
+            .source_in
+            .checked_sub(sound.place_start)
+            .map_err(|_| OccurrenceTiming)?
+            != wrapper
+                .source_in
+                .checked_sub(wrapper.place_start)
+                .map_err(|_| OccurrenceTiming)?
+    {
+        return Err(OccurrenceTiming);
+    }
+    Ok(Some(sound))
 }
 
 impl Crossing<'_> {
@@ -88,34 +173,28 @@ impl Crossing<'_> {
             .filter(|r| r.clips.iter().any(|c| self.selected.contains(&c.id)))
             .map(|r| r.id)
             .collect();
-        let mut selected = edit
-            .rows
-            .iter()
-            .flat_map(|r| &r.clips)
-            .filter(|c| self.selected.contains(&c.id));
-        let first = selected.next().ok_or(OccurrenceTiming)?;
-        let (mut from, mut to) = (first.place_start, first.place_end());
-        for c in std::iter::once(first).chain(selected) {
-            from = from.min(c.place_start);
-            to = to.max(c.place_end());
-            if self.muted && !silent_source(self.doc, c) {
-                return Err(PlacementEffects);
+        let mut span: Option<(Rational, Rational)> = None;
+        for row in &edit.rows {
+            for c in row.clips.iter().filter(|c| self.selected.contains(&c.id)) {
+                let (start, end) = (c.place_start, c.place_end());
+                span = Some(span.map_or((start, end), |(lo, hi)| (lo.min(start), hi.max(end))));
+                let parent = |t: Rational| {
+                    if self.into {
+                        Ok(t)
+                    } else {
+                        t.checked_add(self.delta).map_err(|_| OccurrenceTiming)
+                    }
+                };
+                if !row.audio_only {
+                    contains(self.wrapper, parent(start)?, parent(end)?)?;
+                }
+                if !silent_source(self.doc, c) {
+                    let sound = self.sound.ok_or(BridgeFoldIssue::SoundRouting)?;
+                    contains(sound, parent(start)?, parent(end)?)?;
+                }
             }
         }
-        if from < self.from || to > self.to {
-            return Err(OccurrenceTiming);
-        }
-        let fade_in_end = self
-            .from
-            .checked_add(self.wrapper.fade_in.seconds)
-            .map_err(|_| OccurrenceTiming)?;
-        let fade_out_start = self
-            .to
-            .checked_sub(self.wrapper.fade_out.seconds)
-            .map_err(|_| OccurrenceTiming)?;
-        if from < fade_in_end || to > fade_out_start {
-            return Err(PlacementEffects);
-        }
+        let (from, to) = span.ok_or(OccurrenceTiming)?;
         if let Some(issue) =
             boundary::issue(edit, self.doc, &self.selected, &rows, from..to, false, None)
         {
@@ -255,7 +334,23 @@ impl CompositionReference {
         let edit = Edit::from_comp(self, source.clone());
         let result = edit.and_then(|parent| {
             let (r, c) = parent.find(occurrence)?;
-            let wrapper = &parent.rows[r].clips[c];
+            let focus = &parent.rows[r].clips[c];
+            let (r, wrapper) = if parent.rows[r].audio_only {
+                parent
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| !r.audio_only)
+                    .find_map(|(i, row)| {
+                        row.clips
+                            .iter()
+                            .find(|clip| focus.shares_placement(clip))
+                            .map(|clip| (i, clip))
+                    })
+                    .ok_or(BridgeCutResult::WrongLayer)?
+            } else {
+                (r, focus)
+            };
             let ClipSource::Comp(id) = wrapper.source else {
                 return Err(BridgeCutResult::WrongLayer.into());
             };
@@ -290,7 +385,7 @@ impl CompositionReference {
                     .iter()
                     .any(|g| g.members.contains(&layer.id) && !g.effects.is_empty())
                 || parent.rows[r].clips.iter().any(|c| {
-                    c.id != occurrence && covers(c, wrapper.place_start, wrapper.place_end())
+                    c.id != wrapper.id && covers(c, wrapper.place_start, wrapper.place_end())
                 }) {
                 Some(BridgeFoldIssue::PlacementEffects)
             } else if length != wrapper.place_duration || inner.frame_rate != parent.comp.frame_rate
@@ -325,9 +420,33 @@ impl CompositionReference {
                 )
             };
             let selected: HashSet<_> = source.chosen(&clips, linked)?.into_iter().collect();
-            if selected.contains(&occurrence) {
-                return Err(BridgeCutResult::WrongLayer.into());
+            let mut needs_sound = false;
+            for row in &source.rows {
+                for clip in row.clips.iter().filter(|c| selected.contains(&c.id)) {
+                    if wrapper.shares_placement(clip) {
+                        return Err(BridgeCutResult::WrongLayer.into());
+                    }
+                    needs_sound |= !silent_source(&doc, clip);
+                }
             }
+            let sound = if needs_sound {
+                let sound = match sound_placement(&parent, wrapper, layer) {
+                    Ok(found) => found,
+                    Err(why) => {
+                        outcome.issue = Some(why);
+                        return Err(BridgeCutResult::Nothing.into());
+                    }
+                };
+                if let Some(component) = sound {
+                    let (i, _) = parent.find(component.id)?;
+                    if parent.rows[i].locked {
+                        return Err(BridgeCutResult::Locked.into());
+                    }
+                }
+                sound
+            } else {
+                None
+            };
             let cross = Crossing {
                 doc: &doc,
                 source,
@@ -336,10 +455,8 @@ impl CompositionReference {
                 into,
                 wrap_row: rank,
                 wrapper,
-                muted: !layer.switches.audible || !wrapper.audible,
+                sound,
                 delta,
-                from,
-                to,
             };
             let ops = match cross.ops() {
                 Ok(ops) => ops,
@@ -363,7 +480,7 @@ impl CompositionReference {
                 .commit_if_current(&doc, Op::Batch { ops })
                 .map_err(BridgeError::OpError)?
             {
-                return Err(BridgeError::WriteFailed.into());
+                return Err(BridgeCutResult::Stale.into());
             }
             drop(project);
             outcome.frame = Some(frame);

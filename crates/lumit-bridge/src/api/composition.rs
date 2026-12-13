@@ -22,6 +22,8 @@ use crate::api::{
 pub(crate) mod duplicate;
 mod graph_preview;
 mod groups;
+pub mod layer_edit;
+mod preview;
 pub(crate) mod shape_artwork;
 pub(crate) mod switches;
 pub(crate) mod text;
@@ -313,6 +315,25 @@ pub struct BridgeCompSettings {
 }
 
 impl BridgeCompSettings {
+    #[frb(ignore)]
+    pub(crate) fn read(comp: &lumit_core::model::Composition) -> Self {
+        Self {
+            name: comp.name.clone(),
+            width: comp.width,
+            height: comp.height,
+            fps_num: comp.frame_rate.num(),
+            fps_den: comp.frame_rate.den(),
+            duration: BridgeRational {
+                num: comp.duration.0.num(),
+                den: comp.duration.0.den(),
+            },
+            background: comp.background.0,
+            shutter_angle: comp.motion_blur.shutter_angle,
+            motion_blur_samples: comp.motion_blur.samples,
+            motion_blur_limit: comp.motion_blur.limit,
+        }
+    }
+
     /// What a comp gets when nobody chose: 1920×1080, 60 fps, 30 seconds.
     ///
     /// Here rather than in the frontend so the New composition dialog and a
@@ -485,22 +506,7 @@ impl CompositionReference {
     /// would not give it back.
     #[frb(sync)]
     pub fn get_settings(&self) -> Result<BridgeCompSettings, BridgeError> {
-        let comp = self.composition()?;
-        Ok(BridgeCompSettings {
-            name: comp.name.clone(),
-            width: comp.width,
-            height: comp.height,
-            fps_num: comp.frame_rate.num(),
-            fps_den: comp.frame_rate.den(),
-            duration: BridgeRational {
-                num: comp.duration.0.num(),
-                den: comp.duration.0.den(),
-            },
-            background: comp.background.0,
-            shutter_angle: comp.motion_blur.shutter_angle,
-            motion_blur_samples: comp.motion_blur.samples,
-            motion_blur_limit: comp.motion_blur.limit,
-        })
+        Ok(BridgeCompSettings::read(&self.composition()?))
     }
 
     /// The comp's **Start timecode**: the time its first frame reads, as
@@ -1571,53 +1577,16 @@ impl CompositionReference {
         text: String,
         at_frame: Option<i64>,
     ) -> Result<LayerReference, BridgeError> {
-        #[derive(serde::Deserialize)]
-        struct Copied {
-            comp: Uuid,
-            layer: lumit_core::model::Layer,
-        }
-        let copied: Copied = serde_json::from_str(&text).map_err(|_| BridgeError::InvalidItem)?;
-        let mut layer =
-            lumit_core::edits::identity::layer(&copied.layer).ok_or(BridgeError::InvalidItem)?;
-        let comp = self.composition()?;
-        lumit_render::passes::follow_copy(&*self.document()?, &copied.layer, &mut layer);
-        // A reference only survives if what it names is here, which is only in
-        // the comp it was copied from.
-        let here = |id: Uuid| copied.comp == self.id && comp.layers.iter().any(|l| l.id == id);
-        layer.audio_routes.output = layer.audio_routes.output.filter(|id| here(*id));
-        layer.audio_routes.sends.retain(|send| here(send.bus));
-        layer
-            .audio_routes
-            .sidechains
-            .retain(|route| here(route.source));
-        layer.duck = layer.duck.filter(|duck| here(duck.behind));
-        if layer.parent.is_some_and(|p| !here(p)) {
-            layer.parent = None;
-        }
-        if layer.matte.as_ref().is_some_and(|m| !here(m.layer)) {
-            layer.matte = None;
-        }
-
-        if let Some(frame) = at_frame {
-            let at = comp
-                .frame_rate
-                .time_of_frame(frame.max(0))
-                .map_err(|_| BridgeError::InvalidTime)?;
-            let (in_point, out_point, start_offset) = lumit_core::ops::edit_layer_span(
-                layer.in_point,
-                layer.out_point,
-                layer.start_offset,
-                at,
-                lumit_core::ops::SpanEdit::MoveIn,
-            )
-            .ok_or(BridgeError::InvalidTime)?;
-            layer.in_point = in_point;
-            layer.out_point = out_point;
-            layer.start_offset = start_offset;
-        }
-        lumit_core::fx::names::name_layer_copy(&comp.layers, &mut layer);
-        // A paste lands at the top, as it always has.
-        self.add_at(layer, None)
+        self.edit_layers(
+            Vec::new(),
+            layer_edit::BridgeLayerEdit::Paste {
+                documents: vec![text],
+                at_frame,
+            },
+            None,
+        )?
+        .pop()
+        .ok_or(BridgeError::InvalidLayer)
     }
 
     /// Whether this comp nests another composition, which is when Duplicate
@@ -2419,22 +2388,8 @@ impl CompositionReference {
         effects: Vec<BridgeEffectInstance>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
             effects: Some(effects.iter().map(|i| i.get_effects()).collect()),
-            drivers: None,
-            transform: None,
-            text: None,
-            paint: None,
-            contents: None,
-            masks: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
-            retime: None,
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2456,22 +2411,8 @@ impl CompositionReference {
         drivers: Vec<BridgeEffectInstance>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
             drivers: Some(drivers.iter().map(|i| i.get_effects()).collect()),
-            transform: None,
-            text: None,
-            paint: None,
-            contents: None,
-            masks: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
-            retime: None,
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2493,22 +2434,8 @@ impl CompositionReference {
         retime: crate::api::effect::BridgeScalar,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
-            drivers: None,
-            transform: None,
-            text: None,
-            paint: None,
-            contents: None,
-            masks: None,
             clip_retime: Some((clip, retime)),
-            clip_span: None,
-            solid: None,
-            retime: None,
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2527,22 +2454,8 @@ impl CompositionReference {
         end_frame: i64,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
-            drivers: None,
-            transform: None,
-            text: None,
-            paint: None,
-            contents: None,
-            masks: None,
-            clip_retime: None,
             clip_span: Some((clip, start_frame, end_frame)),
-            solid: None,
-            retime: None,
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2567,22 +2480,8 @@ impl CompositionReference {
         retime: crate::api::effect::BridgeScalar,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
-            drivers: None,
-            transform: None,
-            text: None,
-            paint: None,
-            contents: None,
-            masks: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
             retime: Some(retime),
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2835,24 +2734,15 @@ impl CompositionReference {
         scale: f32,
         layer: LayerReference,
         transform: crate::api::layer::BridgeTransform,
+        clip: Option<Uuid>,
     ) -> Result<(), BridgeError> {
+        if let Some(clip) = clip {
+            let staged = layer.placement_preview(clip, &transform)?;
+            return self.render_frame_with_preview(frame, scale, layer, staged);
+        }
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
-            drivers: None,
             transform: Some(transform),
-            text: None,
-            paint: None,
-            contents: None,
-            masks: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
-            retime: None,
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2872,22 +2762,8 @@ impl CompositionReference {
         document: crate::api::assets::BridgeTextDocument,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
-            drivers: None,
-            transform: None,
             text: Some(document),
-            paint: None,
-            contents: None,
-            masks: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
-            retime: None,
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2910,22 +2786,8 @@ impl CompositionReference {
         strokes: Vec<crate::api::layer::BridgeStroke>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
-            drivers: None,
-            transform: None,
-            text: None,
             paint: Some(strokes),
-            contents: None,
-            masks: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
-            retime: None,
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2946,22 +2808,9 @@ impl CompositionReference {
         transform: Option<crate::api::layer::BridgeTransform>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
-            drivers: None,
             transform,
-            text: None,
-            paint: None,
             contents: Some(contents),
-            masks: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
-            retime: None,
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
@@ -2976,22 +2825,8 @@ impl CompositionReference {
         masks: Vec<crate::api::layer::BridgeMask>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            comp: self.clone(),
-            frame,
-            scale,
-            layer: Some(layer),
-            graph_instances: None,
-            effects: None,
-            drivers: None,
-            transform: None,
-            text: None,
-            paint: None,
-            contents: None,
-            clip_retime: None,
-            clip_span: None,
-            solid: None,
-            retime: None,
             masks: Some(masks),
+            ..self.preview_frame(frame, scale, layer)
         }))
     }
 
