@@ -10202,6 +10202,8 @@
   "@cutRefusedNothing": {
     "description": "Status-line notice when an edit in the Cut timeline finds nothing to act on: no clip under the razor, no gap, or no edit point."
   },
+  "cutRefusedNestingLoop": "A composition can’t contain itself.",
+  "@cutRefusedNestingLoop": {"description": "A timeline edit would put a composition inside itself, directly or through another composition."},
   "cutRefusedStale": "The selection has changed. Select it again.",
   "layerEditRefused": "The selection could not be changed.",
   "@layerEditRefused": {"description": "Notice when an operation cannot be applied to all selected layers."},

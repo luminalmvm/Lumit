@@ -6,9 +6,8 @@ use crate::api::retime::BridgeRetimeInterp;
 use crate::api::BridgeError;
 use flutter_rust_bridge::frb;
 use lumit_core::edits::layers::{self, RouteEdit, Selection};
-use lumit_core::model::{Composition, Document, Layer, LayerKind};
+use lumit_core::model::{Composition, Document, Layer};
 use lumit_core::ops::{Op, OpError};
-use lumit_core::sequence::ClipSource;
 use uuid::Uuid;
 
 #[frb(non_opaque)]
@@ -136,20 +135,10 @@ impl Plan<'_> {
             .map(|text| serde_json::from_str(text).map_err(|_| BridgeError::InvalidItem))
             .collect::<Result<_, _>>()?;
         let source = copied.first().ok_or(BridgeError::InvalidItem)?.comp;
-        let cyclic =
-            |id| lumit_core::sequence::ownership::contains_source(self.doc, id, self.comp.id);
-        for item in &copied {
-            if item.comp != source
-                || match &item.layer.kind {
-                    LayerKind::Precomp { comp } => cyclic(*comp),
-                    LayerKind::Sequence { clips } => clips
-                        .iter()
-                        .any(|clip| matches!(clip.source,ClipSource::Comp(comp) if cyclic(comp))),
-                    _ => false,
-                }
-            {
-                return Err(BridgeError::InvalidItem);
-            }
+        if copied.iter().any(|item| {
+            item.comp != source || self.doc.would_cycle_layer(self.comp.id, &item.layer)
+        }) {
+            return Err(BridgeError::InvalidItem);
         }
         let originals: Vec<_> = copied.iter().map(|c| &c.layer).collect();
         let at = at_frame

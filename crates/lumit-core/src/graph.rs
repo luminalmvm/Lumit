@@ -428,7 +428,12 @@ impl LayerGraph {
     /// inside the same commit and so inside the same undo step.
     pub fn prune_to(&mut self, effects: &[EffectInstance]) -> bool {
         let alive = |id: &Uuid| effects.iter().any(|e| e.id == *id);
-        let gone = |node: &NodeRef| matches!(node, NodeRef::Effect(id) if !alive(id));
+        let driver = |id: &Uuid| self.nodes.iter().any(|node| node.id == *id);
+        let gone = |node: &NodeRef| match node {
+            NodeRef::Effect(id) => !alive(id),
+            NodeRef::Driver(id) => !driver(id),
+            NodeRef::Source | NodeRef::Out => false,
+        };
         // Members rather than groups: a group that merely *lost* one has still
         // changed, and counting the groups alone would call that no change.
         let members = |g: &Self| {
@@ -445,7 +450,8 @@ impl LayerGraph {
         );
         self.edges.retain(|e| {
             let source_stands = match &e.from {
-                OutputRef::Driver { .. } | OutputRef::SourceMatte => true,
+                OutputRef::Driver { node, .. } => driver(node),
+                OutputRef::SourceMatte => true,
                 OutputRef::EffectData { effect, .. }
                 | OutputRef::EffectOutput { effect }
                 | OutputRef::EffectKey { effect } => alive(effect),

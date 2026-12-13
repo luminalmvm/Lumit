@@ -45054,6 +45054,7 @@ impl SseDecode for crate::api::cut::BridgeCutResult {
             7 => crate::api::cut::BridgeCutResult::WrongLayer,
             8 => crate::api::cut::BridgeCutResult::MissingStreams,
             9 => crate::api::cut::BridgeCutResult::Stale,
+            10 => crate::api::cut::BridgeCutResult::NestingLoop,
             _ => unreachable!("Invalid variant for BridgeCutResult: {}", inner),
         };
     }
@@ -63872,6 +63873,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::cut::BridgeCutResult {
             Self::WrongLayer => 7.into_dart(),
             Self::MissingStreams => 8.into_dart(),
             Self::Stale => 9.into_dart(),
+            Self::NestingLoop => 10.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -77367,6 +77369,7 @@ impl SseEncode for crate::api::cut::BridgeCutResult {
                 crate::api::cut::BridgeCutResult::WrongLayer => 7,
                 crate::api::cut::BridgeCutResult::MissingStreams => 8,
                 crate::api::cut::BridgeCutResult::Stale => 9,
+                crate::api::cut::BridgeCutResult::NestingLoop => 10,
                 _ => {
                     unimplemented!("");
                 }

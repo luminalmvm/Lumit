@@ -15,6 +15,7 @@ mod comp_presentation;
 mod folders;
 mod layer_kind;
 mod mixer;
+mod removal;
 mod reshape;
 mod scope;
 pub mod sequence;
@@ -43,6 +44,8 @@ pub enum OpError {
     InvalidSpan,
     #[error("invalid parent: would form a cycle, self-parent, or unknown layer")]
     InvalidParent,
+    #[error("a composition cannot contain itself")]
+    NestingLoop,
     #[error("the layer is locked")]
     LayerLocked,
     /// The driver graph breaks one of §1.5's rules. Refusal rather than
@@ -2763,114 +2766,7 @@ pub fn move_to_folder_ops(doc: &Document, item: Uuid, folder: Uuid) -> Option<Ve
 /// is not in the project.
 #[must_use]
 pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
-    use crate::comp_graph::GraphNode;
-    use crate::model::{applies_graph, layer_names_item, EffectInstance, LayerKind};
-    use crate::sequence::ClipSource;
-
-    doc.item(item)?;
-    let mut gone = vec![item];
-    let mut next = 0;
-    while next < gone.len() {
-        if let Some(folder) = doc.folder(gone[next]) {
-            for child in &folder.children {
-                if doc.item(*child).is_some() && !gone.contains(child) {
-                    gone.push(*child);
-                }
-            }
-        }
-        next += 1;
-    }
-    let applies = |e: &EffectInstance| gone.iter().any(|id| applies_graph(e, *id));
-    let kept_effects = |effects: &[EffectInstance]| -> Option<Vec<EffectInstance>> {
-        effects
-            .iter()
-            .any(&applies)
-            .then(|| effects.iter().filter(|e| !applies(e)).cloned().collect())
-    };
-
-    let mut ops = Vec::new();
-    for comp in doc.items.iter().filter_map(|i| match i {
-        ProjectItem::Composition(c) if !gone.contains(&c.id) => Some(c),
-        _ => None,
-    }) {
-        for layer in &comp.layers {
-            let removed = if let LayerKind::Sequence { clips } = &layer.kind {
-                let lives = |s: &ClipSource| !gone.contains(&s.id());
-                // A clip goes with the item it shows; a take of a removed
-                // item just leaves the clip.
-                let kept: Vec<_> = clips
-                    .iter()
-                    .filter(|c| lives(&c.source))
-                    .map(|c| {
-                        let mut c = c.clone();
-                        c.takes.retain(|t| lives(&t.source));
-                        c
-                    })
-                    .collect();
-                if !kept.is_empty() && kept != **clips {
-                    ops.push(Op::SetSequenceClips {
-                        comp: comp.id,
-                        layer: layer.id,
-                        clips: kept.clone(),
-                    });
-                }
-                kept.is_empty() && !clips.is_empty()
-            } else {
-                gone.iter().any(|id| layer_names_item(layer, *id))
-            };
-            if removed {
-                ops.push(Op::RemoveLayer {
-                    comp: comp.id,
-                    layer: layer.id,
-                });
-            } else if let Some(effects) = kept_effects(&layer.effects) {
-                ops.push(Op::SetLayerEffects {
-                    comp: comp.id,
-                    layer: layer.id,
-                    effects,
-                });
-            }
-        }
-        for group in &comp.groups {
-            if let Some(effects) = kept_effects(&group.effects) {
-                ops.push(Op::SetGroupEffects {
-                    comp: comp.id,
-                    group: group.id,
-                    effects,
-                });
-            }
-        }
-        if let Some(graph) = &comp.graph {
-            let doomed: Vec<Uuid> = graph
-                .nodes
-                .iter()
-                .filter(|n| match n {
-                    GraphNode::Read { item, .. } => gone.contains(item),
-                    GraphNode::Fx(inst) => applies(inst),
-                    _ => false,
-                })
-                .map(GraphNode::id)
-                .collect();
-            if !doomed.is_empty() {
-                let mut graph = graph.clone();
-                graph.nodes.retain(|n| !doomed.contains(&n.id()));
-                graph
-                    .edges
-                    .retain(|e| !doomed.contains(&e.from) && !doomed.contains(&e.to));
-                graph.layout.retain(|(id, _)| !doomed.contains(id));
-                graph.exposed.retain(|id| !doomed.contains(id));
-                for wash in &mut graph.groups {
-                    wash.members.retain(|id| !doomed.contains(id));
-                }
-                ops.push(Op::SetCompGraph {
-                    comp: comp.id,
-                    graph: Box::new(graph),
-                });
-            }
-        }
-    }
-    ops.extend(gone.into_iter().map(|id| Op::RemoveItem { id }));
-    Some(ops)
+    removal::plan(doc, item)
 }
 
 /// The four playhead-relative span edits behind the `[` / `]` / `Alt+[` / `Alt+]`

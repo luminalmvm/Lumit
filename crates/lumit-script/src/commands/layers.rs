@@ -1,6 +1,6 @@
 use lumit_core::anim::Property;
 use lumit_core::edits;
-use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
+use lumit_core::model::{LayerKind, ProjectItem};
 use lumit_core::motion_path::MotionPath;
 use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, Rational};
@@ -41,20 +41,6 @@ pub(super) struct AddArgs {
     width: Option<u32>,
     height: Option<u32>,
     fields: Option<serde_json::Map<String, Value>>,
-}
-
-pub(super) fn holds(doc: &Document, comp: &Composition, id: Uuid, seen: &mut Vec<Uuid>) -> bool {
-    edits::nested_comps(doc, comp).into_iter().any(|inner| {
-        if inner == id {
-            return true;
-        }
-        if seen.contains(&inner) {
-            return false;
-        }
-        seen.push(inner);
-        doc.comp(inner)
-            .is_some_and(|inner| holds(doc, inner, id, seen))
-    })
 }
 
 pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
@@ -116,7 +102,7 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
             if inner.id == comp.id {
                 return Err(bad("A comp cannot go inside itself."));
             }
-            if holds(&doc, inner, comp.id, &mut Vec::new()) {
+            if doc.would_nest_itself(comp.id, inner.id) {
                 return Err(bad(format!(
                     "{} is inside {} already, so {} cannot go in it.",
                     comp.name, inner.name, inner.name

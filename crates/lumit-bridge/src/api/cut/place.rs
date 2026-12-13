@@ -582,8 +582,8 @@ impl Edit<'_> {
 
     fn place_components(&mut self, comp: Uuid, target: Option<usize>, clips: Vec<Clip>) -> Cut {
         let doc = self.base.as_ref().ok_or(BridgeError::InvalidComp)?;
-        if lumit_core::sequence::ownership::contains_source(doc, comp, self.comp.id) {
-            return Err(BridgeCutResult::WrongLayer.into());
+        if doc.would_nest_itself(self.comp.id, comp) {
+            return Err(BridgeCutResult::NestingLoop.into());
         }
         let inner = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
         let (width, height) = (f64::from(inner.width), f64::from(inner.height));
@@ -649,7 +649,7 @@ impl Edit<'_> {
         at_frame: i64,
         copies: Vec<(Option<lumit_core::model::EffectInstance>, Option<f64>)>,
     ) -> Cut {
-        if comp == self.comp.id || copies.is_empty() {
+        if copies.is_empty() {
             return Err(BridgeCutResult::WrongLayer.into());
         }
         let doc = self.base.as_ref().ok_or(BridgeError::InvalidComp)?;

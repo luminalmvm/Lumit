@@ -1,6 +1,6 @@
 use super::*;
 use lumit_core::model::Document;
-use lumit_core::sequence::ownership::{contains_source, count_uses};
+use lumit_core::sequence::ownership::count_uses;
 
 type Steps = Result<Vec<Op>, BridgeFoldIssue>;
 
@@ -274,10 +274,6 @@ impl Crossing<'_> {
                 .filter(|l| l.id == layer.id)
                 .ok_or(LayerLink)?;
             if !matches!(native.kind, LayerKind::Sequence { .. }) {
-                if matches!(native.kind,LayerKind::Precomp {comp: id} if contains_source(self.doc,id,self.target.id))
-                {
-                    return Err(LayerLink);
-                }
                 moved.push(self.move_layer(native)?);
                 ops.push(Op::RemoveLayer {
                     comp: comp.id,
@@ -292,7 +288,6 @@ impl Crossing<'_> {
                 .iter()
                 .cloned()
                 .partition(|c| self.selected.contains(&c.id));
-            if take.iter().any(|c| matches!(c.source, ClipSource::Comp(id) if contains_source(self.doc, id, self.target.id))) {return Err(LayerLink);}
             if take.iter().any(|c| {
                 c.blend
                     .is_some_and(|b| b != lumit_core::model::BlendMode::Normal)
@@ -328,6 +323,12 @@ impl Crossing<'_> {
             out.start_offset = CompTime(offset);
             out.kind = LayerKind::Sequence { clips: take.into() };
             moved.push(out);
+        }
+        if moved
+            .iter()
+            .any(|layer| self.doc.would_cycle_layer(self.target.id, layer))
+        {
+            return Err(LayerLink);
         }
         let at = if self.into { 0 } else { self.wrap_row };
         let carried: HashSet<_> = moved.iter().map(|l| l.id).collect();

@@ -533,10 +533,7 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
 
     fn effects(list: &mut [lumit_core::model::EffectInstance], f: &mut dyn FnMut(&mut Uuid)) {
         for inst in list {
-            if inst.effect.match_name != lumit_core::comp_graph::NODE_GRAPH {
-                continue;
-            }
-            let Some(was) = node_graph::comp_of(inst) else {
+            let Some((was, _)) = crate::model::dependencies::applied(inst) else {
                 continue;
             };
             let mut id = was;
@@ -573,6 +570,9 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
                             lumit_core::fx::effects::template::rebind(inputs, *id);
                         }
                     }
+                    effects(&mut clip.effects, f);
+                    effects(clip.transition.as_mut_slice(), f);
+                    effects(clip.inputs.as_mut_slice(), f);
                     for take in &mut clip.takes {
                         if let lumit_core::sequence::ClipSource::Comp(id) = &mut take.source {
                             f(id);
@@ -583,6 +583,9 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
             _ => {}
         }
         effects(&mut layer.effects, f);
+        effects(&mut layer.styles, f);
+        effects(&mut layer.graph.nodes, f);
+        effects(layer.graph_inputs.as_mut_slice(), f);
     }
     for group in &mut comp.groups {
         effects(&mut group.effects, f);
@@ -591,6 +594,11 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
         for node in &mut graph.nodes {
             match node {
                 GraphNode::Read { item, .. } => f(item),
+                GraphNode::Input { input, .. } => {
+                    if let Some(id) = &mut input.preview {
+                        f(id);
+                    }
+                }
                 GraphNode::Fx(inst) => effects(std::slice::from_mut(inst), f),
                 _ => {}
             }
@@ -603,13 +611,13 @@ pub fn nested_comps(
     doc: &lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
 ) -> Vec<Uuid> {
-    let mut found = Vec::new();
-    visit_comp_refs(&mut comp.clone(), &mut |id| {
-        if doc.comp(*id).is_some() && !found.contains(id) {
-            found.push(*id);
-        }
-    });
-    found
+    use crate::model::dependencies::references;
+    let mut seen = std::collections::HashSet::new();
+    references(comp)
+        .filter_map(|(id, via)| {
+            (via.may_be_comp() && seen.insert(id) && doc.comp(id).is_some()).then_some(id)
+        })
+        .collect()
 }
 
 /// Give everything `comps` hold fresh ids: layers, effects, graph boxes,

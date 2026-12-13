@@ -294,10 +294,11 @@ impl CompositionReference {
         rows: Vec<u32>,
         at_frame: i64,
     ) -> Result<(), BridgeError> {
-        if template.id == self.id {
+        let doc = self.document()?;
+        if template.project_id() != self.project_id() || doc.would_nest_itself(self.id, template.id)
+        {
             return Err(BridgeError::InvalidComp);
         }
-        let doc = self.document()?;
         let (controls, data) = template.template_and_data(&doc)?;
         let outer = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let inner = doc.comp(template.id).ok_or(BridgeError::InvalidComp)?;

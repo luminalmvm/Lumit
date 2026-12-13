@@ -1,4 +1,5 @@
 use super::{Document, Op, OpError, Uuid};
+use crate::model::{dependencies as dep, ProjectItem};
 
 enum Target {
     Project,
@@ -150,7 +151,38 @@ impl Op {
         }
     }
 
+    fn creates_cycle(&self, doc: &Document) -> bool {
+        match self {
+            Self::AddItem { item, .. } => match item.as_ref() {
+                ProjectItem::Composition(c) => doc.would_cycle(c.id, dep::references(c)),
+                _ => false,
+            },
+            Self::AddLayer { comp, layer, .. } => doc.would_cycle_layer(*comp, layer),
+            Self::SetLayerKind { comp, kind, .. } => doc.would_cycle(*comp, dep::kind(kind)),
+            Self::SetSequenceClips { comp, clips, .. } => doc.would_cycle_clips(*comp, clips),
+            Self::SpliceSequence { comp, edit, .. } => doc.would_cycle_clips(*comp, &edit.insert),
+            Self::SetCompGraph { comp, graph } => doc.would_cycle(*comp, dep::graph(graph)),
+            Self::SetGroupEffects { comp, effects, .. }
+            | Self::SetLayerEffects { comp, effects, .. }
+            | Self::SetLayerStyles {
+                comp,
+                styles: effects,
+                ..
+            } => doc.would_cycle(*comp, effects.iter().filter_map(dep::applied)),
+            Self::SetLayerGraph { comp, graph, .. } => {
+                doc.would_cycle(*comp, graph.nodes.iter().filter_map(dep::applied))
+            }
+            Self::SetLayerGraphInputs { comp, inputs, .. } => {
+                doc.would_cycle(*comp, inputs.as_deref().and_then(dep::applied))
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn guard(&self, doc: &Document) -> Result<(), OpError> {
+        if self.creates_cycle(doc) {
+            return Err(OpError::NestingLoop);
+        }
         let (comp, layer) = match self.target() {
             Target::Layer(c, l) | Target::Structure(c, l) => (c, Some(l)),
             Target::Stack(c) => (c, None),

@@ -9,6 +9,7 @@ use uuid::Uuid;
 mod axis_modes;
 mod blend_mode;
 pub mod blending;
+pub(crate) mod dependencies;
 mod light;
 mod light_file;
 mod material;
@@ -3593,149 +3594,7 @@ pub fn parenting_would_cycle(comp: &Composition, layer: Uuid, new_parent: Uuid) 
 /// gives the same list.
 #[must_use]
 pub fn comp_footage_items(doc: &Document, comp: &Composition) -> Vec<Uuid> {
-    let mut found: Vec<Uuid> = Vec::new();
-    let mut walked: Vec<Uuid> = vec![comp.id];
-    collect_comp_footage(doc, comp, &mut found, &mut walked);
-    found
-}
-
-/// One comp's contribution to [`comp_footage_items`], plus the descent into the
-/// comps it names. `walked` holds every comp already collected, so a comp
-/// reached twice (a diamond) costs one walk and a cycle terminates.
-fn collect_comp_footage(
-    doc: &Document,
-    comp: &Composition,
-    found: &mut Vec<Uuid>,
-    walked: &mut Vec<Uuid>,
-) {
-    // A node graph's Read boxes bring items in exactly as layers do, and a Read
-    // of a comp descends as a Precomp layer does, under the same guard.
-    if let Some(graph) = &comp.graph {
-        for node in &graph.nodes {
-            match node {
-                crate::comp_graph::GraphNode::Read { item, .. } => match doc.item(*item) {
-                    Some(ProjectItem::Footage(_)) => {
-                        if !found.contains(item) {
-                            found.push(*item);
-                        }
-                    }
-                    Some(ProjectItem::Composition(_)) => {
-                        descend_into_comp(doc, *item, found, walked);
-                    }
-                    _ => {}
-                },
-                crate::comp_graph::GraphNode::Fx(inst) => {
-                    collect_graph_effect_footage(doc, std::slice::from_ref(inst), found, walked);
-                }
-                _ => {}
-            }
-        }
-    }
-    // A live group's header runs its stack on the members' composite
-    // (docs/impl/group-effects.md §2), so a Node graph effect there opens
-    // files no layer of this comp names.
-    for group in &comp.groups {
-        collect_graph_effect_footage(doc, &group.effects, found, walked);
-    }
-    for layer in &comp.layers {
-        // An Audio layer's file is opened by the mixer, never by the picture:
-        // naming it here would have the renderer probe and index the
-        // video stream of a clip placed for its sound alone.
-        if layer.audio_only {
-            continue;
-        }
-        // The graphs this layer's stack applies, whatever its kind: a Node
-        // graph effect puts the graph's own Read boxes on screen through this
-        // layer, and an adjustment layer with one has footage to open too.
-        collect_graph_effect_footage(doc, &layer.effects, found, walked);
-        match &layer.kind {
-            LayerKind::Footage { item } => {
-                if !found.contains(item) {
-                    found.push(*item);
-                }
-            }
-            LayerKind::Precomp { comp: nested } => {
-                descend_into_comp(doc, *nested, found, walked);
-            }
-            LayerKind::Sequence { clips } => {
-                for source in clips.iter().flat_map(crate::sequence::Clip::sources) {
-                    match source {
-                        crate::sequence::ClipSource::Footage(item) => {
-                            if !found.contains(&item) {
-                                found.push(item);
-                            }
-                        }
-                        crate::sequence::ClipSource::Comp(nested) => {
-                            descend_into_comp(doc, nested, found, walked);
-                        }
-                        crate::sequence::ClipSource::Solid(_)
-                        | crate::sequence::ClipSource::Adjustment => {}
-                    }
-                }
-            }
-            // No media source of their own: a solid is a colour, text and
-            // shapes are drawn, a camera is a viewpoint, a light is something
-            // other layers see, an adjustment layer works on the composite
-            // below it, a null draws nothing. A model is read by its own
-            // reader, never probed as media.
-            LayerKind::Solid { .. }
-            | LayerKind::Text { .. }
-            | LayerKind::Shape { .. }
-            | LayerKind::Camera { .. }
-            | LayerKind::Light { .. }
-            | LayerKind::Model { .. }
-            | LayerKind::Mesh { .. }
-            | LayerKind::Adjustment
-            | LayerKind::Null => {}
-        }
-    }
-}
-
-/// The comps an effect stack's enabled Node graph effects name, walked as a
-/// Precomp layer's comp is (docs/impl/node-graph-comp.md §2.4). A graph brings
-/// its own Read boxes' footage in through whatever holds it, so the walk that
-/// answers "which files might this comp want" has to follow it.
-///
-/// Layer stacks and group headers alike, which is what the decode planner
-/// covers: a header's graph is planned there too, so the files named here are
-/// files the plan does fetch.
-/// Whether `inst` is a Node graph effect bound to the comp `id`. Bypassed or
-/// not: a switched-off effect still places the graph, as a hidden layer still
-/// places its footage.
-pub(crate) fn applies_graph(inst: &EffectInstance, id: Uuid) -> bool {
-    inst.effect.match_name == crate::comp_graph::NODE_GRAPH
-        && crate::fx::effects::node_graph::comp_of(inst) == Some(id)
-}
-
-fn effects_apply_graph(effects: &[EffectInstance], id: Uuid) -> bool {
-    effects.iter().any(|e| applies_graph(e, id))
-}
-
-fn collect_graph_effect_footage(
-    doc: &Document,
-    effects: &[EffectInstance],
-    found: &mut Vec<Uuid>,
-    walked: &mut Vec<Uuid>,
-) {
-    for inst in effects.iter().filter(|e| e.enabled) {
-        if inst.effect.match_name != crate::comp_graph::NODE_GRAPH {
-            continue;
-        }
-        if let Some(named) = crate::fx::effects::node_graph::comp_of(inst) {
-            descend_into_comp(doc, named, found, walked);
-        }
-    }
-}
-
-fn descend_into_comp(doc: &Document, id: Uuid, found: &mut Vec<Uuid>, walked: &mut Vec<Uuid>) {
-    if walked.contains(&id) {
-        return;
-    }
-    let Some(nested) = doc.comp(id) else {
-        return;
-    };
-    walked.push(id);
-    collect_comp_footage(doc, nested, found, walked);
+    dependencies::footage(doc, comp)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -3758,20 +3617,7 @@ pub struct CompLink {
 /// graph is placed by the effect that applies it as much as by a layer, so
 /// this asks every list and a graph cannot under-report.
 fn comp_places(comp: &Composition, id: Uuid) -> bool {
-    comp.layers
-        .iter()
-        .any(|l| layer_names_item(l, id) || effects_apply_graph(&l.effects, id))
-        || comp
-            .groups
-            .iter()
-            .any(|g| effects_apply_graph(&g.effects, id))
-        || comp.graph.as_ref().is_some_and(|g| {
-            g.read_names_item(id)
-                || g.nodes.iter().any(|n| {
-                    matches!(n, crate::comp_graph::GraphNode::Fx(inst)
-                        if applies_graph(inst, id))
-                })
-        })
+    dependencies::references(comp).any(|(target, _)| target == id)
 }
 
 /// Whether `layer` names project item `id` as its source — one layer's
@@ -3781,24 +3627,7 @@ fn comp_places(comp: &Composition, id: Uuid) -> bool {
 /// an item the `in use` badge then fails to notice: the compiler asks.
 #[must_use]
 pub(crate) fn layer_names_item(layer: &Layer, id: Uuid) -> bool {
-    match &layer.kind {
-        LayerKind::Footage { item } | LayerKind::Model { item, .. } => *item == id,
-        LayerKind::Solid { def } => *def == id,
-        LayerKind::Precomp { comp } => *comp == id,
-        LayerKind::Sequence { clips } => clips.iter().flat_map(|c| c.sources()).any(|s| match s {
-            crate::sequence::ClipSource::Footage(item) => item == id,
-            crate::sequence::ClipSource::Comp(comp) => comp == id,
-            crate::sequence::ClipSource::Solid(def) => def == id,
-            crate::sequence::ClipSource::Adjustment => false,
-        }),
-        LayerKind::Text { .. }
-        | LayerKind::Shape { .. }
-        | LayerKind::Camera { .. }
-        | LayerKind::Light { .. }
-        | LayerKind::Mesh { .. }
-        | LayerKind::Adjustment
-        | LayerKind::Null => false,
-    }
+    dependencies::kind(&layer.kind).any(|(target, _)| target == id)
 }
 
 // A comp is the large one, and boxing it would touch every place an item is

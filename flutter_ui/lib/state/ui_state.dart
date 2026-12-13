@@ -5135,6 +5135,7 @@ class LumitUiState extends ChangeNotifier {
       BridgeCutResult.wrongLayer => l10n.cutRefusedWrongLayer,
       BridgeCutResult.missingStreams => l10n.cutRefusedStreams,
       BridgeCutResult.stale => l10n.cutRefusedStale,
+      BridgeCutResult.nestingLoop => l10n.cutRefusedNestingLoop,
     };
     if (why != null) _app.postNotice(why);
   }

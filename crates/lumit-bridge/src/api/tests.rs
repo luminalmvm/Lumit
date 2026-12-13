@@ -2245,32 +2245,6 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
     assert_eq!(second.get_effects().expect("effects").len(), 1);
 }
 
-/// A comp nests into another as a Precomp layer, and refuses to nest into
-/// itself — the one cycle a user reaches by accident.
-#[test]
-fn a_composition_nests_into_another_but_not_into_itself() {
-    use crate::api::layer::BridgeLayerKind;
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let inner = project.new_composition("Inner".into(), None).expect("comp");
-    let outer = project.new_composition("Outer".into(), None).expect("comp");
-
-    let placed = outer.add_precomp_layer(&inner, None, None).expect("nested");
-    assert_eq!(placed.get_kind().expect("kind"), BridgeLayerKind::Precomp);
-    assert_eq!(placed.get_name().expect("name"), "Inner");
-
-    // The layer points back at the comp it draws, which is what the Hierarchy
-    // panel walks.
-    let source = placed.get_source_item().expect("source").expect("some");
-    assert!(matches!(source, ItemReference::Composition(_)));
-
-    assert!(matches!(
-        outer.add_precomp_layer(&outer, None, None),
-        Err(BridgeError::InvalidComp)
-    ));
-    assert_eq!(outer.get_layers().expect("layers").len(), 1);
-}
-
 /// Precompose moving every attribute: the chosen layers go into a new comp as
 /// they were, one Precomp layer stands where the topmost of them stood, timing
 /// is untouched, and the whole move is one undo step.

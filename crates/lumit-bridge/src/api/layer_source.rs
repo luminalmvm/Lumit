@@ -8,23 +8,6 @@ use uuid::Uuid;
 
 use crate::api::{layer::LayerReference, project_item::ItemReference, BridgeError};
 
-/// Whether `inner` shows `outer` somewhere inside it, however deep.
-fn nests(doc: &Document, inner: Uuid, outer: Uuid, seen: &mut Vec<Uuid>) -> bool {
-    if inner == outer {
-        return true;
-    }
-    if seen.contains(&inner) {
-        return false;
-    }
-    seen.push(inner);
-    doc.comp(inner).is_some_and(|comp| {
-        comp.layers.iter().any(|l| match l.kind {
-            LayerKind::Precomp { comp } => nests(doc, comp, outer, seen),
-            _ => false,
-        })
-    })
-}
-
 /// `p` with every number times `k`. An expression is left to itself.
 fn scaled(p: &Property, k: f64) -> Option<Animation> {
     match &p.animation {
@@ -57,7 +40,7 @@ impl LayerReference {
     /// opens.
     #[frb(sync)]
     pub fn can_take_source(&self, item: &ItemReference) -> Result<bool, BridgeError> {
-        if !self.can_replace_source()? {
+        if self.project_id != item.project_id() || !self.can_replace_source()? {
             return Ok(false);
         }
         let layer = self.item()?;
@@ -66,7 +49,7 @@ impl LayerReference {
             ItemReference::Folder(_) => return Ok(false),
             ItemReference::Solid(_) => return Ok(!layer.audio_only),
             ItemReference::Composition(c) => {
-                return Ok(!nests(&doc, c.id, self.comp_id, &mut Vec::new()))
+                return Ok(doc.comp(c.id).is_some() && !doc.would_nest_itself(self.comp_id, c.id))
             }
             ItemReference::Footage(f) => match doc.item(f.id) {
                 Some(lumit_core::model::ProjectItem::Footage(footage)) => footage,

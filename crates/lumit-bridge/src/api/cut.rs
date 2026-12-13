@@ -80,6 +80,7 @@ pub enum BridgeCutResult {
     WrongLayer,
     MissingStreams,
     Stale,
+    NestingLoop,
 }
 
 /// The grid a part-frame move is counted on: forty-eight thousand to the
@@ -338,6 +339,9 @@ impl CompositionReference {
         comp: &CompositionReference,
         at_frame: i64,
     ) -> Result<BridgeCutResult, BridgeError> {
+        if self.project_id() != comp.project_id() {
+            return Err(BridgeError::InvalidComp);
+        }
         cut(self, |edit| edit.place_comp(target, comp.id, at_frame))
     }
 
@@ -351,6 +355,9 @@ impl CompositionReference {
         rows: Vec<u32>,
         at_frame: i64,
     ) -> Result<BridgeCutResult, BridgeError> {
+        if self.project_id() != template.project_id() {
+            return Err(BridgeError::InvalidComp);
+        }
         let doc = self.document()?;
         let copies = rows
             .into_iter()

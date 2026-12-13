@@ -503,9 +503,6 @@ impl Edit<'_> {
         picture: Option<Uuid>,
         sound: Option<Uuid>,
     ) -> Cut {
-        if comp == self.comp.id {
-            return Err(BridgeCutResult::WrongLayer.into());
-        }
         let length = source_out.checked_sub(source_in)?;
         if source_in.is_negative() || length <= Rational::ZERO {
             return Err(BridgeError::InvalidTime.into());
@@ -516,6 +513,9 @@ impl Edit<'_> {
             let doc = state.store.snapshot();
             let file = state.path.clone();
             drop(state);
+            if doc.would_nest_itself(self.comp.id, comp) {
+                return Err(BridgeCutResult::NestingLoop.into());
+            }
             let mc = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
             let (p, s) = lumit_core::multicam::starting_angles(mc);
             let sounds = |layer: &Layer| {
@@ -725,6 +725,9 @@ impl CompositionReference {
         picture: Option<Uuid>,
         sound: Option<Uuid>,
     ) -> Result<BridgeCutResult, BridgeError> {
+        if self.project_id() != comp.project_id() {
+            return Err(BridgeError::InvalidComp);
+        }
         let source_in =
             Rational::new(source_in.num, source_in.den).map_err(|_| BridgeError::InvalidTime)?;
         let source_out =

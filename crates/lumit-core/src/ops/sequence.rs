@@ -10,7 +10,7 @@ pub struct Splice {
     before: Option<Uuid>,
     after: Option<Uuid>,
     remove: Vec<Uuid>,
-    insert: Vec<Clip>,
+    pub(super) insert: Vec<Clip>,
 }
 
 impl Splice {

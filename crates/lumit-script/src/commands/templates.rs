@@ -17,7 +17,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::layers::holds;
 use super::{bad, commit, comp_json, find_comp, find_layer, layer_now, present, NoArgs, Time};
 use crate::reach::{self, Reach};
 use crate::{Host, ScriptError};
@@ -797,7 +796,7 @@ fn place(
         return Ok(json!({ "comp": comp_json(inner) }));
     };
     let outer = find_comp(&doc, key)?;
-    if outer.id == inner.id || holds(&doc, inner, outer.id, &mut Vec::new()) {
+    if doc.would_nest_itself(outer.id, inner.id) {
         return Err(bad(format!(
             "{} is inside {} already, so {} cannot go in it.",
             outer.name, inner.name, inner.name

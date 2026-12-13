@@ -114,6 +114,7 @@ enum BridgeCutResult {
   wrongLayer,
   missingStreams,
   stale,
+  nestingLoop,
   ;
 }
 

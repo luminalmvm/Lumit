@@ -28,6 +28,11 @@ placement. The timeline header shows how you got there. Click a parent name to
 return to its original playhead position and selection. A shared source shows
 how many times the project uses it.
 
+You can reuse a composition in several places. Lumit refuses edits that would
+put a composition inside itself. For example, if Programme contains Intro,
+you can paste another copy of Intro into Programme, but you can’t paste
+Programme into Intro.
+
 ### Exchange timelines
 
 Choose **File ▸ Import ▸ OpenTimelineIO timeline…** to bring an `.otio` file

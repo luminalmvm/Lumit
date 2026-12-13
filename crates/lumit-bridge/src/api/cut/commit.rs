@@ -15,7 +15,12 @@ impl From<BridgeCutResult> for Stop {
 
 impl From<BridgeError> for Stop {
     fn from(error: BridgeError) -> Self {
-        Stop::Failed(error)
+        match error {
+            BridgeError::OpError(lumit_core::ops::OpError::NestingLoop) => {
+                Stop::Refused(BridgeCutResult::NestingLoop)
+            }
+            other => Stop::Failed(other),
+        }
     }
 }
 

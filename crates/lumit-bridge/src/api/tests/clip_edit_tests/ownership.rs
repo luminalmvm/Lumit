@@ -854,3 +854,55 @@ fn moving_native_artwork_keeps_layer_identity_clock_group_and_undo(
     assert_eq!(host.document()?.comp(shot.id()), Some(&before));
     Ok(())
 }
+
+#[test]
+fn a_composition_cannot_contain_itself_through_clips_or_layers() -> Result<(), BridgeError> {
+    use crate::api::layer::BridgeLayerKind;
+    use lumit_core::model::LayerKind;
+    use lumit_core::ops::{Op, OpError};
+
+    let project = LumitBridgeState::new_project(None)?;
+    let inner = project.new_composition("Inner".into(), None)?;
+    let shape = inner.add_solid_layer(None)?;
+    let outer = project.new_composition("Outer".into(), None)?;
+    let placed = outer.add_precomp_layer(&inner, None, None)?;
+    assert_eq!(placed.get_kind()?, BridgeLayerKind::Precomp);
+    assert_eq!(placed.get_name()?, "Inner");
+    assert!(matches!(
+        placed.get_source_item()?,
+        Some(ItemReference::Composition(_))
+    ));
+    assert!(matches!(
+        outer.add_precomp_layer(&outer, None, None),
+        Err(BridgeError::InvalidComp)
+    ));
+    assert_eq!(outer.get_layers()?.len(), 1);
+
+    let edit = project.new_composition("Programme".into(), None)?;
+    assert!(shape.can_take_source(&ItemReference::Composition(edit.clone()))?);
+    assert_eq!(edit.cut_place_comp(None, &outer, 0)?, BridgeCutResult::Done);
+    let at = inner.document_revision()?;
+    assert!(!shape.can_take_source(&ItemReference::Composition(edit.clone()))?);
+    assert!(matches!(
+        inner.add_precomp_layer(&edit, None, None),
+        Err(BridgeError::InvalidComp)
+    ));
+    assert_eq!(
+        inner.cut_place_comp(None, &edit, 0)?,
+        BridgeCutResult::NestingLoop
+    );
+
+    let kind = LayerKind::Precomp { comp: edit.id() };
+    assert!(matches!(
+        shape.commit(Op::SetLayerKind {
+            comp: inner.id(),
+            layer: shape.id(),
+            kind: Box::new(kind)
+        }),
+        Err(BridgeError::OpError(OpError::NestingLoop))
+    ));
+    assert_eq!(inner.document_revision()?, at);
+    project.undo()?;
+    assert!(shape.can_take_source(&ItemReference::Composition(edit))?);
+    Ok(())
+}

@@ -442,13 +442,14 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
 }
 
 #[test]
-fn nested_comps_are_found_everywhere_and_can_be_repointed() {
+fn nested_comps_are_found_everywhere_and_can_be_repointed() -> Result<(), Box<dyn std::error::Error>>
+{
     use lumit_core::comp_graph::{CompGraph, GraphNode, NODE_GRAPH};
     use lumit_core::fx::effects::node_graph;
 
     let mut doc = Document::new();
     let outer = add_comp(&mut doc, CompSettings::default());
-    let [a, b, c, d, e] = [(); 5].map(|_| add_comp(&mut doc, CompSettings::default()));
+    let [a, b, c, d, e, f] = [(); 6].map(|_| add_comp(&mut doc, CompSettings::default()));
     let graph = CompGraph::new_with_output();
     let bound = |to| {
         let mut inst = lumit_core::fx::builtins::instantiate(NODE_GRAPH).unwrap();
@@ -458,13 +459,14 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
 
     let mut nest = comp(&doc, outer).clone();
     let precomp = |comp| layer("p", LayerKind::Precomp { comp });
-    let clip = lumit_core::sequence::Clip::new(
+    let mut clip = lumit_core::sequence::Clip::new(
         lumit_core::sequence::ClipSource::Comp(b),
         Rational::ZERO,
         rat(1, 1),
         Rational::ZERO,
         rat(1, 1),
     );
+    clip.effects.push(bound(f));
     let mut fx_layer = named("fx");
     fx_layer.effects.push(bound(c));
     nest.layers = vec![
@@ -495,21 +497,36 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
     g.nodes.push(GraphNode::Fx(bound(a)));
     nest.graph = Some(g);
 
-    assert_eq!(nested_comps(&doc, &nest), vec![a, b, c, d, e]);
+    assert_eq!(nested_comps(&doc, &nest), vec![a, b, f, c, d, e]);
 
+    doc.comp_mut(outer).ok_or("missing composition")?.layers = nest.layers.clone();
+    assert!(doc.item_is_used(f));
+    let before = doc.clone();
+    let ops = crate::ops::delete_item_ops(&doc, f).ok_or("missing item")?;
+    let undo = apply(&mut doc, &Op::Batch { ops })?;
+    assert!(!doc.item_is_used(f));
+    let LayerKind::Sequence { clips } = &comp(&doc, outer).layers[3].kind else {
+        return Err("unrelated clip was lost".into());
+    };
+    assert_eq!(clips.len(), 1);
+    assert!(clips[0].effects.is_empty());
+    apply(&mut doc, &undo)?;
+    assert_eq!(doc, before);
     let swap = Uuid::now_v7();
     visit_comp_refs(&mut nest, &mut |id| {
-        if *id == c || *id == a {
+        if *id == c || *id == a || *id == f {
             *id = swap;
         }
     });
     assert!(matches!(nest.layers[0].kind, LayerKind::Precomp { comp } if comp == swap));
     assert_eq!(node_graph::comp_of(&nest.layers[4].effects[0]), Some(swap));
+    assert_eq!(nested_comps(&doc, &nest), vec![b, d, e]);
     assert_eq!(node_graph::comp_of(&nest.groups[0].effects[0]), Some(d));
     assert!(matches!(
         nest.graph.as_ref().unwrap().nodes.last(),
         Some(GraphNode::Fx(inst)) if node_graph::comp_of(inst) == Some(swap)
     ));
+    Ok(())
 }
 
 #[test]
