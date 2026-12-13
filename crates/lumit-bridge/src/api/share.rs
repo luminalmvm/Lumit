@@ -2255,11 +2255,8 @@ impl ProjectReference {
         if with_sharing(self.id, online) != Some(true) {
             return Ok(Vec::new());
         }
-        let doc = {
-            let state = self.state()?;
-            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-            state.store.snapshot()
-        };
+        let doc = self.item_snapshot()?;
+        let used = doc.used_items();
         let footage = doc.items.iter().filter_map(|item| match item {
             lumit_core::model::ProjectItem::Footage(footage) => Some(footage),
             _ => None,
@@ -2279,7 +2276,7 @@ impl ProjectReference {
                     name: footage.name.clone(),
                     key: crate::footage::key(footage),
                     here,
-                    used: doc.item_is_used(footage.id),
+                    used: used.contains(&footage.id),
                     bytes,
                 }
             })

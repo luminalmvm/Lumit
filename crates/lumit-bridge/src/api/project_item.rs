@@ -8,10 +8,25 @@ use crate::api::{
     composition::CompositionReference,
     folder::FolderReference,
     footage::FootageReference,
+    project::ProjectReference,
     solid::SolidReference,
     state::{LumitBridgeState, PROJECTS},
     BridgeError,
 };
+
+impl ProjectReference {
+    #[frb(ignore)]
+    pub(crate) fn item_snapshot(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
+        let state = self.state()?;
+        let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok(state.store.snapshot())
+    }
+
+    #[frb(sync)]
+    pub fn used_item_ids(&self) -> Result<Vec<Uuid>, BridgeError> {
+        Ok(self.item_snapshot()?.used_items().into_iter().collect())
+    }
+}
 
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]

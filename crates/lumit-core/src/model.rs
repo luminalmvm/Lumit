@@ -4401,13 +4401,6 @@ impl Document {
     /// Layers are counted whatever their switches say — a hidden layer still
     /// places the asset — and a Sequence layer's clips count, each naming its
     /// own footage or comp. The same document always gives the same answer.
-    ///
-    /// One pass over the layer list, stopping at the first hit and allocating
-    /// nothing, so a panel of rows asking one each is a walk per row rather
-    /// than a cached table to keep honest across every edit. Measured on a
-    /// document far past any real one — 100 compositions of 100 layers, every
-    /// one of its 1,100 items asked — the whole sweep is well inside a frame;
-    /// a cache would be machinery bought with nothing.
     #[must_use]
     pub fn item_is_used(&self, id: Uuid) -> bool {
         self.comps().any(|c| comp_places(c, id))
@@ -5452,46 +5445,6 @@ mod tests {
             }
         );
         assert_eq!(doc.comp_flow(Uuid::now_v7()), CompFlow::default());
-    }
-
-    /// The measurement behind [`Document::item_is_used`] having no cache: a
-    /// document far past any real one, every item asked, and the
-    /// whole sweep well inside a frame. If this ever stops being true the
-    /// answer is a table invalidated on edits — not a slower panel.
-    #[test]
-    fn asking_every_item_of_a_huge_project_is_cheap() {
-        let mut doc = Document::new();
-        let mut footage_ids = Vec::new();
-        for n in 0..1_000 {
-            let f = bare_footage(&format!("{n}.mp4"), &format!("{n}.mp4"), "");
-            footage_ids.push(f.id);
-            doc.items.push(ProjectItem::Footage(f));
-        }
-        for c in 0..100 {
-            let mut comp = bare_comp(&format!("Comp {c}"));
-            for l in 0..100 {
-                comp.layers.push(bare_layer(LayerKind::Footage {
-                    item: footage_ids[(c * 100 + l) % footage_ids.len()],
-                }));
-            }
-            doc.items.push(ProjectItem::Composition(comp));
-        }
-
-        let started = std::time::Instant::now();
-        let used = doc
-            .items
-            .iter()
-            .filter(|i| doc.item_is_used(i.id()))
-            .count();
-        let elapsed = started.elapsed();
-
-        assert_eq!(used, 1_000, "every footage item is placed; no comp is");
-        // Generous against a loaded CI machine; the point is the order of
-        // magnitude, not the number.
-        assert!(
-            elapsed < std::time::Duration::from_millis(250),
-            "a whole-panel sweep took {elapsed:?} — time to cache after all"
-        );
     }
 
     #[test]

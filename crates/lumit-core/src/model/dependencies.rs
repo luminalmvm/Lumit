@@ -139,6 +139,14 @@ pub(super) fn footage(doc: &Document, root: &Composition) -> Vec<Uuid> {
 }
 
 impl Document {
+    #[must_use]
+    pub fn used_items(&self) -> std::collections::BTreeSet<Uuid> {
+        self.comps()
+            .flat_map(references)
+            .map(|(item, _)| item)
+            .collect()
+    }
+
     pub fn would_nest_itself(&self, parent: Uuid, source: Uuid) -> bool {
         self.would_cycle(parent, [(source, Reference::Placement(None))])
     }

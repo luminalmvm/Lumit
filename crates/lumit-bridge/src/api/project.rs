@@ -240,12 +240,8 @@ impl ProjectReference {
 
     #[frb(sync)]
     pub fn get_items(&self) -> Result<Vec<ItemReference>, BridgeError> {
-        let s = self.state()?;
-        let s = s.read().map_err(|_| BridgeError::ReadFailed)?;
-
-        let snapshot = s.store.snapshot();
-
-        Ok(snapshot
+        Ok(self
+            .item_snapshot()?
             .project_roots()
             .map(|i| item_reference(self.id, i))
             .collect())

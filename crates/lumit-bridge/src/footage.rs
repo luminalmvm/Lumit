@@ -616,8 +616,8 @@ impl Carrier {
     /// when nobody heard what it has, so it is to be said again.
     fn settle(&self, tell: &Tell) -> bool {
         let doc = self.store.snapshot();
-        let mut held = Vec::new();
-        let mut wants = Vec::new();
+        let used = std::cell::LazyCell::new(|| doc.used_items());
+        let (mut held, mut wants) = (Vec::new(), Vec::new());
         for item in &doc.items {
             let ProjectItem::Footage(item) = item else {
                 continue;
@@ -627,7 +627,7 @@ impl Carrier {
                     item: item.id,
                     bytes: std::fs::metadata(path).map_or(0, |m| m.len()),
                 }),
-                Here::Missing if doc.item_is_used(item.id) => {
+                Here::Missing if used.contains(&item.id) => {
                     wants.push(Wanted::StandIn { item: item.id });
                 }
                 _ => {}

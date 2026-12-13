@@ -45,7 +45,7 @@ import 'dart:ui' as ui;
 
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -239,8 +239,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // would make the panel untestable without real async, since a fake-async test
     // never delivers an FFI stream event.
     final state = Provider.of<LumitState>(context, listen: false);
+    _usageState = state..addListener(_scheduleUsage);
+    _scheduleUsage();
     _changes = state.onChange.listen((event) {
-      if (event.items) _documentChanged();
+      if (event.items) {
+        _documentChanged();
+      } else {
+        _scheduleUsage();
+      }
       _scheduleCardUses();
     });
     WidgetsBinding.instance.addObserver(this);
@@ -437,6 +443,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _boundUi?.selectAllRequest.removeListener(_onSelectAllRequested);
     _boundUi?.projectPickRequest.removeListener(_onPickRequested);
     _boundUi?.model.removeListener(_scheduleCardUses);
+    _usageState.removeListener(_scheduleUsage);
     _updates.removeListener(_updatesChanged);
     final ui = _boundUi;
     if (ui != null) {
@@ -624,7 +631,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// colour tag, for the row-icon tint and the chip filter. Both are one walk
   /// of the document engine-side, so they are asked once per document change
   /// and never in a rebuild.
-  final Map<String, bool> _used = {};
+  late final LumitState _usageState;
+  Set<String> _used = const {};
+  bool _usageQueued = false;
   final Map<String, int> _labels = {};
 
   /// Each item's name, remembered until the document changes. Reading one is
@@ -1429,7 +1438,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         timeline: kind?.timeline ?? false,
         multicam: kind?.multicam ?? false,
         model: _models[id] ??= _isModel(item),
-        inUse: _used[id] ??= _isUsed(item),
+        inUse: _used.contains(id),
         proxy: _proxies.putIfAbsent(
             id,
             () =>
@@ -2035,12 +2044,17 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     }
   }
 
-  bool _isUsed(ItemReference item) {
-    try {
-      return item.isUsed();
-    } catch (_) {
-      return false;
-    }
+  void _scheduleUsage() {
+    if (_usageQueued) return;
+    _usageQueued = true;
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _usageQueued = false;
+      if (!mounted) return;
+      final project = _usageState.project;
+      final used = project?.usedItemIds().map((id) => id.toString()).toSet() ??
+          const <String>{};
+      if (!setEquals(_used, used)) setState(() => _used = used);
+    });
   }
 
   bool _isModel(ItemReference item) {
@@ -2191,7 +2205,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _compCells.clear();
       _childCounts.clear();
       _paths.clear();
-      _used.clear();
+      _scheduleUsage();
       _labels.clear();
       _names.clear();
       _proxies.clear();

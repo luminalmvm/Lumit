@@ -1716,6 +1716,11 @@ class ProjectReference {
         that: this,
       );
 
+  List<UuidValue> usedItemIds() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceUsedItemIds(
+        that: this,
+      );
+
   /// Every step of every transcription of this project, whoever started it,
   /// until the project closes.
   Stream<BridgeTranscribeEvent> watchTranscription() =>
